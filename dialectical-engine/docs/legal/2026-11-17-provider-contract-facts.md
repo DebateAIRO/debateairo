@@ -22,6 +22,9 @@ Each of these is accepted together with the vendor's terms. None needs a signatu
 | Perplexity | Its API Terms section 6.1 incorporate the Data Processing Addendum by reference | https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service (updated 23 January 2026); https://www.perplexity.ai/hub/legal/dpa (updated 13 August 2026) |
 | Anthropic | Its Commercial Terms incorporate the Data Processing Addendum by reference | https://www.anthropic.com/legal/data-processing-addendum |
 
+NanoGPT (added 28 November 2026) is the exception: its terms carry no such agreement, and one exists only
+after asking for it. See its section at the end.
+
 ## DeepInfra
 
 | Fact | Value on the page | Source |
@@ -168,3 +171,68 @@ The Amazon Bedrock gate (`deploy/preview-gate/v3/README-bedrock.md`) settles the
 The Register entry (`AMAZON_BEDROCK_PROVIDER` in `apps/ui/lib/legal/pages.ts`) carries the wording the owner approved on
 20 November 2026; the page shows it once the API's targets reach Bedrock's address. The paragraphs of the Privacy Policy
 and the Terms that name Amazon, approved the same day, follow in their own change.
+
+## NanoGPT, for OpenAI's GPT Luna (a second way to reach the model; the gate is built, the wording is not approved yet)
+
+Read on 2026-11-28: NanoGPT's Terms of Service (last updated 27 November 2026), its Privacy Policy (last updated
+28 November 2026), its privacy page, its support page, the model's page, its public model list, and the account's own
+settings pages. Measured the same day with the account's key: some thirty small calls, their replies and their cost.
+
+NanoGPT does not run the model. It is a reseller: it receives the request and passes it to another company that runs
+the model. That makes it different from every other row on the page, and weaker in three places (company behind it,
+country, agreement), each marked "Open" below.
+
+### The agreement
+
+There is one contract, NanoGPT's Terms of Service, accepted by using the service. It is with NanoGPT LLC, "a U.S.
+limited liability company"; the Terms are under the law of the State of California and give no postal address.
+
+A data processing agreement is NOT part of those Terms. They say: "If your use requires a data-processing agreement,
+business associate agreement, data-residency commitment, or other specific contractual protection, contact us before
+submitting information that requires it. Using the Services or selecting a privacy feature does not by itself establish
+such an agreement". So, unlike DeepInfra, Perplexity, Anthropic and Amazon, an agreement exists only once we have asked
+for it and received it. **Open: ask support@nano-gpt.com for the agreement.**
+
+The Terms also bind us to the maker's rules: "If you use OpenAI models, you agree to abide by the applicable OpenAI
+Services Agreement and OpenAI Usage Policies".
+
+### Facts for the row
+
+| Fact | Value for the page | Source |
+| --- | --- | --- |
+| Company | NanoGPT LLC, United States | Terms of Service, first paragraph and the section on sanctions |
+| Who runs the model? | Not stated. "We choose which provider serves each request, and if that provider is unavailable or returns an error, we may retry with another provider of the same model." "Some routes go through a gateway, which either runs the model itself or passes your request on to another company that does. OpenRouter, Amazon Bedrock and Microsoft Azure are some examples of the gateways we use; this is not a complete list." The model's page offers only "Auto" routing and says "Explicit provider selection is not available". No reply names the company. **Open: ask** | Privacy Policy, "Routing and fallbacks"; https://nano-gpt.com/models/text/openai/gpt-6-luna; the measured replies |
+| Does OpenAI see the text? | Not known; it may. The row must not say that it does not | Same |
+| May it train on your data? | NanoGPT itself: no. "We do not train on your Input or Output, and we do not sell your Content." The company behind it: not stated for this model; on a route classified as keeping nothing there is nothing kept to train on, but that is our reading, not their sentence | Terms of Service, "Uploaded Data" |
+| How long it keeps data | NanoGPT itself: "NanoGPT does not log or retain prompt and response content as part of normal inference"; it keeps "limited non-content metadata ... for billing, reliability, and abuse prevention", and "if a model provider returns an error, its message can quote part of your text request; we keep it briefly in our operational logs". Storing requests is an option of the key that is off | https://nano-gpt.com/privacy, "Zero Data Retention is best effort" |
+| Zero data retention | Declared, not verified. Our key is set to "ZDR only": "Requests use only routes whose provider states it keeps no prompts or outputs. If none can serve a request, it fails instead of going elsewhere." The classification covers "both the gateway and the company behind it". NanoGPT adds: "We cannot inspect or independently audit those providers' internal servers and infrastructure, so we ultimately rely on them to honor their claims", and "some providers and intermediaries, including OpenRouter, screen every request for child sexual abuse material, ZDR routes included, and may keep flagged content for human review and for reporting and preservation where the law requires it". A call with the key set this way was answered on 2026-11-28, so such a route exists for this model | https://nano-gpt.com/privacy; Privacy Policy, "Routing and fallbacks"; the key's settings page; the measured call |
+| Where it processes | Not stated. "NanoGPT is a U.S. company, and our Services and providers may process information in the United States and other countries. Processing locations depend on the feature and provider route." The European Union is ruled out: the "EU only" setting lists as unavailable "GPT models (their required moderation check runs outside the EU)". **Open: ask** | Privacy Policy, "Processing locations"; the account's settings page, "EU inference for API keys" |
+| Transfer basis | Not stated. "International transfers are subject to applicable legal requirements. Contact support@nano-gpt.com for information about the relevant processing locations and applicable transfer safeguards." **Open: ask** | Privacy Policy, "Processing locations" |
+| What says who we are | Nothing about a person who uses our site: the request carries the debate text and no email, account, session or address of theirs. About our own NanoGPT account: "most routes [for OpenAI models] send a stable hashed account or session identifier to the model provider or the intermediary serving your request", and "Anonymized or Zero Data Retention routing ... do not disable it". It marks all our calls as coming from one customer of NanoGPT, not which person asked | Privacy Policy, "Stable identifiers sent to model providers" |
+| Sub-processors | No list is published | Privacy Policy read in full |
+| Contact | support@nano-gpt.com | Privacy Policy; https://nano-gpt.com/support |
+
+### Two settings the facts above depend on
+
+1. The key's "Data retention routing" stays on "ZDR only" (the key's row on NanoGPT's API page shows a "ZDR only"
+   badge). On the other choice, "Anonymized", the request may go to a route that keeps the text under its own terms.
+   The gate cannot see this setting; the gate's guide has the owner check it before the key goes in.
+2. The key's "Request logging" stays off. Switched on, NanoGPT itself would store requests and answers for 1 to 30 days.
+
+Also to know: NanoGPT's "API key masking" is on for the account. It swaps anything in a text that looks like an API key
+for a placeholder before the model sees it and puts it back in the reply. It changes nothing a debate needs.
+
+### What the owner asks NanoGPT, and what is still open
+
+The owner's decision of 28 November 2026: the model may be seated through NanoGPT now, with the row saying that NanoGPT
+is based in the United States and that we have written to it to confirm where the model runs. The owner writes to
+support@nano-gpt.com with the questions that decide the rest of the row, the Privacy Policy and the Terms:
+
+1. Which company runs this model for a "ZDR only" request, and in which country.
+2. A data processing agreement, and the transfer safeguard it rests on.
+3. Whether a list of the companies that receive request content exists.
+
+The row's sentences "we have written to NanoGPT" and "we have asked NanoGPT" are true from the day that message is sent;
+it is sent before the upload that shows the row. Until NanoGPT answers, zero retention and training read "[to confirm]".
+The paragraphs of the Privacy Policy and the Terms that name this provider follow in their own change, as Amazon's did,
+and before any line-up seats the model through NanoGPT.

@@ -5,7 +5,8 @@ Run by the owner, as root, at a real terminal:
 
   /usr/bin/python3 -I preview_key.py install <provider> [--replace]
 
-<provider> is one of deepinfra, anthropic, google, perplexity, bedrock; each has one fixed private folder (FOLDERS).
+<provider> is one of deepinfra, anthropic, google, perplexity, bedrock, nanogpt; each has one fixed private folder
+(FOLDERS).
 The key is typed or pasted at a hidden prompt: it is read from /dev/tty with echo off, never
 from the command line, the environment or a pipe. It is never printed, nor its hash; what is
 printed at the end is only the new file's mode, owner, link count and size, and how many stale
@@ -48,13 +49,15 @@ FOLDERS = {
     'perplexity': '/var/lib/debateai-v3-preview/provider-perplexity-authority-v1',
     # Amazon Bedrock, for OpenAI's GPT-6 Luna (README-bedrock.md).
     'bedrock': '/var/lib/debateai-v3-preview/provider-bedrock-authority-v1',
+    # NanoGPT, a second road to OpenAI's GPT-6 Luna (README-nanogpt.md).
+    'nanogpt': '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1',
 }
 # The key shapes, the same as the gate profiles' key_pattern. DeepInfra's keys have no fixed shape:
 # the gate's own read_key rule (16 to 512 printable ASCII characters, no spaces), but never another
-# provider's key (Anthropic sk-ant-, Google AIza, Perplexity pplx-, Amazon Bedrock ABSK or bedrock-api-key-) pasted at
-# the wrong prompt.
+# provider's key (Anthropic sk-ant-, Google AIza, Perplexity pplx-, Amazon Bedrock ABSK or bedrock-api-key-, NanoGPT
+# sk-nano-) pasted at the wrong prompt.
 SHAPES = {
-    'deepinfra': re.compile(r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-)[!-~]{16,512}'),
+    'deepinfra': re.compile(r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-|sk-nano-)[!-~]{16,512}'),
     # Only Anthropic's ordinary API form (sk-ant-api + two digits + '-'); an Admin form or any other
     # Anthropic credential is refused, as the gate's AnthropicProfile.key_pattern does.
     'anthropic': re.compile(r'(?=.{16,512}\Z)sk-ant-api[0-9]{2}-[A-Za-z0-9_-]+', re.ASCII),
@@ -64,6 +67,9 @@ SHAPES = {
     # A long-term Bedrock API key (ABSK, then base64 text), as the gate's BedrockProfile.key_pattern. A short-term key
     # (bedrock-api-key-...) lasts 12 hours at most and is refused.
     'bedrock': re.compile(r'ABSK[A-Za-z0-9+/=]{16,508}', re.ASCII),
+    # A NanoGPT API key (sk-nano- and a lower-case UUID), as the gate's NanoGptProfile.key_pattern. A management token
+    # (sk-nano-mgmt-...) and NanoGPT's older bare-UUID key are refused.
+    'nanogpt': re.compile(r'sk-nano-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', re.ASCII),
 }
 MAX_LINE_BYTES = 1024
 PROMPT = 'Paste the %s key and press Enter (nothing will show while you paste): '

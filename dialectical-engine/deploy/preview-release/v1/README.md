@@ -3392,16 +3392,17 @@ shared `runner.env` and `api.env`, which no release has read since the transitio
 `<service>-<label>.env`); S-2 rewrites the two values that differ (the version and the line-up part), and the copy lists
 six model addresses. Whether it names the web search socket (`perplexity_budget_socket`) is read in the copy itself: the
 start step's Plus run of SB2 runs only when the practice's own `settings.env` names it. The practice runs this code's
-next register, which lists seven, so it stops with `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` before the debate starts
-(nothing is spent). LUNAROW adds Luna's row, printed by this commit's own code (the row BEDROCK_ENV adds on the server),
-to the copy in `$P` only; the server's files do not change. Save the block on the Mac, outside the project folder (`rm
+next register, which lists eight (Luna twice: through Amazon and through NanoGPT), so it stops with
+`PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` before the debate starts (nothing is spent). LUNAROW adds Luna's two rows,
+Amazon's then NanoGPT's, printed by this commit's own code (the rows BEDROCK_ENV adds on the server), to the copy in
+`$P` only; the server's files do not change. A copy that already ends with Amazon's row gets NanoGPT's after it. Save the block on the Mac, outside the project folder (`rm
 -f ~/luna-row.sh; nano ~/luna-row.sh`, paste, Ctrl-O, Enter, Ctrl-X). Run it in S-6's second terminal, where you set `P`
 to S-5's folder (S-5's own terminal is busy with its `ssh -N`): after S-5's `scp`, and before S-6's `formats`. Run `bash
 ~/luna-row.sh <the full path of the dialectical-engine folder> "$P/settings.env"`.
 
 ```bash
 #!/usr/bin/env bash
-# LUNAROW: Luna's model address, printed by this commit's own code, added last to the practice's copy of settings.env on the Mac. Nothing on the server changes; no value is printed.
+# LUNAROW: Luna's two model addresses (Amazon's, then NanoGPT's), printed by this commit's own code, added last to the practice's copy of settings.env on the Mac. Nothing on the server changes; no value is printed.
 set -euo pipefail
 REPO=$(cd "${1:?usage: bash luna-row.sh <the dialectical-engine folder> <the settings.env of the practice>}" && pwd)
 F=${2:?usage: bash luna-row.sh <the dialectical-engine folder> <the settings.env of the practice>}
@@ -3411,18 +3412,20 @@ nd() { echo "LUNAROW_NOT_DONE: $1"; exit 1; }
 [ "$(grep -c "^$KT=" "$F" || true)" = 1 ] || nd "$KT is not in $F exactly once: ask"
 ROW=$(zsh -lic "cd '$REPO' && node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from \"./packages/providers/src/preview-models.ts\"; console.log(JSON.stringify(previewTargetJsonRow(\"preview:gpt-6-luna\")));'" | tail -n 1) || nd "this commit's code did not print Luna's row (are the packages installed?)"
 [ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW" 2>/dev/null || true)" = "preview:gpt-6-luna us.openai.gpt-6-luna" ] || nd "the row the code printed is not Luna's: ask"
-T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | select(.[-1] == $row)') || nd "$F holds another row for Luna, or Luna's row is not last: ask"
+ROW2=$(zsh -lic "cd '$REPO' && node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from \"./packages/providers/src/preview-models.ts\"; console.log(JSON.stringify(previewTargetJsonRow(\"preview:gpt-6-luna-nanogpt\")));'" | tail -n 1) || nd "this commit's code did not print NanoGPT's row for Luna (are the packages installed?)"
+[ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW2" 2>/dev/null || true)" = "preview:gpt-6-luna-nanogpt openai/gpt-6-luna" ] || nd "the row the code printed is not NanoGPT's row for Luna: ask"
+T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" --argjson row2 "$ROW2" 'if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | if any(.[]; .provider_ref == $row2.provider_ref) then . else . + [$row2] end | select(.[-2:] == [$row, $row2])') || nd "$F holds another row for Luna, or Luna's two rows are not last: ask"
 [ -e "$F.before-luna" ] || cp -p "$F" "$F.before-luna"
 cp -p "$F" "$F.luna"
 T="$T" awk -v kt="$KT" 'index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.luna"
 diff <(grep -v "^$KT=" "$F.before-luna") <(grep -v "^$KT=" "$F.luna") > /dev/null || nd "another line of $F would change ($F.luna is only a draft): ask"
 mv "$F.luna" "$F"
-N=$(sed -n "s/^$KT=//p" "$F" | jq 'length'); W=$(sed -n "s/^$KT=//p" "$F" | jq -r 'if .[-1].provider_ref == "preview:gpt-6-luna" then "last" else "NOT last" end')
-echo "settings.env: $N model addresses, Luna's row $W"
+N=$(sed -n "s/^$KT=//p" "$F" | jq 'length'); W=$(sed -n "s/^$KT=//p" "$F" | jq -r 'if [.[-2:][].provider_ref] == ["preview:gpt-6-luna", "preview:gpt-6-luna-nanogpt"] then "last" else "NOT last" end')
+echo "settings.env: $N model addresses, Luna's two rows $W"
 echo LUNAROW_DONE
 ```
 
-What to expect: `settings.env: 7 model addresses, Luna's row last`, then `LUNAROW_DONE`. A second run changes nothing;
+What to expect: `settings.env: 8 model addresses, Luna's two rows last`, then `LUNAROW_DONE`. A second run changes nothing;
 the copy before is `$P/settings.env.before-luna`. Then the practice runs as before. Its line `practising on this code's
 next version` lists the rows the next version changes and adds; they must match SB3's delta (the hosted-base recipe's
 "match"), and this release's delta adds Luna to the register's models. Luna itself sits out of the practice debate: no
@@ -3541,14 +3544,14 @@ Then GATES4, run as a script (`set -euo pipefail` first, as MAIN-SITE.md says un
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# GATES4: each of the four spending gates runs this release's gate code (its two files, and the two hashes in its GO) and is active. Read-only.
+# GATES4: each spending gate of this upload (DeepInfra, Anthropic, Perplexity, Amazon Bedrock and NanoGPT) runs this release's gate code (its two files, and the two hashes in its GO) and is active. Read-only.
 NEW=$CAPI/dialectical-engine/packages/providers/ops
 [ -f "$NEW/preview_budget_authority.py" ] && [ -f "$NEW/preview_budget_helper.py" ] || { echo "GATES4_NOT_DONE: this release's gate files are not in $NEW (SB1 and A2 first)"; exit 1; }
 NB=$(sha256sum "$NEW/preview_budget_authority.py" | cut -d' ' -f1); NH=$(sha256sum "$NEW/preview_budget_helper.py" | cut -d' ' -f1)
 dg() { { sha256sum "$1" 2>/dev/null || true; } | cut -d' ' -f1; }
 gv() { jq -r "$1 // empty" "$2" 2>/dev/null || true; }
 NOT=''
-for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-deepinfra-go-v3 anthropic:anthropic-budget-v1:provider-anthropic-authority-v1:provider-anthropic-go-v1 perplexity:perplexity-budget-v1:provider-perplexity-authority-v1:provider-perplexity-go-v1 bedrock:bedrock-budget-v1:provider-bedrock-authority-v1:provider-bedrock-go-v1; do
+for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-deepinfra-go-v3 anthropic:anthropic-budget-v1:provider-anthropic-authority-v1:provider-anthropic-go-v1 perplexity:perplexity-budget-v1:provider-perplexity-authority-v1:provider-perplexity-go-v1 bedrock:bedrock-budget-v1:provider-bedrock-authority-v1:provider-bedrock-go-v1 nanogpt:nanogpt-budget-v1:provider-nanogpt-authority-v1:provider-nanogpt-go-v1; do
   IFS=: read -r NAME FOLDER STATE GOFILE <<<"$G"
   F=/opt/debateai-v3-preview/operator/$FOLDER; GO=/etc/debateai-v3-preview/$GOFILE.json
   if [ "$(dg "$F/preview_budget_authority.py")" = "$NB" ] && [ "$(dg "$F/preview_budget_helper.py")" = "$NH" ] && [ "$(gv .bridge_sha256 "$GO")" = "$NB" ] && [ "$(gv .helper_sha256 "$GO")" = "$NH" ]; then CODE='this release'; else CODE='NOT this release'; fi
@@ -3561,9 +3564,10 @@ echo GATES4_DONE
 exit 0
 ```
 
-What to expect: four lines `<gate>: gate code this release; state active` (deepinfra, anthropic, perplexity, bedrock),
-then `GATES4_DONE`. `GATES4_NOT_DONE` names the gates that are not there yet: `NOT this release` on an older gate means
-its redeploy (piece 1, item 1) is not finished; on `bedrock`, piece 2's install steps 1, 5 and 6. A state other than
+What to expect: five lines `<gate>: gate code this release; state active` (deepinfra, anthropic, perplexity, bedrock,
+nanogpt), then `GATES4_DONE`. `GATES4_NOT_DONE` names the gates that are not there yet: `NOT this release` on an older
+gate means its redeploy (piece 1, item 1) is not finished; on `bedrock`, piece 2's install steps 1, 5 and 6; on
+`nanogpt`, the same steps of README-nanogpt.md (the section "The NanoGPT gate: the upload that brings it"). A state other than
 `active` (or `unread`: the folder or the state folder is missing) means that gate's `activate` (piece 1, step 6; piece
 2, install step 6). Go on to SB3 only after `GATES4_DONE`.
 
@@ -3587,31 +3591,34 @@ the yes").
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# BEDROCK_ENV: bedrock_budget_socket and Luna's target row in api- and runner-<LABEL>.env. Nothing else changes; no value is printed.
-KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON; SOCK=/run/debateai-v3-preview/bedrock-budget-v1.sock; TS=$(date -u +%Y%m%dT%H%M%SZ)
+# BEDROCK_ENV: bedrock_budget_socket, nanogpt_budget_socket and Luna's two target rows (Amazon's, then NanoGPT's) in api- and runner-<LABEL>.env. Nothing else changes; no value is printed.
+KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON; SOCK=/run/debateai-v3-preview/bedrock-budget-v1.sock; NSOCK=/run/debateai-v3-preview/nanogpt-budget-v1.sock; TS=$(date -u +%Y%m%dT%H%M%SZ)
 ROW=$( cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from "./packages/providers/src/preview-models.ts"; console.log(JSON.stringify(previewTargetJsonRow("preview:gpt-6-luna")));' ) || { echo "BEDROCK_ENV_NOT_DONE: the release's code did not print Luna's row"; exit 1; }
 [ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW")" = "preview:gpt-6-luna us.openai.gpt-6-luna" ] || { echo "BEDROCK_ENV_NOT_DONE: the row is not Luna's"; exit 1; }
+ROW2=$( cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from "./packages/providers/src/preview-models.ts"; console.log(JSON.stringify(previewTargetJsonRow("preview:gpt-6-luna-nanogpt")));' ) || { echo "BEDROCK_ENV_NOT_DONE: the release's code did not print NanoGPT's row for Luna"; exit 1; }
+[ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW2")" = "preview:gpt-6-luna-nanogpt openai/gpt-6-luna" ] || { echo "BEDROCK_ENV_NOT_DONE: the second row is not NanoGPT's row for Luna"; exit 1; }
 for SVC in api runner; do
   F=$E/$SVC-$LABEL.env; D=$S/$SVC-$LABEL.env.before-bedrock; [ ! -e "$D" ] || D=$D-$TS
   for K in $KC $KT; do [ "$(grep -c "^$K=" "$F")" = 1 ] || { echo "BEDROCK_ENV_NOT_DONE: $K is not in $SVC-$LABEL.env exactly once"; exit 1; }; done
   [ ! -e "$D" ] || { echo "BEDROCK_ENV_NOT_DONE: $D exists (run it again a second later)"; exit 1; }
   cp -p "$F" "$D"
   MODE=$(stat -c '%a %U:%G' "$F")
-  C=$(sed -n "s/^$KC=//p" "$F" | jq -ce --arg s "$SOCK" 'if has("bedrock_budget_socket") then . else . + {bedrock_budget_socket: $s} end | select(.bedrock_budget_socket == $s)') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env names another Amazon socket: ask"; exit 1; }
-  T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | select(.[-1] == $row)') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env holds another row for Luna, or not last: ask"; exit 1; }
+  C=$(sed -n "s/^$KC=//p" "$F" | jq -ce --arg s "$SOCK" --arg n "$NSOCK" 'if has("bedrock_budget_socket") then . else . + {bedrock_budget_socket: $s} end | if has("nanogpt_budget_socket") then . else . + {nanogpt_budget_socket: $n} end | select(.bedrock_budget_socket == $s and .nanogpt_budget_socket == $n)') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env names another Amazon or NanoGPT socket: ask"; exit 1; }
+  T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" --argjson row2 "$ROW2" 'if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | if any(.[]; .provider_ref == $row2.provider_ref) then . else . + [$row2] end | select(.[-2:] == [$row, $row2])') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env holds another row for Luna, or Luna's two rows are not last: ask"; exit 1; }
   cp -p "$F" "$F.bedrock"
   C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.bedrock"
   diff <(grep -v -e "^$KC=" -e "^$KT=" "$D") <(grep -v -e "^$KC=" -e "^$KT=" "$F.bedrock") > /dev/null || { echo "BEDROCK_ENV_NOT_DONE: another line of $SVC-$LABEL.env would change ($F.bedrock is only a draft)"; exit 1; }
   [ "$(stat -c '%a %U:%G' "$F.bedrock")" = "$MODE" ] || { echo "BEDROCK_ENV_NOT_DONE: the draft's mode or owner differs ($F.bedrock)"; exit 1; }
   mv "$F.bedrock" "$F"
-  echo "$SVC-$LABEL.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the Amazon socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .bedrock_budget_socket then "named" else "MISSING" end')"
+  echo "$SVC-$LABEL.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the Amazon socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .bedrock_budget_socket then "named" else "MISSING" end'), the NanoGPT socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .nanogpt_budget_socket then "named" else "MISSING" end')"
 done
 [ "$(sed -n "s/^$KC=//p" "$E/api-$LABEL.env")" = "$(sed -n "s/^$KC=//p" "$E/runner-$LABEL.env")" ] && [ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS .)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS .)" ] || { echo "BEDROCK_ENV_NOT_DONE: the API's and the runner's values differ (the copies before: $S/*-$LABEL.env.before-bedrock)"; exit 1; }
 echo BEDROCK_ENV_DONE
 ```
 
-What to expect: each of the two lines says `7 model addresses, the Amazon socket named`, then `BEDROCK_ENV_DONE`. Run
-it once; a second run changes nothing in the files and keeps one more copy. After a `BEDROCK_ENV_NOT_DONE`, ask; never
+What to expect: each of the two lines says `8 model addresses, the Amazon socket named, the NanoGPT socket named`,
+then `BEDROCK_ENV_DONE`. It adds the NanoGPT gate's socket and NanoGPT's row for Luna too (README-nanogpt.md; the section
+"The NanoGPT gate: the upload that brings it"), right after Amazon's. Run it once; a second run changes nothing in the files and keeps one more copy. After a `BEDROCK_ENV_NOT_DONE`, ask; never
 put a kept copy back by hand: a copy taken before a later step's line would take that line out again.
 
 **Right before the owner's yes (SB6; on the drained path, the yes before DR2): GATEREADY.** It only reads. It asks
@@ -3622,14 +3629,14 @@ missing piece stops the upload before the downtime instead of at DR6, after the 
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
 # GATEREADY: before the downtime, what the switch and the new runner and API will ask of the gates and of the two env files. Read-only; prints no value.
-NEW=$CAPI/dialectical-engine/packages/providers/ops; SOCK=/run/debateai-v3-preview/bedrock-budget-v1.sock
+NEW=$CAPI/dialectical-engine/packages/providers/ops; SOCK=/run/debateai-v3-preview/bedrock-budget-v1.sock; NSOCK=/run/debateai-v3-preview/nanogpt-budget-v1.sock
 KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON
 [ -f "$NEW/preview_budget_authority.py" ] && [ -f "$NEW/preview_budget_helper.py" ] || { echo "GATEREADY_NOT_DONE: this release's gate files are not in $NEW: ask"; exit 1; }
 NB=$(sha256sum "$NEW/preview_budget_authority.py" | cut -d' ' -f1); NH=$(sha256sum "$NEW/preview_budget_helper.py" | cut -d' ' -f1)
 dg() { { sha256sum "$1" 2>/dev/null || true; } | cut -d' ' -f1; }
 gv() { jq -r "$1 // empty" "$2" 2>/dev/null || true; }
 MISS=''; miss() { echo "MISSING ($1): $2"; case "$MISS," in *", $1,"*) ;; *) MISS="$MISS, $1";; esac; }
-for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-deepinfra-go-v3:1 anthropic:anthropic-budget-v1:provider-anthropic-authority-v1:provider-anthropic-go-v1:1 perplexity:perplexity-budget-v1:provider-perplexity-authority-v1:provider-perplexity-go-v1:1 bedrock:bedrock-budget-v1:provider-bedrock-authority-v1:provider-bedrock-go-v1:2; do
+for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-deepinfra-go-v3:1 anthropic:anthropic-budget-v1:provider-anthropic-authority-v1:provider-anthropic-go-v1:1 perplexity:perplexity-budget-v1:provider-perplexity-authority-v1:provider-perplexity-go-v1:1 bedrock:bedrock-budget-v1:provider-bedrock-authority-v1:provider-bedrock-go-v1:2 nanogpt:nanogpt-budget-v1:provider-nanogpt-authority-v1:provider-nanogpt-go-v1:2; do
   IFS=: read -r NAME FOLDER STATE GOFILE PIECE <<<"$G"
   F=/opt/debateai-v3-preview/operator/$FOLDER; GO=/etc/debateai-v3-preview/$GOFILE.json
   if [ "$(dg "$F/preview_budget_authority.py")" = "$NB" ] && [ "$(dg "$F/preview_budget_helper.py")" = "$NH" ] && [ "$(gv .bridge_sha256 "$GO")" = "$NB" ] && [ "$(gv .helper_sha256 "$GO")" = "$NH" ]; then CODE='this release'; else CODE='NOT this release'; fi
@@ -3640,6 +3647,7 @@ for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-
   [ "$ST" = active ] && [ "$WO" = true ] || miss "piece $PIECE" "the $NAME gate is not active with its window open (its status says why)"
 done
 [ "$(systemctl is-active debateai-preview-bedrock-budget || true)" = active ] || miss "piece 2" "the Amazon gate's service is not running"
+[ "$(systemctl is-active debateai-preview-nanogpt-budget || true)" = active ] || miss "piece 2" "the NanoGPT gate's service is not running"
 for SVC in api runner; do
   EF=$E/$SVC-$LABEL.env
   if [ ! -f "$EF" ]; then miss "piece 3" "$SVC-$LABEL.env does not exist yet (DR1 or SB5 first, then BEDROCK_ENV)"; continue; fi
@@ -3648,9 +3656,11 @@ for SVC in api runner; do
   N=$(jq 'length' <<<"$T" 2>/dev/null || echo unread)
   L=$(jq -r 'if any(.[]; .provider_ref == "preview:gpt-6-luna") then "there" else "MISSING" end' <<<"$T" 2>/dev/null || echo unread)
   K=$(sed -n "s/^$KC=//p" "$EF" | jq -r --arg s "$SOCK" 'if .bedrock_budget_socket == $s then "named" elif has("bedrock_budget_socket") then "OTHER" else "MISSING" end' 2>/dev/null || echo unread)
+  NL=$(jq -r 'if any(.[]; .provider_ref == "preview:gpt-6-luna-nanogpt") then "there" else "MISSING" end' <<<"$T" 2>/dev/null || echo unread)
+  NK=$(sed -n "s/^$KC=//p" "$EF" | jq -r --arg s "$NSOCK" 'if .nanogpt_budget_socket == $s then "named" elif has("nanogpt_budget_socket") then "OTHER" else "MISSING" end' 2>/dev/null || echo unread)
   CHK=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin T="$T" /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRowForRef } from "./packages/providers/src/preview-models.ts"; import { assertDeploymentProviderTargets, assertPricedProviderTargets, parseProviderDiscoveryTargets } from "./packages/providers/src/index.ts"; import { assertPreviewTargetSet } from "./packages/providers/src/preview-test.ts"; const configured = PREVIEW_REVIEWED_PROVIDER_REFS.map((providerRef) => ({ providerRef, maker: previewModelRowForRef(providerRef).maker, adapterKind: previewModelRowForRef(providerRef).adapterKind })); try { const targets = parseProviderDiscoveryTargets(process.env.T, configured); assertDeploymentProviderTargets(targets, { mode: "hosted", nodeEnv: "production" }); assertPricedProviderTargets(targets, "hosted"); assertPreviewTargetSet(targets); console.log(`accepted ${targets.length}`); } catch (error) { console.log(`refused ${error instanceof Error ? error.message : "UNREAD"}`); }' 2>/dev/null) || CHK='not run'
-  echo "$SVC-$LABEL.env: $N model addresses; Luna's address $L; the Amazon socket $K; this release's start check of the addresses: $CHK"
-  if [ "$L" != there ] || [ "$K" != named ]; then miss "piece 3" "$SVC-$LABEL.env lacks Luna's address or the Amazon socket (BEDROCK_ENV)"
+  echo "$SVC-$LABEL.env: $N model addresses; Luna's address $L; the Amazon socket $K; NanoGPT's Luna address $NL; the NanoGPT socket $NK; this release's start check of the addresses: $CHK"
+  if [ "$L" != there ] || [ "$K" != named ] || [ "$NL" != there ] || [ "$NK" != named ]; then miss "piece 3" "$SVC-$LABEL.env lacks one of Luna's two addresses or one of the two sockets (BEDROCK_ENV)"
   else case "$CHK" in "accepted "*) ;; *) miss ask "the new $SVC would refuse these addresses at its start ($CHK)";; esac; fi
 done
 if [ -f "$E/api-$LABEL.env" ] && [ -f "$E/runner-$LABEL.env" ]; then
@@ -3661,18 +3671,19 @@ echo GATEREADY_DONE
 exit 0
 ```
 
-What to expect: four gate lines `<gate> gate: code this release; state active; window open true`, two lines
-`<service>-<LABEL>.env: 7 model addresses; Luna's address there; the Amazon socket named; this release's start check
-of the addresses: accepted 7`, then `GATEREADY_DONE`. On `GATEREADY_NOT_DONE` the last line names what is missing, and
+What to expect: five gate lines `<gate> gate: code this release; state active; window open true`, two lines
+`<service>-<LABEL>.env: 8 model addresses; Luna's address there; the Amazon socket named; NanoGPT's Luna address there;
+the NanoGPT socket named; this release's start check of the addresses: accepted 8`, then `GATEREADY_DONE`. On `GATEREADY_NOT_DONE` the last line names what is missing, and
 each `MISSING` line above it says which gate or file. Nothing has changed and the site is up. GATEREADY runs inside the
 window from SB3 to the switch, where pieces 1 and 2 never run, so what you may do depends on the name:
 - `piece 3` (BEDROCK_ENV not run, or not done): run BEDROCK_ENV, then GATEREADY again.
-- `piece 1` or `piece 2` (a gate not on this release's code, not `active` with its window open, or the Amazon gate's
-  service not running): no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask. A gate
+- `piece 1` or `piece 2` (a gate not on this release's code, not `active` with its window open, or the Amazon or
+  NanoGPT gate's service not running): no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask. A gate
   that halted by itself, for example, needs its halt reason read before anyone opens it again. "The way back" below
   says what stopping here means. One exception, which changes no gate: `MISSING (piece 2): the Amazon gate's service is
   not running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-bedrock-budget` shows `success` and
   `0`): run `systemctl start debateai-preview-bedrock-budget`, then GATEREADY again; any other case, stop and ask.
+  The same for `MISSING (piece 2): the NanoGPT gate's service is not running`, with `debateai-preview-nanogpt-budget`.
 - `ask` (anything else, for example a model address the new code would refuse): no yes; stop and ask.
 
 Then GATELIVE (below). Give the yes only after `GATEREADY_DONE` and `GATELIVE_DONE`.
@@ -3686,9 +3697,10 @@ runner's own start check of the model addresses, run by this release's code (`PR
 and the reviewed rows). It asks for the Perplexity gate too, which this release's tools do not list. Three things it
 cannot check; DR5 and DR6 do:
 - The register version DR5 publishes is the one the new services compare the addresses with. GATEREADY compares them
-  with the seven models this code publishes, which SB3's delta showed.
+  with the eight models this code publishes, which SB3's delta showed.
 - The switch's live check asks each gate, as the new API's user, which models it serves. It needs the new release
-  pinned (DR5) and its tools in place. It needs no answer from the Amazon gate while no line-up seats Luna. GATELIVE
+  pinned (DR5) and its tools in place. It needs no answer from the Amazon or the NanoGPT gate while no line-up seats
+  Luna. GATELIVE
   (below) asks the running gates the same way before the downtime, but it cannot check the models against the new
   version, which is published only at DR5.
 - The new runner and API start only at DR6.
@@ -3697,8 +3709,8 @@ cannot check; DR5 and DR6 do:
 GATELIVE does, the way the new API will: each gate's service is active and its socket is there, and a read-only
 `/remaining` question, asked as the API's user with the scope of the new api file, gets an answer. It uses the new
 release's own reader (`readRemaining` of `deploy/preview-lifecycle/v1/settings-version.mjs` in `$CAPI`), and it asks
-every gate the new api file names: the DeepInfra and Anthropic gates always, the Perplexity and Amazon gates when the
-file names their sockets. It prints for each gate its state, whether its window is open, its calls at once and how
+every gate the new api file names: the DeepInfra and Anthropic gates always, the Perplexity, Amazon and NanoGPT gates
+when the file names their sockets. It prints for each gate its state, whether its window is open, its calls at once and how
 many models it switches on; never an amount.
 
 ```sh
@@ -3712,11 +3724,11 @@ A=$E/api-$LABEL.env; SV=$CAPI/dialectical-engine/deploy/preview-lifecycle/v1/set
 AUID=$(id -u "$AU" 2>/dev/null || true); AGID=$(id -g "$AU" 2>/dev/null || true)
 printf '%s\n' "$AUID $AGID" | grep -qxE '[1-9][0-9]* [1-9][0-9]*' || { echo "GATELIVE_NOT_DONE: the API's user is root or unread: ask"; exit 1; }
 CFG=$(sed -n 's/^PREVIEW_PROVIDER_TEST_CONFIG_JSON=//p' "$A")
-OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin SV="$SV" CFG="$CFG" AUID="$AUID" AGID="$AGID" /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { gateSockets, readRemaining } = await import(pathToFileURL(process.env.SV).href); const gates = ["deepinfra", "anthropic", "perplexity", "bedrock"].map((name) => ({ name })); const { scopeId, sockets } = gateSockets(process.env.CFG, gates); const identity = { uid: Number(process.env.AUID), gid: Number(process.env.AGID) }; for (const { name } of gates) { const socket = sockets[name]; if (socket === undefined) { console.log(`${name} - -`); continue; } let answer = null; try { answer = JSON.parse(await readRemaining({ socket, scopeId, identity }) ?? "null"); } catch { answer = null; } console.log(answer === null || typeof answer !== "object" ? `${name} ${socket} unanswered` : `${name} ${socket} ${answer.state} ${answer.window_open} ${answer.max_concurrent_calls} ${Array.isArray(answer.enabled_models) ? answer.enabled_models.length : "unread"}`); }' 2>&1) || { echo "$OUT" | cut -c1-300; echo "GATELIVE_NOT_DONE: the reader could not run (the line above): ask"; exit 1; }
-[ "$(grep -cE '^(deepinfra|anthropic|perplexity|bedrock) ' <<<"$OUT" || true)" = 4 ] || { echo "$OUT" | cut -c1-300; echo "GATELIVE_NOT_DONE: the reader did not answer for the four gates (the lines above): ask"; exit 1; }
+OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin SV="$SV" CFG="$CFG" AUID="$AUID" AGID="$AGID" /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { gateSockets, readRemaining } = await import(pathToFileURL(process.env.SV).href); const gates = ["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"].map((name) => ({ name })); const { scopeId, sockets } = gateSockets(process.env.CFG, gates); const identity = { uid: Number(process.env.AUID), gid: Number(process.env.AGID) }; for (const { name } of gates) { const socket = sockets[name]; if (socket === undefined) { console.log(`${name} - -`); continue; } let answer = null; try { answer = JSON.parse(await readRemaining({ socket, scopeId, identity }) ?? "null"); } catch { answer = null; } console.log(answer === null || typeof answer !== "object" ? `${name} ${socket} unanswered` : `${name} ${socket} ${answer.state} ${answer.window_open} ${answer.max_concurrent_calls} ${Array.isArray(answer.enabled_models) ? answer.enabled_models.length : "unread"}`); }' 2>&1) || { echo "$OUT" | cut -c1-300; echo "GATELIVE_NOT_DONE: the reader could not run (the line above): ask"; exit 1; }
+[ "$(grep -cE '^(deepinfra|anthropic|perplexity|bedrock|nanogpt) ' <<<"$OUT" || true)" = 5 ] || { echo "$OUT" | cut -c1-300; echo "GATELIVE_NOT_DONE: the reader did not answer for the five gates (the lines above): ask"; exit 1; }
 NOT=''
 while read -r NAME SOCKET ST WO CC NM; do
-  case "$NAME" in deepinfra) UNIT=provider-budget;; anthropic|perplexity|bedrock) UNIT=$NAME-budget;; *) continue;; esac
+  case "$NAME" in deepinfra) UNIT=provider-budget;; anthropic|perplexity|bedrock|nanogpt) UNIT=$NAME-budget;; *) continue;; esac
   if [ "$SOCKET" = - ]; then
     echo "$NAME: not named in api-$LABEL.env (not asked)"
     case "$NAME" in deepinfra|anthropic) NOT="$NOT $NAME";; esac
@@ -3821,6 +3833,59 @@ gate itself can stay installed and unused: `stop` makes sure it spends nothing.
   rbD-B does not put it back: the tools in place are this release's and list the Amazon gate, and the gates run this
   release's code. So every settings activation on the old release is refused (`SETTINGS_GATE_HELPER_DIFFERS`) until a
   later upload brings this code again. If one is needed before that, ask.
+
+## The NanoGPT gate: the upload that brings it
+
+**In plain words.** From this release on the site can also reach OpenAI's GPT-6 Luna through NanoGPT, a company that
+sells access to many AI models through one prepaid account, with its own spending gate
+(`deploy/preview-gate/v3/README-nanogpt.md`). Its upload has the same shape as the Amazon gate's, and it runs through the
+same steps of the section above, which now carry the NanoGPT gate too. Nothing in it sends NanoGPT anything: no line-up
+seats Luna through NanoGPT before its own day. The Amazon gate stays installed beside it, with or without its key.
+
+In the order the upload meets them:
+
+| When | What | Its check |
+|---|---|---|
+| before SB2, on the Mac | NanoGPT's Luna address (`preview:gpt-6-luna-nanogpt`) in the practice's copy of `settings.env`, right after Amazon's | LUNAROW (it adds both) |
+| after SB2 (in any case after SB1), before SB3 | piece 1: every older gate on this release's gate code (the Amazon gate too when it is already installed), then README-nanogpt.md's install step 3a | step 3a's four `active` and eight `1` lines, then GATES4 |
+| right after piece 1, before SB3 | piece 2: the Amazon gate installed first when this upload brings it too, then the NanoGPT gate (README-nanogpt.md, install steps 1 to 3, 5, 6 and 7), both `active` without a key | GATES4 |
+| SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
+| right after the env files (SB5; on the drained path, DR1) | piece 3: `nanogpt_budget_socket` and NanoGPT's Luna address in the new release's two files, beside Amazon's | BEDROCK_ENV (it adds both) |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the five gates | GATEREADY, then GATELIVE |
+| any day after the upload, on its own | piece 4: the notice when it is owed, the credit, the gate's watchers, the key and the probe, Luna through NanoGPT in the line-up | the probe (README-nanogpt.md, "Switch it on") |
+
+What changes against the Amazon gate's upload:
+- **Piece 1** redeploys every older gate that is installed, with the same table of folders, GOs and services; when the
+  Amazon gate is already installed from an earlier upload, it is one of them (`G`
+  `/opt/debateai-v3-preview/operator/bedrock-budget-v1`, `GO` `/etc/debateai-v3-preview/provider-bedrock-go-v1.json`,
+  `P` `/var/lib/debateai-v3-preview/provider-bedrock-authority-v1`, service `debateai-preview-bedrock-budget.service`,
+  install step 1 of `README-bedrock.md`). Read its `status` first, as GATESBEFORE reads the other three. Then
+  README-nanogpt.md's install step 3a installs the eight older units again so that they hide the NanoGPT folder. When
+  the same upload brought the Amazon gate in piece 2 before it, run step 3a right after that install: the units are then
+  already this release's, each diff shows only its `== <unit>` line, and the four `active` and eight `1` lines are the
+  check.
+- **Piece 2** installs the NanoGPT gate after the Amazon gate (when this upload brings both), with the owner's three
+  figures for its GO (README-nanogpt.md, install step 5: its daily pot, its daily number of calls and its calls at once).
+  POTS prints the smallest NanoGPT pot for each number of calls at once; the Amazon and NanoGPT pots share the room the
+  other pots leave under the team total. The NanoGPT account's credit, its key and the probe wait for piece 4.
+- **GATES4, GATEREADY and GATELIVE** read the NanoGPT gate as the fifth gate. `MISSING (piece 2): the NanoGPT gate's
+  service is not running` after a reboot is handled as the Amazon gate's line is.
+- **BEDROCK_ENV** adds both sockets and both rows, Amazon's then NanoGPT's, so the new release's files list eight model
+  addresses, as the register this code publishes does (`PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` otherwise). A file that
+  already holds Amazon's row and socket from an earlier upload gets NanoGPT's after them.
+- **At SB4**, `common.mjs` lists the NanoGPT gate beside the DeepInfra, Anthropic and Amazon gates, and `alert.mjs`
+  holds its halt, credit and address e-mails: the owner reviews that change for `LIFE=yes`. Once the new tools are in
+  place, the release check, a settings activation and the switch ask that it is installed, runs this release's gate code
+  and is `active` (`SETTINGS_GATE_HELPER_DIFFERS:nanogpt` otherwise). A gate with no key is `active` too.
+
+**What NanoGPT receives, and the notice.** NanoGPT LLC (United States) receives the questions of debates that seat Luna
+through NanoGPT, and passes them to a company it does not name (README-nanogpt.md, "In plain words"). It receives
+nothing before piece 4. The Privacy Policy and the Terms must name NanoGPT before Luna is seated through it, and when any
+account outside the team exists by then, the Privacy Policy section 14 notice goes out first and its time to object
+passes, as for the Amazon gate.
+
+**The way back.** As for the Amazon gate ("The way back" in the section above): the NanoGPT gate can stay, stopped. An
+older release's files never named its socket or its row, so it is simply not asked.
 
 ## The step before Start, switched on in the upload
 
@@ -3929,13 +3994,15 @@ After the staging. It only reads. It runs this release's own gate code from the 
 before it runs), with `python3 -I -B` so it leaves no file behind. It prints the Anthropic gate's calls at once and
 final writers from its GO now (`2` and `1` before piece 1); whether four calls at once, one of them a final writer,
 fit that gate's daily pot (what `activate` checks; `no` would make piece 1's `activate` refuse
-`CONCURRENCY_EXCEEDS_BUDGET`); and the range of Amazon pots `activate` will accept (install step 5's range). Amounts
-are on your screen only, never pasted.
+`CONCURRENCY_EXCEEDS_BUDGET`); the range of Amazon pots `activate` will accept (install step 5's range); and the
+smallest NanoGPT pot `activate` accepts for each number of calls at once the owner may choose (README-nanogpt.md, install
+step 5, prints the whole range again for the chosen number). The Amazon and NanoGPT pots share the room the other pots
+leave under the team total. Amounts are on your screen only, never pasted.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# POTS: before the upload, with this release's gate code: do four Anthropic calls at once fit its daily pot, and which Amazon pot fits. Read-only; amounts on the screen only.
+# POTS: before the upload, with this release's gate code: do four Anthropic calls at once fit its daily pot, which Amazon pot fits, and the smallest NanoGPT pot for each number of calls at once. Read-only; amounts on the screen only.
 OPS=$CAPI/dialectical-engine/packages/providers/ops; GO=/etc/debateai-v3-preview/provider-anthropic-go-v1.json
 [ -f "$OPS/preview_budget_authority.py" ] && [ -f "$OPS/preview_budget_helper.py" ] || { echo "POTS_NOT_DONE: this release's gate files are not in $OPS (the staging first)"; exit 1; }
 [ -r "$GO" ] && [ -r /etc/debateai-v3-preview/provider-budget-caps-v1.json ] || { echo "POTS_NOT_DONE: the Anthropic GO or the caps file cannot be read: ask"; exit 1; }
@@ -3958,6 +4025,8 @@ print('on your screen only, never pasted:')
 print('\n'.join(f'  {name}: pot {pot}' for name, pot in others.items()))
 print(f'  caps file: team total {total}, one GO at most {most}')
 print(f'  the Amazon pot activate accepts: from {smallest} to {largest}' if smallest <= largest else f'  NO ROOM: the Amazon pot must be at least {smallest}, and only {largest} is left: another gate\'s pot is lowered first (the owner decides before piece 1)')
+nano = [gate.in_flight_worst_case(gate.profile_of('nanogpt'), ['openai/gpt-6-luna'], calls, 1).quantize(Decimal('0.01'), ROUND_CEILING) for calls in range(1, gate.MAX_CONCURRENT_CALLS + 1)]
+print('  the smallest NanoGPT pot activate accepts, for 1 to %d calls at once: %s; it shares the room above with the Amazon pot' % (len(nano), ', '.join(str(pot) for pot in nano)))
 print(f"four calls at once fit the Anthropic pot: {'yes' if fits else 'no'}")
 PY
 echo POTS_DONE

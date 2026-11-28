@@ -18,7 +18,8 @@
 // "anthropic-halted-<reason>" and "anthropic-addresses-mismatch", and (plan 2026-10-30, task W1-1) the Perplexity
 // web search gate's "perplexity-halted-<reason>" and "perplexity-addresses-mismatch", and the Amazon Bedrock gate's
 // "bedrock-halted-<reason>" and "bedrock-addresses-mismatch" (with "bedrock-unbilled-..." and "bedrock-booked-..." as
-// the other gates'). Each carries the one command
+// the other gates'), and the NanoGPT gate's "nanogpt-halted-<reason>", "nanogpt-addresses-mismatch",
+// "nanogpt-unbilled-..." and "nanogpt-booked-...". Each carries the one command
 // that fixes it. Fixed wording, no amounts; at most one per notice name per 30 minutes.
 // Daily unbilled alert (2026-10-12 ruling: alert, never halt): "gate-unbilled-<count>_<YYYY>_<MM>_<DD>"
 // (DeepInfra), "anthropic-unbilled-<count>_<YYYY>_<MM>_<DD>" and "perplexity-unbilled-<count>_<YYYY>_<MM>_<DD>", queued by the halt watcher at most
@@ -126,7 +127,7 @@ const NOTICES = Object.freeze({
 /** `<kind>-<code>` -> { kind, code, unit } for the notice kinds; anything else null (an unbilled or booked kind needs a valid count and day). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
-    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text)) : null;
+    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text)) : null;
   if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked')) && unbilledCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
   if (match && match[1].startsWith('release-') && !RELEASE_LABEL.test(releaseOf(match[2]))) return null;
@@ -204,6 +205,38 @@ const BEDROCK_NOTICES = Object.freeze({
     lead: 'The hourly address check of the Amazon Bedrock spending gate failed. Usually bedrock-runtime.us-east-1.amazonaws.com now answers with an address outside the published Amazon ranges the gate may reach, and Luna calls fail as not sent until the list is updated; the journal lines below say which case it is (BEDROCK_ADDRESSES_OUTSIDE_RANGES, or another error such as an unreadable list). This email blanks addresses; to see them, run the journalctl line under "What to look at". First fetch Amazon\'s current ranges file as README-bedrock.md says ("Addresses": it is saved as /root/preview-archive/aws-ip-ranges.json). Then run the one command below. It writes the list from that file, refuses a file that does not cover today\'s addresses, and restarts the gate.',
     command: `/usr/bin/python3 -I ${BEDROCK_FOLDER}/bedrock_addresses.py update --dropin /etc/systemd/system/debateai-preview-bedrock-budget.service.d/50-bedrock-addresses.conf --ranges /root/preview-archive/aws-ip-ranges.json && systemctl restart debateai-preview-bedrock-budget`,
     lookAt: BEDROCK_ADDRESS_UNIT, journal: BEDROCK_ADDRESS_UNIT
+  })
+});
+
+// The NanoGPT gate, a second road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md): its own notices,
+// kept apart like the other gates'. NanoGPT is paid in advance, so its halt e-mail says in plain words what to do when
+// the credit ran out (provider_no_credit) or NanoGPT refused the key (provider_key_refused). Its allow-list holds the
+// addresses DNS gave, as Perplexity's does.
+const NANOGPT_NOTICE = /^(nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked)-([a-z0-9_]{1,64})$/;
+const NANOGPT_FOLDER = '/opt/debateai-v3-preview/operator/nanogpt-budget-v1';
+const NANOGPT_PRIVATE = '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1';
+const NANOGPT_UNIT = 'debateai-preview-nanogpt-budget.service';
+const NANOGPT_ADDRESS_UNIT = 'debateai-preview-nanogpt-addresses.service';
+/** What the NanoGPT halt e-mail says to do first, by the halt's reason. */
+const nanogptFirst = code => code === 'provider_no_credit'
+  ? 'The NanoGPT account has run out of credit. NanoGPT is paid in advance, so no Luna call through NanoGPT can pass until credit is added. NanoGPT charged nothing for the refused call. First add credit in the NanoGPT account (deploy/preview-gate/v3/README-nanogpt.md, "Add credit"). Re-opening before that only stops the gate again on the next call.'
+  : code === 'provider_key_refused'
+    ? 'NanoGPT refused the key: it is wrong or was deleted. Put a new key in first (deploy/preview-gate/v3/README-nanogpt.md, "A new key"): re-opening with the old key only halts the gate again on the next call.'
+    : 'Check the reason first (deploy/preview-gate/v3/README-nanogpt.md, "Re-open after a halt"; status shows today\'s spend and every halt).';
+const NANOGPT_NOTICES = Object.freeze({
+  'nanogpt-halted': code => ({
+    subject: `Preview: NanoGPT spending gate stopped: ${code}`,
+    lead: `The preview's NanoGPT spending gate stopped taking paid GPT-6 Luna calls. Reason code: ${code}. Debates that use Luna through NanoGPT do not start until it is re-opened; other models are not affected. ${nanogptFirst(code)} Then re-open it with the one command below.`,
+    command: `/usr/bin/python3 -I ${NANOGPT_FOLDER}/preview_budget_authority.py activate --private ${NANOGPT_PRIVATE} --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json`,
+    lookAt: NANOGPT_UNIT, journal: null
+  }),
+  'nanogpt-unbilled': unbilledNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
+  'nanogpt-booked': bookedNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
+  'nanogpt-addresses': code => ({
+    subject: `Preview: NanoGPT gate address list needs an update (${code})`,
+    lead: 'The hourly address check of the NanoGPT spending gate failed. Usually the addresses of api.nano-gpt.com no longer match the gate\'s allow-list, and Luna calls through NanoGPT fail as not sent until it is updated; the journal lines below say which case it is (NANOGPT_ADDRESSES_CHANGED, or another error such as an unreadable list). This email blanks addresses; to see the new ones, run the journalctl line under "What to look at". Then run the one command below. It adds today\'s DNS answer to the list and restarts the gate.',
+    command: `/usr/bin/python3 -I ${NANOGPT_FOLDER}/nanogpt_addresses.py update --dropin /etc/systemd/system/debateai-preview-nanogpt-budget.service.d/50-nanogpt-addresses.conf && systemctl restart debateai-preview-nanogpt-budget`,
+    lookAt: NANOGPT_ADDRESS_UNIT, journal: NANOGPT_ADDRESS_UNIT
   })
 });
 
@@ -499,7 +532,7 @@ export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false,
   try {
     if (typeof unit !== 'string' || !UNIT.test(unit)) refuse('UNIT_REFUSED');
     if (notice !== null && (parseNotice(`${notice.kind}-${notice.code}`)?.unit !== unit)) refuse('NOTICE_REFUSED');
-    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind])(notice.code) }
+    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind])(notice.code) }
       : test ? { kind: 'test', send: true, restarts: null }
       : classifyFailure(await Promise.resolve().then(() => (deps.readUnitState ?? (name => readUnitState(name, { layout })))(unit)).catch(() => null));
     if (!failure.send) return done({ event: 'PREVIEW_LIFECYCLE_ALERT_SKIPPED', unit, state: failure.kind, restarts: failure.restarts });

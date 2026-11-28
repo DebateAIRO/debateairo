@@ -325,6 +325,9 @@ GATE_PATHS = {
     # Amazon Bedrock, for OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-bedrock.md).
     'bedrock': ('/var/lib/debateai-v3-preview/provider-bedrock-authority-v1',
                 '/etc/debateai-v3-preview/provider-bedrock-go-v1.json'),
+    # NanoGPT, a second road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md).
+    'nanogpt': ('/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1',
+                '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json'),
 }
 # The retired gates' state (v1, v2) and v2's GO: hidden from every probe too.
 RETIRED_GATE_PATHS = ('/var/lib/debateai-v3-preview/provider-test-authority',
@@ -332,6 +335,11 @@ RETIRED_GATE_PATHS = ('/var/lib/debateai-v3-preview/provider-test-authority',
                       '/etc/debateai-v3-preview/provider-team-go-v2.json')
 # The halt a refused key leaves (a profile's key_refused): the key is wrong, deleted, lacks a permission or has expired.
 KEY_REFUSED_HALT = 'provider_key_refused'
+# The halt a prepaid vendor's "no credit left" leaves (a profile's no_credit): only the owner can fix it, by adding credit.
+NO_CREDIT_HALT = 'provider_no_credit'
+# A refused call halts the gate; a profile may name why, through these optional hooks (judged on the RAW reply), each
+# with the halt name it gives. The first hook that says True names the halt.
+NAMED_REFUSAL_HALTS = (('key_refused', KEY_REFUSED_HALT), ('no_credit', NO_CREDIT_HALT))
 PROBE_UNIT_PREFIX = 'debateai-preview-probe-'  # + provider + '.service': the probe's transient unit.
 # TEST-NET-1 (RFC 5737): reserved for documentation, never routed. Inside the fence an empty
 # datagram to it is refused at once; outside it leaves the process, which proves there is no fence.
@@ -1697,15 +1705,18 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
                 if on_settled is not None:  # The probe still prints what it measured.
                     on_settled({'changes': changes, 'halt_reason': None, 'response': response, 'row': row, **outcome})
                 raise ChargeBookedMax('PROVIDER_CHARGE_BOOKED_MAX')
-        # A profile may say that the vendor refused the key itself (its optional key_refused, judged on the RAW reply:
-        # Amazon Bedrock's 401 and 403). The call halts exactly as before; only the halt's name says what root must fix.
+        # A profile may say why the vendor refused the call (NAMED_REFUSAL_HALTS, judged on the RAW reply): the key itself
+        # (Amazon Bedrock's and NanoGPT's 401 and 403), or no credit left (NanoGPT's 402). The call halts exactly as
+        # before; only the halt's name says what root must fix.
         if halt_reason == 'uncertain_charge':
-            key_refused = getattr(profile, 'key_refused', None)
-            try:
-                if key_refused is not None and key_refused(status, raw_response) is True:
-                    halt_reason = KEY_REFUSED_HALT
-            except BaseException:
-                pass  # A hook that fails changes nothing: the halt keeps its name.
+            for hook_name, named in NAMED_REFUSAL_HALTS:
+                hook = getattr(profile, hook_name, None)
+                try:
+                    if hook is not None and hook(status, raw_response) is True:
+                        halt_reason = named
+                        break
+                except BaseException:
+                    pass  # A hook that fails changes nothing: the halt keeps its name.
         outcome = settle_or_halt(private, entry_id, day, changes, halt_reason, budget, now, slots)
         log_event({**event, 'model': row.model, 'status': changes['state'], 'halt_reason': halt_reason,
                    'guard_charge_usd': charge, 'elapsed_seconds': elapsed, **outcome})

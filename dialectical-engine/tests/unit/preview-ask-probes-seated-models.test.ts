@@ -1,8 +1,9 @@
-// An ask probes only the models it may seat. The API declares every reviewed model address (the register's seven), and
+// An ask probes only the models it may seat. The API declares every reviewed model address (the register's eight), and
 // it must keep refusing to start when that list differs from the register's. But a declared model that no line-up seats
-// (GPT-6 Luna before it is switched on, Qwen3.8-Flash after it was taken out) must receive nothing at an ask: no paid
-// health check through its gate, and no probe row. Everything here is the shipped preview path: the seven reviewed
-// targets, the guarded fetch over one port per gate (the Amazon gate's included, as on a server where it is installed),
+// (GPT-6 Luna, on Amazon Bedrock or NanoGPT, before it is switched on, Qwen3.8-Flash after it was taken out) must receive
+// nothing at an ask: no paid health check through its gate, and no probe row. Everything here is the shipped preview
+// path: the eight reviewed targets, the guarded fetch over one port per gate (the Amazon and NanoGPT gates' included, as
+// on a server where they are installed),
 // the discovery resolver with the preview round main.ts passes, and evaluateAskAdmission. Only the gates' answers, the
 // probe store and the clock are fakes.
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +36,9 @@ const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
 const LUNA = "us.openai.gpt-6-luna";
 const LUNA_REF = "preview:gpt-6-luna";
+/** The same model through NanoGPT, under NanoGPT's own id: declared, not seated either. */
+const LUNA_NANOGPT = "openai/gpt-6-luna";
+const LUNA_NANOGPT_REF = "preview:gpt-6-luna-nanogpt";
 const QWEN_REF = "preview:qwen-3-8-flash";
 const FREE = Object.freeze([GLM, DEEPSEEK]);
 const PREMIUM = Object.freeze([GLM, DEEPSEEK, MIMO, HAIKU]);
@@ -70,13 +74,13 @@ const FRESHNESS_MS = 600_000;
 type GateStep = "OK" | "UNBILLED" | "BILLED_500";
 
 /**
- * One port per gate, Amazon's included. Each request's model takes the next step of its script (OK once spent); every
+ * One port per gate, Amazon's and NanoGPT's included. Each request's model takes the next step of its script (OK once spent); every
  * request that reached a gate is recorded by model. `hold`, when given, keeps every answer back until it resolves.
  */
 function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}, hold?: Promise<void>) {
   const sent: string[] = [];
   const queues = new Map<string, GateStep[]>(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]));
-  const port = (provider: "deepinfra" | "anthropic" | "bedrock"): PreviewBudgetPort => ({
+  const port = (provider: "deepinfra" | "anthropic" | "bedrock" | "nanogpt"): PreviewBudgetPort => ({
     execute: async (execution) => {
       const model = (JSON.parse(execution.requestBody) as { model: string }).model;
       sent.push(model);
@@ -90,7 +94,8 @@ function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}, hold
         : JSON.stringify({ id: "seated", model, choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }] }) };
     }
   });
-  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), bedrock: port("bedrock") });
+  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), bedrock: port("bedrock"),
+    nanogpt: port("nanogpt") });
   return { sent, fetchImplementation };
 }
 
@@ -159,11 +164,12 @@ const healthy = (providerRef: string, modelId: string, probedAt: number): Provid
 });
 
 describe("an ask probes only the models it may seat", () => {
-  it("the fixture declares all seven reviewed addresses, Luna's and Qwen's among them, and seats neither", () => {
+  it("the fixture declares all eight reviewed addresses, both Lunas' and Qwen's among them, and seats none of them", () => {
     expect(TARGETS.map((target) => target.providerRef)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
     expect(TARGETS.find((target) => target.providerRef === LUNA_REF)?.model).toBe(LUNA);
+    expect(TARGETS.find((target) => target.providerRef === LUNA_NANOGPT_REF)?.model).toBe(LUNA_NANOGPT);
     expect(TARGETS.find((target) => target.providerRef === QWEN_REF)?.model).toBe(QWEN);
-    for (const roster of [FREE, PREMIUM]) for (const model of [LUNA, QWEN]) expect(roster).not.toContain(model);
+    for (const roster of [FREE, PREMIUM]) for (const model of [LUNA, LUNA_NANOGPT, QWEN]) expect(roster).not.toContain(model);
   });
 
   it.each([
@@ -175,7 +181,7 @@ describe("an ask probes only the models it may seat", () => {
     const admitted = await evaluateAskAdmission(askSettings(resolverOver({ gate, probes })), askOn(tier));
     expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(roster);
     expect([...gate.sent].sort()).toEqual([...roster].sort());
-    for (const model of [LUNA, QWEN]) expect(count(gate.sent, model)).toBe(0);
+    for (const model of [LUNA, LUNA_NANOGPT, QWEN]) expect(count(gate.sent, model)).toBe(0);
     // One row per ref of its own models (GLM's two refs share one check), none for Luna, Qwen or the other plan's models.
     expect(refsOf(probes.written)).toEqual([...refs].sort());
     expect(probes.written).toHaveLength(refs.length);
@@ -212,7 +218,7 @@ describe("an ask probes only the models it may seat", () => {
     const admitted = await evaluateAskAdmission(askSettings(resolverOver({ gate, probes }), true), askOn("premium"));
     expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual([GLM, DEEPSEEK, HAIKU]);
     expect(count(gate.sent, MIMO)).toBe(1);
-    for (const model of [LUNA, QWEN]) expect(count(gate.sent, model)).toBe(0);
+    for (const model of [LUNA, LUNA_NANOGPT, QWEN]) expect(count(gate.sent, model)).toBe(0);
     expect(probes.written.find((row) => row.providerRef === "preview:mimo-v2-6-pro"))
       .toMatchObject({ state: "ABSENT", failureCode: "PROVIDER_PROBE_UNBILLED_REFUSAL" });
     expect(refsOf(probes.written)).toEqual([...PREMIUM_REFS].sort());
@@ -235,8 +241,8 @@ describe("the preview round over a set of models", () => {
     const probes = probeStore();
     const panel = await resolverOver({ gate, probes })();
     expect(panel.map((member) => member.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
-    expect([...new Set(gate.sent)].sort()).toEqual([GLM, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA].sort());
-    expect(gate.sent).toHaveLength(6);
+    expect([...new Set(gate.sent)].sort()).toEqual([GLM, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_NANOGPT].sort());
+    expect(gate.sent).toHaveLength(7);
   });
 
   it("a Free and a Premium ask at the same moment send each model they share one request", async () => {

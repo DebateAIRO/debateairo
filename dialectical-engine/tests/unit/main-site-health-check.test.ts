@@ -865,7 +865,7 @@ describe('GATESTATE (6.2) and the morning look of 6b', () => {
   const GATESTATE = script('GATESTATE');
   const runGates = (status: string) => bash([
     'set -euo pipefail',
-    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GBR=/g/bedrock; PBR=/p/bedrock',
+    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GBR=/g/bedrock; PBR=/p/bedrock; GNG=/g/nanogpt; PNG=/p/nanogpt',
     `gs() { case "$1" in /g/bedrock) printf '%s\\n' '{"window_open":true,"today_spend_usd":"amount-mark"}';; *) printf '%s\\n' '${status}';; esac; }`,
     ...GATESTATE.filter(line => line !== NAMES_LINE)
   ].join('\n'));
@@ -878,11 +878,12 @@ describe('GATESTATE (6.2) and the morning look of 6b', () => {
       'anthropic gate: state halted; window open false',
       'perplexity gate: state halted; window open false',
       'bedrock gate: unread',
+      'nanogpt gate: state halted; window open false',
       'GATESTATE_DONE'
     ]);
   });
 
   it('the morning list says that an assistant uses GATESTATE and the owner may use GATES', () => {
-    expect(flat(runbook)).toContain('Every morning while 6b is open: OPENCHECK, the four spending gates (6.2), AICHECK (6b.1), the Public tab and the report mails. An assistant that runs the morning look uses GATESTATE, which prints no amount; you may use GATES, whose amounts stay on your screen.');
+    expect(flat(runbook)).toContain('Every morning while 6b is open: OPENCHECK, the five spending gates (6.2), AICHECK (6b.1), the Public tab and the report mails. An assistant that runs the morning look uses GATESTATE, which prints no amount; you may use GATES, whose amounts stay on your screen.');
   });
 });

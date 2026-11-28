@@ -519,7 +519,11 @@ class DeepInfraProfile:
                                          call's reservation; True books the call at its reservation
                                          (settled_reserved_max, reason charge_unreported) and the gate stays
                                          active. A profile without it accounts every such reply as before (halt)
-      probe_body(row) -> dict            the probe's tiny request (max_tokens <= 1024), with the row's sampling
+      key_refused(status, response) -> bool  OPTIONAL: asked of a refused call that halts; True names the halt
+                                         provider_key_refused (BedrockProfile, NanoGptProfile)
+      no_credit(status, response) -> bool  OPTIONAL: the same, for a prepaid account with no credit left; True names
+                                         the halt provider_no_credit (NanoGptProfile)
+      probe_body(row) -> dict           the probe's tiny request (max_tokens <= 1024), with the row's sampling
       reply_text(response) -> str|None   answer or error text, for the probe's short excerpt
     A profile whose rows carry request_usd (PerplexityProfile, plan 2026-10-30 task W1-1) prices per request instead:
     its reservation_prices and ceiling_prices are (0, 0), and its account() charges exactly the row's request_usd for a
@@ -546,8 +550,8 @@ class DeepInfraProfile:
     final_writer_per_call_cap_usd = Decimal('0.75')
     redaction_patterns = ()  # DeepInfra keys have no fixed shape; the key itself and Bearer are always blanked.
     # No fixed shape either, but never another provider's key (Anthropic sk-ant-, Google AIza, Perplexity pplx-: plan
-    # 2026-10-30 task W1-1; Amazon Bedrock ABSK and bedrock-api-key-).
-    key_pattern = r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-)[!-~]{16,512}'
+    # 2026-10-30 task W1-1; Amazon Bedrock ABSK and bedrock-api-key-; NanoGPT sk-nano-).
+    key_pattern = r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-|sk-nano-)[!-~]{16,512}'
     # Reviewed sampling (2026-10-12): the members a row may set, in the order the app's body carries them.
     sampling_keys = ('temperature', 'top_p', 'top_k')
     # Spec 2026-10-12 section 4.1: the words a row's menu may hold. None is no reasoning_effort member at all (the
@@ -1644,16 +1648,20 @@ class BedrockProfile(DeepInfraProfile):
             return 'token_total', None
         return None, (prompt, write, read, completion, reasoning, output)
 
+    def uncertain(self, reason, response):
+        """The accounting of a reply this profile cannot price: the check it failed and the reply's outline. The dearest
+        prices stay in the entry, so a reply booked unread is weighed at them (bookable_unreported)."""
+        return {'input_usd_per_m': str(self.UPPER_HOLD_PRICES[0]), 'output_usd_per_m': str(self.UPPER_HOLD_PRICES[1]),
+                'prompt_tokens': None, 'completion_tokens': None, 'total_tokens': None, 'cached_tokens': None,
+                'reasoning_tokens': None, 'usage_valid': False, 'configured_price_cost_usd': None,
+                'provider_estimated_cost_usd': None, 'guard_charge_usd': None,
+                'cost_basis': 'unknown; full reservation retained', 'invalid_reason': reason,
+                'reply_shape': reply_outline(response)}
+
     def account(self, response, row, moment):
         reason, counts = self.usage_check(response)
         if counts is None:
-            # The dearest prices stay in the entry, so a reply booked unread is weighed at them (bookable_unreported).
-            return {'input_usd_per_m': str(self.UPPER_HOLD_PRICES[0]), 'output_usd_per_m': str(self.UPPER_HOLD_PRICES[1]),
-                    'prompt_tokens': None, 'completion_tokens': None, 'total_tokens': None, 'cached_tokens': None,
-                    'reasoning_tokens': None, 'usage_valid': False, 'configured_price_cost_usd': None,
-                    'provider_estimated_cost_usd': None, 'guard_charge_usd': None,
-                    'cost_basis': 'unknown; full reservation retained', 'invalid_reason': reason,
-                    'reply_shape': reply_outline(response)}
+            return self.uncertain(reason, response)
         prompt, write, read, completion, reasoning, output = counts
         step = self.step_for(prompt)
         charge = (Decimal(prompt - write - read) * step.input_usd_per_m + Decimal(write) * step.cache_write_usd_per_m
@@ -1713,10 +1721,176 @@ class BedrockProfile(DeepInfraProfile):
         return body
 
 
+# NanoGPT's Chat Completions reply for OpenAI's GPT-6 Luna, as seven real replies showed it. The usage members it sends,
+# and the splits inside its two details objects. A member outside these sets halts: a new member may be a new way to bill.
+NANOGPT_USAGE_KEYS = frozenset({'prompt_tokens', 'completion_tokens', 'total_tokens', 'reasoning_tokens',
+                                'prompt_tokens_details', 'completion_tokens_details', 'cache_creation_input_tokens',
+                                'cache_read_input_tokens', 'input_tokens', 'citation_tokens', 'num_search_queries',
+                                'cost', 'currency'})
+NANOGPT_PROMPT_DETAIL_KEYS = frozenset({'cache_write_tokens', 'cached_tokens', 'audio_tokens'})
+NANOGPT_COMPLETION_DETAIL_KEYS = frozenset({'reasoning_tokens', 'audio_tokens', 'accepted_prediction_tokens',
+                                            'rejected_prediction_tokens'})
+# Counts at the top of usage beside prompt_tokens and completion_tokens. Each is a whole number; a missing or null one is 0.
+NANOGPT_TOP_COUNTS = ('total_tokens', 'reasoning_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens',
+                      'input_tokens', 'citation_tokens', 'num_search_queries')
+# Kinds of work a text-only request without web search never asks for, each billed its own way: they must be 0.
+NANOGPT_UNPRICED_PROMPT_DETAILS = ('audio_tokens',)
+NANOGPT_UNPRICED_COMPLETION_DETAILS = ('audio_tokens', 'accepted_prediction_tokens', 'rejected_prediction_tokens')
+NANOGPT_UNPRICED_COUNTS = ('citation_tokens', 'num_search_queries')
+# How far NanoGPT's own figure may sit above the gate's sum before the gate takes its own prices for stale: one nano-USD,
+# the smallest amount the gate's records keep. NanoGPT writes its figure as a float, which can be a hair off the sum.
+NANOGPT_COST_TOLERANCE_USD = Decimal('0.000000001')
+
+
+class NanoGptProfile(BedrockProfile):
+    """NanoGPT (nano-gpt.com), OpenAI-compatible Chat Completions, Bearer key. One reviewed row, OpenAI's GPT-6 Luna, which
+    NanoGPT passes on to a company it does not name. Most rules are BedrockProfile's: the same request body, two price
+    steps by prompt size, a prompt cache that writes without being asked (seen in a real reply: 5,207 of 5,210 prompt
+    tokens written at the dearer cache-write price), so every input token is reserved at the cache-write price of the step
+    its size can reach and a reply is settled at the real prices. What differs:
+
+    Key: sk-nano- and a lower-case UUID. A management token (sk-nano-mgmt-...) and NanoGPT's older bare-UUID key are
+    refused before anything is reserved.
+
+    Usage (usage_check): NanoGPT reports some counts twice: cache_creation_input_tokens and
+    prompt_tokens_details.cache_write_tokens, cache_read_input_tokens and prompt_tokens_details.cached_tokens,
+    reasoning_tokens and completion_tokens_details.reasoning_tokens. Two copies that are both there must agree. A route
+    may leave one copy out (a real reply had the cache write at the top but not in the details), so a missing or null
+    copy says nothing: the other one counts, and with neither the count is 0. prompt_tokens
+    holds the plain, written and read tokens; input_tokens, when present, is the plain part alone. completion_tokens holds
+    the reasoning tokens, so total_tokens, when present, is prompt + completion, and the reasoning is never more than the
+    completion. A citation or web-search count, an audio or prediction count above 0, a currency other than USD, a service
+    tier other than "default", or a member this profile does not know, makes the reply uncertain and the gate halts; the
+    ledger entry names the failed check.
+
+    Cost: NanoGPT also reports what the call cost (usage.cost, and again in its own pricing note). The gate charges its
+    own sum at the list prices and records NanoGPT's figure beside it. When NanoGPT's figure is more than one nano-USD
+    above the gate's sum, the gate's prices are out of date and a call could cost more than it set aside: the reply is
+    uncertain (cost_above_list_price) and the gate halts. A reply without a cost, or with one that is not a plain amount,
+    halts too. Amounts are read through their text into Decimals, never added as floats.
+
+    Refusals: as BedrockProfile's (429, 503 and 529 unbilled and busy; 401 and 403 halt as provider_key_refused; 400
+    and 404 halt under the general name), plus 402: NanoGPT is prepaid, and a 402 says the credit is too low for the
+    call. It bills nothing, but no call can pass until the owner adds credit, so the gate halts under its own name,
+    provider_no_credit (no_credit).
+    """
+    name = 'nanogpt'
+    host = 'api.nano-gpt.com'
+    path = '/api/v1/chat/completions'
+    # Every NanoGPT credential shape (API keys and management tokens) is blanked in a reply.
+    redaction_patterns = (r'sk-nano-[A-Za-z0-9_-]+',)
+    key_pattern = r'sk-nano-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+    settlement_steps = (
+        BedrockPriceStep('up_to_272k', 272000, Decimal('0.10'), Decimal('0.125'), Decimal('0.01'), Decimal('0.50')),
+        BedrockPriceStep('over_272k', None, Decimal('0.20'), Decimal('0.25'), Decimal('0.02'), Decimal('0.75')))
+    # The upper step's hold: its cache-write price for every input token, and its output price.
+    UPPER_HOLD_PRICES = (Decimal('0.25'), Decimal('0.75'))
+    rows = {row.model: row for row in (
+        # The row's input price is the lower step's cache-write price (the hold price), not the plain input price.
+        ModelRow('openai/gpt-6-luna', 'OpenAI', Decimal('0.125'), Decimal('0.50'), 32768,
+                 ('high', 'medium', 'low', 'none'), False, final_writer_output_bound=128000),)}
+
+    def usage_check(self, response):
+        """(None, (prompt, cache write, cache read, completion, reasoning, billed output)) for a reply whose usage this
+        profile fully understands, else (the name of the check it failed, None). See the class docstring."""
+        if not isinstance(response, dict):
+            return 'not_an_object', None
+        if response.get('service_tier') not in (None, 'default'):
+            return 'service_tier', None
+        usage = response.get('usage')
+        if not isinstance(usage, dict):
+            return 'usage_missing', None
+        if not set(usage) <= NANOGPT_USAGE_KEYS:
+            return 'usage_unknown_field', None
+        prompt, completion = usage.get('prompt_tokens'), usage.get('completion_tokens')
+        if not (integer(prompt) and integer(completion)) \
+                or not all(usage.get(name) is None or integer(usage[name]) for name in NANOGPT_TOP_COUNTS):
+            return 'token_counts', None
+        top = {name: usage.get(name) or 0 for name in NANOGPT_TOP_COUNTS}
+        prompt_split = bedrock_split(usage.get('prompt_tokens_details'), NANOGPT_PROMPT_DETAIL_KEYS,
+                                     NANOGPT_UNPRICED_PROMPT_DETAILS)
+        if prompt_split is None:
+            return 'prompt_tokens_details', None
+        completion_split = bedrock_split(usage.get('completion_tokens_details'), NANOGPT_COMPLETION_DETAIL_KEYS,
+                                         NANOGPT_UNPRICED_COMPLETION_DETAILS)
+        if completion_split is None:
+            return 'completion_tokens_details', None
+        if any(top[name] != 0 for name in NANOGPT_UNPRICED_COUNTS):
+            return 'search_counts', None
+        if usage.get('currency') != 'USD':
+            return 'currency', None
+        # Presence is read from the reply itself: bedrock_split turns a null copy into 0, which would look like a count.
+        inside = usage.get('prompt_tokens_details') or {}
+        write = self.twin_count(usage.get('cache_creation_input_tokens'), inside.get('cache_write_tokens'))
+        if write is None:
+            return 'cache_write_counts', None
+        read = self.twin_count(usage.get('cache_read_input_tokens'), inside.get('cached_tokens'))
+        if read is None:
+            return 'cache_read_counts', None
+        if write + read > prompt:
+            return 'cache_counts', None
+        if usage.get('input_tokens') is not None and usage['input_tokens'] != prompt - write - read:
+            return 'input_tokens', None
+        if usage.get('total_tokens') is not None and usage['total_tokens'] != prompt + completion:
+            return 'token_total', None
+        reasoning = self.twin_count(usage.get('reasoning_tokens'),
+                                    (usage.get('completion_tokens_details') or {}).get('reasoning_tokens'))
+        if reasoning is None or reasoning > completion:
+            return 'reasoning_counts', None
+        return None, (prompt, write, read, completion, reasoning, completion)
+
+    @staticmethod
+    def twin_count(first, second):
+        """One count NanoGPT reports in two places, both already checked to be whole numbers or null: the copy that is
+        there (a missing or null copy says nothing), 0 when neither is, None when both are there and differ."""
+        present = [value for value in (first, second) if value is not None]
+        if len(present) == 2 and present[0] != present[1]:
+            return None
+        return present[0] if present else 0
+
+    @staticmethod
+    def reported_cost(response):
+        """(None, the largest cost the reply reports anywhere) when usage.cost is a plain number and every other cost
+        member is a plain amount; else (the name of the check it failed, None). Each amount is read through its text into a
+        Decimal (decimal_amount), so a float such as 0.0006536749999999999 stays exactly what NanoGPT wrote."""
+        cost = response['usage'].get('cost')
+        if cost is None:
+            return 'cost_missing', None
+        found = reported_costs(response)
+        if isinstance(cost, bool) or not isinstance(cost, (int, float, Decimal)) or decimal_amount(cost) is None \
+                or not found:
+            return 'cost_unreadable', None
+        return None, max(found)
+
+    def account(self, response, row, moment):
+        """BedrockProfile's charge at this profile's list prices, checked against NanoGPT's own figure."""
+        reason, counts = self.usage_check(response)
+        if counts is None:
+            return self.uncertain(reason, response)
+        reason, reported = self.reported_cost(response)
+        if reported is None:
+            return self.uncertain(reason, response)
+        accounting = super().account(response, row, moment)
+        if reported - Decimal(accounting['guard_charge_usd']) > NANOGPT_COST_TOLERANCE_USD:
+            return self.uncertain('cost_above_list_price', response)
+        return {**accounting, 'provider_estimated_cost_usd': format(reported, 'f'),
+                'cost_basis': "NanoGPT list prices at the prompt-size step; NanoGPT's own reported cost is not above them"}
+
+    def no_credit(self, status, response):
+        """True for a 402 with a JSON error and no billing key or token count anywhere: NanoGPT's prepaid credit is too low
+        for the call. Both of NanoGPT's shapes count: an error object, and the older error text with the balance the call
+        needed beside it (requiredBalance, which is not a bill). The gate halts as for any refused request, under a halt
+        name that says the owner must add credit."""
+        return (status == 402 and isinstance(response, dict) and bool(response.get('error'))
+                and not names_any_key(response, BILLED_KEYS)
+                and not names_any_key_prefixed(response, 'tokens_')
+                and not names_any_key_suffixed(response, '_tokens'))
+
+
 # The providers this gate can serve. Google is a reserved name: a GO naming it is refused until
 # its reviewed profile is added here.
 PROFILES = {profile.name: profile for profile in (DeepInfraProfile(), AnthropicProfile(), PerplexityProfile(),
-                                                  BedrockProfile())}
+                                                  BedrockProfile(), NanoGptProfile())}
 
 
 class HttpsTransport:

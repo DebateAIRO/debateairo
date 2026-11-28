@@ -73,12 +73,17 @@ NOTICE_KINDS = NOTICE_KINDS + ('perplexity-halted',)
 # The Amazon Bedrock gate's halt watcher passes --notice bedrock-halted (README-bedrock.md), with its own unbilled and
 # booked notices.
 NOTICE_KINDS = NOTICE_KINDS + ('bedrock-halted',)
+# The NanoGPT gate's halt watcher passes --notice nanogpt-halted (README-nanogpt.md), with its own unbilled and booked
+# notices.
+NOTICE_KINDS = NOTICE_KINDS + ('nanogpt-halted',)
 # Each gate's own daily unbilled notice, by its halt kind. Google is parked: none.
 UNBILLED_KINDS = {'gate-halted': 'gate-unbilled', 'anthropic-halted': 'anthropic-unbilled',
-                  'perplexity-halted': 'perplexity-unbilled', 'bedrock-halted': 'bedrock-unbilled'}
+                  'perplexity-halted': 'perplexity-unbilled', 'bedrock-halted': 'bedrock-unbilled',
+                  'nanogpt-halted': 'nanogpt-unbilled'}
 # Each gate's own booked-at-maximum notice (owner ruling 2026-10-12), by its halt kind. Google: none.
 BOOKED_KINDS = {'gate-halted': 'gate-booked', 'anthropic-halted': 'anthropic-booked',
-                'perplexity-halted': 'perplexity-booked', 'bedrock-halted': 'bedrock-booked'}
+                'perplexity-halted': 'perplexity-booked', 'bedrock-halted': 'bedrock-booked',
+                'nanogpt-halted': 'nanogpt-booked'}
 BOOKED_STATE_NAME = 'announced-booked.json'
 
 
