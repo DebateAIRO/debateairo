@@ -69,6 +69,7 @@
     "billing:invoice": "tsx apps/api/src/billing/invoice-cli.ts",
     "billing:withdraw": "tsx apps/api/src/billing/withdraw-cli.ts",
     "billing:refund-done": "tsx apps/api/src/billing/refund-done-cli.ts",
+    "billing:order-end": "tsx apps/api/src/billing/order-end-cli.ts",
     "billing:check": "tsx apps/api/src/billing/check-cli.ts",
     "billing:renewal-resume": "tsx apps/api/src/billing/renewal-resume-cli.ts",
     "billing:netopia-sandbox": "tsx tools/billing/netopia-sandbox.ts",

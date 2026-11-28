@@ -501,6 +501,10 @@ describe("P3-01 production database-principal manifest", () => {
         // API's own EnvironmentFile, under systemd-run, and writes only billing rows that principal already writes
         // (billing.charge_event and billing.outbox, since 0093 granted to debateai_billing_runtime); no privilege is added.
         { component: "apps/api:billing-refund-done-cli", environmentKey: "DATABASE_URL", purpose: "BILLING_REFUND_DONE_OPERATOR_COMMAND", binding: "WIRED", condition: "package script billing:refund-done" },
+        // The owner's order-end command (`pnpm billing:order-end`) runs as the API, with the API's own EnvironmentFile,
+        // under systemd-run, and appends only billing.subscription_event rows (ENDED), which that principal already
+        // writes; no privilege is added.
+        { component: "apps/api:billing-order-end-cli", environmentKey: "DATABASE_URL", purpose: "BILLING_ORDER_END_OPERATOR_COMMAND", binding: "WIRED", condition: "package script billing:order-end" },
         // Paid plans, Task P16b: the owner's tax summary (`pnpm billing:tax-summary`)
         // runs as the API under systemd-run on a READ-ONLY one-connection pool
         // (billing rows and the register's taxAuthorities row); it writes nothing.

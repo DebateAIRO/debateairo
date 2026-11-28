@@ -1131,6 +1131,14 @@
           "condition": "package script billing:refund-done"
         },
         {
+          "component": "apps/api:billing-order-end-cli",
+          "sourceFile": "apps/api/src/billing/order-end-cli.ts",
+          "environmentKey": "DATABASE_URL",
+          "purpose": "BILLING_ORDER_END_OPERATOR_COMMAND",
+          "binding": "WIRED",
+          "condition": "package script billing:order-end"
+        },
+        {
           "component": "apps/api:billing-tax-summary-cli",
           "sourceFile": "apps/api/src/billing/tax-summary-cli.ts",
           "environmentKey": "DATABASE_URL",
