@@ -2433,7 +2433,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         ? anthropicBody
         : JSON.stringify({
         model: this.#options.model,
-        // The answer limit's member name follows the reviewed row (Amazon Bedrock: max_completion_tokens).
+        // The answer limit's member name follows the reviewed row (Amazon Bedrock and NanoGPT: max_completion_tokens).
         [previewOutputTokensMember(this.#options.endpoint, this.#options.model)]: attemptTokenCeiling,
         ...attemptThinking.wire,
         ...previewSamplingMembers(this.#options.endpoint, this.#options.model),

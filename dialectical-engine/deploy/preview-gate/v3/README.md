@@ -97,8 +97,8 @@ What is new in v3:
 
 ### Money: DeepInfra's share of the team total
 
-The owner sets one daily team limit, split into one pot per provider, each with its own gate: DeepInfra, Anthropic and
-Perplexity (web search). Google is parked. **Every limit is the owner's and lives only on the server: this repository is
+The owner sets one daily team limit, split into one pot per provider, each with its own gate: DeepInfra, Anthropic,
+Perplexity (web search), Amazon Bedrock and NanoGPT (both for OpenAI's GPT-6 Luna). Google is parked. **Every limit is the owner's and lives only on the server: this repository is
 public, so no README, comment or test here states one (R22 decision 18).** Each pot and each day's call count is in that
 gate's GO file; the two caps below are in the caps file.
 
@@ -107,6 +107,8 @@ gate's GO file; the two caps below are in the caps file.
 | DeepInfra (this gate) | in its GO | in its GO | 10 | this README |
 | Anthropic (Claude Haiku) | in its GO | in its GO | 2 | its own gate: README-anthropic.md |
 | Perplexity (web search, $0.001 a search) | in its GO | in its GO | 10 | its own gate: README-perplexity.md |
+| Amazon Bedrock (GPT-6 Luna) | in its GO | in its GO | 4 | its own gate: README-bedrock.md |
+| NanoGPT (GPT-6 Luna) | in its GO | in its GO | in its GO | its own gate: README-nanogpt.md |
 | Google | none | - | - | parked; the split is set again if it comes back |
 
 The gate itself keeps the team total:
@@ -600,7 +602,7 @@ or spent).
 
 ```sh
 P=/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3; GO=/etc/debateai-v3-preview/provider-deepinfra-go-v3.json; A=/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py
-systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-deepinfra -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf) -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model deepseek-ai/DeepSeek-V4.1-Flash
+systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-deepinfra -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf) -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 -/etc/debateai-v3-preview/provider-nanogpt-go-v1.json -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model deepseek-ai/DeepSeek-V4.1-Flash
 ```
 
 For MiMo, use `--model XiaomiMiMo/MiMo-V2.6-Pro` instead; for Qwen, `--model Qwen/Qwen3.8-Flash`.
@@ -875,7 +877,7 @@ copy the half-new state and point `B` at that copy. Then finish that gate's rema
 copy folder for a way back is that gate's `/root/preview-archive/redeploy-<time>-<gate folder>` with the latest time
 before the `halted_at` its `status` prints (`ls -d /root/preview-archive/redeploy-*-<gate folder>` lists them, oldest
 first; older ones come from earlier redeploys). The Amazon gate's install (README-bedrock.md), cut between its steps 6
-and 7: run step 7.
+and 7: run step 7. The same for the NanoGPT gate's install (README-nanogpt.md).
 
 Restart the runner only after BOTH gates are `active`: the runner reads each gate's number of calls
 at once once, at start-up, from the gate's `/remaining`. A gate it cannot read then runs ONE call at

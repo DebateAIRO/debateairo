@@ -5,7 +5,7 @@
 // carries no working notes (line numbers of other guides, one night's release); it prints no amount and no address; the
 // STOP words RESTART_LOOK can print are each explained, and the three it lets the owner accept are the guide's three.
 // The owner's runbook (deploy/preview-auth-dev/v1/MAIN-SITE.md) and the release guide point at the section, and the
-// runbook's GATESTATE (6.2) shows the four gates' states without an amount.
+// runbook's GATESTATE (6.2) shows the five gates' states without an amount.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -263,9 +263,9 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     expect(gates).toContain('[ "$(svc "$GN")" = active ]');
     const run = (halted: Readonly<Record<string, string>>, pxn = 'named', down = '') => bash([
       'set -euo pipefail', lineOf(UP, "BAD=''; bad()"), lineOf(UP, "ASK=''; ask()"), lineOf(UP, "NORUN=''"),
-      `PXN='${pxn}'; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GBR=bedrock; PBR=p`,
+      `PXN='${pxn}'; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GBR=bedrock; PBR=p; GNG=nanogpt; PNG=p`,
       `svc() { case " ${down} " in *" $1 "*) echo inactive;; *) echo active;; esac; }`,
-      'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; *) svc bedrock;; esac; }',
+      'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; debateai-preview-bedrock-budget) svc bedrock;; *) svc nanogpt;; esac; }',
       `gs() { case "$1" in ${Object.entries(halted).map(([gate, status]) => `${gate}) printf '%s\\n' '${status}';;`).join(' ')} *) printf '%s\\n' '{"state":"active","window_open":true,"in_flight":0}';; esac; }`,
       `gatesok() { [ -z '${Object.keys(halted).join(' ')}' ]; }`,
       gates, lineOf(UP, 'gatesok || bad gates'),
@@ -276,13 +276,16 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     const WAITS = 'BAD (runner): not started: it waits for: gates (the BAD lines above come first)';
     expect(run({}).lines.at(-1)).toBe('WOULD START THE RUNNER');
     const deepinfra = run({ deepinfra: HALTED });
-    expect(deepinfra.lines).toContain('BAD (gates): the deepinfra gate is halted with its window open true (reason a reason): its reason is read first; it is re-opened only on the owner\'s yes (PWOFF1\'s gatesok needs all four)');
+    expect(deepinfra.lines).toContain('BAD (gates): the deepinfra gate is halted with its window open true (reason a reason): its reason is read first; it is re-opened only on the owner\'s yes (PWOFF1\'s gatesok needs all five)');
     expect(deepinfra.lines.at(-1)).toBe(WAITS);
     expect(run({ anthropic: CLOSED }).lines.at(-1)).toBe(WAITS);
     expect(run({ perplexity: HALTED }).lines.at(-1)).toBe(WAITS);
     expect(run({ perplexity: HALTED }, 'not named').lines.at(-1)).toBe('WOULD START THE RUNNER');
     // The Amazon gate does not hold the runner: it is not needed for debates before "Switch it on".
     expect(run({ bedrock: CLOSED }).lines.at(-1)).toBe('WOULD START THE RUNNER');
+    // Nor does the NanoGPT gate, closed or with its service down.
+    expect(run({ nanogpt: CLOSED }).lines.at(-1)).toBe('WOULD START THE RUNNER');
+    expect(run({}, 'named', 'nanogpt').lines.at(-1)).toBe('WOULD START THE RUNNER');
     // A halted gate whose service is also down is named once.
     expect(run({ deepinfra: HALTED }, 'named', 'deepinfra').lines.at(-1)).toBe(WAITS);
   });
@@ -327,16 +330,16 @@ describe('the guides around it', () => {
 });
 
 describe('GATESTATE (MAIN-SITE.md 6.2)', () => {
-  /** GATESTATE with the names file replaced by the four gates' names and a status that carries amount marks. */
+  /** GATESTATE with the names file replaced by the five gates' names and a status that carries amount marks. */
   const run = (status: string) => bash([
     'set -euo pipefail',
-    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GBR=/g/bedrock; PBR=/p/bedrock',
+    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GBR=/g/bedrock; PBR=/p/bedrock; GNG=/g/nanogpt; PNG=/p/nanogpt',
     `gs() { case "$1" in /g/perplexity) return 1;; esac; printf '%s\\n' '${status}'; }`,
     ...GATESTATE.filter(line => line !== NAMES_LINE)
   ].join('\n'));
 
   it('prints each gate\'s state and whether its window is open, never an amount, and unread for a gate it cannot read', () => {
-    expect(GATESTATE.slice(0, 3)).toEqual(['set -euo pipefail', NAMES_LINE, '# GATESTATE: the four spending gates, each with its state and whether its window is open; never an amount (read-only).']);
+    expect(GATESTATE.slice(0, 3)).toEqual(['set -euo pipefail', NAMES_LINE, '# GATESTATE: the five spending gates, each with its state and whether its window is open; never an amount (read-only).']);
     const out = run(JSON.stringify({ state: 'active', window_open: true, daily_budget_usd: 'amount-mark-daily', today_spend_usd: 'amount-mark-spent', remaining_today_usd: 'amount-mark-left', in_flight: 0 }));
     expect(out.status).toBe(0);
     expect(out.out).not.toContain('amount-mark');
@@ -345,8 +348,9 @@ describe('GATESTATE (MAIN-SITE.md 6.2)', () => {
       'anthropic gate: state active; window open true',
       'perplexity gate: unread',
       'bedrock gate: state active; window open true',
+      'nanogpt gate: state active; window open true',
       'GATESTATE_DONE'
     ]);
-    expect(flat(runbook)).toContain('use GATESTATE instead: for each of the four gates it prints only its state and whether its window is open, never an amount.');
+    expect(flat(runbook)).toContain('use GATESTATE instead: for each of the five gates it prints only its state and whether its window is open, never an amount.');
   });
 });

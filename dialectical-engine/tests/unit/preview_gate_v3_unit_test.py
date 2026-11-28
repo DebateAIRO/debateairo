@@ -203,6 +203,8 @@ class UnitFileTests(unittest.TestCase):
                                                         '-/etc/debateai-v3-preview/provider-perplexity-go-v1.json',
                                                         '-/var/lib/debateai-v3-preview/provider-bedrock-authority-v1',
                                                         '-/etc/debateai-v3-preview/provider-bedrock-go-v1.json',
+                                                        '-/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1',
+                                                        '-/etc/debateai-v3-preview/provider-nanogpt-go-v1.json',
                                                         '-/var/lib/debateai-v3-preview/provider-google-authority-v1',
                                                         '-/etc/debateai-v3-preview/provider-google-go-v1.json'})
         self.assertLessEqual(set(v2_hidden), set(hidden))
@@ -278,12 +280,12 @@ class UnitFileTests(unittest.TestCase):
         self.assertTrue(gate.CAPS_PATH.startswith('/etc/debateai-v3-preview/'))
         # Its folder is one the gates already read, and nothing hides it from a gate (the units that serve) or a probe.
         units = sorted((V3 / 'systemd').glob('*-budget.service'))
-        self.assertEqual(len(units), 4)
+        self.assertEqual(len(units), 5)
         for unit in units:
             for hidden in (' '.join(values(unit, 'InaccessiblePaths')) or '').split():
                 with self.subTest(unit=unit.name, hidden=hidden):
                     self.assertFalse(gate.CAPS_PATH.startswith(hidden.lstrip('-')), hidden)
-        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md'):
+        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md', 'README-bedrock.md', 'README-nanogpt.md'):
             for line in (V3 / name).read_text().splitlines():
                 if line.startswith('systemd-run') and ' probe ' in line:
                     self.assertNotIn(gate.CAPS_PATH, line)

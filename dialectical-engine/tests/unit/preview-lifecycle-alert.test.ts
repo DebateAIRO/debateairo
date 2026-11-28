@@ -706,6 +706,58 @@ describe('spending-gate notices', () => {
     expect(b.sent[0]!).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1');
   });
 
+  it('the NanoGPT gate has its own four notices, and no credit or a refused key says what to do first', async () => {
+    const halted = 'debateai-preview-notice@nanogpt-halted-uncertain_charge.service';
+    expect(alert.parseAlertArgs(['--notice', 'nanogpt-halted-uncertain_charge'])).toEqual({ unit: halted, test: false, notice: { kind: 'nanogpt-halted', code: 'uncertain_charge', unit: halted } });
+    expect(alert.parseAlertArgs(['--notice', 'nanogpt-addresses-mismatch'])).toMatchObject({ notice: { kind: 'nanogpt-addresses', code: 'mismatch' } });
+    expect(alert.parseAlertArgs(['--notice', 'nanogpt-unbilled-3_2026_11_28'])).toMatchObject({ notice: { kind: 'nanogpt-unbilled', code: '3_2026_11_28' } });
+    expect(alert.parseAlertArgs(['--notice', 'nanogpt-booked-1_2026_11_28'])).toMatchObject({ notice: { kind: 'nanogpt-booked', code: '1_2026_11_28' } });
+    for (const name of ['nanogpt-halted-Bad', 'nanogpt-unbilled-x_2026_11_28', 'nanogpt-booked-1_2026_02_31', 'nanogpt-other-x']) {
+      expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+    }
+    const activate = '  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json';
+    const mailOf = async (code: string) => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a halt notice reads no journal'); } });
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', `nanogpt-halted-${code}`]), layout, deps: h.deps });
+      return h.sent[0]!;
+    };
+    const mail = await mailOf('uncertain_charge');
+    expect(mail).toContain('Subject: Preview: NanoGPT spending gate stopped: uncertain_charge');
+    expect(mail).toContain('Check the reason first');
+    expect(mail).not.toMatch(/run out of credit|refused the key/);
+    expect(mail).toContain(activate);
+    expect(mail).toContain('systemctl status debateai-preview-nanogpt-budget.service');
+    expect(mail).not.toMatch(/\$|usd|deepinfra|anthropic|perplexity|bedrock|amazon/i);
+    // NanoGPT is paid in advance: the halt for no credit says, in plain words, to add credit first and then re-open.
+    const credit = (await mailOf('provider_no_credit')).replace(/\s+/g, ' ');
+    expect(credit).toContain('Subject: Preview: NanoGPT spending gate stopped: provider_no_credit');
+    expect(credit).toContain('The NanoGPT account has run out of credit.');
+    expect(credit).toContain('First add credit in the NanoGPT account (deploy/preview-gate/v3/README-nanogpt.md, "Add credit").');
+    expect(credit).toContain('Then re-open it with the one command below.');
+    expect(credit).not.toContain('Check the reason first');
+    expect(credit).not.toMatch(/\$|usd/i);
+    const key = (await mailOf('provider_key_refused')).replace(/\s+/g, ' ');
+    expect(key).toContain('NanoGPT refused the key: it is wrong or was deleted. Put a new key in first');
+    expect(key).toContain('"A new key"');
+    expect(key).not.toContain('run out of credit');
+    for (const text of [credit, key]) expect(text).toContain(activate.trim());
+    const asked: string[] = [];
+    const second = server();
+    const g = harness(second, { ...notMe, readJournal: async (name: string) => { asked.push(name); return ['{"status": "refused", "error": "NANOGPT_ADDRESSES_CHANGED", "new": ["203.0.113.9"]}']; } });
+    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'nanogpt-addresses-mismatch']), layout: second, deps: g.deps });
+    expect(asked).toEqual(['debateai-preview-nanogpt-addresses.service']);
+    const update = g.sent[0]!;
+    expect(update).toContain('Subject: Preview: NanoGPT gate address list needs an update (mismatch)');
+    expect(update).not.toContain('203.0.113.9');
+    expect(update).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/nanogpt_addresses.py update --dropin /etc/systemd/system/debateai-preview-nanogpt-budget.service.d/50-nanogpt-addresses.conf && systemctl restart debateai-preview-nanogpt-budget');
+    const third = server();
+    const b = harness(third, { ...notMe, readJournal: async () => { throw new Error('a booked notice reads no journal'); } });
+    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'nanogpt-booked-1_2026_11_28']), layout: third, deps: b.deps });
+    expect(b.sent[0]!).toContain('Subject: Preview: NanoGPT gate: 1 call booked at its maximum today (2026-11-28)');
+    expect(b.sent[0]!).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1');
+  });
+
   // 2026-10-12 ruling: a high daily count of unbilled refusals ALERTS (once a day per gate), never halts.
   describe('daily unbilled-refusal alert', () => {
     const deepinfra = 'debateai-preview-notice@gate-unbilled-100_2026_10_12.service';

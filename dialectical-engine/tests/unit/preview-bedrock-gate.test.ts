@@ -71,10 +71,11 @@ const lunaBody = (change: Record<string, unknown> = {}) =>
 
 describe("the Amazon Bedrock row equals its parity file and keeps the per-call caps", () => {
   it("is a provider-keyed addition: the five earlier rows first, then GPT-6 Luna", () => {
-    expect(PREVIEW_PROVIDER_NAMES).toEqual(["deepinfra", "anthropic", "bedrock"]);
+    // A later provider's rows and refs follow (NanoGPT, tests/unit/preview-nanogpt-gate.test.ts).
+    expect(PREVIEW_PROVIDER_NAMES.slice(0, 3)).toEqual(["deepinfra", "anthropic", "bedrock"]);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.bedrock.map(row => row.model)).toEqual([LUNA]);
-    expect(PREVIEW_MODEL_ROWS.map(row => row.model)).toEqual(ALL_SIX);
-    expect(PREVIEW_REVIEWED_PROVIDER_REFS.at(-1)).toBe(LUNA_REF);
+    expect(PREVIEW_MODEL_ROWS.map(row => row.model).slice(0, 6)).toEqual(ALL_SIX);
+    expect(PREVIEW_REVIEWED_PROVIDER_REFS.indexOf(LUNA_REF)).toBe(6);
     expect(previewModelRowForRef(LUNA_REF)?.model).toBe(LUNA);
     expect(previewGateKeyOf(LUNA)).toBe("bedrock");
   });
@@ -135,7 +136,8 @@ describe("configuration names the Bedrock gate's socket", () => {
     expect(previewProviderSocket(config, "bedrock")).toBe(BEDROCK_SOCKET);
     expect(previewProviderSocket(config, "anthropic")).toBe(ANTHROPIC_SOCKET);
     expect(previewProviderSocket(config, "deepinfra")).toBe(BASE.budget_socket);
-    expect(PREVIEW_PROVIDER_SOCKET_KEYS).toEqual({ anthropic: "anthropic_budget_socket", bedrock: "bedrock_budget_socket" });
+    expect(PREVIEW_PROVIDER_SOCKET_KEYS).toEqual({ anthropic: "anthropic_budget_socket", bedrock: "bedrock_budget_socket",
+      nanogpt: "nanogpt_budget_socket" });
     expect(PREVIEW_GATE_SOCKET_KEYS.bedrock).toBe("bedrock_budget_socket");
     // The socket may be set before Luna is in a roster (the gate is installed, not yet used).
     expect(parse({ ...SIX, free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK] })).toMatchObject({ bedrock_budget_socket: BEDROCK_SOCKET });
@@ -196,8 +198,9 @@ describe("the Luna target is checked against its row, and older reviewed sets ke
     expect(() => assertPreviewProviderTargets(parse(SIX), targets(PREVIEW_REVIEWED_PROVIDER_REFS, change))).toThrow();
   });
   it("the providers page counts the host as Amazon, the company that receives the text", () => {
-    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["amazon", "anthropic", "deepinfra"]);
-    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF)))).toEqual(["anthropic", "deepinfra"]);
+    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["amazon", "anthropic", "deepinfra", "nanogpt"]);
+    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF))))
+      .toEqual(["anthropic", "deepinfra", "nanogpt"]);
   });
   it("the Register's Amazon entry holds the facts and the wording the owner approved", () => {
     expect(providerRegister(["amazon"])[0]).toBe(AMAZON_BEDROCK_PROVIDER);
@@ -309,9 +312,9 @@ const REQUEST: ProviderCallRequest = {
 };
 
 describe("Luna's gateway, through the guarded fetch, sends the body its gate accepts and no key", () => {
-  it("only a reviewed Bedrock row names the limit max_completion_tokens; every other target keeps max_tokens", () => {
+  it("only a reviewed Bedrock row (or NanoGPT's, of the same model) names the limit max_completion_tokens; every other target keeps max_tokens", () => {
     expect(previewOutputTokensMember(PREVIEW_BEDROCK_BASE_URL, LUNA)).toBe("max_completion_tokens");
-    for (const row of PREVIEW_MODEL_ROWS.filter(candidate => candidate.model !== LUNA)) {
+    for (const row of PREVIEW_MODEL_ROWS.filter(candidate => candidate.provider !== "bedrock" && candidate.provider !== "nanogpt")) {
       expect(previewOutputTokensMember(row.baseUrl, row.model), row.model).toBe("max_tokens");
     }
     expect(previewOutputTokensMember("https://api.deepinfra.com/v1/openai", LUNA)).toBe("max_tokens");
@@ -350,8 +353,8 @@ describe("Luna's gateway, through the guarded fetch, sends the body its gate acc
       fetchImplementation: createPreviewGuardedFetch({ bedrock: port("bedrock", () => renamed) }),
       persistRawArtifact: async artifact => artifact.artifactId, appendLedgerEntry: async entry => entry.attemptId,
       assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
-    // The pinned-model check fails the call (the gateway reports it as a failed call).
-    await expect(native.call(REQUEST)).rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
+    // Sent at the row's default level, as the call policy sends it, the pinned-model check ends the call with its own code.
+    await expect(native.call({ ...REQUEST, thinkingLevel: "high" })).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
   });
   it("the discovery probe goes through the Bedrock gate with high and the generation floor", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;

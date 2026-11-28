@@ -1917,12 +1917,14 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     ['deepinfra', 'deepinfra-budget-v3', 'provider-deepinfra-authority-v3', 'provider-deepinfra-go-v3'],
     ['anthropic', 'anthropic-budget-v1', 'provider-anthropic-authority-v1', 'provider-anthropic-go-v1'],
     ['perplexity', 'perplexity-budget-v1', 'provider-perplexity-authority-v1', 'provider-perplexity-go-v1'],
-    ['bedrock', 'bedrock-budget-v1', 'provider-bedrock-authority-v1', 'provider-bedrock-go-v1']
+    ['bedrock', 'bedrock-budget-v1', 'provider-bedrock-authority-v1', 'provider-bedrock-go-v1'],
+    ['nanogpt', 'nanogpt-budget-v1', 'provider-nanogpt-authority-v1', 'provider-nanogpt-go-v1']
   ] as const;
   const SOCKETS = { budget_socket: '/run/debateai-v3-preview/budget-v3.sock', deployment: 'preview', requested_thinking_level: 'high', scope_id: 'preview-deepinfra-v3-20261010', anthropic_budget_socket: '/run/debateai-v3-preview/anthropic-budget-v1.sock' };
-  type State = 'all right' | 'one gate on old code' | 'the Amazon gate missing' | 'six addresses' | 'the Amazon window closed' | 'a row the code refuses';
+  type State = 'all right' | 'one gate on old code' | 'the Amazon gate missing' | 'the NanoGPT gate missing' | 'six addresses' | 'seven addresses'
+    | 'the Amazon window closed' | 'a row the code refuses';
 
-  /** A made-up server in a new folder: the four gates, their GOs and states, the Amazon service and the two env files. */
+  /** A made-up server in a new folder: the five gates, their GOs and states, the gates' services and the two env files. */
   function server(state: State) {
     const dir = mkdtempSync(join(tmpdir(), 'guide-bedrock-'));
     mkdirSync(join(dir, 'capi'));
@@ -1930,7 +1932,7 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     mkdirSync(join(dir, 'etc', 'auth-dev-v1'), { recursive: true });
     mkdirSync(join(dir, 'S'));
     for (const [name, folder, privateDir, go] of GATES) {
-      if (state === 'the Amazon gate missing' && name === 'bedrock') continue;
+      if ((state === 'the Amazon gate missing' && name === 'bedrock') || (state === 'the NanoGPT gate missing' && name === 'nanogpt')) continue;
       mkdirSync(join(dir, 'operator', folder), { recursive: true });
       mkdirSync(join(dir, 'var', privateDir), { recursive: true });
       for (const file of ['preview_budget_authority.py', 'preview_budget_helper.py']) copyFileSync(join(OPS, file), join(dir, 'operator', folder, file));
@@ -1940,10 +1942,12 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
       writeFileSync(join(dir, 'var', privateDir, 'state.json'), JSON.stringify({ state: 'active', window_open: !(state === 'the Amazon window closed' && name === 'bedrock') }));
     }
     writeFileSync(join(dir, 'service'), state === 'the Amazon gate missing' ? 'inactive' : 'active');
-    // The two env files as BEDROCK_ENV leaves them, or as DR1 leaves them (six addresses, no Amazon socket).
-    const six = state === 'six addresses';
-    const rows = six ? ROWS.slice(0, 6) : state === 'a row the code refuses' ? ROWS.map((row, index) => index === 2 ? { ...row, context_window_tokens: 1000 } : row) : ROWS;
-    const config = six ? SOCKETS : { ...SOCKETS, bedrock_budget_socket: '/run/debateai-v3-preview/bedrock-budget-v1.sock' };
+    // The two env files as BEDROCK_ENV leaves them, or as DR1 leaves them: six addresses and no Luna socket (the release
+    // before the Amazon gate's), or seven and the Amazon socket only (an upload after the Amazon gate's).
+    const six = state === 'six addresses', seven = state === 'seven addresses';
+    const rows = six ? ROWS.slice(0, 6) : seven ? ROWS.slice(0, 7) : state === 'a row the code refuses' ? ROWS.map((row, index) => index === 2 ? { ...row, context_window_tokens: 1000 } : row) : ROWS;
+    const amazon = { ...SOCKETS, bedrock_budget_socket: '/run/debateai-v3-preview/bedrock-budget-v1.sock' };
+    const config = six ? SOCKETS : seven ? amazon : { ...amazon, nanogpt_budget_socket: '/run/debateai-v3-preview/nanogpt-budget-v1.sock' };
     for (const service of ['api', 'runner']) writeFileSync(join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`), `REGISTER_VERSION=20\nPREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(config)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(rows)}\nNODE_ENV=production\n`, { mode: 0o600 });
     return dir;
   }
@@ -2065,14 +2069,15 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     const reader = await import('../../deploy/' + 'preview-lifecycle/v1/settings-version.mjs');
     expect(typeof reader.readRemaining).toBe('function');
     // The module is named in the environment, not as an argument: as process.argv[1] it would run the tool's own main().
-    expect(live.join('\n')).toContain('const { gateSockets, readRemaining } = await import(pathToFileURL(process.env.SV).href); const gates = ["deepinfra", "anthropic", "perplexity", "bedrock"]');
+    expect(live.join('\n')).toContain('const { gateSockets, readRemaining } = await import(pathToFileURL(process.env.SV).href); const gates = ["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"]');
     expect(live.join('\n')).not.toContain('process.argv[1]');
-    const config = { ...SOCKETS, perplexity_budget_socket: '/run/debateai-v3-preview/perplexity-budget-v1.sock', bedrock_budget_socket: '/run/debateai-v3-preview/bedrock-budget-v1.sock' };
-    const mapped = reader.gateSockets(JSON.stringify(config), ['deepinfra', 'anthropic', 'perplexity', 'bedrock'].map(name => ({ name })));
-    expect(mapped).toEqual({ scopeId: SOCKETS.scope_id, sockets: { deepinfra: SOCKETS.budget_socket, anthropic: SOCKETS.anthropic_budget_socket, perplexity: config.perplexity_budget_socket, bedrock: config.bedrock_budget_socket } });
-    // It prints no money member of the answer, and it stops unless all four gates were read.
+    const config = { ...SOCKETS, perplexity_budget_socket: '/run/debateai-v3-preview/perplexity-budget-v1.sock', bedrock_budget_socket: '/run/debateai-v3-preview/bedrock-budget-v1.sock',
+      nanogpt_budget_socket: '/run/debateai-v3-preview/nanogpt-budget-v1.sock' };
+    const mapped = reader.gateSockets(JSON.stringify(config), ['deepinfra', 'anthropic', 'perplexity', 'bedrock', 'nanogpt'].map(name => ({ name })));
+    expect(mapped).toEqual({ scopeId: SOCKETS.scope_id, sockets: { deepinfra: SOCKETS.budget_socket, anthropic: SOCKETS.anthropic_budget_socket, perplexity: config.perplexity_budget_socket, bedrock: config.bedrock_budget_socket, nanogpt: config.nanogpt_budget_socket } });
+    // It prints no money member of the answer, and it stops unless all five gates were read.
     expect(live.join('\n')).not.toMatch(/remaining_usd|daily_pot|largest_reservation|today_spend/);
-    expect(live.join('\n')).toContain('[ "$(grep -cE \'^(deepinfra|anthropic|perplexity|bedrock) \' <<<"$OUT" || true)" = 4 ] || {');
+    expect(live.join('\n')).toContain('[ "$(grep -cE \'^(deepinfra|anthropic|perplexity|bedrock|nanogpt) \' <<<"$OUT" || true)" = 5 ] || {');
   });
 
   it('GATES4 and GATEREADY say which piece is missing in each state the server can be in, before the downtime', () => {
@@ -2081,8 +2086,10 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
       ['all right', 'GATES4_DONE', /^GATEREADY_DONE$/],
       ['one gate on old code', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: anthropic', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 1 \(/],
       ['the Amazon gate missing', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: bedrock', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 2 \(/],
+      ['the NanoGPT gate missing', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: nanogpt', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 2 \(/],
       ['the Amazon window closed', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 2 \(/],
       ['six addresses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
+      ['seven addresses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
       ['a row the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/]
     ];
     for (const [state, gates4, ready] of cases) {
@@ -2093,7 +2100,8 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
         expect(last(out), `${state}: ${out.join('\n')}`).toMatch(ready);
         if (state === 'all right') {
           expect(out).toContain('bedrock gate: code this release; state active; window open true');
-          expect(out).toContain('api-rX.env: 7 model addresses; Luna\'s address there; the Amazon socket named; this release\'s start check of the addresses: accepted 7');
+          expect(out).toContain('nanogpt gate: code this release; state active; window open true');
+          expect(out).toContain('api-rX.env: 8 model addresses; Luna\'s address there; the Amazon socket named; NanoGPT\'s Luna address there; the NanoGPT socket named; this release\'s start check of the addresses: accepted 8');
           expect(last(step(dir, named('GATES2')))).toBe('GATES2_DONE');
         }
         if (state === 'one gate on old code') {
@@ -2101,13 +2109,18 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
           expect(last(step(dir, named('GATES2')))).toBe('GATES2_NOT_DONE: not on this release\'s gate code, or not active: anthropic');
         }
         if (state === 'the Amazon gate missing') expect(out).toContain('MISSING (piece 2): the Amazon gate\'s service is not running');
+        if (state === 'the NanoGPT gate missing') expect(out).toContain('MISSING (piece 2): the nanogpt gate does not run this release\'s gate code');
         if (state === 'the Amazon window closed') expect(out).toContain('MISSING (piece 2): the bedrock gate is not active with its window open (its status says why)');
         if (state === 'a row the code refuses') expect(out.join('\n')).toContain('the new api would refuse these addresses at its start (refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID)');
-        if (state === 'six addresses') {
-          // DR1's files, then piece 3: BEDROCK_ENV adds the socket and Luna's row, and GATEREADY passes.
-          expect(out).toContain('api-rX.env: 6 model addresses; Luna\'s address MISSING; the Amazon socket MISSING; this release\'s start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH');
+        if (state === 'six addresses' || state === 'seven addresses') {
+          // DR1's files, then piece 3: BEDROCK_ENV adds what is missing of the two sockets and Luna's two rows, and GATEREADY passes.
+          expect(out).toContain(state === 'six addresses'
+            ? 'api-rX.env: 6 model addresses; Luna\'s address MISSING; the Amazon socket MISSING; NanoGPT\'s Luna address MISSING; the NanoGPT socket MISSING; this release\'s start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH'
+            : 'api-rX.env: 7 model addresses; Luna\'s address there; the Amazon socket named; NanoGPT\'s Luna address MISSING; the NanoGPT socket MISSING; this release\'s start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH');
           const env = step(dir, named('BEDROCK_ENV'));
-          expect(env.slice(-3)).toEqual(['api-rX.env: 7 model addresses, the Amazon socket named', 'runner-rX.env: 7 model addresses, the Amazon socket named', 'BEDROCK_ENV_DONE']);
+          expect(env.slice(-3)).toEqual(['api-rX.env: 8 model addresses, the Amazon socket named, the NanoGPT socket named', 'runner-rX.env: 8 model addresses, the Amazon socket named, the NanoGPT socket named', 'BEDROCK_ENV_DONE']);
+          const targets = JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8'))![1]!);
+          expect(targets).toEqual(ROWS);
           expect(last(step(dir, named('GATEREADY')))).toBe('GATEREADY_DONE');
           expect(last(step(dir, named('BEDROCK_ENV')))).toBe('BEDROCK_ENV_DONE');
         }
@@ -2127,7 +2140,7 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
       // S-2's copy ends without a newline.
       const before = `PREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(SOCKETS)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(ROWS.slice(0, 6))}\nREGISTER_VERSION=20\nDEBATEAI_DEPLOYMENT_MODE=hosted`;
       writeFileSync(settings, before, { mode: 0o600 });
-      expect(run(settings).slice(-2)).toEqual(['settings.env: 7 model addresses, Luna\'s row last', 'LUNAROW_DONE']);
+      expect(run(settings).slice(-2)).toEqual(['settings.env: 8 model addresses, Luna\'s two rows last', 'LUNAROW_DONE']);
       const targets = (text: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(text)![1]!);
       expect(targets(readFileSync(settings, 'utf8'))).toEqual(ROWS);
       expect(readFileSync(`${settings}.before-luna`, 'utf8')).toBe(before);
@@ -2139,7 +2152,15 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
       // Luna's row anywhere but last, or the line twice: it stops and changes nothing.
       const moved = join(dir, 'moved.env');
       writeFileSync(moved, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([ROWS[6], ...ROWS.slice(0, 6)])}\n`);
-      expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: .* holds another row for Luna, or Luna's row is not last: ask$/);
+      expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: .* holds another row for Luna, or Luna's two rows are not last: ask$/);
+      // NanoGPT's row before Amazon's is refused the same way.
+      writeFileSync(moved, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([...ROWS.slice(0, 6), ROWS[7], ROWS[6]])}\n`);
+      expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: .* holds another row for Luna, or Luna's two rows are not last: ask$/);
+      // A copy that already ends with Amazon's row (an upload after the Amazon gate's) gets NanoGPT's after it.
+      const seven = join(dir, 'seven.env');
+      writeFileSync(seven, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(ROWS.slice(0, 7))}\n`);
+      expect(run(seven).slice(-2)).toEqual(['settings.env: 8 model addresses, Luna\'s two rows last', 'LUNAROW_DONE']);
+      expect(targets(readFileSync(seven, 'utf8'))).toEqual(ROWS);
       writeFileSync(moved, 'PROVIDER_DISCOVERY_TARGETS_JSON=[]\nPROVIDER_DISCOVERY_TARGETS_JSON=[]\n');
       expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: PROVIDER_DISCOVERY_TARGETS_JSON is not in .* exactly once: ask$/);
       expect(existsSync(`${moved}.before-luna`)).toBe(false);

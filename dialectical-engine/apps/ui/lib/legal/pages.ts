@@ -419,6 +419,36 @@ export const AMAZON_BEDROCK_PROVIDER: ProviderRegisterEntry = Object.freeze({
 });
 
 /**
+ * NanoGPT, for OpenAI's GPT-6 Luna under NanoGPT's own model id. NanoGPT LLC, a company in the United States, receives
+ * the text and passes it to another company that runs the model, without naming that company or its country (the row
+ * says we have written to NanoGPT to ask); the model cannot be kept inside the European Union. NanoGPT says it keeps no
+ * prompts or answers, and our key lets a request go only to a route whose provider declares the same; NanoGPT calls
+ * that best effort, since it cannot inspect that provider. So zero retention and training are what NanoGPT declares,
+ * not what we could confirm: both read "to confirm". Its published terms name no transfer mechanism, and a data
+ * processing agreement exists only on request (the row says we have asked for it). Listed when the API's declared
+ * targets reach NanoGPT's address (company `nanogpt`).
+ */
+export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
+  ...UNCHECKED_CLOUD,
+  key: "nanogpt",
+  // The company, and whose models it serves us. The page names no model.
+  provider: "NanoGPT (OpenAI models)",
+  models: "GPT-6 Luna (OpenAI)",
+  entity: "NanoGPT LLC",
+  homeCountryKey: "legal.providers.unitedStates",
+  // A line-up model like Amazon's: the same jobs.
+  purposes: AMAZON_BEDROCK_PROVIDER.purposes,
+  purposesConfirmed: true,
+  locationKey: "legal.providers.locationNanoGpt",
+  retentionKey: "legal.providers.retentionNanoGpt",
+  zeroRetention: "unconfirmed",
+  training: "unconfirmed",
+  basisKey: "legal.providers.basisNanoGpt",
+  contact: "support@nano-gpt.com",
+  checkedOn: "2026-11-28"
+});
+
+/**
  * Google's Gemini API, paid tier only, as the private preview uses it (Gemini 3.8 Flash), checked
  * 10 October 2026: for a billing address in Romania the contracting entity is Google Cloud EMEA
  * Limited (Google Contracting Entity page, "Gemini API Paid Services"); paid prompts and responses
@@ -522,7 +552,8 @@ export const NETOPIA_PROVIDER: ProviderRegisterEntry = Object.freeze({
 const REVIEWED_PROVIDER_COMPANIES = Object.freeze([
   ["anthropic", ANTHROPIC_PREVIEW_PROVIDER],
   ["deepinfra", DEEPINFRA_PROVIDER],
-  ["amazon", AMAZON_BEDROCK_PROVIDER]
+  ["amazon", AMAZON_BEDROCK_PROVIDER],
+  ["nanogpt", NANOGPT_PROVIDER]
 ] as const);
 const REVIEWED_COMPANY_KEYS: ReadonlySet<string> = new Set(REVIEWED_PROVIDER_COMPANIES.map(([company]) => company));
 /** The prefix the API gives a public host no catalogue row knows yet (ruling R20). */
@@ -552,8 +583,8 @@ function uncheckedCompanyEntry(company: string): ProviderRegisterEntry {
  * The AI Provider Register, in the order `/providers` shows it (addition D24, owner 2026-10-22: "providers only,
  * not the models, listed automatically"). `companies` is the API's answer (`readAiProviderCompanies`): the
  * companies its declared provider targets reach. Each reviewed company it names gets its checked row, Anthropic
- * then DeepInfra then Amazon; each other company (`host:<hostname>`) one unchecked row headed by its host name, sorted; the
- * support chat's model always last. No answer (`null`) or an empty list lists the whole reviewed catalogue: a legal
+ * then DeepInfra then Amazon then NanoGPT; each other company (`host:<hostname>`) one unchecked row headed by its host
+ * name, sorted; the support chat's model always last. No answer (`null`) or an empty list lists the whole reviewed catalogue: a legal
  * page discloses rather than hides. No row names a model, so a model or line-up change never changes the page, and
  * the hosted cloud rows (`MODEL_PROVIDERS`: OpenAI, xAI, Google, the own-servers Qwen) never show, since no
  * declared target reaches them. Perplexity (`PERPLEXITY_PROVIDER`) is always listed, just before the support chat's
