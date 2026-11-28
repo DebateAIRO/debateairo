@@ -222,17 +222,19 @@ Services Agreement and OpenAI Usage Policies".
 Also to know: NanoGPT's "API key masking" is on for the account. It swaps anything in a text that looks like an API key
 for a placeholder before the model sees it and puts it back in the reply. It changes nothing a debate needs.
 
-### What the owner asks NanoGPT, and what is still open
+### What we asked NanoGPT, and what is still open
 
 The owner's decision of 28 November 2026: the model may be seated through NanoGPT now, with the row saying that NanoGPT
-is based in the United States and that we have written to it to confirm where the model runs. The owner writes to
-support@nano-gpt.com with the questions that decide the rest of the row, the Privacy Policy and the Terms:
+is based in the United States and that we have written to it to confirm where the model runs. A private support ticket
+went to NanoGPT from the account that day (28 November 2026, 21:42 UTC, on https://nano-gpt.com/support, where the
+answer will also appear) with the questions that decide the rest of the row, the Privacy Policy and the Terms:
 
 1. Which company runs this model for a "ZDR only" request, and in which country.
 2. A data processing agreement, and the transfer safeguard it rests on.
 3. Whether a list of the companies that receive request content exists.
+4. What the company running the model keeps on a "ZDR only" route, if anything, and for how long.
 
-The row's sentences "we have written to NanoGPT" and "we have asked NanoGPT" are true from the day that message is sent;
-it is sent before the upload that shows the row. Until NanoGPT answers, zero retention and training read "[to confirm]".
+So the row's sentences "we have written to NanoGPT" and "we have asked NanoGPT" are true. Until NanoGPT answers, zero
+retention and training read "[to confirm]".
 The paragraphs of the Privacy Policy and the Terms that name this provider follow in their own change, as Amazon's did,
 and before any line-up seats the model through NanoGPT.
