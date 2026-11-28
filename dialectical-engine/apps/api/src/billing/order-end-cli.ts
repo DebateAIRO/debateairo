@@ -150,7 +150,7 @@ export function renderOrderEndPlan(plan: OrderEndPlan, confirm: boolean): string
     `Its payment check stopped with ${plan.stoppedWith}: NETOPIA reported the order paid, but ${NOT_ITS_OWN[plan.stoppedWith]},`
       + " so nothing was recorded and no plan was given.",
     "You stated that NETOPIA holds no money for this order any more (refunded in NETOPIA's admin, or never taken).",
-    `${confirm ? "The order is ended now" : "With --confirm the order is ended now"}, as the site ends an unfinished order 24 hours`
+    `${confirm ? "Ending the order now" : "With --confirm the order is ended now"}, as the site ends an unfinished order 24 hours`
       + " after it was made (ABANDONED). This command charges nothing and refunds nothing.",
     "After that the account can start a new checkout.",
     ...(confirm ? [] : ["Nothing was changed. Run the same command with --confirm to end the order."])

@@ -213,7 +213,7 @@ describe("what the command prints", () => {
     ].join("\n") + "\n");
     const confirmed = renderOrderEndPlan({ ...plan, stoppedWith: "PAYMENT_CUSTOMER_MISMATCH" }, true);
     expect(confirmed).toContain("NETOPIA reported the order paid, but for another customer than the order's,");
-    expect(confirmed).toContain("\nThe order is ended now, as the site ends an unfinished order 24 hours after it was made (ABANDONED).");
+    expect(confirmed).toContain("\nEnding the order now, as the site ends an unfinished order 24 hours after it was made (ABANDONED).");
     expect(confirmed).not.toContain("Nothing was changed");
     expect(renderOrderEndResult(plan)).toBe(`Ended. The order of charge ${REF} is closed (ABANDONED); nothing was charged or`
       + " refunded. The account can start a new checkout now.\n");
