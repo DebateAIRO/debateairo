@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { addBusinessDays, foldSubscription, microsToDecimal, type SubscriptionState } from "@debateai/billing-core";
 import type { BillingJobQueries, BillingRepository, EntitlementRepository } from "@debateai/db";
 import { exhaustive, TypedDomainError } from "@debateai/kernel";
@@ -52,6 +53,57 @@ export const NO_CARD_STEPS = "This person's first payment went through, but NETO
   + " recurring payments are switched on for the account.";
 
 export type MaintenanceReport = { visited: number; ended: number; retried: number; reminded: number; announced: number; failed: number };
+
+/** What ending a plan writes with: the subscription's history, its lease and owner lock, and the Free row a cancel adds. */
+export type PlanEndDeps = Readonly<{
+  repository: Pick<BillingRepository, "withTransaction" | "subscriptionEvents" | "appendSubscriptionEvent">;
+  jobs: Pick<BillingJobQueries, "lockOwner" | "withSubscriptionLease">;
+  entitlements: Pick<EntitlementRepository, "append">;
+}>;
+
+/**
+ * Ends a plan the way the daily pass does: an order left open for a day (ABANDONED), a cancel at the period's end
+ * (CANCEL), a suspension past its period (DISPUTE). The owner's order-end command ends a stuck order through it too,
+ * so the two write the same ENDED in the same way.
+ *
+ * Under the subscription's lease, and folded again under the owner lock right before the write, in the same
+ * transaction: only a subscription still in the status `seen` had, on the same period, is ended ("UNCHANGED"
+ * otherwise), and a CANCEL only while the cancel is still pending (a revoked cancel is left alone; an ENDED(CANCEL)
+ * with no cancel pending is an event the fold refuses, which would roll the transaction back). `stillAllowed`, when
+ * given, runs under the same lock after that check and before the write; it refuses by throwing, which rolls the
+ * transaction back with nothing written. "BUSY": another holder had the lease (a renewal, or the pass's own visit),
+ * and nothing was written.
+ */
+export async function endPlan(
+  deps: PlanEndDeps, seen: SubscriptionState, now: Date, cause: "ABANDONED" | "CANCEL" | "DISPUTE",
+  stillAllowed?: (client: PoolClient) => Promise<void>
+): Promise<"ENDED" | "UNCHANGED" | "BUSY"> {
+  const { subscriptionId, status: from } = seen;
+  const leased = await deps.jobs.withSubscriptionLease(subscriptionId, async () => {
+    const ownerRef = seen.ownerRef;
+    return deps.repository.withTransaction(async (client): Promise<boolean> => {
+      await deps.jobs.lockOwner(client, ownerRef);
+      const state = foldSubscription(await deps.repository.subscriptionEvents(subscriptionId, client));
+      if (state.status !== from || (cause === "CANCEL" && !state.cancelRequested)) return false;
+      if ((state.currentPeriodEnd?.getTime() ?? null) !== (seen.currentPeriodEnd?.getTime() ?? null)) return false;
+      await stillAllowed?.(client);
+      await deps.repository.appendSubscriptionEvent(client, subscriptionEvent(state, "ENDED", now, { cause }));
+      // From ACTIVE the Free month is anchored where the paid one ended; from PAST_DUE at the cancel's sweep. The row
+      // is effective NOW either way: a grace row (PAST_DUE), a notice postponement or a RENEWAL_PENDING (both written
+      // after the period end) is the plan in force until a row dated after it.
+      const anchorAt = from === "PAST_DUE" ? now : state.currentPeriodEnd;
+      if (cause === "CANCEL" && anchorAt !== null) {
+        await deps.entitlements.append(client, {
+          ownerRef: state.ownerRef, planId: "FREE", periodAnchorAt: anchorAt, cause: "ENDED_CANCEL",
+          effectiveAt: now, subscriptionId, paidThrough: null, monthCreditOverrideMicros: null
+        });
+      }
+      return true;
+    });
+  });
+  if (leased.kind === "BUSY") return "BUSY";
+  return leased.value ? "ENDED" : "UNCHANGED";
+}
 
 /** A8(b) and spec §2.5.5: the time-driven transitions no event triggers by itself. */
 export class BillingMaintenance {
@@ -136,36 +188,8 @@ export class BillingMaintenance {
     }
   }
 
-  /**
-   * Under the lease, and folded again under the owner lock right before the write, in the same transaction (D5 5d):
-   * only a subscription still in the status the visit saw, on the same period, is ended ("skipped" otherwise), and a
-   * CANCEL only while the cancel is still pending (a revoked cancel is left alone; an ENDED(CANCEL) with no cancel
-   * pending is an event P1b's fold check refuses, which would roll the transaction back).
-   */
   private async end(seen: SubscriptionState, now: Date, cause: "ABANDONED" | "CANCEL" | "DISPUTE", report: MaintenanceReport): Promise<void> {
-    const { subscriptionId, status: from } = seen;
-    const leased = await this.deps.jobs.withSubscriptionLease(subscriptionId, async () => {
-      const ownerRef = seen.ownerRef;
-      return this.deps.repository.withTransaction(async (client): Promise<boolean> => {
-        await this.deps.jobs.lockOwner(client, ownerRef);
-        const state = foldSubscription(await this.deps.repository.subscriptionEvents(subscriptionId, client));
-        if (state.status !== from || (cause === "CANCEL" && !state.cancelRequested)) return false;
-        if ((state.currentPeriodEnd?.getTime() ?? null) !== (seen.currentPeriodEnd?.getTime() ?? null)) return false;
-        await this.deps.repository.appendSubscriptionEvent(client, subscriptionEvent(state, "ENDED", now, { cause }));
-        // From ACTIVE the Free month is anchored where the paid one ended; from PAST_DUE at the cancel's sweep. The row
-        // is effective NOW either way: a grace row (PAST_DUE), a notice postponement or Q-1's RENEWAL_PENDING (both
-        // written after the period end) is the plan in force until a row dated after it.
-        const anchorAt = from === "PAST_DUE" ? now : state.currentPeriodEnd;
-        if (cause === "CANCEL" && anchorAt !== null) {
-          await this.deps.entitlements.append(client, {
-            ownerRef: state.ownerRef, planId: "FREE", periodAnchorAt: anchorAt, cause: "ENDED_CANCEL",
-            effectiveAt: now, subscriptionId, paidThrough: null, monthCreditOverrideMicros: null
-          });
-        }
-        return true;
-      });
-    });
-    if (leased.kind === "RAN" && leased.value) report.ended += 1;
+    if (await endPlan(this.deps, seen, now, cause) === "ENDED") report.ended += 1;
   }
 
   /**

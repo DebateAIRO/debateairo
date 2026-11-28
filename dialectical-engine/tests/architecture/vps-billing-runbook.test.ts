@@ -1172,6 +1172,11 @@ describe("P22 the Billing runbook", () => {
       .flatMap((path) => read(path).match(/BILLING_REFUND_DONE_[A-Z_]+/gu) ?? []);
     expect(new Set(refundDone).size).toBeGreaterThanOrEqual(7);
     for (const code of new Set(refundDone)) expect(flat, code).toContain(`\`${code}\``);
+    // Every refusal billing:order-end can print is explained, and the runbook gives it the owner's statement both times.
+    const orderEnd = new Set(read("apps/api/src/billing/order-end-cli.ts").match(/BILLING_ORDER_END_[A-Z_]+/gu) ?? []);
+    expect(orderEnd.size).toBeGreaterThanOrEqual(10);
+    for (const code of orderEnd) expect(flat, code).toContain(`\`${code}\``);
+    expect(flat).toContain("/usr/bin/pnpm billing:order-end --charge \"$CHARGE_REF\" --refunded-or-never-charged --confirm");
   });
 
   it("§14.7 and go-live row 17: the payment marks live in root's folder outside the repository and every release", () => {

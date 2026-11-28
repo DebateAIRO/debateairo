@@ -4423,6 +4423,42 @@ if it repeats tell whoever runs the server). Until a refund is recorded, the dai
 (O2_REFUND_REMINDER) on the day it becomes due, then every third day, and every day from three days before a
 withdrawal's deadline.
 
+**A first order stuck after a refused payment.** NETOPIA may report a first payment as paid although it is not the
+order's own: another amount or currency (`PAYMENT_AMOUNT_MISMATCH`), or another customer (`PAYMENT_CUSTOMER_MISMATCH`).
+The site records nothing for it and you get O3 (the `billing.payment.mismatch` row, below). The plan stays as it was
+ordered, and because NETOPIA's message says paid, every new checkout of that account only shows "Waiting for your bank
+to confirm…" until the site ends the order by itself, 24 hours after it was made (sooner, if NETOPIA tells the site
+about your refund). Refund that payment in full in NETOPIA's admin first. To end the order at once, run the command
+below with the charge reference the O3 names; it only shows what it would do:
+
+```sh
+# Paste the charge reference from the email and press Enter.
+read -r CHARGE_REF && systemd-run --pipe --wait --collect --uid=debateai-api --gid=debateai-api --property=EnvironmentFile=/etc/debateai/api.env --working-directory=/opt/debateai/dialectical-engine /usr/bin/pnpm billing:order-end --charge "$CHARGE_REF" --refunded-or-never-charged
+```
+
+Then run it again with `--confirm` to end the order:
+
+```sh
+# Paste the charge reference from the email and press Enter.
+read -r CHARGE_REF && systemd-run --pipe --wait --collect --uid=debateai-api --gid=debateai-api --property=EnvironmentFile=/etc/debateai/api.env --working-directory=/opt/debateai/dialectical-engine /usr/bin/pnpm billing:order-end --charge "$CHARGE_REF" --refunded-or-never-charged --confirm
+```
+
+`--refunded-or-never-charged` is your word that NETOPIA holds no money for that order any more (you refunded it, or it
+was never taken); without it the command refuses. The command ends the order exactly as the site's daily pass ends an
+order left open for 24 hours, and charges and refunds nothing; the account can then start a new checkout. A refusal is
+one code and nothing is written: `BILLING_ORDER_END_USAGE` (run it again as shown),
+`BILLING_ORDER_END_CHARGE_NOT_FOUND` (paste the reference again exactly as the email names it),
+`BILLING_ORDER_END_NOT_FIRST_PAYMENT` (the charge is not a plan's first payment, the only kind this command ends),
+`BILLING_ORDER_END_OTHER_PAYMENT_SYSTEM` (the order was made in another payment system than this host's),
+`BILLING_ORDER_END_NOT_OPEN` (the order is no longer open: the plan started, or the order has ended, for example after
+NETOPIA told the site about your refund; nothing to do), `BILLING_ORDER_END_PAYMENT_RECORDED` (a payment is recorded on
+that charge: do not end it; tell whoever runs the server), `BILLING_ORDER_END_CHECK_UNDER_WAY` (a payment check of that
+order is still running and may yet record it: run the command again in a few minutes), `BILLING_ORDER_END_NOT_STUCK`
+(no payment check of that order was refused: the person has not finished it, and it ends by itself),
+`BILLING_ORDER_END_BUSY` (the site was working on that plan at that moment: run it again in a minute),
+`BILLING_ORDER_END_FAILED` (the command could not finish; run it again later, and if it repeats tell whoever runs the
+server).
+
 A refund for another reason code needs no refund on this host. `REFUND_NOT_REQUESTED`: that refund job matches no
 refund request our records hold for the payment. `REFUND_CHARGE_MISSING`: the job names a charge we do not have. For
 either, do not refund it, and do not treat its amount as owed. Something able to write to the billing database queued
@@ -4515,7 +4551,7 @@ signals that matter:
 | `"event":"billing.quote.refused"`, with `code` `TAX_SERVICE_REFUSED` and `reason` | The tax service (Quaderno) refused to price a purchase. That is not an outage: most often the Quaderno key is wrong or revoked (`reason` `QUADERNO_HTTP_401` or `QUADERNO_HTTP_403`), or Quaderno rejects the request (`QUADERNO_HTTP_422`). The person is told to try again in a minute, and nothing is charged. The same event with `code` `TAX_SERVICE_UNAVAILABLE` is an outage of the tax service; with any other code it is one person's own refusal (for example `ALREADY_SUBSCRIBED` or `TAX_ID_INVALID`). | `TAX_SERVICE_REFUSED`: every purchase fails until it is fixed. Check the Quaderno key file and the Quaderno account at once; fix the key and restart `debateai-api`. `TAX_SERVICE_UNAVAILABLE`: nothing, unless it lasts; then check Quaderno's status page. |
 | `"event":"billing.plans.tax_unavailable"`, with `country`, `code` and sometimes `reason` | The plans list (`/pricing` and the landing's price line) could not price one place's tax (a country, and in the US and Canada a postal code, which the line never names), so visitors from that place see no price at all ("The plans can't be shown right now") instead of the total with their tax that Terms §12 promises; a price before tax is never shown. `code` `TAX_SERVICE_UNAVAILABLE` is an outage of the tax service; `TAX_SERVICE_REFUSED` with `reason` `QUADERNO_HTTP_401` or `QUADERNO_HTTP_403` is a wrong or revoked Quaderno key; `TAX_ANSWER_MISMATCH` is an answer that was not the plan's net price in that country's currency. At most one line per place a minute; the last good answer stays on the cards meanwhile. | `TAX_SERVICE_REFUSED`: as for `billing.quote.refused` above, check the Quaderno key file and account at once, fix the key and restart `debateai-api`. `TAX_SERVICE_UNAVAILABLE`: nothing, unless it lasts; then check Quaderno's status page. `TAX_ANSWER_MISMATCH` again and again for a country: check that country's currency in the register's `currency_by_country` against what Quaderno answers for it. |
 | `"event":"billing.invoice.unknown"`, with `issuer`, `kind` and `code` | A legal document the site could not settle itself. `INVOICE_UNKNOWN`: SmartBill did not say whether it issued a Romanian invoice or credit note, and cannot be asked afterwards, so it may exist. `CREDIT_NOTE_MANUAL`: a credit note the site cannot issue itself (a second refund of one sale, or a refund made in NETOPIA's admin whose amount the site does not know). The owner summary lists it under "Invoices and credit notes to check by hand". | `INVOICE_UNKNOWN`: look in SmartBill the same day, because a Romanian document must reach e-Factura in time (your accountant knows the deadline). If it was issued, record it with `pnpm billing:invoice --record`; if not, re-queue it with `--requeue --confirm-not-issued` (**An invoice, a credit note or an email that was never sent**, below). `CREDIT_NOTE_MANUAL`: issue it by hand in SmartBill or Quaderno and record it with `--record`; for a `DASHBOARD_REFUND` line, record it with `--record` and the amount you refunded, `--amount` (**An invoice, a credit note or an email that was never sent**, below). |
-| `"event":"billing.payment.mismatch"`, with `code` or `chargeKind` | A payment check found a payment that does not match its charge, so nothing was recorded and nothing moved: `PAYMENT_AMOUNT_MISMATCH` (the amount or the currency NETOPIA reports differs from the charge's) or `PAYMENT_CUSTOMER_MISMATCH` (NETOPIA echoes another client id than our customer's). The card **is** charged, and nothing refunds it by itself. The check ends there (a `billing.outbox.dead` line with the same code) and you get O3. | Look the payment up in NETOPIA's admin by the charge reference the O3 names (it is NETOPIA's order id) and, if no plan was given for it, refund it there by hand. Report every such line: a mismatch on every first payment means NETOPIA reports amounts differently than the site reads them; stop sales (**Stopping sales, and switching billing off**, above) and report it at once. |
+| `"event":"billing.payment.mismatch"`, with `code` or `chargeKind` | A payment check found a payment that does not match its charge, so nothing was recorded and nothing moved: `PAYMENT_AMOUNT_MISMATCH` (the amount or the currency NETOPIA reports differs from the charge's) or `PAYMENT_CUSTOMER_MISMATCH` (NETOPIA echoes another client id than our customer's). The card **is** charged, and nothing refunds it by itself. The check ends there (a `billing.outbox.dead` line with the same code) and you get O3. | Look the payment up in NETOPIA's admin by the charge reference the O3 names (it is NETOPIA's order id) and, if no plan was given for it, refund it there by hand. A first payment's order then stays open and the account's next checkout waits for it: once you have refunded it, end it with `pnpm billing:order-end` (**A first order stuck after a refused payment**, above), or it ends by itself 24 hours after it was made. Report every such line: a mismatch on every first payment means NETOPIA reports amounts differently than the site reads them; stop sales (**Stopping sales, and switching billing off**, above) and report it at once. |
 | `"event":"billing.chargeback"`, with `chargeKind` | NETOPIA reported a card dispute (status 9, 10 or 16) on a payment, and the site recorded it. For status 9 or 16, an active or past-due plan is paused (`SUSPENDED`): its paid features stop, and the person gets an email (M10). For status 10 (a lost dispute), the plan ends at once (see `billing.chargeback.lost`). With `code` `DUPLICATE_PAYMENT`, the dispute is on a payment that bought nothing (a second or refused payment of the same person, a card check, or a payment the site never saw paid), which never changes the plan. | For status 9 or 16: when NETOPIA tells you the outcome, record it with `pnpm billing:dispute` (**Disputes (chargebacks)**, above). For status 10: nothing. |
 | `"event":"billing.chargeback.lost"`, with `chargeKind` and `ended` | NETOPIA reported a dispute as lost (status 10): the person's bank took the payment back. With `ended` `true`, the site has just ended the plan by itself, exactly as `pnpm billing:dispute --outcome lost` would: the person is on Free and was emailed that the plan has ended (M10_ENDED). With `ended` `false`, no plan changed: the payment bought nothing, its plan had already ended or was not active, its dispute was already recorded, or NETOPIA sent the same message again. You get one O3 `CHARGEBACK_LOST` for the payment. | No command is needed. Ask your accountant whether a cancelling invoice (storno) is needed for that payment. If NETOPIA later tells you the dispute was won after all, record that with `pnpm billing:dispute --outcome won`. |
 | `"event":"billing.withdrawal.owner_review"`, with `source` | A withdrawal was recorded and the plan ended, but its refund cannot be worked out from our records (a refund made in NETOPIA's admin, or an earlier refund request, already touched one of the payments), so nothing was refunded. You get O2_WITHDRAWAL at once, and the owner summary lists it as `WITHDRAWAL_BY_OWNER` until you settle it. | Within 14 days of the withdrawal, work out what is due and settle it as **A withdrawal sent by email or on the model form**, above, says. |
@@ -4536,6 +4572,7 @@ sudo -u postgres psql -d debateai -c "SELECT j.dead_at, c.payment_environment, j
 **Every other billing line records a normal event and needs nothing from you:** `billing.checkout.started` (a
 checkout began), `billing.payment.verified` (a payment went through), `billing.refund` (a refund was made), `billing.refund.recorded_by_owner` (you recorded a NETOPIA refund with
 `pnpm billing:refund-done`),
+`billing.order.ended_by_owner` (you ended a stuck first order with `pnpm billing:order-end`),
 `billing.country.refused` (a purchase the country rules refused), `billing.region.refused` (a purchase refused
 because its billing address is in a region closed for payment, §14.6), `billing.cancel` and `billing.cancel.revoked` (a
 cancel, and its undo), `billing.downgrade.scheduled`, `billing.upgrade.requested`, `billing.withdrawal` and

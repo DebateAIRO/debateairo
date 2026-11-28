@@ -1720,16 +1720,24 @@ Then buy, in the browser, behind the site password:
    checkout's card step, in Settings → Update card, and on the landing page's price line. It goes away by itself when
    payments go live.
 3. Choose Plus. Choose the United States as the country, answer "yes" to the residence question, and pick a state the
-   checkout accepts.
+   checkout accepts. Read the third rule below first: the plan's currency must be one NETOPIA's sandbox takes.
 4. On NETOPIA's sandbox page, pay with the test card `9900 0048 1022 5098`, any future expiry, CVV `111`.
 5. Expect: the plan active; the confirmation (M1) and the receipt (M2) at that inbox; the card in Settings; the invoice
    in Quaderno's sandbox.
 
-Two rules:
+Three rules:
 - **Never buy as a Romanian buyer here.** Its SmartBill job blocks the live start for about 14.6 hours.
 - **Never leave a NETOPIA page unfinished.** The site's button **Abonați-vă și plătiți** (Subscribe and pay) already
   places the order before NETOPIA's page opens. An open checkout blocks the live start for up to 24 hours. If it
-  happens, start a new checkout on the same account and finish it.
+  happens, start a new checkout on the same account and finish it. That works for a page nobody paid, not for a
+  payment the site refused (the next rule).
+- **Buy only in a currency NETOPIA's sandbox point of sale takes.** The checkout asks NETOPIA for the price in the
+  currency the plan's price shows, and a point of sale takes only the currencies its contract with NETOPIA names. Paid
+  in a currency it does not take, the order ends stuck: NETOPIA takes the payment in another currency, the site refuses
+  to record it (you get the mail "Billing needs your attention (PAYMENT_AMOUNT_MISMATCH)"), no plan starts, and a new
+  checkout on that account only shows "Waiting for your bank to confirm…". The order stays open (kind `CREATED` in
+  SANDBOXLIST, 3.3) and blocks the live start until it ends: refund the payment in NETOPIA's sandbox admin, then end
+  the order with ORDEREND (3.3), or wait 24 hours.
 
 ### 3.3 Closing the sandbox records (before real payments)
 
@@ -1745,8 +1753,9 @@ exit 0
 ```
 
 A plan you cancelled still shows here, usually with kind `CANCEL_REQUESTED` (or `CARD_SAVED`, if its card arrived
-after the cancel). That is closed enough for real payments: PAY0 and the live start do not count it. A plan with kind `CREATED` is a payment page someone left unfinished: it ends by
-itself about 24 hours after its `at` time.
+after the cancel). That is closed enough for real payments: PAY0 and the live start do not count it. A plan with kind
+`CREATED` is an order nobody finished: a payment page someone left, or a payment the site refused (**a stuck order**,
+below). It ends by itself about 24 hours after its `at` time.
 
 - **Your own sandbox accounts** (the ones from earlier sandbox purchases too): sign in to each and **Cancel** in
   Settings. Cancel is the quickest way. **Withdraw** (within 14 days of the purchase) also works, but it adds a
@@ -1784,6 +1793,30 @@ Expect one line that says the withdrawal is recorded and the plan has ended, the
 theirs that is still running does not hold it up: the withdrawal is recorded at once. If the line says a refund made
 in NETOPIA's admin touched a payment, ask before you refund anything. Then settle its refund as above. After 14 days
 only they can cancel.
+
+- **A stuck order**: a plan with kind `CREATED`, and the mail "Billing needs your attention (PAYMENT_AMOUNT_MISMATCH)"
+  (or `PAYMENT_CUSTOMER_MISMATCH`) for its charge. NETOPIA took a payment that is not the order's own (for example in
+  a currency the point of sale does not take, 3.2), so the site recorded nothing, no plan started, and that account's
+  next checkout only shows "Waiting for your bank to confirm…". Look up the order in NETOPIA's **sandbox** admin (the
+  mail's charge reference is NETOPIA's order id) and refund the payment there in full. Then wait (the order ends by
+  itself about 24 hours after its `at` time), or end it now with the script below. Fill in the charge reference from
+  the mail. Run it first without `--confirm` (it only shows what it would do). Then run it again with a space and
+  `--confirm` added right after `--refunded-or-never-charged`, before the `||`. `--refunded-or-never-charged` is your
+  word that NETOPIA holds no money for that order any more; the tool itself charges and refunds nothing.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/main-site/names.sh
+# ORDEREND: end a stuck order now instead of after 24 hours (refund it in NETOPIA's admin first). First without --confirm, then with it.
+RUNAPI apps/api/src/billing/order-end-cli.ts --charge '<the charge reference from the mail>' --refunded-or-never-charged || { echo "ORDEREND_NOT_DONE: the tool refused (its code is the line above). BILLING_ORDER_END_NOT_OPEN: the order is closed already, nothing to do. BILLING_ORDER_END_CHECK_UNDER_WAY: a payment check of it still runs, run this again in a few minutes. BILLING_ORDER_END_NOT_STUCK: no payment check of it was refused, so it is an unfinished page that ends by itself. Any other code: ask"; exit 1; }
+echo ORDEREND_DONE
+exit 0
+```
+
+Expect what the tool found and what it does, then, with `--confirm`, a line starting `Ended.`, then `ORDEREND_DONE`.
+After it the account can start a new checkout, and the order no longer counts against the live start. If NETOPIA has
+already told the site about your refund, the site has closed the order by itself, and ORDEREND says
+`BILLING_ORDER_END_NOT_OPEN`: nothing is left to do.
 
 Never write billing rows by hand: the tables only take new rows. Do all of this before any account is deleted.
 
