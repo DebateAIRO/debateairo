@@ -5,6 +5,7 @@ import {
   parseApiEnvironment,
   parseBillingInvoiceEnvironment,
   parseBillingOperatorEnvironment,
+  parseBillingOrderEndEnvironment,
   parseBillingRefundDoneEnvironment,
   parseBillingRenewalResumeEnvironment,
   parseBillingWithdrawEnvironment,
@@ -299,6 +300,7 @@ describe("row-level security S01: the API system database URLs", () => {
       ["invoice", parseBillingInvoiceEnvironment],
       ["refund-done", parseBillingRefundDoneEnvironment],
       ["renewal-resume", parseBillingRenewalResumeEnvironment],
+      ["order-end", parseBillingOrderEndEnvironment],
       // The owner-of-email lookup (synthesis-flag S05), routed the same way at the merge onto that dev.
       ["owner-lookup", parseBillingOwnerLookupEnvironment]
     ] as const;

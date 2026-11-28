@@ -822,6 +822,29 @@ export class BillingRepository {
   }
 
   /**
+   * The outbox jobs that name one charge, matched as `openOtherSystemRecordCounts` matches them (payload `charge_id`,
+   * an old notice job's `external_order_id`, or the two invoice jobs' ref): how many are still open (neither done nor
+   * dead), and the codes the charge's dead VERIFY_PAYMENT jobs ended with. The owner's order-end command reads it, and
+   * reads it again on its transaction's connection (`executor`) right before it ends the order.
+   */
+  async jobsNamingCharge(chargeId: string, executor: BillingReadExecutor = this.pool): Promise<Readonly<{
+    open: number; deadPaymentChecks: readonly string[];
+  }>> {
+    const rows = (await executor.query<{ kind: string; open: boolean; code: string | null }>(`
+      SELECT job.kind, job.done_at IS NULL AND job.dead_at IS NULL AS open,
+        CASE WHEN job.dead_at IS NOT NULL THEN job.last_error_code END AS code
+      FROM billing.outbox AS job
+      WHERE job.payload ->> 'charge_id' = $1
+        OR job.payload ->> 'external_order_id' = $1
+        OR (job.kind IN ('QUADERNO_RECORD_SALE','SMARTBILL_INVOICE') AND job.ref = $1)
+    `, [chargeId])).rows;
+    return Object.freeze({
+      open: rows.filter((row) => row.open).length,
+      deadPaymentChecks: Object.freeze(rows.flatMap((row) => row.kind === "VERIFY_PAYMENT" && row.code !== null ? [row.code] : []))
+    });
+  }
+
+  /**
    * W14 (P2-I19): what lies more than a day ahead of `now`, the API's real clock at a live boot. `rows`: the billing
    * changes, whichever payment system, by the time they record (every writer stamps them with the billing clock's
    * `now`, so only a moved stage clock dates one ahead): subscription events (`at`), entitlement events
