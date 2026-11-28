@@ -1,8 +1,10 @@
 // `pnpm billing:order-end`: the owner ends a first order whose payment the site refused (another amount or currency,
 // or another customer), instead of waiting 24 hours for the daily pass. The parser, the checks in their order with one
 // code each, the ending through the daily pass's own `endPlan` with the checks run again under the owner lock, what
-// the command prints.
+// the command prints, and the two guides that run it.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { foldSubscription, type SubscriptionEvent } from "@debateai/billing-core";
 import type { ChargeEventRow, ChargeRow } from "@debateai/db";
@@ -11,6 +13,8 @@ import {
   endStuckOrder, parseOrderEndArguments, planOrderEnd, renderOrderEndPlan, renderOrderEndResult, runBillingOrderEndCli,
   type OrderEndArguments, type OrderEndPlan, type OrderEndStores
 } from "../../apps/api/src/billing/order-end-cli.js";
+import { hostCommand } from "../../apps/api/src/billing/refunds.js";
+import { runbookBillingCommands } from "../support/runbookHostCommands.js";
 
 const REF = "c".repeat(32);
 const SUBSCRIPTION = randomUUID();
@@ -285,3 +289,36 @@ describe("running the command", () => {
   });
 });
 
+describe("the guides run it as the parser takes it", () => {
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
+
+  it("README §14.8 gives the host form, first without --confirm, then with it", () => {
+    const runbook = runbookBillingCommands();
+    const preview = `${hostCommand("billing:order-end")} --charge "$CHARGE_REF" ${STATEMENT}`;
+    expect(runbook).toContain(preview);
+    expect(runbook).toContain(`${preview} --confirm`);
+    const ran = runbook.filter((line) => line.includes("billing:order-end"))
+      .map((line) => line.slice(line.indexOf("billing:order-end ") + "billing:order-end ".length).replace('"$CHARGE_REF"', REF).split(" "));
+    expect(ran.map(parseOrderEndArguments)).toEqual([{ chargeRef: REF, confirm: false }, { chargeRef: REF, confirm: true }]);
+  });
+
+  it("MAIN-SITE 3.3's ORDEREND step reads the names file and runs the tool through RUNAPI, first without --confirm", () => {
+    const blocks = [...read("deploy/preview-auth-dev/v1/MAIN-SITE.md").matchAll(/```sh\n([\s\S]*?)```/gu)].map((found) => found[1]!.split("\n"));
+    const found = blocks.filter((lines) => lines.some((line) => line.startsWith("# ORDEREND: ")));
+    expect(found).toHaveLength(1);
+    const lines = found[0]!.filter((line) => line !== "");
+    expect(lines.slice(0, 2)).toEqual(["set -euo pipefail", ". /root/preview-archive/main-site/names.sh"]);
+    expect(lines.slice(-2)).toEqual(["echo ORDEREND_DONE", "exit 0"]);
+    const runs = lines.filter((line) => line.startsWith("RUNAPI "));
+    expect(runs).toHaveLength(1);
+    const call = /^RUNAPI apps\/api\/src\/billing\/order-end-cli\.ts (.*?) \|\| \{ echo "ORDEREND_NOT_DONE: [^"]+"; exit 1; \}$/u.exec(runs[0]!);
+    expect(call, runs[0]).not.toBeNull();
+    const args = call![1]!.replace(/'<[^>]+>'/u, REF).split(" ");
+    expect(parseOrderEndArguments(args)).toEqual({ chargeRef: REF, confirm: false });
+    // The owner adds --confirm at the end of the arguments, before the `||`.
+    expect(parseOrderEndArguments([...args, "--confirm"])).toEqual({ chargeRef: REF, confirm: true });
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*?)_(?:NOT_)?DONE\b/gu)) expect(match[1], line).toBe("ORDEREND");
+    }
+  });
+});
