@@ -6,7 +6,8 @@
  * NETOPIA reported the order paid, but its payment check refused the payment because it was not the order's own
  * (another amount or currency: PAYMENT_AMOUNT_MISMATCH; another customer: PAYMENT_CUSTOMER_MISMATCH). Nothing was
  * recorded, the plan stays CREATED, and because NETOPIA's stored message says paid, every new checkout of that account
- * waits for it until the daily pass ends the order 24 hours after it was made. This command ends it now, through the
+ * waits for it until the daily pass ends the order 24 hours after it was made (or until NETOPIA reports a refund of
+ * that payment, whose payment check then closes the order itself). This command ends it now, through the
  * daily pass's own `endPlan`, as ABANDONED. It charges and refunds nothing: `--refunded-or-never-charged` is the owner's
  * statement that NETOPIA holds no money for the order any more (refunded in NETOPIA's admin, or never taken), and the
  * command refuses to run without it.
