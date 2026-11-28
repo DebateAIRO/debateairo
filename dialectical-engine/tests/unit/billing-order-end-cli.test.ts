@@ -131,7 +131,7 @@ describe("the order's checks, in order, one code each", () => {
       expect(await refusal(stuck({ charge: initialCharge({ kind }) })), kind).toBe("BILLING_ORDER_END_NOT_FIRST_PAYMENT");
     }
     expect(await refusal(stuck(), "live")).toBe("BILLING_ORDER_END_OTHER_PAYMENT_SYSTEM");
-    expect(await refusal(stuck({ charge: initialCharge({ paymentProvider: "xmoney" } as Partial<ChargeRow>) })))
+    expect(await refusal(stuck({ charge: initialCharge({ paymentEnvironment: "live" }) })))
       .toBe("BILLING_ORDER_END_OTHER_PAYMENT_SYSTEM");
   });
 
