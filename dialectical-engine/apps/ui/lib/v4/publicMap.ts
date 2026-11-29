@@ -1,4 +1,4 @@
-import type { PublicDebate } from "@debateai/contract";
+import { cutQuoteAtWordEdge, type PublicDebate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { restarMap } from "./mapModel.js";
@@ -97,6 +97,12 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const points = pathPoints(storyPath.node_refs, byId);
     const { counts, unchecked } = countTrust(points);
     const fate = view?.fate ?? storyPath.fate;
+    // Once a contribution rewrote the path, its line is the new one while the snapshot's word (the branch's, or the position point's) still
+    // speaks of the old line. A contribution carries only its fate, and only "fell" has a trust word of its own, so the card then shows
+    // "Didn't hold" or no word, never the word from before.
+    const rewritten = (view?.additions.length ?? 0) > 0;
+    const snapshotTrust = rewritten ? null
+      : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null;
     return {
       id,
       fate,
@@ -108,8 +114,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       positionRef: storyPath.position_ref,
       // r2-20 A: a path's one word is its position's, or on a path debate its path's own (Task 63, no published tree needed); a path that fell
       // (also after a contribution) did not hold.
-      trust: fate === "FELL" ? "DIDNT_HOLD"
-        : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null
+      trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust
     };
   });
   const allPoints = [...byId.values()];
@@ -150,10 +155,25 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     webNote: null,
     digLevel: null,
     changedSince: null,
-    dig: null
+    dig: null,
+    // A path debate's own trust word for its answer (the weakest-path rule), as the owner's map reads it; null on any other debate.
+    mainTrust: debate.branches?.main_trust ?? null
   };
   // The questions under the question itself cannot be dug from a public page: they are left out of the star's choice.
   return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views };
+}
+
+/** How long a pointer to a point may be, in characters, cut mark included. */
+export const POINT_POINTER_MAX_CHARS = 160;
+
+/**
+ * A short pointer to a point whose whole text the page already shows elsewhere: its first sentence, cut at a word edge when that
+ * sentence is still long. "Where to dig from here" lists a still-argued point this way, since "What we found" holds it whole.
+ */
+export function pointPointer(text: string): string {
+  const clean = text.replace(/\s+/gu, " ").trim();
+  const first = /^.+?[.!?…。！？](?=\s|$)/u.exec(clean)?.[0] ?? clean;
+  return cutQuoteAtWordEdge(first, POINT_POINTER_MAX_CHARS);
 }
 
 /** True when the published tree gave this page any checked point: only then is there a bar and a trust word to show. */
