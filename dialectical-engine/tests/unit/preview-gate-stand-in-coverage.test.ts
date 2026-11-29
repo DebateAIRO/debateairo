@@ -193,11 +193,11 @@ const ROWS: readonly Row[] = [
     const read = webPlannerV2ReplySchema.safeParse(JSON.parse(content));
     return read.success ? webPlannerV2ReplyIssues(read.data, ["a1"], null).map((issue) => issue.message) : ["SCHEMA"];
   } },
-  { kind: "WEB_DIG_PLAN", id: "web.plan-dig.v3", material: [], accept: (content) => {
+  { kind: "WEB_DIG_PLAN", id: "web.plan-dig.v4", material: [], accept: (content) => {
     const read = webDigPlannerV2ReplySchema.safeParse(JSON.parse(content));
     return read.success ? webDigPlannerV3ReplyIssues(read.data, null).map((issue) => issue.message) : ["SCHEMA"];
   } },
-  { kind: "WEB_READ_ALL", id: "web.read-all.v2", material: [PAGES], accept: (content) => issuesOf(classifyReadAllReply(content, ["p1", "p2", "p3"])) },
+  { kind: "WEB_READ_ALL", id: "web.read-all.v3", material: [PAGES], accept: (content) => issuesOf(classifyReadAllReply(content, ["p1", "p2", "p3"])) },
   { kind: "WEB_PICK", id: "web.pick.v2", material: [field("top_count", "3"), PAGES], accept: (content) => issuesOf(classifyPickReply(content, ["p1", "p2", "p3"])) },
   { kind: "WEB_READ_TOP", id: "web.read-top.v2", material: [PAGES], accept: (content) => {
     const read = webReadTopReplySchema.safeParse(JSON.parse(content));

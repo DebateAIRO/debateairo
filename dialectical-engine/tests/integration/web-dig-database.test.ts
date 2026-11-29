@@ -16,7 +16,7 @@ import {
 } from "@debateai/db";
 import { pathSuggestionsOfSet } from "@debateai/serve";
 import { pathSuggestionsSetIdOf, postgresPathSuggestionsStore } from "../../apps/runner/src/dig-suggestions-step.js";
-import { WEB_DIG_PLANNER_V3_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_V4_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
 import {
   PERPLEXITY_SEARCH_CHARGE_MICROS, createPerplexitySearchPort, readPromptFrame, type PromptPacket, type ProviderCallRequest,
@@ -204,8 +204,8 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     const firstSearch = digPerplexity();
     await expect(runnerStep({ runId: dig, question: DIG_QUESTION, paths: DIG_PATHS, members: membersOf(first.all, killed),
       settings: settingsOf(firstSearch.port), abandon: (error) => error instanceof Killed })).rejects.toBeInstanceOf(Killed);
-    expect(contractOf(first.haiku.bodies[0]!)).toBe(WEB_DIG_PLANNER_V3_CONTRACT_ID);
-    expect(first.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V3_CONTRACT_ID).map((body) => fieldOf(body, "chosen")).sort())
+    expect(contractOf(first.haiku.bodies[0]!)).toBe(WEB_DIG_PLANNER_V4_CONTRACT_ID);
+    expect(first.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V4_CONTRACT_ID).map((body) => fieldOf(body, "chosen")).sort())
       .toEqual([...PICKS].sort());
     expect([...firstSearch.queries].sort()).toEqual([Q1, `${Q1} doubts`, Q2, `${Q2} doubts`].sort());
 

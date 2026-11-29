@@ -6,7 +6,7 @@
 // The dig's own suggestions are asked once its rewrite's row is stored, each path's set kept in the suggestions store.
 import { describe, expect, it } from "vitest";
 import {
-  WEB_DIG_PLANNER_V2_INSTRUCTION, WEB_DIG_PLANNER_V3_CONTRACT_ID, WEB_DIG_PLANNER_V3_INSTRUCTION, WEB_SUGGEST_DIG_CONTRACT_ID, WEB_SUGGEST_DIG_INSTRUCTION
+  WEB_DIG_PLANNER_V2_INSTRUCTION, WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_DIG_PLANNER_V3_INSTRUCTION, WEB_SUGGEST_DIG_CONTRACT_ID, WEB_SUGGEST_DIG_INSTRUCTION
 } from "@debateai/judgement";
 import { createPerplexitySearchPort, previewThinkingStepOf, readPromptFrame, type PromptPacket, type ProviderCallRequest } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
@@ -32,7 +32,7 @@ const PICKS = Object.freeze([
 const INVESTIGATED = JSON.stringify([{ paths: [{ line: "Moving pays more at first.", fate: "PARTLY_HELD", points: [{ text: "Pay is higher.", side: "for", disputed: false }] }] }]);
 const frameOf = (body: string) => readPromptFrame({ messages: (JSON.parse(body) as { messages: PromptPacket["messages"] }).messages });
 const field = (body: string, name: string): string => frameOf(body).fields.find((entry) => entry.name === name)?.content ?? "";
-const plannersOf = (bodies: readonly string[]) => bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_V3_CONTRACT_ID);
+const plannersOf = (bodies: readonly string[]) => bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_V4_CONTRACT_ID);
 const chosenIn = (packet: PromptPacket): string => readPromptFrame(packet).fields.find((entry) => entry.name === "chosen")?.content ?? "";
 
 type Search = Readonly<{ side?: "for" | "against"; local?: boolean; query: string }>;
@@ -622,8 +622,8 @@ describe("the approved wording, word for word (OWNER WORDING: a change is a new 
     expect(WEB_DIG_PLANNER_V3_INSTRUCTION).toBe(PLANNER_V3);
     expect(WEB_DIG_PLANNER_V2_INSTRUCTION).toBe(PLANNER_V3.replace("write two searches", "write up to two searches").replace("write two more searches", "write up to two more searches"));
     // 17 Nov: ask.clarify.v3 was sealed beside ask.clarify.v1 and the report's three goal versions after the v4 writers, all after
-    // these three: they moved four places from the end.
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-22, -19)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
+    // these three: they moved four places from the end. Then the planner v4 and reader 1 v3: two more.
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-24, -21)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
     expect(ENGINE_SEALED_CONTRACT_IDS).toContain("web.plan-dig.v1");
   });
   it("the suggestions", () => {

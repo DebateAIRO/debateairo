@@ -8,7 +8,7 @@
 // vendors behind the real gateway, a scripted Perplexity behind the real adapter.
 import { describe, expect, it } from "vitest";
 import type { WebSealed } from "@debateai/db";
-import { WEB_DIG_PLANNER_V3_CONTRACT_ID } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_V4_CONTRACT_ID } from "@debateai/judgement";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
@@ -95,7 +95,7 @@ describe("W4-2 a dig's web step: one search per pick, 5 results, the readers, on
     const result = await runWebStep(input);
 
     // Each pick's own planner, each with the dig's question and that pick alone; each search asks for 5 results.
-    const planners = ais.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V3_CONTRACT_ID);
+    const planners = ais.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V4_CONTRACT_ID);
     expect(planners.map((body) => field(body, "chosen")).sort()).toEqual([PICKS[0]!.text, PICKS[1]!.text].sort());
     expect([...search.queries].sort()).toEqual([Q1, against(Q1), Q2, against(Q2)].sort());
     expect(search.asked).toEqual([5, 5, 5, 5]);
@@ -339,7 +339,7 @@ describe("W4-2 the runner's facts: the site's language as the ask stored it, the
       stepPorts: { prepare: store.prepare, recordPlanPathStatuses: base.recordPlanPathStatuses }
     });
     expect(read).toEqual([`site:${RUN_ID}`, `dig:${RUN_ID}`]);
-    expect(contractOf(ais.haiku.bodies[0]!)).toBe(WEB_DIG_PLANNER_V3_CONTRACT_ID);
+    expect(contractOf(ais.haiku.bodies[0]!)).toBe(WEB_DIG_PLANNER_V4_CONTRACT_ID);
     for (const body of readAllBodies(ais.haiku.bodies)) expect(field(body, "site_language")).toBe("Romanian");
     expect(new Set([...store.readings.values()].filter((row) => row.reader === 1)
       .map((row) => (openedValue(row.line as WebSealed) as { language: string }).language))).toEqual(new Set(["ro"]));

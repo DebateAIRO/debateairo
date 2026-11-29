@@ -34,7 +34,7 @@
  * THE DIG (R22 decision 9; owner Q7 and the answers of 31 Oct: "always a pair"; "top 3 pages for each chosen path, truly like a
  * first debate"): a dig is a short follow-up debate on what the person chose on one path, and each chosen path (each pick) is
  * searched and read as a first debate's path is. Its web part:
- * - each pick has its own planner (`planDigWebSearches`, web.plan-dig.v3, all at once), told what the whole debate already
+ * - each pick has its own planner (`planDigWebSearches`, web.plan-dig.v4, all at once), told what the whole debate already
  *   investigated (`alreadyInvestigated`, AI text only), which writes none with its reason, or a pair, and a local pair in the
  *   question's language and country when it judges that worth it; code freezes them (`freezeDigQuerySet`: side `dig`, W1-2's
  *   guard); Free and the off switch make no call, as for a first debate;
@@ -926,11 +926,24 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     written(answer);
   }
 
+  // A top page both readers 2 and 3 graded 0 (now, or when a reused page was read in the investigation) is left out: reader 1
+  // alone chose it, and two other companies found nothing in it for this question. Its readings stay on record.
+  const bothGradedZero = (readings: readonly Readonly<{ outcome: string; grade: number | null }>[]): boolean =>
+    readings.filter((reading) => reading.outcome === "READ").length >= 2 && readings.every((reading) => reading.outcome !== "READ" || reading.grade === 0);
+  const offSubject = new Set([...top.offSubject,
+    ...read.top.filter((pageId) => carriedTop.has(pageId) && bothGradedZero(known.get(pageId)!.topReadings))]);
+  const keptTop = read.top.filter((pageId) => !offSubject.has(pageId));
+  if (offSubject.size > 0) log("WEB_TOP_PAGES_OFF_SUBJECT", { runId, path: index, left: offSubject.size, kept: keptTop.length });
+  const missing = read.calls.some((entry) => entry.outcome === "UNAVAILABLE") ? "WEB_READER_CALL_UNAVAILABLE"
+    : top.readers.some((reader) => reader.outcome === "FAILED") ? "WEB_TOP_READER_FAILED" : firstFailure;
+  // No page left: the path keeps no pack, as a search that found nothing, and its debate argues from what the AIs know.
+  if (keptTop.length === 0) return outcome(missing);
+
   // The checked extracts of the top pages (merged across readers), in top order, labelled S<path>-<n>. A carried page's
   // extracts are checked again on the text the group holds (one fetched again may have changed since).
   const freshOf = new Map<string, WebTopReadersResult["extracts"][number][]>();
   for (const extract of top.extracts) freshOf.set(extract.pageId, [...(freshOf.get(extract.pageId) ?? []), extract]);
-  const merged = read.top.flatMap((pageId) => carriedTop.has(pageId)
+  const merged = keptTop.flatMap((pageId) => carriedTop.has(pageId)
     ? known.get(pageId)!.extracts.filter((extract) => findVerbatim(pageOf.get(pageId)!.text, extract.quote) !== null)
       .map((extract) => Object.freeze({ pageId, quote: extract.quote, foundBy: extract.foundBy }))
     : freshOf.get(pageId) ?? []);
@@ -946,7 +959,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
         cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extractId, { quote: cutQuoteAtWordEdge(extract.quote) })));
     }
   }
-  if (read.top.length > 0) written(await store.recordPicks(runId, group.pathRef, read.top));
+  written(await store.recordPicks(runId, group.pathRef, keptTop));
 
   // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
   const packId = webStepRowId(runId, "pack", group.pathRef);
@@ -954,16 +967,14 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels,
     pack: cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
       path_ref: group.pathRef,
-      pages: read.top.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
+      pages: keptTop.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
         title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
         // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
         note: readOf.get(pageId)?.note ?? null }; }),
       extracts: extracts.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
       leads: top.leads.map((lead) => lead.text)
     }) }));
-  const missing = read.calls.some((entry) => entry.outcome === "UNAVAILABLE") ? "WEB_READER_CALL_UNAVAILABLE"
-    : top.readers.some((reader) => reader.outcome === "FAILED") ? "WEB_TOP_READER_FAILED" : firstFailure;
-  return outcome(missing, read.top, packId, labels);
+  return outcome(missing, keptTop, packId, labels);
 }
 
 /** What every web reader call shares (the planner's shape): the run, the work item, the seal, the bound, root 0's room. */

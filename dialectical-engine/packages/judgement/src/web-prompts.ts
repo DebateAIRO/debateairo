@@ -1017,6 +1017,60 @@ export const WEB_DIG_METHOD_SEALED_CONTRACTS: readonly PromptContract[] = Object
   WEB_DIG_PLANNER_V2_PROMPT_CONTRACT, WEB_SUGGEST_DIG_PROMPT_CONTRACT, WEB_DIG_PLANNER_V3_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- pages on the question's own subject */
+
+/**
+ * A dig about what shows the direction of a political transition brought back ecology papers on early-warning signals in
+ * lakes, and the debate kept them: the planner wrote its searches from the chosen words alone, and reader 1 graded each
+ * page against those words alone. Two new wordings, the earlier ones sealed where they are and called by nothing.
+ */
+/** Derived from an earlier sealed wording: `after` must stand in it once, and `sentence` goes right after it. */
+function withSentenceAfter(instruction: string, after: string, sentence: string, code: string): string {
+  const at = instruction.indexOf(after);
+  if (at < 0 || instruction.indexOf(after, at + 1) >= 0) {
+    throw new TypedDomainError(code, "The earlier wording no longer holds the sentence the new one is placed after");
+  }
+  const end = at + after.length;
+  return `${instruction.slice(0, end)} ${sentence}${instruction.slice(end)}`;
+}
+
+// OWNER WORDING — a DRAFT for the owner's approval: the planner's searches name the question's subject.
+/** The sentence web.plan-dig.v4 adds to v3, right after "Name the thing to find, ...". OWNER-EDITABLE (a change is a new id). */
+export const WEB_DIG_PLANNER_SUBJECT_SENTENCE =
+  "Each search must also name what the question is about (its subject, and its place when it has one), so that it cannot "
+  + "bring back pages on another subject that only share the chosen words." as const;
+const WEB_DIG_PLANNER_NAME_SENTENCE = "Name the thing to find, such as a report, a statistic, a law, a study or an event." as const;
+/** A dig's planner (and a path debate's, word for word): v3, with each search naming what the question is about. */
+export const WEB_DIG_PLANNER_V4_INSTRUCTION: string = withSentenceAfter(WEB_DIG_PLANNER_V3_INSTRUCTION, WEB_DIG_PLANNER_NAME_SENTENCE,
+  WEB_DIG_PLANNER_SUBJECT_SENTENCE, "WEB_DIG_PLANNER_NAME_SENTENCE_MOVED");
+export const WEB_DIG_PLANNER_V4_CONTRACT_ID = "web.plan-dig.v4" as const;
+/** v3's answer form and table, unchanged: only the instruction is new. */
+export const WEB_DIG_PLANNER_V4_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: WEB_DIG_PLANNER_V4_CONTRACT_ID, instruction: WEB_DIG_PLANNER_V4_INSTRUCTION, answerForm: WEB_DIG_PLANNER_V3_ANSWER_FORM
+});
+
+// OWNER WORDING — a DRAFT for the owner's approval: reader 1 grades a page off the question's subject 0.
+/** The sentence web.read-all.v3 adds to v2, right after its grading sentence. OWNER-EDITABLE (a change is a new id). */
+export const WEB_READ_ALL_SUBJECT_SENTENCE =
+  "Judge each page against the question too: a page about a different subject, place or kind of system than the question "
+  + "gets grade 0, however well it fits the answer's words." as const;
+const WEB_READ_ALL_GRADE_SENTENCE =
+  "Read each whole page below. For each, grade from 0 to 3 how much it helps decide the answer it was found for (3: it "
+  + "carries a key argument or evidence, or goes beyond the basics), say in one line what it adds, and copy word for word "
+  + "the passages that bear on the answer." as const;
+/** Reader 1: v2 (its page note), with every page judged against the question as well as the answer. v2's answer form. */
+export const WEB_READ_ALL_V3_INSTRUCTION: string = withSentenceAfter(WEB_READ_ALL_V2_INSTRUCTION, WEB_READ_ALL_GRADE_SENTENCE,
+  WEB_READ_ALL_SUBJECT_SENTENCE, "WEB_READ_ALL_GRADE_SENTENCE_MOVED");
+export const WEB_READ_ALL_V3_CONTRACT_ID = "web.read-all.v3" as const;
+export const WEB_READ_ALL_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: WEB_READ_ALL_V3_CONTRACT_ID, instruction: WEB_READ_ALL_V3_INSTRUCTION, answerForm: WEB_READ_ALL_V2_ANSWER_FORM
+});
+
+/** The two, in the order engineSealedContracts() appends them (after everything before them). */
+export const WEB_ON_SUBJECT_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  WEB_DIG_PLANNER_V4_PROMPT_CONTRACT, WEB_READ_ALL_V3_PROMPT_CONTRACT
+]);
+
 /* ----------------------------------------------------------------- item 5: the arguing legs with sources */
 
 /** The legs engine 2 argues with that read a sources pack (the case writer is engine 2's assigned root). */
