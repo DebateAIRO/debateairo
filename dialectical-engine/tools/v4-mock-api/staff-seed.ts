@@ -82,31 +82,35 @@ export type StaffSend = (status: number, body: unknown, schema?: string, headers
 /** Answers the Team page's reads; false for a path that is not one of them. `parts` is the path without "/v1". */
 export function routeStaff(req: IncomingMessage, parts: readonly string[], method: string, send: StaffSend): boolean {
   if (parts[0] !== "admin") return false;
-  const route = `${method} /${parts.slice(1).join("/")}`;
+  const path = `/${parts.slice(1).join("/")}`;
+  const route = `${method} ${path}`;
   const holdsStaff = (req.headers.cookie ?? "").includes("__Host-debateai-staff-csrf=");
-  switch (route) {
-    case "GET /enrollment": send(200, owner.enrollment, "SelectedStaffEnrollmentResponseSchema"); return true;
-    case "POST /webauthn/elevation/options": {
-      // The fixture's handle is fine for the render tests' stand-in browser; the real one decodes it, and 43 "A"s are 32 whole bytes.
-      const handle = "A".repeat(43);
-      send(200, { ...fixture.webauthnOptions, challenge_handle: handle, options: { ...fixture.webauthnOptions.options, challenge: handle } }, "StaffAuthenticationOptionsResponseSchema");
-      return true;
-    }
-    case "POST /webauthn/elevation/verify":
-      send(200, { ...owner.elevation, capabilities: [...owner.elevation.capabilities, "PUBLICATION_REVIEW"], expires_at: at(DAY / 3) }, "StaffElevationResponseSchema", { "set-cookie": staffCookies() });
-      return true;
-    default: break;
+  // Plain ifs and a table, no switch: the source audit asks every switch for an exhaustive fall-through, which open strings have none of.
+  if (route === "GET /enrollment") { send(200, owner.enrollment, "SelectedStaffEnrollmentResponseSchema"); return true; }
+  if (route === "POST /webauthn/elevation/options") {
+    // The fixture's handle is fine for the render tests' stand-in browser; the real one decodes it, and 43 "A"s are 32 whole bytes.
+    const handle = "A".repeat(43);
+    send(200, { ...fixture.webauthnOptions, challenge_handle: handle, options: { ...fixture.webauthnOptions.options, challenge: handle } }, "StaffAuthenticationOptionsResponseSchema");
+    return true;
+  }
+  if (route === "POST /webauthn/elevation/verify") {
+    send(200, { ...owner.elevation, capabilities: [...owner.elevation.capabilities, "PUBLICATION_REVIEW"], expires_at: at(DAY / 3) }, "StaffElevationResponseSchema", { "set-cookie": staffCookies() });
+    return true;
   }
   if (method !== "GET") { send(403, { error: "STAFF_REQUEST_REFUSED" }); return true; }
   // The team reads need the team sign-in, as the API's do.
   if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
-  switch (`/${parts.slice(1).join("/")}`) {
-    case "/team": send(200, { ...owner.team, next_cursor: null }, "StaffTeamPageSchema"); return true;
-    case "/audit": send(200, { ...owner.audit, next_cursor: null }, "StaffAuditPageSchema"); return true;
-    case "/team-limit": send(200, teamLimit(), "TeamLimitPageSchema"); return true;
-    case "/team-allowances": send(200, allowances(), "TeamAllowancePageSchema"); return true;
-    case "/preview-buyers": send(200, buyers(), "PreviewBuyersPageSchema"); return true;
-    case "/recovery-permits": send(200, recovery(), "RecoveryPermitsPageSchema"); return true;
-    default: return false;
-  }
+  const reads: Readonly<Record<string, () => readonly [unknown, string]>> = {
+    "/team": () => [{ ...owner.team, next_cursor: null }, "StaffTeamPageSchema"],
+    "/audit": () => [{ ...owner.audit, next_cursor: null }, "StaffAuditPageSchema"],
+    "/team-limit": () => [teamLimit(), "TeamLimitPageSchema"],
+    "/team-allowances": () => [allowances(), "TeamAllowancePageSchema"],
+    "/preview-buyers": () => [buyers(), "PreviewBuyersPageSchema"],
+    "/recovery-permits": () => [recovery(), "RecoveryPermitsPageSchema"]
+  };
+  const read = Object.hasOwn(reads, path) ? reads[path] : undefined;
+  if (read === undefined) return false;
+  const [body, schema] = read();
+  send(200, body, schema);
+  return true;
 }
