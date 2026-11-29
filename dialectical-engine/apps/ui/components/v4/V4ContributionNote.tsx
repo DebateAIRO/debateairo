@@ -7,7 +7,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
  * Decision 13: a dig made on a public debate says what became of it, to the digger only (the API serves `contribution` to no one else). No reason is shown
- * here; 0157 (D1): after a review step, it links to the person's statement of reasons, which gives the ground and the routes.
+ * here; 0157 (D1): after a review step, it links to the person's statement of reasons, which gives the ground and the routes. DELAYED (finishing it failed on
+ * our side and the runner tries it again) and NOT_FINISHED (it could finally not be finished) say so in plain words, with no reason and no link.
  */
 const REVIEWED: ReadonlySet<AnswerContribution["state"]> = new Set(["REMOVED_AFTER_REVIEW", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW"]);
 

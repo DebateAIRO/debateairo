@@ -32,7 +32,8 @@ import type { PublicationContentCheck } from "../../apps/api/src/publication-che
 import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
-import { admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, pressPublicReport, publicReportCarrierMaker, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
@@ -174,7 +175,10 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
 let texts = 0;
-type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string }>;
+/** `rewriteCheckUnusable`: while it says so, every reply to the rewrite's checker (and its backups) is unusable, as GLM's and DeepSeek's were on the live site. */
+type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string; rewriteCheckUnusable?: () => boolean;
+  /** While it says so, every reply to the main answer's checker is unusable. */
+  answerCheckUnusable?: () => boolean }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 
 const debugLog = (event: string, detail: Record<string, unknown>): void => { if (process.env.PUBLIC_TREE_DEBUG === "1") console.error(event, JSON.stringify(detail)); };
@@ -194,6 +198,8 @@ function vendors(script: Script = {}) {
       const contract = contractOf(packet);
       const content = contract === "public.contribution-check.v1"
         ? (script.failCheck === true ? "not json" : JSON.stringify(script.refuseWhen?.(packet) === true ? { verdict: "REFUSE", reason: "CONTENT" } : { verdict: "ALLOW", reason: null }))
+        : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
+        : contract.startsWith("report.answer-check") && script.answerCheckUnusable?.() === true ? "not json"
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
         : fittingRewrite(packet, { line: `${script.writeWith ?? "Partly"}: draft ${String(++texts)} of what the pier does for the town.` });
@@ -531,11 +537,14 @@ describe("a stranger's dig on a public debate", () => {
     expect((await owedOfEve()).map((row) => row.source_id)).toEqual([older!.source_id]);
   });
 
-  it("a check that cannot run keeps it private and leaves the path free", async () => {
+  it("a check that cannot run is tried again until its give-up, then keeps it private and leaves the path free", async () => {
     const [ana, dan, eve] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const failing = vendors({ failCheck: true });
     const run = await dig(dan, debate, failing);
+    // Ours, not the person's: kept unsettled for a later try, never settled at once.
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: null });
+    await sweepPublicTree({ ...failing.composed.publicTree, staleMs: 0, now: () => new Date(Date.now() + 25 * 60 * 60_000) });
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "UNAVAILABLE" });
     const next = vendors();
     await dig(eve, debate, next);
@@ -3311,4 +3320,190 @@ async function delegate(): Promise<Actor> {
     await expect(api.query("SELECT * FROM identity.public_check_usage")).rejects.toMatchObject({ code: "42501" });
     await expect(q().query("DELETE FROM identity.public_check_usage")).rejects.toBeDefined();
   }, 60_000);
+});
+
+describe("a paid dig's result is never lost to a failure on our side", () => {
+  type Logged = Array<readonly [string, Record<string, unknown>]>;
+  /** A dig as the asks route starts it, joined and settled, with its after-settle step not run yet (`afterSettle` runs it). */
+  async function digUnsettled(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string }>): Promise<Readonly<{ run: string; workItemId: string }>> {
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const parent = (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
+    const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref,
+      places: [`path:${target.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text: "My own view: tourists keep it full." }] };
+    expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    return { run, workItemId };
+  }
+  const sweepOf = (world: ReturnType<typeof vendors>, logged: Logged) => (extra: Partial<Parameters<typeof sweepPublicTree>[0]> = {}) =>
+    sweepPublicTree({ ...world.composed.publicTree, staleMs: 0, wait: { pollMs: 1, maxWaitMs: 20 }, log: (event, detail) => { logged.push([event, detail]); }, ...extra });
+  const levelRows = async (run: string) => (await database.pool.query<{ outcome: string; failure_code: string | null }>(
+    "SELECT outcome, failure_code FROM identity.path_update WHERE update_id=$1", [pathUpdateIdOf(run, 0)])).rows;
+  const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
+  /** The digger's own line, as the answer route reads it. */
+  const lineOf = async (who: StoryEncryptedOwner, run: string, now: Date) => {
+    const contribution = (await new PostgresPublicDebateRepository(api).readOwn(who.ownerRef, run)).find((row) => row.dig_run_id === run)!;
+    return contributionStateOf(contribution, contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(api, run, contribution.parent_run_id), now);
+  };
+  const writerCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v2").length;
+  const later = (ms: number) => () => new Date(Date.now() + ms);
+
+  it("two digs on one path seconds apart: the sweep reaches the second at the front before its input is stored; it is kept for a later try, never FAILED, and then reaches the page", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const logged: Logged = [];
+    const sweep = sweepOf(world, logged);
+    // Dig 1 wrote its rewrite and passed its check; it holds the path until its check settles.
+    const first = await dig(dan, debate, world);
+    // Dig 2's debate is done (its run DONE, so the sweep lists it); its after-settle step has not stored its input yet.
+    const second = await digUnsettled(eve, debate);
+    await sweep();
+    expect(await levelRows(second.run)).toEqual([]);
+    // Dig 1 settles: the line moves on, and dig 2's turn is at the front while its input is still not stored.
+    await pageSweep();
+    expect(await outcomeOf(first)).toBe("ALLOWED");
+    await sweep();
+    // The live site stored FAILED PATH_REWRITE_INPUT_UNREAD here and settled UNAVAILABLE. Now: no row, nothing settled, no call made for it.
+    expect(await levelRows(second.run)).toEqual([]);
+    expect(await outcomeOf(second.run)).toBeNull();
+    expect(logged.filter(([event]) => event === "PATH_CLIMB_DELAYED").map(([, detail]) => [detail.runId, detail.failureCode]))
+      .toEqual([[second.run, "PATH_REWRITE_INPUT_UNREAD"]]);
+    expect(await countOf(second.run)).toBe(0);
+    // Its after-settle step stores the input and writes the rewrite on the turn already taken; then the page.
+    expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(second.run, world, second.workItemId))).toBe(true);
+    expect(await levelRows(second.run)).toEqual([{ outcome: "READY", failure_code: null }]);
+    await settleAll(world);
+    expect(await outcomeOf(second.run)).toBe("ALLOWED");
+    expect((await page(debate.ref)).contributions!.map((contribution) => contribution.contributor)).toEqual([pseudonymOf(dan), pseudonymOf(eve)]);
+  });
+
+  it("the after-settle step holds its dig from before it stores the input: a sweep in the same process asked meanwhile writes nothing for it", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const logged: Logged = [];
+    const { run, workItemId } = await digUnsettled(dan, debate);
+    // The sweep runs while the after-settle step reads the dig's paths (between its start and its stored input).
+    const sources = world.composed.settings.sources;
+    let swept: Promise<unknown> = Promise.resolve();
+    const settings = { ...world.composed.settings, sources: { ...sources, readEnrichment: async (input: Parameters<typeof sources.readEnrichment>[0]) => {
+      swept = sweepOf(world, logged)();
+      await swept;
+      return sources.readEnrichment(input);
+    } } };
+    const { publicDigOnSettle } = await import("../../apps/runner/src/public-contribution.js");
+    expect(await publicDigOnSettle(world.composed.publicTree, () => settings)(settledSnapshot(run, world, workItemId), (use) => use())).toBe(true);
+    await swept;
+    expect(logged.filter(([event]) => event === "PATH_CLIMB_DELAYED")).toEqual([]);
+    expect(await levelRows(run)).toEqual([{ outcome: "READY", failure_code: null }]);
+  });
+
+  it("a stored input with no path is nothing to write from: final at once, no call made, logged as needing a person; the digger's line says it could not be finished", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const logged: Logged = [];
+    const { run, workItemId } = await digUnsettled(dan, debate);
+    const { PUBLIC_DIG_INPUT_CARRIER } = await import("@debateai/db");
+    const sealed = await withRunContentLease(runner, [run], () => encryptAttestedContentForRun(runner, run, PUBLIC_DIG_INPUT_CARRIER, run.toLowerCase(), digPathsForStore([])));
+    expect(await new PostgresPublicTreeRunnerRepository(runner).recordDigInput(run, workItemId, sealed!)).toBe("RECORDED");
+    await sweepOf(world, logged)();
+    expect(await levelRows(run)).toEqual([{ outcome: "FAILED", failure_code: "PATH_REWRITE_INPUT_EMPTY" }]);
+    expect(await outcomeOf(run)).toBe("UNAVAILABLE");
+    expect(world.sent).toEqual([]);
+    expect(logged.filter(([event]) => event === "DIG_RESULT_NEEDS_A_PERSON").map(([, detail]) => detail))
+      .toEqual([{ runId: run, step: 0, failureCode: "PATH_REWRITE_INPUT_EMPTY", givenUp: false }]);
+    expect(await lineOf(dan, run, new Date())).toBe("NOT_FINISHED");
+  });
+
+  it("every checker's reply unusable: the written draft waits, its passages kept; a later try after its wait checks the same draft, which is never written again, and the person pays each call once", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let unusable = true;
+    const world = vendors({ rewriteCheckUnusable: () => unusable });
+    const logged: Logged = [];
+    const sweep = sweepOf(world, logged);
+    const run = await dig(dan, debate, world);
+    // Ours: nothing stored, nothing settled, the dig's turn kept; the writer wrote once.
+    expect(await levelRows(run)).toEqual([]);
+    expect(await outcomeOf(run)).toBeNull();
+    expect(writerCalls(world)).toBe(1);
+    const firstTry = world.sent.length;
+    // The passage sweep waits for it: its rewrite may still read them.
+    const { PostgresPassageRetentionRepository } = await import("@debateai/db");
+    expect((await new PostgresPassageRetentionRepository(runner).wipe(run, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    // The digger is told, once it has stood still a while; before that it is still being checked.
+    expect(await lineOf(dan, run, new Date())).toBe("CHECKING");
+    expect(await lineOf(dan, run, new Date(Date.now() + 21 * 60_000))).toBe("DELAYED");
+    // A sweep before its wait asks nothing (the dig failed in this process's after-settle step, five minutes' wait).
+    await sweep({ now: later(60_000) });
+    expect(world.sent.length).toBe(firstTry);
+    // The AIs answer again: the next try after its wait checks the same draft; the writer's call is replayed, never bought again.
+    unusable = false;
+    await sweep({ now: later(6 * 60_000) });
+    expect(await levelRows(run)).toEqual([{ outcome: "READY", failure_code: null }]);
+    expect(writerCalls(world)).toBe(1);
+    // The calls the first try paid for and never got an answer to are the site's now (0165's call waiver): the person pays each once.
+    expect(Number((await database.pool.query<{ n: string }>("SELECT count(*)::text AS n FROM ledger.model_spend_call_waiver WHERE run_id=$1", [run])).rows[0]!.n)).toBeGreaterThan(0);
+    // The try asked under a subject of its own, so its call allowance was its own.
+    expect((await database.pool.query<{ subject_item_id: string }>("SELECT DISTINCT subject_item_id FROM ledger.ledger_entry WHERE run_id=$1 AND call_site_key LIKE 'PATH_CLIMB:%' ORDER BY 1", [run]))
+      .rows.map((row) => row.subject_item_id.replace(/^path-climb:[0-9a-f-]+/u, "path-climb:<level>"))).toEqual(["path-climb:<level>", "path-climb:<level>:try-2"]);
+    await settleAll(world);
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    expect(await lineOf(dan, run, new Date())).toBe("ON_THE_PAGE");
+    expect((await page(debate.ref)).contributions).toHaveLength(1);
+  });
+
+  it("the main answer's checkers unusable: no version is stored and the climb is not marked done; a later try writes it from what is paid for", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let unusable = true;
+    const world = vendors({ answerCheckUnusable: () => unusable });
+    const logged: Logged = [];
+    const run = await dig(dan, debate, world);
+    await pageSweep();
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    await sweepOf(world, logged)();
+    const versions = async () => (await database.pool.query<{ outcome: string }>("SELECT outcome FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).rows;
+    const climbDone = async () => (await database.pool.query("SELECT 1 FROM identity.public_climb_done WHERE dig_run_id=$1", [run])).rowCount;
+    expect(await versions()).toEqual([]);
+    expect(await climbDone()).toBe(0);
+    expect(logged.filter(([event]) => event === "MAIN_ANSWER_DELAYED").map(([, detail]) => detail.failureCode)).toEqual(["MAIN_ANSWER_CHECK_UNAVAILABLE"]);
+    const answerWrites = () => world.sent.filter((packet) => /^report\.answer(?:\.later)?\.v/u.test(contractOf(packet))).length;
+    expect(answerWrites()).toBe(1);
+    // Its wait has not passed: nothing asked. Then the checker answers again: the version is written, its answer replayed, never written again.
+    const asked = world.sent.length;
+    await sweepOf(world, logged)({ now: later(60_000) });
+    expect(world.sent.length).toBe(asked);
+    unusable = false;
+    await sweepOf(world, logged)({ now: later(6 * 60_000) });
+    expect(await versions()).toEqual([{ outcome: "READY" }]);
+    expect(await climbDone()).toBe(1);
+    expect(answerWrites()).toBe(1);
+    await pageSweep();
+    expect((await page(debate.ref)).main_answer_update?.segments[0]?.text).toContain("The whole debate now points to");
+  });
+
+  it("past its give-up the failure is final: stored with its own code, settled, logged as needing a person, its passages free; the digger is told plainly", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors({ rewriteCheckUnusable: () => true });
+    const logged: Logged = [];
+    const run = await dig(dan, debate, world);
+    expect(await levelRows(run)).toEqual([]);
+    await sweepOf(world, logged)({ now: later(25 * 60 * 60_000) });
+    expect(await levelRows(run)).toEqual([{ outcome: "FAILED", failure_code: "PATH_REWRITE_CHECK_UNAVAILABLE" }]);
+    expect(await outcomeOf(run)).toBe("UNAVAILABLE");
+    expect(logged.filter(([event]) => event === "DIG_RESULT_NEEDS_A_PERSON").map(([, detail]) => detail))
+      .toEqual([{ runId: run, step: 0, failureCode: "PATH_REWRITE_CHECK_UNAVAILABLE", givenUp: true }]);
+    expect(await lineOf(dan, run, new Date())).toBe("NOT_FINISHED");
+    const { PostgresPassageRetentionRepository } = await import("@debateai/db");
+    expect((await new PostgresPassageRetentionRepository(runner).wipe(run, "NOTHING_RUNS")).outcome).toBe("WIPED");
+    // The path is free for the next dig.
+    const next = vendors();
+    await dig(eve, debate, next);
+    await settleAll(next);
+    expect((await page(debate.ref)).contributions).toHaveLength(1);
+  });
 });

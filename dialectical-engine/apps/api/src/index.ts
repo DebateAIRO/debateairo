@@ -41,7 +41,7 @@ import { runInRequestScope, setRequestCredential } from "@debateai/db";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf } from "./public-tree.js";
+import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
 import { resolveSourceMailLocale } from "./mail-locale.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -5696,8 +5696,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
     if (contribution === undefined) return reply.send(answer);
     const rewrite = await ownDigRewriteOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
+    // A late or unfinished rewrite or check says so (the runner keeps a failure on our side for a later try).
+    const standing = contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
     return reply.send({ ...answer, contribution: { public_ref: contribution.publication_ref, rewrite,
-      state: contributionStateOf(contribution) } });
+      state: contributionStateOf(contribution, standing) } });
   });
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
@@ -8859,11 +8861,28 @@ function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig
     engine, depth: Number(ask.depth_params.depth), parent: ask.parent });
 }
 
-/** Decision 13's line for the digger, true in each case (0157, gap 5): a review that kept it private or holds it off the page says so; its check is not blamed. */
-export function contributionStateOf(contribution: PublicContributionRead): import("@debateai/contract").AnswerContribution["state"] {
+/**
+ * How long a dig's own rewrite and check may take before its line says it is delayed: longer than either takes when nothing fails, and the runner's sweeps take a
+ * contribution that stood still this long.
+ */
+export const CONTRIBUTION_DELAYED_AFTER_MS = 20 * 60_000;
+
+/**
+ * Decision 13's line for the digger, true in each case (0157, gap 5): a review that kept it private or holds it off the page says so; its check is not blamed.
+ * `own` (the dig's own turn on the path, public-tree.ts `ownDigStandingOf`): a contribution still unsettled whose rewrite or check stood still past
+ * CONTRIBUTION_DELAYED_AFTER_MS is DELAYED (the runner keeps it for a later try); one that ended UNAVAILABLE (no rewrite stored, or no check could run, for
+ * good) is NOT_FINISHED, never "did not pass the check". Absent: read as before.
+ */
+export function contributionStateOf(contribution: PublicContributionRead, own?: Readonly<{ state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null }>,
+  now: Date = new Date()): import("@debateai/contract").AnswerContribution["state"] {
   if (contribution.removed_after_review === true) return "REMOVED_AFTER_REVIEW";
   if (contribution.kept_private_after_review === true) return "KEPT_PRIVATE_BY_REVIEW";
-  if (contribution.outcome === null) return "CHECKING";
+  if (contribution.outcome === null) {
+    const since = own?.since === null || own?.since === undefined ? Number.NaN : Date.parse(own.since);
+    return (own?.state === "WRITING" || own?.state === "READY") && Number.isFinite(since) && now.getTime() - since >= CONTRIBUTION_DELAYED_AFTER_MS ? "DELAYED" : "CHECKING";
+  }
+  // UNAVAILABLE: no check could run, for good (a refusal is REFUSED): ours, never "did not pass the check".
+  if (contribution.outcome === "UNAVAILABLE" && own !== undefined) return "NOT_FINISHED";
   if (contribution.outcome !== "ALLOWED") return "KEPT_PRIVATE";
   return contribution.off_for_review === true ? "OFF_THE_PAGE_FOR_REVIEW" : "ON_THE_PAGE";
 }
