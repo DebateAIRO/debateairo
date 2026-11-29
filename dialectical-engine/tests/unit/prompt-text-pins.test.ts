@@ -7,6 +7,7 @@ import {
   WEB_DIG_METHOD_SEALED_CONTRACTS,
   WEB_DIG_SEALED_CONTRACTS,
   WEB_ON_SUBJECT_SEALED_CONTRACTS,
+  WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS,
   WEB_WORDING_V2_SEALED_CONTRACTS,
   judgeSourcesSealedContracts,
   judgeConsiderationPromptContract,
@@ -922,7 +923,9 @@ describe("REVIEW ITEM 4 — no prompt anywhere still carries the retired sentenc
       ...REPORT_DEEPER_SEALED_CONTRACTS,
       ...REPORT_WRITER_V4_SEALED_CONTRACTS,
       // Pages on the question's own subject: the planner v4 and reader 1 v3; pinned in tests/unit/web-on-subject.test.ts.
-      ...WEB_ON_SUBJECT_SEALED_CONTRACTS]
+      ...WEB_ON_SUBJECT_SEALED_CONTRACTS,
+      // Quoting a source in the debate's language: pinned in tests/unit/web-quote-translated.test.ts.
+      ...WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS]
       .map((contract): [string, typeof contract] => [contract.contractId, contract])
   ])("%s", (_name, contract) => {
     const whole = `${contract.instruction} ${contract.answerForm}`;

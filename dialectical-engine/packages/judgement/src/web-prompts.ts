@@ -1071,6 +1071,35 @@ export const WEB_ON_SUBJECT_SEALED_CONTRACTS: readonly PromptContract[] = Object
   WEB_DIG_PLANNER_V4_PROMPT_CONTRACT, WEB_READ_ALL_V3_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- quoting a source in the debate's language */
+
+/**
+ * Readers copy passages word for word, so a page in English gives English extracts, and a Romanian debate's points copied
+ * them whole: English sentences inside Romanian points. The second version of every arguing leg that reads sources tells
+ * it to quote such an extract in a faithful translation, and the reviewer and the graders that a faithful translation
+ * counts as the extract saying it. The reply language check refuses a quoted sentence in another language, so a slip is
+ * asked again. The first versions stay sealed, unused.
+ */
+// OWNER WORDING — a DRAFT for the owner's approval (the owner's rule: the quote "should be translated whenever he gives the argument").
+/** The sentence the arguing legs' second sources version adds after item 5's. OWNER-EDITABLE (a change is a new id). */
+export const WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE =
+  "When you quote an extract written in another language than the debate's, give the quoted words as a faithful translation "
+  + "into the debate's language: exactly what the extract says, nothing added, nothing left out, numbers and names kept. "
+  + "Never copy a sentence in another language into your text; the extract's id still goes in locator, and may stay in the text.";
+// OWNER WORDING — a DRAFT for the owner's approval.
+/** The sentence the review's and the graders' second sources versions add after their extract sentence. OWNER-EDITABLE. */
+export const WEB_TRANSLATED_QUOTE_CHECK_SENTENCE =
+  "A point may quote an extract in another language in a faithful translation: a translation that says exactly what the "
+  + "extract says counts as the extract saying it; one that adds to it or changes its meaning does not.";
+
+/** Which version of the sources variants: 1 (sealed, unused since the second) or 2 (quotes in the debate's language). */
+export type JudgeSourcesVersion = 1 | 2;
+/** The judge's shared rules for a leg that reads sources, by version: v2 adds the quoting sentence after item 5's. */
+export const judgeInstructionsWithSources = (version: JudgeSourcesVersion = 1): string =>
+  version === 1 ? JUDGE_INSTRUCTIONS_WITH_SOURCES : `${JUDGE_INSTRUCTIONS_WITH_SOURCES} ${WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE}`;
+/** The version the arguing, the review and the graders ask now. */
+export const JUDGE_SOURCES_VERSION_IN_USE: JudgeSourcesVersion = 2;
+
 /* ----------------------------------------------------------------- item 5: the arguing legs with sources */
 
 /** The legs engine 2 argues with that read a sources pack (the case writer is engine 2's assigned root). */
@@ -1080,20 +1109,22 @@ export type JudgeSourcesLegKind = "support" | "attack" | "cross-root";
  * The case writer (engine 2's fixed-words position) with sources: judge.assigned-root.<claim>.v2's sentences, with item
  * 5 in place of the locator sentence. Always lengthed, as v2 is.
  */
-export function judgeAssignedRootSourcesPromptContract(claimType: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
+export function judgeAssignedRootSourcesPromptContract(claimType: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS,
+  version: JudgeSourcesVersion = 1): PromptContract {
   return Object.freeze({
-    contractId: `judge.assigned-root.${claimType}.sources.v1`,
-    instruction: [JUDGE_ASSIGNED_ROOT_V2_DIRECTIVE, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claimType],
+    contractId: `judge.assigned-root.${claimType}.sources.v${String(version)}`,
+    instruction: [JUDGE_ASSIGNED_ROOT_V2_DIRECTIVE, judgeInstructionsWithSources(version), JUDGE_CLAIM_TYPE_INSTRUCTIONS[claimType],
       LENGTH_SENTENCE_WRITING].join(" "),
     answerForm: JUDGE_ANSWER_FORM
   });
 }
 
 /** The defender, critic and cross legs with sources: each one's lengthed contract, with item 5 in place of the locator sentence. */
-export function judgeSourcesPromptContract(leg: JudgeSourcesLegKind, claimType: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
+export function judgeSourcesPromptContract(leg: JudgeSourcesLegKind, claimType: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS,
+  version: JudgeSourcesVersion = 1): PromptContract {
   return Object.freeze({
-    contractId: `judge.${leg}.${claimType}.length.sources.v1`,
-    instruction: [JUDGE_LEG_DIRECTIVES[leg], JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claimType],
+    contractId: `judge.${leg}.${claimType}.length.sources.v${String(version)}`,
+    instruction: [JUDGE_LEG_DIRECTIVES[leg], judgeInstructionsWithSources(version), JUDGE_CLAIM_TYPE_INSTRUCTIONS[claimType],
       LENGTH_SENTENCE_WRITING].join(" "),
     answerForm: JUDGE_ANSWER_FORM
   });
@@ -1102,11 +1133,12 @@ export function judgeSourcesPromptContract(leg: JudgeSourcesLegKind, claimType: 
 /** The defender and critic built on one map point, with sources: the consideration variant's sentences, item 5 for the locator's. */
 export function judgeConsiderationSourcesPromptContract(
   leg: JudgeConsiderationLegKind,
-  claimType: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS
+  claimType: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS,
+  version: JudgeSourcesVersion = 1
 ): PromptContract {
   return Object.freeze({
-    contractId: `judge.${leg}.consideration.${claimType}.length.sources.v1`,
-    instruction: [`${JUDGE_LEG_DIRECTIVES[leg]} ${JUDGE_CONSIDERATION_SENTENCE}`, JUDGE_INSTRUCTIONS_WITH_SOURCES,
+    contractId: `judge.${leg}.consideration.${claimType}.length.sources.v${String(version)}`,
+    instruction: [`${JUDGE_LEG_DIRECTIVES[leg]} ${JUDGE_CONSIDERATION_SENTENCE}`, judgeInstructionsWithSources(version),
       JUDGE_CLAIM_TYPE_INSTRUCTIONS[claimType], LENGTH_SENTENCE_WRITING].join(" "),
     answerForm: JUDGE_ANSWER_FORM
   });
@@ -1128,12 +1160,18 @@ export function judgeSourcesMaterialFields(
 /* ----------------------------------------------------------------- item 6: the review with the cited extract */
 
 export const REVIEW_SOURCES_CONTRACT_ID = "judge.review.length.sources.v1" as const;
+export const REVIEW_SOURCES_V2_CONTRACT_ID = "judge.review.length.sources.v2" as const;
 
-/** The review of a point that names an extract: today's lengthed review, then item 6, then the length sentence. */
-export function reviewSourcesPromptContract(edgeCount: number): PromptContract {
+/**
+ * The review of a point that names an extract: today's lengthed review, then item 6, then the length sentence. v2: item 6,
+ * then the sentence that a faithful translation of the extract counts as the extract saying it.
+ */
+export function reviewSourcesPromptContract(edgeCount: number, version: JudgeSourcesVersion = 1): PromptContract {
   return Object.freeze({
-    contractId: REVIEW_SOURCES_CONTRACT_ID,
-    instruction: `${REVIEW_INSTRUCTIONS} ${WEB_REVIEW_EXTRACT_SENTENCE} ${LENGTH_SENTENCE_WRITING}`,
+    contractId: version === 1 ? REVIEW_SOURCES_CONTRACT_ID : REVIEW_SOURCES_V2_CONTRACT_ID,
+    instruction: version === 1
+      ? `${REVIEW_INSTRUCTIONS} ${WEB_REVIEW_EXTRACT_SENTENCE} ${LENGTH_SENTENCE_WRITING}`
+      : `${REVIEW_INSTRUCTIONS} ${WEB_REVIEW_EXTRACT_SENTENCE} ${WEB_TRANSLATED_QUOTE_CHECK_SENTENCE} ${LENGTH_SENTENCE_WRITING}`,
     answerForm: reviewAnswerForm(edgeCount)
   });
 }
@@ -1141,15 +1179,28 @@ export function reviewSourcesPromptContract(edgeCount: number): PromptContract {
 /**
  * The arguing and reviewing sources variants, in the order the engine seal appends them: the case writer's two claim
  * branches, the defender and critic (plain, then on a consideration), the cross legs, then the review (its fingerprint
- * pins the edge count at zero, as the judge seal pins the review's).
+ * pins the edge count at zero, as the judge seal pins the review's). Version 2 is the same list, appended as a group.
  */
-export function judgeSourcesSealedContracts(): readonly PromptContract[] {
+export function judgeSourcesSealedContracts(version: JudgeSourcesVersion = 1): readonly PromptContract[] {
   const claims = ["unknown", "resolved"] as const;
   return Object.freeze([
-    ...claims.map((claim) => judgeAssignedRootSourcesPromptContract(claim)),
-    ...(["support", "attack"] as const).flatMap((leg) => claims.map((claim) => judgeSourcesPromptContract(leg, claim))),
-    ...(["support", "attack"] as const).flatMap((leg) => claims.map((claim) => judgeConsiderationSourcesPromptContract(leg, claim))),
-    ...claims.map((claim) => judgeSourcesPromptContract("cross-root", claim)),
-    reviewSourcesPromptContract(0)
+    ...claims.map((claim) => judgeAssignedRootSourcesPromptContract(claim, version)),
+    ...(["support", "attack"] as const).flatMap((leg) => claims.map((claim) => judgeSourcesPromptContract(leg, claim, version))),
+    ...(["support", "attack"] as const).flatMap((leg) => claims.map((claim) => judgeConsiderationSourcesPromptContract(leg, claim, version))),
+    ...claims.map((claim) => judgeSourcesPromptContract("cross-root", claim, version)),
+    reviewSourcesPromptContract(0, version)
   ]);
 }
+
+/** The graders' sources variant v2: v1's (decision 10's line), with the translated-quote sentence after it. */
+export const PANEL_SOURCES_V2_CONTRACT_ID = "judge.panel.length.sources.v2" as const;
+export const PANEL_SOURCES_V2_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: PANEL_SOURCES_V2_CONTRACT_ID,
+  instruction: `${PANEL_INSTRUCTIONS} ${WEB_PANEL_EXTRACT_SENTENCE} ${WEB_TRANSLATED_QUOTE_CHECK_SENTENCE} ${LENGTH_SENTENCE_WRITING}`,
+  answerForm: PANEL_ANSWER_FORM
+});
+
+/** Quoting in the debate's language: the arguing and review sources variants v2, then the graders' v2, appended last. */
+export const WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  ...judgeSourcesSealedContracts(2), PANEL_SOURCES_V2_PROMPT_CONTRACT
+]);

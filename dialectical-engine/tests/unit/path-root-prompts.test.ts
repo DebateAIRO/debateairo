@@ -10,7 +10,7 @@ import {
   readerField, type LengthGuide, type ReadingLevel
 } from "@debateai/kernel";
 import {
-  JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_LEG_KINDS,
+  JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_LEG_KINDS, WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE,
   JUDGE_PATH_ROOT_DIRECTIVE, JUDGE_PATH_ROOT_MATERIAL_FIELDS, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   PATH_ROOT_DRAFT_CONTRACTS, PATH_ROOT_JUDGE_INSTRUCTIONS, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, PATH_ROOT_NO_INVENTION_SENTENCE, framedJudgePromptForTest, judgeLegFrameSpec, judgeLegLengthStep, judgeLegModelRole, judgePathRootContractForReader,
   judgePathRootPromptContract, judgePathRootSourcesPromptContract, type JudgeLeg
@@ -58,7 +58,9 @@ describe("the four drafted contracts", () => {
     const SEALED_SENTENCE = "Never invent evidence, citations, or sources.";
     expect(PATH_ROOT_NO_INVENTION_SENTENCE).toBe("Never invent evidence, citations, or sources that are outside of the given text.");
     expect(PATH_ROOT_JUDGE_INSTRUCTIONS).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS.slice(SEALED_SENTENCE.length));
-    expect(PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS_WITH_SOURCES.slice(SEALED_SENTENCE.length));
+    // With sources, the rules of the arguing legs' second sources version: an extract in another language quoted in a faithful translation.
+    expect(PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS_WITH_SOURCES.slice(SEALED_SENTENCE.length)
+      + ` ${WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE}`);
     for (const contract of PATH_ROOT_DRAFT_CONTRACTS) {
       expect(contract.instruction.split(PATH_ROOT_NO_INVENTION_SENTENCE).length - 1, contract.contractId).toBe(1);
       expect(contract.instruction, contract.contractId).not.toContain(`${SEALED_SENTENCE} `);

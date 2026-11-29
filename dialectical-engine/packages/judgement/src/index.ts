@@ -64,7 +64,8 @@ import {
   judgeSourcesMaterialFields,
   judgeSourcesPromptContract,
   reviewSourcesPromptContract,
-  PANEL_SOURCES_PROMPT_CONTRACT
+  PANEL_SOURCES_V2_PROMPT_CONTRACT,
+  JUDGE_SOURCES_VERSION_IN_USE
 } from "./web-prompts.js";
 import {
   JUDGE_PATH_ROOT_MATERIAL_FIELDS,
@@ -462,7 +463,7 @@ export interface ReviewedEdgeSubject {
 export interface NodeReviewInput extends JudgeSubjectInput {
   /**
    * Web search (plan 2026-10-30 task W4-1; design §7.1 item 6): the extract the reviewed point names, one JSON text, on a
-   * lengthed review only. Present: the sources variant (`judge.review.length.sources.v1`) with `cited_extract` right after
+   * lengthed review only. Present: the sources variant (`judge.review.length.sources.v2`) with `cited_extract` right after
    * the statement. Absent: today's review, byte for byte.
    */
   readonly citedExtract?: string;
@@ -511,7 +512,7 @@ export interface InvestigatedPoint {
 export type PanelAssessmentInput = JudgeSubjectInput & Readonly<{
   /**
    * Decision 10 (R22): the extract the graded point names, as one JSON text, on a lengthed panel call only. Present: the
-   * sources variant (`judge.panel.length.sources.v1`) with `cited_extract` right after the statement.
+   * sources variant (`judge.panel.length.sources.v2`) with `cited_extract` right after the statement.
    */
   citedExtract?: string;
 }>;
@@ -573,13 +574,13 @@ export function judgeLegFrameSpec(
     if (!lengthed) throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A leg that reads sources is always told its length");
     if (leg.kind === "assigned-root") {
       if (leg.engine === undefined) throw new TypedDomainError("JUDGE_SOURCES_LEG_INVALID", "Only engine 2's position reads sources");
-      return Object.freeze({ contract: judgeAssignedRootSourcesPromptContract(claim), materialFields: judgeSourcesMaterialFields("assigned-root") });
+      return Object.freeze({ contract: judgeAssignedRootSourcesPromptContract(claim, JUDGE_SOURCES_VERSION_IN_USE), materialFields: judgeSourcesMaterialFields("assigned-root") });
     }
     if (leg.kind !== "cross-root" && leg.consideration !== undefined) {
-      return Object.freeze({ contract: judgeConsiderationSourcesPromptContract(leg.kind, claim),
+      return Object.freeze({ contract: judgeConsiderationSourcesPromptContract(leg.kind, claim, JUDGE_SOURCES_VERSION_IN_USE),
         materialFields: judgeSourcesMaterialFields(leg.kind, true) });
     }
-    return Object.freeze({ contract: judgeSourcesPromptContract(leg.kind, claim), materialFields: judgeSourcesMaterialFields(leg.kind) });
+    return Object.freeze({ contract: judgeSourcesPromptContract(leg.kind, claim, JUDGE_SOURCES_VERSION_IN_USE), materialFields: judgeSourcesMaterialFields(leg.kind) });
   }
   if (leg.kind === "assigned-root" && leg.engine !== undefined) {
     // Engine-2 contracts are always lengthed (engine INTERFACE §0): an untold length is a wiring defect, never sent.
@@ -1063,7 +1064,7 @@ export class Judge {
     }
     const framed = buildFramedPrompt({
       contract: promptContractInArgumentLanguage(
-        cited === undefined ? reviewPromptContract(input.edges.length, input.length !== undefined) : reviewSourcesPromptContract(input.edges.length),
+        cited === undefined ? reviewPromptContract(input.edges.length, input.length !== undefined) : reviewSourcesPromptContract(input.edges.length, JUDGE_SOURCES_VERSION_IN_USE),
         input.argumentLanguageName,
         input.questionLanguage
       ),
@@ -1214,7 +1215,7 @@ export class Judge {
     }
     const framed = buildFramedPrompt({
       contract: promptContractInArgumentLanguage(
-        input.length === undefined ? PANEL_PROMPT_CONTRACT : panelCited === undefined ? PANEL_LENGTH_PROMPT_CONTRACT : PANEL_SOURCES_PROMPT_CONTRACT,
+        input.length === undefined ? PANEL_PROMPT_CONTRACT : panelCited === undefined ? PANEL_LENGTH_PROMPT_CONTRACT : PANEL_SOURCES_V2_PROMPT_CONTRACT,
         input.argumentLanguageName,
         input.questionLanguage
       ),

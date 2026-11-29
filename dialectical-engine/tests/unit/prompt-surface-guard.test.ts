@@ -287,7 +287,7 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
       citedExtract: JSON.stringify({ id: "S1-1", quote: "A quoted line.", title: "A page", site: "example.org", date: null, note: "It counts riders." }),
       length: { words: 60, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord } })).rejects.toBeDefined();
     const contents = captures.flatMap((capture) => capture.packet.messages.map((message) => message.content));
-    expect(contents.join("\n")).toContain("judge.panel.length.sources.v1");
+    expect(contents.join("\n")).toContain("judge.panel.length.sources.v2");
     expect(contents.some((content) => content.includes("A quoted line."))).toBe(true);
     expect(Object.entries(WITHHELD).filter(([, sentinel]) => contents.some((content) => content.includes(sentinel)))).toEqual([]);
     expect(contents.join("\n")).not.toMatch(/different maker|another maker/u);
