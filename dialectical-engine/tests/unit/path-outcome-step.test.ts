@@ -613,8 +613,9 @@ describe("pathRewriteDigPathsOfRoots", () => {
       { ref: DIG_NODES.yes, rootNodeId: DIG_NODES.yes }])).toEqual(pathRewriteDigPathsOf(snapshot, enrichment));
   });
 
-  it("a root in force that a mark set aside (a halted leg under it names the root) still gives its path; a set-aside point under it is left out", () => {
-    const halted = "Expansion halted after transport exhaustion; no node was authored to hide or reveal";
+  it.each([["HIDDEN-LOW-SCORE", "Recorded strength 0.3117 is at or below the ruled hidden-node threshold"],
+    ["UNAUTHORED-BRANCH-HALTED", "Expansion halted after transport exhaustion; no node was authored to hide or reveal"]])
+  ("a root in force that %s set aside still gives its path; a set-aside point under it is left out", (_mark, halted) => {
     const marked = { ...snapshot, nodes: snapshot.nodes.map((node) => node.nodeId === DIG_NODES.no || node.nodeId === DIG_NODES.bridge ? { ...node, excludedReason: halted } : node) };
     const paths = pathRewriteDigPathsOfRoots(marked, enrichment, new Map(), [{ ref: "b1", rootNodeId: DIG_NODES.no }]);
     expect(paths.map((path) => [path.positionRef, path.statement, path.points.map((one) => one.id)])).toEqual([

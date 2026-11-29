@@ -3453,17 +3453,17 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     expect(await lineOf(dan, run, new Date())).toBe("NOT_FINISHED");
   });
 
-  it("dig 2's cause: a path debate whose one path's root is set aside in its snapshot (a halted leg under it) stored its input with no path; now b1 is stored and written back", async () => {
+  it("dig 2's cause: a path debate whose only path's root carries HIDDEN-LOW-SCORE stored its input with no path; now b1 is stored and written back", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const world = vendors();
     let path: Readonly<{ root: string; point: string }> | null = null;
     const { run, workItemId } = await digUnsettled(dan, debate, async (dug) => { path = await oneReadyPath(dug); });
     const snapshot = settledSnapshot(run, world, workItemId);
-    // The snapshot holds b1's root as a position whose node-scoped mark set it aside (UNAUTHORED-BRANCH-HALTED names the root itself).
+    // As on the live site: b1's root is the subject of the node-scoped HIDDEN-LOW-SCORE mark, so the snapshot holds it excluded.
     const position = snapshot.nodes.find((entry) => entry.isPosition)!;
     const halted = { ...snapshot, nodes: [...snapshot.nodes, { ...position, nodeId: path!.root, claim: "Yes: tourists keep the second pier full all year.",
-      excludedReason: "Expansion halted after transport exhaustion; no node was authored to hide or reveal" }] } as StoryWriteInput;
+      excludedReason: "Recorded strength 0.3117 is at or below the ruled hidden-node threshold" }] } as StoryWriteInput;
     expect(await runDigPathRewrite(world.composed.settings, halted)).toBe(true);
     // The live site stored this input with no path (178 characters) and failed PATH_REWRITE_INPUT_UNREAD.
     expect(await storedInputPaths(run)).toEqual(["b1"]);
