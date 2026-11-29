@@ -98,7 +98,7 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
 
   return (
     <>
-      <div ref={page} className="v4AskGate" hidden={legal === "OWED"}>{children(session, refused)}</div>
+      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}>{children(session, refused)}</div>
       {legal === "OWED" ? (
         <LegalAcceptGate catalog={catalog}>
           <AcceptCleared onCleared={() => setLegal("CLEAR")} />

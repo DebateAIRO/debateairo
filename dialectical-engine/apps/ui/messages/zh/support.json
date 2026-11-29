@@ -71,5 +71,12 @@
   "support.aiBanner": "回复由 AI 生成，带有机器可读标记，并且可能有误。",
   "support.cookiePreferences": "我们存储的 Cookie",
   "support.recoverAccount": "恢复账户",
-  "support.countryUnavailable": "Dialectical Engine 尚未在您所在的国家/地区推出。"
+  "support.countryUnavailable": "Dialectical Engine 尚未在您所在的国家/地区推出。",
+  "support.docsGuide": "文档，产品指南",
+  "support.youAsked": "您的问题：",
+  "support.viewSourceNamed": "查看来源：{source}",
+  "support.helpUnavailableTitle": "无法加载帮助内容。",
+  "support.helpUnavailableText": "请刷新页面后重试。",
+  "support.writing": "正在撰写回复",
+  "support.replyWaiting": "有一条回复在等您"
 }

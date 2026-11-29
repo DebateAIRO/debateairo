@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { cx, I, Tile } from "@/components/ui/kit";
 import { publicPageHref, usePublicStage, type PublicStage } from "@/lib/v4/publicState";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 
@@ -16,16 +17,6 @@ import { useOpenSide } from "@/lib/v4/useOpenSide";
  */
 
 type CopyState = "IDLE" | "COPIED" | "FAILED";
-
-function Globe() {
-  return (
-    <svg className="v4PublicMarkGlobe" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-      <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <ellipse cx="8" cy="8" rx="2.6" ry="6.25" fill="none" stroke="currentColor" strokeWidth="1.1" />
-      <path d="M2 8h12M3 4.8h10M3 11.2h10" fill="none" stroke="currentColor" strokeWidth="1" />
-    </svg>
-  );
-}
 
 /** A phone (a coarse pointer) with the browser's share sheet: the link goes through it; anywhere else it is copied. */
 function sharesBySheet(): boolean {
@@ -56,10 +47,17 @@ async function shareOrCopy(url: string): Promise<CopyState | "SHARED"> {
  * public-f26 (owner's screen review): the same button on the debate's own pages (in the line below) and at the top of the
  * public page itself. The link is the public page's own address; nothing is kept.
  */
-export function V4CopyLink({ href, catalog, className = "v4Link" }: Readonly<{ href: string; catalog: MessageCatalog; className?: string }>) {
+export function V4CopyLink({ href, catalog, className = "link mp-sLinkBtn", icon = false, lineClassName = "pd-copied v4PublicMarkCopied" }: Readonly<{
+  href: string; catalog: MessageCatalog; className?: string;
+  /** The redesign's button carries the link mark before its words (the public page's head). */
+  icon?: boolean;
+  /** The quiet line's class (the public page's head draws it in the design's small grey text). */
+  lineClassName?: string;
+}>) {
   const [copy, setCopy] = useState<CopyState>("IDLE");
-  // RC-2 (the checks of the last fixes, 4 Nov): in the public page's computer bar the line sits under the link (public-lane.css),
-  // opening toward the room from it, so the longer "We couldn't copy the link…" stays inside the window too.
+  // RC-2 (the checks of the last fixes, 4 Nov): the line opens toward the room from the link (`data-side`), so the longer
+  // "We couldn't copy the link…" stays inside the window too. On the public page's head the redesign puts the line on a
+  // row of its own under the actions (app/design/screens/18-public-help.css `.pd-copied`).
   const button = useRef<HTMLButtonElement>(null);
   const side = useOpenSide(button, copy !== "IDLE");
   const press = async (): Promise<void> => {
@@ -73,8 +71,10 @@ export function V4CopyLink({ href, catalog, className = "v4Link" }: Readonly<{ h
   };
   return (
     <>
-      <button ref={button} type="button" className={className} data-public-copy-link="" onClick={() => void press()}>{t(catalog, "v4.publicMark.copyLink")}</button>
-      <span className="v4PublicMarkCopied" role="status" data-side={side}>
+      <button ref={button} type="button" className={className} data-public-copy-link="" onClick={() => void press()}>
+        {icon ? <I.link /> : null}{t(catalog, "v4.publicMark.copyLink")}
+      </button>
+      <span className={lineClassName} role="status" data-side={side} data-public-copied="">
         {copy === "COPIED" ? t(catalog, "v4.publicMark.linkCopied") : copy === "FAILED" ? t(catalog, "v4.publicMark.copyFailed") : ""}
       </span>
     </>
@@ -98,16 +98,21 @@ export function V4PublicMark({ stage, catalog }: Readonly<{ stage: PublicStage |
     }
     shown.current = kind;
   }, [kind, catalog]);
-  const live = <span className="v4SrOnly" role="status" data-public-stage-said="">{said}</span>;
+  const live = <span className="sr" role="status" data-public-stage-said="">{said}</span>;
   if (stage === null) return live;
-  const className = `v4PublicMark${glow ? " v4Highlight" : ""}`;
+  // The redesign draws a debate's public mark once, at the head of its public page (18-public-help.js `.pd-by`: the globe in
+  // a pair tile, then the small grey line); the map and the report draw the same parts under their question. Not on paper
+  // (`mp-sNoPrint`, 12-map.css). The parts are set apart by the row's gap: no middle dots between them (the design's rule).
+  const className = cx("pd-by mp-sNoPrint v4PublicMark", glow && "v4Highlight");
   if (stage.kind !== "PUBLIC") {
     return (
       <>
-        <p key={stage.kind} className={className} data-public-stage={stage.kind}>
-          <Globe />
-          <span>{t(catalog, `v4.publicMark.${stage.kind}`)}</span>
-        </p>
+        <div key={stage.kind} className={className} data-public-stage={stage.kind}>
+          <div className="pd-byW">
+            <Tile icon="globe" kind="pair" size="sm" />
+            <p className="sm t2">{t(catalog, `v4.publicMark.${stage.kind}`)}</p>
+          </div>
+        </div>
         {live}
       </>
     );
@@ -115,15 +120,17 @@ export function V4PublicMark({ stage, catalog }: Readonly<{ stage: PublicStage |
   const href = publicPageHref(stage.publicRef);
   return (
     <>
-    <p key={stage.kind} className={className} data-public-stage="PUBLIC">
-      <Globe />
-      <span className="v4PublicMarkWord">{t(catalog, "v4.publicMark.public")}</span>
-      <span aria-hidden="true"> · </span>
-      <Link className="v4Link" href={href}>{t(catalog, "v4.publicMark.seePage")}</Link>
-      <span aria-hidden="true"> · </span>
-      <V4CopyLink href={href} catalog={catalog} />
-    </p>
-    {live}
+      <div key={stage.kind} className={className} data-public-stage="PUBLIC">
+        <div className="pd-byW">
+          <Tile icon="globe" kind="pair" size="sm" />
+          <p className="sm t2 row g8">
+            <span className="b v4PublicMarkWord">{t(catalog, "v4.publicMark.public")}</span>{" "}
+            <Link className="link" href={href}>{t(catalog, "v4.publicMark.seePage")}</Link>{" "}
+            <V4CopyLink href={href} catalog={catalog} />
+          </p>
+        </div>
+      </div>
+      {live}
     </>
   );
 }

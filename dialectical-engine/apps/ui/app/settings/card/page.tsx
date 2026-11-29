@@ -34,12 +34,11 @@ export default async function CardChangePage({
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
   const billingCatalog = await loadNamespace(locale, "billing");
   return (
-    <div className="screen scroll billingPage">
-      <div className="billingInner narrow">
-        <CardChangeFlow catalog={billingCatalog} locale={locale}
-          renewalConsent={currentDocument("CONSENT_RENEWAL", locale)} returnedChargeRef={returnedChargeRef}
-          testMode={billing.testMode} />
-      </div>
+    // The design's Update your card (40-settings.js): one slim column, no list at the side.
+    <div className="main slim">
+      <CardChangeFlow catalog={billingCatalog} locale={locale}
+        renewalConsent={currentDocument("CONSENT_RENEWAL", locale)} returnedChargeRef={returnedChargeRef}
+        testMode={billing.testMode} />
     </div>
   );
 }

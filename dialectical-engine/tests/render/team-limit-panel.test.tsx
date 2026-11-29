@@ -399,7 +399,7 @@ describe("the log", () => {
   });
   it("makes a failed email clearly visible, and says the change stands", async () => {
     await mount(server({ ...basePage, log: [entry({ kind: "LIMIT", amount_micros: 10_000_000, previous_micros: null, notice: "FAILED" })] }));
-    const failed = rows()[0]!.querySelector(".setError");
+    const failed = rows()[0]!.querySelector(".err");
     expect(failed?.textContent).toBe("The email about this could not be sent. The change stands.");
   });
   it("says an email on its way quietly, and nothing for sent or none", async () => {
@@ -410,10 +410,10 @@ describe("the log", () => {
     ] }));
     const [waiting, sent, none] = rows();
     expect(waiting!.textContent).toContain("Email on its way");
-    expect(waiting!.querySelector(".setError")).toBeNull();
+    expect(waiting!.querySelector(".err")).toBeNull();
     for (const row of [sent!, none!]) {
       expect(row.textContent).not.toContain("Email");
-      expect(row.querySelector(".setError")).toBeNull();
+      expect(row.querySelector(".err")).toBeNull();
     }
   });
 });

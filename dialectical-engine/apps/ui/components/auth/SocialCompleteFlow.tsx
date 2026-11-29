@@ -29,7 +29,8 @@ import { ItalyApprovalBox } from './ItalyApprovalBox';
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '../RegionField';
 import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '../DateOfBirthField';
 import { dobErrorMessage, resolveDobLocale } from '@/lib/dob/dobLocale';
-import { AuthShell } from '../AuthShell';
+import { AuthScreen, AuthAlert, Choice, Statement, withoutArrow } from './AuthParts';
+import { I } from '@/components/ui/kit';
 import authEnglish from '@/messages/en/auth.json';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { canadaLegalLocale, canadaLegalSwitch, type CanadaLegalLocale } from '../consent/canadaLegalLanguage';
@@ -457,26 +458,27 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         return <EmailPendingScreen email={pending} retryAfterSeconds={60} client={client} catalog={catalog} locale={uiLocale} turnstile={turnstile} onDifferentEmail={() => window.location.assign('/sign-up')}/>;
     const methods = kind === 'stepup' ? stepUpStatus?.available_methods ?? [] : loginStatus?.available_methods ?? [];
     const codeFormatError = !recoveryMode && (codeIncomplete || !readSixDigitCode(code).valid);
-    return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} title={kind === 'signup' ? t(catalog, "auth.signUp.title") : kind === 'enroll' || secured ? t(catalog, "auth.enroll.securityTitle") : t(catalog, "auth.security.title")} description={name && kind === 'signup' ? t(catalog, "auth.social.welcome", { name }) : ''} focusTitle={moved} footer={null}>
- {error ? <div className="authAlert" role="alert">{error}</div> : null}
- {returnToQuestion && !stepUpResult ? <a className="authPrimary" href="/new">{t(catalog, 'auth.continue')}</a> : null}
- {stepUpResult ? <div className="recoveryStatus"><p>{t(catalog, "auth.security.complete")}</p><button type="button" className="authPrimary" onClick={() => {
-                const result = stepUpResult;
-                setStepUpResult(null);
-                if (onStepUp)
-                    onStepUp(result);
-                else {
-                    retainSocialStepUp(result);
-                    router.push('/settings/security');
-                }
-            }}>{t(catalog, "auth.security.return")}</button></div> : null}
- {token && kind === 'signup' ? <form className="authForm" method="post" action="/social/complete" noValidate onSubmit={e => {
+    /* The screen's head by variant (30-auth.js): a new account is welcomed by name with no lede (SocialComplete), the
+       set-up and the lock-out card are "Protect your account", a returning account or a Settings action is the second step
+       (as LogInSecondStep). A confirmed Settings action is a statement card instead (SocialCompleteConfirmed). */
+    const head = stepUpResult ? null
+        : kind === 'signup' ? { title: name ? t(catalog, "auth.social.welcome", { name }) : t(catalog, "auth.signUp.eyebrow"), icon: 'user' as const }
+        : kind === 'enroll' || secured ? { title: t(catalog, "auth.enroll.securityTitle"), lede: t(catalog, "auth.enroll.passkeyPreferred"), icon: 'shield' as const }
+        : { title: t(catalog, "auth.security.title"), icon: 'lock' as const };
+    const say = kind === 'signup' || kind === 'enroll' || secured ? t(catalog, "auth.signUp.title") : t(catalog, "auth.login.welcomeBack");
+    if (secured)
+        return <LockoutPrompt catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => <AuthScreen say={say} head={card ?? head} focusTitle={focusTitle}>{body}</AuthScreen>}/>;
+    return <AuthScreen say={say} head={head} focusTitle={moved}>
+ {error ? <AuthAlert>{error}</AuthAlert> : null}
+ {returnToQuestion && !stepUpResult ? <a className="btn wide authPrimary" href="/new">{t(catalog, 'auth.continue')}</a> : null}
+ {token && kind === 'signup' ? <form className="au-form authForm" method="post" action="/social/complete" noValidate onSubmit={e => {
                 e.preventDefault();
                 void submitSignup(e.currentTarget);
             }} aria-busy={busy}>
- <div className="authField"><label htmlFor="social-email">{t(catalog, "auth.email")}</label><input id="social-email" name="email" type="email" autoComplete="email" value={email} disabled={busy} onChange={e => setEmail(e.target.value)} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'social-email-error' : undefined}/><InlineFieldMessage id="social-email-error" message={fieldError('email')}/></div>
+ <div className="stack g16">
+ <div className={errors.email ? "field bad authField" : "field authField"}><label className="label" htmlFor="social-email">{t(catalog, "auth.email")}</label><input className="input" id="social-email" name="email" type="email" autoComplete="email" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} disabled={busy} onChange={e => setEmail(e.target.value)} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'social-email-error' : undefined}/><InlineFieldMessage id="social-email-error" message={fieldError('email')}/></div>
  <PhoneField optional id="social-phone" catalog={catalog} value={phone} onChange={setPhone} error={fieldError('phone')} disabled={busy}/>
- <RegionField catalog={catalog} locale={chrome.locale} value={region} onChange={next => {
+ <div className={regionMissing ? "field bad" : "field"}><RegionField catalog={catalog} locale={chrome.locale} value={region} onChange={next => {
                 // Picking or leaving Canada changes the documents' language, and a tick on the old pair does not carry over.
                 if ((canadaLegalLocale(next.country, canadaChoice) ?? catalogLocale(chrome.locale)) !== documentsLocale)
                     withdrawAcceptance();
@@ -487,23 +489,35 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                     setItalyApproved(false);
                     setItalyError(null);
                 }
-            }} disabled={busy} errorId={regionMissing ? "social-region-error" : undefined}/><InlineFieldMessage id="social-region-error" message={regionMissing ? t(catalog, "auth.signUp.regionHint") : null}/>
+            }} disabled={busy} errorId={regionMissing ? "social-region-error" : undefined}/><InlineFieldMessage id="social-region-error" message={regionMissing ? t(catalog, "auth.signUp.regionHint") : null}/></div>
  <DateOfBirthField catalog={catalog} locale={resolveDobLocale(uiLocale)} value={birth} onChange={setBirth} error={errors.dateOfBirth ? 'incomplete' : null} disabled={busy} minimumAgeMessage={t(catalog, "auth.dob.underAge")}/>
- <div className="consentGroup"><div className="consentRow"><input className="consentBox" name="privacy" type="checkbox" checked={privacyAccepted} disabled={busy} aria-labelledby="social-privacy-label" aria-invalid={!!errors.privacy} aria-describedby={errors.privacy ? "social-privacy-error" : undefined} onChange={() => privacyAccepted ? setPrivacyAccepted(false) : setPolicyOpen(true)}/><span className="consentText" id="social-privacy-label">{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="consentPolicyLink" onClick={() => setPolicyOpen(true)}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</span></div><InlineFieldMessage id="social-privacy-error" message={fieldError('privacy')}/>
- <div className="consentRow"><input className="consentBox" name="terms" type="checkbox" checked={termsAccepted} disabled={busy} aria-labelledby="social-terms-label" aria-invalid={!!errors.terms} aria-describedby={errors.terms ? "social-terms-error" : undefined} onChange={() => termsAccepted ? setTermsAccepted(false) : setTermsOpen(true)}/><span className="consentText" id="social-terms-label">{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="consentPolicyLink" onClick={() => setTermsOpen(true)}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</span></div><InlineFieldMessage id="social-terms-error" message={fieldError('terms')}/>
+ </div>
+ <div className="say au-agree consentGroup"><div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-privacy" name="privacy" type="checkbox" checked={privacyAccepted} disabled={busy} aria-labelledby="social-privacy-label" aria-invalid={!!errors.privacy} aria-describedby={[privacyAccepted ? '' : 'social-privacy-how', errors.privacy ? 'social-privacy-error' : ''].filter(Boolean).join(' ') || undefined} onChange={() => privacyAccepted ? setPrivacyAccepted(false) : setPolicyOpen(true)}/><label className="chkBox" htmlFor="social-privacy" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-privacy-label">{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setPolicyOpen(true)}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{privacyAccepted ? null : <p className="help" id="social-privacy-how">{t(catalog, "auth.signUp.privacyHow")}</p>}<InlineFieldMessage id="social-privacy-error" message={fieldError('privacy')}/></div></div>
+ <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-terms" name="terms" type="checkbox" checked={termsAccepted} disabled={busy} aria-labelledby="social-terms-label" aria-invalid={!!errors.terms} aria-describedby={[termsAccepted ? '' : 'social-terms-how', errors.terms ? 'social-terms-error' : ''].filter(Boolean).join(' ') || undefined} onChange={() => termsAccepted ? setTermsAccepted(false) : setTermsOpen(true)}/><label className="chkBox" htmlFor="social-terms" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-terms-label">{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setTermsOpen(true)}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{termsAccepted ? null : <p className="help" id="social-terms-how">{t(catalog, "auth.signUp.termsHow")}</p>}<InlineFieldMessage id="social-terms-error" message={fieldError('terms')}/></div></div>
  {italyShown ? <ItalyApprovalBox idPrefix="social" catalog={catalog} terms={termsDocument} checked={italyApproved} onChange={next => {
                 setItalyApproved(next);
                 setItalyError(null);
             }} disabled={busy} error={italyError} inputRef={italyInputRef}/> : null}</div>
+ <div className="stack g12">
  {turnstile ? <TurnstileChallenge siteKey={turnstile.siteKey} nonce={turnstile.nonce} action="signup" locale={uiLocale} resetKey={reset} onToken={setProof} onError={() => {
                     setProof(null);
                     setError(t(catalog, "auth.pending.proofUnavailable"));
-                }}/> : null}<button type="submit" className="authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button>{signupAnnouncer.region}</form> : null}
+                }}/> : null}<button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></div>{signupAnnouncer.region}</form> : null}
  {token && kind === 'enroll' ? <SecurityEnrollment catalog={catalog} client={client} authority={{ kind: 'pending', token }} accountLabel={email || undefined} onAuthenticated={result => finish(result, true, true)}/> : null}
- {secured ? <LockoutPrompt catalog={catalog} client={client} onDone={navigateAuthenticated}/> : null}
- {token && (kind === 'login' || kind === 'stepup') ? <div>
- {methods.includes('passkey') ? <div className="authAltMethods"><button type="button" className="authSecondary" disabled={busy} onClick={() => void passkey()}>{t(catalog, "auth.passkey.use")}</button></div> : null}
- {methods.includes('totp') || methods.includes('recovery_code') ? <><form className="authForm authMfaForm" method="post" action="/social/complete" noValidate onSubmit={e => {
+{/* The confirmation stands where the code was, so Tab goes on from it to Return. */}
+ {stepUpResult ? <Statement icon="tick" kind="done" title={t(catalog, "auth.security.complete")} acts={<button type="button" className="btn wide authPrimary" onClick={() => {
+                const result = stepUpResult;
+                setStepUpResult(null);
+                if (onStepUp)
+                    onStepUp(result);
+                else {
+                    retainSocialStepUp(result);
+                    router.push('/settings/security');
+                }
+            }}><I.left/>{withoutArrow(t(catalog, "auth.security.return"))}</button>}/> : null}
+ {token && (kind === 'login' || kind === 'stepup') ? <>
+ {methods.includes('passkey') ? <><div className="au-pick authAltMethods"><Choice icon="key" main text={t(catalog, "auth.passkey.use")} disabled={busy} onClick={() => void passkey()}/></div><hr className="hr"/></> : null}
+ {methods.includes('totp') || methods.includes('recovery_code') ? <div className="stack g16"><form className="stack g16 authForm authMfaForm" method="post" action="/social/complete" noValidate onSubmit={e => {
                     e.preventDefault();
                     const digits = recoveryMode ? code : sixDigitCodeToSend(code);
                     if (digits === null) {
@@ -513,7 +527,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                         return;
                     }
                     void submitCode(digits);
-                }}><div className="authField"><label htmlFor="social-code">{recoveryMode ? t(catalog, "auth.login.recoveryCodeLabel") : t(catalog, "auth.login.authenticationCodeLabel")}</label>{!recoveryMode ? <p className="authFieldHint" id="social-code-help">{t(catalog, 'auth.login.authenticatorInstruction')}</p> : null}<input ref={codeField} className={recoveryMode ? 'authRecoveryInput' : undefined} aria-invalid={codeFormatError} aria-describedby={[!recoveryMode ? 'social-code-help' : '', codeFormatError ? 'social-code-error' : ''].filter(Boolean).join(' ') || undefined} id="social-code" name="code" autoComplete="one-time-code" inputMode={recoveryMode ? 'text' : 'numeric'} maxLength={recoveryMode ? 128 : undefined} value={code} disabled={busy} onChange={e => {
+                }}><div className={codeFormatError ? "field bad authField" : "field authField"}><label className="label" htmlFor="social-code">{recoveryMode ? t(catalog, "auth.login.recoveryCodeLabel") : t(catalog, "auth.login.authenticationCodeLabel")}</label><input ref={codeField} className={recoveryMode ? 'input authRecoveryInput' : 'input code'} aria-invalid={codeFormatError} aria-describedby={[!recoveryMode ? 'social-code-help' : '', codeFormatError ? 'social-code-error' : ''].filter(Boolean).join(' ') || undefined} id="social-code" name="code" autoComplete="one-time-code" inputMode={recoveryMode ? 'text' : 'numeric'} maxLength={recoveryMode ? 128 : undefined} value={code} disabled={busy} onChange={e => {
                     // Exactly six digits (spaces and dashes ignored); a longer paste is shown and refused, never cut.
                     const typed = readSixDigitCode(e.target.value);
                     const value = recoveryMode || !typed.valid ? e.target.value : typed.digits;
@@ -526,7 +540,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                         codeAnnouncer.announce(t(catalog, "auth.login.codeFormat"));
                     if (!recoveryMode && typed.complete)
                         void submitCode(typed.digits);
-                }}/><InlineFieldMessage id="social-code-error" message={codeFormatError ? t(catalog, "auth.login.codeFormat") : null}/></div><button type="submit" className="authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button>{codeAnnouncer.region}</form>{methods.includes('recovery_code') && methods.includes('totp') ? <button type="button" className="authTextButton" disabled={completing} onClick={() => {
+                }}/>{!recoveryMode ? <p className="help" id="social-code-help">{t(catalog, 'auth.login.authenticatorInstruction')}</p> : null}<InlineFieldMessage id="social-code-error" message={codeFormatError ? t(catalog, "auth.login.codeFormat") : null}/></div><button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button>{codeAnnouncer.region}</form>{methods.includes('recovery_code') && methods.includes('totp') ? <div className="row between"><button type="button" className="link sm au-txt" disabled={completing} onClick={() => {
                         if (dispatched.current) return;
                         sequence.current++;
                         browser.cancel();
@@ -540,9 +554,9 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                         setCode('');
                         setCodeIncomplete(false);
                         attempt.current.edited();
-                    }}>{recoveryMode ? t(catalog, "auth.login.useAuthenticatorCode") : t(catalog, "auth.login.useRecoveryCode")}</button> : null}</> : null}
- </div> : null}
- {!token && !stepUpResult && !busy && !secured ? <a href="/login">{t(catalog, "auth.login.backToSignIn")}</a> : null}
+                    }}>{recoveryMode ? t(catalog, "auth.login.useAuthenticatorCode") : t(catalog, "auth.login.useRecoveryCode")}</button></div> : null}</div> : null}
+ </> : null}
+ {!token && !stepUpResult && !busy ? <a className="btn out wide" href="/login">{t(catalog, "auth.login.backToSignIn")}</a> : null}
  {policyOpen ? <PrivacyPolicyModal open mode="consent" locale={legalOverride} languageSwitch={languageSwitch} onClose={() => setPolicyOpen(false)} onAcknowledge={() => {
                 setPrivacyAccepted(true);
                 setPolicyOpen(false);
@@ -551,5 +565,5 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                 setTermsAccepted(true);
                 setTermsOpen(false);
             }}/> : null}
- </AuthShell>;
+ </AuthScreen>;
 }

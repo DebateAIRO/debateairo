@@ -89,7 +89,7 @@ describe("the security check names the actual problem", () => {
   async function proveWith(failure: unknown) {
     const client = { authMethods: vi.fn().mockResolvedValue(methods), stepUp: vi.fn().mockRejectedValue(failure) };
     const host = await render(<SecurityConfirmation catalog={auth} client={client} authorization={{ action: "REGENERATE_RECOVERY_CODES" }} onConfirmed={vi.fn()} />);
-    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"])!.click());
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "))!.click());
     await input(host, "[name=security-password]", "wrong-password");
     await input(host, "[name=security-code]", "123456");
     expect(client.stepUp).toHaveBeenCalledOnce();

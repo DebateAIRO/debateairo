@@ -1,12 +1,24 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { ReportProblemLink } from "@/components/BetaNotice";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ModeToggle } from "@/components/ModeToggle";
+import { BrandMark } from "@/components/TopBar";
+import { Spot } from "@/components/ui/kit";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { COMPANY } from "@/lib/legal/pages";
 
 /**
  * The age-gate refusal — design document Turn 8 · 8j. One sentence and one way
  * home: no retry, no age hint, no reason. The same screen renders after a
  * reload, a back navigation or a second attempt while the lockout cookie is set.
+ *
+ * The redesign (build/app/screens/18-public-help.js, AgeRefused): a bare page (data-own-chrome: the bar and the one-line
+ * footer step back) with the sign-in shell's own top row (the wordmark, the language, the theme) and its foot line; in
+ * the middle the statement card (k.says) with the blue mark of what we tell, its sentence the page's title, and the one
+ * way home. Its heading is the card's, written out here so it can take focus.
  */
 export function AgeRefusal({ catalog, focusTitle = false }: Readonly<{
   catalog: MessageCatalog;
@@ -14,30 +26,30 @@ export function AgeRefusal({ catalog, focusTitle = false }: Readonly<{
   focusTitle?: boolean;
 }>) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const { catalog: chrome } = useChromeI18n();
   useEffect(() => {
     if (focusTitle) heading.current?.focus();
   }, [focusTitle]);
   return (
-    <section className="authScreen scroll" aria-labelledby="age-refusal-title" data-screen="age-refusal">
-      <div className="authCard">
-        <div className="authCardInner">
-          <div className="authBrand">
-            <span className="authBrandMark" aria-hidden="true">
-              <span className="authBrandDiamond" />
-            </span>
-            <span className="authBrandName">Dialectical <span className="authBrandAccent">Engine</span></span>
-          </div>
-          <div className="authPanel">
-            <div className="authPanelCore ageRefusal">
-              <span className="ageRefusalMark" aria-hidden="true">
-                <span />
-              </span>
-              <h2 className="ageRefusalTitle" id="age-refusal-title" ref={heading} tabIndex={focusTitle ? -1 : undefined}>{t(catalog, "auth.ageRefusal.title")}</h2>
-              <a className="ageRefusalHome" href="/">{t(catalog, "auth.ageRefusal.home")}</a>
-            </div>
-          </div>
-        </div>
+    <div className="ag-page" data-own-chrome="">
+      <div className="authTop">
+        <BrandMark href="/" />
+        <span className="row g8"><LanguageSwitcher /><ModeToggle /></span>
       </div>
-    </section>
+      <div className="ag-main">
+        <section className="says panel lg lit crest mid" aria-labelledby="age-refusal-title" data-screen="age-refusal">
+          <Spot icon="user" kind="tell" />
+          <div className="saysT">
+            <h1 className="h-page" id="age-refusal-title" ref={heading} tabIndex={focusTitle ? -1 : undefined}>{t(catalog, "auth.ageRefusal.title")}</h1>
+            <div className="saysA"><a className="btn out" href="/">{t(catalog, "auth.ageRefusal.home")}</a></div>
+          </div>
+        </section>
+      </div>
+      <div className="authFoot">
+        <span>{`© ${new Date().getFullYear()} ${COMPANY.legalName}`}</span>
+        <a href="/legal">{t(chrome, "chrome.legalPages")}</a>
+        <ReportProblemLink />
+      </div>
+    </div>
   );
 }

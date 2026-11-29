@@ -80,16 +80,38 @@ const rejectedCopyCorpus = (sources) => normalizeRejectedCopy([
   ...sources.flatMap(({ path, source }) => assembledStrings(path, source))
 ].join("\n"));
 
-test("the language switcher is immediately before ModeToggle in the headers that hold it, and in the footer where the top bar does not", () => {
-  // Design Document v2 (screens 3a and 8h, owner's instruction of 2026-11-16: the UI looks exactly like that document):
-  // the site's top bar and the sign-in bar draw no language switcher. Both variants of the footer hold it instead,
-  // so every page those bars are on can still change language.
-  assert.doesNotMatch(read("components/TopBar.tsx"), /LanguageSwitcher/);
-  assert.equal(read("components/SiteFooter.tsx").match(/<span className="siteFooterLang">\s*<LanguageSwitcher \/>\s*<\/span>/g)?.length ?? 0, 2);
+test("the language switcher is immediately before the theme switch in every top bar, at every width, and in no footer", () => {
+  // The redesign (build/app/kit.js top, auth): the language pill is right before the theme button in the signed-out top
+  // bar and the sign-in shell's top row; signed in, the account menu's "Language" opens the same list. Owner, 28 Nov
+  // 2026: they are the sticky top bar's at every width, a phone's too, and the footers hold neither. So every page can
+  // change language from its top bar.
+  const topBar = read("components/TopBar.tsx");
+  assert.equal(topBar.match(/<LanguageSwitcher opener=\{\{ open: languageOpen, onClose: closeLanguage, anchor: slot \}\} \/>/g)?.length ?? 0, 1);
+  assert.match(topBar, /data-menu="language"/);
+  // Not in the group a phone hides: their own group, drawn at every width.
+  assert.match(topBar, /<span className="row g8 nowrap topPrefs">\s*<LanguageSwitcher \/>\s*<ModeToggle \/>\s*<\/span>/);
+  const footer = read("components/SiteFooter.tsx");
+  assert.doesNotMatch(footer, /<LanguageSwitcher\b/);
+  assert.doesNotMatch(footer, /<ModeToggle\b|themeToggle/);
+  assert.match(footer, /<span className="footlEnd">\s*<AnpcSalBadge size="sm" \/>\s*<\/span>/);
+  assert.doesNotMatch(read("components/landing/LandingPage.tsx"), /themeToggle=/);
+  // The landing's own top bar (build/landing, 2026-11-27) draws its theme as a "Dark / Light" pill, its own control:
+  // the language is immediately before it there, neither stepped back on a phone.
+  const landingBar = read("components/landing/LandingChrome.tsx");
+  assert.equal(landingBar.match(/<span className="landingLang"><LanguageSwitcher\s*\/>\s*<\/span>\s*<LandingThemeToggle\b/g)?.length ?? 0, 1);
+  assert.doesNotMatch(landingBar, /<LandingThemeToggle[^>]*className=/);
   const expectedPlacements = new Map([
-    ["components/landing/LandingChrome.tsx", 1],
-    ["app/debate/[id]/DebatePageClient.tsx", 1],
-    ["components/support/Assistant.tsx", 1]
+    // the signed-out bar (kit.top: lang, tgl)
+    ["components/TopBar.tsx", 1],
+    // neither footer (owner, 28 Nov 2026), checked above
+    ["components/SiteFooter.tsx", 0],
+    // the sign-in shell's top row (kit.auth), and the auth screens' own copy of it
+    ["components/AuthShell.tsx", 1],
+    ["components/auth/AuthParts.tsx", 1],
+    // the under-18 refusal is a bare page with the sign-in shell's top row, the language right before the theme
+    ["components/AgeRefusal.tsx", 1],
+    // the classic debate page sits under the app's top bar and draws no header of its own (15-classic.js)
+    ["app/debate/[id]/DebatePageClient.tsx", 0]
   ]);
   for (const [path, expected] of expectedPlacements) {
     assert.equal(read(path).match(placement)?.length ?? 0, expected, path);

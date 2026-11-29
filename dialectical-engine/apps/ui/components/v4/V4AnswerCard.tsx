@@ -7,6 +7,8 @@ import { cardLabel } from "@/lib/v4/mapLooks";
 import type { V4Map } from "@/lib/v4/types";
 import { shortText } from "./V4MapTree";
 import { V4TrustBar } from "./V4TrustBar";
+import { I, ShadeKey } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
 
 /*
  * V4 screen review (owner picks of 3 Nov): the answer card.
@@ -17,7 +19,7 @@ import { V4TrustBar } from "./V4TrustBar";
  *     and the report's answer. The others are under one fold, "Earlier versions of the answer", with their dates; the fold
  *     appears only once an earlier version exists.
  *   - map-f8: the "How sure" line, built from the findings' trust words, beside the four-shade bar.
- * The fold is one of the six approved moves (under half a second; instant under reduced motion, v4-map-looks.css).
+ * The fold is one of the six approved moves (under half a second; instant under reduced motion, app/design/screens/12-map.css).
  * Nothing here fetches or stores anything; no score, price or model reaches it.
  */
 
@@ -79,13 +81,15 @@ export function V4FullAnswerFold(props: Readonly<{ paragraphs: readonly string[]
   }, [text]);
   const shown = text !== "" ? text : held;
   if (shown === "") return null;
+  // The design's inline fold (12-map.js .mp-inl): underlined words and a chevron that open the long answer.
   return (
-    <details className="v4PanelFullAnswer">
-      <summary>{t(props.catalog, "v4.panel.readFullAnswer")}</summary>
-      <div className="v4PanelFallback" data-ai-generated="true">
-        {shown.split("\n\n").map((paragraph, index) => <p key={index} className="v4PanelText">{paragraph}</p>)}
-      </div>
-    </details>
+    <div className="mp-inl m4PanelFullAnswer">
+      <Fold head={t(props.catalog, "v4.panel.readFullAnswer")}>
+        <div className="mp-inB m4PanelFallback" data-ai-generated="true">
+          {shown.split("\n\n").map((paragraph, index) => <p key={index} className="t2 m4PanelText">{paragraph}</p>)}
+        </div>
+      </Fold>
+    </div>
   );
 }
 
@@ -104,26 +108,26 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
     ? (
       <>
         <div data-ai-generated="true">
-          {headline.length > 0 ? <p className={props.lead ? "v4AnswerHeadline v4Serif" : "v4AnswerText"}>{headline}</p> : null}
-          {summary.length > 0 ? <p className="v4AnswerText">{summary}</p> : null}
+          {headline.length > 0 ? (props.lead ? <h2 className="mp-ansH m4AnswerHeadline">{headline}</h2> : <p className="b m4AnswerText">{headline}</p>) : null}
+          {summary.length > 0 ? <p className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{summary}</p> : null}
         </div>
-        {map.reservation ? <p className="v4AnswerNote v4Muted">{t(catalog, "v4.story.reservation")}</p> : null}
+        {map.reservation ? <p className="sm mut m4AnswerNote">{t(catalog, "v4.story.reservation")}</p> : null}
       </>
     )
     : fallback.length > 0 && writing
       // map-f21 / wait-f9 (the ready-digs track): while the short answer is written, one line says so and the long answer
       // waits under "Read the full answer" (below), so nothing swaps under the reader's eyes.
-      ? <p className="v4AnswerNote v4Muted">{t(catalog, "v4.panel.fallbackWriting")}</p>
+      ? <p className="sm mut m4AnswerNote">{t(catalog, "v4.panel.fallbackWriting")}</p>
       : fallback.length > 0
         ? (
           <>
-            <div className="v4AnswerFallback" data-ai-generated="true">
-              {fallback.map((paragraph, index) => <p key={index} className="v4AnswerText">{paragraph}</p>)}
+            <div className="stack g12 m4AnswerFallback" data-ai-generated="true">
+              {fallback.map((paragraph, index) => <p key={index} className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{paragraph}</p>)}
             </div>
-            {noStory ? null : <p className="v4AnswerNote v4Muted">{t(catalog, missingKey)}</p>}
+            {noStory ? null : <p className="sm mut m4AnswerNote">{t(catalog, missingKey)}</p>}
           </>
         )
-        : noStory ? null : <p className="v4Muted">{t(catalog, writing ? "v4.panel.storyWriting" : missingKey)}</p>;
+        : noStory ? null : <p className="t2">{t(catalog, writing ? "v4.panel.storyWriting" : missingKey)}</p>;
   return (
     <>
       {words}
@@ -134,10 +138,10 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
 
 function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean }>) {
   return (
-    <div data-ai-generated="true">
-      {props.segments.map((segment, index) => (
-        <p key={index} className={props.lead && index === 0 ? "v4AnswerHeadline v4Serif" : "v4AnswerText"}>{segment}</p>
-      ))}
+    <div className="stack g12" data-ai-generated="true">
+      {props.segments.map((segment, index) => (props.lead && index === 0
+        ? <h2 key={index} className="mp-ansH m4AnswerHeadline">{segment}</h2>
+        : <p key={index} className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{segment}</p>))}
     </div>
   );
 }
@@ -150,11 +154,20 @@ function firstWords(version: Version, map: V4Map): string {
   return (map.fallbackText ?? "").trim();
 }
 
-function VersionBody(props: Readonly<{ version: Version; map: V4Map; catalog: MessageCatalog; locale: string; lead: boolean;
-  pathName: (positionRef: string) => string | null; canDigNow: boolean }>) {
+type VersionProps = Readonly<{ version: Version; map: V4Map; catalog: MessageCatalog; locale: string; lead: boolean;
+  pathName: (positionRef: string) => string | null; canDigNow: boolean }>;
+
+/** A version's words: the answer itself. */
+function VersionWords(props: VersionProps) {
   const { version, catalog } = props;
   if (version.kind === "FIRST") return <FirstAnswer map={props.map} catalog={catalog} lead={props.lead} canDigNow={props.canDigNow} />;
-  if (version.kind === "REPORT") return <Segments segments={version.segments} lead={props.lead} />;
+  return <Segments segments={version.segments} lead={props.lead} />;
+}
+
+/** A rewritten version's notes: why and when it was updated, and its reservation (the design puts them beside the bar). */
+function VersionNotes(props: VersionProps) {
+  const { version, catalog } = props;
+  if (version.kind !== "MAIN") return null;
   const name = props.pathName(version.positionRef);
   // The owner's answers of 5 Nov (question 4 A): the long form with the year, through the shared date helper.
   const date = formatDate(props.locale, version.at, { dateStyle: "long" });
@@ -162,17 +175,20 @@ function VersionBody(props: Readonly<{ version: Version; map: V4Map; catalog: Me
   const [before = "", after = ""] = t(catalog, `v4.answerCard.updated.${version.trigger}`, { date, path: SLOT }).split(SLOT);
   return (
     <>
-      <Segments segments={version.segments} lead={props.lead} />
       {name === null ? (
-        <p className="v4AnswerNote v4Muted">
+        <p className="sm mut m4AnswerNote">
           {t(catalog, `v4.mainAnswer.trigger.${version.trigger}`)} {t(catalog, "v4.mainAnswer.updated", { date })}
         </p>
       ) : (
-        <p className="v4AnswerNote v4Muted">{before}<span data-ai-generated="true">{name}</span>{after}</p>
+        <p className="sm mut m4AnswerNote">{before}<span data-ai-generated="true">{name}</span>{after}</p>
       )}
-      {version.reservation ? <p className="v4AnswerNote v4Muted">{t(catalog, "v4.mainAnswer.reservation")}</p> : null}
+      {version.reservation ? <p className="sm mut m4AnswerNote">{t(catalog, "v4.mainAnswer.reservation")}</p> : null}
     </>
   );
+}
+
+function VersionBody(props: VersionProps) {
+  return <><VersionWords {...props} /><VersionNotes {...props} /></>;
 }
 
 function versionTitle(version: Version, catalog: MessageCatalog, locale: string): string {
@@ -240,15 +256,23 @@ export function V4AnswerCard(props: Readonly<{
     : t(catalog, "v4.panel.answerRoot");
   const lineWords = shortText(firstWords(current, map), 90);
   const showWhole = current.kind === "FIRST" && map.sections.length > 0;
+  // The redesign (12-map.js answer): the answer first, on the dark slab in a tray. On the left what is said (the label, the
+  // headline, the short answer, "Read the whole answer"); on the right how sure it is (the sentence, the bar, what the
+  // shades mean), when and why it was updated, and the earlier versions. map-d1: folded, it is one line on the slab.
+  const fold = (words: string, body: ReactNode, small: boolean, className: string) => (
+    <div className={`mp-inl${small ? " sm" : ""} ${className}`}>
+      <Fold head={words}>{body}</Fold>
+    </div>
+  );
   return (
     <section
-      className={`v4AnswerCard${props.folded ? " v4AnswerCardFolded" : ""}`}
+      className={`tray mp-answer m4AnswerCard${props.folded ? " mp-folded m4AnswerCardFolded" : ""}`}
       aria-label={t(catalog, "v4.answerCard.region")}
     >
       <button
         ref={lineRef}
         type="button"
-        className="v4AnswerFoldLine"
+        className="slab mp-ansLine m4AnswerFoldLine"
         aria-expanded={!props.folded}
         aria-controls={bodyId}
         hidden={!props.folded}
@@ -257,55 +281,62 @@ export function V4AnswerCard(props: Readonly<{
           props.onUnfold();
         }}
       >
-        <span className="v4AnswerFoldLabel">{t(catalog, "v4.answerCard.folded")}</span>{" "}
-        <span className="v4AnswerFoldWords" data-ai-generated={lineWords.length > 0 ? "true" : undefined}>{lineWords}</span>
-        <span aria-hidden="true">{" ▾"}</span>
+        <span className="sm mut m4AnswerFoldLabel">{t(catalog, "v4.answerCard.folded")}</span>{" "}
+        <span className="mp-ansLineWords m4AnswerFoldWords" data-ai-generated={lineWords.length > 0 ? "true" : undefined}>{lineWords}</span>
+        <I.chev />
       </button>
-      <div ref={bodyRef} className="v4AnswerFold" id={bodyId} inert={props.folded} aria-hidden={props.folded ? "true" : undefined}>
-        <div className="v4AnswerInner">
-          <div className="v4AnswerHead">
-            <p ref={eyebrowRef} className="v4Eyebrow" tabIndex={-1}>{label}</p>
-            {props.onFold !== undefined ? (
-              <button type="button" className="v4Link v4AnswerFoldBtn" aria-expanded="true" aria-controls={bodyId} onClick={() => {
-                focusAfter.current = "line";
-                props.onFold?.();
-              }}>
-                {t(catalog, "v4.answerCard.fold")}
-              </button>
-            ) : null}
-          </div>
-          <VersionBody version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
-          {props.mainAnswer?.writing === true ? <p className="v4AnswerNote v4Muted" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
-          <div className="v4AnswerSure">
-            <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts />
-          </div>
-          {props.children}
-          {showWhole ? (
-            <details className="v4AnswerMore">
-              <summary>{t(catalog, "v4.answerCard.readWhole")}</summary>
-              <div className="v4AnswerMoreBody" data-ai-generated="true">
+      <div ref={bodyRef} className="mp-ansBody m4AnswerFold" id={bodyId} inert={props.folded} aria-hidden={props.folded ? "true" : undefined}>
+        <div className="slab mp-ans m4AnswerInner">
+          <div className="mp-ansL">
+            <div className="row between g8 m4AnswerHead">
+              <p ref={eyebrowRef} className="sm row g8 m4Eyebrow" tabIndex={-1}>
+                <span className="aiBadge" aria-hidden="true">AI</span><span className="mut">{label}</span>
+              </p>
+              {props.onFold !== undefined ? (
+                <button type="button" className="link sm m4AnswerFoldBtn" aria-expanded="true" aria-controls={bodyId} onClick={() => {
+                  focusAfter.current = "line";
+                  props.onFold?.();
+                }}>
+                  {t(catalog, "v4.answerCard.fold")}
+                </button>
+              ) : null}
+            </div>
+            <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
+            {props.mainAnswer?.writing === true ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
+            {showWhole ? fold(t(catalog, "v4.answerCard.readWhole"), (
+              <div className="mp-inB m4AnswerMoreBody" data-ai-generated="true">
                 {map.sections.map((section, index) => (
-                  <section key={index}>
-                    {section.title.trim().length > 0 ? <h3 className="v4AnswerSectionTitle">{section.title}</h3> : null}
-                    {section.paragraphs.map((paragraph, at) => <p key={at} className="v4AnswerText">{paragraph}</p>)}
+                  <section key={index} className="stack g8">
+                    {section.title.trim().length > 0 ? <h3 className="h-sec m4AnswerSectionTitle">{section.title}</h3> : null}
+                    {section.paragraphs.map((paragraph, at) => <p key={at} className="t2 m4AnswerText">{paragraph}</p>)}
                   </section>
                 ))}
               </div>
-            </details>
-          ) : null}
-          {earlier.length > 0 ? (
-            <details className="v4AnswerMore v4AnswerEarlier">
-              <summary>{t(catalog, "v4.mainAnswer.earlier")}</summary>
-              <div className="v4AnswerMoreBody">
+            ), false, "m4AnswerMore") : null}
+          </div>
+          <div className="mp-ansR">
+            <div className="m4AnswerSure">
+              <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts />
+            </div>
+            <ShadeKey
+              sure={t(catalog, "v4.trust.SURE")}
+              cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+              argued={t(catalog, "v4.trust.STILL_ARGUED")}
+              fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+            />
+            {props.children}
+            <VersionNotes version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
+            {earlier.length > 0 ? fold(t(catalog, "v4.mainAnswer.earlier"), (
+              <div className="mp-inB">
                 {earlier.map((version) => (
-                  <article key={version.key} className="v4AnswerVersion">
-                    <h3 className="v4AnswerSectionTitle">{versionTitle(version, catalog, locale)}</h3>
+                  <article key={version.key} className="stack g8 m4AnswerVersion">
+                    <h3 className="b m4AnswerSectionTitle">{versionTitle(version, catalog, locale)}</h3>
                     <VersionBody version={version} map={map} catalog={catalog} locale={locale} lead={false} pathName={pathName} canDigNow={canDigNow} />
                   </article>
                 ))}
               </div>
-            </details>
-          ) : null}
+            ), true, "m4AnswerMore m4AnswerEarlier") : null}
+          </div>
         </div>
       </div>
     </section>

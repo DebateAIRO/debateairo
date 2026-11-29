@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { V4BottomStack } from "../../apps/ui/components/v4/V4BottomStack.js";
 import { V4ShareChange } from "../../apps/ui/components/v4/V4ShareChange.js";
+import { noArrow, unDot } from "../../apps/ui/components/v4/V4MapUndoNote.js";
 import { phoneBarJob } from "../../apps/ui/components/v4/mapDigHelpers.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
@@ -43,8 +44,8 @@ const word = (key: string, values: Record<string, string | number> = {}): string
   Object.entries(values).reduce((line, [name, value]) => line.replaceAll(`{${name}}`, String(value)), CATALOG[key]!);
 const RESET = "2026-11-05T08:00:00.000Z";
 const share = (percent: number): string => word("v4.undo.barShare", { percent });
-const stack = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4Stack");
-const phoneJob = (): HTMLButtonElement => stack()!.querySelector<HTMLButtonElement>(".v4DebPhoneDig")!;
+const stack = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4Stack");
+const phoneJob = (): HTMLButtonElement => stack()!.querySelector<HTMLButtonElement>(".m4DebPhoneDig")!;
 
 function room(extra: Partial<AskRoom> = {}): AskRoom {
   return { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", ...extra } as AskRoom;
@@ -52,7 +53,7 @@ function room(extra: Partial<AskRoom> = {}): AskRoom {
 
 async function pickFirstSuggestion(index: number): Promise<void> {
   await expandBranch(index);
-  await click(branch(index).querySelector<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")!);
+  await click(branch(index).querySelector<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")!);
 }
 
 beforeEach(() => {
@@ -82,7 +83,7 @@ describe("dig-f5: each dig button carries its own share", () => {
     expect(buttonsNamed(`${CATALOG["v4.panel.dig"]} · ${share(4)}`, panel())).toHaveLength(1);
     // CODE-4 (the wave-2 checks, P3): the panel's reused button moved from renew's 6% to smr's 4%; another place's share is
     // not a change of this one, so no grey mark shows (the panel passes its place as `subject`).
-    expect(panel().querySelector(".v4ShareChange")).toBeNull();
+    expect(panel().querySelector(".m4ShareChange")).toBeNull();
     // dig-f4: one pick has no tray; this other path's panel says where the picks wait, with [Go to them] (dig-f5, below).
     expect(tray()).toBeNull();
     expect(buttonsNamed(`${CATALOG["v4.dig.yourPicks.one"]} · ${share(6)}`, panel())).toHaveLength(0);
@@ -93,13 +94,13 @@ describe("dig-f5: each dig button carries its own share", () => {
     await mountMap();
     await pickFirstSuggestion(PATHS.renew);
     await openPath(PATHS.smr);
-    const waiting = panel().querySelector<HTMLElement>(".v4SugElsewhere")!;
+    const waiting = panel().querySelector<HTMLElement>(".m4SugElsewhere")!;
     expect(waiting.textContent).toContain(word("v4.suggest.waitingOn", { path: "" }).split("“")[0]!);
     expect(waiting.querySelector("[data-ai-generated=\"true\"]")?.textContent?.length).toBeGreaterThan(0);
     expect(waiting.textContent).not.toContain(CATALOG["v4.suggest.otherPath"]);
     await click(buttonNamed(CATALOG["v4.suggest.goToPicks"]!, waiting));
-    expect(panel().querySelector(".v4SugElsewhere")).toBeNull();
-    expect(panel().querySelector(".v4SugPicked")).not.toBeNull();
+    expect(panel().querySelector(".m4SugElsewhere")).toBeNull();
+    expect(panel().querySelector(".m4SugPicked")).not.toBeNull();
     // ACCESS-4: the pressed button went with the other path, so focus moves to the new place's heading, never the body.
     expect(document.activeElement).not.toBe(document.body);
     expect(panel().contains(document.activeElement)).toBe(true);
@@ -128,17 +129,17 @@ describe("journey-f8: a changed share in grey for 2 seconds", () => {
     harness.room = room({ dig_share_percent: 20 });
     await mountMap();
     await openPath(PATHS.smr);
-    expect(panel().querySelector(".v4ShareChange")).toBeNull();
+    expect(panel().querySelector(".m4ShareChange")).toBeNull();
     harness.room = room({ dig_share_percent: 35 });
     await click(buttonNamed(CATALOG["v4.digMode.thorough"]!, panel()));
     expect(buttonsNamed(`${CATALOG["v4.panel.dig"]} · ${share(35)}`, panel())).toHaveLength(1);
-    const mark = panel().querySelector<HTMLElement>(".v4ShareChange")!;
+    const mark = panel().querySelector<HTMLElement>(".m4ShareChange")!;
     expect(mark.textContent).toBe("+15%");
     expect(mark.classList.contains("v4Highlight")).toBe(true);
     // ACCESS-14: the sign stays before the number on right-to-left pages too.
     expect(mark.getAttribute("dir")).toBe("ltr");
     await advance(2_100);
-    expect(panel().querySelector(".v4ShareChange")).toBeNull();
+    expect(panel().querySelector(".m4ShareChange")).toBeNull();
   });
 
   it("CODE-4: a share of another place is never shown as a change (path A at 6%, then path B at 4%: no '−2%')", async () => {
@@ -147,10 +148,10 @@ describe("journey-f8: a changed share in grey for 2 seconds", () => {
     const root = createRoot(host);
     await act(async () => root.render(<V4ShareChange share={6} subject="path:a" />));
     await act(async () => root.render(<V4ShareChange share={4} subject="path:b" />));
-    expect(host.querySelector(".v4ShareChange")).toBeNull();
+    expect(host.querySelector(".m4ShareChange")).toBeNull();
     // On the same place a change shows again.
     await act(async () => root.render(<V4ShareChange share={9} subject="path:b" />));
-    expect(host.querySelector(".v4ShareChange")?.textContent).toBe("+5%");
+    expect(host.querySelector(".m4ShareChange")?.textContent).toBe("+5%");
     await act(async () => root.unmount());
     host.remove();
   });
@@ -173,9 +174,9 @@ describe("journey-f8: a changed share in grey for 2 seconds", () => {
     );
     await act(async () => root.render(bar(6, "path:n-mix")));
     await act(async () => root.render(bar(4, "path:n-smr")));
-    expect(host.querySelector(".v4ShareChange")).toBeNull();
+    expect(host.querySelector(".m4ShareChange")).toBeNull();
     await act(async () => root.render(bar(9, "path:n-smr")));
-    expect(host.querySelector(".v4DebPhoneBar .v4ShareChange")?.textContent).toBe("+5%");
+    expect(host.querySelector(".m4DebPhoneBar .m4ShareChange")?.textContent).toBe("+5%");
     await act(async () => root.unmount());
     host.remove();
   });
@@ -183,8 +184,17 @@ describe("journey-f8: a changed share in grey for 2 seconds", () => {
   it("read-f20: one short hint under each choice, whichever is chosen", async () => {
     await mountMap();
     await openPath(PATHS.smr);
-    const hints = [...panel().querySelectorAll(".v4PanelMode .v4PanelModeHint")].map((hint) => hint.textContent);
-    expect(hints).toEqual([CATALOG["v4.panel.modeHint.quick"], CATALOG["v4.panel.modeHint.thorough"]]);
+    // The redesign (the design's dig foot): each choice is described by its own hint; the chosen one's hint shows under the
+    // tabs, the other waits hidden until its choice is pressed.
+    const modes = [...panel().querySelectorAll<HTMLButtonElement>(".m4PanelModes .m4PanelMode")];
+    const hints = modes.map((mode) => document.getElementById(mode.getAttribute("aria-describedby") ?? "")!);
+    expect(hints.map((hint) => hint.textContent)).toEqual([CATALOG["v4.panel.modeHint.quick"], CATALOG["v4.panel.modeHint.thorough"]]);
+    const chosen = modes.findIndex((mode) => mode.getAttribute("aria-pressed") === "true");
+    expect(chosen).toBeGreaterThanOrEqual(0);
+    expect(hints.map((hint) => hint.hidden)).toEqual(modes.map((_, at) => at !== chosen));
+    await click(modes[1 - chosen]!);
+    const after = [...panel().querySelectorAll<HTMLButtonElement>(".m4PanelModes .m4PanelMode")];
+    expect(after.map((mode) => document.getElementById(mode.getAttribute("aria-describedby") ?? "")!.hidden)).toEqual(after.map((_, at) => at === chosen));
   });
 });
 
@@ -194,18 +204,18 @@ describe("dig-f11 / map-f9: the room read again after a quota moment", () => {
     harness.roomAgain = room({ room: "FULL", scope: "PERSON_DAY", resets_at: RESET, new_starts: "BLOCKED_UNTIL_RESET" });
     await mountMap();
     await openPath(PATHS.smr);
-    expect(panel().querySelector(".v4PanelDigBtn")?.getAttribute("aria-disabled")).toBeNull();
+    expect(panel().querySelector(".m4PanelDigBtn")?.getAttribute("aria-disabled")).toBeNull();
     await act(async () => quotaChanged());
     await settle();
     expect(harness.roomAgainReads).toBeGreaterThan(0);
     const time = formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    const button = panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!;
+    const button = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
     expect(button.textContent).toBe(`${CATALOG["v4.panel.dig"]} · ${word("v4.dig.after", { time })}`);
     expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(panel().querySelector(".v4DigWaitLine")?.textContent).toBe(word("v4.dig.quotaDayUsed", { time }));
+    expect(panel().querySelector(".m4DigWaitLine")?.textContent).toBe(word("v4.dig.quotaDayUsed", { time }));
     // Pressing it explains the wait again (the line takes the highlight) and starts nothing.
     await click(button);
-    expect(panel().querySelector(".v4DigWaitLine")?.classList.contains("v4Highlight")).toBe(true);
+    expect(panel().querySelector(".m4DigWaitLine")?.classList.contains("v4Highlight")).toBe(true);
     await advance(DIG_UNDO_MS + 1_000);
     expect(harness.submit).not.toHaveBeenCalled();
   });
@@ -237,24 +247,24 @@ describe("dig-f31: the phone's pinned bar", () => {
   it("an open question's own screen digs it at once, with its share", async () => {
     harness.room = room({ dig_share_percent: 3 });
     await mountMap(375, crypto.randomUUID(), "n-renew");
-    const open = panel().querySelector<HTMLButtonElement>(".v4PanelRowBtn");
+    const open = panel().querySelector<HTMLButtonElement>(".m4PanelRowBtn");
     expect(open).not.toBeNull();
     await click(open!);
-    expect(panel().classList.contains("v4Panel-open")).toBe(true);
-    expect(phoneJob().textContent).toBe(`${CATALOG["v4.panel.dig"]} · ${share(3)}`);
+    expect(panel().classList.contains("m4Panel-open")).toBe(true);
+    expect(phoneJob().textContent).toBe(unDot(`${CATALOG["v4.panel.dig"]} · ${share(3)}`));
   });
 
   it("while new digs wait, the bar's button stays greyed with the reset time and digs nothing", async () => {
     harness.room = room({ room: "FULL", scope: "PERSON_DAY", resets_at: RESET, new_starts: "BLOCKED_UNTIL_RESET" });
     await mountMap(375, crypto.randomUUID(), "n-renew");
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
     const time = formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    expect(phoneJob().textContent).toBe(`${CATALOG["v4.dig.yourPicks.one"]} · ${word("v4.dig.after", { time })}`);
+    expect(phoneJob().textContent).toBe(unDot(`${CATALOG["v4.dig.yourPicks.one"]} · ${word("v4.dig.after", { time })}`));
     expect(phoneJob().getAttribute("aria-disabled")).toBe("true");
     // journey-f14 (the wave-2 checks): the reason is a visible line right above the bar, and the button names it.
     const why = stack()!.querySelector<HTMLElement>("[data-bar-why]")!;
     expect(why.textContent).toBe(word("v4.dig.quotaDayUsed", { time }));
-    expect(why.classList.contains("v4SrOnly")).toBe(false);
+    expect(why.matches(".sr, .srOnly")).toBe(false);
     expect(phoneJob().getAttribute("aria-describedby")).toBe(why.id);
     await click(phoneJob());
     await advance(DIG_UNDO_MS + 1_000);
@@ -264,16 +274,16 @@ describe("dig-f31: the phone's pinned bar", () => {
   it("while new digs wait on a whole path, the bar still reads 'Choose what to dig ›' and leads to the choices (dig-f31)", async () => {
     harness.room = room({ room: "FULL", scope: "PERSON_DAY", resets_at: RESET, new_starts: "BLOCKED_UNTIL_RESET" });
     await mountMap(375, crypto.randomUUID(), "n-renew");
-    expect(phoneJob().textContent).toBe(CATALOG["v4.dig.chooseWhat"]);
+    expect(phoneJob().textContent).toBe(noArrow(CATALOG["v4.dig.chooseWhat"]));
     expect(phoneJob().getAttribute("aria-disabled")).toBeNull();
     expect(stack()!.querySelector("[data-bar-why]")).toBeNull();
     // ACCESS-11: the where-bar is pinned at the top, so the choices stop just under it (its height + 8 px), not behind it.
-    const where = page().querySelector<HTMLElement>(".v4WhereBar")!;
+    const where = page().querySelector<HTMLElement>(".m4WhereBar")!;
     where.getBoundingClientRect = () => ({ height: 52, width: 375, top: 0, left: 0, bottom: 52, right: 375, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await click(phoneJob());
     // The choices take focus; there the greyed button says why and offers nothing that digs at once.
-    expect(document.activeElement).toBe(panel().querySelector(".v4Sugs"));
-    expect(panel().querySelector<HTMLElement>(".v4Sugs")!.style.scrollMarginTop).toBe("60px");
+    expect(document.activeElement).toBe(panel().querySelector(".m4Sugs"));
+    expect(panel().querySelector<HTMLElement>(".m4Sugs")!.style.scrollMarginTop).toBe("60px");
     await advance(DIG_UNDO_MS + 1_000);
     expect(harness.submit).not.toHaveBeenCalled();
   });
@@ -281,19 +291,19 @@ describe("dig-f31: the phone's pinned bar", () => {
   it("journey-f8 on the phone (OWNER-5): the bar's own change mark when the same picks' share changes, gone after 2 seconds", async () => {
     harness.room = room({ dig_share_percent: 3 });
     await mountMap(375, crypto.randomUUID(), "n-renew");
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
-    expect(phoneJob().textContent).toBe(`${CATALOG["v4.dig.yourPicks.one"]} · ${share(3)}`);
-    expect(stack()!.querySelector(".v4ShareChange")).toBeNull();
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
+    expect(phoneJob().textContent).toBe(unDot(`${CATALOG["v4.dig.yourPicks.one"]} · ${share(3)}`));
+    expect(stack()!.querySelector(".m4ShareChange")).toBeNull();
     // The room is read again after a quota moment and says more for the same picks: the bar shows the change.
     harness.roomAgain = room({ dig_share_percent: 7 });
     await act(async () => quotaChanged());
     await settle();
-    expect(phoneJob().textContent).toBe(`${CATALOG["v4.dig.yourPicks.one"]} · ${share(7)}`);
-    const mark = stack()!.querySelector<HTMLElement>(".v4DebPhoneBar .v4ShareChange")!;
+    expect(phoneJob().textContent).toBe(unDot(`${CATALOG["v4.dig.yourPicks.one"]} · ${share(7)}`));
+    const mark = stack()!.querySelector<HTMLElement>(".m4DebPhoneBar .m4ShareChange")!;
     expect(mark.textContent).toBe("+4%");
     expect(mark.getAttribute("dir")).toBe("ltr");
     await advance(2_100);
-    expect(stack()!.querySelector(".v4ShareChange")).toBeNull();
+    expect(stack()!.querySelector(".m4ShareChange")).toBeNull();
   });
 });
 
@@ -301,19 +311,19 @@ describe("map-f9: 'This question: N% of today'", () => {
   it("the top line holds the question on one line and this question's share, read again after a quota moment", async () => {
     harness.questionShare = { scope: "PERSON_DAY", percent: 11 };
     await mountMap();
-    const line = page().querySelector<HTMLElement>(".v4TopLine")!;
-    expect(line.querySelector(".v4TopLineQuestion")?.textContent?.length).toBeGreaterThan(0);
-    expect(line.querySelector(".v4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 11 }));
+    const line = page().querySelector<HTMLElement>(".m4TopLine")!;
+    expect(line.querySelector(".m4TopLineQuestion")?.textContent?.length).toBeGreaterThan(0);
+    expect(line.querySelector(".m4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 11 }));
     harness.questionShare = { scope: "PERSON_DAY", percent: 14 };
     await act(async () => quotaChanged());
     await settle();
-    expect(line.querySelector(".v4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 14 }));
+    expect(line.querySelector(".m4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 14 }));
   });
 
   it("without the server's figure only the question shows", async () => {
     await mountMap();
-    expect(page().querySelector(".v4TopLine .v4QuestionShare")).toBeNull();
-    expect(page().querySelector(".v4TopLine .v4TopLineQuestion")).not.toBeNull();
+    expect(page().querySelector(".m4TopLine .m4QuestionShare")).toBeNull();
+    expect(page().querySelector(".m4TopLine .m4TopLineQuestion")).not.toBeNull();
   });
 
   it("on the phone: on the question's own screen, in the pinned bar elsewhere, and the borrow notices there too", async () => {
@@ -321,14 +331,15 @@ describe("map-f9: 'This question: N% of today'", () => {
     harness.borrowed = [{ scope: "PERSON_DAY", run_ref: "run-a", percent: 4, next_window_starts_at: RESET }];
     await mountMap(375);
     const words = word("v4.debate.questionShare.PERSON_MONTH", { percent: 30 });
-    expect(page().querySelector(".v4TopLine")).toBeNull();
-    expect(page().querySelector(".v4DebMain .v4QuestionShare")?.textContent).toBe(words);
-    expect(page().querySelector(".v4DebPhoneUsage")).toBeNull();
+    // The design's phone page (12-map.js): the question's line at the top carries the share, as on a computer, and only it.
+    expect(page().querySelector(".m4TopLine .m4QuestionShare")?.textContent).toBe(words);
+    expect(page().querySelectorAll(".m4QuestionShare")).toHaveLength(1);
+    expect(page().querySelector(".m4DebPhoneUsage")).toBeNull();
     await unmountMap();
     await mountMap(375, crypto.randomUUID(), "n-smr");
-    expect(page().querySelector(".v4DebMain .v4QuestionShare")).toBeNull();
-    expect(stack()!.querySelector(".v4QuestionShare")?.textContent).toBe(words);
-    expect(page().querySelector(".v4DebPhoneUsage")?.textContent).toBe(word("v4.money.borrowed.PERSON_DAY", { percent: 4 }));
+    expect(page().querySelector(".m4TopLine .m4QuestionShare")).toBeNull();
+    expect(stack()!.querySelector(".m4QuestionShare")?.textContent).toBe(words);
+    expect(page().querySelector(".m4DebPhoneUsage")?.textContent).toBe(word("v4.money.borrowed.PERSON_DAY", { percent: 4 }));
   });
 });
 

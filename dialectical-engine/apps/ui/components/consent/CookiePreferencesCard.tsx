@@ -4,10 +4,15 @@ import { useId, useRef, type RefObject } from "react";
 import { LEGAL_INVENTORY } from "../../lib/legal/pages";
 import { backdropCloseHandler, useModalSurface } from "./modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
+import { InventoryName } from "@/components/legal/LegalDocBlocks";
+import { Facts } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { CookieTile } from "./CookieTile";
 
 /**
- * 10b — the storage card: a read-only list of every item Dialectical Engine stores (`LEGAL_INVENTORY`).
+ * 10b — the storage card: a read-only list of every item Dialectical Engine stores (`LEGAL_INVENTORY`),
+ * drawn as the design's CookieCard (build/app/screens/70-consent.js): a dialog with the crest, the two lights and a
+ * blue cookie tile; its two sentences as two fact cards; the 21 rows as a plain scrolling list.
  *
  * One row per `LEGAL_INVENTORY` item, in INV order — the same list /cookies draws and the
  * R17 drift test guards (D-27) — each showing the name, its kind, its purpose and its
@@ -66,14 +71,14 @@ export function CookiePreferencesCard({
 
   return (
     <div
-      className="consentScrim"
+      className="scrim rise cc-in consentScrim"
       ref={scrimRef}
       // Resolved at CLICK time, never at render time: `scrimRef.current` is still null during
       // the first render. Only a click landing ON the scrim closes.
       onClick={(event) => backdropCloseHandler(scrimRef.current, onDismiss)(event)}
     >
       <div
-        className="consentCard"
+        className="dlg wide cc-card crest lit consentCard"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -81,43 +86,50 @@ export function CookiePreferencesCard({
           cardRef.current = node;
         }}
       >
-        <div className="consentCardCore">
-          <span className="consentTab" aria-hidden="true" />
-          <div className="consentEyebrow">{t(catalog, "consent.preferences.eyebrow")}</div>
-          <div className="consentCardTitle" id={titleId}>
+        <div className="cc-head">
+          <CookieTile size="lg" />
+          <h2 className="h-sec" id={titleId}>
             {t(catalog, "consent.preferences.title")}
-          </div>
-          <div className="consentLede">{t(catalog, "consent.preferences.lede")}</div>
-          {/* The list scrolls and holds only text, so it is a Tab stop of its own: without one
-              a keyboard user could never scroll to the items below the fold. */}
-          <div className="consentCatList" tabIndex={0} role="region" aria-labelledby={titleId}>
+          </h2>
+        </div>
+        <Facts
+          cols="two"
+          items={[
+            { key: "count", icon: "tick", text: t(catalog, "consent.preferences.factCount") },
+            { key: "nothing", icon: "lock", text: t(catalog, "consent.preferences.factNothing") }
+          ]}
+        />
+        {/* The list scrolls and holds only text, so it is a Tab stop of its own: without one
+            a keyboard user could never scroll to the items below the fold. */}
+        <div className="cc-list" tabIndex={0} role="region" aria-labelledby={titleId}>
+          <ul>
             {LEGAL_INVENTORY.map((item) => (
-              <div className="consentCatRow" key={item.name}>
-                <div className="consentCatMain">
-                  <div className="consentCatHead">
-                    <code className="consentItemName" dir="ltr">
-                      {item.name}
-                    </code>
-                    <span className="consentTag consentTag-kind">{t(catalog, item.kindKey)}</span>
-                  </div>
-                  <div className="consentCatDesc">{t(catalog, item.purposeKey)}</div>
-                  <div className="consentCatDetail">{t(catalog, item.lifeKey)}</div>
+              <li className="cc-item" key={item.name}>
+                <div className="cc-what">
+                  <InventoryName name={item.name} className="cc-name" />
+                  <span className="tag">{t(catalog, item.kindKey)}</span>
                 </div>
-              </div>
+                <div className="cc-why">
+                  <p>{t(catalog, item.purposeKey)}</p>
+                  <p className="cc-lasts">
+                    <span className="mut">{t(catalog, "consent.preferences.lasts")}</span>
+                    <span>{t(catalog, item.lifeKey)}</span>
+                  </p>
+                </div>
+              </li>
             ))}
-          </div>
-          <div className="consentCardFooter">
-            <button type="button" className="consentLink" onClick={onRequestPolicy}>
-              {t(catalog, "consent.preferences.privacyNotice")}
-            </button>
-            <a className="consentLink" href="/cookies">
-              {t(catalog, "consent.link.cookiePolicy")}
-            </a>
-            <span className="consentFooterGap" />
-            <button type="button" className="consentPrimary" ref={closeRef} onClick={onDismiss}>
-              {t(catalog, "consent.policy.close")}
-            </button>
-          </div>
+          </ul>
+        </div>
+        <div className="cc-foot">
+          <button type="button" className="btn quiet" onClick={onRequestPolicy}>
+            {t(catalog, "consent.preferences.privacyNotice")}
+          </button>
+          <a className="link" href="/cookies">
+            {t(catalog, "consent.link.cookiePolicy")}
+          </a>
+          <button type="button" className="btn" ref={closeRef} onClick={onDismiss}>
+            {t(catalog, "consent.policy.close")}
+          </button>
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Answer, AnswerModelAssignment, ExecutionLedgerDigest } from "@debateai/contract";
 import { AnswerHonestyDrawer } from "../../apps/ui/components/AnswerHonestyDrawer.js";
-import { makerIdentityLabel } from "../../apps/ui/lib/makerIdentity.js";
+import { modelIdentityText } from "../../apps/ui/components/ModelPresentation.js";
 import { buildAnswerExport } from "../../apps/ui/lib/v3/answerExport.js";
 import { conditionMarkLabel } from "../../apps/ui/lib/v3/labels.js";
 import { createLiveRunState } from "../../apps/ui/lib/v3/liveEvents.js";
@@ -69,18 +69,18 @@ const CROSS_EXCHANGE = "The model that wrote each opening position also writes i
 
 /** The new section alone, so no assertion can pass on another section's text. */
 function modelsSection(html: string): string {
-  const start = html.indexOf(`<section class="wsSection" aria-label="${TITLE}">`);
+  const start = html.indexOf(`<section class="stack g4" aria-label="${TITLE}" data-models-chosen="true">`);
   expect(start, "the models section is rendered").toBeGreaterThan(-1);
   const end = html.indexOf("</section>", start);
   return html.slice(start, end + "</section>".length);
 }
 
-/** One job's list item inside the section, found by its plain job name. */
+/** One job's row inside the section (the redesign's job list, 15-classic honesty), found by its plain job name. */
 function jobItem(section: string, label: string): string {
-  const at = section.indexOf(`<span>${escaped(label)}</span>`);
+  const at = section.indexOf(`<dt class="t2">${escaped(label)}</dt>`);
   expect(at, `job "${label}" is listed`).toBeGreaterThan(-1);
-  const start = section.lastIndexOf("<li", at);
-  return section.slice(start, section.indexOf("</li>", at) + "</li>".length);
+  const start = section.lastIndexOf('<div class="cl-job"', at);
+  return section.slice(start, section.indexOf("</dd></div>", at) + "</dd></div>".length);
 }
 
 const CLAUDE = { maker: "Anthropic", model_id: "claude-opus-4-7", thinking_level: "high" };
@@ -117,20 +117,21 @@ const ASSIGNMENT: AnswerModelAssignment = {
 };
 
 const badge = (candidate: { maker: string; model_id: string }) =>
-  escaped(makerIdentityLabel({ maker: candidate.maker, modelId: candidate.model_id }).text);
+  escaped(modelIdentityText(candidate.maker, candidate.model_id));
 
 describe("A21.3 · the honesty drawer names the models chosen for each debate job", () => {
   it("O1 · lists each job's models by name, in the node badges' form, under a plain job name", () => {
     const section = modelsSection(drawerHtml({ model_assignment: ASSIGNMENT }));
 
-    expect(section).toContain(`<div class="drawerSectionTitle">${TITLE}</div>`);
-    // The node badges' own form: maker · family · id, through makerIdentityLabel.
-    expect(badge(CLAUDE)).toBe("Anthropic · Claude · claude-opus-4-7");
+    expect(section).toContain(`<h3 class="b">${TITLE}</h3>`);
+    // The node cards' own form (ModelPresentation's modelIdentityText), as the cards write it.
+    // The redesign names a model as its house and exact id (15-classic "Models chosen": "Anthropic claude-opus-5").
+    expect(badge(CLAUDE)).toBe("Anthropic claude-opus-4-7");
     const opening = jobItem(section, "Writing the opening positions");
     expect(opening).toContain(badge(CLAUDE));
     expect(opening).toContain(badge(BETA));
     expect(opening).toContain(badge(ALPHA));
-    expect(opening).toContain('class="metaLine" style="--model-color:var(--m-claude)" data-maker="Anthropic"');
+    expect(opening).toContain('class="cl-mName" data-maker="Anthropic" data-model-id="claude-opus-4-7"');
     const judging = jobItem(section, "Judging the arguments");
     expect(judging).toContain(badge(BETA));
     expect(judging).toContain(badge(CLAUDE));
@@ -156,7 +157,7 @@ describe("A21.3 · the honesty drawer names the models chosen for each debate jo
     const section = modelsSection(drawerHtml({ model_assignment: ASSIGNMENT }));
     const checking = jobItem(section, "Checking the answer");
     expect(checking).toContain(escaped(SITE_SETTING));
-    expect(checking).not.toContain('class="metaLine"');
+    expect(checking).not.toContain("data-maker=");
     expect(section).not.toContain("zeta-never-answers");
 
     const writerFallback = modelsSection(drawerHtml({
@@ -169,14 +170,14 @@ describe("A21.3 · the honesty drawer names the models chosen for each debate jo
     }));
     const writing = jobItem(writerFallback, "Writing the answer");
     expect(writing).toContain(escaped(SITE_SETTING));
-    expect(writing).not.toContain('class="metaLine"');
+    expect(writing).not.toContain("data-maker=");
   });
 
   it("carry 5 · the cross-exchange is one fixed line, never listed seat by seat", () => {
     const section = modelsSection(drawerHtml({ model_assignment: ASSIGNMENT }));
     const replying = jobItem(section, "Replying to the other positions");
     expect(replying).toContain(escaped(CROSS_EXCHANGE));
-    expect(replying).not.toContain('class="metaLine"');
+    expect(replying).not.toContain("data-maker=");
     // A model pinned only as a cross-exchange backup never writes one, so it is never named.
     expect(section).not.toContain("eta-only-in-cross-exchange");
   });
@@ -194,7 +195,7 @@ describe("A21.3 · the honesty drawer names the models chosen for each debate jo
     expect(html).not.toContain(TITLE);
     expect(html).not.toContain(escaped(RETIRED_NOT_RECORDED));
     expect(html).not.toContain(escaped(STAND_IN));
-    expect(html).not.toContain('class="metaLine"');
+    expect(html).not.toContain("data-maker=");
     // An assigned answer still gets its section, so the omission is the absent case alone.
     expect(drawerHtml({ model_assignment: ASSIGNMENT })).toContain(`aria-label="${TITLE}"`);
   });
@@ -270,8 +271,8 @@ describe("S1b · the drawer speaks the page's language: the stand-in records and
       const subject = miscRomanian[`misc.answerHonesty.backupRecord.${kind}.subject`];
       const reason = miscRomanian[`misc.answerHonesty.backupRecord.${kind}.reason`];
       const liftPath = miscRomanian[`misc.answerHonesty.backupRecord.${kind}.liftPath`];
-      expect(html, kind).toContain(`<span>${escaped(subject)}</span>`);
-      expect(html, kind).toContain(`<div class="drawerFindingText">${escaped(reason)}</div>`);
+      expect(html, kind).toContain(`<span class="mut">${escaped(subject)}</span>`);
+      expect(html, kind).toContain(`<p class="t2">${escaped(reason)}</p>`);
       expect(html, kind).toContain(escaped(miscRomanian["misc.answerHonesty.liftPath"].replace("{liftPath}", liftPath)));
     }
     // Not the runner's English: none of the two records' three sentences is printed as it came.
@@ -284,7 +285,7 @@ describe("S1b · the drawer speaks the page's language: the stand-in records and
 
   it("titles the models section in Romanian, never in English", () => {
     const html = romanianDrawerHtml({ model_assignment: ASSIGNMENT });
-    expect(html).toContain(`<div class="drawerSectionTitle">${escaped(miscRomanian["misc.answerHonesty.modelsChosen.title"])}</div>`);
+    expect(html).toContain(`<h3 class="b">${escaped(miscRomanian["misc.answerHonesty.modelsChosen.title"])}</h3>`);
     expect(html).not.toContain(TITLE);
   });
 });

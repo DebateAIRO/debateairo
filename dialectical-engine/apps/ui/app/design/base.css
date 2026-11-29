@@ -1,0 +1,96 @@
+/* The app's own glue around the design system (tokens.css, app.css): what every page needs that the design sources
+   leave to the app. Nothing here changes how a designed part looks. */
+
+/* the root: the page column of the design's shells (k.root + .page) */
+.appShell{position:relative;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.appMain{flex:1;display:flex;flex-direction:column;min-width:0}
+.appMain:focus{outline:none}
+/* where a page says its content starts (the skip link's target, components/SkipLink.tsx): a region, so no ring around it,
+   as the main area shows none; a part the focus guard parked focus on keeps the guard's ring */
+#page-content:focus:not([data-focus-parked]){outline:none}
+/* a page that is not a full layout of its own puts its column in .main (see app.css); the auth shell fills the screen */
+.appMain > .auth{flex:1}
+
+/* the one polite live region, and text for screen readers only (the design's .sr) */
+.srOnly{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* the layout's "Skip to main content": out of sight until it has focus */
+.skipLink{position:absolute;left:var(--gut);top:12px;z-index:100;display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:999px;background:var(--ink);color:var(--surface);font-weight:600;text-decoration:none;transform:translateY(-200%);transition:transform .2s var(--ease)}
+.skipLink:focus,.skipLink:focus-visible{transform:none}
+
+/* a part the focus guard parked focus on (lib/focusGuard.ts) shows the design's ring, also on a region whose own rule
+   takes the outline away (the classic page's head .cl-head, the ask page's column .ak-in, ...); the ring is drawn
+   inside the part's own edge, since a parked part is often a whole column that a ring outside it would run past; the
+   main area itself stays quiet */
+[data-focus-parked]:not(.appMain):focus-visible{outline:2px solid var(--pro);outline-offset:-2px}
+
+/* the cookie bar sits over the bottom of the screen; the page keeps room for it so nothing is hidden under it */
+.appShell:has(> .consentBar){padding-bottom:var(--consent-bar-room,0px)}
+
+/* a top bar that sticks (a page may keep it in view): the window then scrolls a focused control clear of its 64px */
+.topbar.stick{position:sticky;top:0}
+html:has(.topbar.stick){scroll-padding-block-start:72px}
+
+@media (prefers-reduced-motion: reduce){
+  .skipLink{transition:none}
+}
+
+/* ---------- real controls in the design's drawn shapes ----------
+   The design draws a button that cannot be pressed yet as .btn.off; a real disabled button looks the same. A button the
+   app only marks aria-disabled looks the same but still takes the press, which says what is missing and moves focus there
+   (checkout's "Subscribe and pay", the card change). */
+.btn:disabled{opacity:.42;pointer-events:none}
+.btn[aria-disabled="true"]{opacity:.42}
+/* The design draws ticks and choices (.chk/.chkBox, .rad/.radBox) and marks them set with "on". In the app they hold a
+   real input, kept for the keyboard, forms and screen readers, and out of sight; the drawn box follows it. */
+.chk,.rad{position:relative}
+.chk > input[type="checkbox"],.rad > input[type="radio"]{position:absolute;inset:0 auto auto 0;width:22px;height:22px;margin:1px 0 0;opacity:0;cursor:pointer}
+.chk:has(> input:checked) .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}
+.rad:has(> input:checked) .radBox{border-color:var(--ink)}
+.rad:has(> input:checked) .radBox::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.chk:has(> input:focus-visible) .chkBox,.rad:has(> input:focus-visible) .radBox{outline:2px solid var(--pro);outline-offset:2px}
+.chk:has(> input:disabled),.rad:has(> input:disabled){opacity:.55;cursor:default}
+
+/* ---------- the help button above the cookie bar ----------
+   While the cookie bar shows, the help button and its panel sit above it (the bar's height is --consent-bar-room), and
+   the page keeps room under a focused field for the closed button too. */
+.appShell:has(> .consentBar) .supportWidget{bottom:calc(24px + var(--consent-bar-room,0px))}
+.appShell:has(> .consentBar) .supportWidget .sw-panel{max-height:calc(70vh - var(--consent-bar-room,0px))}
+html:has(.supportWidget[data-widget-state="collapsed"]){scroll-padding-block-end:calc(var(--consent-bar-room,0px) + 90px)}
+@media (max-width:759px){
+  .appShell:has(> .consentBar) .supportWidget{bottom:calc(16px + var(--consent-bar-room,0px))}
+}
+
+/* ---------- right-to-left pages ----------
+   The kit aligns the cards' and some controls' words to the left (app.css: .card, .fLink, .tbl th, the popover's items,
+   .rowLink, .foldH), as
+   do the sign-in screens' text buttons and region select (30-auth.css) and the landing footer's cookie button; on a
+   right-to-left page they start on the right, so a label or a hint that wraps reads from its own side. */
+[dir="rtl"] .card,[dir="rtl"] .fLink,[dir="rtl"] .de .fLink,[dir="rtl"] .tbl th,[dir="rtl"] .pop a,[dir="rtl"] .pop button,[dir="rtl"] .rowLink,[dir="rtl"] .foldH,[dir="rtl"] .au-txt,[dir="rtl"] .au-sel{text-align:start}
+/* the line a vote may leave under its card (20-lists-report.css .lb-voteNote) is indented from the card's start, where
+   the vote box sits: on a right-to-left page that is the right */
+[dir="rtl"] .lb-voteNote{padding-left:4px;padding-right:23px}
+@media (max-width:759px){[dir="rtl"] .lb-voteNote{padding-right:19px}}
+
+/* ---------- recovery codes ----------
+   A code is never broken across lines: the sign-in screens' list (30-auth.css .au-codes) scrolls sideways when a screen
+   is too narrow for it, and so does the settings list once it is one column (40-settings.css .st-codes). */
+.au-codes{overflow-x:auto}
+@media (max-width:759px){
+  .st-codes{overflow-x:auto}
+  .st-codes li{white-space:nowrap}
+}
+
+/* ---------- the V4 pages' motion (moved from the retired app/v4/v4-base.css) ----------
+   Only six things move (the owner's "Six moves", 3 Nov): fold, clear, snap, fly-in, roll and turn-over, each on its own
+   token, every one under 0.5 s, with --v4-ease-move; under reduced motion each is instant (transitionend and animationend
+   still fire). Everything else that changes takes .v4Highlight: a soft wash that fades over 1 s (put the class on again, or
+   re-key the element, to play it again), always beside a line that says what changed; it is colour only, so it stays under
+   reduced motion. Set on .v4Root too, so the wash follows a page that remaps the orange (20-lists-report.css). */
+:root,.v4Root{--v4-move-fold:420ms;--v4-move-clear:360ms;--v4-move-snap:260ms;--v4-move-fly:320ms;--v4-move-roll:280ms;--v4-move-turn:480ms;--v4-ease-move:cubic-bezier(.2,.7,.2,1);--v4-highlight:var(--con-bg);--v4-highlight-time:1s}
+@media (prefers-reduced-motion: reduce){
+  :root,.v4Root{--v4-move-fold:0.01ms;--v4-move-clear:0.01ms;--v4-move-snap:0.01ms;--v4-move-fly:0.01ms;--v4-move-roll:0.01ms;--v4-move-turn:0.01ms}
+}
+.v4Highlight{animation:v4Highlight var(--v4-highlight-time) ease-out 1}
+/* only a `from`: the wash fades into the element's own background and shadow, and nothing is left behind after 1 s */
+@keyframes v4Highlight{from{background-color:var(--v4-highlight);box-shadow:0 0 0 4px var(--v4-highlight)}}

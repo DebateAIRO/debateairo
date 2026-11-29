@@ -44,7 +44,9 @@ async function enroll() {
   await click('evidence-ready');
   await click('enrolled');
 }
-const cardHeading = () => document.querySelector<HTMLHeadingElement>('.authLockout h2');
+// 2026-11-28 redesign: on a page the card is the screen itself (30-auth.js ProtectLockout): its title is the page's
+// headline, #auth-title, where focus lands.
+const cardHeading = () => document.querySelector<HTMLHeadingElement>('#auth-title');
 it('shows the card after set-up when neither recovery codes nor a passkey exist, and Later sends the person on', async () => {
   state.authMethods.mockResolvedValue(totp(0));
   await enroll();
@@ -77,7 +79,9 @@ it('social sign-up shows the same card after its own set-up, under the set-up he
   const client = socialClient(0);
   await socialSignUpThroughSetUp(client);
   expect(document.body.textContent).toContain(TITLE);
-  expect(document.querySelector('h1')?.textContent).toBe('Protect your account');
+  // The card's title is the headline (the design's ProtectLockout), not the set-up's nor sign-in's.
+  expect(document.querySelector('h1')?.textContent).toBe(TITLE);
+  expect(document.body.textContent).not.toContain('Protect your account');
   expect(document.body.textContent).not.toContain('Two-step verification');
   expect(document.body.textContent).not.toContain('Back to sign in');
   expect(document.activeElement).toBe(cardHeading());

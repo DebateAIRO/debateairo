@@ -306,5 +306,6 @@
   "runFailure.SET_ASIDE": "Door een update aan onze kant konden we dit debat niet afronden. Er is voor dit debat niets van uw quotum gebruikt. Stel uw vraag alstublieft opnieuw.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Dit debat zou meer kosten dan deze site voor één debat toestaat.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "De coördinator heeft het verzoek afgewezen: voor een van de taken in het debat is momenteel geen AI-model bereikbaar. Probeer het later opnieuw.",
-  "debateChrome.condition.backupModelUsed": "Waar een gepland AI-model niet kon worden gebruikt, nam een ander het over"
+  "debateChrome.condition.backupModelUsed": "Waar een gepland AI-model niet kon worden gebruikt, nam een ander het over",
+  "debateChrome.aiNoticeLine": "Alles in dit debat, argumenten, beoordelingen, scores en het oordeel, is door AI-modellen gegenereerd, machineleesbaar gemarkeerd en kan onnauwkeurig zijn. Het is geen medisch, psychologisch, juridisch, financieel of ander professioneel advies."
 }

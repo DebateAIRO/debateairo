@@ -10,6 +10,8 @@ import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { confirmationPhraseMatches } from '../AccountErasureControls';
 import type { LocaleCode } from '@/lib/i18n/locales';
 import { SecurityConfirmation } from './SecurityConfirmation';
+import { StTile, bareWords } from '../settings/SettingsFrame';
+import { I } from '../ui/kit';
 import { emailShape } from '@/lib/authFormValidation';
 import { refusalMessage } from '../DataExportCard';
 import { formatDate } from '@/lib/i18n/translate';
@@ -36,6 +38,9 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
     const [statement, setStatement] = useState<PublicationRefusalStatement | null>(null);
     const [status, setStatus] = useState<string | null>(null);
     const [cancellation, setCancellation] = useState<string | null>(null);
+    // Until an action comes back from a provider, there is nothing to resume: the account's list at the side is the
+    // way back to Settings, so the section stays out of sight (the design draws none).
+    const [resumed, setResumed] = useState(false);
     useEffect(() => {
         active.current = true;
         if (!started.current) {
@@ -43,8 +48,10 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
             const value = takeProof();
             if (value?.step_up_grant) {
                 const { token, expires_at, ...authorization } = value.step_up_grant;
-                if (matchingSecurityGrant(value, authorization))
+                if (matchingSecurityGrant(value, authorization)) {
                     setProof(value);
+                    setResumed(true);
+                }
             }
         }
         return () => {
@@ -73,8 +80,10 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
         });
         return () => { active = false; };
     }, [proof, client, publicCatalog]);
+    // The row of ways on is drawn anew when "Cancel deletion" goes, so focus that was on it waits on the section, whose
+    // first line says what happened (keyboard audit AUTH-12), not on the row.
     if (!proof)
-        return <section>{statement ? <PublicationStatement statement={statement} catalog={publicCatalog}/> : null}{status ? <p role="status">{status}</p> : <p>{t(catalog, "auth.security.resumeEmpty")}</p>}{cancellation ? <button type="button" onClick={async () => {
+        return <section className="panel stack g12 st-resume" hidden={!resumed && !status && !statement && !cancellation}>{statement ? <PublicationStatement statement={statement} catalog={publicCatalog}/> : null}{status ? <p className="b" role="status">{status}</p> : <p className="t2">{t(catalog, "auth.security.resumeEmpty")}</p>}<div className="row g16" key={cancellation ? 'cancel' : 'return'}>{cancellation ? <button type="button" className="btn out" onClick={async () => {
                     try {
                         await client.cancelAccountErasure(cancellation);
                         setCancellation(null);
@@ -83,14 +92,14 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                     catch {
                         setStatus(t(settingsCatalog, "settings.erasure.cancelFailed"));
                     }
-                }}>{t(settingsCatalog, "settings.erasure.cancel")}</button> : null}<a href="/settings">{t(catalog, "auth.security.return")}</a></section>;
+                }}>{t(settingsCatalog, "settings.erasure.cancel")}</button> : null}<a className="link" href="/settings">{bareWords(t(catalog, "auth.security.return"))}</a></div></section>;
     const grant = proof.step_up_grant;
     const { token, expires_at, ...authorization } = grant;
     const action = grant.action;
     const isRun = 'target_run_id' in grant;
     const asksReview = action === 'PUBLISH' && publishReview?.flagged === true && publishReview.state !== 'APPROVED';
-    if (action === 'PUBLISH' && publishReview === undefined) return <section className="authSecurityConfirmation"><a href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
-    if (action === 'PUBLISH' && publishReview === null) return <section className="authSecurityConfirmation"><p role="status">{t(publicCatalog, 'public.publication.statusUnavailable')}</p><a href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
+    if (action === 'PUBLISH' && publishReview === undefined) return <section className="panel stack g12 st-resume authSecurityConfirmation"><a className="link" href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
+    if (action === 'PUBLISH' && publishReview === null) return <section className="panel stack g12 st-resume authSecurityConfirmation"><p className="t2" role="status">{t(publicCatalog, 'public.publication.statusUnavailable')}</p><a className="link" href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
     const warning = action === 'PUBLISH' ? t(publicCatalog, asksReview ? "public.publicationReview.askWarning" : "public.publication.publishWarning") : action === 'DELETE_PRIVATE_DEBATE' ? t(publicCatalog, "public.publication.deleteExplanation") : action === 'DELETE_ACCOUNT' ? t(settingsCatalog, "settings.erasure.dataWarning") : action === 'EXPORT_DATA' ? t(settingsCatalog, "settings.export.title") : t(catalog, "auth.security.providerProof");
     const destructive = action === 'PUBLISH' || action === 'DELETE_PRIVATE_DEBATE';
     const allowed = destructive ? acknowledged : action === 'DELETE_ACCOUNT' ? confirmationPhraseMatches(phrase, t(settingsCatalog, "settings.erasure.confirmationPhrase"), locale) : action === 'CHANGE_EMAIL' ? emailShape(email) : true;
@@ -185,10 +194,11 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
             }
         }
     }
-    return <section className="authSecurityConfirmation"><p>{warning}</p>{isRun ? <a href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a> : null}
- {destructive ? <label className="authCheck"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)}/>{t(publicCatalog, action === 'PUBLISH' ? (asksReview ? 'public.publicationReview.askAcknowledge' : 'public.publication.acknowledgePublish') : 'public.publication.deleteAcknowledgement')}</label> : null}
- {action === 'DELETE_ACCOUNT' ? <div className="authField"><label htmlFor="resume-erasure-phrase">{t(settingsCatalog, "settings.erasure.typeConfirmation", { confirmation: t(settingsCatalog, "settings.erasure.confirmationPhrase") })}</label><input id="resume-erasure-phrase" value={phrase} onChange={e => setPhrase(e.target.value)} autoComplete="off"/></div> : null}
- {action === 'CHANGE_EMAIL' ? <div className="authField"><label htmlFor="resume-new-email">{t(settingsCatalog, "settings.emailChange.newLabel")}</label><input id="resume-new-email" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email"/></div> : null}
+    // The action that came back from the provider asks to be confirmed: a lit surface with an orange tile (it asks).
+    return <section className="panel lg stack crest lit st-resume authSecurityConfirmation"><div className="st-head top"><StTile icon="lock" kind="ask" /><p className="t2 read">{warning}</p></div>{isRun ? <a className="link" href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a> : null}
+ {destructive ? <div className="say st-agree"><label className={acknowledged ? 'chk on' : 'chk'}><input className="sr" type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)}/><span className="chkBox" aria-hidden="true"><I.tick /></span><span>{t(publicCatalog, action === 'PUBLISH' ? (asksReview ? 'public.publicationReview.askAcknowledge' : 'public.publication.acknowledgePublish') : 'public.publication.deleteAcknowledgement')}</span></label></div> : null}
+ {action === 'DELETE_ACCOUNT' ? <div className="field st-phrase"><label className="label" htmlFor="resume-erasure-phrase">{t(settingsCatalog, "settings.erasure.typeConfirmation", { confirmation: t(settingsCatalog, "settings.erasure.confirmationPhrase") })}</label><input className="input" id="resume-erasure-phrase" value={phrase} onChange={e => setPhrase(e.target.value)} autoComplete="off"/></div> : null}
+ {action === 'CHANGE_EMAIL' ? <div className="field"><label className="label" htmlFor="resume-new-email">{t(settingsCatalog, "settings.emailChange.newLabel")}</label><input className="input" id="resume-new-email" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email"/></div> : null}
  <SecurityConfirmation catalog={catalog} client={client} authorization={authorization} initialProof={proof} disabled={!allowed} onConfirmed={confirm} onCancel={() => {
             consumed.current = true;
             setProof(null);

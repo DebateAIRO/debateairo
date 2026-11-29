@@ -98,7 +98,8 @@ describe("Turn 14 Email card (14A / 14C)", () => {
     await mount(<EmailSettingsCard client={client()} onChange={onChange} />);
     const text = document.body.textContent ?? "";
     expect(text).toContain("Email");
-    expect(text).toContain("✓ Verified");
+    // The design's tag: a tick icon and the word, the ✓ dropped from the words.
+    expect(document.querySelector(".tag.st-ok")?.textContent).toBe("Verified");
     expect(text).toContain("ana.popescu@unibuc.ro");
     expect(text).toContain("Recovery: a.popescu@proton.me");
     await click("Change email");
@@ -158,18 +159,18 @@ describe("Turn 14 change form (14B)", () => {
     await mount(<ChangeEmailScreen client={client()} currentEmail="ana.popescu@unibuc.ro"
       onBack={vi.fn()} onRequested={vi.fn()} />);
     const text = document.body.textContent ?? "";
-    expect(text).toContain("ACCOUNT EMAIL");
     expect(text).toContain("Change your email");
     expect(text).toContain("Your current address keeps working until you confirm the new one.");
     expect(text).toContain("ana.popescu@unibuc.ro");
     await type("New email", "ana.popescu@icub.ro");
-    expect(document.body.textContent).toContain("✓ Valid address");
+    // The design draws each check with its icon (a tick on the help line, a warning on the error line), not a ✓ or ✗.
+    expect(document.querySelector('.help[data-check] span')?.textContent).toBe("Valid address");
     await type("Confirm new email", "ana.popescu@icub.com");
-    expect(document.body.textContent).toContain("✗ Doesn't match the new email");
+    expect(document.querySelector('.err[data-check] span')?.textContent).toBe("Doesn't match the new email");
     // Keyboard audit round 4 (D7): locked Send stays in the Tab order (aria-disabled); a press goes to the box to fix.
     expect(button("Send confirmation link").getAttribute("aria-disabled")).toBe("true");
     await type("New email", "ANA.POPESCU@unibuc.ro");
-    expect(document.body.textContent).toContain("✗ This is already your email");
+    expect(document.querySelector('.err[data-check] span')?.textContent).toBe("This is already your email");
   });
 
   it("steps up for CHANGE_EMAIL, spends the grant on the request and hands back the pending change", async () => {
@@ -180,7 +181,7 @@ describe("Turn 14 change form (14B)", () => {
     await type("New email", "ana.popescu@icub.ro");
     await type("Confirm new email", "ana.popescu@icub.ro");
     await click("Send confirmation link");
-    await click("Password · 6-digit authentication code");
+    await click("Password, 6-digit authentication code");
     await type("Password", "correct horse");
     await type("6-digit authentication code", "123456");
     expect(api.stepUp).toHaveBeenCalledWith("correct horse", "123456", { action: "CHANGE_EMAIL" });
@@ -197,7 +198,7 @@ describe("Turn 14 change form (14B)", () => {
     await type("New email", "ana.popescu@icub.ro");
     await type("Confirm new email", "ana.popescu@icub.ro");
     await click("Send confirmation link");
-    await click("Password · 6-digit authentication code");
+    await click("Password, 6-digit authentication code");
     await type("Password", "wrong");
     await type("6-digit authentication code", "000000");
     expect(document.body.textContent).toContain("Your password or authenticator code was not accepted.");
@@ -208,7 +209,7 @@ describe("Turn 14 change form (14B)", () => {
     const onBack = vi.fn();
     await mount(<ChangeEmailScreen client={client()} currentEmail="ana.popescu@unibuc.ro"
       onBack={onBack} onRequested={vi.fn()} />);
-    await click("‹ Settings");
+    await click("Settings");
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

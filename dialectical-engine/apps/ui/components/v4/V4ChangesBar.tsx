@@ -2,6 +2,7 @@
 
 import { useId, type MouseEvent } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { Tile } from "@/components/ui/kit";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import { answerHolds, type NewsHeadline, type PathResult } from "@/lib/v4/readyMoment";
 import { readyText, ReadyWords, type ReadyNoteText } from "./V4ReadyNote";
@@ -60,25 +61,29 @@ export function V4ChangesBar(props: Readonly<{
   const { headline, sinceLastVisit, stops, onSee, onDismiss, results, catalog } = props;
   const titleId = useId();
   if (headline === null && results.length === 0) return null;
+  // The redesign's soft surface with a head (as the map's legend): the ink tile says this is done, the news under it, then
+  // one line per path a dig settled.
   return (
-    <section className="v4DebChanges v4DigsDid" aria-labelledby={titleId}>
-      <h2 id={titleId} className="v4DigsDidTitle">{t(catalog, "v4.digsDid.title")}</h2>
+    <section className="mp-sNews m4DebChanges m4DigsDid" aria-labelledby={titleId}>
+      <div className="mp-tHead">
+        <Tile icon="tick" kind="done" size="sm" />
+        <h2 id={titleId} className="sm b m4DigsDidTitle">{t(catalog, "v4.digsDid.title")}</h2>
+      </div>
       {headline === null ? null : (
-        <div className="v4DigsDidNews">
-          <span className="v4DebChangesDot" aria-hidden="true" />
-          <p className="v4DebChangesText">
-            {sinceLastVisit ? <><strong>{t(catalog, "v4.changes.sinceLastVisit")}</strong>{" "}</> : null}
+        <div className="mp-sNewsRow m4DigsDidNews">
+          <p className="m4DebChangesText">
+            {sinceLastVisit ? <><strong className="b">{t(catalog, "v4.changes.sinceLastVisit")}</strong>{" "}</> : null}
             <ReadyWords text={newsHeadlineText(catalog, headline)} />
           </p>
-          <div className="v4DebChangesActions">
+          <div className="row g8 m4DebChangesActions">
             {stops > 0 ? (
-              <button type="button" className="v4Btn v4DebChangesSee" onClick={onSee}>
+              <button type="button" className="btn sm m4Btn m4DebChangesSee" onClick={onSee}>
                 {t(catalog, stops === 1 ? "v4.ready.seeIt" : "v4.ready.showMe")}
               </button>
             ) : null}
             <button
               type="button"
-              className="v4Link v4DebChangesDismiss"
+              className="btn quiet sm m4Link m4DebChangesDismiss"
               onClick={(event) => {
                 const gone = results.length === 0 && event.currentTarget.closest("section")?.contains(document.activeElement) === true;
                 onDismiss();
@@ -90,10 +95,10 @@ export function V4ChangesBar(props: Readonly<{
       )}
       {results.length === 0 ? null : (
         <>
-          {answerHolds(results) ? <p className="v4DigsDidHolds">{t(catalog, "v4.digsDid.holds")}</p> : null}
-          <ul className="v4DigsDidList">
+          {answerHolds(results) ? <p className="sm b m4DigsDidHolds">{t(catalog, "v4.digsDid.holds")}</p> : null}
+          <ul className="stack g4 m4DigsDidList">
             {results.map((entry) => (
-              <li key={entry.path.id} className={`v4DigsDidLine v4DigsDid-${entry.result}`}>
+              <li key={entry.path.id} className={`sm t2 m4DigsDidLine m4DigsDid-${entry.result}`}>
                 <ReadyWords text={readyText(catalog, `v4.digsDid.line.${entry.result}`, pathName(entry.path.line))} />
               </li>
             ))}

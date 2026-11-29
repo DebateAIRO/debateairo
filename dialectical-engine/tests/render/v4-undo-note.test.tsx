@@ -144,19 +144,32 @@ describe("the shared Undo note", () => {
     expect(page.querySelector(".v4UndoLine")).toBeNull();
   });
 
-  it("the stylesheet stills the line under reduced motion and shows the words instead", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-undo.css"), "utf8");
-    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(reduced).toMatch(/\.v4UndoLineFill \{ animation: none; \}/u);
-    expect(reduced).toMatch(/\.v4UndoStill \{ display: inline; \}/u);
-    expect(css).toMatch(/\.v4UndoStill \{ display: none; \}/u);
-    // Every move takes the shared motion tokens of v4-base.css (each under half a second, instant with reduced motion);
-    // only the countdown line has its own time (the Undo window, set on the element). No second set of motion names.
+  it("is the design's dig toast, whose stylesheet stills the line under reduced motion and shows the words instead", () => {
+    // The redesign (12-map.js MapDigUndo): the note is the design's `.toast.mp-undo`, the words and Undo on one row and the
+    // quiet line under them; its rules are app/design/screens/12-map.css's (the retired v4-undo.css is gone).
+    const page = mount(<Page takeFocus={false} />);
+    press(page.querySelector(".dig")!);
+    const note = page.querySelector<HTMLElement>(".v4Undo")!;
+    expect([...note.classList].slice(0, 3)).toEqual(["toast", "mp-undo", "mp-sToast"]);
+    expect(note.querySelector(":scope > .row > .mp-sToastText.v4UndoText")).not.toBeNull();
+    expect(note.querySelector(":scope > .mp-sLine.v4UndoLineFill")).not.toBeNull();
+    expect(note.querySelector(".mp-sStill.v4UndoStill")).not.toBeNull();
+    // The design writes no middle dot: the line it adds is a sentence of its own.
+    expect(note.querySelector(".v4UndoText")!.textContent).toBe(`Digging into “Mostly renewables” · up to 4% of today. ${WORDS.stillLine}`);
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    const reducedAt = css.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    const reduced = css.slice(reducedAt, css.indexOf("\n}", reducedAt));
+    expect(reduced).toMatch(/\.mp-undo > \.mp-sLine\{animation:none\}/u);
+    expect(reduced).toMatch(/\.mp-sStill\{display:inline\}/u);
+    expect(css.slice(0, reducedAt)).toMatch(/\.mp-sStill\{display:none\}/u);
+    // The line shrinks over the Undo window the element names (its length and its start are set on it), from the side the
+    // page reads from; no second set of motion names.
+    expect(css).toMatch(/\.mp-undo > \.mp-sLine\{width:100%;transform-origin:left center;animation-name:mp-sShrink;animation-timing-function:linear;animation-fill-mode:forwards\}/u);
+    expect(css).toMatch(/\[dir="rtl"\] \.mp-undo > \.mp-sLine\{transform-origin:right center\}/u);
+    expect(css).toMatch(/@keyframes mp-sShrink\{from\{transform:scaleX\(1\)\}to\{transform:scaleX\(0\)\}\}/u);
     expect(css).not.toMatch(/--v4-undo-[a-z-]+:/u);
-    const moves = [...css.matchAll(/(?:animation|transition):[^;]*;/gu)].map((match) => match[0]).filter((rule) => !/: none;/u.test(rule));
-    expect(moves.length).toBeGreaterThan(0);
-    // Under reduced motion a move becomes the shared 1-second highlight of v4-base.css (the chat answer on movement).
-    for (const rule of moves) expect(rule, rule).toMatch(/var\(--v4-move-(?:fold|clear|snap|fly|roll|turn)\)|^animation: v4Highlight var\(--v4-highlight-time\)/u);
+    // Undo keeps the app's 44 px touch height (the toast stays as tall as its words).
+    expect(css).toMatch(/\.mp-undo \.row > button:not\(\.mp-sClose\)\{min-height:44px;margin-block:-12px\}/u);
   });
 });
 

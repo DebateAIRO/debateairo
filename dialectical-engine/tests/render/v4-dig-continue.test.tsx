@@ -61,7 +61,7 @@ function runningDig(link: DigLink): DigView {
 }
 
 async function openDig(index: number): Promise<void> {
-  await click(branch(index).querySelector<HTMLButtonElement>(".v4MapDig")!);
+  await click(branch(index).querySelector<HTMLButtonElement>(".m4MapDig")!);
 }
 
 /** A map with one failed dig of the whole path "mix"; `continuable`: what its own run read says. Its run id. */
@@ -98,7 +98,7 @@ describe("a failed dig that can continue: 'Try this dig again' continues the sam
     expect(retryButton().textContent).toBe("Try this dig again");
     await click(retryButton());
     // The same dig Undo note as any dig.
-    expect(page().querySelector(".v4Undo-counting")!.textContent).toContain(CATALOG["v4.dig.undo"]);
+    expect(page().querySelector(".m4Undo-counting")!.textContent).toContain(CATALOG["v4.dig.undo"]);
     // A second press while it waits does nothing.
     await click(retryButton());
     await advance(DIG_UNDO_MS - 500);
@@ -109,9 +109,9 @@ describe("a failed dig that can continue: 'Try this dig again' continues the sam
     expect(stopped.press).toHaveBeenCalledWith(child);
     expect(harness.submit).not.toHaveBeenCalled();
     // The same dig, at the same place, running again: one card there, and its panel says it is being dug.
-    const cards = branch(PATHS.mix).querySelectorAll(".v4MapDig");
+    const cards = branch(PATHS.mix).querySelectorAll(".m4MapDig");
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.className).toContain("v4MapDigRUNNING");
+    expect(cards[0]!.className).toContain("m4MapDigRUNNING");
     expect(panel().textContent).toContain(CATALOG["v4.rewrite.digCard.RUNNING"]);
     expect(panel().textContent).not.toContain(CATALOG["v4.panel.digState.FAILED"]);
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
@@ -222,7 +222,7 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
     harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), keepsFailing: true });
     await mountMap(1600, runId);
     await openDig(PATHS.mix);
-    const lines = [...panel().querySelectorAll(".v4DigFailed p")].map((line) => line.textContent).join(" | ");
+    const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).join(" | ");
     expect(lines).toBe(`${CATALOG["v4.digFailed.reason.STOPPED"]!} | ${KEEPS_FAILING_DIG}`);
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
     expect(panel().textContent).not.toContain(CATALOG["v4.digFailed.keepsFailing"]);

@@ -109,7 +109,8 @@ const drawers: ReadonlyArray<readonly [string, () => ReactElement, string]> = [
 describe("every debate drawer's scrolling body is a Tab stop the modal trap reaches", () => {
   it.each(drawers)("%s", async (_name, element, label) => {
     const host = await mount(element());
-    const body = host.querySelector(".drawerBody");
+    // The redesign's drawers (15-classic) mark their scrolling body with data-drawer-body; the old class still counts.
+    const body = host.querySelector("[data-drawer-body], .drawerBody");
     expectNamedTabStop(body, label);
     expect(body!.getAttribute("role")).toBe("region");
     const stops: Element[] = [];
@@ -124,13 +125,18 @@ describe("every debate drawer's scrolling body is a Tab stop the modal trap reac
 });
 
 describe("the page's own scroll boxes are named Tab stops", () => {
+  // The redesign (15-classic `answer` and `answerRunning`): the answer is a tray in the page and the page scrolls it,
+  // so the Synthesis tray and the story tray are named regions and no longer scroll boxes that need a Tab stop.
   it("the Synthesis panel", () => {
     const html = renderToStaticMarkup(
       <SynthesisPanel ready={false} pending streaming={false} structured={false} proClaim="" conClaim="" verdict="" meta="" />
     );
     const host = document.createElement("div");
     host.innerHTML = html;
-    expectNamedTabStop(host.querySelector("aside.synthPanel"), "Synthesis");
+    const tray = host.querySelector<HTMLElement>("section[data-synthesis-panel]");
+    expect(tray, "the Synthesis tray").not.toBeNull();
+    expect(host.querySelector(`#${CSS.escape(tray!.getAttribute("aria-labelledby")!)}`)?.textContent).toBe("Synthesis");
+    expect(host.querySelector("[tabindex]")).toBeNull();
   });
 
   it.each(["WRITING", "UNAVAILABLE", "READY"] as const)("the story strip's body while %s", (status) => {
@@ -139,9 +145,11 @@ describe("the page's own scroll boxes are named Tab stops", () => {
     );
     const host = document.createElement("div");
     host.innerHTML = html;
-    const body = host.querySelector(".storyPanelBody");
-    expectNamedTabStop(body, (publicEnglish as Record<string, string>)["public.story.panelTitle"]!);
-    expect(body!.getAttribute("role")).toBe("region");
+    const tray = host.querySelector<HTMLElement>("section.cl-story");
+    expect(tray, "the story tray").not.toBeNull();
+    expect(host.querySelector(`#${CSS.escape(tray!.getAttribute("aria-labelledby")!)}`)?.textContent)
+      .toBe((publicEnglish as Record<string, string>)["public.story.panelTitle"]!);
+    expect(host.querySelector("[tabindex]")).toBeNull();
   });
 
   it("the Thread view", async () => {
@@ -152,14 +160,17 @@ describe("the page's own scroll boxes are named Tab stops", () => {
         onOpenNode={noop} onToggleExpand={noop} onToggleCollapse={noop}
       />
     );
-    const thread = host.querySelector(".thread");
-    expectNamedTabStop(thread, "Thread");
-    expect(thread!.getAttribute("role")).toBe("region");
+    // The redesign (15-classic `thread`): the Thread is a tray in the page and the page scrolls it, so it is a named
+    // region and no longer a scroll box of its own that needs a Tab stop.
+    const thread = host.querySelector<HTMLElement>('section[aria-label="Thread"]');
+    expect(thread, "the Thread region").not.toBeNull();
+    expect(thread!.hasAttribute("tabindex")).toBe(false);
   });
 
   it("the single-shot result (rendered only for a V2 single-shot run, so read from the source)", () => {
     const source = readFileSync(resolve(process.cwd(), "apps/ui/app/debate/[id]/DebatePageClient.tsx"), "utf8");
-    expect(source).toContain('<div className="singleShot scroll" tabIndex={0} role="region" aria-label={t(catalog, "debateChrome.singleShot.result")}>');
+    // A tray in the page (as the Thread is): a named region, no Tab stop of its own.
+    expect(source).toContain('<section className="tray cl-view" role="region" aria-label={t(catalog, "debateChrome.singleShot.result")}>');
   });
 });
 
@@ -171,7 +182,7 @@ describe("DEB2-15: \"Open target\" reads the new argument from the top of the dr
         canFocusRecommendationNode={() => true} onQueued={noop} onError={noop} onAuthRejected={noop}
       />
     );
-    const body = host.querySelector<HTMLElement>(".drawerBody")!;
+    const body = host.querySelector<HTMLElement>("[data-drawer-body]")!;
     body.scrollTop = 300;
     expect(body.scrollTop).toBe(300);
     await act(async () =>

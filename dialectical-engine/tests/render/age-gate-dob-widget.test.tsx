@@ -44,9 +44,9 @@ async function mount(localeTag = "en", acceptLanguage: string | null = null, cat
 }
 
 const input = (part: "d" | "m" | "y") => host.querySelector<HTMLInputElement>(`input[name="dob-${part}"]`)!;
-const toggle = (part: "d" | "m" | "y") => input(part).parentElement!.querySelector<HTMLButtonElement>("button.dobPickerToggle")!;
+const toggle = (part: "d" | "m" | "y") => input(part).parentElement!.querySelector<HTMLButtonElement>('button[data-part="picker"]')!;
 const message = () => host.querySelector<HTMLParagraphElement>("#dob-msg")!;
-const order = () => Array.from(host.querySelectorAll<HTMLInputElement>("input.dobInput"), (element) => element.name.slice(4));
+const order = () => Array.from(host.querySelectorAll<HTMLInputElement>('input[name^="dob-"]'), (element) => element.name.slice(4));
 const focused = () => (document.activeElement as HTMLInputElement | null)?.name;
 
 async function setValue(part: "d" | "m" | "y", value: string): Promise<void> {
@@ -175,7 +175,7 @@ describe("typing", () => {
     await typeKeys("1998");
     expect(focused()).toBe("dob-y");
     expect(latest).toEqual({ d: "14", m: "03", y: "1998" });
-    expect(message().textContent).toBe("✓ Valid date");
+    expect(message().textContent).toBe("Valid date");
     expect(message().dataset.state).toBe("ok");
   });
 
@@ -342,11 +342,11 @@ describe("pickers", () => {
 
 describe("validation messages (first that applies)", () => {
   const cases: readonly [string, DobParts, string, readonly string[]][] = [
-    ["incomplete", { d: "14", m: "", y: "1998" }, "✗ Enter the day, month and year.", ["m"]],
-    ["before 1900", { d: "14", m: "03", y: "1890" }, "✗ Enter a year from 1900 onwards.", ["y"]],
-    ["impossible 31/02", { d: "31", m: "02", y: "2001" }, "✗ That date doesn't exist. Check the day and month.", ["d", "m"]],
-    ["impossible 29/02 non-leap", { d: "29", m: "02", y: "2001" }, "✗ That date doesn't exist. Check the day and month.", ["d", "m"]],
-    ["future", { d: "14", m: "03", y: "2031" }, "✗ That date is in the future.", ["y"]]
+    ["incomplete", { d: "14", m: "", y: "1998" }, "Enter the day, month and year.", ["m"]],
+    ["before 1900", { d: "14", m: "03", y: "1890" }, "Enter a year from 1900 onwards.", ["y"]],
+    ["impossible 31/02", { d: "31", m: "02", y: "2001" }, "That date doesn't exist. Check the day and month.", ["d", "m"]],
+    ["impossible 29/02 non-leap", { d: "29", m: "02", y: "2001" }, "That date doesn't exist. Check the day and month.", ["d", "m"]],
+    ["future", { d: "14", m: "03", y: "2031" }, "That date is in the future.", ["y"]]
   ];
   it.each(cases)("%s", async (_name, parts, text, invalid) => {
     await mount();
@@ -364,13 +364,13 @@ describe("validation messages (first that applies)", () => {
     await mount();
     await paste("d", "29/02/2000");
     await submit();
-    expect(message().textContent).toBe("✓ Valid date");
+    expect(message().textContent).toBe("Valid date");
   });
 
   it("uses the month-first wording in en-US", async () => {
     await mount("en", "en-US");
     await submit();
-    expect(message().textContent).toBe("✗ Enter the month, day and year.");
+    expect(message().textContent).toBe("Enter the month, day and year.");
   });
 
   it("clears the error as soon as the user edits", async () => {

@@ -291,7 +291,9 @@ describe("Accounts S8 publication architecture", () => {
     // needle, and -1 is less than every real position.
     const disclosure = 't(catalog, "home.publicIndexingNotice")';
     const cardListStart = applicationHome.indexOf("<PublicDebatesBuffer");
-    const cardListEnd = applicationHome.indexOf("</div>", cardListStart);
+    // The redesign (build/app/screens/20-lists-report.js, LibraryPublic, 28 Nov 2026): the list is the design's card list with
+    // no wrapper of its own, and the note follows it; the list ends where its element closes.
+    const cardListEnd = applicationHome.indexOf("/>", cardListStart);
     const disclosureAt = applicationHome.indexOf(disclosure);
     expect(cardListStart).toBeGreaterThan(-1);
     expect(cardListEnd).toBeGreaterThan(cardListStart);

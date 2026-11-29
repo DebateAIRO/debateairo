@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Wat zou dit omkeren",
   "misc.model.houseUnavailable": "Modelmaker niet vastgelegd",
   "misc.model.noRecordedHouse": "Voor dit argument is geen modelmaker vastgelegd.",
-  "misc.scoring.unavailable": "Score-interface niet beschikbaar."
+  "misc.scoring.unavailable": "Score-interface niet beschikbaar.",
+  "misc.staff.onThisPage": "Op deze pagina",
+  "misc.staff.yourAccess": "Uw toegang",
+  "misc.staff.whoMayBuy": "Wie mag kopen",
+  "misc.staff.openBelow": "Hieronder geopend",
+  "misc.staff.queue": "Wachtende verzoeken, oudste eerst",
+  "misc.staff.auditEvent": "Gebeurtenis",
+  "misc.staff.auditWhen": "Wanneer",
+  "misc.staff.auditNotification": "Melding"
 }

@@ -1081,5 +1081,15 @@
   "v4.digPaths.overlapCombine": "Għaqqad",
   "v4.digPaths.keepApart": "Żommhom separati",
   "v4.digPaths.full": "Tħaffira tħares lejn sa 7 toroq. Għaqqad tnejn mill-għażliet tiegħek, jew neħħi waħda.",
-  "v4.digPaths.ownTooLong": "Il-fehma tiegħek twila wisq għal triq. Żommha taħt 1,000 karattru."
+  "v4.digPaths.ownTooLong": "Il-fehma tiegħek twila wisq għal triq. Żommha taħt 1,000 karattru.",
+  "v4.report.onThisPage": "F’din il-paġna",
+  "v4.report.asideLabel": "Dan ir-rapport",
+  "v4.investigation.versionWrittenLine": "Verżjoni {n}, miktuba {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Sa {percent}% tal-lum. Xorta tista’ tlesti r-rapport tiegħek.",
+  "v4.dig.shareLine.PERSON_WEEK": "Sa {percent}% ta’ din il-ġimgħa. Xorta tista’ tlesti r-rapport tiegħek.",
+  "v4.dig.shareLine.PERSON_MONTH": "Sa {percent}% ta’ dan ix-xahar. Xorta tista’ tlesti r-rapport tiegħek.",
+  "v4.public.ownKnowledge": "Mill-għarfien tal-mudelli tal-IA stess, iċċekkjat mit-tieni mudell tal-IA",
+  "v4.public.signedOut.logIn": "Idħol fil-kont",
+  "v4.public.source.opens": "Jinfetaħ f’tab ġdida",
+  "v4.public.openQuestions": "Mistoqsijiet miftuħa"
 }

@@ -985,5 +985,15 @@
   "v4.digPaths.overlapCombine": "合并",
   "v4.digPaths.keepApart": "保持分开",
   "v4.digPaths.full": "一次深挖最多探讨 7 条路径。请合并您选中的两项，或移除一项。",
-  "v4.digPaths.ownTooLong": "您的观点太长，无法作为一条路径。请控制在 1000 个字符以内。"
+  "v4.digPaths.ownTooLong": "您的观点太长，无法作为一条路径。请控制在 1000 个字符以内。",
+  "v4.report.onThisPage": "本页内容",
+  "v4.report.asideLabel": "这份报告",
+  "v4.investigation.versionWrittenLine": "第 {n} 版，撰写于 {date}",
+  "v4.dig.shareLine.PERSON_DAY": "最多占今天额度的 {percent}%。您仍然可以完成报告。",
+  "v4.dig.shareLine.PERSON_WEEK": "最多占本周额度的 {percent}%。您仍然可以完成报告。",
+  "v4.dig.shareLine.PERSON_MONTH": "最多占本月额度的 {percent}%。您仍然可以完成报告。",
+  "v4.public.ownKnowledge": "来自 AI 自身的知识，经第二个 AI 核查",
+  "v4.public.signedOut.logIn": "登录",
+  "v4.public.source.opens": "在新标签页中打开",
+  "v4.public.openQuestions": "未决问题"
 }

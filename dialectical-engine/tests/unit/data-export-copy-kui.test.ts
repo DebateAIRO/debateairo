@@ -7,13 +7,18 @@ const LOCALES = readdirSync(CATALOG_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
   .sort();
+// The redesign (40-settings Export and ExportDownload, 28 Nov 2026) draws the export card's hint as a lead and two facts,
+// and each download state as a title and a line: hint became lead, factEmail and factWindow, and download.starting,
+// incomplete, reopenFromEmail and wrongAccount each became a Title and a Text, with unavailable's pair beside them.
 const SUFFIXES = [
-  "title", "hint", "request", "requesting", "checking", "preparing", "sent",
+  "title", "lead", "factEmail", "factWindow", "request", "requesting", "checking", "preparing", "sent",
   "requestAgain", "supersedes", "failed", "inProgress", "rateLimited",
   "erasing", "held", "emailRequired", "notAuthorized", "sessionExpired",
   "unavailable", "statusUnavailable", "noMethod", "download.title",
-  "download.starting", "download.button", "download.invalid", "download.incomplete", "download.noLink", "download.reopenFromEmail",
-  "download.wrongAccount", "download.backToSettings",
+  "download.startingTitle", "download.startingText", "download.button", "download.invalid",
+  "download.incompleteTitle", "download.incompleteText", "download.noLink",
+  "download.reopenTitle", "download.reopenText", "download.wrongAccountTitle", "download.wrongAccountText",
+  "download.unavailableTitle", "download.unavailableText", "download.backToSettings",
 ] as const;
 const KEYS = SUFFIXES.map((suffix) => `settings.export.${suffix}`);
 const SAME_AS_ENGLISH: readonly string[] = [];
@@ -27,9 +32,9 @@ function placeholders(value: string): string[] {
 }
 
 describe("data export settings copy (K-UI)", () => {
-  it("KU-1: all 29 keys are present and non-empty in all 35 locales", () => {
+  it("KU-1: all 37 keys are present and non-empty in all 35 locales", () => {
     expect(LOCALES).toHaveLength(35);
-    expect(KEYS).toHaveLength(29);
+    expect(KEYS).toHaveLength(37);
     for (const locale of LOCALES) {
       const messages = catalog(locale);
       for (const key of KEYS) {
@@ -61,7 +66,7 @@ describe("data export settings copy (K-UI)", () => {
     }
   });
 
-  it("KU-4: each locale has exactly the 29 export keys", () => {
+  it("KU-4: each locale has exactly the 37 export keys", () => {
     for (const locale of LOCALES) {
       expect(Object.keys(catalog(locale)).filter((key) => key.startsWith("settings.export.")).sort(), locale)
         .toEqual([...KEYS].sort());

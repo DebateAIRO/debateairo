@@ -6,6 +6,8 @@ import { useSelectedAuthCatalog } from "@/components/AuthShell";
 import { SecurityConfirmation } from "@/components/auth/SecurityConfirmation";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
+import { Beam, Facts, I, Note } from "@/components/ui/kit";
+import { Sec, StDialog } from "@/components/settings/SettingsFrame";
 
 export function refusalMessage(failure: unknown, catalog: MessageCatalog, locale: LocaleCode): string {
   if (!(failure instanceof ContractHttpError)) return t(catalog, "settings.export.unavailable");
@@ -150,36 +152,58 @@ export function DataExportCard({ catalog, locale, client = contractClient }: {
     }
   }
 
+  // The design's Export your data (40-settings `exportSec`): the sentence, the two conditions as facts, then the state
+  // on a blue notice and the button. While an export is really being prepared a short thread travels the surface's edge.
+  const preparing = !statusUnavailable && status?.status === "PREPARING";
+  const offerRequest = status !== null && !statusUnavailable && (status.status === "NONE" || status.status === "FAILED" || status.status === "SENT") && !noMethod;
+  const requestButton_ = offerRequest ? (
+    <button className="btn out" type="button" ref={requestButton} disabled={requesting} onClick={() => { if (!confirming) void beginConfirmation(); }}>
+      {requesting ? t(catalog, "settings.export.requesting")
+        : status!.status === "SENT" ? t(catalog, "settings.export.requestAgain")
+        : t(catalog, "settings.export.request")}
+    </button>
+  ) : null;
   return (
-    <section className="setCard" aria-labelledby="export-heading" ref={cardRef}>
-      <h2 className="setCardTitle" id="export-heading" ref={heading} tabIndex={-1}>{t(catalog, "settings.export.title")}</h2>
-      <p className="setCardHint">{t(catalog, "settings.export.hint")}</p>
-      {status === null && !statusUnavailable ? <p className="setStatus" role="status">{t(catalog, "settings.export.checking")}</p> : null}
-      {statusUnavailable ? <p className="setStatus" role="status">{t(catalog, "settings.export.statusUnavailable")}</p> : null}
-      {!statusUnavailable && status?.status === "PREPARING" ? <p className="setStatus" role="status">{t(catalog, "settings.export.preparing", {
-        time: formatDate(locale, status.requested_at, { dateStyle: "medium", timeStyle: "short" })
-      })}</p> : null}
-      {!statusUnavailable && status?.status === "SENT" ? <p className="setStatus" role="status">{t(catalog, "settings.export.sent", {
+    <Sec id="export" title={t(catalog, "settings.export.title")} icon="download" headingId="export-heading" headingRef={heading}
+      headingFocusable sectionRef={cardRef} cls={preparing ? "st-rel" : undefined} pre={preparing ? <Beam /> : null}>
+      <p className="t2 read">{t(catalog, "settings.export.lead")}</p>
+      <Facts cols="two" items={[
+        { icon: "mail", text: t(catalog, "settings.export.factEmail") },
+        { icon: "clock", text: t(catalog, "settings.export.factWindow") }
+      ]} />
+      {status === null && !statusUnavailable ? <p className="t2" role="status">{t(catalog, "settings.export.checking")}</p> : null}
+      {statusUnavailable ? <Note kind="bad" role="status">{t(catalog, "settings.export.statusUnavailable")}</Note> : null}
+      {preparing && status?.status === "PREPARING" ? (
+        <div role="status"><Note kind="tell" icon="refresh">{t(catalog, "settings.export.preparing", {
+          time: formatDate(locale, status.requested_at, { dateStyle: "medium", timeStyle: "short" })
+        })}</Note></div>
+      ) : null}
+      {/* While it is prepared there is nothing to request: the design shows the button switched off, drawn, not pressable. */}
+      {preparing ? <span className="btn out off" aria-hidden="true">{t(catalog, "settings.export.request")}</span> : null}
+      {!statusUnavailable && status?.status === "SENT" ? <Note kind="tell" icon="mail" role="status">{t(catalog, "settings.export.sent", {
         time: formatDate(locale, status.requested_at, { dateStyle: "medium", timeStyle: "short" }),
         expires: formatDate(locale, status.expires_at, { dateStyle: "medium", timeStyle: "short" })
-      })}</p> : null}
-      {!statusUnavailable && status?.status === "FAILED" ? <p className="setStatus" role="status">{t(catalog, "settings.export.failed")}</p> : null}
-      {noMethod && !statusUnavailable ? <><p className="setStatus" role="status" id="export-no-method">{t(catalog, "settings.export.noMethod")}</p><div className="setCardRow"><a className="setBtn" href="/settings/security" ref={securityLink} aria-describedby="export-no-method">{t(catalog, "settings.security.title")}</a></div></> : null}
-      {status !== null && !statusUnavailable && (status.status === "NONE" || status.status === "FAILED" || status.status === "SENT") && !noMethod ? (
-        <div className="setCardRow">
-          <button className="setBtn" type="button" ref={requestButton} disabled={requesting} onClick={() => { if (!confirming) void beginConfirmation(); }}>
-            {requesting ? t(catalog, "settings.export.requesting")
-              : status.status === "SENT" ? t(catalog, "settings.export.requestAgain")
-              : t(catalog, "settings.export.request")}
-          </button>
-        </div>
+      })}</Note> : null}
+      {!statusUnavailable && status?.status === "FAILED" ? <Note kind="bad" role="status">{t(catalog, "settings.export.failed")}</Note> : null}
+      {noMethod && !statusUnavailable ? (
+        <>
+          <div className="note ask" role="status"><I.info /><div><p className="t2" id="export-no-method">{t(catalog, "settings.export.noMethod")}</p></div></div>
+          <a className="btn out" href="/settings/security" ref={securityLink} aria-describedby="export-no-method">{t(catalog, "settings.security.title")}</a>
+        </>
       ) : null}
-      {!statusUnavailable && status?.status === "SENT" ? <p className="setCardNote">{t(catalog, "settings.export.supersedes")}</p> : null}
-      {confirming ? <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "EXPORT_DATA" }}
-        onError={() => setMessage(t(catalog, "settings.export.notAuthorized"))}
-        onConfirmed={(result) => request(result.step_up_grant.token)}
-        onCancel={() => { returnFocus.current = true; setConfirming(false); setMessage(null); }} /> : null}
-      {message ? <p className="setStatus" role="status">{message}</p> : null}
-    </section>
+      {offerRequest && status?.status === "SENT" ? (
+        <div className="stack g8">{requestButton_}<p className="sm mut">{t(catalog, "settings.export.supersedes")}</p></div>
+      ) : requestButton_}
+      {confirming ? (
+        <StDialog title={t(catalog, "settings.export.request")} sub={t(authCatalog, "auth.security.title")} titleId="export-check-title"
+          returnFocusRef={heading} onClose={() => { returnFocus.current = true; setConfirming(false); setMessage(null); }}>
+          <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "EXPORT_DATA" }}
+            onError={() => setMessage(t(catalog, "settings.export.notAuthorized"))}
+            onConfirmed={(result) => request(result.step_up_grant.token)}
+            onCancel={() => { returnFocus.current = true; setConfirming(false); setMessage(null); }} />
+        </StDialog>
+      ) : null}
+      {message ? <Note kind="bad" role="status">{message}</Note> : null}
+    </Sec>
   );
 }

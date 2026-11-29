@@ -45,7 +45,7 @@ describe("SET-4 the Email card with a change pending (guard)", () => {
     await mountPage(<EmailSettingsCard client={api.client as never} onChange={vi.fn()} />);
     await press(button(settings["settings.email.cancel"]));
     expect(document.querySelector("[role=status]")?.textContent).toBe(settings["settings.email.cancelled"]);
-    expectParkedOn(document.querySelector("section.emlCard"));
+    expectParkedOn(document.querySelector("section#email"));
     expect(nextTabStop()).toBe(button(settings["settings.email.change"]));
   });
 });
@@ -63,13 +63,20 @@ describe("SET-5 Enter in the change form", () => {
     submitByKeyboard(confirm);
     await guardWait();
     expect(confirm.disabled).toBe(true);
-    expectFocusOn(document.querySelector(".authSecurityConfirmation .authSecurityActions button"));
+    // The design asks the check in a dialog over the page (40-settings SettingsCheck): focus goes into it, on the
+    // dialog itself so its name is read, and the next Tab is the check's first choice.
+    expectFocusOn(document.querySelector('[role="dialog"][aria-labelledby="email-check-title"]'));
+    expect(nextTabStop()).toBe(document.querySelector(".authSecurityConfirmation .authSecurityActions button"));
   });
 
   it("the send button keeps its focus when it opens the check (it is not switched off)", async () => {
     await fill();
-    await press(button(settings["settings.emailChange.submit"]));
+    const send = button(settings["settings.emailChange.submit"]);
+    await press(send);
     expect(document.querySelector(".authSecurityConfirmation")).not.toBeNull();
-    expectFocusOn(button(settings["settings.emailChange.submit"]));
+    // The check is a dialog over the page (40-settings SettingsCheck): focus goes into it, and Send itself is never
+    // switched off, so closing the check gives focus back to it.
+    expect(send.disabled).toBe(false);
+    expectFocusOn(document.querySelector('[role="dialog"][aria-labelledby="email-check-title"]'));
   });
 });

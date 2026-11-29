@@ -1,9 +1,12 @@
+import type { JSX } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { ContractHttpError, type BillingCurrency, type BillingPlansPlace, type BillingPlansTax } from "@debateai/contract";
 import { PricingCards, type PricingPlan } from "@/components/billing/PricingCards";
 import { PricingPlaceForm } from "@/components/billing/PricingPlaceForm";
 import { SiteFooter } from "@/components/SiteFooter";
+import { Note, Tile } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
 import { billingPageFooter } from "@/lib/billing/footerBilling";
 import { pricedTax } from "@/lib/billing/format";
 import { isBillingPlanId } from "@/lib/billing/plans";
@@ -80,51 +83,68 @@ export default async function PricingPage({
   ]);
   // Terms §12: the FAQ says what the cards say.
   const priced = pricedTax(plans);
+  const answer = (key: string): JSX.Element => <p className="t2">{t(billingCatalog, key)}</p>;
+  // The design (45-plans.js Pricing, PricingTaxUnknown): the title and the lede, the plans tray (the place row, the
+  // slab of the three paid sizes, Free under it), the currency note, then the questions as folds beside their title.
   return (
-    <div className="screen scroll pricingPage">
-      <div className="pricingInner">
-        <p className="setEyebrow">{t(billingCatalog, "billing.pricing.eyebrow")}</p>
-        <h1 className="setTitle">{t(billingCatalog, "billing.pricing.title")}</h1>
-        <p className="setLede">{t(billingCatalog, "billing.pricing.lede")}</p>
-        {plans?.testMode === true
-          ? <p className="pricingNote" role="note">{t(billingCatalog, "billing.testMode.notice")}</p> : null}
+    <>
+      <div className="main wide">
+        <div className="pageHead pl-head">
+          <h1 className="h-big">{t(billingCatalog, "billing.pricing.title")}</h1>
+          <p className="lead read">{t(billingCatalog, "billing.pricing.lede")}</p>
+          {plans?.testMode === true
+            ? <Note kind="tell" role="note" className="pl-test">{t(billingCatalog, "billing.testMode.notice")}</Note> : null}
+        </div>
         {plans === null
-          ? <p className="billingError" role="status">{t(billingCatalog, "billing.pricing.unavailable")}</p>
+          ? <Note kind="bad" icon="warn" role="status">{t(billingCatalog, "billing.pricing.unavailable")}</Note>
           : (
             <>
-              <PricingPlaceForm
-                // A new answer is a new place: the picker starts from it, never from the last page's pick.
-                key={`${plans.place.country ?? ""} ${plans.place.postal_code ?? ""} ${plans.place.status}`}
-                catalog={billingCatalog} regionCatalog={authCatalog} locale={locale} place={plans.place}
-                typedPostalCode={single(params.postal_code)}
-              />
               <PricingCards
                 catalog={billingCatalog} locale={locale} currency={plans.currency} place={plans.place} tax={plans.tax}
                 plans={plans.plans}
+                placeForm={(
+                  <PricingPlaceForm
+                    // A new answer is a new place: the picker starts from it, never from the last page's pick.
+                    key={`${plans.place.country ?? ""} ${plans.place.postal_code ?? ""} ${plans.place.status}`}
+                    catalog={billingCatalog} regionCatalog={authCatalog} locale={locale} place={plans.place}
+                    typedPostalCode={single(params.postal_code)}
+                  />
+                )}
               />
-              <p className="pricingNote">{t(billingCatalog, "billing.pricing.currencyNote")}</p>
+              <p className="sm mut pl-cur">{t(billingCatalog, "billing.pricing.currencyNote")}</p>
             </>
           )}
-        <section className="pricingFaq" aria-labelledby="pricing-faq">
-          <h2 id="pricing-faq">{t(billingCatalog, "billing.pricing.faqTitle")}</h2>
-          <h3>{t(billingCatalog, "billing.pricing.faqLimitsQuestion")}</h3>
-          <p>{t(billingCatalog, "billing.pricing.faqLimitsAnswer")}</p>
-          <h3>{t(billingCatalog, "billing.pricing.faqCancelQuestion")}</h3>
-          <p>{t(billingCatalog, "billing.pricing.faqCancelAnswer")}</p>
-          {/* OUG 34/2014 art. 6(1)(h): where the withdrawal function is, before anyone subscribes, also while no country
-              can pay; the link carries the page's one name. */}
-          <h3>{t(billingCatalog, "billing.pricing.faqWithdrawQuestion")}</h3>
-          <p>{t(billingCatalog, "billing.pricing.faqWithdrawAnswer")}</p>
-          <p><a href="/withdraw">{t(billingCatalog, "billing.withdrawPage.title")}</a></p>
-          <h3>{t(billingCatalog, "billing.pricing.faqTaxQuestionIncluded")}</h3>
-          <p>{t(billingCatalog, FAQ_TAX_ANSWER[priced])}</p>
-          <p className="billingActions">
-            <a href="/terms">{t(billingCatalog, "billing.pricing.termsLink")}</a>
-            <a href="/privacy">{t(billingCatalog, "billing.pricing.privacyLink")}</a>
-          </p>
+        <section className="pl-faq pricingFaq" aria-labelledby="pricing-faq">
+          <div className="pl-faqH">
+            <Tile icon="help" kind="tell" size="lg" />
+            <h2 className="h-page" id="pricing-faq">{t(billingCatalog, "billing.pricing.faqTitle")}</h2>
+          </div>
+          <div>
+            <div>
+              <Fold head={t(billingCatalog, "billing.pricing.faqLimitsQuestion")} defaultOpen>
+                {answer("billing.pricing.faqLimitsAnswer")}
+              </Fold>
+              <Fold head={t(billingCatalog, "billing.pricing.faqCancelQuestion")}>
+                {answer("billing.pricing.faqCancelAnswer")}
+              </Fold>
+              {/* OUG 34/2014 art. 6(1)(h): where the withdrawal function is, before anyone subscribes, also while no
+                  country can pay; the link carries the page's one name. Open, so it is read without a press. */}
+              <Fold head={t(billingCatalog, "billing.pricing.faqWithdrawQuestion")} defaultOpen>
+                {answer("billing.pricing.faqWithdrawAnswer")}
+                <p><a className="link" href="/withdraw">{t(billingCatalog, "billing.withdrawPage.title")}</a></p>
+              </Fold>
+              <Fold head={t(billingCatalog, "billing.pricing.faqTaxQuestionIncluded")}>
+                {answer(FAQ_TAX_ANSWER[priced])}
+              </Fold>
+            </div>
+            <p className="pl-legal">
+              <a className="link" href="/terms">{t(billingCatalog, "billing.pricing.termsLink")}</a>
+              <a className="link" href="/privacy">{t(billingCatalog, "billing.pricing.privacyLink")}</a>
+            </p>
+          </div>
         </section>
       </div>
       <SiteFooter variant="full" billing={billingPageFooter()} />
-    </div>
+    </>
   );
 }

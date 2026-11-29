@@ -306,5 +306,6 @@
   "runFailure.SET_ASIDE": "Ezt a vitát nem tudtuk befejezni a nálunk végzett frissítés miatt. Ez nem vonódott le az Ön keretéből. Kérjük, tegye fel újra a kérdését.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Ez a vita többe kerülne, mint amennyit ez az oldal egy vitára enged.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "A koordinátor elutasította a kérést: a vita egyik feladatához jelenleg egyetlen MI-modell sem érhető el. Próbálja újra később.",
-  "debateChrome.condition.backupModelUsed": "Ahol egy tervezett MI-modellt nem lehetett használni, egy másik lépett a helyére"
+  "debateChrome.condition.backupModelUsed": "Ahol egy tervezett MI-modellt nem lehetett használni, egy másik lépett a helyére",
+  "debateChrome.aiNoticeLine": "Ebben a vitában mindent, az érveket, felülvizsgálatokat, pontszámokat és az ítéletet, MI-modellek hoznak létre; a tartalom géppel olvasható jelölést kap, és pontatlan lehet. Nem minősül orvosi, pszichológiai, jogi, pénzügyi vagy más szakmai tanácsadásnak."
 }

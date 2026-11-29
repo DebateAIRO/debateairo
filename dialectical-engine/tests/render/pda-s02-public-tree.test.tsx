@@ -176,6 +176,8 @@ describe("S02 shared tree leaves in public read-only mode", () => {
       />
     );
     expect(thread.textContent).not.toContain("⚐ Challenge");
+    // The redesign's Challenge has no glyph: a read-only Thread renders no Challenge button at all.
+    expect(thread.querySelector('[id^="thread-challenge-"]')).toBeNull();
 
     const split = await render(
       <DebateSplit
@@ -189,6 +191,8 @@ describe("S02 shared tree leaves in public read-only mode", () => {
     );
     expect(split.textContent).not.toContain("⚐ Challenge");
     expect(split.textContent).not.toContain("challenge it to spawn a rebuttal");
+    // The redesign's Challenge has no glyph: a read-only Split renders no Challenge button at all.
+    expect([...split.querySelectorAll("button")].some((button) => button.textContent === debateViewsEnglish["debateViews.challenge"])).toBe(false);
 
     const splitRoot = await render(
       <DebateSplit
@@ -201,6 +205,7 @@ describe("S02 shared tree leaves in public read-only mode", () => {
       />
     );
     expect(splitRoot.textContent).not.toContain("⚐ Challenge");
+    expect([...splitRoot.querySelectorAll("button")].some((button) => button.textContent === debateViewsEnglish["debateViews.challenge"])).toBe(false);
 
     const canvas = await render(
       <DebateCanvas
@@ -213,6 +218,7 @@ describe("S02 shared tree leaves in public read-only mode", () => {
       />
     );
     expect(canvas.textContent).not.toContain("⚐ Challenge");
+    expect(canvas.querySelector('[id^="canvas-challenge-"]')).toBeNull();
 
     const drawer = await render(
       <NodeDetailDrawer
@@ -242,9 +248,9 @@ describe("S02 shared tree leaves in public read-only mode", () => {
         onToggleExpand={() => undefined}
       />
     );
-    expect(split.textContent).toContain(`⚐ ${debateViewsEnglish["debateViews.challenge"]}`);
+    // The redesign's Challenge is a plain button with no glyph (build/app/screens/15-classic.js `split`).
+    expect([...split.querySelectorAll("button")].some((button) => button.textContent === debateViewsEnglish["debateViews.challenge"])).toBe(true);
     expect(split.textContent).toContain(debateViewsEnglish["debateViews.leafWithChallenge"]);
-    expect(split.textContent).toContain("⚐ Challenge");
     expect(split.textContent).toContain("challenge it to spawn a rebuttal");
 
     const drawer = await render(
@@ -260,10 +266,9 @@ describe("S02 shared tree leaves in public read-only mode", () => {
         onAuthRejected={() => undefined}
       />
     );
-    expect(drawer.textContent).toContain(
-      `⚐ ${debateDrawersEnglish["debateDrawers.node.challenge"]}`
-    );
-    expect(drawer.textContent).toContain("⚐ Challenge");
+    // The drawer's Challenge is a plain outlined button with no glyph too (15-classic `pointDrawer`).
+    expect([...drawer.querySelectorAll("button")].some((button) => button.textContent === debateDrawersEnglish["debateDrawers.node.challenge"])).toBe(true);
+    expect(debateDrawersEnglish["debateDrawers.node.challenge"]).toBe("Challenge");
   });
 
   it("gives every Thread row a Challenge button, named with its claim, that opens the challenge", async () => {
@@ -284,9 +289,10 @@ describe("S02 shared tree leaves in public read-only mode", () => {
       />
     );
     const button = thread.querySelector<HTMLButtonElement>(`#thread-challenge-${CSS.escape(child.id)}`)!;
-    expect(button.textContent).toBe("⚐ Challenge");
+    // The redesign (15-classic `act("Challenge")`): the word alone, no glyph.
+    expect(button.textContent).toBe("Challenge");
     const name = button.getAttribute("aria-labelledby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
-    expect(name).toEqual(["⚐ Challenge", child.claim]);
+    expect(name).toEqual(["Challenge", child.claim]);
 
     await act(async () => button.click());
     expect(onChallengeNode).toHaveBeenCalledWith(expect.objectContaining({ id: child.id }), button);
@@ -306,7 +312,7 @@ describe("S02 public argument-tree projection", () => {
       <PublicDebatePageClient debate={publicTreeDebate} {...PUBLIC_PAGE_I18N} storyLocale="en" storyCatalog={publicEnglish} homeCatalog={{}} />
     );
     // The answer first, with no classic view switch and no canvas.
-    expect(container.querySelector("[data-public-answer-first] .v4PubAnswer")!.textContent).toContain("The public graph remains readable.");
+    expect(container.querySelector("[data-public-answer-first] [data-public-answer]")!.textContent).toContain("The public graph remains readable.");
     expect(container.querySelectorAll(`[role="group"][aria-label="${chromeEnglish["chrome.view"]}"] > button`)).toHaveLength(0);
     expect(container.querySelector(".canvasViewport, .thread, .split")).toBeNull();
     // For and Against: the strongest published point on each side, in one sentence, with no score or model.
@@ -314,7 +320,7 @@ describe("S02 public argument-tree projection", () => {
     expect(container.querySelector('[data-public-side="against"]')!.textContent).toContain("A public counterclaim.");
     expect(container.textContent).not.toMatch(/80%|70%|40%|published-model|published maker|→/u);
     // A snapshot without a story reads as the own map does: one path holding every point. Opening it shows the real projected claims.
-    const head = container.querySelector<HTMLButtonElement>(".v4PubRowHead")!;
+    const head = container.querySelector<HTMLButtonElement>(".pd-pathH")!;
     expect(head.getAttribute("aria-expanded")).toBe("false");
     await act(async () => head.click());
     const row = container.querySelector("[data-public-path]")!;
@@ -325,16 +331,16 @@ describe("S02 public argument-tree projection", () => {
     await act(async () => container.querySelector<HTMLButtonElement>("[data-public-explore]")!.click());
     expect(window.location.search).toContain("view=map");
     const map = container.querySelector("[data-public-map]")!;
-    expect(map.querySelector(".v4Map")).not.toBeNull();
-    expect(map.querySelector(".v4MapPick, .v4OutPick, input[type=checkbox]")).toBeNull();
+    expect(map.querySelector(".m4Map")).not.toBeNull();
+    expect(map.querySelector(".m4MapPick, .m4OutPick, input[type=checkbox]")).toBeNull();
     expect(map.textContent).not.toContain("⚐ Challenge");
     expect(document.activeElement).toBe(map.querySelector("[data-public-map-back]"));
     // Picking the path's card comes back to its row, opened and focused.
-    await act(async () => map.querySelector<HTMLButtonElement>(".v4MapPath")!.click());
+    await act(async () => map.querySelector<HTMLButtonElement>(".m4MapPath")!.click());
     expect(container.querySelector("[data-public-map]")).toBeNull();
     expect(window.location.search).not.toContain("view=map");
-    expect(document.activeElement).toBe(container.querySelector(".v4PubRowHead"));
-    expect(container.querySelector(".v4PubRowHead")!.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(container.querySelector(".pd-pathH"));
+    expect(container.querySelector(".pd-pathH")!.getAttribute("aria-expanded")).toBe("true");
     window.history.replaceState(null, "", "/");
   });
 

@@ -93,10 +93,11 @@ describe.each(surfaces)("S5 rendered session controls — %s", (_name, Controls)
     // This browser's own sign-in shows its short code (the id's first eight characters), and only that row does:
     // an operator reads it here to say which sign-in an approval on the server is for.
     const codes = [...document.querySelectorAll("[data-sign-in-code]")].map((node) => node.textContent);
-    expect(codes).toEqual(["Sign-in code: 11111111. It tells this sign-in apart from your others; it is not a password."]);
+    expect(codes).toEqual(["Login code: 11111111. It tells this login apart from your others; it is not a password."]);
     expect(document.body.textContent).not.toContain("22222222");
     expect(document.body.textContent).toContain("Other session");
-    expect(document.body.textContent).toContain("Signed in");
+    // The design's words: "Logged in {date}" (40-settings sessions).
+    expect(document.body.textContent).toContain("Logged in");
 
     await click(`Revoke session ${remoteId}`);
     expect(client.revokeSession).toHaveBeenCalledWith(remoteId);
@@ -107,7 +108,7 @@ describe.each(surfaces)("S5 rendered session controls — %s", (_name, Controls)
     expect(client.revokeAllSessions).toHaveBeenCalledTimes(1);
     expect(ended).toHaveBeenCalledTimes(1);
 
-    await click("Sign out");
+    await click("Log out");
     expect(client.logout).toHaveBeenCalledTimes(1);
     expect(ended).toHaveBeenCalledTimes(2);
   });

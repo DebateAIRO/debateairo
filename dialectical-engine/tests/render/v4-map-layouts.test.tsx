@@ -35,22 +35,21 @@ afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
 describe("map-d3: the map at each width", () => {
   it("laptop: the steps as marks, the count above the map, a skip link, and only the opened path unfolded", async () => {
     await mountMap(1280);
-    expect(page().querySelector(".v4DebLayout-laptop")).not.toBeNull();
-    expect(page().querySelector(".v4DebRail-column")).toBeNull();
-    const marks = page().querySelector(".v4DebRailMarksCol .v4DebRail-marks")!;
-    // The report step is a link around its mark, named for a screen reader.
-    const reportStep = marks.querySelector("a.v4DebRailMarkLink")!;
-    expect(reportStep.querySelector(".v4DebRailMark")!.getAttribute("aria-hidden")).toBe("true");
-    expect(reportStep.querySelector(".v4SrOnly")!.textContent).toBe(CATALOG["v4.rail.stepReport"]);
-    const mapCol = page().querySelector(".v4DebMapCol")!;
-    expect(mapCol.querySelector(".v4DebRail-notes .v4DebRailOpen")).not.toBeNull();
-    expect(mapCol.querySelector(".v4Map.v4MapFold")).not.toBeNull();
-    const expandedOf = () => [...page().querySelectorAll(".v4MapPath")].map((card) => card.getAttribute("aria-expanded"));
+    expect(page().querySelector(".m4DebLayout-laptop")).not.toBeNull();
+    // The redesign (12-map.js): the four steps sit at the top of the page at every width (kit Steps), the report's step a
+    // link named by its words; the rounds and the one count are the line above the map.
+    const reportStep = page().querySelector<HTMLAnchorElement>(".mp-head .a4Steps a.a4StepsLink")!;
+    expect(reportStep.textContent).toBe(CATALOG["v4.rail.stepReport"]);
+    expect(reportStep.getAttribute("href")).toMatch(/\/report$/u);
+    const mapCol = page().querySelector(".m4DebMapCol")!;
+    expect(mapCol.querySelector(".m4DebRail-column .m4DebRailOpen")).not.toBeNull();
+    expect(mapCol.querySelector(".m4Map.m4MapFold")).not.toBeNull();
+    const expandedOf = () => [...page().querySelectorAll(".m4MapPath")].map((card) => card.getAttribute("aria-expanded"));
     expect(expandedOf()).toEqual(["false", "false", "false", "false"]);
-    await click(page().querySelectorAll<HTMLButtonElement>(".v4MapPath")[1]!);
+    await click(page().querySelectorAll<HTMLButtonElement>(".m4MapPath")[1]!);
     expect(expandedOf()).toEqual(["false", "true", "false", "false"]);
     // map-f10: past the map in one step, to the heading of what the panel shows.
-    const skip = mapCol.querySelector<HTMLAnchorElement>("a.v4SkipLink")!;
+    const skip = mapCol.querySelector<HTMLAnchorElement>("a.m4SkipLink")!;
     expect(skip.textContent).toBe(CATALOG["v4.map.skipToAnswer"]);
     expect(skip.getAttribute("href")).toBe("#v4-deb-panel");
     await act(async () => skip.click());
@@ -59,37 +58,45 @@ describe("map-d3: the map at each width", () => {
 
   it("tablet: the outline stands beside the panel, the steps on one strip", async () => {
     await mountMap(800);
-    expect(page().querySelector(".v4DebLayout-mid")).not.toBeNull();
-    expect(page().querySelector(".v4DebMapCol .v4Out")).not.toBeNull();
-    expect(page().querySelector(".v4Map")).toBeNull();
-    expect(page().querySelector(".v4DebRail-strip")).not.toBeNull();
+    expect(page().querySelector(".m4DebLayout-mid")).not.toBeNull();
+    expect(page().querySelector(".m4DebMapCol .m4Out")).not.toBeNull();
+    expect(page().querySelector(".m4Map")).toBeNull();
+    // The steps at the top (12-map.js), the rounds' line above the outline.
+    expect(page().querySelector(".mp-head .a4Steps")).not.toBeNull();
+    expect(page().querySelector(".m4DebMapCol .m4DebRail-column")).not.toBeNull();
   });
 
   it("wide desktop: the rail column and the whole tree, nothing folded", async () => {
     await mountMap(1600);
-    expect(page().querySelector(".v4DebRail-column")).not.toBeNull();
-    expect(page().querySelector(".v4Map.v4MapFold")).toBeNull();
-    expect([...page().querySelectorAll(".v4MapPath")].every((card) => !card.hasAttribute("aria-expanded"))).toBe(true);
+    expect(page().querySelector(".m4DebRail-column")).not.toBeNull();
+    expect(page().querySelector(".m4Map.m4MapFold")).toBeNull();
+    expect([...page().querySelectorAll(".m4MapPath")].every((card) => !card.hasAttribute("aria-expanded"))).toBe(true);
   });
 });
 
 describe("map-f7 / map-d3 B / map-f23: the phone", () => {
   it("pins where you are, lists the paths under the answer, and opens the sheet at the outline with the steps at its foot", async () => {
     await mountMap(375);
-    const where = page().querySelector(".v4WhereBar")!;
-    expect(where.querySelector("[role=status]")!.textContent).toContain("level 1 of 3");
-    // The live minimap: one tiny bar per path (it opens the map), and the depth dots, the first one lit.
-    expect(where.querySelectorAll(".v4Mini .v4MiniBar")).toHaveLength(4);
-    expect([...where.querySelectorAll(".v4WhereDot")].map((dot) => dot.classList.contains("v4WhereDotOn"))).toEqual([true, false, false]);
-    expect(page().querySelector(".v4DebMapCol")).toBeNull();
-    const list = page().querySelector(".v4PathList")!;
+    // The question's own screen is the design's phone page (12-map.js .mp-ph): the steps at the top, no where bar.
+    expect(page().querySelector(".mp-head .a4Steps")).not.toBeNull();
+    expect(page().querySelector(".m4WhereBar")).toBeNull();
+    expect(page().querySelector(".m4DebMapCol")).toBeNull();
+    const list = page().querySelector(".m4PathList")!;
     expect(list.textContent).toContain(CATALOG["v4.phone.pathsTitle"]);
-    expect(list.querySelectorAll(".v4PathListRow")).toHaveLength(4);
-    expect(page().querySelector(".v4DebMain > .v4DebRail-notes")).not.toBeNull();
-    await click(page().querySelector<HTMLButtonElement>(".v4DebPhoneMap")!);
+    expect(list.querySelectorAll(".m4PathListRow")).toHaveLength(4);
+    // The one count under the paths, as the design's phone list ends.
+    expect(list.querySelector(".m4DebRail-notes .m4DebRailOpen")).not.toBeNull();
+    // Anywhere else the bar pins where you are: the live minimap, one tiny bar per path (it opens the map), and the depth
+    // dots, the path's level lit.
+    await click(list.querySelector<HTMLButtonElement>(".m4PathListRow")!);
+    const where = page().querySelector(".m4WhereBar")!;
+    expect(where.querySelector("[role=status]")!.textContent).toContain("level 2 of 3");
+    expect(where.querySelectorAll(".m4Mini .m4MiniBar")).toHaveLength(4);
+    expect([...where.querySelectorAll(".m4WhereDot")].map((dot) => dot.classList.contains("m4WhereDotOn"))).toEqual([false, true, false]);
+    await click(page().querySelector<HTMLButtonElement>(".m4DebPhoneMap")!);
     const sheet = page().querySelector<HTMLElement>("[role=dialog]")!;
-    const outline = sheet.querySelector(".v4Out")!;
-    const steps = sheet.querySelector(".v4DebRail-steps")!;
+    const outline = sheet.querySelector(".m4Out")!;
+    const steps = sheet.querySelector(".m4DebRail-steps")!;
     expect(outline.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -108,13 +115,13 @@ describe("map-f7 / map-d3 B / map-f23: the phone", () => {
     await touch("touchstart", 200, 300);
     await touch("touchend", 90, 310);
     await settle();
-    expect(page().querySelector(".v4Panel-path")).not.toBeNull();
-    expect(page().querySelector(".v4WherePosition")!.textContent).toBe("1 of 4");
+    expect(page().querySelector(".m4Panel-path")).not.toBeNull();
+    expect(page().querySelector(".m4WherePosition")!.textContent).toBe("1 of 4");
     // A move from the screen's edge is the phone's own back gesture: nothing changes.
     await touch("touchstart", 10, 300);
     await touch("touchend", 200, 300);
     await settle();
-    expect(page().querySelector(".v4Panel-path")).not.toBeNull();
+    expect(page().querySelector(".m4Panel-path")).not.toBeNull();
   });
 });
 
@@ -142,14 +149,15 @@ describe("dig-f29 / map-f15: the report moment", () => {
     recordDig(runId, openQuestions(runId).map((question) => question.id));
     harness.digView = sure;
     await mountMap(1600, runId);
-    const report = page().querySelector<HTMLAnchorElement>("a.v4DebReportLink")!;
-    expect(report.classList.contains("v4DebReportGood")).toBe(true);
+    const report = page().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
+    expect(report.classList.contains("m4DebReportGood")).toBe(true);
     expect(report.textContent).toContain(CATALOG["v4.rail.goodTimeTitle"]);
-    const note = page().querySelector(".v4DebRail-column .v4DebRailGoodTime")!;
+    // The words sit with the rounds' line above the map (12-map.js), never as a second button.
+    const note = page().querySelector(".m4DebMapCol .m4DebRailGoodTime")!;
     expect(note.textContent).toContain(CATALOG["v4.rail.goodTimeNoneOpen"]);
     expect(note.textContent).toContain(CATALOG["v4.rail.goodTimeHint"]);
     expect(note.querySelector("a, button")).toBeNull();
-    expect(page().querySelector(".v4DebRailOpen")!.textContent).toBe(CATALOG["v4.rail.openLeftLine"]!.replace("{count}", "0"));
+    expect(page().querySelector(".m4DebRailOpen")!.textContent).toBe(CATALOG["v4.rail.openLeftLine"]!.replace("{count}", "0"));
   });
 
   it("after a dig that found nothing new, says so neutrally and leaves the button plain", async () => {
@@ -160,9 +168,9 @@ describe("dig-f29 / map-f15: the report moment", () => {
     recordDig(runId, [notStar.at(-1)!.id]);
     harness.digView = nothingNew;
     await mountMap(1600, runId);
-    expect(page().querySelector("a.v4DebReportLink")!.classList.contains("v4DebReportGood")).toBe(false);
-    expect(page().querySelector(".v4DebRail-column .v4DebRailDigDone")!.textContent).toBe(CATALOG["v4.rail.digDoneNeutral"]);
-    expect(page().querySelector(".v4DebRailGoodTime")).toBeNull();
+    expect(page().querySelector("a.m4DebReportLink")!.classList.contains("m4DebReportGood")).toBe(false);
+    expect(page().querySelector(".m4DebMapCol .m4DebRailDigDone")!.textContent).toBe(CATALOG["v4.rail.digDoneNeutral"]);
+    expect(page().querySelector(".m4DebRailGoodTime")).toBeNull();
   });
 });
 
@@ -186,7 +194,8 @@ describe("the rail's words (map-f28, map-f26)", () => {
   });
 
   it("a round whose only dig failed says that alone, with no finished word before it", () => {
-    const round = rail("column", counts(0, 0, 1)).querySelectorAll(".v4DebRailRounds li")[1]!.textContent!;
+    // The design's rounds line (12-map.js .mp-rounds): one part a round.
+    const round = rail("column", counts(0, 0, 1)).querySelectorAll(".m4DebRailRounds > span")[1]!.textContent!;
     expect(round).toContain(CATALOG["v4.rail.digsFailed.one"]);
     expect(round).not.toContain(CATALOG["v4.rail.digsDone.one"]);
     expect(round).not.toContain(" · ");
@@ -194,13 +203,13 @@ describe("the rail's words (map-f28, map-f26)", () => {
 
   it("the notes line carries only the count, the notes and the moment; the steps line only the steps", () => {
     const notes = rail("notes", counts(0, 1, 0), "DIG_DONE");
-    expect(notes.querySelector(".v4DebRailOpen")!.textContent).toBe(CATALOG["v4.rail.openLeftLine"]!.replace("{count}", "2"));
-    expect(notes.querySelector(".v4DebRailDigDone")).not.toBeNull();
-    expect(notes.querySelector(".v4DebRailSteps")).toBeNull();
+    expect(notes.querySelector(".m4DebRailOpen")!.textContent).toBe(CATALOG["v4.rail.openLeftLine"]!.replace("{count}", "2"));
+    expect(notes.querySelector(".m4DebRailDigDone")).not.toBeNull();
+    expect(notes.querySelector(".a4Steps")).toBeNull();
     const steps = rail("steps", counts(0, 1, 0), "GOOD");
-    expect(steps.querySelector(".v4DebRailSteps")).not.toBeNull();
-    expect(steps.querySelector(".v4DebRailOpen, .v4DebRailGoodTime")).toBeNull();
+    expect(steps.querySelector(".a4Steps .steps")).not.toBeNull();
+    expect(steps.querySelector(".m4DebRailOpen, .m4DebRailGoodTime")).toBeNull();
     const good = rail("notes", counts(0, 1, 0), "GOOD");
-    expect(good.querySelector(".v4DebRailGoodTime")!.textContent).toContain(CATALOG["v4.rail.goodTimeStarDone"]);
+    expect(good.querySelector(".m4DebRailGoodTime")!.textContent).toContain(CATALOG["v4.rail.goodTimeStarDone"]);
   });
 });

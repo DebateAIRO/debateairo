@@ -37,8 +37,9 @@ describe("PROV-01 rendered honesty provenance", () => {
       />
     );
 
+    // The redesign writes no middle dots: the line's parts stand side by side (15-classic honesty).
     expect(html).toContain(
-      "Risk tier standard · machine default from the deployment floor · machine:deployment-floor"
+      "<span>Risk tier standard</span><span>machine default from the deployment floor</span><span>machine:deployment-floor</span>"
     );
     expect(html).not.toContain("Risk tier standard · MACHINE_DEFAULT");
   });

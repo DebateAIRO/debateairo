@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSettingsView } from "@/lib/api";
 import { AuthGate } from "@/components/AuthGate";
 import { AccountErasureControls } from "@/components/AccountErasureControls";
@@ -17,6 +17,8 @@ import { SessionControls } from "@/components/SessionControls";
 import { SubscriptionControls } from "@/components/billing/SubscriptionControls";
 import { UsageBars } from "@/components/billing/UsageBars";
 import { ConsentSettingsPanel } from "@/components/consent/ConsentSettingsPanel";
+import { useConsentCatalog } from "@/components/consent/useConsentCatalog";
+import { SettingsNav, SettingsPage, type SettingsNavLabels } from "@/components/settings/SettingsFrame";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import { modelDot } from "@/lib/models";
@@ -34,8 +36,11 @@ export function SettingsPageClient({
   newDebateCatalog = newDebateEnglish,
   billingCatalog = billingEnglish,
   renewalConsent = null,
-  testMode = false
+  testMode = false,
+  allowances = null
 }: SettingsI18nProps & {
+  /** Each paid plan's quota as a multiple of Plus (the plans read), for the plan's one line in Subscription. */
+  allowances?: Readonly<Record<string, string>> | null;
 
   /** The locale's `newDebate` catalogue: the session gate's copy (review F2). */
   newDebateCatalog?: MessageCatalog;
@@ -63,19 +68,25 @@ export function SettingsPageClient({
     <AuthGate catalog={newDebateCatalog} legalGate={false}>
       {() => (
         <AccountSettingsScreen catalog={catalog} locale={locale} billingCatalog={billingCatalog} renewalConsent={renewalConsent}
-          testMode={testMode} focusTitle={linkDone} />
+          testMode={testMode} allowances={allowances} focusTitle={linkDone} />
       )}
     </AuthGate>
   );
 }
 
-function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent, testMode, focusTitle }: Required<SettingsI18nProps> & {
+function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent, testMode, allowances, focusTitle }: Required<SettingsI18nProps> & {
   billingCatalog: MessageCatalog;
+  allowances: Readonly<Record<string, string>> | null;
   renewalConsent: Readonly<{ version: string; sha256: string }> | null;
   testMode: boolean;
   /** Settings replaced a screen whose focused control is gone (the mailed link's Go to Settings). */
   focusTitle: boolean;
 }) {
+  const consentCatalog = useConsentCatalog();
+  const [plan, setPlan] = useState<Readonly<{ billing: boolean; card: boolean }> | null>(null);
+  const onPlan = useCallback((next: Readonly<{ billing: boolean; card: boolean }>) => {
+    setPlan((shown) => (shown !== null && shown.billing === next.billing && shown.card === next.card ? shown : next));
+  }, []);
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   // Back from the change form (or its request sent) unmounts the focused control: the Email card takes focus.
@@ -105,33 +116,48 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     );
   }
 
+  // The design's Settings (40-settings `settings`): the title, the list at the side (this page's sections, a thread with
+  // a knot where the reader is, then the other account pages) and the sections in one reading column. Billing tells
+  // the page, once read, whether there is a Subscription at all and whether the card can change.
+  const nav: SettingsNavLabels = {
+    label: t(catalog, "settings.operator.title"),
+    settings: t(catalog, "settings.operator.title"),
+    security: t(catalog, "settings.security.title"),
+    card: t(catalog, "settings.nav.card"),
+    notices: t(catalog, "settings.notices.title")
+  };
+  const secs: Array<readonly [string, string]> = [
+    ...(plan?.billing === false ? [] : [
+      ["subscription", t(billingCatalog, "billing.subscription.title")] as const,
+      ["usage", t(catalog, "settings.nav.usage")] as const
+    ]),
+    ["email", t(catalog, "settings.email.title")],
+    ["sessions", t(catalog, "settings.sessions.title")],
+    ["privacy", t(consentCatalog, "consent.settings.title")],
+    ["export", t(catalog, "settings.export.title")],
+    ["delete", t(catalog, "settings.erasure.title")]
+  ];
   return (
-    <div className="screen scroll setScreen">
-      <div className="setBody">
-        <div className="setInner">
-          <h1 className="setTitle" ref={title} tabIndex={focusTitle ? -1 : undefined}>{t(catalog, "settings.account.title")}</h1>
-          <a className="setBtn" href="/settings/security">{t(catalog, "settings.security.title")}</a>
-          {/* 0157 (D1): the person's statements of reasons. */}
-          <a className="setBtn" href="/settings/notices">{t(catalog, "settings.notices.title")}</a>
-          <SubscriptionControls catalog={billingCatalog} locale={locale} renewalConsent={renewalConsent} testMode={testMode} />
-          <UsageBars catalog={billingCatalog} locale={locale} />
-
-          <EmailSettingsCard
-            catalog={catalog}
-            notice={emailNotice}
-            restoreFocus={returned}
-            onChange={(currentEmail) => {
-              setEmailNotice(null);
-              setChangingFrom(currentEmail);
-            }}
-          />
-          <SessionControls catalog={catalog} locale={locale} />
-          <ConsentSettingsPanel />
-          <DataExportCard catalog={catalog} locale={locale} />
-          <AccountErasureControls catalog={catalog} locale={locale} />
-        </div>
-      </div>
-    </div>
+    <SettingsPage title={nav.settings} titleRef={title} titleFocusable={focusTitle}
+      nav={<SettingsNav page="settings" secs={secs} labels={nav} card={plan?.card ?? false} />}>
+      <SubscriptionControls catalog={billingCatalog} locale={locale} renewalConsent={renewalConsent} testMode={testMode}
+        allowances={allowances} onPlan={onPlan} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded />} />
+      {/* No billing here (local mode, or billing off): a usage reading, when there is one, stands on its own. */}
+      {plan?.billing === false ? <UsageBars catalog={billingCatalog} locale={locale} /> : null}
+      <EmailSettingsCard
+        catalog={catalog}
+        notice={emailNotice}
+        restoreFocus={returned}
+        onChange={(currentEmail) => {
+          setEmailNotice(null);
+          setChangingFrom(currentEmail);
+        }}
+      />
+      <SessionControls catalog={catalog} locale={locale} />
+      <ConsentSettingsPanel />
+      <DataExportCard catalog={catalog} locale={locale} />
+      <AccountErasureControls catalog={catalog} locale={locale} />
+    </SettingsPage>
   );
 }
 

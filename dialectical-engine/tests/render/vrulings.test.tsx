@@ -34,7 +34,8 @@ const mocks = vi.hoisted(() => ({
 // layout resolves; outside Next's compiler its loaders are not callable.
 vi.mock("../../apps/ui/node_modules/next/font/google/index.js", () => {
   const font = () => ({ variable: "font-variable", className: "font-class", style: {} });
-  return { Bricolage_Grotesque: font, Instrument_Sans: font };
+  // The layout's two faces (the redesign: Piazzolla and Fira Sans).
+  return { Piazzolla: font, Fira_Sans: font };
 });
 vi.mock("@/lib/i18n/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/ui/lib/i18n/server.js")>();
@@ -144,7 +145,7 @@ describe("ruling 1: the delete-account phrase is the locale's own", () => {
     const form = container.querySelector("form")!;
     await act(async()=>form.requestSubmit());
     const authCatalog=await loadNamespace('de','auth');
-    await act(async()=>[...container.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent===authCatalog['auth.security.passwordMethod'])!.click());
+    await act(async()=>[...container.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent===authCatalog['auth.security.passwordMethod'].split(/\s+·\s+/u).join(", "))!.click());
     for(const [name,value] of [['security-password','pw'],['security-code','123456']] as const){const field=container.querySelector<HTMLInputElement>(`[name="${name}"]`)!;await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(field,value);field.dispatchEvent(new window.Event('input',{bubbles:true}));});}
     // The wire literal is the contract client's business: the control hands over
     // the step-up grant only, never the phrase the reader typed.

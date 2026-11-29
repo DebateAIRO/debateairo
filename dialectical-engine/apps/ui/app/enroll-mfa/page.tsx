@@ -5,6 +5,7 @@ import { SecurityEnrollment } from '@/components/auth/SecurityEnrollment';
 import { OnboardingEvidence } from '@/components/auth/OnboardingEvidence';
 import { LockoutPrompt } from '@/components/auth/LockoutPrompt';
 import { InlineFieldMessage } from '@/components/auth/InlineFieldMessage';
+import { AuthAlert } from '@/components/auth/AuthParts';
 import { takeFragmentToken, verifyMfaEmailWithPassword, MfaEnrollmentHttpError } from '@/lib/mfaEnrollment';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { t } from '@/lib/i18n/translate';
@@ -79,8 +80,14 @@ export default function EnrollMfaPage() {
             setSubmitting(false);
         }
     };
-    return <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} title={t(catalog, "auth.enroll.securityTitle")} description={t(catalog, "auth.enroll.passkeyPreferred")} footer={null}>
- {error ? <><p className="authFieldError" role="alert">{error}</p><a className="authPrimary" href="/login">{t(catalog, "auth.login.backToSignIn")}</a></> : secured ? <LockoutPrompt catalog={catalog} onDone={() => window.location.assign(safeReturnPath(new URLSearchParams(window.location.search).get('next')))}/> : !token ? (bearer ? <><div className="authField"><label htmlFor="verify-password">{t(catalog, "auth.password")}</label><input ref={passwordInput} id="verify-password" name="password" type="password" autoComplete="new-password" value={password} onChange={e => {
+    const say = t(catalog, "auth.signUp.title");
+    // The lock-out card names the screen's head at each of its steps (30-auth.js ProtectLockout, ProtectCodes).
+    if (secured)
+        return <LockoutPrompt catalog={catalog} onDone={() => window.location.assign(safeReturnPath(new URLSearchParams(window.location.search).get('next')))} frame={(head, body, focusTitle) => <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} say={say} icon={head?.icon ?? "shield"} title={head?.title ?? t(catalog, "auth.enroll.securityTitle")} description={head ? head.lede ?? "" : t(catalog, "auth.enroll.passkeyPreferred")} focusTitle={focusTitle} footer={null}>{body}</AuthShell>}/>;
+    // The password step has no lede (30-auth.js ProtectPassword); the set-up that follows says what it offers.
+    const passwordStep = !error && !token && !!bearer;
+    return <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} say={say} icon="shield" title={t(catalog, "auth.enroll.securityTitle")} description={passwordStep ? "" : t(catalog, "auth.enroll.passkeyPreferred")} footer={null}>
+ {error ? <><AuthAlert>{error}</AuthAlert><a className="btn wide authPrimary" href="/login">{t(catalog, "auth.login.backToSignIn")}</a></> : !token ? (bearer ? <div className="stack g16"><div className={passwordError ? "field bad authField" : "field authField"}><label className="label" htmlFor="verify-password">{t(catalog, "auth.password")}</label><input className="input" ref={passwordInput} id="verify-password" name="password" type="password" autoComplete="new-password" value={password} onChange={e => {
                 setPassword(e.target.value);
                 setPasswordError(null);
             }} onKeyDown={e => {
@@ -88,7 +95,7 @@ export default function EnrollMfaPage() {
                     e.preventDefault();
                     void submitPassword();
                 }
-            }} disabled={submitting} aria-invalid={!!passwordError} aria-describedby={passwordError ? 'verify-password-error' : 'verify-password-hint'}/><p className="authFieldHint" id="verify-password-hint">{t(catalog, "auth.signUp.passwordInvalid")}</p><InlineFieldMessage id="verify-password-error" message={passwordError}/></div><button type="button" className="authPrimary" disabled={submitting} onClick={() => void submitPassword()}>{t(catalog, "auth.continue")}</button></> : <p role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p>) : ready ? <SecurityEnrollment catalog={catalog} authority={{ kind: 'pending', token }} onAuthenticated={() => {
+            }} disabled={submitting} aria-invalid={!!passwordError} aria-describedby={passwordError ? 'verify-password-error' : 'verify-password-hint'}/><p className="help" id="verify-password-hint">{t(catalog, "auth.signUp.passwordInvalid")}</p><InlineFieldMessage id="verify-password-error" message={passwordError}/></div><button type="button" className="btn wide authPrimary" disabled={submitting} onClick={() => void submitPassword()}>{t(catalog, "auth.continue")}</button></div> : <p className="t2" role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p>) : ready ? <SecurityEnrollment catalog={catalog} authority={{ kind: 'pending', token }} onAuthenticated={() => {
                 setToken('');
                 setSecured(true);
             }}/> : <OnboardingEvidence catalog={catalog} locale={locale} authority={{ kind: 'pending', token }} onReady={() => setReady(true)}/>}

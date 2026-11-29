@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Cita atbilde…",
   "newDebate.askText.otherLabel": "Jūsu pašu papildu skaidrojums",
   "newDebate.askText.matters": "Ja atbildes ved dažādos virzienos, man vissvarīgākais ir: {matters}",
-  "newDebate.freePublicNotice": "Bezmaksas plānā jūsu jautājums un tā debates ir publiskas. Neiekļaujiet personas datus."
+  "newDebate.freePublicNotice": "Bezmaksas plānā jūsu jautājums un tā debates ir publiskas. Neiekļaujiet personas datus.",
+  "newDebate.redirectingToLogIn": "Novirza uz pierakstīšanos…",
+  "newDebate.continueToLogIn": "Turpināt uz pierakstīšanos"
 }

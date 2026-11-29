@@ -71,5 +71,12 @@
   "support.aiBanner": "Răspunsurile sunt generate de IA, marcate într-un format care poate fi citit automat și pot fi greșite.",
   "support.cookiePreferences": "Modulele cookie pe care le stocăm",
   "support.recoverAccount": "Recuperați contul",
-  "support.countryUnavailable": "Dialectical Engine nu este încă disponibil în țara dumneavoastră."
+  "support.countryUnavailable": "Dialectical Engine nu este încă disponibil în țara dumneavoastră.",
+  "support.docsGuide": "Documentație, ghidul produsului",
+  "support.youAsked": "Ați întrebat:",
+  "support.viewSourceNamed": "Vedeți sursa: {source}",
+  "support.helpUnavailableTitle": "Ajutorul nu a putut fi încărcat.",
+  "support.helpUnavailableText": "Reîncărcați pagina pentru a încerca din nou.",
+  "support.writing": "Se scrie un răspuns",
+  "support.replyWaiting": "Vă așteaptă un răspuns"
 }

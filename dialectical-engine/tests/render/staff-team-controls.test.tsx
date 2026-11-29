@@ -27,12 +27,15 @@ const paths = () => calls.map(c => c.path);
 const content = () => host.textContent ?? "";
 async function mount(invitation = false) { await act(async () => root.render(invitation ? <StaffInvitationPanel client={client}/> : <StaffAccessPanel client={client}/>)); }
 async function click(label: string) { const button = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label); expect(button, label).toBeDefined(); await act(async () => button!.click()); }
+// The redesign (60-staff.js): the set-up, the Owner's set-up and the details are folds, a heading button that opens what is under it.
+const ADVANCED = "Security key setup and recovery", OWNER_SETUP = "Owner setup and recovery";
+const foldOf = (words: string) => [...host.querySelectorAll<HTMLElement>(".fold")].find(fold => fold.querySelector(":scope > .foldH")?.textContent?.includes(words)) ?? null;
+const foldHead = (words: string) => foldOf(words)?.querySelector<HTMLElement>(":scope > .foldH") ?? null;
+const isOpen = (fold: Element | null | undefined) => fold?.classList.contains("open") ?? false;
 async function submit(selector: string, fields: Record<string, string>) {
     if (selector === '[data-owner-possession]' && host.querySelector(selector) === null) {
-        const advanced = host.querySelector<HTMLDetailsElement>('.staffAdvanced');
-        if (!advanced?.open) await act(async () => advanced?.querySelector<HTMLElement>('summary')?.click());
-        const owner = host.querySelector<HTMLDetailsElement>('.staffOwnerSetup');
-        if (!owner?.open) await act(async () => owner?.querySelector<HTMLElement>('summary')?.click());
+        if (!isOpen(foldOf(ADVANCED))) await act(async () => foldHead(ADVANCED)?.click());
+        if (!isOpen(foldOf(OWNER_SETUP))) await act(async () => foldHead(OWNER_SETUP)?.click());
     }
     const form = host.querySelector<HTMLFormElement>(selector);
     expect(form).not.toBeNull();
@@ -323,9 +326,9 @@ it("removes invitation fragment before an earlier sibling's passive auth work", 
 
 it('records one selected Owner key without requiring or requesting an optional second key', async () => {
  await mount();
- const advanced=host.querySelector<HTMLElement>('.staffAdvanced > summary')!;
+ const advanced=foldHead(ADVANCED)!;
  await act(async()=>advanced.click());
- await act(async()=>host.querySelector<HTMLElement>('.staffOwnerSetup > summary')!.click());
+ await act(async()=>foldHead(OWNER_SETUP)!.click());
  const second=host.querySelector<HTMLInputElement>('[name="credential_two"]')!;
  expect(second.required).toBe(false);
  await submit('[data-owner-possession]', { command_id: targetId, command_nonce: handle, credential_one: "aA", password: "synthetic", totp_code: "123456" });
@@ -334,14 +337,14 @@ it('records one selected Owner key without requiring or requesting an optional s
 });
 it("keeps recorded owner receipts when the setup disclosures are collapsed and reopened", async () => {
     await mount();
-    await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
-    await act(async () => host.querySelector<HTMLElement>('.staffOwnerSetup > summary')!.click());
+    await act(async () => foldHead(ADVANCED)!.click());
+    await act(async () => foldHead(OWNER_SETUP)!.click());
     await submit('[data-owner-possession]', { command_id: targetId, command_nonce: handle, credential_one: "aA", password: "synthetic", totp_code: "123456" });
     expect(host.querySelector('[data-owner-receipts]')?.textContent).toContain('33333333-3333-4333-8333-333333333333');
-    await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
+    await act(async () => foldHead(ADVANCED)!.click());
     expect(host.querySelector('[data-owner-possession]')).toBeNull();
-    await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
-    await act(async () => host.querySelector<HTMLElement>('.staffOwnerSetup > summary')!.click());
+    await act(async () => foldHead(ADVANCED)!.click());
+    await act(async () => foldHead(OWNER_SETUP)!.click());
     expect(host.querySelector('[data-owner-receipts]')?.textContent).toContain('33333333-3333-4333-8333-333333333333');
     await act(async () => window.dispatchEvent(new Event("debateai:staff-session-ended")));
     expect(host.querySelector('[data-owner-receipts]')).toBeNull();
@@ -390,7 +393,7 @@ describe("team access presentation and deliberate management", () => {
         await click("Verify security key for team access");
         const own = [...host.querySelectorAll('[data-staff-member]')].find(row => row.textContent?.includes("current_fixture"));
         expect(own?.textContent).toContain("You");
-        expect(own?.querySelector("button")).toBeNull();
+        expect(own?.querySelector("button:not(.foldH)")).toBeNull();
         expect(host.querySelector('[data-staff-mutation]')).toBeNull();
         expect(content()).not.toContain("Independent alert readiness has not been confirmed");
         await click("Edit permissions");
@@ -403,13 +406,13 @@ describe("team access presentation and deliberate management", () => {
     });
     it("keeps raw identifiers behind account and member details", async () => {
         await mount();
-        const account = host.querySelector<HTMLDetailsElement>('[data-staff-account-details]');
-        expect(account?.open).toBe(false);
+        const account = host.querySelector<HTMLElement>('[data-staff-account-details]');
+        expect(isOpen(account?.closest(".fold"))).toBe(false);
         expect(account?.textContent).toContain(selfId);
         await click("Verify security key for team access");
         const member = host.querySelector('[data-staff-member]');
-        expect(member?.querySelector<HTMLDetailsElement>('details')?.open).toBe(false);
-        expect(member?.querySelector('details')?.textContent).toContain(targetId);
+        expect(isOpen(member?.querySelector('.fold'))).toBe(false);
+        expect(member?.querySelector('.fold')?.textContent).toContain(targetId);
         expect(member?.textContent).toContain("Manage permissions");
         expect(member?.textContent).not.toContain("TEAM_GRANT");
     });
@@ -418,7 +421,8 @@ describe("team access presentation and deliberate management", () => {
         memberStatus = state;
         await mount();
         await click("Verify security key for team access");
-        expect(host.querySelector('[data-staff-member] button')).toBeNull();
+        // A member's "Member details" fold heading is the one button any member has: no change is offered.
+        expect(host.querySelector('[data-staff-member] button:not(.foldH)')).toBeNull();
         expect(host.querySelector('[data-staff-mutation]')).toBeNull();
     });
     it("reports service unavailability only after an actual request failure", async () => {
@@ -460,7 +464,7 @@ describe("synthetic visual fixtures use the real panel and contract", () => {
         expect(own?.textContent).toContain("You");
         expect(own?.querySelector("h3")?.textContent).toContain("Your account");
         expect(own?.querySelector("h3")?.textContent).not.toContain("team_operator");
-        expect(own?.querySelector("button")).toBeNull();
+        expect(own?.querySelector("button:not(.foldH)")).toBeNull();
         if (scenarioName === "delegated") {
             expect(content()).not.toContain("Invite team member");
             expect(content()).not.toContain("Edit permissions");
@@ -475,10 +479,10 @@ describe("synthetic visual fixtures use the real panel and contract", () => {
         await mount();
         const verify = [...host.querySelectorAll("button")].find(button => button.textContent === "Verify security key for team access");
         expect(verify?.disabled).toBe(true);
-        expect(host.querySelector<HTMLDetailsElement>(".staffAdvanced")?.open).toBe(false);
-        await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
+        expect(isOpen(foldOf(ADVANCED))).toBe(false);
+        await act(async () => foldHead(ADVANCED)!.click());
         expect(host.querySelector<HTMLFieldSetElement>('[data-staff-registration] fieldset')?.disabled).toBe(true);
-        await act(async () => host.querySelector<HTMLElement>('.staffOwnerSetup > summary')!.click());
+        await act(async () => foldHead(OWNER_SETUP)!.click());
         expect(host.querySelector<HTMLFieldSetElement>('[data-owner-possession] fieldset')?.disabled).toBe(true);
         expect(content()).not.toContain("Team access verified");
     });
@@ -486,17 +490,17 @@ describe("synthetic visual fixtures use the real panel and contract", () => {
 
 it("removes sensitive setup fields when the advanced disclosure closes", async () => {
     await mount();
-    await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
+    await act(async () => foldHead(ADVANCED)!.click());
     host.querySelector<HTMLInputElement>('[data-staff-registration] [name="password"]')!.value = "synthetic-password";
-    await act(async () => host.querySelector<HTMLElement>('.staffOwnerSetup > summary')!.click());
+    await act(async () => foldHead(OWNER_SETUP)!.click());
     host.querySelector<HTMLInputElement>('[name="command_nonce"]')!.value = handle;
     host.querySelector<HTMLInputElement>('[data-owner-possession] [name="totp_code"]')!.value = "123456";
-    await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
+    await act(async () => foldHead(ADVANCED)!.click());
     expect(host.querySelector('[data-staff-registration]')).toBeNull();
     expect(host.querySelector('[data-owner-possession]')).toBeNull();
-    await act(async () => host.querySelector<HTMLElement>('.staffAdvanced > summary')!.click());
+    await act(async () => foldHead(ADVANCED)!.click());
     expect(host.querySelector<HTMLInputElement>('[data-staff-registration] [name="password"]')?.value).toBe("");
-    await act(async () => host.querySelector<HTMLElement>('.staffOwnerSetup > summary')!.click());
+    await act(async () => foldHead(OWNER_SETUP)!.click());
     expect(host.querySelector<HTMLInputElement>('[name="command_nonce"]')?.value).toBe("");
     expect(host.querySelector<HTMLInputElement>('[data-owner-possession] [name="totp_code"]')?.value).toBe("");
 });
@@ -516,7 +520,7 @@ it("keeps generated staff references in details and uses readable headings and a
     expect(rows[0]?.querySelector('h3')?.textContent).toContain("Your account");
     expect(rows[0]?.querySelector('h3')?.textContent).not.toContain(selfId);
     expect(rows[1]?.querySelector('h3')?.textContent).toBe("Member 222222");
-    expect(rows[1]?.querySelector('details')?.textContent).toContain(generated);
+    expect(rows[1]?.querySelector('.fold')?.textContent).toContain(generated);
     await click("Edit permissions");
     expect(host.querySelector('[data-staff-mutation="grant"]')?.textContent).toContain("Selected member: Member 222222");
     expect(host.querySelector('[data-staff-mutation="grant"]')?.textContent).not.toContain(generated);

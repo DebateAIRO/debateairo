@@ -7,7 +7,8 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";
 import { focusIsLost, isFocusParked } from "../lib/focusGuard.js";
-import "./StaffAccessPanel.css";
+import { AskBox, Btn, Field, Outcome, Plain, Tray } from "./staff/StaffParts";
+import { Note } from "@/components/ui/kit";
 
 /** The one change waiting for the key. An addition keeps the typed address only here, in memory, until it is sent or dropped. */
 type Pending =
@@ -190,38 +191,36 @@ export function PreviewBuyersPanel({ client, catalog = staffEnglish, locale = "e
   const locked = busy || pending !== null;
   const count = page.team_count + page.buyers.length;
 
-  return <div className="setInner staffAccess teamLimitPanel" data-preview-buyers-panel aria-busy={busy}>
-    <section className="setCard" aria-labelledby="preview-buyers-title">
-      <h2 className="staffSectionTitle" id="preview-buyers-title">{t(catalog, real ? `${K}.titleReal` : `${K}.title`)}</h2>
-      <p className="setCardHint">{t(catalog, real ? `${K}.hintReal` : `${K}.hint`)}</p>
-      {page.applies ? null : <p className="setCardHint" data-preview-buyers-not-now>{t(catalog, `${K}.notNow`)}</p>}
-      {/* While the list counts for nothing its accounts cannot buy through it, so the line only counts who is on it. */}
-      {page.applies ? <p data-preview-buyers-count>{t(catalog, `${K}.count`, { count: String(count), cap: String(page.cap) })}</p>
-        : page.buyers.length === 0 ? null : <p data-preview-buyers-count>{t(catalog, `${K}.countIdle`, { count: String(page.buyers.length) })}</p>}
-      {page.buyers.length === 0 ? <p className="setCardHint" data-preview-buyers-empty>{t(catalog, `${K}.empty`)}</p> : <ul className="staffAuditList" data-preview-buyers-list>
-        {page.buyers.map(buyer => <li key={buyer.ref} data-preview-buyer={buyer.ref}>
-          <strong id={rowName(buyer.ref)}>{shown(buyer.masked_address)}</strong>
-          <span className="setCardHint">{t(catalog, `${K}.since`, { date: formatDate(locale, buyer.since, { dateStyle: "medium" }) })}</span>
-          <div className="staffActions"><button className="setBtn" type="button" disabled={locked} aria-describedby={rowName(buyer.ref)}
-            onClick={() => askRemove(buyer)}>{t(catalog, `${K}.remove`)}</button></div>
+  const confirmBox = (change: Pending) => <AskBox attrs={{ "data-preview-buyers-confirm": change.kind }} line={pendingLine(change)} keyLine={t(catalog, `${K}.key`)}
+    confirm={t(catalog, `${K}.confirm`)} cancel={t(catalog, `${K}.cancel`)} confirmRef={confirmButton} confirmDisabled={busy} cancelDisabled={busy}
+    onConfirm={() => { void go(change); }} onCancel={cancel}/>;
+  /* While the list counts for nothing its accounts cannot buy through it, so the line only counts who is on it. */
+  const fact = page.applies ? <span data-preview-buyers-count>{t(catalog, `${K}.count`, { count: String(count), cap: String(page.cap) })}</span>
+    : page.buyers.length === 0 ? undefined : <span data-preview-buyers-count>{t(catalog, `${K}.countIdle`, { count: String(page.buyers.length) })}</span>;
+
+  return <Tray id="buyers" icon="card" title={t(catalog, real ? `${K}.titleReal` : `${K}.title`)} hint={t(catalog, real ? `${K}.hintReal` : `${K}.hint`)} fact={fact} busy={busy} attrs={{ "data-preview-buyers-panel": "" }}>
+    <div className="panel stack g16">
+      {page.applies ? null : <div data-preview-buyers-not-now><Note kind="tell">{t(catalog, `${K}.notNow`)}</Note></div>}
+      {page.buyers.length === 0 ? <p className="t2" data-preview-buyers-empty>{t(catalog, `${K}.empty`)}</p> : <ul className="rows" data-preview-buyers-list>
+        {page.buyers.map(buyer => <li className="sf-line" key={buyer.ref} data-preview-buyer={buyer.ref}>
+          <div className="stack g4"><p className="b" id={rowName(buyer.ref)}>{shown(buyer.masked_address)}</p><p className="sm t2">{t(catalog, `${K}.since`, { date: formatDate(locale, buyer.since, { dateStyle: "medium" }) })}</p></div>
+          <Plain cls="out sm" disabled={locked} aria-describedby={rowName(buyer.ref)} onClick={() => askRemove(buyer)}>{t(catalog, `${K}.remove`)}</Plain>
+          {pending?.kind === "remove" && pending.buyer.ref === buyer.ref ? <div className="sf-wide">{confirmBox(pending)}</div> : null}
         </li>)}
       </ul>}
       {/* noValidate: the panel says what is wrong in its own words, and a browser's own rule for e-mail fields never stops an address the site accepts. */}
-      {page.applies ? <form className="teamLimitForm" data-preview-buyers-form noValidate onSubmit={(event) => { void askAdd(event); }}><fieldset disabled={locked}>
-        <div className="staffField"><label htmlFor="preview-buyer-address">{t(catalog, `${K}.address`)}</label>
-          <input id="preview-buyer-address" name="address" type="email" ref={addressField} autoComplete="off" spellCheck={false} required maxLength={320}/></div>
-        <div className="staffActions"><button className="setBtn setBtnPrimary" type="submit">{t(catalog, `${K}.add`)}</button></div>
-        <p className="setCardHint">{t(catalog, `${K}.lockHint`)}</p>
-      </fieldset></form> : null}
-      {message !== null ? <p className={message.good ? "staffNotice" : "setError"} role="status">{t(catalog, message.key, { cap: String(page.cap) })}</p> : null}
-      {pending !== null ? <div className="staffMutation" data-preview-buyers-confirm={pending.kind}>
-        <p>{pendingLine(pending)}</p>
-        <p className="setCardHint">{t(catalog, `${K}.key`)}</p>
-        <div className="staffActions">
-          <button className="setBtn setBtnPrimary" type="button" ref={confirmButton} disabled={busy} onClick={() => { void go(pending); }}>{t(catalog, `${K}.confirm`)}</button>
-          <button className="setBtn" type="button" disabled={busy} onClick={cancel}>{t(catalog, `${K}.cancel`)}</button>
-        </div>
-      </div> : null}
-    </section>
-  </div>;
+      {page.applies ? <>
+        <hr className="hr"/>
+        <form className="sf-contents" data-preview-buyers-form noValidate onSubmit={(event) => { void askAdd(event); }}><fieldset className="sf-fs stack g16" disabled={locked}>
+          <div className="sf-inline">
+            <Field ref={addressField} id="preview-buyer-address" name="address" type="email" autoComplete="off" spellCheck={false} required maxLength={320} label={t(catalog, `${K}.address`)}/>
+            <Btn type="submit" cls="out" disabled={locked}>{t(catalog, `${K}.add`)}</Btn>
+          </div>
+          <p className="help">{t(catalog, `${K}.lockHint`)}</p>
+        </fieldset></form>
+      </> : null}
+      {message !== null ? <Outcome good={message.good} text={t(catalog, message.key, { cap: String(page.cap) })}/> : null}
+      {pending !== null && pending.kind === "add" ? confirmBox(pending) : null}
+    </div>
+  </Tray>;
 }

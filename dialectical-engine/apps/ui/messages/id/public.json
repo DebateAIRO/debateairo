@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Debat publik · oleh {author} · diterbitkan {date}",
   "public.badges.heading": "Lencana",
   "public.residualObjections.heading": "Keberatan tersisa",
   "public.overview.verdictUnavailable": "PUTUSAN TIDAK TERSEDIA",
@@ -302,5 +301,6 @@
   "public.moderation.place.SNAPSHOT": "Di dalam debat itu sendiri, pada {pointer}",
   "public.moderation.place.UPDATE": "Di dalam sebuah kontribusi, pada {pointer}",
   "public.moderation.place.REPORT": "Di dalam sebuah laporan, pada {pointer}",
-  "public.moderation.routes": "Untuk mengajukan keberatan atas keputusan ini, balas email kami atau kirim pesan ke office@dezbatere.ro dalam waktu enam bulan: seseorang yang tidak terlibat akan meninjaunya. Anda juga dapat membawanya ke badan penyelesaian sengketa di luar pengadilan yang disertifikasi, atau ke pengadilan."
+  "public.moderation.routes": "Untuk mengajukan keberatan atas keputusan ini, balas email kami atau kirim pesan ke office@dezbatere.ro dalam waktu enam bulan: seseorang yang tidak terlibat akan meninjaunya. Anda juga dapat membawanya ke badan penyelesaian sengketa di luar pengadilan yang disertifikasi, atau ke pengadilan.",
+  "public.header.byline": "Debat publik, oleh {author}, diterbitkan {date}"
 }

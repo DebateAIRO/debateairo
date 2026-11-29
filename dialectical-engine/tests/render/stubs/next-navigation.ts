@@ -70,3 +70,8 @@ export function resetRedirects(): void {
 export function readRedirects(): readonly string[] {
   return [...redirects];
 }
+
+/** The page's query string, as a component reads it with useSearchParams (the address bar's, in a browser environment). */
+export function useSearchParams(): URLSearchParams {
+  return new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+}

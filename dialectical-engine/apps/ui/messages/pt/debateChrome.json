@@ -313,5 +313,6 @@
   "runFailure.SET_ASIDE": "Não foi possível concluir este debate devido a uma atualização do nosso lado. Este debate não foi descontado da sua quota. Por favor, volte a fazer a sua pergunta.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Este debate custaria mais do que este sítio permite para um debate.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "O coordenador recusou o pedido: uma das tarefas do debate não tem nenhum modelo de IA acessível neste momento. Tente novamente mais tarde.",
-  "debateChrome.condition.backupModelUsed": "Onde não foi possível usar um modelo de IA previsto, outro tomou o seu lugar"
+  "debateChrome.condition.backupModelUsed": "Onde não foi possível usar um modelo de IA previsto, outro tomou o seu lugar",
+  "debateChrome.aiNoticeLine": "Tudo neste debate, argumentos, revisões, pontuações e o veredito, é gerado por modelos de IA, marcado de forma legível por máquina e pode conter imprecisões. Não constitui aconselhamento médico, psicológico, jurídico, financeiro ou qualquer outro aconselhamento profissional."
 }

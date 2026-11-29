@@ -122,8 +122,9 @@ describe("the seven legal pages share one navigation", () => {
     expect(links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.getAttribute("href")))
       .toEqual(["/cookies"]);
     expect(view.querySelector("h1")?.textContent).toBe("Cookies");
-    expect(view.querySelector(".legalEyebrow")?.textContent).toBe("COOKIE POLICY");
-    expect(view.querySelector(".legalMeta")?.textContent).toBe("All first-party");
+    // The head of the page (kit `head`): the line above the title, the title, the line under it.
+    expect(view.querySelector("header.docHead .lg-headT > p.sm")?.textContent).toBe("COOKIE POLICY");
+    expect(view.querySelector("header.docHead .lg-headT > .lead")?.textContent).toBe("All first-party");
     expect(view.querySelector("footer.siteFooterFull")).not.toBeNull();
   });
 });
@@ -141,7 +142,7 @@ describe("the legal notice states the company and seller details from one consta
     expect(view.textContent).not.toContain("S.R.L..");
   });
   const factCell = (view: HTMLElement, labelKey: string, locale = "en") =>
-    [...view.querySelectorAll(".legalFactTable tr")]
+    [...view.querySelectorAll(".lg-kv tr")]
       .find((row) => row.querySelector("th")?.textContent === catalog(locale, "legal")[labelKey])
       ?.querySelector("td");
 
@@ -150,7 +151,10 @@ describe("the legal notice states the company and seller details from one consta
     expect(page).toMatch(/legalPageMetadata\("notice"\)/);
     expect(page).toMatch(/<LegalPageLayout\s+current="notice"/);
     expect(page).toMatch(/<LegalNoticeBody /);
-    expect(source("apps/ui/components/TopBar.tsx")).toMatch(/"\/legal": "chrome\.legalPages"/);
+    // The redesign's bar shows no page title (build/app/kit.js top); /legal is reached from every page through the one-line
+    // footer the layout draws under it, and from the full footer (kit.footLine, kit.fullFoot: one "Legal" link).
+    expect(source("apps/ui/components/TopBar.tsx")).not.toMatch(/"\/legal": "chrome\./);
+    expect(source("apps/ui/components/SiteFooter.tsx").match(/<a href="\/legal">\{t\(catalog, "chrome\.legalPages"\)\}<\/a>/g)).toHaveLength(2);
   });
 
   it("renders /legal in the shared layout with the notice marked current", () => {
@@ -160,7 +164,7 @@ describe("the legal notice states the company and seller details from one consta
       </LegalPageLayout>
     );
     expect(view.querySelector("nav.legalNav a[aria-current='page']")?.getAttribute("href")).toBe("/legal");
-    expect(texts(view.querySelectorAll(".legalSectionNo"))).toEqual(["01", "02", "03", "04", "05", "06", "07"]);
+    expect(texts(view.querySelectorAll(".secNo"))).toEqual(["01", "02", "03", "04", "05", "06", "07"]);
     expect(view.querySelector("footer.siteFooterFull a[href='/legal']")).not.toBeNull();
   });
 
@@ -174,7 +178,7 @@ describe("the legal notice states the company and seller details from one consta
     expect(factCell(view, "legal.notice.company.capital")?.textContent).toBe(COMPANY.shareCapital);
     expect(factCell(view, "legal.notice.company.representative")?.textContent).toBe(COMPANY.representative);
     expect(factCell(view, "legal.notice.contact.phone")?.textContent).toBe(COMPANY.phone);
-    expect(view.querySelector(".legalSection p")?.textContent).toBe(
+    expect(view.querySelector(".sec p")?.textContent).toBe(
       `${COMPANY.tradingNames[0]} is run by ${COMPANY.legalName}, a company registered in Romania.`
     );
     for (const address of Object.values(COMPANY.emails)) expect(view.textContent).toContain(address);
@@ -211,7 +215,7 @@ describe("the legal notice states the company and seller details from one consta
 
   it("names both Digital Services Act contact points and the languages we answer in", () => {
     const view = renderNotice("en");
-    const labels = texts(view.querySelectorAll(".legalFactTable th"));
+    const labels = texts(view.querySelectorAll(".lg-kv th"));
     expect(labels).toContain("Contact point for authorities (EU Digital Services Act, Art. 11)");
     expect(labels).toContain("Contact point for users (Art. 12)");
     expect(factCell(view, "legal.notice.contact.authorities")?.textContent).toContain(COMPANY.emails.authorities);
@@ -294,14 +298,20 @@ describe("the legal notice states the company and seller details from one consta
 describe("the text pages render the same documents as the sign-up modals", () => {
   it("renders every section of the privacy policy with its number, title and blocks", async () => {
     const view = render(<LegalDocumentBody document={PRIVACY_POLICY} />);
-    const sections = [...view.querySelectorAll("section.legalSection")];
+    const sections = [...view.querySelectorAll("section.sec")];
     expect(sections).toHaveLength(PRIVACY_POLICY.sections.length);
-    expect(texts(view.querySelectorAll(".legalSectionNo"))).toEqual(PRIVACY_POLICY.sections.map(({ no }) => no));
-    expect(texts(view.querySelectorAll(".legalSection h2"))).toEqual(PRIVACY_POLICY.sections.map(({ title }) => title));
+    expect(texts(view.querySelectorAll(".secNo"))).toEqual(PRIVACY_POLICY.sections.map(({ no }) => no));
+    expect(texts(view.querySelectorAll(".sec h2"))).toEqual(PRIVACY_POLICY.sections.map(({ title }) => title));
+    // Every line of the text is drawn: a plain list's items as list items, a table's rows as table rows (the design
+    // draws the tables as tables; tests/render/a11y-legal-table-headers.test.tsx checks each row's cells).
     const listItems = PRIVACY_POLICY.sections.flatMap(({ blocks }) =>
-      blocks.flatMap((block) => (block.kind === "list" ? block.items : []))
+      blocks.flatMap((block) => (block.kind === "list" && block.table === undefined ? block.items : []))
     );
-    expect(view.querySelectorAll(".legalSection li")).toHaveLength(listItems.length);
+    const tableRows = PRIVACY_POLICY.sections.flatMap(({ blocks }) =>
+      blocks.flatMap((block) => (block.kind === "list" && block.table !== undefined ? block.table.rows : []))
+    );
+    expect(view.querySelectorAll(".sec ul.list > li")).toHaveLength(listItems.length);
+    expect(view.querySelectorAll(".sec tbody tr")).toHaveLength(tableRows.length);
     // Ids are page-owned so they can never collide with the modal's `policy-section-*` ids.
     expect(sections[0]?.id).toBe(`legal-section-${PRIVACY_POLICY.sections[0]?.no}`);
     expect(view.querySelector("[id^='policy-section-']")).toBeNull();
@@ -326,23 +336,51 @@ describe("the text pages render the same documents as the sign-up modals", () =>
         // Counted on what is drawn: a table row's sr-only spoken copy (`.srOnly`) repeats its names for screen readers.
         const drawn = page.cloneNode(true) as Element;
         drawn.querySelectorAll(".srOnly").forEach((copy) => copy.remove());
+        // A table's cells sit side by side with no space between their texts: end each with one, as the eye reads them.
+        drawn.querySelectorAll("th, td").forEach((cell) => cell.append(" "));
         const written = (drawn.textContent ?? "").match(new RegExp(`${escaped}(?![A-Za-z0-9_.-])`, "g"))?.length ?? 0;
         const isolated = [...drawn.querySelectorAll("[dir='ltr']")].filter((node) => node.textContent === name).length;
         expect(written, `${edition}: ${name} is in the policy`).toBeGreaterThan(0);
         expect(isolated, `${edition}: every ${name} is its own left-to-right run`).toBe(written);
       }
-      // REV-S01 p3 PT3-B1: `.legalSection li` is a flex row (legal.css), so every child node of a list line is its own
-      // flex item. A line is ONE child — its text, or one wrapper holding the text and the name's <bdi> — or the name gets
-      // a column of its own and breaks mid-word (`debateai.l` / `ocale`). DONE screen 15 draws each line as one run.
-      for (const line of page.querySelectorAll(".legalSection li")) {
-        expect(line.childNodes.length, `${edition}: one flex item in «${line.textContent?.slice(0, 40)}»`).toBe(1);
-      }
+    }
+  });
+
+  // a11y repair (2026-11-19) and the redesign: the policy's tables are real tables again (kit `cols`, `inv`), so a
+  // screen reader names every value by its column header.
+  it("on the page, every table of the policy is a real table: each column named, each row headed, the cells' own words", () => {
+    const host = render(<LegalDocumentBody document={PRIVACY_POLICY} />);
+    for (const section of PRIVACY_POLICY.sections) {
+      const blocks = section.blocks.filter((block) => block.kind === "list" && block.table !== undefined);
+      if (blocks.length === 0) continue;
+      const first = blocks[0];
+      if (first === undefined || first.kind !== "list" || first.table === undefined) throw new Error("unreachable");
+      const tables = host.querySelectorAll(`#legal-section-${section.no.replace(".", "\\.")} table`);
+      // A table the draft broke with blank lines (§07) is still one table.
+      expect(tables, `§${section.no}`).toHaveLength(1);
+      const table = tables[0]!;
+      expect(table.getAttribute("role")).toBe("table");
+      const head = [...table.querySelectorAll("thead th")];
+      expect(head.map((cell) => cell.textContent), `§${section.no} column names`).toEqual([...first.table.head]);
+      for (const cell of head) expect([cell.getAttribute("scope"), cell.getAttribute("role")]).toEqual(["col", "columnheader"]);
+      const rows = [...table.querySelectorAll("tbody tr")];
+      const cells = blocks.flatMap((block) => (block.kind === "list" && block.table !== undefined ? block.table.rows : []));
+      expect(rows, `§${section.no} rows`).toHaveLength(cells.length);
+      rows.forEach((row, index) => {
+        const drawn = [...row.children].map((cell) => {
+          const copy = cell.cloneNode(true) as Element;
+          copy.querySelectorAll("[aria-hidden='true']").forEach((label) => label.remove());
+          return copy.textContent;
+        });
+        expect(drawn, `§${section.no} row ${index}`).toEqual([...cells[index]!]);
+        expect(row.children[0]?.getAttribute("role"), `§${section.no} row ${index} head`).toMatch(/^(rowheader|cell)$/);
+      });
     }
   });
 
   it("renders the terms of service from the terms document", () => {
     const view = render(<LegalDocumentBody document={TERMS_OF_SERVICE} />);
-    expect(texts(view.querySelectorAll(".legalSection h2"))).toEqual(TERMS_OF_SERVICE.sections.map(({ title }) => title));
+    expect(texts(view.querySelectorAll(".sec h2"))).toEqual(TERMS_OF_SERVICE.sections.map(({ title }) => title));
   });
 
   it("the footer's delivery link lands on the Terms section that holds the delivery rules", () => {
@@ -360,21 +398,22 @@ describe("the terms versions page lists only versions that exist", () => {
   it("names the current version, linked to its text, and the version it replaced, linked to its archived text", () => {
     expect(TERMS_OF_SERVICE.eyebrow).toContain(`v${TERMS_VERSIONS[0]?.version}`);
     const view = render(<LegalVersionsBody legalCatalog={legalEnglish} />);
-    const rows = view.querySelectorAll(".legalVersionRow");
+    // Each version is one card (kit `versions`): the whole card is the link to that text.
+    const rows = view.querySelectorAll("ol.lg-vers > li");
     expect(rows).toHaveLength(TERMS_VERSIONS.length);
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("/terms");
-    expect(rows[0]?.querySelector(".legalVersionTag")?.textContent).toBe(legalEnglish["legal.versions.current"]);
+    expect(rows[0]?.querySelector(".tag.tell")?.textContent).toBe(legalEnglish["legal.versions.current"]);
     expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.2", "1.1", "1.0"]);
     // Each earlier version's row links to its archived English text.
     for (const [index, version] of [[1, "1.1"], [2, "1.0"]] as const) {
       const older = rows[index]?.querySelector("a")?.getAttribute("href") ?? "";
-      expect(rows[index]?.querySelector(".legalVersionTag")).toBeNull();
+      expect(rows[index]?.querySelector(".tag.tell")).toBeNull();
       expect(rows[index]?.textContent).toContain(legalEnglish["legal.archive.meta"]);
       const archived = archivedLegalText("TERMS", older.replace("/terms/versions/", ""), "en");
       expect(archived?.version, older).toBe(version);
       expect(archived?.text).toMatch(new RegExp(`^\\*\\*Version ${version.replace(".", "\\.")} · Effective `, "mu"));
     }
-    expect(view.querySelector(".legalVersionsNone")).toBeNull();
+    expect(view.querySelector(".lg-none")).toBeNull();
   });
 
   it("has a row for every version from 1.0 to the current one, newest first, so a skipped number shows up here", () => {
@@ -393,8 +432,7 @@ describe("the terms versions page lists only versions that exist", () => {
   it("shows no effective date, and no unfilled [placeholder], on any row in any language (no dates until go-live)", () => {
     for (const locale of readdirSync(resolve(process.cwd(), "apps/ui/messages"))) {
       const view = render(<LegalVersionsBody legalCatalog={catalog(locale, "legal")} />);
-      expect(view.querySelector(".legalVersionDate"), locale).toBeNull();
-      for (const row of view.querySelectorAll(".legalVersionRow")) {
+      for (const row of view.querySelectorAll("ol.lg-vers > li")) {
         expect(row.textContent, `${locale}: «${row.textContent}»`).not.toMatch(/[[\]［］【】]/u);
       }
       expect(catalog(locale, "legal")["legal.versions.v2.date"], `${locale} still carries the date placeholder`).toBeUndefined();
@@ -447,7 +485,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
 
   it("renders every row's name, kind, purpose, sent-to and lifetime from SPEC-v2 §2", () => {
     const view = render(<LegalCookiesBody legalCatalog={legalEnglish} />);
-    const tables = [...view.querySelectorAll("table.legalTable")];
+    const tables = [...view.querySelectorAll("table.lg-inv")];
     expect(tables).toHaveLength(2);
     for (const table of tables) {
       expect(texts(table.querySelectorAll("thead th"))).toEqual(
@@ -456,59 +494,31 @@ describe("the cookie policy describes the cookies the product really sets", () =
     }
     const rows = tables.flatMap((table) => [...table.querySelectorAll("tbody tr")]);
     expect(rows.map((row) => tables.indexOf(row.closest("table") as Element))).toEqual([...Array(13).fill(0), ...Array(8).fill(1)]);
-    const cells = rows.map((row) => texts(row.querySelectorAll("th, td")));
+    // What each cell says, without the small column label the design draws beside "Sent to" and "Lasts" (aria-hidden:
+    // a screen reader hears the column header instead).
+    const cells = rows.map((row) => [...row.querySelectorAll("th, td")].map((cell) => {
+      const copy = cell.cloneNode(true) as Element;
+      copy.querySelectorAll("[aria-hidden='true']").forEach((label) => label.remove());
+      return copy.textContent?.trim() ?? "";
+    }));
     expect(rows.map((row) => row.querySelector("th code")?.textContent)).toEqual([...INV_COOKIES, ...INV_STORAGE]);
-    // DONE.md default 8 (REV-S01 p1 PT-B1): a long name breaks only after a dot. Each dot-separated part is one unbreakable
-    // run, a <wbr> follows every dot and sits nowhere else, and legal.css keeps the runs from wrapping.
+    // DONE.md default 8 (REV-S01 p1 PT-B1): a long name breaks only after a dot. A <wbr> follows every dot and sits
+    // nowhere else (the design's `name`), and the name is never split by anything else.
     for (const code of rows.map((row) => row.querySelector("th code")!)) {
       const name = code.textContent ?? "";
-      const parts = [...code.children].filter((child) => child.tagName !== "WBR");
-      expect(parts.map((part) => part.className), name).toEqual(Array(parts.length).fill("legalNamePart"));
-      expect(parts.map((part) => part.textContent), name).toEqual(name.split(/(?<=\.)/));
-      expect([...code.children].map((child) => child.tagName), name).toEqual(
-        parts.flatMap((_, index) => (index === parts.length - 1 ? ["SPAN"] : ["SPAN", "WBR"]))
-      );
+      expect(code.innerHTML, name).toBe(name.split(/(?<=\.)/).join("<wbr>"));
       // DONE screen 18 (REV-S01 p2 PT2-N2): on a right-to-left page the leading `__` of a `__Host-` name is neutral and
       // would be drawn at the name's right end; the name is its own left-to-right run, as the card draws it.
       expect(code.getAttribute("dir"), name).toBe("ltr");
     }
-    expect(source("apps/ui/app/legal.css")).toMatch(/\.legalNamePart \{ white-space: nowrap; \}/);
-    // V-10 (REV-S01 p2 PT2-N3): the four fixed columns take 192.2+86+104+90 = 472.2px (the name column is 192.2, V-9) of a
-    // .legalMain that is the viewport minus 372px (48+48 padding, 220 nav, 56 gap), so below 995px the Purpose column gets
-    // under 150px. At every width up to 994px the cookie tables stack one card per row, as they do at 375: no header row,
-    // every cell a block of its own.
-    const style = document.createElement("style");
-    style.textContent = source("apps/ui/app/legal.css");
-    document.head.append(style);
-    const selectors = (rule: CSSRule): string[] =>
-      ((rule as CSSStyleRule).selectorText ?? "").split(",").map((part) => part.trim());
-    const stackedUpTo = [...style.sheet!.cssRules]
-      .filter((rule) => (rule as CSSMediaRule).media !== undefined)
-      .filter((rule) => {
-        const inner = [...(rule as CSSMediaRule).cssRules] as CSSStyleRule[];
-        // Both cells — the name is a `<th scope="row">`, the rest are `<td>` — become full-width blocks: `display: block`
-        // and `width: auto !important` over the fixed column widths (REV-S01 p3 CT3-N2).
-        const blockCell = (r: CSSStyleRule, cell: "th" | "td"): boolean =>
-          selectors(r).includes(`.legalCookieTable ${cell}`)
-          && r.style.display === "block"
-          && r.style.getPropertyValue("width") === "auto"
-          && r.style.getPropertyPriority("width") === "important";
-        // The header row hides from sight only (a11y 2026-11-19): clipped, never display:none, so a screen reader still
-        // names each stacked cell by its column.
-        const hiddenFromSightOnly = (r: CSSStyleRule): boolean =>
-          selectors(r).includes(".legalCookieTable thead")
-          && r.style.position === "absolute"
-          && r.style.width === "1px"
-          && r.style.height === "1px"
-          && r.style.overflow === "hidden"
-          && r.style.display !== "none";
-        return inner.some(hiddenFromSightOnly)
-          && inner.some((r) => blockCell(r, "th"))
-          && inner.some((r) => blockCell(r, "td"));
-      })
-      .map((rule) => Number(/max-width:\s*(\d+)px/.exec((rule as CSSMediaRule).media.mediaText)?.[1] ?? 0));
-    style.remove();
-    expect(Math.max(0, ...stackedUpTo), "the cookie tables stack at every width below 995px").toBeGreaterThanOrEqual(994);
+    // The design lays every row out as the name and its kind beside what it is for, at every width (kit `inv`): the
+    // name keeps its runs together, the cells are blocks of the row's grid, and the header row hides from sight only
+    // (a11y 2026-11-19): clipped, never display:none, so a screen reader still names each cell by its column.
+    const css = source("apps/ui/app/design/screens/50-legal.css");
+    expect(css).toMatch(/\.lg-name\{white-space:nowrap\}/);
+    expect(css).toMatch(/\.lg-inv thead\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\)\}/);
+    expect(css).toMatch(/\.lg-inv tbody th,\.lg-inv td\{display:block;/);
+    expect(css).not.toMatch(/\.lg-inv thead\{[^}]*display:\s*none/);
     expect(cells.map((row) => row.length)).toEqual(Array(21).fill(5));
     expect(cells.map((row) => row[1])).toEqual(EN_KIND);
     expect(cells.map((row) => row[3])).toEqual(EN_RECIPIENT);
@@ -555,7 +565,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
     const unsubscribe = subscribeToPreferenceRequests((opener) => requests.push(opener));
     try {
       const view = render(<LegalCookiesBody legalCatalog={legalEnglish} />);
-      expect(texts(view.querySelectorAll(".legalTable code"))).toEqual([
+      expect(texts(view.querySelectorAll(".lg-inv code"))).toEqual([
         ...LEGAL_COOKIES.map(({ name }) => name),
         ...LEGAL_BROWSER_STORAGE.map(({ name }) => name)
       ]);
@@ -588,7 +598,7 @@ describe("the model providers page lists the companies the API's targets reach (
     // No answer from the API: every reviewed company (Anthropic, DeepInfra and Amazon), not the hosted cloud rows. No row for a
     // partner of DeepInfra: no model DeepInfra forwards to one is seated (tests/unit/partner-served-line-up.test.ts).
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
-    const headings = texts(view.querySelectorAll(".legalProviderEntry h2"));
+    const headings = texts(view.querySelectorAll(".lg-prov h2"));
     expect(headings).toEqual(["Anthropic", "DeepInfra", "Amazon (OpenAI models)", "Perplexity", "Support chat model"]);
     expect(PROVIDER_REGISTER.at(-1)?.key).toBe("support");
   });
@@ -596,7 +606,7 @@ describe("the model providers page lists the companies the API's targets reach (
   it("names Claude Haiku 5.5 as the support chat's model, with Anthropic's checked facts and no brackets", () => {
     // Owner, 12 October 2026: the support chat runs on Claude Haiku 5.5 on Anthropic's API.
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
-    const support = [...view.querySelectorAll(".legalProviderEntry")].at(-1);
+    const support = [...view.querySelectorAll(".lg-prov")].at(-1);
     expect(support?.querySelector("h2")?.textContent).toBe("Support chat model");
     const cells = Object.fromEntries([...(support?.querySelectorAll("tbody tr") ?? [])].map((row) => [
       row.querySelector("th")?.textContent, row.querySelector("td")?.textContent?.trim()
@@ -619,14 +629,14 @@ describe("the model providers page lists the companies the API's targets reach (
 
   it("when the API's targets reach DeepInfra alone (the GLM-only set), lists DeepInfra, then Perplexity, then the support chat's model, and no hosted cloud row", () => {
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={providerRegister(["deepinfra"])} />);
-    const headings = texts(view.querySelectorAll(".legalProviderEntry h2"));
+    const headings = texts(view.querySelectorAll(".lg-prov h2"));
     // Owner, 10 October 2026: the page names only the companies that receive text; addition D24: no own-servers Qwen row.
     expect(headings).toEqual(["DeepInfra", "Perplexity", "Support chat model"]);
   });
 
   it("states the Privacy Policy's Register facts for every provider (PP §5, Japan and Korea)", () => {
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={WITH_UNCHECKED} />);
-    const entries = [...view.querySelectorAll(".legalProviderEntry")];
+    const entries = [...view.querySelectorAll(".lg-prov")];
     expect(entries).toHaveLength(WITH_UNCHECKED.length);
     for (const entry of entries) {
       // Addition D24 (owner 2026-10-22): providers only, so no models line.
@@ -649,7 +659,7 @@ describe("the model providers page lists the companies the API's targets reach (
   // Privacy 3.12 (V4 start step): two jobs before a debate starts join the eight.
   it("names the eleven jobs a provider can be given, and brackets every job nobody has confirmed", () => {
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={WITH_UNCHECKED} />);
-    const jobs = new Set(texts(view.querySelectorAll(".legalProviderPurposes li")));
+    const jobs = new Set(texts(view.querySelectorAll(".lg-prov td li")));
     expect([...jobs].sort()).toEqual(
       [
         "Debate text — to write the arguments",
@@ -666,7 +676,7 @@ describe("the model providers page lists the companies the API's targets reach (
       ].sort()
     );
     WITH_UNCHECKED.forEach((entry, index) => {
-      const note = view.querySelectorAll(".legalProviderEntry")[index]?.querySelector(".legalProviderPurposes .legalFactNote");
+      const note = view.querySelectorAll(".lg-prov")[index]?.querySelector("td .lg-sub");
       expect(note === null).toBe(entry.purposesConfirmed);
     });
     expect(WITH_UNCHECKED.some((entry) => !entry.purposesConfirmed)).toBe(true);
@@ -680,8 +690,8 @@ describe("the model providers page lists the companies the API's targets reach (
   ] as const)("shows the report check's line on the row that shows the synthesis check's: %s", (_build, companies) => {
     const register = providerRegister(companies);
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={register} />);
-    const entries = [...view.querySelectorAll(".legalProviderEntry")];
-    const showing = (line: string) => entries.flatMap((entry, index) => texts(entry.querySelectorAll(".legalProviderPurposes li")).includes(line) ? [register[index]!.key] : []);
+    const entries = [...view.querySelectorAll(".lg-prov")];
+    const showing = (line: string) => entries.flatMap((entry, index) => texts(entry.querySelectorAll("td li")).includes(line) ? [register[index]!.key] : []);
     const synthesisRows = showing(legalEnglish["legal.providers.purpose.synthesisCheck"]);
     expect(synthesisRows).toHaveLength(1);
     expect(showing(REPORT_CHECK_LINE)).toEqual(synthesisRows);
@@ -753,13 +763,18 @@ describe("the model providers page lists the companies the API's targets reach (
 describe("the US consumer health data page", () => {
   it("renders six numbered sections and the rights list", () => {
     const view = render(<LegalHealthBody legalCatalog={legalEnglish} />);
-    expect(texts(view.querySelectorAll(".legalSectionNo"))).toEqual(["01", "02", "03", "04", "05", "06"]);
-    expect(view.querySelectorAll(".legalSection li")).toHaveLength(3);
+    expect(texts(view.querySelectorAll(".secNo"))).toEqual(["01", "02", "03", "04", "05", "06"]);
+    // The three rights are three fact cards (kit `facts`).
+    expect(texts(view.querySelectorAll(".sec .facts > li"))).toEqual(
+      ["legal.health.s05.item1", "legal.health.s05.item2", "legal.health.s05.item3"].map((key) => (legalEnglish as Record<string, string>)[key])
+    );
   });
 });
 
 describe("the footers (15a full, 15b one line)", () => {
-  it("the one-line footer carries the seven legal links, cookie preferences, the report link and ANPC's SAL badge", () => {
+  // The redesign (build/app/kit.js footLine, fullFoot): both footers reach the seven legal pages through one "Legal" link to
+  // /legal, the first of them, whose own menu lists all seven ("lists the seven pages" above).
+  it("the one-line footer carries the legal pages' link, cookie preferences, the report link and ANPC's SAL badge", () => {
     const requests: Array<HTMLElement | null> = [];
     const unsubscribe = subscribeToPreferenceRequests((opener) => requests.push(opener));
     try {
@@ -768,38 +783,47 @@ describe("the footers (15a full, 15b one line)", () => {
       expect(footer).not.toBeNull();
       const links = [...(footer?.querySelectorAll("a") ?? [])];
       expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
-        .toEqual([...LEGAL_PAGES.map(({ href }) => href), "https://reclamatiisal.anpc.ro/"]);
+        .toEqual([LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
+      expect(LEGAL_PAGES[0]!.href).toBe("/legal");
       // While the site is in Beta: one "Report a problem" link, before cookie preferences.
       expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
-      const button = footer?.querySelector("button");
+      const button = footer?.querySelector(".footlIn > button");
       expect(button?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
-      act(() => button?.click());
+      expect(button?.previousElementSibling?.hasAttribute("data-report-problem")).toBe(true);
+      act(() => (button as HTMLElement | null | undefined)?.click());
       expect(requests).toEqual([button]);
       expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
-      expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe("Company details and contact");
+      expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe(chromeEnglish["chrome.legalPages"]);
     } finally {
       unsubscribe();
     }
   });
 
-  it("the full footer adds the company block, product links and the language switcher", () => {
+  it("the full footer adds the company block and product links, and no language or theme switch", () => {
     sessionStorage.setItem("debateai.support.offered.v1", "true");
     const view = render(<SiteFooter variant="full" />);
     const footer = view.querySelector("footer.siteFooterFull");
     expect(footer?.textContent).toContain("privacy@dezbatere.ro");
     expect(footer?.querySelector("a[href='mailto:privacy@dezbatere.ro']")).not.toBeNull();
     const hrefs = [...(footer?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));
-    expect(hrefs).toEqual(expect.arrayContaining(["/", "/help", "/settings", "/legal", ...LEGAL_PAGES.map(({ href }) => href)]));
-    expect(footer?.querySelector(".languageSwitcher")).not.toBeNull();
+    expect(hrefs).toEqual(expect.arrayContaining(["/", "/help", "/legal"]));
+    // The design's PRODUCT column (kit.fullFoot): Help, Pricing (while billing is on), Report a problem; no Settings.
+    expect(hrefs).not.toContain("/settings");
+    const product = [...(footer?.querySelector(".fNav > .fList")?.children ?? [])].map((item) => item.textContent);
+    expect(product).toEqual([chromeEnglish["chrome.help"], chromeEnglish["chrome.beta.report"]]);
+    // Owner, 28 Nov 2026: the language and the theme are the sticky top bar's at every width; no footer holds them.
+    expect(footer?.querySelector(".languageSwitcher")).toBeNull();
+    expect(footer?.querySelector("[data-mode-toggle]")).toBeNull();
   });
 
   it("the full footer's company block states the seller's facts from COMPANY, as /legal does, and no other town", () => {
     const view = render(<SiteFooter variant="full" />);
-    const company = view.querySelector("footer.siteFooterFull .siteFooterCompany");
+    const company = view.querySelector("footer.siteFooterFull address.fCo");
     const text = company?.textContent ?? "";
     expect(text).toContain(COMPANY.legalName);
     expect(text).toContain(`Registered office: ${COMPANY.registeredOffice}`);
-    expect(text).toContain(`CUI ${COMPANY.cui} · Trade Register no. ${COMPANY.tradeRegisterNo}`);
+    // The design's pair of codes: two parts of the catalogue's one line, side by side (kit.fullFoot .fPair).
+    expect(texts(company?.querySelector(".fPair")?.children ?? [])).toEqual([`CUI ${COMPANY.cui}`, `Trade Register no. ${COMPANY.tradeRegisterNo}`]);
     expect(COMPANY.cui).toBe("45935221");
     expect(COMPANY.tradeRegisterNo).toBe("J2022000426271");
     expect(company?.querySelector('a[href="tel:+40748793490"]')?.textContent).toBe(COMPANY.phone);
@@ -813,11 +837,11 @@ describe("the footers (15a full, 15b one line)", () => {
     }
   });
 
-  it("on a phone the full footer shows everything: the company's facts, the PRODUCT column with Pricing, every legal link, as 44px targets", () => {
-    const css = source("apps/ui/app/legal.css");
-    // Every 760px block, each from its opening brace to the matching close.
+  it("on a phone the full footer shows everything: the company's facts, the PRODUCT and LEGAL columns, as 44px targets", () => {
+    const css = source("apps/ui/app/design/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    // Every phone block (the design's 759px), each from its opening brace to the matching close.
     const phoneBlocks: string[] = [];
-    for (let at = css.indexOf("@media (max-width: 760px) {"); at >= 0; at = css.indexOf("@media (max-width: 760px) {", at + 1)) {
+    for (let at = css.indexOf("@media (max-width:759px){"); at >= 0; at = css.indexOf("@media (max-width:759px){", at + 1)) {
       let depth = 0;
       for (let index = css.indexOf("{", at); index < css.length; index += 1) {
         if (css[index] === "{") depth += 1;
@@ -829,13 +853,15 @@ describe("the footers (15a full, 15b one line)", () => {
     for (const block of phoneBlocks) {
       // Nothing of the footer's company block or columns is hidden there.
       for (const rule of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (/display:\s*none/.test(rule[2]!)) expect(rule[1], rule[1]).not.toMatch(/siteFooterCompany|siteFooterColumn/);
+        if (/display:\s*none/.test(rule[2]!)) expect(rule[1], rule[1]).not.toMatch(/\.(?:foot|fTop|fBrand|fCo|fNav|fList|fTrust|fGroup|footLine|footMeta)\b/);
       }
     }
     const phone = phoneBlocks.join("\n");
-    expect(phone).toMatch(/\.siteFooterColumn \.siteFooterLink \{[^}]*display: flex;[^}]*min-height: 44px;/);
-    expect(phone).toMatch(/\.siteFooterCompany \.siteFooterLink \{[^}]*display: inline-flex;[^}]*min-height: 44px;/);
-    expect(phone).toMatch(/\.siteFooterColumn ul:not\(\.siteFooterLegalGrid\) \{ display: grid; grid-template-columns: 1fr 1fr;/);
+    // Two columns side by side; each link a 44px target: 11px above and below a 1.5 line of 16px text (46px).
+    expect(phone).toMatch(/\.fNav\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);/);
+    expect(phone).toMatch(/\.fList a,\.fLink\{display:inline-block;padding:11px 0\}/);
+    expect(css).toMatch(/\.foot\{[^}]*line-height:1\.5/);
+    expect(11 * 2 + 16 * 1.5).toBeGreaterThanOrEqual(44);
   });
 
   it("names the /legal link for what the page holds, and labels the privacy policy as the GDPR text, in English and Romanian", () => {
@@ -854,11 +880,15 @@ describe("the footers (15a full, 15b one line)", () => {
     const layout = source("apps/ui/app/layout.tsx");
     expect(layout).toMatch(/\{children\}<\/AuthCatalogProvider>\s*<\/main>\s*<CookieConsent \/>\s*<SiteFooter variant="line" billing=\{await lineBilling\} \/>/);
     expect(layout).toContain("const lineBilling = lineFooterBilling();");
-    const css = source("apps/ui/app/legal.css");
-    expect(css).toMatch(/\.appShell:has\(\.siteFooterFull\) > \.siteFooterLine\s*\{\s*display: none;/);
+    // A page with the full footer (the design's .foot) has no one-line footer under it (app/design/shell.css).
+    const css = source("apps/ui/app/design/shell.css");
+    expect(css).toMatch(/\.appShell:has\(\.foot\) > \.footl\{display:none\}/);
+    expect(source("apps/ui/components/SiteFooter.tsx")).toContain('<footer className="foot siteFooterFull"');
+    expect(source("apps/ui/components/SiteFooter.tsx")).toContain('<footer className="footl siteFooterLine"');
   });
 
   it("the landing renders the full footer", () => {
+    // Owner, 28 Nov 2026: with no theme switch on its last line (the landing's top bar holds it at every width).
     expect(source("apps/ui/components/landing/LandingPage.tsx")).toMatch(/<SiteFooter variant="full" billing=\{footerBilling\} \/>/);
   });
 });

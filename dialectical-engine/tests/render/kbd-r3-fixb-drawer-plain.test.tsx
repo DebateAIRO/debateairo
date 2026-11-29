@@ -51,7 +51,7 @@ function drawer(v3: ContractNode): ReactElement {
 }
 const visibleText = (container: HTMLElement): string => {
   const copy = container.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll(".srOnly").forEach((element) => element.remove());
+  copy.querySelectorAll(".srOnly, .sr").forEach((element) => element.remove());
   return copy.textContent ?? "";
 };
 
@@ -70,19 +70,18 @@ describe("B1: the drawer's score lines carry no ids, enum names or jargon", () =
     }
   });
 
-  it("a rounded percentage: its detail sentence shows under the table; an exact one adds nothing", async () => {
+  it("a rounded percentage shows nothing: the redesign shows no numbers about the debate, nor their rounding sentence", async () => {
+    // The redesign's argument drawer (build/app/screens/15-classic.js `pointDrawer`) shows no score: the base score and
+    // final strength rows went, and with them the sentence that explained a rounded one.
     const base = buildFairShapedAnswer().nodes[0]! as ContractNode;
     const v3: ContractNode = { ...base, base_score: { ...base.base_score, value: 0.6234917 } };
     const container = await render(drawer(v3));
     const rounded = v3ScorePercentage(0.6234917).detail;
     const exact = v3ScorePercentage(v3.final_strength!.value).detail;
-    const table = container.querySelector("[data-drawer-section-table]")!;
-    const lines = [...container.querySelectorAll(".drawerFindingText")].filter((line) => !table.contains(line));
-    expect(lines.map((line) => line.textContent)).toContain(rounded);
+    expect(visibleText(container)).not.toContain(rounded);
     expect(visibleText(container)).not.toContain(exact);
-    // The line explains the base-score cell, which carries the AI mark; so does the line.
-    const line = lines.find((candidate) => candidate.textContent === rounded)!;
-    expect(line.getAttribute("data-ai-generated")).toBe("true");
+    expect(visibleText(container)).not.toMatch(/\d\s?%/u);
+    expect(container.querySelector("[data-drawer-section-table]")).not.toBeNull();
   });
 
   it("two exact percentages: no line under the table at all", async () => {

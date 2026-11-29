@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Javna razprava · avtor: {author} · objavljeno {date}",
   "public.badges.heading": "Značke",
   "public.residualObjections.heading": "Preostali ugovori",
   "public.overview.verdictUnavailable": "RAZSODBA NI NA VOLJO",
@@ -305,5 +304,6 @@
   "public.moderation.place.SNAPSHOT": "V sami razpravi, na mestu {pointer}",
   "public.moderation.place.UPDATE": "V prispevku, na mestu {pointer}",
   "public.moderation.place.REPORT": "V poročilu, na mestu {pointer}",
-  "public.moderation.routes": "Če želite to odločitev izpodbijati, v šestih mesecih odgovorite na naše e-poštno sporočilo ali pišite na office@dezbatere.ro: pregledala jo bo oseba, ki pri odločitvi ni sodelovala. Obrnete se lahko tudi na certificirani organ za izvensodno reševanje sporov ali na sodišče."
+  "public.moderation.routes": "Če želite to odločitev izpodbijati, v šestih mesecih odgovorite na naše e-poštno sporočilo ali pišite na office@dezbatere.ro: pregledala jo bo oseba, ki pri odločitvi ni sodelovala. Obrnete se lahko tudi na certificirani organ za izvensodno reševanje sporov ali na sodišče.",
+  "public.header.byline": "Javna razprava, avtor: {author}, objavljeno {date}"
 }

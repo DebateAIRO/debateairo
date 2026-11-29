@@ -985,5 +985,15 @@
   "v4.digPaths.overlapCombine": "まとめる",
   "v4.digPaths.keepApart": "分けたままにする",
   "v4.digPaths.full": "1回の掘り下げで調べられる道筋は最大7件です。選んだ項目のうち2つをまとめるか、1つを外してください。",
-  "v4.digPaths.ownTooLong": "あなたの見解は、道筋にするには長すぎます。1,000文字未満にしてください。"
+  "v4.digPaths.ownTooLong": "あなたの見解は、道筋にするには長すぎます。1,000文字未満にしてください。",
+  "v4.report.onThisPage": "このページの内容",
+  "v4.report.asideLabel": "このレポート",
+  "v4.investigation.versionWrittenLine": "バージョン {n}、{date}作成",
+  "v4.dig.shareLine.PERSON_DAY": "今日の利用枠の最大{percent}%。このあともレポートを完成できます。",
+  "v4.dig.shareLine.PERSON_WEEK": "今週の利用枠の最大{percent}%。このあともレポートを完成できます。",
+  "v4.dig.shareLine.PERSON_MONTH": "今月の利用枠の最大{percent}%。このあともレポートを完成できます。",
+  "v4.public.ownKnowledge": "AI自身の知識による、別のAIが確認済み",
+  "v4.public.signedOut.logIn": "ログイン",
+  "v4.public.source.opens": "新しいタブで開きます",
+  "v4.public.openQuestions": "未解決の問い"
 }

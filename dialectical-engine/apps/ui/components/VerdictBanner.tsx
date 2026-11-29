@@ -5,6 +5,8 @@ import type { LiveVerdictState, VerdictSummary } from "@/lib/types";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import debateDrawersEnglish from "@/messages/en/debateDrawers.json";
 import debateChromeEnglish from "@/messages/en/debateChrome.json";
+import { Note } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
 
 // OWNER WORDING — approve before R2b's upload (Q1 ships live, engine 1 included). Q1 option 1: CONTESTED's word becomes the locale's
 // close-call word, and SPLIT takes the old "Contested" word.
@@ -93,65 +95,67 @@ export function VerdictBanner({
     ? STATE_SENTENCE_KEYS[verdict.verdictState] : null;
   const stateSentence = stateSentenceKey ? t(catalog, stateSentenceKey) : null;
 
+  // A caveat line reads "Caveat — what: why"; the design writes no long dashes, so its parts are the note's title and text.
+  const caveat = (key: string) => {
+    const [title, ...rest] = t(catalog, key).split(/\s+[—–]\s+/u);
+    return rest.length === 0
+      ? <Note kind="quiet" key={key} className="verdictCaveat">{title}</Note>
+      : <Note kind="quiet" key={key} className="verdictCaveat" title={title}>{rest.join(" ")}</Note>;
+  };
+
+  // Shown only when NEXT_PUBLIC_VERDICT_FIRST_UI is on (off by default): the design's panel, a tag for the band, the
+  // claim, its caveats as quiet notes, and the four technical rows in a fold.
   return (
     <section
-      className="verdictBanner"
+      className="panel stack g12 verdictBanner"
       aria-label={t(catalog, "debateDrawers.verdict.title")}
       data-verdict-band={verdict.verdictBand}
       data-verdict-state={verdict.verdictState}
       data-ai-generated="true"
     >
-      <div className="verdictBannerHead">
-        <span className="verdictBadge" data-verdict-band={verdict.verdictBand}>
+      <div className="row g12">
+        <h2 className="h-sec">{t(catalog, "debateDrawers.verdict.title")}</h2>
+        <span className="tag line verdictBadge" data-verdict-band={verdict.verdictBand}>
           {bandLabel}
         </span>
-        <span className="verdictThresholdsVersion">{verdict.verdictThresholdsVersion}</span>
+        <span className="sm mut">{verdict.verdictThresholdsVersion}</span>
       </div>
-      <p className="verdictClaimLanguage">{verdict.claimLanguage}</p>
-      {stateSentence ? <p className="verdictCaveat">{stateSentence}</p> : null}
-      {verdict.caveats?.map((caveat) => {
-        if (caveat.code === "evidence_unverified") {
-          return (
-            <p key={caveat.code} className="verdictCaveat">
-              {t(catalog, "debateDrawers.verdict.evidenceUnverifiedCaveat")}
-            </p>
-          );
-        }
-        if (caveat.code === "claim_type_unknown") {
-          return (
-            <p key={caveat.code} className="verdictCaveat">
-              {t(catalog, "debateDrawers.verdict.claimTypeUnknownCaveat")}
-            </p>
-          );
-        }
+      <p className="q verdictClaimLanguage">{verdict.claimLanguage}</p>
+      {stateSentence ? <p className="t2 verdictCaveat">{stateSentence}</p> : null}
+      {verdict.caveats?.map((each) => {
+        if (each.code === "evidence_unverified") return caveat("debateDrawers.verdict.evidenceUnverifiedCaveat");
+        if (each.code === "claim_type_unknown") return caveat("debateDrawers.verdict.claimTypeUnknownCaveat");
         return null;
       })}
-      <details className="verdictDetails">
-        <summary>{t(catalog, "debateDrawers.verdict.details")}</summary>
-        <span className="verdictDetailRow">
-          {typeof verdict.basis.dialecticalStrength === "number" && verdict.basis.semanticsVersion
-            ? formatDialecticalSupport(verdict.basis.dialecticalStrength, verdict.basis.semanticsVersion, debateChromeCatalog)
-            : t(catalog, "debateDrawers.common.notAvailable")}
-        </span>
-        <span className="verdictDetailRow">
-          {t(catalog, "debateDrawers.verdict.verificationStatus", {
-            status: verdict.basis.verificationStatus ?? t(catalog, "debateDrawers.common.notAvailable")
-          })}
-        </span>
-        <span className="verdictDetailRow">
-          {t(catalog, "debateDrawers.verdict.judgeScoreCoverage", {
-            coverage: typeof verdict.basis.tauCoverage === "number"
-              ? verdict.basis.tauCoverage
-              : t(catalog, "debateDrawers.common.notAvailable")
-          })}
-        </span>
-        <span className="verdictDetailRow">
-          {t(catalog, "debateDrawers.verdict.convergence", {
-            version: verdict.basis.semanticsVersion ?? t(catalog, "debateDrawers.common.notAvailable"),
-            convergence: formatConvergence(catalog, verdict.basis.convergence)
-          })}
-        </span>
-      </details>
+      <div className="cl-folds">
+        <Fold head={<span className="sm">{t(catalog, "debateDrawers.verdict.details")}</span>}>
+          <div className="stack g4 sm t2">
+            <span className="verdictDetailRow">
+              {typeof verdict.basis.dialecticalStrength === "number" && verdict.basis.semanticsVersion
+                ? formatDialecticalSupport(verdict.basis.dialecticalStrength, verdict.basis.semanticsVersion, debateChromeCatalog)
+                : t(catalog, "debateDrawers.common.notAvailable")}
+            </span>
+            <span className="verdictDetailRow">
+              {t(catalog, "debateDrawers.verdict.verificationStatus", {
+                status: verdict.basis.verificationStatus ?? t(catalog, "debateDrawers.common.notAvailable")
+              })}
+            </span>
+            <span className="verdictDetailRow">
+              {t(catalog, "debateDrawers.verdict.judgeScoreCoverage", {
+                coverage: typeof verdict.basis.tauCoverage === "number"
+                  ? verdict.basis.tauCoverage
+                  : t(catalog, "debateDrawers.common.notAvailable")
+              })}
+            </span>
+            <span className="verdictDetailRow">
+              {t(catalog, "debateDrawers.verdict.convergence", {
+                version: verdict.basis.semanticsVersion ?? t(catalog, "debateDrawers.common.notAvailable"),
+                convergence: formatConvergence(catalog, verdict.basis.convergence)
+              })}
+            </span>
+          </div>
+        </Fold>
+      </div>
     </section>
   );
 }

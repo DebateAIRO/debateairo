@@ -53,7 +53,7 @@ describe("R2 honesty panel: how the answers compared", () => {
     expect(text).toContain(fill(en["misc.answerHonesty.comparison.chosen"]!, { chose: 2, counted: 2 }));
     expect(text).toContain(fill(en["misc.answerHonesty.comparison.chosen"]!, { chose: 0, counted: 2 }));
     // The score is a bar, never a printed number.
-    expect(html.match(/<meter class="drawerComparisonMeter"/gu)).toHaveLength(2);
+    expect(html.match(/<meter class="cl-meter"/gu)).toHaveLength(2);
     expect(html).toContain(`aria-label="${en["misc.answerHonesty.comparison.strength"]}"`);
     // Screen readers hear the word, never the number (ruling PF-R2b4.7 (b); the owner may choose otherwise at O1).
     expect(html.split(`aria-valuetext="${en["misc.answerHonesty.comparison.strength"]}"`)).toHaveLength(3);
@@ -74,7 +74,7 @@ describe("R2 honesty panel: how the answers compared", () => {
     ] } });
     const text = visible(html);
     const section = html.slice(html.indexOf(`aria-label="${en["misc.answerHonesty.comparison.title"]}"`));
-    const items = [...section.slice(0, section.indexOf("</section>")).matchAll(/<li class="drawerFindingItem">(.*?)<\/li>/gsu)]
+    const items = [...section.slice(0, section.indexOf("</section>")).matchAll(/<li data-honesty-item="true">(.*?)<\/li>/gsu)]
       .map((match) => visible(match[1]!));
     expect(items).toHaveLength(2);
     expect(items[0]).toContain("The position claim under test.");
@@ -86,7 +86,7 @@ describe("R2 honesty panel: how the answers compared", () => {
     expect(items[1]).toContain(fill(en["misc.answerHonesty.comparison.chosen"]!, { chose: 1, counted: 3 }));
     expect(text.split(en["misc.answerHonesty.comparison.sameAnswer"]!)).toHaveLength(2);
     // Each answer keeps its own bar; every choice was counted, so no "does not count" sentence.
-    expect(html.match(/<meter class="drawerComparisonMeter"/gu)).toHaveLength(3);
+    expect(html.match(/<meter class="cl-meter"/gu)).toHaveLength(3);
     expect(text).not.toContain(en["misc.answerHonesty.comparison.notCounted"]);
   });
 
@@ -109,6 +109,6 @@ describe("R2 honesty panel: how the answers compared", () => {
     const en = catalog("en", "misc");
     const html = drawer(answerWith(undefined));
     expect(visible(html)).not.toContain(en["misc.answerHonesty.comparison.title"]);
-    expect(html).not.toContain("drawerComparisonMeter");
+    expect(html).not.toContain("cl-meter");
   });
 });

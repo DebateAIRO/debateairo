@@ -34,10 +34,9 @@ const SIGN_IN = "/login?next=%2F%3Ftab%3Dpublic";
 const WORDS = { en: upvoteMessageCatalog(enHome), ro: upvoteMessageCatalog(roHome) };
 type Answer = Readonly<{ voted: boolean; vote_count: number }>;
 type Send = (publicRef: string, vote: boolean) => Promise<Answer>;
+// The card's words beside the box, as the library hands them in (the redesign's public card: its question is the one link).
 const row = (): ReactNode => (
-  <a className="libRow" href={`/public/debate/${REF}`} data-library-row data-bezel="shell">
-    <div className="libRowCore" data-bezel="core"><div className="libRowBody"><div className="libRowClaim" id="claim-1">Is tea better than coffee?</div></div></div>
-  </a>
+  <div className="grow"><h2 className="q" id="claim-1"><a className="cardLink" href={`/public/debate/${REF}`}>Is tea better than coffee?</a></h2></div>
 );
 
 let root: Root | undefined;
@@ -61,10 +60,14 @@ async function mount(props: Partial<{ ref: string; count: number; voted: boolean
   });
 }
 const button = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>("button[data-library-vote]")!;
-const shown = (): string => host!.querySelector(".libVoteCount")!.textContent ?? "";
+/** The number the box shows: of its two numbers (without and with the reader's vote), the one its pressed state rolls to. */
+const shown = (): string => {
+  const numbers = [...host!.querySelectorAll(".voteN > span")];
+  return numbers[button().getAttribute("aria-pressed") === "true" ? 1 : 0]!.textContent ?? "";
+};
 const pressed = (): string | null => button().getAttribute("aria-pressed");
 const name = (): string | null => button().getAttribute("aria-label");
-const note = (): HTMLElement | null => host!.querySelector<HTMLElement>("p.libVoteNote");
+const note = (): HTMLElement | null => host!.querySelector<HTMLElement>("p.lb-voteNote");
 const press = (): Promise<void> => act(async () => { button().click(); });
 /** The layout's always-mounted live region (apps/ui/app/layout.tsx:160), which announce() writes 50 ms after it is asked. */
 async function said(region: HTMLElement): Promise<string> {
@@ -84,22 +87,23 @@ function neverSwitchedOff(): void {
 }
 
 describe("the vote box of a public row", () => {
-  it("is a real button beside the row's link, never inside it, and leaves the link as it was given", async () => {
+  it("is a real button at the start of the card, beside the card's link, never inside it, and leaves the words as they were given", async () => {
     await mount();
-    const wrapper = host!.firstElementChild!;
-    expect(`${wrapper.tagName}.${wrapper.className}`).toBe("DIV.libVoteRow");
-    expect([...wrapper.children].map((child) => child.tagName)).toEqual(["BUTTON", "A"]);
+    // The redesign's public card (build/app/screens/20-lists-report.js): the list's cell, the card, the box first, the words beside it.
+    const cell = host!.firstElementChild!;
+    expect(cell.tagName).toBe("LI");
+    const card = cell.firstElementChild!;
+    expect(`${card.tagName}.${card.className}`).toBe("ARTICLE.card side lb-pub");
+    expect([...card.children].map((child) => child.tagName)).toEqual(["BUTTON", "DIV"]);
     expect(button().type).toBe("button");
-    expect(button().className).toBe("libVote");
+    expect(button().className).toBe("vote");
     expect(button().closest("a")).toBeNull();
     expect(host!.querySelector("a button")).toBeNull();
-    for (const element of [wrapper, button()]) {
-      expect(element.hasAttribute("data-library-row")).toBe(false);
-      expect(element.hasAttribute("data-bezel")).toBe(false);
-    }
+    expect(button().hasAttribute("data-library-row")).toBe(false);
     expect(host!.querySelectorAll("[data-library-row]")).toHaveLength(1);
-    expect(host!.querySelector("a.libRow")!.outerHTML).toBe(renderToStaticMarkup(row()));
-    expect([...button().children].map((child) => `${child.tagName.toLowerCase()}.${child.getAttribute("class")}`)).toEqual(["svg.libVoteArrow", "span.libVoteCount"]);
+    expect(card.querySelector(":scope > .grow")!.outerHTML).toBe(renderToStaticMarkup(row()));
+    expect([...button().children].map((child) => `${child.tagName.toLowerCase()}.${child.getAttribute("class") ?? ""}`)).toEqual(["svg.", "span.voteN"]);
+    expect(button().querySelector(".voteN")!.getAttribute("aria-hidden")).toBe("true");
     const arrow = button().querySelector("svg")!;
     expect([arrow.getAttribute("aria-hidden"), arrow.getAttribute("focusable"), arrow.getAttribute("viewBox")]).toEqual(["true", "false", "0 0 24 24"]);
     expect(host!.querySelector("[role=status]")).toBeNull();
@@ -170,7 +174,7 @@ describe("the vote box of a public row", () => {
     expect(note()!.textContent).toBe("Your vote could not be saved. Try again.");
     expect(note()!.querySelector("a")).toBeNull();
     expect(host!.querySelectorAll("[role=status]")).toHaveLength(1);
-    expect([...host!.firstElementChild!.children].map((child) => child.tagName)).toEqual(["BUTTON", "A", "P"]);
+    expect([...host!.firstElementChild!.children].map((child) => child.tagName)).toEqual(["ARTICLE", "P"]);
     neverSwitchedOff();
   });
   it("a failed withdrawal puts the vote back, in Romanian words", async () => {
@@ -219,7 +223,7 @@ describe("the vote box of a public row", () => {
     await press();
     expect(send).not.toHaveBeenCalled();
     expect([pressed(), shown()]).toEqual(["false", "4"]);
-    expect(host!.querySelectorAll("p.libVoteNote")).toHaveLength(1);
+    expect(host!.querySelectorAll("p.lb-voteNote")).toHaveLength(1);
     expect(note()!.getAttribute("role")).toBe("status");
     expect([...note()!.querySelectorAll("a")].map((link) => [link.getAttribute("href"), link.textContent])).toEqual([[SIGN_IN, "Sign in to upvote"]]);
     expect(note()!.textContent).toBe("Sign in to upvote");

@@ -112,5 +112,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "O que poderia inverter esta conclusão",
   "misc.model.houseUnavailable": "Criador não registado",
   "misc.model.noRecordedHouse": "Não está registado nenhum criador para este argumento.",
-  "misc.scoring.unavailable": "A interface de pontuação não está disponível."
+  "misc.scoring.unavailable": "A interface de pontuação não está disponível.",
+  "misc.staff.onThisPage": "Nesta página",
+  "misc.staff.yourAccess": "O seu acesso",
+  "misc.staff.whoMayBuy": "Quem pode comprar",
+  "misc.staff.openBelow": "Aberto abaixo",
+  "misc.staff.queue": "Pedidos em espera, os mais antigos primeiro",
+  "misc.staff.auditEvent": "Evento",
+  "misc.staff.auditWhen": "Quando",
+  "misc.staff.auditNotification": "Notificação"
 }

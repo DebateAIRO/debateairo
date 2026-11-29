@@ -45,7 +45,9 @@ export default async function SignUpPage() {
     return (
       <AuthShell
         eyebrow={t(catalog, "auth.signUp.eyebrow")}
-        title={t(catalog, "auth.signUp.title")}
+        title={t(catalog, "auth.signUp.eyebrow")}
+        say={t(catalog, "auth.signUp.title")}
+        icon="user"
         description={t(catalog, "auth.signUp.countryUnavailable")}
         footer={null}
       >

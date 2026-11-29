@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DebateNode } from "../../apps/ui/lib/types.js";
 import { DebateSplit } from "../../apps/ui/components/DebateSplit.js";
 import { DebateMap } from "../../apps/ui/components/DebateMap.js";
-import { CanvasViewport } from "../../apps/ui/components/CanvasViewport.js";
+import { DebateCanvas } from "../../apps/ui/components/DebateCanvas.js";
 
 function node(id: string, claim: string, nodeType: DebateNode["node_type"], children: DebateNode[] = []): DebateNode {
   return {
@@ -90,43 +90,43 @@ describe("Split moves focus only when the reader picks a claim", () => {
     await render(<SplitPage rootId="run:live" />);
     elsewhere.focus();
     await render(<SplitPage rootId="answer:settled" />);
-    expect(host.querySelector(".splitFocusRootClaim")).not.toBeNull();
+    expect(host.querySelector(".cl-sp-root [data-split-focus-heading]")).not.toBeNull();
     expect(document.activeElement).toBe(elsewhere);
   });
 
   it("moves focus to the chosen claim's heading when the reader picks it", async () => {
     await render(<SplitPage rootId="run:live" />);
-    const focusButton = [...host.querySelectorAll<HTMLButtonElement>("button.nodeCtrl.focus")][0]!;
+    const focusButton = [...host.querySelectorAll<HTMLButtonElement>("button.cl-a.go")][0]!;
     focusButton.focus();
     await act(async () => focusButton.click());
-    const heading = host.querySelector<HTMLElement>(".splitFocusClaim")!;
+    const heading = host.querySelector<HTMLElement>(".cl-focus [data-split-focus-heading]")!;
     expect(heading.textContent).toBe("A supporting claim.");
     expect(document.activeElement).toBe(heading);
   });
 });
 
 describe("the Map is one Tab stop, walked with the arrow keys", () => {
-  it("keeps one wedge in the tab order and moves it with the arrows, Home and End", async () => {
+  it("keeps one box in the tab order and moves it with the arrows, Home and End", async () => {
     const onOpenSplit = vi.fn();
     await render(<DebateMap root={tree("root")} onOpenSplit={onOpenSplit} />);
-    const segments = [...host.querySelectorAll<SVGElement>('.mapStage [role="button"]')];
-    const hub = host.querySelector<SVGElement>('circle[role="button"]')!;
+    const segments = [...host.querySelectorAll<HTMLButtonElement>("button.cl-cell")];
+    const hub = host.querySelector<HTMLButtonElement>("button.cl-cell.root")!;
     const tabStops = () => segments.filter((segment) => segment.getAttribute("tabindex") === "0");
     expect(tabStops()).toEqual([hub]);
 
     act(() => hub.focus());
     key(hub, { key: "ArrowRight" });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Pro: A supporting claim.");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("For: A supporting claim.");
     expect(tabStops()).toEqual([document.activeElement]);
 
     key(document.activeElement!, { key: "ArrowDown" });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Con: A rebuttal.");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Against: A rebuttal.");
     key(document.activeElement!, { key: "End" });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Con: An opposing claim.");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Against: An opposing claim.");
     key(document.activeElement!, { key: "ArrowRight" });
     expect(document.activeElement).toBe(hub);
     key(hub, { key: "ArrowLeft" });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Con: An opposing claim.");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Against: An opposing claim.");
     key(document.activeElement!, { key: "Home" });
     expect(document.activeElement).toBe(hub);
 
@@ -136,80 +136,33 @@ describe("the Map is one Tab stop, walked with the arrow keys", () => {
   });
 });
 
-describe("the Tree zooms from the keyboard while its zoom cluster stays hidden", () => {
-  function Canvas() {
-    return (
-      <CanvasViewport layoutWidth={2000} layoutHeight={800} stickyControl={null}>
-        <div className="nodeWrap">
-          <button type="button" data-card-button>Details</button>
-          <input aria-label="note" data-card-input />
-        </div>
-      </CanvasViewport>
-    );
-  }
+describe("the Tree is a region the keyboard reaches", () => {
+  /*
+   * The redesign (28 Nov 2026, 15-classic `tree`): the Tree is the design's static tree in its tray, no longer a
+   * pan-and-zoom canvas, so it has no zoom keys. Every card's own buttons are Tab stops. A tree deeper than the
+   * design's two levels keeps each card's width and its tray scrolls sideways: the tray is then a named Tab stop,
+   * so a keyboard can scroll it.
+   */
+  const canvas = (rootNode: DebateNode) => (
+    <DebateCanvas root={rootNode} expanded={new Set()} selectedNodeId={null} showSetAside onOpenNode={() => undefined} onChallengeNode={() => undefined} onToggleExpand={() => undefined} />
+  );
+  const surface = () => host.querySelector<HTMLElement>('section[aria-label="Tree"]')!;
 
-  const surface = () => host.querySelector<HTMLElement>(".canvas")!;
+  it("is a named region whose cards hold the controls; at two levels it scrolls with the page", async () => {
+    await render(canvas(tree("root")));
+    expect(surface()).not.toBeNull();
+    expect(surface().tabIndex).toBe(-1);
+    expect(surface().querySelectorAll('[data-node-id] button[id^="canvas-details-"]')).toHaveLength(3);
+    expect(surface().querySelectorAll('button[id^="canvas-challenge-"]')).toHaveLength(3);
+  });
 
-  it("is a named Tab stop that describes its zoom keys", async () => {
-    await render(<Canvas />);
+  it("becomes a Tab stop when a deeper tree scrolls sideways", async () => {
+    const deep = node("root", "The root claim.", "ROOT_CLAIM", [
+      node("node:pro", "A supporting claim.", "PRO", [node("node:pro-con", "A rebuttal.", "CON", [node("node:deep", "A reply to the rebuttal.", "PRO")])])
+    ]);
+    await render(canvas(deep));
     expect(surface().tabIndex).toBe(0);
-    expect(surface().getAttribute("role")).toBe("region");
+    expect(surface().classList.contains("cl-wide")).toBe(true);
     expect(surface().getAttribute("aria-label")).toBe("Tree");
-    expect(surface().getAttribute("aria-keyshortcuts")).toBe("Plus - 0 1");
-    expect(document.getElementById(surface().getAttribute("aria-describedby")!)?.textContent).toBe(
-      "Zoom in +, Zoom out −, Fit whole tree (overview) 0, Reset zoom to 1:1 1"
-    );
-  });
-
-  it("zooms in and out with + and -, resets with 1, fits with 0, and announces the level", async () => {
-    await render(<Canvas />);
-    const status = host.querySelector('[role="status"]')!;
-    key(surface(), { key: "1" });
-    expect(surface().dataset.zoom).toBe("1.0000");
-    expect(status.textContent).toBe("100%");
-    key(surface(), { key: "+" });
-    expect(surface().dataset.zoom).toBe("1.1000");
-    expect(status.textContent).toBe("110%");
-    // From a card's own control too: the keys bubble to the canvas.
-    key(host.querySelector("[data-card-button]")!, { key: "-" });
-    expect(surface().dataset.zoom).toBe("1.0000");
-    key(surface(), { key: "0" });
-    expect(surface().dataset.fitPolicy).toBe("overview-auto");
-  });
-
-  it("leaves typing, modified keys and other keys alone", async () => {
-    await render(<Canvas />);
-    key(surface(), { key: "1" });
-    const typing = key(host.querySelector("[data-card-input]")!, { key: "+" });
-    expect(typing.defaultPrevented).toBe(false);
-    const pageZoom = key(surface(), { key: "+", ctrlKey: true });
-    expect(pageZoom.defaultPrevented).toBe(false);
-    const other = key(surface(), { key: "a" });
-    expect(other.defaultPrevented).toBe(false);
-    expect(surface().dataset.zoom).toBe("1.0000");
-  });
-
-  // jsdom applies no CSS. In a browser the overview band hides card controls, but only on cards
-  // without focus inside them (globals.css, keyboard audit 2026-11-12; kbd-r2-deb-css pins the
-  // rule), so this is the button a keyboard user was on when they pressed 0 to fit the tree.
-  it("lets Enter on a card's button activate it while the tree is fitted, instead of zooming", async () => {
-    await render(<Canvas />);
-    key(surface(), { key: "0" });
-    const fitted = surface().dataset.zoom;
-    expect(Number(fitted)).toBeLessThan(0.5);
-    const onClick = vi.fn();
-    const button = host.querySelector<HTMLButtonElement>("[data-card-button]")!;
-    button.addEventListener("click", onClick);
-    // A keyboard-made click carries detail 0; a pointer click carries 1 and still zooms to the card.
-    act(() => {
-      button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
-    });
-    expect(onClick).toHaveBeenCalledTimes(1);
-    expect(surface().dataset.zoom).toBe(fitted);
-    act(() => {
-      button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-    });
-    expect(onClick).toHaveBeenCalledTimes(1);
-    expect(surface().dataset.zoom).toBe("1.0000");
   });
 });

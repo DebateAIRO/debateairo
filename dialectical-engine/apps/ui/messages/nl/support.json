@@ -71,5 +71,12 @@
   "support.aiBanner": "Antwoorden worden door AI gegenereerd, zijn machineleesbaar gemarkeerd en kunnen fout zijn.",
   "support.cookiePreferences": "Cookies die we opslaan",
   "support.recoverAccount": "Je account herstellen",
-  "support.countryUnavailable": "Dialectical Engine is nog niet beschikbaar in uw land."
+  "support.countryUnavailable": "Dialectical Engine is nog niet beschikbaar in uw land.",
+  "support.docsGuide": "Documentatie, producthandleiding",
+  "support.youAsked": "U vroeg:",
+  "support.viewSourceNamed": "Bron bekijken: {source}",
+  "support.helpUnavailableTitle": "De hulp kon niet worden geladen.",
+  "support.helpUnavailableText": "Laad de pagina opnieuw om het nog eens te proberen.",
+  "support.writing": "Antwoord wordt geschreven",
+  "support.replyWaiting": "Er wacht een antwoord op u"
 }

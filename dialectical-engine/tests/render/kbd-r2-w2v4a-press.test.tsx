@@ -148,10 +148,10 @@ async function mount(question = QUESTION): Promise<HTMLDivElement> {
 
 const buttons = (): HTMLButtonElement[] => [...host!.querySelectorAll("button")];
 const button = (name: string): HTMLButtonElement | undefined => buttons().find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const justButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4AskJust")!;
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const justButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4AskJust")!;
 const field = (): HTMLTextAreaElement => host!.querySelector("textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
 const consentOpen = (): boolean => document.querySelector('[data-dialog="sensitive-data-consent"]') !== null;
 const helpOpen = (): boolean => document.querySelector('[data-dialog="crisis-support"]') !== null;
 
@@ -192,10 +192,10 @@ async function key(init: KeyboardEventInit & { keyCode?: number }): Promise<bool
 }
 
 async function agree(): Promise<void> {
-  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] .policyPrimary')!);
+  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] [data-part="agree"]')!);
 }
 async function decline(): Promise<void> {
-  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] .sensitiveConsentDecline')!);
+  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] [data-part="decline"]')!);
 }
 
 /** Next with the consent already given: step 2 opens. */
@@ -218,11 +218,11 @@ async function keyPress(target: HTMLElement): Promise<void> {
   await settle();
 }
 async function keyDecline(): Promise<void> {
-  await keyPress(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] .sensitiveConsentDecline')!);
+  await keyPress(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] [data-part="decline"]')!);
   await guardSettled();
   await settle();
 }
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 /** The next Tab stop after `from` among the page's buttons, links and fields (jsdom has no Tab). */
 function nextStop(from: Element): Element | undefined {
   const all = [...document.querySelectorAll<HTMLElement>("button, a[href], textarea, input")]
@@ -231,7 +231,9 @@ function nextStop(from: Element): Element | undefined {
 }
 
 describe("V4A-1: a press that ends without moving on hands focus back to the pressed button", () => {
-  it("Next, consent declined: focus is on Next again (switched off while the window was up); the next Tab is 'Show it again'", async () => {
+  // The redesign (10-ask.js Ask): Next and "Just answer it" are one row, and the declined line sits right under that row, so
+  // the Tab order follows the page: Next, "Just answer it", then "Show it again".
+  it("Next, consent declined: focus is on Next again (switched off while the window was up); 'Show it again' comes right after the row", async () => {
     await mount();
     await keyPress(nextButton());
     expect(consentOpen()).toBe(true);
@@ -239,7 +241,8 @@ describe("V4A-1: a press that ends without moving on hands focus back to the pre
     await keyDecline();
     expect(consentOpen()).toBe(false);
     expect(document.activeElement).toBe(nextButton());
-    expect(nextStop(nextButton())?.textContent).toBe(CATALOG["v4.ask.consentShowAgain"]);
+    expect(nextStop(nextButton())?.textContent).toBe(CATALOG["v4.ask.justAnswer"]);
+    expect(nextStop(justButton())?.textContent).toBe(CATALOG["v4.ask.consentShowAgain"]);
   });
 
   it("Next, consent window closed with Escape: the same", async () => {

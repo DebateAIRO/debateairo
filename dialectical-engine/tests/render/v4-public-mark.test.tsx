@@ -81,9 +81,14 @@ describe("the globe line", () => {
     expect(line()).toBeNull();
   });
 
-  it("public: \"Public · See its page · Copy link\"; Copy link copies the page's own address and says so", async () => {
+  it("public: \"Public\", \"See its page\", \"Copy link\"; Copy link copies the page's own address and says so", async () => {
     await show({ kind: "PUBLIC", publicRef: REF });
-    expect(line()!.textContent).toBe("Public · See its page · Copy link");
+    // The redesign (18-public-help.js .pd-by): the globe in a pair tile, then the parts set apart by the row's gap, with no
+    // middle dots between them (the design's rule); not on paper.
+    expect(line()!.textContent).toBe("Public See its page Copy link");
+    expect(line()!.classList.contains("pd-by")).toBe(true);
+    expect(line()!.classList.contains("mp-sNoPrint")).toBe(true);
+    expect(line()!.querySelector(".tile.pair.sm")!.getAttribute("aria-hidden")).toBe("true");
     expect(line()!.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
     expect(line()!.querySelector("a")!.getAttribute("href")).toBe(`/public/debate/${REF}`);
     await act(async () => { buttonNamed(CATALOG["v4.publicMark.copyLink"]!, host!).click(); });
@@ -197,14 +202,14 @@ describe("on the map", () => {
     await settle();
     expect(visibility.read).toHaveBeenCalledWith(runId);
     const mark = page().querySelector(".v4PublicMark")!;
-    expect(mark.textContent).toBe("Public · See its page · Copy link");
+    expect(mark.textContent).toBe("Public See its page Copy link");
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
     expect(panel().querySelector("[data-public-will-be]")!.textContent).toBe("This will be public.");
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
     await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
     // dig-f4: the tray shows from the second pick; with two it says the dig adds to the public debate (public-f26).
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
     expect(tray()!.textContent).toContain("This adds to your public debate.");
   });
 

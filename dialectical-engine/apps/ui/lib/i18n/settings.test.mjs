@@ -149,7 +149,8 @@ test("server settings routes load settings while client controls receive their c
   // Review F2 (REV-FIX-CATALOGS): the page also serves the newDebate catalogue
   // so the AuthGate's session check ("One moment…") paints in the reader's language.
   assert.match(page, /loadNamespace\(locale, "newDebate"\)/);
-  assert.match(page, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{billing\.testMode\} \/>/);
+  // 2026-11-28 redesign: the one plans read also gives each plan's quota line (`allowances`), beside the test mode.
+  assert.match(page, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} \/>/);
 
   for (const path of ["app/ai-transparency/page.tsx", "app/admin/workers/page.tsx"]) {
     assert.match(sources.get(path), /loadNamespace\(locale, "settings"\)/, path);

@@ -8,20 +8,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPathname } from "next/navigation";
 
 /*
- * V4 screen review (owner's picks, 3 Nov 2026, OWNER-PICKS-2026-11-03.md):
- *   ask-d6 A    one V4 header: brand, quota circle, and one round account button with the person's initial. Its menu:
- *               "My questions" (the owner's answer to question 13, 5 Nov; it opens ask-d5 B's All my maps), "Language",
- *               "Light or dark", "Settings", "Sign out". Signed out: "Sign in" in place of the round button.
- *   ask-f5      only one header row on the V4 pages: the site's old top bar steps back there.
- *   journey-f19 / ask-f6  "Open in the classic view" moves into the account menu, once; the header shows no classic link.
- *               The menu shows it whenever the page gives its classic address. Question 12 B (5 Nov: in the menu only):
- *               the map hands it to the header on its waiting, paused and failed screens too, and to no body screen
- *               (Task 76j; tests/render/v4-map-wiring.test.tsx).
- *   The reading-level ruling (5 Nov): the menu's links and its way back carry no level, whatever the page hands it.
+ * V4 screen review (owner's picks, 3 Nov 2026, OWNER-PICKS-2026-11-03.md), as the redesign builds it (build/app/kit.js top,
+ * accountMenu): the app has one top bar for every page (components/TopBar.tsx), and a V4 page hands its header only its
+ * own extras (components/v4/V4Header.tsx).
+ *   ask-d6 A    one round account button with the person's initial. Its menu: "My questions" (the owner's answer to
+ *               question 13, 5 Nov; it opens ask-d5 B's All my maps), "Language", "Light or dark", "Settings", "Report a
+ *               problem", "Log out". Signed out: "Log in" in its place.
+ *   ask-f5      only one header row on the V4 pages: the bar is the layout's, and the page draws no second one.
+ *   journey-f19 / ask-f6  the classic view: no page hands one any more (on the main site every debate is a V4 one, since
+ *               before the redesign), so the bar's menu has no classic item.
+ *   The reading-level ruling (5 Nov): the menu's links and its way back carry no level, whatever the page's address holds.
  */
 const server = vi.hoisted(() => ({
   session: "IN" as "IN" | "OUT",
   email: "maria@example.com" as string | null,
+  pseudonym: null as string | null,
   sessionReads: 0,
   emailReads: 0,
   pageReads: 0,
@@ -45,9 +46,9 @@ vi.mock("@/lib/api", () => ({
     readAccountEmail: async () => {
       server.emailReads += 1;
       if (server.email === null) throw new Error("503: EMAIL_CHANGE_UNAVAILABLE");
-      return { email: server.email, recovery_email: null, pending: null };
+      return { email: server.email, recovery_email: null, pending: null, ...(server.pseudonym === null ? {} : { pseudonym: server.pseudonym }) };
     },
-    // A paid person's usage, so a page that should show no quota is seen to read none and draw no circle.
+    // A paid person's usage, so a page that should show no quota is seen to read none and draw no ring.
     getBillingUsage: async () => {
       server.usageReads += 1;
       return { plan_id: "PLUS", windows: [{ scope: "PERSON_DAY", percent: 15, resets_at: "2026-12-01T00:00:00.000Z" }] };
@@ -58,25 +59,28 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
-import { initialOf, V4AccountMenu } from "../../apps/ui/components/v4/V4AccountMenu.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
-import { V4PublicHeader, V4PublicSessionProvider } from "../../apps/ui/components/v4/V4PublicSession.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { PublicDebateSchema } from "@debateai/contract";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
+const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
+const CATALOG = messages("v4");
+const CHROME = messages("chrome");
+const MAP = "/v4/debate/11111111-1111-4111-8111-111111111111";
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 beforeEach(() => {
   server.session = "IN";
   server.email = "maria@example.com";
+  server.pseudonym = null;
   server.sessionReads = 0;
   server.emailReads = 0;
   server.pageReads = 0;
   server.usageReads = 0;
-  window.history.replaceState(null, "", "/v4/debate/11111111-1111-4111-8111-111111111111?level=plain");
+  window.history.replaceState(null, "", `${MAP}?level=plain`);
+  setPathname(MAP);
   delete document.documentElement.dataset.mode;
 });
 afterEach(async () => {
@@ -86,6 +90,7 @@ afterEach(async () => {
   host = null;
   document.body.replaceChildren();
   delete document.documentElement.dataset.mode;
+  setPathname("/");
 });
 
 async function settle(): Promise<void> {
@@ -102,11 +107,13 @@ async function mount(element: React.ReactElement): Promise<HTMLDivElement> {
   await settle();
   return host;
 }
+async function unmount(): Promise<void> {
+  await act(async () => root!.unmount());
+  root = null;
+  host?.remove();
+}
 
-const header = (props: Partial<Parameters<typeof V4Header>[0]> = {}) => (
-  <V4Header catalog={CATALOG} readingLevel="plain" {...props} />
-);
-const accountButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>(".v4HdrAccountButton");
+const accountButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>("header.topbar button.av");
 const menu = (): HTMLElement | null => document.querySelector<HTMLElement>("[role=menu]");
 const items = (): HTMLElement[] => [...(menu()?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
 
@@ -116,108 +123,102 @@ async function openMenu(): Promise<void> {
 }
 
 describe("ask-d6 A: the round account button", () => {
-  it("ends the header row and shows the person's initial; its name says what it is", async () => {
-    const page = await mount(header());
-    const row = page.querySelector(".v4HdrRight")!;
-    expect(row.lastElementChild!.className).toBe("v4HdrAccount");
+  it("ends the bar's row and shows the person's initial; its name says what it is, and whose", async () => {
+    const page = await mount(<TopBar />);
+    const nav = page.querySelector("header.topbar nav.topNav")!;
+    expect(nav.lastElementChild!.className).toBe("topAccount");
     const button = accountButton()!;
+    expect(nav.lastElementChild!.contains(button)).toBe(true);
     expect(button.textContent).toBe("M");
-    expect(button.getAttribute("aria-label")).toBe(CATALOG["v4.header.account"]);
+    expect(button.getAttribute("aria-label")).toBe(CHROME["chrome.yourAccount"]);
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     expect(server.emailReads).toBe(1);
+    await unmount();
+    // With a pseudonym, the initial is the pseudonym's, and the name holds it (the face shows only its letter).
+    server.pseudonym = "CobaltFalcon4821";
+    await mount(<TopBar />);
+    expect(accountButton()!.textContent).toBe("C");
+    expect(accountButton()!.getAttribute("aria-label")).toBe(`${CHROME["chrome.yourAccount"]}: CobaltFalcon4821`);
+    await openMenu();
+    // The menu says who is logged in, above its items (25-gates AccountMenuOpen).
+    expect(menu()!.querySelector(".menuWho")!.textContent).toBe("CobaltFalcon4821");
+    expect(menu()!.getAttribute("aria-label")).toBe(`${CHROME["chrome.yourAccount"]}: CobaltFalcon4821`);
   });
 
-  it("the report strip (`after`) comes after the account button in the page, so the keyboard meets it where it is seen", async () => {
-    const page = await mount(header({
-      children: <button type="button" className="v4ExtraBefore">Extra</button>,
-      after: <section className="v4RepStrip v4RepStrip-top"><button type="button">Write it</button></section>
-    }));
-    const row = page.querySelector(".v4HdrRight")!;
-    const account = row.querySelector(".v4HdrAccount")!;
-    const strip = page.querySelector(".v4RepStrip-top")!;
-    // A row of the header itself, after the controls (the second browser check: opening it moves none of them).
-    expect(row.lastElementChild!.className).toBe("v4HdrAccount");
-    expect(page.querySelector(".v4Hdr")!.lastElementChild).toBe(strip);
-    expect(row.contains(strip)).toBe(false);
-    expect(account.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(row.querySelector(".v4ExtraBefore")!.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  it("the page's own header extras come after the account button in the page, so the keyboard meets them where they are seen", async () => {
+    const page = await mount(
+      <>
+        <TopBar />
+        <main>
+          <V4Header catalog={CATALOG} after={<section className="m4RepStrip m4RepStrip-top"><button type="button">Write it</button></section>}>
+            <button type="button" className="v4ExtraBefore">Extra</button>
+          </V4Header>
+        </main>
+      </>
+    );
+    const account = accountButton()!;
+    const extras = page.querySelector("main > .v4Extras")!;
+    const before = extras.querySelector(".v4ExtraBefore")!;
+    const strip = extras.querySelector(".m4RepStrip-top")!;
+    // The bar draws no second header: the page's extras are the page's, in its own part of the page.
+    expect(page.querySelectorAll("header")).toHaveLength(1);
+    expect(account.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(before.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(extras.lastElementChild).toBe(strip);
   });
 
   it("an address that cannot be read shows a plain person mark, never a guess", async () => {
     server.email = null;
-    await mount(header());
+    await mount(<TopBar />);
     expect(accountButton()!.textContent).toBe("");
-    expect(accountButton()!.querySelector(".v4HdrAccountMark")).not.toBeNull();
+    expect(accountButton()!.querySelector("svg")).not.toBeNull();
+    expect(accountButton()!.getAttribute("aria-label")).toBe(CHROME["chrome.yourAccount"]);
   });
 
-  it("the initial is the first letter or digit of the address's name part, as a capital", () => {
-    expect(initialOf("maria@example.com")).toBe("M");
-    expect(initialOf("_.4you@example.com")).toBe("4");
-    expect(initialOf("ștefan@example.ro")).toBe("Ș");
-    expect(initialOf("@example.com")).toBeNull();
+  it("the initial is the first letter or digit of the address's name part, as a capital", async () => {
+    for (const [email, initial] of [["maria@example.com", "M"], ["_.4you@example.com", "4"], ["ștefan@example.ro", "Ș"], ["@example.com", null]] as const) {
+      server.email = email;
+      await mount(<TopBar />);
+      expect(accountButton()!.textContent, email).toBe(initial ?? "");
+      expect(accountButton()!.querySelector("svg") !== null, email).toBe(initial === null);
+      await unmount();
+    }
   });
 
-  it("the menu holds My questions, Language, Light or dark, Settings, Report a problem, the classic view once, then Sign out", async () => {
-    await mount(header({ classicHref: "/debate/11111111-1111-4111-8111-111111111111" }));
-    // journey-f19: the header itself shows no classic link.
-    expect(document.querySelector(".v4Hdr a[href^='/debate/']")).toBeNull();
+  it("the menu holds My questions, Language, Light or dark, Settings, Report a problem, then Log out, and no classic view", async () => {
+    await mount(<TopBar />);
     await openMenu();
     expect(items().map((item) => item.textContent)).toEqual([
-      CATALOG["v4.maps.menu"],
-      CATALOG["v4.header.menu.language"],
-      CATALOG["v4.header.menu.theme"],
-      CATALOG["v4.header.menu.settings"],
-      "Report a problem",
-      CATALOG["v4.common.classicView"],
-      CATALOG["v4.header.menu.signOut"]
+      CHROME["chrome.myQuestions"],
+      CHROME["chrome.language"],
+      CHROME["chrome.lightOrDark"],
+      CHROME["chrome.settings"],
+      CHROME["chrome.beta.report"],
+      CHROME["chrome.logout"]
     ]);
-    expect(["My questions", "Language", "Light or dark", "Settings", "Sign out"].every((word) => items().some((item) => item.textContent === word))).toBe(true);
-    expect(menu()!.getAttribute("aria-label")).toBe(CATALOG["v4.header.account"]);
-    // ask-d5 B: "My questions" is All my maps, with no level (the 5 Nov ruling), though the page hands the header one.
+    expect(["My questions", "Language", "Light or dark", "Settings", "Report a problem", "Log out"]).toEqual(items().map((item) => item.textContent));
+    expect(menu()!.getAttribute("aria-label")).toBe(CHROME["chrome.yourAccount"]);
+    // ask-d5 B: "My questions" is All my maps, with no level (the 5 Nov ruling), though the page's address holds one.
     expect(items()[0]!.getAttribute("href")).toBe("/v4?maps=all");
     expect(items()[3]!.getAttribute("href")).toBe("/settings");
     // While the site is in Beta: a report starts as a mail to the support address.
     expect(items()[4]!.getAttribute("href")).toMatch(/^mailto:support@dezbatere\.ro\?subject=/u);
-    expect(items()[5]!.getAttribute("href")).toBe("/debate/11111111-1111-4111-8111-111111111111");
-    expect(document.querySelectorAll("[data-v4-menu=classic]")).toHaveLength(1);
+    expect(items()[5]!.hasAttribute("data-account-logout")).toBe(true);
+    expect(document.querySelectorAll("[data-v4-menu=classic], a[href^='/debate/']")).toHaveLength(0);
   });
 
-  it("a page that shows the classic view elsewhere (or has none) passes none, so the menu has no classic item", async () => {
-    await mount(header({ classicHref: null }));
+  it("the reading-level ruling (5 Nov): a level in the page's address goes on none of the bar's or the menu's links", async () => {
+    window.history.replaceState(null, "", `${MAP}?level=expert`);
+    await mount(<TopBar />);
     await openMenu();
-    expect(items().map((item) => item.textContent)).not.toContain(CATALOG["v4.common.classicView"]);
-    expect(items()).toHaveLength(6);
-  });
-
-  it("given a classic address, the menu shows 'Open in the classic view' to it once, just above Sign out (what question 12 B builds on)", async () => {
-    // The account menu alone, as any page's header holds it (the map, its waiting, paused and failed screens, the report).
-    for (const classicHref of ["/debate/11111111-1111-4111-8111-111111111111", "/debate/22222222-2222-4222-8222-222222222222"]) {
-      await mount(<V4AccountMenu catalog={CATALOG} classicHref={classicHref} session="IN" />);
-      await openMenu();
-      const classic = items().filter((item) => item.textContent === CATALOG["v4.common.classicView"]);
-      expect(classic).toHaveLength(1);
-      expect(classic[0]!.getAttribute("href")).toBe(classicHref);
-      expect(classic[0]!.getAttribute("data-v4-menu")).toBe("classic");
-      expect(items().at(-2)).toBe(classic[0]);
-      expect(items().at(-1)!.textContent).toBe(CATALOG["v4.header.menu.signOut"]);
-      await act(async () => root!.unmount());
-      root = null;
-      host?.remove();
-    }
-  });
-
-  it("the reading-level ruling (5 Nov): a level handed to the menu goes on none of its links", async () => {
-    window.history.replaceState(null, "", "/v4/debate/11111111-1111-4111-8111-111111111111");
-    await mount(<V4AccountMenu catalog={CATALOG} level="expert" classicHref="/debate/11111111-1111-4111-8111-111111111111" session="IN" />);
-    await openMenu();
-    const hrefs = items().map((item) => item.getAttribute("href")).filter((href): href is string => href !== null);
+    const hrefs = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.getAttribute("href")!);
     // The report's mail is not a page of the site, and carries no level either.
-    expect(hrefs.filter((href) => !href.startsWith("mailto:"))).toEqual(["/v4?maps=all", "/settings", "/debate/11111111-1111-4111-8111-111111111111"]);
-    expect(hrefs.filter((href) => href.startsWith("mailto:")).every((href) => !/level|expert/u.test(href))).toBe(true);
+    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/help", "/v4", "/v4", "/v4?maps=all", "/v4?maps=all", "/settings"].sort());
+    expect(hrefs.every((href) => !/level|expert/u.test(href))).toBe(true);
   });
 
   it("Language closes the menu and opens the site's language list under the button; Escape gives focus back to it", async () => {
-    await mount(header());
+    await mount(<TopBar />);
     await openMenu();
     await act(async () => items()[1]!.click());
     expect(menu()).toBeNull();
@@ -231,14 +232,14 @@ describe("ask-d6 A: the round account button", () => {
     expect(document.activeElement).toBe(accountButton());
   });
 
-  it("Light or dark switches the site's mode at once (no reveal: V4 moves only its six moves) and keeps the choice", async () => {
-    await mount(header());
+  it("Light or dark switches the site's mode at once (no reveal) and keeps the choice", async () => {
+    await mount(<TopBar />);
     const transition = vi.fn();
     (document as Document & { startViewTransition?: unknown }).startViewTransition = transition;
     try {
       await openMenu();
-      // ACCESS-13: its name says what a press does, after the words it shows.
-      expect(items()[2]!.getAttribute("aria-label")).toBe(CATALOG["v4.header.menu.themeToDark"]);
+      // ACCESS-13 (WCAG 2.5.3): its name says what a press does, after the words it shows.
+      expect(items()[2]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToDark"]);
       expect(items()[2]!.getAttribute("aria-label")!.startsWith(items()[2]!.textContent!)).toBe(true);
       await act(async () => items()[2]!.click());
       expect(document.documentElement.dataset.mode).toBe("chamber");
@@ -246,7 +247,8 @@ describe("ask-d6 A: the round account button", () => {
       expect(transition).not.toHaveBeenCalled();
       expect(menu()).toBeNull();
       await openMenu();
-      expect(items()[2]!.getAttribute("aria-label")).toBe(CATALOG["v4.header.menu.themeToLight"]);
+      expect(items()[2]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToLight"]);
+      expect(items()[2]!.getAttribute("aria-label")!.startsWith(items()[2]!.textContent!)).toBe(true);
       await act(async () => items()[2]!.click());
       expect(document.documentElement.dataset.mode).toBe("terracotta");
     } finally {
@@ -254,10 +256,17 @@ describe("ask-d6 A: the round account button", () => {
       localStorage.removeItem("debateai.mode");
     }
   });
+
+  it("every language's Light or dark name starts with the words the item shows", () => {
+    const dir = resolve(import.meta.dirname, "../../apps/ui/messages");
+    for (const locale of ["en", "ro", "de", "ar", "ja", "zh"]) {
+      const chrome = JSON.parse(readFileSync(resolve(dir, locale, "chrome.json"), "utf8")) as Record<string, string>;
+      for (const key of ["chrome.lightOrDarkToDark", "chrome.lightOrDarkToLight"]) expect(chrome[key]!.startsWith(chrome["chrome.lightOrDark"]!), `${locale}:${key}`).toBe(true);
+    }
+  });
 });
 
-describe("W2L-8 (the wave-2 checks): a whole public page with the real account menu reads the session once", () => {
-  const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
+describe("W2L-8 (the wave-2 checks): a whole public page under the bar", () => {
   const debate = PublicDebateSchema.parse({
     public_ref: "22222222-2222-4222-8222-222222222222",
     author_pseudonym: "Stable Public Author",
@@ -270,89 +279,91 @@ describe("W2L-8 (the wave-2 checks): a whole public page with the real account m
       as_of: "2026-08-24T00:00:00.000Z"
     }
   });
-  it.each([["IN", 1], ["OUT", 0]] as const)("signed %s: the page's one session read, no read of the menu's own, and %i email read", async (session, emails) => {
+  // The redesign: the bar reads the session for itself (it is the layout's, above every page) and the public page reads its
+  // own once for its body (public-f13 inside the page). journey-f19 (review F8): the page shows no quota and none is read.
+  it.each([["IN", 1], ["OUT", 0]] as const)("signed %s: the page's one session read, the bar's own, %i email read, and no usage read", async (session, emails) => {
     server.session = session;
-    window.history.replaceState(null, "", `/public/debate/${debate.public_ref}`);
+    const path = `/public/debate/${debate.public_ref}`;
+    window.history.replaceState(null, "", path);
+    setPathname(path);
     await mount(
-      <PublicDebatePageClient debate={debate} locale="en" storyLocale="en" storyCatalog={messages("public")} publicCatalog={messages("public")}
-        homeCatalog={{}} timeCatalog={messages("time")} debateChromeCatalog={messages("debateChrome")} v4Catalog={CATALOG} />
+      <>
+        <TopBar />
+        <PublicDebatePageClient debate={debate} locale="en" storyLocale="en" storyCatalog={messages("public")} publicCatalog={messages("public")}
+          homeCatalog={{}} timeCatalog={messages("time")} debateChromeCatalog={messages("debateChrome")} v4Catalog={CATALOG} />
+      </>
     );
     expect(server.pageReads).toBe(1);
-    expect(server.sessionReads).toBe(0);
+    expect(server.sessionReads).toBe(1);
     expect(server.emailReads).toBe(emails);
     if (session === "IN") expect(accountButton()!.textContent).toBe("M");
-    else expect(document.querySelector<HTMLAnchorElement>(".v4HdrAccount a")!.textContent).toBe(CATALOG["v4.ask.signIn"]);
-    expect(document.querySelector(".v4HdrQuotaHold, .v4HdrQuotaCircle")).toBeNull();
+    else expect(document.querySelector<HTMLAnchorElement>("header.topbar a.topLink[href^='/login']")!.getAttribute("href"))
+      .toBe(`/login?next=${encodeURIComponent(path)}`);
+    expect(document.querySelector("header.topbar button.quota")).toBeNull();
     expect(server.usageReads).toBe(0);
   });
 });
 
-describe("public-f13 with ask-d6 A: a public page reads the session once", () => {
-  it.each([["IN"], ["OUT"]] as const)("signed %s, the header's account button takes the page's one answer and reads no session of its own", async (session) => {
-    server.session = session;
-    window.history.replaceState(null, "", "/public/debate/22222222-2222-4222-8222-222222222222");
-    await mount(<V4PublicSessionProvider><V4PublicHeader catalog={CATALOG} /></V4PublicSessionProvider>);
-    expect(server.pageReads).toBe(1);
-    expect(server.sessionReads).toBe(0);
-    if (session === "IN") expect(accountButton()).not.toBeNull();
-    else expect(document.querySelector<HTMLAnchorElement>(".v4HdrAccount a")!.textContent).toBe(CATALOG["v4.ask.signIn"]);
-    // journey-f19: no quota on a public page.
-    expect(document.querySelector(".v4HdrQuotaHold, .v4HdrQuotaCircle")).toBeNull();
-    expect(server.usageReads).toBe(0);
-  });
-});
-
-describe("ask-d6 A: signed out, and while the page still checks", () => {
-  it("a page that knows the visitor is signed out shows Sign in in the button's place, with the way back to this page as it is", async () => {
-    window.history.replaceState(null, "", "/v4?topic=nuclear");
-    await mount(header({ session: "OUT", readingLevel: "expert", linkLevel: "expert" }));
-    expect(accountButton()).toBeNull();
-    const signIn = document.querySelector<HTMLAnchorElement>(".v4HdrAccount a")!;
-    expect(signIn.textContent).toBe(CATALOG["v4.ask.signIn"]);
-    expect(signIn.className).toBe("v4Link v4HdrSignIn");
-    // The 5 Nov reading-level ruling: no level is added to the way back, though the page hands the header one.
-    expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/v4?topic=nuclear")}`);
-    // Nothing of the account is read for a stranger, and the page's own session answer is used.
-    expect(server.sessionReads).toBe(0);
-    expect(server.emailReads).toBe(0);
-  });
-
-  // WHOLE-14 (the wave-2 checks, W2L-7): the header's Sign in against the step-1 buttons is now checked on one render of the
-  // real ask page with its real header (tests/render/v4-ask-header-way-back.test.tsx), never through a copied address or
-  // the source text.
-
-  it("a page with no session answer of its own reads it: signed out, Sign in", async () => {
+describe("ask-d6 A: signed out, and while the bar still checks", () => {
+  it("signed out, Log in stands in the button's place, with the way back to this page as it is", async () => {
     server.session = "OUT";
-    await mount(header());
+    window.history.replaceState(null, "", "/v4?topic=nuclear");
+    setPathname("/v4");
+    await mount(<TopBar />);
+    expect(accountButton()).toBeNull();
+    const signIn = [...document.querySelectorAll<HTMLAnchorElement>("header.topbar a")].find((link) => link.textContent === CHROME["chrome.logIn"])!;
+    // A plain bar link (owner, 28 Nov 2026: topLogIn draws it as a person mark on a phone, its words still its name).
+    expect(signIn.className).toBe("topLink topLogIn");
+    // The 5 Nov reading-level ruling: nothing is added to the way back; it is the page's address as it is.
+    expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/v4?topic=nuclear")}`);
+    // Nothing of the account or the quota is read for a stranger.
     expect(server.sessionReads).toBe(1);
-    expect(document.querySelector(".v4HdrAccount a")!.textContent).toBe(CATALOG["v4.ask.signIn"]);
+    expect(server.emailReads).toBe(0);
+    expect(server.usageReads).toBe(0);
   });
 
-  it("while the page still checks the session, the button's place is held empty and nothing is read", async () => {
-    await mount(header({ session: "CHECKING" }));
-    const slot = document.querySelector(".v4HdrAccount")!;
-    expect(slot.querySelector("a, button")).toBeNull();
-    expect(server.sessionReads).toBe(0);
+  it("the way back is only one sign-in may return to: another page's address goes to the ask page instead", async () => {
+    server.session = "OUT";
+    for (const [path, search, back] of [["/reset-password", "?token=one-time-code", "/v4"], ["/pricing", "", "/v4"], [MAP, "?dig=abc", `${MAP}?dig=abc`]] as const) {
+      window.history.replaceState(null, "", `${path}${search}`);
+      setPathname(path);
+      await mount(<TopBar />);
+      const signIn = [...document.querySelectorAll<HTMLAnchorElement>("header.topbar a")].find((link) => link.textContent === CHROME["chrome.logIn"])!;
+      expect(signIn.getAttribute("href"), path).toBe(`/login?next=${encodeURIComponent(back)}`);
+      expect(signIn.getAttribute("href")).not.toContain("one-time-code");
+      await unmount();
+    }
+  });
+
+  it("while the session is still checked, neither the button nor Log in shows, and nothing of the account is read", async () => {
+    server.session = "IN";
+    let answer: () => void = () => undefined;
+    const { contractClient } = await import("@/lib/api");
+    const read = vi.spyOn(contractClient, "readSession").mockImplementation(() => new Promise((done) => { answer = () => done({ session_id: "synthetic" } as never); }));
+    try {
+      const page = await mount(<TopBar />);
+      expect(page.querySelector("nav.topNav")!.children).toHaveLength(0);
+      expect(server.emailReads).toBe(0);
+      expect(server.usageReads).toBe(0);
+      // The answer comes: the ring's place and the account button arrive together.
+      await act(async () => answer());
+      await settle();
+      expect(page.querySelector(".topQuota")).not.toBeNull();
+      expect(accountButton()).not.toBeNull();
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
-describe("ask-f5: one header row on the V4 pages", () => {
-  it("the site's old top bar steps back on /v4 and every page under it, and stays on the others", async () => {
-    for (const path of ["/v4", "/v4/debate/11111111-1111-4111-8111-111111111111", "/v4/debate/11111111-1111-4111-8111-111111111111/report"]) {
+describe("ask-f5: one header row on every page", () => {
+  it("the bar is the same one on /v4, every page under it and the others, and a V4 page draws no header of its own", async () => {
+    for (const path of ["/v4", MAP, `${MAP}/report`, "/pricing"]) {
       setPathname(path);
-      const page = await mount(<TopBar />);
-      expect(page.innerHTML, path).toBe("");
-      await act(async () => root!.unmount());
-      root = null;
-      host?.remove();
+      const page = await mount(<><TopBar /><V4Header catalog={CATALOG} /></>);
+      expect(page.querySelectorAll("header"), path).toHaveLength(1);
+      expect(page.querySelector("header.topbar"), path).not.toBeNull();
+      await unmount();
     }
-    setPathname("/pricing");
-    const page = await mount(<TopBar />);
-    expect(page.querySelector("header.topBar")).not.toBeNull();
-    // A path that only starts with the same letters is not a V4 page.
-    setPathname("/v4x");
-    await act(async () => root!.render(<TopBar />));
-    expect(page.querySelector("header.topBar")).not.toBeNull();
-    setPathname("/");
   });
 });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { AnswerContribution } from "@debateai/contract";
+import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
@@ -14,32 +15,36 @@ export function V4ContributionNote({ contribution, catalog }: Readonly<{ contrib
   if (contribution === undefined) return null;
   const rewrite = contribution.rewrite ?? null;
   return (
-    <>
-      <p className="v4ContributionNote" role="status" data-state={contribution.state}>
-        {t(catalog, `v4.contribution.${contribution.state}`)}
-        {contribution.state === "ON_THE_PAGE" ? (
-          <>
-            {" "}
-            <Link className="v4Link" href={`/public/debate/${encodeURIComponent(contribution.public_ref)}`}>{t(catalog, "v4.contribution.seePage")}</Link>
-          </>
-        ) : REVIEWED.has(contribution.state) ? (
-          <>
-            {" "}
-            <Link className="v4Link" href="/settings/notices">{t(catalog, "v4.contribution.statement")}</Link>
-          </>
-        ) : null}
-      </p>
-      {rewrite === null ? (
-        contribution.state === "CHECKING" ? <p className="v4Muted" data-contribution-rewrite="WRITING">{t(catalog, "v4.contribution.rewriteWriting")}</p> : null
-      ) : (
-        <section className="v4ContributionRewrite" data-contribution-rewrite="READY">
-          <h3>{t(catalog, "v4.contribution.rewriteTitle")}</h3>
-          {/* EU AI Act Art. 50(2): the rewrite is the AIs' (marked as in V4PathRewrite); the heading above is the site's. */}
-          <p data-ai-generated="true"><strong>{rewrite.line}</strong></p>
-          <p data-ai-generated="true">{rewrite.summary}</p>
-          {rewrite.what_changed.length === 0 ? null : <ul data-ai-generated="true">{rewrite.what_changed.map((sentence) => <li key={sentence}>{sentence}</li>)}</ul>}
-        </section>
-      )}
-    </>
+    // The redesign: a notice (kit.note) with the globe, as the public page is what it speaks of.
+    <div className="note mp-pContrib">
+      <I.globe />
+      <div className="stack g8">
+        <p className="m4ContributionNote" role="status" data-state={contribution.state}>
+          {t(catalog, `v4.contribution.${contribution.state}`)}
+          {contribution.state === "ON_THE_PAGE" ? (
+            <>
+              {" "}
+              <Link className="link m4Link" href={`/public/debate/${encodeURIComponent(contribution.public_ref)}`}>{t(catalog, "v4.contribution.seePage")}</Link>
+            </>
+          ) : REVIEWED.has(contribution.state) ? (
+            <>
+              {" "}
+              <Link className="link m4Link" href="/settings/notices">{t(catalog, "v4.contribution.statement")}</Link>
+            </>
+          ) : null}
+        </p>
+        {rewrite === null ? (
+          contribution.state === "CHECKING" ? <p className="sm t2" data-contribution-rewrite="WRITING">{t(catalog, "v4.contribution.rewriteWriting")}</p> : null
+        ) : (
+          <section className="stack g8 m4ContributionRewrite" data-contribution-rewrite="READY">
+            <h3 className="sm b">{t(catalog, "v4.contribution.rewriteTitle")}</h3>
+            {/* EU AI Act Art. 50(2): the rewrite is the AIs' (marked as in V4PathRewrite); the heading above is the site's. */}
+            <p data-ai-generated="true"><strong className="b">{rewrite.line}</strong></p>
+            <p className="t2" data-ai-generated="true">{rewrite.summary}</p>
+            {rewrite.what_changed.length === 0 ? null : <ul className="mp-pList sm t2" data-ai-generated="true">{rewrite.what_changed.map((sentence) => <li key={sentence}>{sentence}</li>)}</ul>}
+          </section>
+        )}
+      </div>
+    </div>
   );
 }

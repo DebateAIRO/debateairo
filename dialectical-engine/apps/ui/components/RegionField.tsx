@@ -12,6 +12,7 @@ import {
   type RegionContinent
 } from "@debateai/kernel";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { I } from "@/components/ui/kit";
 
 export type RegionPick = Readonly<{ country: string | null; usState: string }>;
 export const EMPTY_REGION_PICK: RegionPick = { country: null, usState: "" };
@@ -165,20 +166,22 @@ export function RegionField({
     gridRef.current?.querySelector<HTMLButtonElement>(`.regionCountry[data-code="${target}"]`)?.focus();
   }
 
+  /* The design's select (30-auth.js region): the label, then a button drawn as a select with the flag, the country and
+     its continent, and the chevron. Its two-level list opens under it as the design's popover (.pop). */
   return (
-    <div className="authField regionField" ref={wrapperRef} onKeyDown={(event) => {
+    <div className="field authField regionField" ref={wrapperRef} onKeyDown={(event) => {
       if (!open || event.key !== "Tab") return;
       const last = wrapperRef.current?.querySelector(".regionContinent:last-of-type, .regionCountry:last-of-type");
       /* The country grid is one stop, so Tab from any country leaves the popover. */
       const fromCountry = event.target instanceof Element && event.target.classList.contains("regionCountry");
       if ((!event.shiftKey && (event.target === last || fromCountry)) || (event.shiftKey && event.target === triggerRef.current)) setOpen(false);
     }}>
-      <label htmlFor={triggerId}>{label ?? t(catalog, "auth.region.label")}</label>
-      <div className="regionPicker">
+      <label className="label" htmlFor={triggerId}>{label ?? t(catalog, "auth.region.label")}</label>
+      <span className="selWrap regionPicker">
       <button
         type="button"
         id={triggerId}
-        className="regionTrigger"
+        className="select au-sel regionTrigger"
         ref={triggerRef}
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
@@ -188,16 +191,16 @@ export function RegionField({
         disabled={disabled}
         onClick={toggle}
       >
-        {value.country === null ? null : <span className="regionFlag">{regionFlag(value.country)}</span>}
-        <span className="regionName" id={valueId}>{value.country === null ? placeholder ?? t(catalog, "auth.region.placeholder") : regionCountryName(value.country, locale)}</span>
-        {value.country === null || pickedContinent === null ? null : <span className="regionPath">{continentName(catalog, pickedContinent)} · {value.country}</span>}
-        <span className="regionChevron" aria-hidden="true">▾</span>
+        {value.country === null ? null : <span className="au-flagE regionFlag" aria-hidden="true">{regionFlag(value.country)}</span>}
+        <span className={value.country === null ? "t2 regionName" : "regionName"} id={valueId}>{value.country === null ? placeholder ?? t(catalog, "auth.region.placeholder") : regionCountryName(value.country, locale)}</span>
+        {value.country === null || pickedContinent === null ? null : <span className="sm mut regionPath">{`${continentName(catalog, pickedContinent)}, ${value.country}`}</span>}
       </button>
+      <I.chev />
       {open ? (
-        <div className="regionPopover" id={popoverId}>
+        <div className="pop au-regionPop regionPopover" id={popoverId}>
           {continent === null ? (
             <>
-              <div className="regionHeader">{t(catalog, "auth.region.continentHeader")}</div>
+              <div className="sm mut au-regionHead regionHeader">{t(catalog, "auth.region.continentHeader")}</div>
               {REGION_CONTINENTS.map((row, index) => (
                 <button
                   type="button"
@@ -208,27 +211,27 @@ export function RegionField({
                   ref={index === 0 ? firstContinentRef : undefined}
                   onClick={() => showCountries(row)}
                 >
-                  <span className="regionContinentName">{continentName(catalog, row)}</span>
-                  <span className="regionCount">{String(REGION_COUNTRIES.filter((country) => country.continent === row).length)}</span>
-                  <span className="regionChevronRight" aria-hidden="true">›</span>
+                  <span className="grow regionContinentName">{continentName(catalog, row)}</span>
+                  <span className="sm mut num regionCount">{String(REGION_COUNTRIES.filter((country) => country.continent === row).length)}</span>
+                  <I.right className="ic au-regionGo" />
                 </button>
               ))}
             </>
           ) : (
             <>
-              <div className="regionTop">
-                <button type="button" className="regionBack" ref={backRef} disabled={disabled} onClick={showContinents}>{t(catalog, "auth.region.back")}</button>
-                <span className="regionContinentTitle" id={`${popoverId}-continent`}>{continentName(catalog, continent)}</span>
+              <div className="au-regionTop regionTop">
+                <button type="button" className="au-regionBack regionBack" ref={backRef} disabled={disabled} onClick={showContinents}><I.left className="ic" />{t(catalog, "auth.region.back").replace(/^‹\s*/u, "")}</button>
+                <span className="b au-regionTitle regionContinentTitle" id={`${popoverId}-continent`}>{continentName(catalog, continent)}</span>
               </div>
               {/* Round 4 review: one Tab stop moved with the arrow keys, so a list a screen reader names and counts ("1 of 35"). */}
-              <div className="regionGrid" ref={gridRef} role="listbox" aria-labelledby={`${popoverId}-continent`}>
+              <div className="au-regionGrid regionGrid" ref={gridRef} role="listbox" aria-labelledby={`${popoverId}-continent`}>
                 {countries.map((code) => (
                   <button type="button" role="option" aria-selected={code === value.country} className="regionCountry" data-code={code} data-picked={String(code === value.country)} key={code} disabled={disabled}
                     tabIndex={code === stop ? 0 : -1} onFocus={() => setStopCode(code)} onKeyDown={(event) => onCountryKeyDown(event, code)} onClick={() => pickCountry(code)}>
-                    <span className="regionCellFlag">{regionFlag(code)}</span>
-                    <span className="regionCellCode">{code}</span>
-                    <span className="regionCellName">{regionCountryName(code, locale)}</span>
-                    <span className="regionDiamond" aria-hidden="true" />
+                    <span className="au-flagE regionCellFlag" aria-hidden="true">{regionFlag(code)}</span>
+                    <span className="sm mut num regionCellCode">{code}</span>
+                    <span className="grow regionCellName">{regionCountryName(code, locale)}</span>
+                    <span className="au-regionTick regionDiamond" aria-hidden="true">{code === value.country ? <I.tick className="ic" /> : null}</span>
                   </button>
                 ))}
               </div>
@@ -236,17 +239,20 @@ export function RegionField({
           )}
         </div>
       ) : null}
-      </div>
+      </span>
       {askUsState && value.country === "US" ? (
-        <div className="regionState">
-          <label htmlFor={stateId}>{t(catalog, "auth.region.stateLabel")}</label>
-          <select id={stateId} name="us-state" className="regionStateSelect" data-state={value.usState === "" ? "bad" : "ok"} value={value.usState} disabled={disabled} onChange={(event) => onChange({ country: "US", usState: event.target.value })}>
-            <option value="">{t(catalog, "auth.region.statePlaceholder")}</option>
-            {US_STATES.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}
-          </select>
+        <div className={value.usState === "" ? "field bad au-state regionState" : "field au-state regionState"}>
+          <label className="label" htmlFor={stateId}>{t(catalog, "auth.region.stateLabel")}</label>
+          <span className="selWrap">
+            <select id={stateId} name="us-state" className="select regionStateSelect" data-state={value.usState === "" ? "bad" : "ok"} value={value.usState} disabled={disabled} onChange={(event) => onChange({ country: "US", usState: event.target.value })}>
+              <option value="">{t(catalog, "auth.region.statePlaceholder")}</option>
+              {US_STATES.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}
+            </select>
+            <I.chev />
+          </span>
           {value.usState === ""
-            ? <p className="authValidity" data-state="bad">{t(catalog, "auth.region.stateMissing")}</p>
-            : <p className="authValidity" data-state="ok">{t(catalog, "auth.region.complete")}</p>}
+            ? <p className="err authValidity" data-state="bad"><I.warn /><span>{t(catalog, "auth.region.stateMissing").replace(/^[✗✘]\s*/u, "")}</span></p>
+            : <p className="help au-ok authValidity" data-state="ok"><I.tick /><span>{t(catalog, "auth.region.complete").replace(/^[✓✔]\s*/u, "")}</span></p>}
         </div>
       ) : null}
     </div>

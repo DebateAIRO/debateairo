@@ -4,8 +4,9 @@ import * as React from "react";
 import { ContractHttpError, type QuestionNotStarted } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
-import { CrisisSupportDialog } from "@/components/CrisisSupport";
+import { CrisisSupportDialog, HelpFind } from "@/components/CrisisSupport";
 import { HarmHelpLine } from "@/components/HarmHelpLine";
+import { Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import { resolveCrisisCountry } from "@/lib/crisisLines";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
@@ -89,43 +90,44 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
   const refusal = unavailable ? null : screen;
   const country = refusal?.emergencyNumber === true
     ? resolveCrisisCountry({ hint: countryHint, browserLanguages: browserLanguages(), locale }) : null;
-  return <div className="policyScrim">
-    <div className="policyBezel questionRefusal" role="dialog" aria-modal="true"
+  // The design's QuestionRefused and QuestionCheckDown (25-gates): red says it was refused or failed; the reasons are facts
+  // we tell (blue), the one thing the person may do about it is orange; the help numbers are a link with its mark.
+  const fact = (part: string, icon: IconName, text: React.ReactNode, kind: TileKind = "tell"): React.ReactElement => (
+    <li className="fact" data-part={part}><Tile icon={icon} kind={kind} size="sm" /><div><p>{text}</p></div></li>
+  );
+  return <div className="scrim gt-scrim rise gt-in">
+    <div className={unavailable ? "dlg gt-dlg crest lit" : "dlg gt-dlg gt-w crest lit"} role="dialog" aria-modal="true"
       aria-labelledby={about !== null ? "question-refusal-about question-refusal-title" : "question-refusal-title"} data-dialog="question-refusal"
       ref={(node) => { dialogRef.current = node; }}>
-      <div className="policyCore">
-        <span className="policyTab" aria-hidden="true" />
-        <div className="policyHead"><div className="policyHeadText">
-          {about !== null ? <p id="question-refusal-about" className="crisisSupportLede" data-part="about">{about}</p> : null}
-          <h2 id="question-refusal-title" className="policyTitle" tabIndex={-1}
+      <div className="gt-head" data-part="head">
+        <Tile icon={unavailable ? "warn" : "shield"} kind="bad" size="lg" />
+        <div className="stack g4">
+          {about !== null ? <p id="question-refusal-about" className="sm mut" data-part="about">{about}</p> : null}
+          <h2 id="question-refusal-title" className="h-sec" tabIndex={-1}
             ref={(node) => { titleRef.current = node; }}>{title}</h2>
-          <p className="crisisSupportLede" data-part="not-started">{t(catalog, "home.questionRefusal.notStarted")}</p>
-          {unavailable ? <p className="crisisSupportLede" data-part="try-again">{t(catalog, "home.questionRefusal.unavailable")}</p>
-            : <p className="crisisSupportLede" data-part="automatic">{t(catalog, "home.questionRefusal.automatic")}</p>}
-        </div></div>
-        <div className="crisisSupportBody">
-          {refusal !== null ? (
-            <>
-              <p className="questionRefusalRule" data-part="rule">{t(catalog, "home.questionRefusal.rule")}</p>
-              <p className="questionRefusalComplain" data-part="complain">
-                {beforeAddress}<a className="crisisSupportAction" href={`mailto:${COMPLAINT_ADDRESS}`}>{COMPLAINT_ADDRESS}</a>{afterAddress}
-              </p>
-              {refusal.emergencyNumber ? <HarmHelpLine catalog={catalog} locale={locale} country={country} /> : null}
-            </>
-          ) : null}
-          {(unavailable || refusal?.screen === "SENSITIVE") ? (
-            <a className="crisisSupportElsewhere" data-part="help-numbers" href="#"
-              onClick={(event) => { event.preventDefault(); onHelpNumbers(); }}>
-              {t(catalog, "home.questionRefusal.helpNumbers")}
-            </a>
-          ) : null}
         </div>
-        <div className="policyFoot">
-          <span className="policyFootSpacer" />
-          <button className="crisisSupportBack" type="button" data-part="back" onClick={onBack}>
-            {backLabel ?? t(catalog, "home.questionRefusal.back")}
-          </button>
-        </div>
+      </div>
+      <p className="t2" data-part="not-started">{t(catalog, "home.questionRefusal.notStarted")}</p>
+      <ul className="facts">
+        {unavailable ? fact("try-again", "clock", t(catalog, "home.questionRefusal.unavailable"))
+          : fact("automatic", "gear", t(catalog, "home.questionRefusal.automatic"))}
+        {refusal !== null ? fact("rule", "doc", t(catalog, "home.questionRefusal.rule")) : null}
+        {refusal !== null ? fact("complain", "mail",
+          <>{beforeAddress}<a className="link" href={`mailto:${COMPLAINT_ADDRESS}`}>{COMPLAINT_ADDRESS}</a>{afterAddress}</>, "ask") : null}
+      </ul>
+      {refusal?.emergencyNumber === true ? <HarmHelpLine catalog={catalog} locale={locale} country={country} /> : null}
+      {(unavailable || refusal?.screen === "SENSITIVE") ? (
+        <HelpFind icon="phone">
+          <a className="link" data-part="help-numbers" href="#"
+            onClick={(event) => { event.preventDefault(); onHelpNumbers(); }}>
+            {t(catalog, "home.questionRefusal.helpNumbers")}
+          </a>
+        </HelpFind>
+      ) : null}
+      <div className="gt-acts">
+        <button className="btn" type="button" data-part="back" onClick={onBack}>
+          {backLabel ?? t(catalog, "home.questionRefusal.back")}
+        </button>
       </div>
     </div>
   </div>;

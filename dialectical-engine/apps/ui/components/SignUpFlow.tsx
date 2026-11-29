@@ -5,6 +5,8 @@ import { checkDob, declaredRegionFromPick, dobToIso, ITALY_APPROVAL_REQUIRED, IT
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '@/components/RegionField';
 import { AgeRefusal } from '@/components/AgeRefusal';
 import { AuthShell } from '@/components/AuthShell';
+import { AuthAlert } from '@/components/auth/AuthParts';
+import { I } from '@/components/ui/kit';
 import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '@/components/DateOfBirthField';
 import { EmailPendingScreen } from '@/components/auth/EmailPendingScreen';
 import { ItalyApprovalBox } from '@/components/auth/ItalyApprovalBox';
@@ -335,11 +337,16 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         return <AgeRefusal catalog={catalog} focusTitle={!refusedOnArrival}/>;
     if (submittedEmail !== null)
         return <EmailPendingScreen email={submittedEmail} retryAfterSeconds={retryAfterSeconds} client={{ resendVerification: client.resendVerification ?? contractClient.resendVerification }} catalog={catalog} locale={locale} turnstile={turnstile} onDifferentEmail={() => setSubmittedEmail(null)}/>;
-    return <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} title={t(catalog, "auth.signUp.title")} description={t(catalog, "auth.signUp.description")} footer={null}>
- {error ? <div className="authAlert" role="alert" ref={alertBox} tabIndex={-1}>{error}</div> : null}{documentsStale ? <button ref={reloadButton} type="button" className="authSecondary" onClick={reloadPage}>{t(catalog, "auth.signUp.reloadDocuments")}</button> : null}
- <div className="authAltMethods"><SocialProviderButtons client={client} catalog={catalog}/></div>
- <form className="authForm" data-form="signup" noValidate method="post" action="/sign-up" aria-busy={busy} onSubmit={submitRegistration}>
- <div className="authField"><label htmlFor="signup-email">{t(catalog, "auth.email")}</label><input id="signup-email" name="email" type="email" autoComplete="username" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
+    const unavailable = declaredRegion === null || !privacyAccepted || !termsAccepted || italyMissing || (checkDob(dateOfBirth).code !== 'incomplete' && !meetsMinimumAge(dateOfBirth));
+    /* The design's one form (30-auth.js signUpForm): the other ways in, a hairline, the fields, the boxes a person agrees
+       to on the orange tint, the bot check and Create account with what is still missing, then the way to log in. The
+       head says "Create an account"; the large sentence moved to the threads' side. */
+    return <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} title={t(catalog, "auth.signUp.eyebrow")} say={t(catalog, "auth.signUp.title")} icon="user" description={t(catalog, "auth.signUp.description")} footer={null}>
+ {error ? <AuthAlert alertRef={alertBox} tabIndex={-1}>{error}</AuthAlert> : null}{documentsStale ? <button ref={reloadButton} type="button" className="btn out wide authSecondary" onClick={reloadPage}>{t(catalog, "auth.signUp.reloadDocuments")}</button> : null}
+ <SocialProviderButtons client={client} catalog={catalog} separator/>
+ <form className="au-form authForm" data-form="signup" noValidate method="post" action="/sign-up" aria-busy={busy} onSubmit={submitRegistration}>
+ <div className="stack g16">
+ <div className={errors.email ? "field bad authField" : "field authField"}><label className="label" htmlFor="signup-email">{t(catalog, "auth.email")}</label><input className="input" id="signup-email" name="email" type="email" autoComplete="username" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
             setEmail(e.target.value);
             edit('email');
         }} required autoFocus disabled={busy} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'signup-email-error' : undefined}/><InlineFieldMessage id="signup-email-error" message={fieldError('email')}/></div>
@@ -347,10 +354,10 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setPhone(raw);
             edit('phone');
         }} error={fieldError('phone')} disabled={busy}/>
- <div className="authField"><label htmlFor="signup-password">{t(catalog, "auth.password")}</label><div className="authInputRow"><input id="signup-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={e => {
+ <div className={errors.password ? "field bad authField" : "field authField"}><label className="label" htmlFor="signup-password">{t(catalog, "auth.password")}</label><span className="au-in authInputRow"><input className="input" id="signup-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={e => {
             setPassword(e.target.value);
             edit('password');
-        }} required disabled={busy} aria-invalid={!!errors.password} aria-describedby={errors.password ? 'signup-password-error' : 'signup-password-hint'}/><button type="button" className="authInlineToggle" aria-controls="signup-password" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? t(catalog, "auth.password.hide") : t(catalog, "auth.password.show")}</button></div><p className="authFieldHint" id="signup-password-hint">{t(catalog, "auth.signUp.passwordInvalid")}</p><InlineFieldMessage id="signup-password-error" message={fieldError('password')}/></div>
+        }} required disabled={busy} aria-invalid={!!errors.password} aria-describedby={errors.password ? 'signup-password-error' : 'signup-password-hint'}/><button type="button" className="au-inBtn authInlineToggle" aria-controls="signup-password" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? t(catalog, "auth.password.hide") : t(catalog, "auth.password.show")}</button></span><p className="help" id="signup-password-hint">{t(catalog, "auth.signUp.passwordInvalid")}</p><InlineFieldMessage id="signup-password-error" message={fieldError('password')}/></div>
  <RegionField catalog={catalog} locale={locale} value={region} onChange={next => {
             // Picking or leaving Canada changes the documents' language, and a tick on the old pair does not carry over.
             if ((canadaLegalLocale(next.country, canadaChoice) ?? catalogLocale(locale)) !== documentsLocale)
@@ -367,14 +374,18 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setDateOfBirthError(null);
             edit('dateOfBirth');
         }} disabled={busy} minimumAgeMessage={t(catalog, "auth.dob.underAge")}/></div>
- <div className="consentGroup">
- <div className="consentRow" onClick={onPrivacyRowClick}><input className="consentBox" name="privacy-accepted" type="checkbox" required disabled={busy} aria-labelledby={PRIVACY_CONSENT_TEXT_ID} ref={privacyInputRef} aria-invalid={!!errors.privacy} aria-describedby={errors.privacy ? 'signup-privacy-error' : undefined} onChange={e => setPrivacyAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="consentPolicyLink" onClick={onPrivacyDocumentClick}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</span></div><InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/>
- <div className="consentRow" onClick={onTermsRowClick}><input className="consentBox" name="terms-accepted" type="checkbox" required disabled={busy} aria-labelledby={TERMS_CONSENT_TEXT_ID} ref={termsInputRef} aria-invalid={!!errors.terms} aria-describedby={errors.terms ? 'signup-terms-error' : undefined} onChange={e => setTermsAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="consentPolicyLink" onClick={onTermsDocumentClick}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</span></div><InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/>
+ </div>
+ {/* What a person is asked to agree to sits on the orange tint (30-auth.js consents): a click on an empty box opens the
+     document and only "I have read it" ticks it, so the reason is written under the box until it is ticked. */}
+ <div className="say au-agree consentGroup">
+ <div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onPrivacyRowClick}><input className="sr consentBox" name="privacy-accepted" type="checkbox" required disabled={busy} aria-labelledby={PRIVACY_CONSENT_TEXT_ID} ref={privacyInputRef} aria-invalid={!!errors.privacy} aria-describedby={[privacyAccepted ? '' : 'signup-privacy-how', errors.privacy ? 'signup-privacy-error' : ''].filter(Boolean).join(' ') || undefined} onChange={e => setPrivacyAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onPrivacyDocumentClick}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{privacyAccepted ? null : <p className="help" id="signup-privacy-how">{t(catalog, "auth.signUp.privacyHow")}</p>}<InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/></div></div>
+ <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onTermsRowClick}><input className="sr consentBox" name="terms-accepted" type="checkbox" required disabled={busy} aria-labelledby={TERMS_CONSENT_TEXT_ID} ref={termsInputRef} aria-invalid={!!errors.terms} aria-describedby={[termsAccepted ? '' : 'signup-terms-how', errors.terms ? 'signup-terms-error' : ''].filter(Boolean).join(' ') || undefined} onChange={e => setTermsAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onTermsDocumentClick}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{termsAccepted ? null : <p className="help" id="signup-terms-how">{t(catalog, "auth.signUp.termsHow")}</p>}<InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/></div></div>
  {italyShown ? <ItalyApprovalBox idPrefix="signup" catalog={catalog} terms={termsDocument} checked={italyApproved} onChange={next => {
             setItalyApproved(next);
             setItalyError(null);
         }} disabled={busy} error={italyError} inputRef={italyInputRef}/> : null}
  </div>
+ <div className="stack g12">
  {turnstile ? <TurnstileChallenge siteKey={turnstile.siteKey} nonce={turnstile.nonce} action="signup" locale={locale} resetKey={proofReset} onToken={setProof} onError={() => {
                 setProof(null);
                 setError(t(catalog, "auth.pending.proofUnavailable"));
@@ -383,9 +394,10 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
      ticked, and the Italy approval box too while it is shown; the hint says which of those is still missing (auth
      UI repair, 2026-10-09). It is aria-disabled, not disabled, so Tab still reaches it and its hint (a11y repair,
      2026-10-15); submitRegistration refuses the press. */}
- <button className="authPrimary" type="submit" aria-describedby={submitHint.length ? 'signup-submit-hint' : undefined} disabled={busy} aria-disabled={declaredRegion === null || !privacyAccepted || !termsAccepted || italyMissing || (checkDob(dateOfBirth).code !== 'incomplete' && !meetsMinimumAge(dateOfBirth)) || undefined}>{busy ? t(catalog, "auth.signUp.creating") : t(catalog, "auth.signUp.createAccount")}</button>
- {submitHint.length ? <p className="authFieldHint" id="signup-submit-hint">{submitHint.join(' ')}</p> : null}
- <p className="authPanelFooter">{t(catalog, "auth.signUp.alreadyHaveOne")} <a href={loginHref}>{t(catalog, "auth.signUp.logIn")}</a></p>
+ <button className="btn wide authPrimary" type="submit" aria-describedby={submitHint.length ? 'signup-submit-hint' : undefined} disabled={busy} aria-disabled={unavailable || undefined}>{busy ? t(catalog, "auth.signUp.creating") : t(catalog, "auth.signUp.createAccount")}</button>
+ {submitHint.length ? <p className="sm t2" id="signup-submit-hint">{submitHint.join(' ')}</p> : null}
+ </div>
+ <p className="t2 authPanelFooter">{t(catalog, "auth.signUp.alreadyHaveOne")} <a className="link" href={loginHref}>{t(catalog, "auth.signUp.logIn")}</a></p>
  {announcer.region}
  </form>
  {policyOpen ? <PrivacyPolicyModal open mode="consent" locale={legalOverride} languageSwitch={languageSwitch} onClose={() => {

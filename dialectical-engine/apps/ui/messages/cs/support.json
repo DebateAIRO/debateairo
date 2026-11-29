@@ -71,5 +71,12 @@
   "support.aiBanner": "Odpovědi jsou generované AI, strojově čitelně označené a mohou být chybné.",
   "support.cookiePreferences": "Soubory cookie, které ukládáme",
   "support.recoverAccount": "Obnovit účet",
-  "support.countryUnavailable": "Dialectical Engine zatím ve vaší zemi není k dispozici."
+  "support.countryUnavailable": "Dialectical Engine zatím ve vaší zemi není k dispozici.",
+  "support.docsGuide": "Dokumentace, průvodce produktem",
+  "support.youAsked": "Zeptali jste se:",
+  "support.viewSourceNamed": "Zobrazit zdroj: {source}",
+  "support.helpUnavailableTitle": "Nápovědu se nepodařilo načíst.",
+  "support.helpUnavailableText": "Obnovte stránku a zkuste to znovu.",
+  "support.writing": "Píše se odpověď",
+  "support.replyWaiting": "Čeká na vás odpověď"
 }

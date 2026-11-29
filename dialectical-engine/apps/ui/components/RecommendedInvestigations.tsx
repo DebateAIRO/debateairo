@@ -41,21 +41,18 @@ export function RecommendedInvestigations({
     const targetClaimId = recommendationTargetClaimId(recommendation);
     const targetAvailable = Boolean(targetClaimId && (canOpenTarget ? canOpenTarget(targetClaimId) : true));
     return (
-      <li
-        key={`${recommendation.action}-${recommendation.priority}-${targetClaimId ?? "none"}-${index}`}
-        className="recommendationItem"
-      >
-        <div className="recommendationMeta">
+      <li key={`${recommendation.action}-${recommendation.priority}-${targetClaimId ?? "none"}-${index}`} className="stack g8">
+        <p className="sm mut cl-parts" data-rec-meta>
           <span>{t(catalog, "debateDrawers.recommendations.rank", { rank: index + 1 })}</span>
           <span>{formatRecommendationAction(recommendation.action, composeCatalog)}</span>
           <span>{t(catalog, "debateDrawers.recommendations.priority", { priority: recommendation.priority })}</span>
           <span>{t(catalog, targetAvailable ? "debateDrawers.recommendations.targetAvailable" : "debateDrawers.recommendations.targetUnavailable")}</span>
-        </div>
-        <div className="recommendationReason" data-ai-generated="true">{recommendation.reason}</div>
-        <div className="recommendationActions">
+        </p>
+        <p className="t2" data-rec-reason data-ai-generated="true">{recommendation.reason}</p>
+        <div className="row g8" data-rec-actions>
           <button
             type="button"
-            className="linkBtn"
+            className="btn out sm"
             disabled={!targetClaimId || !targetAvailable || !onOpenTarget}
             onClick={() => {
               if (!targetClaimId || !targetAvailable || !onOpenTarget) return;
@@ -66,7 +63,7 @@ export function RecommendedInvestigations({
           </button>
           <button
             type="button"
-            className="linkBtn"
+            className="btn out sm"
             disabled={!onStartInvestigation}
             onClick={() => onStartInvestigation?.(recommendation)}
           >
@@ -77,32 +74,32 @@ export function RecommendedInvestigations({
     );
   }
 
+  // The scoring data this reads is never sent by the current engine, and the panel that holds it is out of sight
+  // (DebatePageClient): it keeps the design's parts so it reads as the same page if it ever shows.
   return (
-    <section className="recommendationsPanel" aria-label={t(catalog, "debateDrawers.recommendations.title")}>
-      <div className="recommendationsHeader">
-        <div>
-          <div className="recommendationsEyebrow">{t(catalog, "debateDrawers.recommendations.title")}</div>
-          <div className="recommendationsCount">{t(catalog, "debateDrawers.recommendations.fromScoringData", { count: rankedRecommendations.length })}</div>
-        </div>
+    <section className="stack g12" aria-label={t(catalog, "debateDrawers.recommendations.title")} data-recommendations>
+      <div className="stack g4">
+        <h3 className="b">{t(catalog, "debateDrawers.recommendations.title")}</h3>
+        <p className="sm mut">{t(catalog, "debateDrawers.recommendations.fromScoringData", { count: rankedRecommendations.length })}</p>
       </div>
       {rankedRecommendations.length > 0 ? (
         <>
-          <ol className="recommendationsList recommendationsPrimary">
+          <ol className="rows sm cl-recs">
             {renderRecommendationItem(rankedRecommendations[0], 0)}
           </ol>
           {additionalRecommendations.length > 0 ? (
-            <details className="recommendationsDetails">
-              <summary className="recommendationsSummary">
+            <details className="cl-more">
+              <summary className="link sm">
                 {tPlural(catalog, "debateDrawers.recommendations.more", additionalRecommendations.length, locale)}
               </summary>
-              <ol className="recommendationsList">
+              <ol className="rows sm cl-recs">
                 {additionalRecommendations.map((recommendation, index) => renderRecommendationItem(recommendation, index + 1))}
               </ol>
             </details>
           ) : null}
         </>
       ) : (
-        <p>{emptyMessage ?? t(catalog, "debateDrawers.recommendations.empty")}</p>
+        <p className="sm t2">{emptyMessage ?? t(catalog, "debateDrawers.recommendations.empty")}</p>
       )}
     </section>
   );

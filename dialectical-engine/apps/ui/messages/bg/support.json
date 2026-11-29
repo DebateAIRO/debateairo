@@ -71,5 +71,12 @@
   "support.aiBanner": "Отговорите са генерирани от ИИ, обозначени са в машинночетим вид и може да са погрешни.",
   "support.cookiePreferences": "Бисквитките, които съхраняваме",
   "support.recoverAccount": "Възстановете акаунта си",
-  "support.countryUnavailable": "Dialectical Engine все още не е достъпен във вашата държава."
+  "support.countryUnavailable": "Dialectical Engine все още не е достъпен във вашата държава.",
+  "support.docsGuide": "Документация, ръководство за продукта",
+  "support.youAsked": "Попитахте:",
+  "support.viewSourceNamed": "Преглед на източника: {source}",
+  "support.helpUnavailableTitle": "Помощното съдържание не можа да бъде заредено.",
+  "support.helpUnavailableText": "Презаредете страницата, за да опитате отново.",
+  "support.writing": "Пише се отговор",
+  "support.replyWaiting": "Очаква ви отговор"
 }

@@ -71,5 +71,12 @@
   "support.aiBanner": "Odpovede sú vytvorené AI, strojovo čitateľne označené a môžu byť nesprávne.",
   "support.cookiePreferences": "Súbory cookie, ktoré ukladáme",
   "support.recoverAccount": "Obnoviť účet",
-  "support.countryUnavailable": "Dialectical Engine zatiaľ nie je vo vašej krajine dostupný."
+  "support.countryUnavailable": "Dialectical Engine zatiaľ nie je vo vašej krajine dostupný.",
+  "support.docsGuide": "Dokumentácia, sprievodca produktom",
+  "support.youAsked": "Opýtali ste sa:",
+  "support.viewSourceNamed": "Zobraziť zdroj: {source}",
+  "support.helpUnavailableTitle": "Nepodarilo sa načítať pomoc.",
+  "support.helpUnavailableText": "Znova načítajte stránku a skúste to ešte raz.",
+  "support.writing": "Píše sa odpoveď",
+  "support.replyWaiting": "Čaká na vás odpoveď"
 }

@@ -1,93 +1,85 @@
 /*
  * Keyboard audit, 12 Nov 2026: the site-wide rules that keep keyboard focus visible. jsdom computes no style, so this
  * reads the rules themselves (the bar's clearance was walked in a browser at 1024px and 375px; how the rings look is V's).
+ *
+ * The redesign (28 Nov 2026): app/globals.css is gone; the rules are the design's. The app's glue (app/design/base.css)
+ * holds the focus guard's ring, the page's room under the cookie bar and the Help button's place above it; the cookie
+ * sheet (screens/70-consent.css) scrolls a focused control clear of the bar; the kit (app.css) marks a field's focus.
+ * Removed with the old look, so no longer pinned: the operator routing box (`.fieldGroup textarea`, gone with the
+ * settings page's redesign), and the sign-in card's overflow for the date grid (the card no longer clips anything: the
+ * age check's year grid opens from a plain panel).
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { contrastRatio } from "../support/contrast.js";
+import { styledDocument, tokenValue } from "../support/tokenContract.js";
 
-const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const sheet = (name: string): string =>
+  readFileSync(resolve(process.cwd(), "apps/ui/app/design", name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const app = sheet("app.css");
+const base = sheet("base.css");
+const consent = sheet("screens/70-consent.css");
+const map = sheet("screens/12-map.css");
+const gates = sheet("screens/25-gates.css");
 
-function declarations(selector: string): string {
+function declarations(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`(?:^|[},])\\s*${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "m").exec(css);
   expect(match, `${selector} has a rule`).not.toBeNull();
   return match![1]!;
 }
 
-/** A colour token's value in one theme's block (`:root` is Terracotta, `html[data-mode="chamber"]` is Chamber). */
-function token(theme: ":root" | 'html[data-mode="chamber"]', name: string): string {
-  const start = css.indexOf(`${theme} {`);
-  expect(start, `${theme} block`).toBeGreaterThan(-1);
-  const block = css.slice(start, css.indexOf("\n}", start));
-  const match = new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(block);
-  expect(match, `${name} in ${theme}`).not.toBeNull();
-  return match![1]!;
-}
-
-function luminance(hex: string): number {
-  const channel = (index: number): number => {
-    const value = Number.parseInt(hex.slice(index, index + 2), 16) / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-
-function contrast(a: string, b: string): number {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-  return (light + 0.05) / (dark + 0.05);
-}
-
 describe("the focus guard's parked place", () => {
-  it("shows the site's ring inside its own edge, and leaves the main area quiet", () => {
-    const rule = declarations("[data-focus-parked]:not(.appMain):focus-visible");
-    expect(rule).toContain("outline: 2px solid var(--focus)");
-    expect(rule).toContain("outline-offset: -2px");
-    expect(declarations(".appMain:focus")).toContain("outline: none");
+  it("shows the design's ring inside its own edge, and leaves the main area quiet", () => {
+    const rule = declarations(base, "[data-focus-parked]:not(.appMain):focus-visible");
+    expect(rule).toContain("outline:2px solid var(--pro)");
+    expect(rule).toContain("outline-offset:-2px");
+    expect(declarations(base, ".appMain:focus")).toContain("outline:none");
   });
 });
 
 describe("the cookie bar never covers the control that has focus (WCAG 2.4.11)", () => {
   it("scrolls a focused control clear of the room the bar covers, and does nothing without the bar", () => {
-    expect(css).toMatch(/(?:^|\})\s*html\s*\{\s*scroll-padding-block-end:\s*var\(--consent-bar-room, 0px\);\s*\}/m);
+    expect(declarations(consent, ":root")).toContain("scroll-padding-bottom:var(--consent-bar-room,0px)");
   });
 
-  it("gives the page that room at its end, except where the V4 pages keep their own", () => {
-    expect(declarations(".appShell:has(> .consentBar):not(:has(.v4AskMain, .v4DebPage))")).toContain(
-      "padding-bottom: var(--consent-bar-room, 0px)"
+  it("gives the page that room at its end; the map page keeps the larger of that and its own stack's", () => {
+    // The V4 pages no longer keep a room of their own under the bar: their pinned parts let go while it shows
+    // (12-map.css, 10-ask.css: position:static), so the page's own room serves them too.
+    expect(declarations(base, ".appShell:has(> .consentBar)")).toBe("padding-bottom:var(--consent-bar-room,0px)");
+    expect(declarations(map, ".appShell:has(.mp-sStackWide:not(:empty))")).toContain(
+      "padding-bottom:max(var(--consent-bar-room, 0px),calc(var(--v4-stack-room, 0px) + 24px))"
     );
   });
 
   it("lifts the Help button, and keeps its panel inside the window, while the bar is under them", () => {
-    expect(declarations(".appShell:has(> .consentBar) .supportWidget")).toContain(
-      "bottom: calc(var(--dock-offset-b) + var(--consent-bar-room, 0px))"
-    );
-    expect(declarations(".appShell:has(> .consentBar) .supportWidgetPanel")).toContain(
-      "max-height: calc(70vh - var(--consent-bar-room, 0px))"
+    expect(declarations(base, ".appShell:has(> .consentBar) .supportWidget")).toBe("bottom:calc(24px + var(--consent-bar-room,0px))");
+    expect(declarations(base, ".appShell:has(> .consentBar) .supportWidget .sw-panel")).toContain(
+      "max-height:calc(70vh - var(--consent-bar-room,0px))"
     );
   });
 });
 
 describe("sign-in and sign-up fields", () => {
-  it("mark focus with a border of at least 3:1 against the field and the card, in both themes", () => {
-    expect(declarations(".authField input:focus")).toContain("border-color: var(--gold-text)");
-    expect(declarations(".authField select:focus")).toContain("border-color: var(--gold-text)");
-    for (const theme of [":root", 'html[data-mode="chamber"]'] as const) {
-      const border = token(theme, "--gold-text");
-      expect(contrast(border, token(theme, "--shell")), `${theme}: on the field`).toBeGreaterThanOrEqual(3);
-      expect(contrast(border, token(theme, "--bg")), `${theme}: on the card`).toBeGreaterThanOrEqual(3);
+  it("mark focus with a ring and a border of at least 3:1 against the field and the card, in both themes", () => {
+    expect(declarations(app, ".input:focus-visible")).toContain("outline:2px solid var(--pro)");
+    expect(app).toMatch(/\.input:focus-visible,\.select:focus-visible,\.textarea:focus-visible\{border-color:var\(--pro\);/);
+    const { window } = styledDocument();
+    for (const mode of ["terracotta", "chamber"] as const) {
+      const ring = tokenValue(window, "--pro", mode);
+      // The field is the surface; the card it sits on is the surface too, and the page's ground around a bare form.
+      expect(contrastRatio(ring, tokenValue(window, "--surface", mode)), `${mode}: on the field and the card`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(ring, tokenValue(window, "--bg", mode)), `${mode}: on the page`).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it("the one-time age check does not cut off the date grid's last row", () => {
-    // Round 4 (D2): widened from the age check's form to any open date grid in an auth card.
-    expect(declarations('.authCard:has(.dobPopover)')).toContain("overflow: visible");
-  });
-});
-
-describe("the operator routing box", () => {
-  it("no longer removes its focus outline with nothing in its place", () => {
-    expect(declarations(".fieldGroup textarea")).not.toContain("outline");
-    expect(css).toMatch(/textarea:focus-visible,/);
+  it("the age check's year grid opens over the page, clipped by nothing it sits in", () => {
+    // Round 4 (D2): the date grid's last row was cut off by the card. The grid is the kit's popover (.pop, absolute,
+    // raised) in a plain panel (.panel) in the page column (.main): none of them clips.
+    expect(declarations(app, ".pop")).toMatch(/position:absolute;z-index:45;/);
+    expect(declarations(gates, ".gt-dobPop")).toContain("top:calc(100% + 6px)");
+    for (const selector of [".panel", ".main", ".main.slim"]) expect(declarations(app, selector), selector).not.toMatch(/overflow/);
+    for (const selector of [".gt-dob", ".gt-dobRow"]) expect(declarations(gates, selector), selector).not.toMatch(/overflow/);
   });
 });

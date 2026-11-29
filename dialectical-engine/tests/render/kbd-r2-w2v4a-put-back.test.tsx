@@ -87,17 +87,17 @@ async function mount(aside: SetAsideAnswer): Promise<void> {
 }
 
 const blockOf = (question: ClarifyQuestion): HTMLElement =>
-  [...document.querySelectorAll<HTMLElement>('.v4AskBlock[role="group"]')].find((one) => one.querySelector(".v4AskLabel")?.textContent === question.text)!;
+  [...document.querySelectorAll<HTMLElement>('.a4AskBlock[role="group"]')].find((one) => one.querySelector(".a4AskLabel")?.textContent === question.text)!;
 const buttonIn = (within: ParentNode, name: string): HTMLButtonElement =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent?.trim() === name)!;
-const putBack = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>(".v4AskPutBack")!;
+const putBack = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>(".a4AskPutBack")!;
 
 describe("'Put it back' under the focus guard (V4A-4)", () => {
   it("a question no longer on screen: its block comes back after the new ones, and focus is on the answer put back", async () => {
     await mount({ given: { question: COST.text, answer: "High.", other: false }, question: COST, at: 0 });
     pressByKeyboard(putBack());
     await guardSettled();
-    expect(document.querySelector(".v4AskSetAside")).toBeNull();
+    expect(document.querySelector(".a4AskSetAside")).toBeNull();
     expect(document.activeElement).toBe(buttonIn(blockOf(COST), "High."));
     expect(buttonIn(blockOf(COST), "High.").getAttribute("aria-pressed")).toBe("true");
   });

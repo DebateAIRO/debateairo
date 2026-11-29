@@ -9,6 +9,10 @@ import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, panel, PATHS, resetHarness,
   seededAnswer, settle, text, tray, typeInto, unmountMap, page
 } from "./v4-debate-harness.js";
+import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
+
+/** The redesign draws the leaf's arrow as an icon: its words are the catalogue's without the "›". */
+const CHOOSE_WHAT = arrowless(CATALOG["v4.dig.chooseWhat"]!);
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -31,10 +35,10 @@ const word = (key: string, values: Record<string, string | number> = {}): string
   Object.entries(values).reduce((line, [name, value]) => line.replaceAll(`{${name}}`, String(value)), CATALOG[key]!);
 
 const treeBoxes = (index: number): HTMLInputElement[] =>
-  [...branch(index).querySelectorAll<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")];
-const panelBoxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")];
+  [...branch(index).querySelectorAll<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")];
+const panelBoxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")];
 /** journey-f23 (owner's screen review, 3 Nov): the tray shows the picks as chips, never as "N picked". */
-const trayChips = (): HTMLElement[] => [...(tray()?.querySelectorAll<HTMLElement>(".v4ChoiceChip") ?? [])];
+const trayChips = (): HTMLElement[] => [...(tray()?.querySelectorAll<HTMLElement>(".m4ChoiceChip") ?? [])];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -51,7 +55,7 @@ describe("a path's dig suggestions, by kind", () => {
     await mountMap();
     // map-f22: about 12 cards at once; a path's suggestions wait behind its "+N more" until it is opened or unfolded.
     expect(treeBoxes(PATHS.renew)).toHaveLength(0);
-    expect(branch(PATHS.renew).querySelector(".v4MapMore[aria-expanded=\"false\"]")).not.toBeNull();
+    expect(branch(PATHS.renew).querySelector(".m4MapMore[aria-expanded=\"false\"]")).not.toBeNull();
     await expandBranch(PATHS.mix);
     expect(treeBoxes(PATHS.mix)).toHaveLength(2);
     expect(branch(PATHS.mix).textContent).toContain(CATALOG["v4.suggest.kind.HELPS_MAIN_QUESTION.FOR"]);
@@ -61,7 +65,7 @@ describe("a path's dig suggestions, by kind", () => {
     expect(branch(PATHS.renew).textContent).toContain(word("v4.suggest.more", { count: 1 }));
     expect(panel().textContent).toContain(CATALOG["v4.suggest.heading"]);
     expect(panel().textContent).toContain(CATALOG["v4.suggest.onePath"]);
-    const heads = [...panel().querySelectorAll(".v4SugGroup .v4PanelSmallHead")].map((node) => node.textContent);
+    const heads = [...panel().querySelectorAll(".m4SugGroup .m4PanelSmallHead")].map((node) => node.textContent);
     expect(heads).toEqual([
       CATALOG["v4.suggest.kind.CONTRADICTING"],
       CATALOG["v4.suggest.kind.NEEDS_MORE_WEB"],
@@ -84,10 +88,10 @@ describe("pick, combine, edit and add your own view", () => {
     expect(buttonsNamed(CATALOG["v4.dig.yourPicks.one"]!, panel())).toHaveLength(1);
     await click(second!);
     // The still-argued point under the same path is picked from the tree.
-    const openBox = branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]")!;
+    const openBox = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
     await click(openBox);
     expect(trayChips()).toHaveLength(3);
-    expect(tray()!.querySelector(".v4ChoiceChips")!.getAttribute("aria-label")).toBe(CATALOG["v4.map.picked"]);
+    expect(tray()!.querySelector(".m4ChoiceChips")!.getAttribute("aria-label")).toBe(CATALOG["v4.map.picked"]);
     expect(tray()!.textContent).not.toMatch(/\bpicked\b/iu);
     // The panel names no count either: the picks are marked where they are.
     expect(panel().textContent).not.toMatch(/\d+ picked/iu);
@@ -103,7 +107,7 @@ describe("pick, combine, edit and add your own view", () => {
     await mountMap();
     await openPath(PATHS.renew);
     await click(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel())[0]!);
-    const area = panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!;
+    const area = panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!;
     expect(area.value).toContain("windless days");
     await typeInto(area, "Can batteries cover a windless week in a small northern country like mine?");
     await click(buttonNamed(CATALOG["v4.suggest.editDone"]!, panel()));
@@ -112,13 +116,13 @@ describe("pick, combine, edit and add your own view", () => {
     expect(panelBoxes()[0]!.checked).toBe(true);
     // An emptied wording is refused, and the one before is kept.
     await click(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel())[0]!);
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "   ");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "   ");
     await click(buttonNamed(CATALOG["v4.suggest.editDone"]!, panel()));
     expect(panel().textContent).toContain(CATALOG["v4.suggest.empty"]);
     await click(buttonNamed(CATALOG["v4.suggest.cancel"]!, panel()));
 
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "Pumped hydro in the mountains could carry a windless week.");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Pumped hydro in the mountains could carry a windless week.");
     await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
     expect(panel().textContent).toContain(CATALOG["v4.suggest.ownViewTag"]);
     expect(panel().textContent).toContain("Pumped hydro in the mountains could carry a windless week.");
@@ -139,14 +143,14 @@ describe("pick, combine, edit and add your own view", () => {
       await mountMap();
       await openPath(PATHS.renew);
       await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-      const editor = panel().querySelector<HTMLElement>(".v4SugEditor")!;
+      const editor = panel().querySelector<HTMLElement>(".m4SugEditor")!;
       expect(document.activeElement).toBe(editor.querySelector("textarea"));
       expect(scrolled).toContainEqual({ element: editor, options: { block: "nearest" } });
       // The same for a suggestion's own wording.
       await click(buttonNamed(CATALOG["v4.suggest.cancel"]!, panel()));
       scrolled.length = 0;
       await click(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel())[0]!);
-      expect(scrolled).toContainEqual({ element: panel().querySelector(".v4SugEditor"), options: { block: "nearest" } });
+      expect(scrolled).toContainEqual({ element: panel().querySelector(".m4SugEditor"), options: { block: "nearest" } });
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
     }
@@ -158,10 +162,10 @@ describe("pick, combine, edit and add your own view", () => {
     // An unedited suggestion, then the first one in the person's own wording, then their own view.
     await click(panelBoxes()[1]!);
     await click(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel())[0]!);
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "My own wording of the battery point.");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "My own wording of the battery point.");
     await click(buttonNamed(CATALOG["v4.suggest.editDone"]!, panel()));
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
     await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
     const chips = trayChips();
     expect(chips).toHaveLength(3);
@@ -186,7 +190,7 @@ describe("picks stay on one path (owner Q-D1)", () => {
     await expandBranch(PATHS.smr);
     // Every pick box of another path is closed (suggestions and open questions alike), and says why to a screen reader.
     for (const box of treeBoxes(PATHS.mix)) expect(box.disabled).toBe(true);
-    const smrOpen = branch(PATHS.smr).querySelector<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]")!;
+    const smrOpen = branch(PATHS.smr).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
     expect(smrOpen.disabled).toBe(true);
     expect(branch(PATHS.mix).textContent).toContain(CATALOG["v4.suggest.otherPath"]);
     await click(treeBoxes(PATHS.mix)[0]!);
@@ -237,12 +241,12 @@ describe("Free combines at most 3 picks (owner Q19)", () => {
     await click(boxes[0]!);
     await click(boxes[1]!);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "My own view.");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "My own view.");
     await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
     expect(trayChips()).toHaveLength(3);
     expect(panelBoxes()[2]!.disabled).toBe(true);
     expect(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())).toHaveLength(0);
-    const openBox = branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]")!;
+    const openBox = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
     expect(openBox.disabled).toBe(true);
     await click(panelBoxes()[2]!);
     expect(trayChips()).toHaveLength(3);
@@ -261,9 +265,9 @@ describe("digging again where a dig is (nesting) and the deepest level", () => {
     await expandBranch(PATHS.mix);
     await expandBranch(PATHS.renew);
     // journey-f13 (owner's screen review): the tree's way in says where it goes, never "Dig here too".
-    expect(buttonsNamed(CATALOG["v4.dig.chooseWhat"]!, branch(PATHS.mix))).toHaveLength(1);
-    expect(buttonsNamed(CATALOG["v4.dig.chooseWhat"]!, branch(PATHS.renew))).toHaveLength(0);
-    await click(buttonNamed(CATALOG["v4.dig.chooseWhat"]!, branch(PATHS.mix)));
+    expect(buttonsNamed(CHOOSE_WHAT, branch(PATHS.mix))).toHaveLength(1);
+    expect(buttonsNamed(CHOOSE_WHAT, branch(PATHS.renew))).toHaveLength(0);
+    await click(buttonNamed(CHOOSE_WHAT, branch(PATHS.mix)));
     expect(panel().textContent).toContain(CATALOG["v4.suggest.heading"]);
     expect(buttonsNamed(CATALOG["v4.panel.dig"]!, panel()).length).toBeGreaterThan(0);
     expect(text()).not.toContain("Dig here too");
@@ -277,7 +281,7 @@ describe("digging again where a dig is (nesting) and the deepest level", () => {
     await mountMap(1600, runId);
     for (const index of Object.values(PATHS)) {
       await expandBranch(index);
-      expect(buttonsNamed(CATALOG["v4.dig.chooseWhat"]!, branch(index)), `path ${index}`).toHaveLength(1);
+      expect(buttonsNamed(CHOOSE_WHAT, branch(index)), `path ${index}`).toHaveLength(1);
     }
   });
 
@@ -286,9 +290,9 @@ describe("digging again where a dig is (nesting) and the deepest level", () => {
     harness.answer = seededAnswer(runId, { dig: digPart(crypto.randomUUID(), DIG_LEVEL_MAX) });
     await mountMap(1600, runId);
     expect(text()).toContain(CATALOG["v4.nest.deepest"]);
-    expect(buttonsNamed(CATALOG["v4.dig.chooseWhat"]!)).toHaveLength(0);
-    expect(page().querySelectorAll(".v4MapLeafSuggestion")).toHaveLength(0);
-    for (const box of page().querySelectorAll<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]")) expect(box.disabled).toBe(true);
+    expect(buttonsNamed(CHOOSE_WHAT)).toHaveLength(0);
+    expect(page().querySelectorAll(".m4MapLeafSuggestion")).toHaveLength(0);
+    for (const box of page().querySelectorAll<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")) expect(box.disabled).toBe(true);
     await openPath(PATHS.renew);
     expect(panel().textContent).toContain(CATALOG["v4.nest.deepest"]);
     expect(buttonsNamed(CATALOG["v4.panel.dig"]!)).toHaveLength(0);
@@ -299,36 +303,40 @@ describe("digging again where a dig is (nesting) and the deepest level", () => {
 describe("phone width (375px)", () => {
   it("the phone map lists each path's suggestions with pick boxes, and the panel chooses what to dig", async () => {
     await mountMap(375);
-    expect(page().querySelector(".v4DebLayout-phone")).not.toBeNull();
+    expect(page().querySelector(".m4DebLayout-phone")).not.toBeNull();
     await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
-    const rows = page().querySelectorAll<HTMLElement>(".v4OutSuggestion");
+    const rows = page().querySelectorAll<HTMLElement>(".m4OutSuggestion");
     expect(rows.length).toBeGreaterThanOrEqual(5);
-    const box = page().querySelector<HTMLInputElement>(".v4OutSuggestion input[type=checkbox]")!;
+    const box = page().querySelector<HTMLInputElement>(".m4OutSuggestion input[type=checkbox]")!;
     await click(box);
     // The tray sits in the sheet's footer while the map is open.
-    expect(page().querySelectorAll(".v4DebSheetFoot .v4DebTray .v4ChoiceChip")).toHaveLength(1);
+    expect(page().querySelectorAll(".m4DebSheetFoot .m4DebTray .m4ChoiceChip")).toHaveLength(1);
     // Tapping a suggestion opens its path in the panel (the sheet closes), where it can be edited.
-    await click(page().querySelector<HTMLButtonElement>(".v4OutSuggestion .v4SugMain")!);
-    expect(page().querySelector(".v4DebSheet")).toBeNull();
+    await click(page().querySelector<HTMLButtonElement>(".m4OutSuggestion .m4SugMain")!);
+    expect(page().querySelector(".m4DebSheet")).toBeNull();
     expect(panel().textContent).toContain(CATALOG["v4.suggest.heading"]);
     expect(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel()).length).toBeGreaterThan(0);
   });
 
   it("lets every new piece wrap at 375px, with no fixed width, and keeps 44px touch targets", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map.css"), "utf8");
-    const block = css.slice(css.indexOf("Perplexity plan W3-4"));
+    // The redesign: the panel's own rules (its section of 12-map.css) for "Choose what to dig": its rows (.mp-pSug), their
+    // words (.mp-pOpenB), the lists (.mp-pRows) and the wording link (.mp-pLinkBtn).
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    const block = css.slice(css.indexOf("/* ---------- the panel beside the map ---------- */"), css.indexOf("/* ---------- end of the panel beside the map ---------- */"));
     const rule = (selector: string): string => {
-      const at = block.indexOf(`${selector} {`);
+      const at = block.indexOf(`${selector}{`);
       expect(at, selector).toBeGreaterThanOrEqual(0);
       return block.slice(at, block.indexOf("}", at));
     };
-    for (const selector of [".v4Sug", ".v4SugMain", ".v4SugRow", ".v4Sugs", ".v4SugList"]) expect(rule(selector)).toMatch(/min-width: 0/u);
-    expect(rule(".v4SugMain")).toMatch(/overflow-wrap: anywhere/u);
-    expect(rule(".v4SugRow")).toMatch(/overflow-wrap: anywhere/u);
-    expect(rule(".v4SugMain")).toMatch(/min-height: 44px/u);
-    expect(rule(".v4SugEdit")).toMatch(/min-height: 44px/u);
-    expect(block).not.toMatch(/(?:^|[\s;{])(?:min-)?width:\s*[0-9]{3,}px/mu);
-    for (const match of block.matchAll(/([0-9.]+)px/gu)) expect(Number(match[1]), match[0]).toBeLessThanOrEqual(44);
+    for (const selector of [".mp-pSug", ".mp-pOpenB", ".mp-pRows", ".mp-pPick > p"]) expect(rule(selector)).toMatch(/min-width:0/u);
+    expect(rule(".mp-pSug")).toMatch(/overflow-wrap:anywhere/u);
+    expect(rule(".mp-pPick > p")).toMatch(/overflow-wrap:anywhere/u);
+    // A phone keeps 44px touch targets: the wording link, and the panel's small buttons.
+    expect(block).toMatch(/@media \(max-width:759px\)\{\.mp-pLinkBtn\{min-height:44px\}\}/u);
+    expect(block).toMatch(/@media \(max-width:759px\)\{\.mp-panel \.btn\.sm\{min-height:44px\}\}/u);
+    const rows = [".mp-pSug", ".mp-pOpenB", ".mp-pRows", ".mp-pPick", ".mp-pUnder", ".mp-pLinkBtn", ".mp-pEditor"].map(rule).join("\n");
+    expect(rows).not.toMatch(/(?:^|[\s;{])(?:min-)?width:\s*[0-9]+px/mu);
+    for (const match of rows.matchAll(/([0-9.]+)px/gu)) expect(Number(match[1]), match[0]).toBeLessThanOrEqual(44);
   });
 });
 
@@ -339,7 +347,7 @@ describe("phone width (375px)", () => {
  */
 describe("a dig's own suggestions that land after its rewrite", () => {
   const PARENT = "c1000000-0000-4000-8000-000000000001";
-  const panelKinds = (): (string | null)[] => [...panel().querySelectorAll(".v4SugGroup .v4PanelSmallHead")].map((node) => node.textContent);
+  const panelKinds = (): (string | null)[] => [...panel().querySelectorAll(".m4SugGroup .m4PanelSmallHead")].map((node) => node.textContent);
   /** The dig's own answer: its finished rewrite names every path of its map; with or without the AI's suggestions on them. */
   function digAnswer(runId: string, options: Readonly<{ pending: boolean; withAi: boolean; rewrittenAt?: string; level?: number; web?: "PAID" | "FREE" }>): Answer {
     const level = options.level ?? 1;

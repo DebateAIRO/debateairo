@@ -71,5 +71,12 @@
   "support.aiBanner": "It-tweġibiet huma ġġenerati mill-IA, immarkati b’mod li jista’ jinqara minn magna, u jistgħu jkunu żbaljati.",
   "support.cookiePreferences": "Il-cookies li naħżnu",
   "support.recoverAccount": "Irkupra l-kont tiegħek",
-  "support.countryUnavailable": "Dialectical Engine għadu mhux disponibbli f’pajjiżek."
+  "support.countryUnavailable": "Dialectical Engine għadu mhux disponibbli f’pajjiżek.",
+  "support.docsGuide": "Dokumentazzjoni, gwida tal-prodott",
+  "support.youAsked": "Staqsejt:",
+  "support.viewSourceNamed": "Ara s-sors: {source}",
+  "support.helpUnavailableTitle": "Il-kontenut tal-għajnuna ma setax jitgħabba.",
+  "support.helpUnavailableText": "Erġa’ tella’ l-paġna biex tipprova mill-ġdid.",
+  "support.writing": "Qed tinkiteb tweġiba",
+  "support.replyWaiting": "Hemm tweġiba tistenniek"
 }

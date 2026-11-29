@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { SupportWidget } from "@/components/support/SupportWidget";
 import { V4DebateClient } from "@/components/v4/V4DebateClient";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
@@ -37,17 +38,21 @@ export default async function V4DebatePage({ params, searchParams }: {
     loadNamespace(locale, "newDebate"),
     loadNamespace(locale, "billing")
   ]);
+  // The help widget (95-help-widget.js) floats in the corner of the map.
   return (
-    <V4DebateClient
-      id={id}
-      initialPath={initialPath}
-      initialLevel={initialLevel}
-      catalog={catalog}
-      homeCatalog={homeCatalog}
-      newDebateCatalog={newDebateCatalog}
-      billingCatalog={billingCatalog}
-      locale={locale}
-      crisisCountryHint={readCrisisCountryHint(await headers())}
-    />
+    <>
+      <V4DebateClient
+        id={id}
+        initialPath={initialPath}
+        initialLevel={initialLevel}
+        catalog={catalog}
+        homeCatalog={homeCatalog}
+        newDebateCatalog={newDebateCatalog}
+        billingCatalog={billingCatalog}
+        locale={locale}
+        crisisCountryHint={readCrisisCountryHint(await headers())}
+      />
+      <SupportWidget />
+    </>
   );
 }

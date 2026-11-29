@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Offentlig debat · af {author} · offentliggjort {date}",
   "public.badges.heading": "Mærker",
   "public.residualObjections.heading": "Resterende indvendinger",
   "public.overview.verdictUnavailable": "KONKLUSION IKKE TILGÆNGELIG",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "I selve debatten, ved {pointer}",
   "public.moderation.place.UPDATE": "I et bidrag, ved {pointer}",
   "public.moderation.place.REPORT": "I en rapport, ved {pointer}",
-  "public.moderation.routes": "Hvis du vil anfægte denne afgørelse, så svar på vores e-mail eller skriv til office@dezbatere.ro inden for seks måneder: En person, der ikke var involveret, vil gennemgå den. Du kan også henvende dig til et certificeret udenretsligt tvistbilæggelsesorgan eller til domstolene."
+  "public.moderation.routes": "Hvis du vil anfægte denne afgørelse, så svar på vores e-mail eller skriv til office@dezbatere.ro inden for seks måneder: En person, der ikke var involveret, vil gennemgå den. Du kan også henvende dig til et certificeret udenretsligt tvistbilæggelsesorgan eller til domstolene.",
+  "public.header.byline": "Offentlig debat, af {author}, offentliggjort {date}"
 }

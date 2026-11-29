@@ -1,0 +1,160 @@
+/* The design code of build/app/screens/40-settings.js, copied exactly: the classes its screens use (Settings, SettingsFree, SettingsUpgrade, SettingsMoveDown, SettingsCancel, SettingsCancelled, SettingsWithdraw, SettingsInvoices, SettingsCheck, SettingsCheckCode, SettingsDeleteScheduled, SettingsExportPreparing, SettingsExportSent, SettingsGate, Security, SecurityReplacing, SecurityPasskey, SecurityAuthenticator, SecurityCodes, UpdateCard, UpdateCardWaiting, Notices, NoticesEmpty). */
+.st-nav{position:sticky;top:24px;display:flex;flex-direction:column;gap:12px}
+.st-nav .menu a{justify-content:space-between;gap:8px}
+.st-nav .menu a svg{width:14px;height:14px;color:var(--muted);transition:transform .4s var(--spring)}
+.st-more a:hover svg{transform:translateX(3px)}
+/* the list of this page's sections: one thread down its edge, and a knot where the reader is */
+.st-toc{position:relative}
+.st-toc::before{content:"";position:absolute;inset-inline-start:4px;top:20px;bottom:20px;width:2px;border-radius:1px;background:var(--line-strong)}
+.st-toc a{position:relative;padding-inline-start:24px}
+.st-toc a::before{content:"";position:absolute;inset-inline-start:0;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--bg);transform:scale(0);transition:transform .45s var(--spring)}
+.st-toc a:hover::before{transform:scale(.6)}
+.st-toc a.on{background:transparent}
+.st-toc a.on::before{transform:scale(1)}
+.st-col{display:flex;flex-direction:column;gap:16px;min-width:0;max-width:760px}
+/* a section is a surface, and its head carries a tile */
+.st-sec{display:flex;flex-direction:column;gap:16px;min-width:0;scroll-margin-top:24px}
+.st-sec > .btn,.st-sec > .tag{align-self:flex-start}
+.st-head{display:flex;align-items:center;gap:14px;min-width:0}
+.st-head.top{align-items:flex-start}
+.st-head .h-sec{min-width:0}
+.st-apart{margin-top:24px}
+.st-rel{position:relative}
+.st-fact{align-items:center}
+.st-fact > p{align-self:center}
+.say.st-agree .chk{color:var(--ink)}
+.st-says .says{width:100%}
+/* a statement card that holds one sentence: the sentence sits level with its round mark */
+.says.st-one{align-items:center}
+.says.st-one .saysT{padding-top:0}
+.st-lb{align-self:flex-start;padding:0;border:0;background:none;text-align:left}
+.st-ok svg{width:14px;height:14px}
+.st-col .btn.out[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+/* the plan: the page's one object. Its name set large, its quota as bars that fill once when the page arrives */
+.st-planP.is-hot{transform:translateY(-2px);box-shadow:var(--shadow-lift);border-color:var(--line-strong)}
+.st-plan{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.12;letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
+.st-plan.big{font-size:3rem;line-height:1.06}
+.st-plan .mut{font-weight:500}
+.st-usage{scroll-margin-top:24px}
+.st-sec .trayTop{justify-content:flex-start}
+@media (min-width:760px){.st-sec .tray > .panel{padding-inline:28px}.st-sec .trayTop{padding:12px 28px 10px}}
+.st-uses{gap:20px 32px}
+.st-uses.one{grid-template-columns:minmax(0,1fr)}
+.st-use{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-bar{height:8px;border-radius:4px;background:var(--line-strong);overflow:hidden}
+.st-bar i{display:block;height:100%;border-radius:4px;background:var(--ink);transform-origin:left center;animation:grow .7s var(--ease) backwards}
+[dir="rtl"] .st-bar i{transform-origin:right center}
+.st-use:nth-child(2) .st-bar i{animation-delay:.1s}
+.st-use:nth-child(3) .st-bar i{animation-delay:.2s}
+/* an invoice: a row that is one link and opens the document */
+.st-inv{display:grid;grid-template-columns:112px 150px minmax(0,1fr) auto auto;grid-template-areas:"no date tot more go";gap:4px 16px;align-items:center}
+.st-invFlat{padding:16px 0}
+.st-invNo{grid-area:no}.st-invDate{grid-area:date}.st-invTot{grid-area:tot;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.st-inv .cardMore{grid-area:more}.st-inv .cardGo{grid-area:go}
+/* a living row that is not a link: it only shows which row the hand is on, so the right Revoke or Remove gets pressed */
+.st-row{padding-inline:12px;margin-inline:-12px;border-radius:14px;transition:background-color .2s var(--ease)}
+.st-row:hover,.st-row.is-hot{background:var(--raised)}
+.st-row:hover .tile,.st-row.is-hot .tile,.st-row:hover .tag:not(.line,.tell),.st-row.is-hot .tag:not(.line,.tell){background:var(--surface)}
+.st-ses{display:flex;align-items:flex-start;gap:14px;padding-block:16px}
+.st-dot{flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--muted);transition:transform .45s var(--spring)}
+.st-dot.on{background:var(--ink);box-shadow:none}
+.st-row:hover .st-dot,.st-row.is-hot .st-dot{transform:scale(1.3)}
+.st-meth{display:flex;align-items:center;gap:14px;padding-block:14px}
+.st-phrase{max-width:360px;margin-top:10px}
+.st-qrRow{display:grid;grid-template-columns:148px minmax(0,1fr);gap:20px;align-items:center}
+.st-qrRow .st-lb{align-self:center}
+.st-qr{display:grid;place-items:center;width:148px;height:148px;border:1px dashed var(--line-strong);border-radius:12px;background:var(--raised);font-size:.875rem;font-weight:600;color:var(--text-2)}
+.st-codes{display:grid;grid-auto-flow:column;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(5,auto);gap:10px 32px;padding:18px 20px;border-radius:14px;background:var(--raised);font-size:.875rem;font-weight:500;line-height:1.45;font-variant-numeric:tabular-nums;letter-spacing:.02em;color:var(--ink)}
+/* Copy and Download answer the hand: the icon steps, and after a press it becomes a tick */
+.st-swap{display:grid;width:16px;height:16px}
+.st-swap > span{grid-area:1/1;display:grid;transition:transform .45s var(--spring),opacity .2s var(--ease)}
+.st-swap > span + span{opacity:0;transform:scale(.4)}
+.st-act:hover .st-swap > span:first-child,.st-act.is-hot .st-swap > span:first-child{transform:translateY(-2px)}
+.st-act.dn:hover .st-swap > span:first-child,.st-act.dn.is-hot .st-swap > span:first-child{transform:translateY(2px)}
+.st-act[aria-pressed="true"] .st-swap > span:first-child{opacity:0;transform:scale(.4)}
+.st-act[aria-pressed="true"] .st-swap > span + span{opacity:1;transform:none}
+/* the form of a page (Update your card): one surface; where you live heads it, as two facts */
+.st-form{display:flex;flex-direction:column;gap:24px}
+.st-form .fact dt{font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.st-form .fact dd{font-weight:600;color:var(--ink)}
+.st-gate{padding-top:40px}
+/* a moderation notice: a surface that unfolds, with a tile on its head. Closed, it answers the pointer; open, the statement under it stays still */
+.st-nts{display:flex;flex-direction:column;gap:12px}
+.st-nt.panel{padding:8px;scroll-margin-top:24px}
+.st-nts .fold,.st-nts .fold:last-child{border:0}
+.st-nts .foldH{padding:14px 18px 14px 16px;border-radius:14px;transition:background-color .2s var(--ease)}
+.st-ntH{display:flex;align-items:center;gap:14px;min-width:0}
+.st-nts .foldH .mut{font-weight:400}
+.st-nts .foldH:hover,.st-nts .foldH.is-hot{background:var(--raised)}
+.st-nts .foldH:hover > svg,.st-nts .foldH.is-hot > svg{transform:translateY(2px)}
+.st-nts .fold.open > .foldH:hover > svg,.st-nts .fold.open > .foldH.is-hot > svg{transform:rotate(180deg) translateY(2px)}
+.st-nts .fold.open > .foldB > *{padding:6px 18px 20px 74px}
+.st-ntBody{display:flex;flex-direction:column;gap:14px;max-width:68ch;color:var(--text-2)}
+.st-ntBody .fact .link{color:var(--ink)}
+.st-sk{display:block;height:12px}
+.st-list{padding-left:20px;list-style:disc}
+.st-list li + li{margin-top:6px}
+.st-quote{margin:0}
+@media (max-width:999px){.st-nav{position:static}}
+@media (max-width:759px){
+  .st-col{gap:12px}
+  .st-apart{margin-top:12px}
+  .st-nav .st-more{flex-wrap:wrap;overflow:visible;gap:8px;padding-bottom:0}
+  .st-nav .st-more a{min-height:36px;padding:6px 10px 6px 14px;border:1px solid var(--line-strong);border-radius:999px;font-size:.875rem;color:var(--ink)}
+  .st-nav .st-more a.on{border-color:transparent}
+  .st-plan.big{font-size:2.25rem;line-height:1.12}
+  .st-nts .fold.open > .foldB > *{padding:6px 12px 16px}
+  .st-nts .foldH{padding:12px 10px}
+  .st-head{gap:12px}
+  .st-fact{flex-wrap:wrap}
+  .st-fact > p{flex:1 1 140px}
+  .st-inv{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"no tot go" "date tot go"}
+  .st-inv .cardMore{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .st-invTot{justify-content:flex-end}
+  .st-qrRow{grid-template-columns:minmax(0,1fr)}
+  .st-codes{grid-auto-flow:row;grid-template-columns:minmax(0,1fr);grid-template-rows:none}
+  .st-phrase{max-width:none}
+}
+@media (prefers-reduced-motion: reduce){
+  .st-bar i{animation:none}
+  .st-toc a::before,.st-nav .menu a svg,.st-dot,.st-swap > span{transition:none}
+  .st-more a:hover svg,.st-row:hover .st-dot,.st-act:hover .st-swap > span:first-child,.st-nts .foldH:hover > svg{transform:none}
+  .st-nts .fold.open > .foldH:hover > svg{transform:rotate(180deg)}
+  .st-planP.is-hot{transform:none}
+}
+
+/* ---------- what the app needs that the design does not draw ---------- */
+/* The identity check and the account's other dialogs sit over the page in the app (the design draws them over its
+   picture's frame): the dim covers the window and scrolls when the dialog is taller than it. */
+.st-scrim{position:fixed;inset:0;z-index:60;overflow-y:auto;align-items:start}
+.st-scrim > .dlg{margin-block:auto}
+@media (max-width:759px){.st-scrim{padding:12px}}
+/* the way back from the change-email form, set at the start of its page head */
+.st-back{align-self:flex-start;margin-inline-start:-12px}
+/* a usage reading with no billing around it (local mode) is a surface of its own */
+.st-sec > .st-usage{scroll-margin-top:24px}
+
+/* ---------- app: Card and notices ---------- */
+/* A notice's row is a button inside a real heading (h2), so the open fold's mark is reached through it. */
+.st-ntHd{margin:0;font:inherit}
+.st-nts .fold.open > .st-ntHd > .foldH > svg{transform:rotate(180deg)}
+.st-nts .fold.open > .st-ntHd > .foldH:hover > svg,.st-nts .fold.open > .st-ntHd > .foldH.is-hot > svg{transform:rotate(180deg) translateY(2px)}
+/* 60-staff.css pulls every fold at a panel's edge out by 14px (.panel > .fold:first-child); a notice's fold keeps its place */
+.st-nts > .st-nt.panel > .fold{margin-block:0}
+/* and 60-staff.css pulls every fold's body out by 6px (.foldB > *); a notice's body starts under its heading's words */
+.st-nts .foldB > *{margin-inline:0}
+/* the real box of the card agreement keeps the design's focus ring on its drawn box */
+.st-agree .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){.st-nts .fold.open > .st-ntHd > .foldH:hover > svg{transform:rotate(180deg)}}
+
+/* ---------- app: Security ---------- */
+/* the resumed action's section stays out of sight until an action comes back from a provider */
+.st-resume[hidden]{display:none}
+/* the real QR code fills the design's box, black on white whatever the theme, so it stays scannable */
+.st-qr.is-code{padding:8px;border-style:solid;background:#FFFFFF}
+.st-qr > svg,.au-qr > svg{display:block;width:100%;height:100%}
+.au-qr > svg{position:relative;width:calc(100% - 16px);height:calc(100% - 16px)}
+/* the setup key, once "Use a setup key instead" is pressed in the dialog */
+.st-key{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border-radius:12px;background:var(--raised)}
+.st-keyT{min-width:0;font-size:1.125rem;font-weight:600;line-height:1.4;letter-spacing:.04em;word-spacing:.3em;font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
+.st-retry{margin-top:10px}

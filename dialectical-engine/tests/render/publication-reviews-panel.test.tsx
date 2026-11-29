@@ -53,6 +53,10 @@ async function click(button: Element | null) {
 function button(host: HTMLElement, label: string) {
   return Array.from(host.querySelectorAll("button")).find(node => node.textContent?.includes(label)) ?? null;
 }
+// The redesign (60-staff.js): a request in the queue is a card whose one button opens it beside the queue.
+const openFirst = (host: HTMLElement) => host.querySelector<HTMLElement>("[data-review-open]");
+// Details and Read open as a fold under the overview; its own heading closes it.
+const detailHead = (host: HTMLElement) => host.querySelector("[data-review-detail]")?.closest(".fold")?.querySelector<HTMLElement>(".foldH") ?? null;
 function accessClient(capabilities: string[], auditEvents: unknown[] = []): StaffApiClient {
   const client = {
     withFundingPolicyVersion: () => client,
@@ -104,7 +108,7 @@ describe("publication reviews staff surface", () => {
       const host = await mount(createElement(StaffAccessPanel, { client: accessClient(capabilities) }));
       await click(button(host, enStaff["staff.elevate"]));
       expect(host.querySelector('a[href="/admin/reviews"]')?.textContent).toBe("Publication reviews");
-      expect(host.querySelector('a[href="/admin/reviews"]')?.closest(".staffActions")).not.toBeNull();
+      expect(host.querySelector('a[href="/admin/reviews"]')?.closest("#sf-access")).not.toBeNull();
     }
   });
 
@@ -120,13 +124,13 @@ describe("publication reviews staff surface", () => {
     expect(host.textContent?.indexOf(enStaff["staff.reviews.category.HATE_SPEECH"])).toBeLessThan(host.textContent!.indexOf(enStaff["staff.reviews.category.WEAPONS_OR_DRUGS"]));
     expect(host.textContent).toContain(enStaff["staff.reviews.secondRequest"]);
     expect(host.querySelectorAll("time")).toHaveLength(2);
-    expect(host.querySelector(".setCard .staffSectionTitle")?.textContent).toBe(enStaff["staff.reviews.heading"]);
-    expect(host.querySelectorAll(".rvQueue > li")).toHaveLength(2);
-    expect(host.querySelector(".staffBadge")?.textContent).toBe(enStaff["staff.reviews.secondRequest"]);
-    expect(host.querySelector(".rvQueue button")?.classList.contains("setBtnQuiet")).toBe(false);
+    expect(host.querySelector(".pageHead h1")?.textContent).toBe(enStaff["staff.reviews.heading"]);
+    expect(host.querySelectorAll(".rv-list > li")).toHaveLength(2);
+    expect(host.querySelector(".tag.ask")?.textContent).toBe(enStaff["staff.reviews.secondRequest"]);
+    expect(host.querySelector(".rv-list > li button.cardLink")).not.toBeNull();
     const empty = await reviews(panelClient({ publicationReviews: async () => ({ items: [], order: "ASKED_AT_ASC" }) }));
     expect(empty.textContent).toContain(enStaff["staff.reviews.empty"]);
-    expect(empty.querySelector(".setCard .staffSectionTitle")?.textContent).toBe(enStaff["staff.reviews.heading"]);
+    expect(empty.querySelector(".pageHead h1")?.textContent).toBe(enStaff["staff.reviews.heading"]);
   });
 
   it("shows the more-requests line only when the queue reports an overflow", async () => {
@@ -139,13 +143,13 @@ describe("publication reviews staff surface", () => {
   it("an open item renders through PublicDebateOverview without the public note and with no owner identity; Back returns to the queue and posts nothing", async () => {
     const post = vi.fn();
     const host = await reviews(panelClient({ approvePublicationReview: post, refusePublicationReview: post }));
-    await click(button(host, enStaff["staff.reviews.open"]));
+    await click(openFirst(host));
     expect(host.textContent).toContain(snapshot.question);
-    expect(host.querySelector("h1.setTitle")?.textContent).toBe(snapshot.question);
+    expect(host.querySelector("h2#rv-q")?.textContent).toBe(snapshot.question);
     expect(host.textContent).toContain("The synthesis to review.");
     expect(host.querySelector(".publicUnlockNote")).toBeNull();
     expect(host.textContent).not.toContain("author_pseudonym");
-    expect([...host.querySelectorAll(".rvActions button")].map(item => item.textContent)).toEqual([
+    expect([...host.querySelectorAll(".rv-acts button")].map(item => item.textContent)).toEqual([
       enStaff["staff.reviews.approve"], enStaff["staff.reviews.refuse"], enStaff["staff.reviews.back"]
     ]);
     await click(button(host, enStaff["staff.reviews.back"]));
@@ -159,7 +163,7 @@ describe("publication reviews staff surface", () => {
       question_line: snapshot.question, verdict_state: "CONTESTED" });
     const readable = { ...snapshot, answer: { ...snapshot.answer, verdict: "SUPPORTED", nodes: fair.nodes ?? [], edges: fair.edges ?? [] } };
     const host = await reviews(panelClient({ publicationReview: async () => readable }));
-    await click(button(host, enStaff["staff.reviews.open"]));
+    await click(openFirst(host));
     expect(host.querySelector("[data-review-detail]")).toBeNull();
     await click(host.querySelector(".publicDetailsAction"));
     // REV-S02-p3 product N2: the panel sits in the page flow and traps nothing, so it is a labelled section, not a dialog.
@@ -176,10 +180,10 @@ describe("publication reviews staff surface", () => {
     const verdictLine = line("Clear answer")!;
     expect(verdictLine.closest("[data-ai-generated]")).toBeNull();
     expect(verdictLine.querySelector('[data-ai-generated="true"]')?.textContent).toBe("Clear answer");
-    expect(verdict.querySelector("h2")?.closest("[data-ai-generated]")).toBeNull();
+    expect(detailHead(host)?.closest("[data-ai-generated]")).toBeNull();
     // The person's question heading the review is theirs.
-    expect(host.querySelector(".rvQuestion")?.closest("[data-ai-generated]")).toBeNull();
-    await click(button(host, enPublic["public.honesty.close"]));
+    expect(host.querySelector("#rv-q")?.closest("[data-ai-generated]")).toBeNull();
+    await click(detailHead(host));
     await click(host.querySelector(".publicReadAction"));
     expect(host.querySelector("[role=dialog]")).toBeNull();
     expect(host.querySelector('section[data-review-detail="argument"]')?.getAttribute("aria-label")).toBe(enPublic["public.overview.read"]);
@@ -192,7 +196,7 @@ describe("publication reviews staff surface", () => {
     // Property: the label is not repeated inside its own value ("Verdict: VERDICT UNAVAILABLE").
     const unavailable = { ...snapshot, answer: { ...snapshot.answer, verdict: null, verdict_available: false } };
     const host = await reviews(panelClient({ publicationReview: async () => unavailable }));
-    await click(button(host, enStaff["staff.reviews.open"]));
+    await click(openFirst(host));
     await click(host.querySelector(".publicDetailsAction"));
     const lines = [...host.querySelectorAll('section[data-review-detail="verdict"] p')].map((line) => line.textContent);
     expect(lines).toContain(enPublic["public.overview.verdictUnavailable"]);
@@ -203,13 +207,13 @@ describe("publication reviews staff surface", () => {
     const prove = vi.fn().mockResolvedValue({ proof_handle: "p".repeat(43) });
     const refuse = vi.fn().mockResolvedValue({ review_ref: reviewRef, outcome: "REFUSE", decided_at: older.asked_at });
     const host = await reviews(panelClient({ proveAction: prove, refusePublicationReview: refuse }));
-    await click(button(host, enStaff["staff.reviews.open"]));
+    await click(openFirst(host));
     await click(button(host, enStaff["staff.reviews.refuse"]));
     const reason = host.querySelector("textarea") as HTMLTextAreaElement;
-    expect(host.querySelectorAll(".rvActions button")).toHaveLength(2);
+    expect(host.querySelectorAll(".rv-acts button")).toHaveLength(2);
     expect(button(host, enStaff["staff.reviews.approve"])).toBeNull();
-    expect(reason.closest(".rvReason")).not.toBeNull();
-    expect(host.querySelector(".rvCount")?.textContent).toContain("0");
+    expect(reason.closest(".field")).not.toBeNull();
+    expect(host.querySelector(".rv-count")?.textContent).toContain("0");
     expect(reason.maxLength).toBe(500);
     expect(reason.labels?.[0]?.textContent).toContain(enStaff["staff.reviews.reasonLabel"]);
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "   ");
@@ -230,12 +234,12 @@ describe("publication reviews staff surface", () => {
       approvePublicationReview: async () => { order.push("POST"); return { review_ref: reviewRef, outcome: "APPROVE", decided_at: older.asked_at }; }
     });
     const host = await reviews(client);
-    await click(button(host, enStaff["staff.reviews.open"]));
+    await click(openFirst(host));
     await click(button(host, enStaff["staff.reviews.approve"]));
     expect(order).toEqual(["PUBLICATION_REVIEW_APPROVE", "POST"]);
     expect(host.textContent).not.toContain(snapshot.question);
     expect(host.textContent).toContain(enStaff["staff.reviews.approved"]);
-    expect(host.querySelector(".setCard .staffNotice[role=status]")?.textContent).toBe(enStaff["staff.reviews.approved"]);
+    expect(host.querySelector("[role=status] .facts")?.textContent).toBe(enStaff["staff.reviews.approved"]);
     expect(routerReplace).toHaveBeenCalledWith("/admin/reviews");
     const fetchCalls: Array<{ method: string; path: string; body: unknown }> = [];
     const api = createStaffApiClient({ fetchImplementation: (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -269,38 +273,37 @@ describe("publication reviews staff surface", () => {
       [503, "STAFF_ALERT_UNAVAILABLE", "staff.reviews.error.locked"]
     ] as const) {
       const host = await reviews(panelClient({ publicationReview: async () => { throw new ContractHttpError("SERVER_FAILURE", status, "STAFF_REQUEST_FAILED", code); } }));
-      await click(button(host, enStaff["staff.reviews.open"]));
+      await click(openFirst(host));
       expect(host.textContent).toContain(enStaff[message]);
       expect(host.textContent).not.toContain(snapshot.question);
-      expect(host.querySelector(".setCard [role=status]")?.textContent).toBe(enStaff[message]);
-      expect(host.querySelector(".setCard [role=status]")?.classList.contains("setCardHint")).toBe(true);
-      expect(button(host, enStaff["staff.reviews.back"])?.classList.contains("setBtnQuiet")).toBe(true);
+      expect(host.querySelector(".says [role=status]")?.textContent).toBe(enStaff[message]);
+      expect(button(host, enStaff["staff.reviews.back"])?.classList.contains("quiet")).toBe(true);
       expect(button(host, enStaff["staff.reviews.back"])).not.toBeNull();
-      expect(host.querySelector(".rvQueue")).toBeNull();
+      expect(host.querySelector(".rv-list")).toBeNull();
     }
     const locked = await reviews(panelClient({ proveAction: async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "STAFF_REQUEST_FAILED", "STAFF_ALERT_UNAVAILABLE"); } }));
-    await click(button(locked, enStaff["staff.reviews.open"]));
+    await click(openFirst(locked));
     await click(button(locked, enStaff["staff.reviews.approve"]));
     expect(locked.textContent).toContain(enStaff["staff.reviews.error.locked"]);
     expect(locked.textContent).not.toContain(snapshot.question);
     expect(button(locked, enStaff["staff.reviews.back"])).not.toBeNull();
     const denied = await reviews(panelClient({ publicationReviews: async () => { throw new ContractHttpError("FORBIDDEN", 403, "STAFF_REQUEST_FAILED"); } }));
     expect(denied.textContent).toContain("Your account does not have the Publication reviews permission.");
-    expect(denied.querySelector('a[href="/admin/team"]')?.closest(".staffActions")).not.toBeNull();
+    expect(denied.querySelector('a[href="/admin/team"]')?.closest(".saysA")).not.toBeNull();
     const signedOut = await reviews(panelClient({ publicationReviews: async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "STAFF_REQUEST_FAILED"); } }));
     expect(signedOut.textContent).toContain(enStaff["staff.reviews.notElevated"]);
     expect(signedOut.textContent).not.toContain(enStaff["staff.failed"]);
-    expect(signedOut.querySelector(".staffSectionTitle")?.textContent).toBe(enStaff["staff.reviews.heading"]);
+    expect(signedOut.querySelector(".pageHead h1")?.textContent).toBe(enStaff["staff.reviews.heading"]);
     expect(signedOut.querySelector('a[href="/admin/team"]')?.textContent).toBe(enStaff["staff.title"]);
-    expect(signedOut.querySelector('a[href="/admin/team"]')?.closest(".staffActions")).not.toBeNull();
+    expect(signedOut.querySelector('a[href="/admin/team"]')?.closest(".saysA")).not.toBeNull();
   });
 
   it("the audit list renders review events without a delivery state", async () => {
     const host = await mount(createElement(StaffAccessPanel, { client: accessClient(["AUDIT_READ"], [{ event_id: reviewRef, event: "PUBLICATION_REVIEW_READ", review_ref: reviewRef, recorded_at: older.asked_at }]) }));
     await click(button(host, enStaff["staff.elevate"]));
-    const row = Array.from(host.querySelectorAll(".staffAuditList li")).find(node => node.textContent?.includes(enStaff["staff.event.PUBLICATION_REVIEW_READ"]));
+    const row = Array.from(host.querySelectorAll(".sf-audit tbody tr")).find(node => node.textContent?.includes(enStaff["staff.event.PUBLICATION_REVIEW_READ"]));
     expect(row).toBeDefined();
-    expect(row?.querySelector(".staffDelivery")).toBeNull();
+    expect(row?.querySelector("[data-staff-delivery]")).toBeNull();
   });
 
   it("the page module picks ro catalogues for the ro cookie and en otherwise (team pages know only en and ro), and renders no main element", async () => {
@@ -311,22 +314,24 @@ describe("publication reviews staff surface", () => {
     const romanian = renderToStaticMarkup(romanianPage);
     expect(romanian).toContain(roStaff["staff.reviews.heading"]);
     expect(romanian).not.toContain("<main");
-    expect((romanianPage as any).props.children.props.children.props.publicCatalog).toBe(roPublic);
+    // The redesign: the panel lays out its own column, so it is the page's element.
+    expect((romanianPage as any).props.publicCatalog).toBe(roPublic);
+    expect((romanianPage as any).props.catalog).toMatchObject(roStaff);
     cookieLocale = "fr";
     const englishPage = await Page();
     const english = renderToStaticMarkup(englishPage);
     expect(english).toContain(enStaff["staff.reviews.heading"]);
-    expect((englishPage as any).props.children.props.children.props.publicCatalog).toBe(enPublic);
+    expect((englishPage as any).props.publicCatalog).toBe(enPublic);
     // French is offered (all 35 languages since 24 November 2026), so the page keeps the reader's locale; the team-only
     // pages still know only English and Romanian catalogues (owner's decision), so its words stay English.
-    expect((englishPage as any).props.children.props.children.props.locale).toBe("fr");
-    expect((englishPage as any).props.children.props.children.props.catalog).toBe(enStaff);
+    expect((englishPage as any).props.locale).toBe("fr");
+    expect((englishPage as any).props.catalog).toMatchObject(enStaff);
     // A cookie naming no offered language is read as English.
     cookieLocale = "xx";
     const unknownPage = await Page();
     expect(renderToStaticMarkup(unknownPage)).toContain(enStaff["staff.reviews.heading"]);
-    expect((unknownPage as any).props.children.props.children.props.locale).toBe("en");
-    expect((unknownPage as any).props.children.props.children.props.publicCatalog).toBe(enPublic);
+    expect((unknownPage as any).props.locale).toBe("en");
+    expect((unknownPage as any).props.publicCatalog).toBe(enPublic);
   });
 
   it("staff.json en and ro hold the same keys", () => {

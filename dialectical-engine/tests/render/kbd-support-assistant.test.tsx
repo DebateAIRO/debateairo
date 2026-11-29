@@ -74,7 +74,7 @@ describe("keyboard: Help's suggested questions", () => {
     await act(async () => root!.render(<Assistant fullPage client={client} />));
     await settle();
     const input = document.querySelector<HTMLInputElement>("#support-message")!;
-    const suggestions = () => [...document.querySelectorAll<HTMLButtonElement>(".supportSuggestions button")];
+    const suggestions = () => [...document.querySelectorAll<HTMLButtonElement>("[data-support-suggestions] button")];
     expect(suggestions().length).toBeGreaterThan(0);
     const pressed = suggestions()[1]!;
 
@@ -84,7 +84,7 @@ describe("keyboard: Help's suggested questions", () => {
 
     expect(client.sendMessage).toHaveBeenCalledTimes(1);
     expect(suggestions().every((button) => button.disabled), "the suggestions are busy while pending").toBe(true);
-    expect(document.querySelector<HTMLButtonElement>("button.supportSend")!.disabled, "Send is busy too").toBe(true);
+    expect(document.querySelector<HTMLButtonElement>("button[data-support-send]")!.disabled, "Send is busy too").toBe(true);
     expect(document.activeElement, "focus is not dropped to the page").not.toBe(document.body);
     expect(document.activeElement).toBe(input);
     expect(input.value, "the composer is not primed with the suggestion").toBe("");
@@ -108,7 +108,7 @@ describe("keyboard: Help's Send and Talk to a person", () => {
     await act(async () => root!.render(<Assistant fullPage client={client} />));
     await settle();
     const input = document.querySelector<HTMLInputElement>("#support-message")!;
-    const send = document.querySelector<HTMLButtonElement>("button.supportSend")!;
+    const send = document.querySelector<HTMLButtonElement>("button[data-support-send]")!;
     input.value = "How do I export my data?";
 
     await act(async () => send.focus());
@@ -134,7 +134,7 @@ describe("keyboard: Help's Send and Talk to a person", () => {
     const { client } = pendingClient();
     await act(async () => root!.render(<Assistant fullPage client={client} />));
     await settle();
-    const card = document.querySelector<HTMLElement>(".supportEscalation")!;
+    const card = document.querySelector<HTMLElement>("[data-support-escalation]")!;
 
     expect(card.querySelector("button"), "no case button").toBeNull();
     const mail = card.querySelector<HTMLAnchorElement>('a[href^="mailto:"]')!;
@@ -148,7 +148,7 @@ describe("keyboard: Help's Send and Talk to a person", () => {
     const { client } = pendingClient();
     await act(async () => root!.render(<Assistant client={client} />));
     await settle();
-    const human = document.querySelector<HTMLButtonElement>("button.supportEscalateCompact")!;
+    const human = document.querySelector<HTMLButtonElement>("button[data-support-escalate]")!;
 
     await act(async () => human.focus());
     await act(async () => human.click());
@@ -157,7 +157,7 @@ describe("keyboard: Help's Send and Talk to a person", () => {
     expect(human.disabled).toBe(false);
     expect(human.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement, "focus is not dropped to the page").toBe(human);
-    expect(document.querySelector('.supportHumanAddress a[href^="mailto:"]')).not.toBeNull();
+    expect(document.querySelector('[data-support-human-address] a[href^="mailto:"]')).not.toBeNull();
     expect(client.escalate).not.toHaveBeenCalled();
   });
 });

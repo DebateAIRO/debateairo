@@ -73,7 +73,7 @@ let host: HTMLDivElement | null = null;
 
 const sessionReads = (): number => server.calls.filter((url) => url.split("?")[0] === "/api/v1/session").length;
 const roomReads = (): number => server.calls.filter((url) => url.split("?")[0] === "/api/v1/asks/room").length;
-const notice = (): string | null => host!.querySelector(".v4AskPublicNotice")?.textContent ?? null;
+const notice = (): string | null => host!.querySelector(".a4AskPublicNotice")?.textContent ?? null;
 
 async function settle(): Promise<void> {
   for (let round = 0; round < 6; round += 1) {

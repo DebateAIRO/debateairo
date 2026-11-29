@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Mis pööraks selle ümber",
   "misc.model.houseUnavailable": "Mudeli arendajat pole märgitud",
   "misc.model.noRecordedHouse": "Selle argumendi kohta pole mudeli arendajat märgitud.",
-  "misc.scoring.unavailable": "Hindamisliides pole saadaval."
+  "misc.scoring.unavailable": "Hindamisliides pole saadaval.",
+  "misc.staff.onThisPage": "Sellel lehel",
+  "misc.staff.yourAccess": "Teie juurdepääs",
+  "misc.staff.whoMayBuy": "Kes võib osta",
+  "misc.staff.openBelow": "Avatud allpool",
+  "misc.staff.queue": "Ootel taotlused, vanimad eespool",
+  "misc.staff.auditEvent": "Sündmus",
+  "misc.staff.auditWhen": "Millal",
+  "misc.staff.auditNotification": "Teavitus"
 }

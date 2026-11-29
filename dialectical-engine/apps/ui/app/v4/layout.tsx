@@ -3,19 +3,12 @@ import { cookies } from "next/headers";
 import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
-import "./v4-base.css";
-import "./v4-ask.css";
-import "./v4-map.css";
-import "./v4-debate.css";
-import "./v4-wait.css";
-import "./v4-report.css";
-import "./v4-report-map.css";
-import "./v4-map-looks.css";
-import "./v4-undo.css";
-import "./v4-quota.css";
-import "./v4-public.css";
 
-/* V4 initial (2026-10-28): the V4 pages live beside V3 under /v4 and share only the site's tokens (globals.css). */
+/*
+ * V4 initial (2026-10-28): the V4 pages live under /v4. Since the redesign (28 Nov 2026) they draw the design's parts only,
+ * styled by the app's one set of sheets (app/design, loaded by app/layout.tsx); their old app/v4/*.css sheets are gone. The
+ * root keeps its `v4Root` class as a hook (the design's sheets and the motion tokens of app/design/base.css name it).
+ */
 
 /**
  * The words the site-wide dig note uses: the catalogue's "undo", "dig" and "digMode" groups only (v4.<group>.…), so the

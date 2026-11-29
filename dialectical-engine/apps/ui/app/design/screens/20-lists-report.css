@@ -1,0 +1,134 @@
+/* The design code of build/app/screens/20-lists-report.js, copied exactly: the classes its screens use (Library, LibraryPublic, LibraryPublicVoteNote, LibraryEmpty, MyQuestions, MyQuestionsEmpty). */
+.ls-steps{width:100%;min-height:20px}
+.ls-steps li + li{flex:1 1 auto}
+.ls-steps li + li::before{flex:1 1 16px;width:auto;min-width:16px;margin:0}
+.ls-steps li.on{gap:12px}
+.ls-steps li.on + li::before{margin-left:10px}
+.ls-steps li.on > .knot{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--ink)}
+/* the top of the page: what it asks on one side, the box that takes the answer on the other, so the list starts high */
+.lb-top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px 56px;align-items:start}
+.lb-top > .pageHead{margin-bottom:0}
+.lb-ask{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* the box wears the crest and the two lights, so its ground is a colour only (a background shorthand would put them out) */
+.lb-comp{border:1px solid var(--line-strong);border-radius:20px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
+.lb-ta{display:block;width:100%;min-height:0;padding:20px 24px 6px;border:0;border-radius:20px 20px 0 0;background:transparent;resize:none}
+.lb-ta::placeholder{color:var(--muted);opacity:1;font-weight:400}
+.lb-ta:focus-visible{outline:2px solid var(--pro);outline-offset:-2px;border-radius:20px}
+.lb-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 12px 24px}
+.lb-hint{display:inline-flex;align-items:center;gap:10px;min-width:0}
+.lb-hint > span:last-child{text-wrap:balance}
+.lb-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:48px 0 16px}
+.lb-card{gap:12px}
+.lb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.lb-title{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+/* the quiet line under a question: a hairline between its parts, and none at the start of a line when it wraps */
+.lb-meta{display:flex;flex-wrap:wrap;gap:2px 0;max-width:100%;overflow:hidden;font-size:.875rem;line-height:1.45;color:var(--muted)}
+.lb-meta > span{margin:0 21px 0 -11px;padding-left:10px;border-left:1px solid var(--line-strong)}
+/* the answer, two lines at most; under the hand it comes forward */
+.lb-ans{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;transition:color .25s var(--ease)}
+.card:is(:hover,:focus-within,.is-hot) > .lb-ans{color:var(--ink)}
+.lb-end{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;margin-top:auto}
+.lb-when{display:inline-flex;align-items:center;gap:10px;margin-left:auto;white-space:nowrap}
+/* a public debate: the upvote box at the card's start, the words beside it */
+.lb-pub > .grow{align-self:stretch;gap:12px}
+/* with the pointer on the upvote box a press is a vote, so the card stops saying that it opens */
+@media (hover:hover){
+  .lb-pub:has(.vote:is(:hover,:focus-visible,.is-hot)) .cardMore{opacity:0;transform:translateX(-8px)}
+  .lb-pub:has(.vote:is(:hover,:focus-visible,.is-hot)) .cardGo{background:transparent;border-color:var(--line-strong);color:var(--ink)}
+  .lb-pub:has(.vote:is(:hover,:focus-visible,.is-hot)) .cardGo svg{transform:none}
+}
+/* the public list: a cell is the card and, when a vote could not be saved, one line under it. The cells of a row
+   share two tracks (the cards, the lines), so both cards stay the same height and a line never squeezes its card. */
+.lb-votes{row-gap:0}
+.lb-votes > li{display:grid;grid-template-rows:subgrid;grid-row:span 2;min-width:0}
+.lb-votes > li > .card{margin-bottom:12px}
+/* a vote that could not be saved is an error: red, with its mark (the shared .err) */
+.lb-voteNote{margin-top:-4px;padding:0 4px 12px 23px}
+/* what the page tells about every public debate: a blue notice as wide as its words */
+.lb-under{width:fit-content;max-width:100%;margin-top:12px;font-size:.875rem}
+/* an empty list: the statement stands where the cards will be */
+.lb-none{width:100%;gap:16px}
+.lb-none > .saysT{padding-top:0}
+@media (max-width:999px){
+  .lb-top{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:759px){
+  .lb-foot{padding:6px 10px 10px 18px}
+  .lb-ta{padding:16px 18px 6px}
+  .lb-bar{margin-top:36px}
+  .lb-voteNote{padding-left:19px}
+}
+/* ---- my questions ---- */
+.mq-card{gap:12px}
+.mq-ans{transition:color .25s var(--ease)}
+.mq-card:is(:hover,:focus-within,.is-hot) > .mq-ans{color:var(--ink)}
+.mq-card .q,.mq-draft .q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.mq-head{display:flex;align-items:flex-start;gap:12px}
+.mq-head > .q{flex:1 1 0;min-width:0}
+.mq-new{margin:5px 0 0}
+.mq-end{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
+.mq-when{display:inline-flex;align-items:center;gap:10px;margin-left:auto;white-space:nowrap}
+/* the digs of a question hang from it on one thread, a knot a dig; each is a link of its own, above the card's */
+.mq-digs{display:flex;flex-direction:column}
+.mq-dig{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:baseline;padding:8px 0 8px 16px;text-decoration:none;font-size:.875rem;line-height:1.45;color:var(--text-2);transition:color .2s var(--ease)}
+/* the thread starts under the mark of the question's own state and ends at the last dig's knot */
+.mq-dig::before{content:"";position:absolute;left:3px;top:0;bottom:0;width:2px;background:var(--line-strong);pointer-events:none}
+.mq-digs > li:first-child > .mq-dig::before{top:-15px}
+.mq-digs > li:last-child > .mq-dig::before{bottom:auto;height:18px}
+.mq-digs > li:only-child > .mq-dig::before{height:33px}
+.mq-digs > li:last-child > .mq-dig{padding-bottom:0}
+.mq-dig::after{content:"";position:absolute;left:0;top:14px;width:8px;height:8px;border-radius:50%;background:var(--surface);box-shadow:inset 0 0 0 2px var(--line-strong);pointer-events:none;transition:background-color .2s var(--ease),box-shadow .2s var(--ease)}
+.mq-digT{transition:transform .45s var(--spring)}
+.mq-dig:is(:hover,:focus-visible,.is-hot){color:var(--ink)}
+.mq-dig:is(:hover,:focus-visible,.is-hot)::after{background:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.mq-dig:is(:hover,:focus-visible,.is-hot) .mq-digT{transform:translateX(3px)}
+/* with the pointer on a dig a press opens the dig, so the card stops saying that it opens the map */
+@media (hover:hover){
+  .mq-card:has(.mq-dig:is(:hover,:focus-visible,.is-hot)) .cardMore{opacity:0;transform:translateX(-8px)}
+  .mq-card:has(.mq-dig:is(:hover,:focus-visible,.is-hot)) .cardGo{background:transparent;border-color:var(--line-strong);color:var(--ink)}
+  .mq-card:has(.mq-dig:is(:hover,:focus-visible,.is-hot)) .cardGo svg{transform:none}
+}
+/* the questions saved and not started sit in a tray of their own, under an orange tile: they ask to be picked up */
+.mq-side .trayTop{padding:10px 12px 6px}
+.mq-drafts{gap:8px}
+.mq-draft{gap:12px;border-radius:20px}
+.mq-acts{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mq-acts .btn.quiet{color:var(--text-2)}
+.mq-side{position:sticky;top:24px}
+/* the tray takes a little room from its cards, so the side column is that much wider and a draft's question breaks where it did */
+@media (min-width:1000px){.mq-split{grid-template-columns:minmax(0,1fr) 380px}}
+@media (max-width:999px){.mq-side{position:static}}
+@media (max-width:759px){
+  .mq-dig{grid-template-columns:minmax(0,1fr)}
+  .mq-head:has(> .mq-new){display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"new go" "q go";gap:0 12px}
+  .mq-head:has(> .mq-new) > .q{grid-area:q}
+  .mq-head:has(> .mq-new) > .cardGo{grid-area:go}
+  .mq-new{grid-area:new;justify-self:start;margin:0 0 8px}
+}
+@media (prefers-reduced-motion: reduce){
+  .mq-digT{transition:none}
+  .mq-dig:is(:hover,:focus-visible) .mq-digT{transform:none}
+}
+
+/* ================= the app: what the design does not draw =================
+   The V4 pages' old wrapper (.v4Root, app/v4/layout.tsx; its sheet is retired) remapped the orange and the focus ring onto tokens the redesign no
+   longer has, and holds the page to the screen's height; on a redesigned V4 page (marked data-rl-page) the design's own
+   colours, ring and height apply. The root keeps a copy of each token, so the copy follows the theme. */
+:root{--rl-con:var(--con);--rl-con-text:var(--con-text);--rl-con-bg:var(--con-bg)}
+.v4Root:has([data-rl-page]){min-height:0;--con:var(--rl-con);--con-text:var(--rl-con-text);--con-bg:var(--rl-con-bg);--focus:var(--pro);--focus-halo:color-mix(in srgb,var(--pro) 18%,transparent)}
+/* a plain-text button that reads as a link (Try again) */
+:is(.lb-page,.mq-page) button.link{padding:0;border:0;background:none}
+/* the library: an error said where the composer would be, and the line under a composer */
+.lb-err{margin-top:12px}
+.lb-ask > .err{margin-top:-4px}
+.lb-ask > .note{font-size:.875rem}
+/* the composer's busy press keeps its words (Starting) */
+.lb-foot .btn[aria-busy="true"]{opacity:.7}
+/* a public debate whose card has no upvote box (an API before the upvotes) */
+.lb-pub:not(:has(> .vote)) > .grow{padding-inline-start:0}
+/* my questions: Show all under the tray's questions */
+.mq-all{align-self:flex-start;margin:4px 4px 2px}
+.mq-page > .v4Undo{margin-top:16px}
+/* the line a press on the upvote box leaves when the reader is not signed in: not an error, a way on */
+.lb-voteSign{display:flex;gap:8px;font-size:.875rem;font-weight:500;line-height:1.45;color:var(--text-2)}
+.lb-voteSign > svg{width:16px;height:16px;margin-top:2px}

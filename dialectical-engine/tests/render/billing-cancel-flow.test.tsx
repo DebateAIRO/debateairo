@@ -47,7 +47,12 @@ describe("P21 /cancel without signing in (Terms §12, A25)", () => {
     await act(async () => { button("Send the link")!.click(); });
     await settle();
     expect(client.requestCancelLink).toHaveBeenCalledWith("person@example.test");
-    expect(container.textContent).toContain("If a plan exists for this address, we've sent a link. It works once, for 24 hours.");
+    // The design's statement card: the sentence, then its line; the two are the one approved sentence, word for word.
+    const status = container.querySelector("[role=status]")!;
+    expect(status.querySelector("h1")?.textContent).toBe("If a plan exists for this address, we've sent a link.");
+    expect(status.querySelector("h1 + .t2")?.textContent).toBe("It works once, for 24 hours.");
+    expect(`${billingEnglish["billing.cancelPage.sentTitle"]} ${billingEnglish["billing.cancelPage.sentText"]}`)
+      .toBe(billingEnglish["billing.cancelPage.sent"]);
   });
 
   it("opening the emailed link cancels nothing; only the button does, and the token leaves the address bar", async () => {

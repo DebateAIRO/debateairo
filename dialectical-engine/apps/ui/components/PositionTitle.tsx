@@ -16,13 +16,22 @@ const NO_POSITION_TITLES: PositionTitles = Object.freeze({ locale: "en", byNodeI
 
 export const PositionTitlesContext = createContext<PositionTitles>(NO_POSITION_TITLES);
 
-export function PositionTitle({ nodeId }: { nodeId: string }) {
+/** The title of an opening position, or undefined: a view uses it to choose between the title and the model line. */
+export function usePositionTitle(nodeId: string): string | undefined {
+  return useContext(PositionTitlesContext).byNodeId.get(nodeId);
+}
+
+/**
+ * The title in the point card's top line (build/app/screens/15-classic.js `box`: `<span class="sm t2">`), in the
+ * question's language and marked as AI-written. Nothing when the node has no title.
+ */
+export function PositionTitle({ nodeId, className = "sm t2" }: { nodeId: string; className?: string }) {
   const titles = useContext(PositionTitlesContext);
   const title = titles.byNodeId.get(nodeId);
   if (title === undefined) return null;
   return (
-    <p className="positionTitle" lang={titles.locale} dir={localeDirection(titles.locale)} data-ai-generated="true">
+    <span className={className} lang={titles.locale} dir={localeDirection(titles.locale)} data-ai-generated="true" data-position-title>
       {title}
-    </p>
+    </span>
   );
 }

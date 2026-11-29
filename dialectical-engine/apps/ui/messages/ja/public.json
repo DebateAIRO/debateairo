@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "公開討論 · {author}作 · {date}公開",
   "public.badges.heading": "バッジ",
   "public.residualObjections.heading": "残存する異論",
   "public.overview.verdictUnavailable": "判定を利用できません",
@@ -302,5 +301,6 @@
   "public.moderation.place.SNAPSHOT": "ディベート本体の {pointer}",
   "public.moderation.place.UPDATE": "投稿内の {pointer}",
   "public.moderation.place.REPORT": "レポート内の {pointer}",
-  "public.moderation.routes": "この決定に異議を申し立てるには、6か月以内に当社のメールに返信するか、office@dezbatere.ro までご連絡ください。決定に関与していない人が見直します。認証された裁判外紛争解決機関または裁判所に持ち込むこともできます。"
+  "public.moderation.routes": "この決定に異議を申し立てるには、6か月以内に当社のメールに返信するか、office@dezbatere.ro までご連絡ください。決定に関与していない人が見直します。認証された裁判外紛争解決機関または裁判所に持ち込むこともできます。",
+  "public.header.byline": "公開討論、{author}作、{date}公開"
 }

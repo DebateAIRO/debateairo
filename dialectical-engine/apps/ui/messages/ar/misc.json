@@ -121,5 +121,13 @@
   "misc.answerHonesty.modelAttemptsConsumed.few": "استُهلكت {count} محاولات للنموذج",
   "misc.answerHonesty.modelAttemptsConsumed.many": "استُهلكت {count} محاولة للنموذج",
   "misc.answerHonesty.modelAttemptsConsumed.two": "استُهلكت محاولتان للنموذج ({count})",
-  "misc.answerHonesty.modelAttemptsConsumed.zero": "لم تُستهلك أي محاولة للنموذج ({count})"
+  "misc.answerHonesty.modelAttemptsConsumed.zero": "لم تُستهلك أي محاولة للنموذج ({count})",
+  "misc.staff.onThisPage": "في هذه الصفحة",
+  "misc.staff.yourAccess": "وصولك",
+  "misc.staff.whoMayBuy": "من يمكنه الشراء",
+  "misc.staff.openBelow": "مفتوح أدناه",
+  "misc.staff.queue": "الطلبات المنتظرة، الأقدم أولاً",
+  "misc.staff.auditEvent": "الحدث",
+  "misc.staff.auditWhen": "الوقت",
+  "misc.staff.auditNotification": "الإشعار"
 }

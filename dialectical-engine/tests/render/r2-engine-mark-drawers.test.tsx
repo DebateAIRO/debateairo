@@ -105,11 +105,16 @@ function nodeDrawer(answer: Answer, marks: readonly string[]): HTMLElement {
   ));
 }
 
-/** Every attribute value and the text of an element, so a code hidden in a title or data attribute is seen too. */
+/**
+ * Every attribute value and the text of an element, so a code hidden in a title or data attribute is seen too. A drawn
+ * icon's geometry and the style classes (the redesign's notes carry an icon and classes such as "t2", 15-classic) are
+ * not codes and are left out.
+ */
 function textAndAttributes(element: Element): string {
   const parts: string[] = [element.textContent ?? ""];
   for (const each of [element, ...element.querySelectorAll("*")]) {
-    for (const attribute of [...each.attributes]) parts.push(attribute.value);
+    if (each.closest("svg") !== null) continue;
+    for (const attribute of [...each.attributes]) if (attribute.name !== "class") parts.push(attribute.value);
   }
   return parts.join("\n");
 }
@@ -126,12 +131,12 @@ describe("R2a W1 — engine 2's marks are label-only in both drawers", () => {
     const label = words("debateChrome.condition.unassessedAtReducedWeight");
     expect(label).not.toMatch(/\d/);
     const drawer = honestyDrawer(ENGINE_ANSWER);
-    const chip = [...drawer.querySelectorAll<HTMLElement>(".roleChip")].find((each) => each.textContent === label);
+    const chip = [...drawer.querySelectorAll<HTMLElement>("[data-mark-chip]")].find((each) => each.textContent === label);
     expect(chip, "the mark's chip").toBeDefined();
     expect(chip!.hasAttribute("title")).toBe(false);
     const list = drawer.querySelector(`ul[aria-label="${miscEn["misc.answerHonesty.namedConditionMarks"]!}"]`);
     expect(list).not.toBeNull();
-    const lines = [...list!.querySelectorAll<HTMLElement>("li.drawerFindingItem")];
+    const lines = [...list!.querySelectorAll<HTMLElement>("li[data-honesty-item]")];
     const engineLines = lines.filter((line) => (line.textContent ?? "").includes(label));
     // Two records, one line: the label alone (C-ONCE), with no digit anywhere in it.
     expect(engineLines).toHaveLength(1);
@@ -149,8 +154,8 @@ describe("R2a W1 — engine 2's marks are label-only in both drawers", () => {
     const after = honestyDrawer(ENGINE_ANSWER);
     const listOf = (drawer: HTMLElement) =>
       drawer.querySelector(`ul[aria-label="${miscEn["misc.answerHonesty.namedConditionMarks"]!}"]`)!;
-    const oldLines = [...listOf(before).querySelectorAll("li.drawerFindingItem")].map((line) => line.outerHTML);
-    const keptLines = [...listOf(after).querySelectorAll("li.drawerFindingItem")].map((line) => line.outerHTML);
+    const oldLines = [...listOf(before).querySelectorAll("li[data-honesty-item]")].map((line) => line.outerHTML);
+    const keptLines = [...listOf(after).querySelectorAll("li[data-honesty-item]")].map((line) => line.outerHTML);
     expect(keptLines.slice(0, oldLines.length)).toEqual(oldLines);
   });
 

@@ -32,12 +32,8 @@ const reports = vi.hoisted(() => ({
 }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
-// ask-d6 A: the report row's account button reads the session; its own test is v4-header-account. Here it shows what the
-// report hands it (owner 5 Nov, question 12 B: the classic view; the level ruling: no level on its links).
-vi.mock("@/components/v4/V4AccountMenu", () => ({
-  V4AccountMenu: ({ classicHref, level }: { classicHref: string | null; level: string | null }) =>
-    <span className="v4HdrAccount" data-classic={classicHref ?? "none"} data-level={level ?? "none"} />
-}));
+// ask-d6 A had the report row end in the V4 account button (the old V4AccountMenu, deleted with the redesign). The redesign
+// (22-report.js): the app's one top bar holds the account menu (its round button, `button.av`), so the report draws none.
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => {
@@ -88,7 +84,12 @@ const DIG = "22222222-2222-4222-8222-222222222222";
 // with the site's own helper, so the expected words follow its English order (day first, question 5 B).
 const date = (iso: string) => formatDate("en", iso, { dateStyle: "long" });
 const clock = (iso: string) => formatDate("en", iso, { timeStyle: "short", hourCycle: "h23" });
-const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-report.css"), "utf8");
+// The redesign (build/app/screens/22-report.js, 28 Nov 2026): the report's look is the design's own sheet.
+const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/22-report.css"), "utf8");
+/** The sheet's own part: what the app adds to the design's rules. */
+const ownCss = css.slice(css.indexOf("the app: what the design does not draw"));
+/** The last print block (the app's paper rules for the report). */
+const printCss = css.slice(css.lastIndexOf("@media print"));
 
 const STORY = {
   short_answer: "A made-up short answer over the whole investigation.",
@@ -142,10 +143,24 @@ async function press(button: HTMLElement): Promise<void> {
   await act(async () => button.click());
   await settle();
 }
+// A version's button shows its name and its date on two lines; its name (aria-label) is the whole label.
 const buttonOf = (node: ParentNode, name: string) =>
-  [...node.querySelectorAll("button")].find((button) => button.textContent?.trim() === name) ?? null;
-const versionSection = (node: ParentNode) => node.querySelector<HTMLElement>(".v4RepInvestigation");
+  [...node.querySelectorAll("button")].find((button) => button.textContent?.trim() === name || button.getAttribute("aria-label") === name) ?? null;
+/**
+ * The redesign: the versions sit in the side column and the version shown in the document beside it, so a report with
+ * versions is the whole page (null while there are none).
+ */
+const versionSection = (node: ParentNode) => node.querySelector("[data-report-versions]") === null ? null : node.querySelector<HTMLElement>(".rp-wrap");
+/** The versions' buttons, newest first. */
+const versionButtons = (node: ParentNode) => [...node.querySelectorAll<HTMLButtonElement>("[data-report-version]")];
+const versionLabels = (node: ParentNode) => versionButtons(node).map((button) => button.getAttribute("aria-label"));
 const text = (node: ParentNode | null) => (node?.textContent ?? "").replace(/\s+/gu, " ");
+/** What a heading says aloud (its tile and the hinge's star are hidden from screen readers). */
+const spoken = (element: Element) => {
+  const copy = element.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll("[aria-hidden=true]")) hidden.remove();
+  return (copy.textContent ?? "").trim();
+};
 /**
  * journey-d2 A (owner, 3 Nov; built 9 Nov): a version being written, or waiting for digs, is told in the shared waiting card, the
  * map's own (V4ReportStrip V4ReportWait): its state word, "Started …" when this visit knows it, the page's line, then "You can
@@ -159,9 +174,9 @@ const waitCard = (box: ParentNode | null) => ({
 });
 /** Opens the header's Share menu; its choices by their ids. */
 async function shareMenu(node: ParentNode): Promise<Record<string, HTMLButtonElement>> {
-  const button = node.querySelector<HTMLButtonElement>(`.v4RepShare button[aria-label="${CATALOG["v4.report.shareButton"]}"]`)!;
+  const button = node.querySelector<HTMLButtonElement>(`[data-report-share] button[aria-label="${CATALOG["v4.report.shareButton"]}"]`)!;
   if (button.getAttribute("aria-expanded") !== "true") await press(button);
-  return Object.fromEntries([...node.querySelectorAll<HTMLButtonElement>(".v4RepShare .v4RepMenuItem")].map((item) => [item.dataset.share!, item]));
+  return Object.fromEntries([...node.querySelectorAll<HTMLButtonElement>("[data-report-share] [data-share]")].map((item) => [item.dataset.share!, item]));
 }
 
 beforeEach(() => {
@@ -197,17 +212,20 @@ describe("the report page's versions", () => {
     reports.load = vi.fn(async () => read);
     const node = versionSection(await mountReport(runId))!;
     expect(node.querySelector("h2")!.textContent).toBe("Report versions");
-    expect([...node.querySelectorAll(".v4RepVersion")].map((button) => button.textContent)).toEqual([
+    expect(versionLabels(node)).toEqual([
       word("v4.investigation.versionCurrent", { n: 2, date: date("2026-10-31T10:00:00.000Z") }),
       word("v4.investigation.version", { n: 1, date: date("2026-10-29T10:00:00.000Z") })
     ]);
-    expect(node.querySelector(".v4RepVersion")!.textContent).toBe(`Version 2 · ${date("2026-10-31T10:00:00.000Z")} (current)`);
+    expect(versionLabels(node)[0]).toBe(`Version 2 · ${date("2026-10-31T10:00:00.000Z")} (current)`);
+    // The design draws the name over the date: both are on the button.
+    expect(text(versionButtons(node)[0]!)).toContain("Version 2");
+    expect(text(versionButtons(node)[0]!)).toContain(date("2026-10-31T10:00:00.000Z"));
     // Question 4 A: the long form with the year, whichever order the site's English puts it in.
-    for (const label of [...node.querySelectorAll(".v4RepVersion")].map((button) => button.textContent ?? "")) {
+    for (const label of versionLabels(node).map((label) => label ?? "")) {
       expect(label).toContain("October");
       expect(label).toContain("2026");
     }
-    expect(node.querySelector(".v4RepVersion")!.getAttribute("aria-pressed")).toBe("true");
+    expect(versionButtons(node)[0]!.getAttribute("aria-pressed")).toBe("true");
     // Version 2: shortened, and no story (the approved lines, word for word); its answer stands in.
     expect(node.textContent).toContain("The investigation was very large, so the report was written from a shortened version of it.");
     expect(node.textContent).toContain("We couldn't write a short answer this time. The parts below show everything the AIs found.");
@@ -221,10 +239,11 @@ describe("the report page's versions", () => {
   it("f1: a written report shows its whole answer under its short answer, as the PDF does", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));
-    const body = versionSection(await mountReport(runId))!.querySelector(".v4RepVersionBody")!;
-    const answer = body.querySelector(".v4RepAnswer")!;
-    expect(answer.querySelector(".v4RepHeadline")!.textContent).toBe(STORY.short_answer);
-    expect([...answer.querySelectorAll(".v4RepAnswerText p")].map((part) => part.textContent))
+    const body = versionSection(await mountReport(runId))!.querySelector("[data-report-version-body]")!;
+    expect(body.querySelector(".rp-cov .rp-covH")!.textContent).toBe(STORY.short_answer);
+    const answer = body.querySelector("[data-report-answer-text]")!;
+    expect(answer.compareDocumentPosition(body.querySelector(".rp-covH")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect([...answer.querySelectorAll(".rp-text p")].map((part) => part.textContent))
       .toEqual(["The made-up answer of version 1.", "What evidence would decide it."]);
   });
 
@@ -233,22 +252,24 @@ describe("the report page's versions", () => {
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z"),
       finished(2, "2026-10-31T10:00:00.000Z", { story: null, shortened: true })]));
     const node = versionSection(await mountReport(runId))!;
-    await press(node.querySelectorAll<HTMLButtonElement>(".v4RepVersion")[1]!);
-    expect(node.querySelectorAll(".v4RepVersion")[1]!.getAttribute("aria-pressed")).toBe("true");
-    const body = node.querySelector(".v4RepVersionBody")!;
-    expect([...body.querySelectorAll("h3")].map((heading) => heading.textContent))
-      .toEqual(["The answer", "What would change it", "How the investigation went", "What is still open", "Sources"]);
+    await press(versionButtons(node)[1]!);
+    expect(versionButtons(node)[1]!.getAttribute("aria-pressed")).toBe("true");
+    const body = node.querySelector("[data-report-version-body]")!;
+    // The redesign: the approved headings are the document's sections (the answer's is read out over the cover's short
+    // answer); a version written before R22 says so under "The paths".
+    expect([...body.querySelectorAll("h2")].map(spoken))
+      .toEqual(["The answer", "What would change it", "How the investigation went", "What is still open", "The paths", "Sources"]);
     expect(body.textContent).toContain(STORY.short_answer);
     expect(body.textContent).toContain(STORY.how_it_went[0]!.paragraph);
     expect(body.textContent).not.toContain("shortened version");
     expect(body.textContent).not.toContain("We couldn't write a short answer");
-    const source = body.querySelector(".v4RepSource")!;
-    expect(source.querySelector(".v4RepSourceSite")!.textContent).toBe(`${SOURCE.site} ${CATALOG["v4.common.newTab"]}`);
-    expect(source.querySelector(".v4RepSourceTitle")!.textContent).toBe(SOURCE.title);
-    expect(source.querySelector(".v4RepSourceLine")!.textContent).toBe(SOURCE.line);
+    const source = body.querySelector("[data-report-source]")!;
+    expect(source.querySelector(".rp-site")!.textContent).toBe(`${SOURCE.site} ${CATALOG["v4.common.newTab"]}`);
+    expect(source.querySelector("h3")!.textContent).toBe(SOURCE.title);
+    expect(source.querySelector("p.t2")!.textContent).toBe(SOURCE.line);
     expect(source.querySelector("blockquote")!.textContent).toBe(SOURCE.quote);
-    // report-f13: "Version 1 · written <its own date>", printed above its body.
-    expect(node.querySelector(".v4RepVersionLine")!.textContent).toBe(`Version 1 · written ${date("2026-10-29T10:00:00.000Z")}`);
+    // report-f13: "Version 1, written <its own date>", on the cover above its body (on paper too).
+    expect(node.querySelector("[data-report-version-line]")!.textContent).toBe(`Version 1, written ${date("2026-10-29T10:00:00.000Z")}`);
   });
 
   it("f3 + r2-20: each version shows its OWN paths, each with one trust word and no outcome tag; a pre-R22 earlier version says it keeps only its answer", async () => {
@@ -259,18 +280,20 @@ describe("the report page's versions", () => {
       finished(3, "2026-10-31T10:00:00.000Z", { paths: PATHS })
     ]));
     const node = versionSection(await mountReport(runId))!;
-    const rows = () => [...node.querySelectorAll<HTMLElement>(".v4RepVersionBody .v4RepPath")];
+    const rows = () => [...node.querySelectorAll<HTMLElement>("[data-report-version-body] [data-report-path]")];
     // The current version keeps its points: one trust word each by the evidence rule, and a bar without counts.
-    expect(rows().map((row) => row.querySelector(".v4RepPathWord")?.textContent ?? null)).toEqual(["Still argued", "Sure, for the case named", "Didn't hold"]);
+    expect(rows().map((row) => row.querySelector("[data-report-word-chip]")?.textContent ?? null)).toEqual(["Still argued", "Sure, for the case named", "Didn't hold"]);
     expect(rows().map((row) => row.dataset.level)).toEqual(["0", "1", "0"]);
-    expect(rows()[0]!.querySelector(".v4RepPathLine")!.textContent).toBe(PATHS[0]!.line);
-    expect(rows()[0]!.querySelectorAll(".v4Bar")).toHaveLength(1);
-    expect(node.querySelector(".v4BarCounts")).toBeNull();
+    expect(rows()[0]!.querySelector("[data-report-path-line]")!.textContent).toBe(PATHS[0]!.line);
+    expect(rows()[0]!.querySelectorAll(".mix")).toHaveLength(1);
+    // The bar is shades only; its words for a screen reader count nothing.
+    expect(rows()[0]!.querySelector(".mix")!.textContent).toBe("");
+    expect([...node.querySelectorAll("[data-report-bar]")].filter((words) => /\d/u.test(words.textContent ?? ""))).toEqual([]);
     for (const tag of ["Held up", "Partly held", "Set aside", "Fell"]) expect(text(node), tag).not.toContain(tag);
     // Version 2 kept only line, summary, fate and level: its own paths, a fallen one marked, no bars.
     await press(buttonOf(node, word("v4.investigation.version", { n: 2, date: date("2026-10-29T10:00:00.000Z") }))!);
-    expect(rows().map((row) => row.querySelector(".v4RepPathWord")?.textContent ?? null)).toEqual([null, null, "Didn't hold"]);
-    expect(node.querySelector(".v4RepVersionBody .v4Bar")).toBeNull();
+    expect(rows().map((row) => row.querySelector("[data-report-word-chip]")?.textContent ?? null)).toEqual([null, null, "Didn't hold"]);
+    expect(node.querySelector("[data-report-version-body] [data-report-path] .mix")).toBeNull();
     // Version 1 was written before R22.
     await press(buttonOf(node, word("v4.investigation.version", { n: 1, date: date("2026-10-28T10:00:00.000Z") }))!);
     expect(rows()).toHaveLength(0);
@@ -281,13 +304,15 @@ describe("the report page's versions", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));
     const node = await mountReport(runId);
-    const first = node.querySelector<HTMLDetailsElement>("details.v4RepFirst")!;
-    expect(first.open).toBe(false);
-    expect(first.querySelector("summary")!.textContent).toBe(word("v4.investigation.firstAnswer"));
+    const first = node.querySelector<HTMLElement>("[data-report-first]")!;
+    const fold = first.querySelector(".fold")!;
+    expect(fold.classList.contains("open")).toBe(false);
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(text(fold.querySelector(".foldH"))).toBe(word("v4.investigation.firstAnswer"));
     expect(first.textContent).toContain("Our answer: put most new money into renewables and storage");
-    expect(node.querySelector(".v4RepDoc")!.lastElementChild).toBe(first);
+    expect(node.querySelector(".rp-doc")!.lastElementChild).toBe(first);
     // Nothing of the first answer sits outside the row, and the report is not headed like it.
-    expect(text(node.querySelector(".v4RepDoc")).split("Our answer: put most new money").length).toBe(2);
+    expect(text(node.querySelector(".rp-doc")).split("Our answer: put most new money").length).toBe(2);
     expect(node.textContent).not.toContain(word("v4.report.firstAnswerNotReport"));
   });
 
@@ -296,13 +321,13 @@ describe("the report page's versions", () => {
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId);
     expect(versionSection(node)).toBeNull();
-    const card = node.querySelector(".v4RepCard")!;
+    const card = node.querySelector("[data-report-card]")!;
     expect(card.textContent).toContain(word("v4.report.notWrittenYet"));
     expect(buttonOf(card, "Write my report")).not.toBeNull();
-    const open = node.querySelector(".v4RepFirstOpen")!;
-    expect(open.querySelector("h2")!.textContent).toBe(word("v4.report.firstAnswerNotReport"));
+    const open = node.querySelector("[data-report-first-answer]")!;
+    expect(spoken(open.querySelector("h2")!)).toBe(word("v4.report.firstAnswerNotReport"));
     expect(open.textContent).toContain(CATALOG["v4.report.answerHeading"]);
-    expect(node.querySelector("details.v4RepFirst")).toBeNull();
+    expect(node.querySelector("[data-report-first]")).toBeNull();
   });
 
   it("f7: while the newest is being written: 'Version 2 · being written', when it started (no minutes), read again until it is written", async () => {
@@ -314,14 +339,24 @@ describe("the report page's versions", () => {
     const load = vi.fn(async () => before);
     reports.load = load;
     const node = versionSection(await mountReport(runId))!;
-    expect(node.querySelector(".v4RepVersion")!.textContent).toBe("Version 2 · being written");
-    expect(node.querySelectorAll(".v4RepVersion")[1]!.textContent).toContain("(current)");
-    expect(waitCard(node.querySelector(".v4RepStatusBox"))).toEqual({
+    expect(versionLabels(node)[0]).toBe("Version 2 · being written");
+    expect(versionLabels(node)[1]).toContain("(current)");
+    expect(waitCard(node.querySelector("[data-report-status]"))).toEqual({
       word: word("v4.state.BEING_WRITTEN"), started: word("v4.wait.started", { time: clock(WRITING_AT) }), line: "", leaves: true
     });
     expect(text(node)).not.toMatch(/minutes|usually/u);
-    // Version 1 stays readable beside it.
+    // The redesign (22-report.js, ReportBeingWritten): the version being written is shown first, its card standing with the
+    // question in the threads' tray, the first debate's answer behind its closed row under it.
+    expect(versionButtons(node)[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(node.querySelector("[data-report-status] .rp-loom #v4-report-title")).not.toBeNull();
+    expect(node.querySelector("[data-report-version-body]")).toBeNull();
+    expect(node.querySelector("[data-report-first] .fold")).not.toBeNull();
+    expect(buttonOf(node, "Write my report")).toBeNull();
+    expect(buttonOf(node, "Keep digging")).toBeNull();
+    // Version 1 stays readable, one press away, with the card above it.
+    await press(versionButtons(node)[1]!);
     expect(node.textContent).toContain(STORY.short_answer);
+    expect(waitCard(node.querySelector("[data-report-status]")).word).toBe(word("v4.state.BEING_WRITTEN"));
     expect(buttonOf(node, "Write my report")).toBeNull();
     expect(buttonOf(node, "Keep digging")).toBeNull();
     const reads = load.mock.calls.length;
@@ -329,7 +364,7 @@ describe("the report page's versions", () => {
     await settle(10_000);
     expect(load.mock.calls.length).toBe(reads + 1);
     expect(node.querySelector("[data-wait-state]")).toBeNull();
-    expect(node.querySelector(".v4RepVersion")!.textContent).toContain("(current)");
+    expect(versionLabels(node)[0]).toContain("(current)");
   });
 
   it("question 4 A (owner, 5 Nov): a start on another day names it in the long form with the year, the clock in 24 hours", async () => {
@@ -341,7 +376,7 @@ describe("the report page's versions", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [{ ...writing(1, 0), closed_at: closed } as InvestigationReportVersion], 0));
     const node = versionSection(await mountReport(runId))!;
-    const status = waitCard(node.querySelector(".v4RepStatusBox")).started!;
+    const status = waitCard(node.querySelector("[data-report-status]")).started!;
     expect(status).toBe(word("v4.wait.started", { time: `${date(closed)}, ${clock(closed)}` }));
     // The parts, whichever order the site's English puts the day and the month in.
     for (const part of ["November", "2026", ", 23:55"]) expect(status).toContain(part);
@@ -359,7 +394,7 @@ describe("the report page's versions", () => {
       const runId = crypto.randomUUID();
       reports.load = vi.fn(async () => investigation(runId, "CLOSED", [{ ...writing(1, 0), closed_at: closed } as InvestigationReportVersion], 0));
       const node = versionSection(await mountReport(runId, "background", locale))!;
-      const status = waitCard(node.querySelector(".v4RepStatusBox")).started!;
+      const status = waitCard(node.querySelector("[data-report-status]")).started!;
       const joined = formatDate(locale, closed, { dateStyle: "long", timeStyle: "short", hourCycle: "h23" });
       expect(status, locale).toBe(word("v4.wait.started", { time: joined }));
       expect(status, locale).not.toContain(`${formatDate(locale, closed, { dateStyle: "long" })}, `);
@@ -374,19 +409,19 @@ describe("the report page's versions", () => {
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [writing(1, 1)]));
     const node = versionSection(await mountReport(runId))!;
     const mixLine = buildV4Map({ runId, answer: seededAnswer(runId), story: seededStory() }).paths.find((path) => path.id === "n-mix")!.line;
-    expect(waitCard(node.querySelector(".v4RepStatusBox"))).toEqual({
+    expect(waitCard(node.querySelector("[data-report-status]"))).toEqual({
       word: word("v4.state.WAITING.noTime"), started: null, line: `Your report starts when your dig on “${mixLine}” finishes.`, leaves: true
     });
     expect(node.textContent).not.toContain(word("v4.state.BEING_WRITTEN"));
     // The review of 9 Nov: the line keeps its status role, so a change of the dig it names is read out, as before the card.
     expect(node.querySelector("[data-report-wait-line]")!.getAttribute("role")).toBe("status");
-    expect(node.querySelector(".v4RepVersion")!.textContent).toBe("Version 1 · being written");
+    expect(versionLabels(node)[0]).toBe("Version 1 · being written");
 
     await act(async () => root?.unmount());
     host?.remove();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [writing(1, 2)]));
     const several = versionSection(await mountReport(runId))!;
-    expect(waitCard(several.querySelector(".v4RepStatusBox")).line).toBe("Your report starts when the digs in progress finish.");
+    expect(waitCard(several.querySelector("[data-report-status]")).line).toBe("Your report starts when the digs in progress finish.");
   });
 
   it("f8: after 15 minutes it says it is taking longer and keeps checking; Check again, the tab coming back and the network returning read at once", async () => {
@@ -396,9 +431,9 @@ describe("the report page's versions", () => {
     const load = vi.fn(async () => investigation(runId, "CLOSED", [writing(1, 0)], 0));
     reports.load = load;
     const node = versionSection(await mountReport(runId))!;
-    expect(text(node.querySelector(".v4RepStatusBox"))).toContain(word("v4.investigation.slow"));
+    expect(text(node.querySelector("[data-report-status]"))).toContain(word("v4.investigation.slow"));
     // Still the shared card, with the page's own "taking longer" part in it.
-    expect(waitCard(node.querySelector(".v4RepStatusBox")).word).toBe(word("v4.state.BEING_WRITTEN"));
+    expect(waitCard(node.querySelector("[data-report-status]")).word).toBe(word("v4.state.BEING_WRITTEN"));
     const reads = load.mock.calls.length;
     await press(buttonOf(node, "Check again")!);
     expect(load.mock.calls.length).toBe(reads + 1);
@@ -427,8 +462,8 @@ describe("the report page's versions", () => {
     const load = vi.fn(async () => investigation(runId, "CLOSED", [pressedEarly]));
     reports.load = load;
     const node = versionSection(await mountReport(runId))!;
-    const status = () => text(node.querySelector(".v4RepStatusBox"));
-    expect(waitCard(node.querySelector(".v4RepStatusBox"))).toEqual({ word: word("v4.state.BEING_WRITTEN"), started: null, line: "", leaves: true });
+    const status = () => text(node.querySelector("[data-report-status]"));
+    expect(waitCard(node.querySelector("[data-report-status]"))).toEqual({ word: word("v4.state.BEING_WRITTEN"), started: null, line: "", leaves: true });
     expect(status()).not.toContain("Started");
     expect(status()).not.toContain(word("v4.investigation.slow"));
     await settle(14 * 60_000);
@@ -444,13 +479,13 @@ describe("the report page's versions", () => {
     const load = vi.fn(async () => investigation(runId, "CLOSED", [waitingEarly(1)]));
     reports.load = load;
     const node = versionSection(await mountReport(runId))!;
-    expect(waitCard(node.querySelector(".v4RepStatusBox")).line).toBe("Your report starts when the dig in progress finishes.");
+    expect(waitCard(node.querySelector("[data-report-status]")).line).toBe("Your report starts when the dig in progress finishes.");
     // The dig finishes; the next check (10 s later) sees no dig left to wait for.
     load.mockImplementation(async () => investigation(runId, "CLOSED", [waitingEarly(0)]));
     await settle(10_000);
     const seen = new Date(Date.now()).toISOString();
-    expect(waitCard(node.querySelector(".v4RepStatusBox")).started).toBe(word("v4.wait.started", { time: clock(seen) }));
-    expect(text(node.querySelector(".v4RepStatusBox"))).not.toContain(clock("2026-10-31T08:20:00.000Z"));
+    expect(waitCard(node.querySelector("[data-report-status]")).started).toBe(word("v4.wait.started", { time: clock(seen) }));
+    expect(text(node.querySelector("[data-report-status]"))).not.toContain(clock("2026-10-31T08:20:00.000Z"));
   });
 
   it("review F1: this page's own press, with digs in the investigation: started when the version closed", async () => {
@@ -462,7 +497,7 @@ describe("the report page's versions", () => {
     const node = await mountReport(runId);
     load.mockImplementation(async () => investigation(runId, "CLOSED", [writing(1, 0)]));
     await press(buttonOf(node, "Write my report")!);
-    expect(waitCard(node.querySelector(".v4RepStatusBox")).started).toBe(word("v4.wait.started", { time: clock(WRITING_AT) }));
+    expect(waitCard(node.querySelector("[data-report-status]")).started).toBe(word("v4.wait.started", { time: clock(WRITING_AT) }));
   });
 
   it("a FAILED version says so and offers \"Write it again\", which posts and reads the versions again", async () => {
@@ -477,10 +512,10 @@ describe("the report page's versions", () => {
     load.mockImplementation(async () => investigation(runId, "CLOSED", [failed(1), writing(2, 0)]));
     await press(buttonOf(node, "Write it again")!);
     expect(write).toHaveBeenCalledWith(runId);
-    expect(waitCard(node.querySelector(".v4RepStatusBox"))).toMatchObject({ word: word("v4.state.BEING_WRITTEN"), started: word("v4.wait.started", { time: clock(WRITING_AT) }) });
+    expect(waitCard(node.querySelector("[data-report-status]"))).toMatchObject({ word: word("v4.state.BEING_WRITTEN"), started: word("v4.wait.started", { time: clock(WRITING_AT) }) });
     expect(node.textContent).not.toContain("Your report starts when");
     // report-f16: focus moved to the status line.
-    expect(document.activeElement).toBe(node.querySelector(".v4RepStatusBox"));
+    expect(document.activeElement).toBe(node.querySelector("[data-report-status]"));
   });
 
   it("browser check: a newer version that failed offers \"Write it again\" with its line, above the earlier version shown", async () => {
@@ -488,14 +523,14 @@ describe("the report page's versions", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-30T09:20:00.000Z"), failed(2)]));
     const node = versionSection(await mountReport(runId))!;
-    const status = node.querySelector(".v4RepStatusBox")!;
+    const status = node.querySelector("[data-report-status]")!;
     expect(status.textContent).toContain(word("v4.investigation.failed"));
     const again = buttonOf(node, "Write it again");
     expect(again).not.toBeNull();
     expect(status.contains(again)).toBe(true);
     // Only once, and before the earlier version's body.
     expect([...node.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Write it again")).toHaveLength(1);
-    const body = node.querySelector(".v4RepVersionBody")!;
+    const body = node.querySelector("[data-report-version-body]")!;
     expect(again!.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -510,7 +545,7 @@ describe("the report page's versions", () => {
     load.mockImplementation(async () => investigation(runId, "CLOSED", [writing(1, 0)]));
     await press(buttonOf(node, "Write my report")!);
     expect(node.textContent).not.toContain(word("v4.investigation.startUnconfirmed"));
-    expect(waitCard(node.querySelector(".v4RepStatusBox"))).toMatchObject({ word: word("v4.state.BEING_WRITTEN"), started: word("v4.wait.started", { time: clock(WRITING_AT) }) });
+    expect(waitCard(node.querySelector("[data-report-status]"))).toMatchObject({ word: word("v4.state.BEING_WRITTEN"), started: word("v4.wait.started", { time: clock(WRITING_AT) }) });
   });
 
   it("f6: when nothing started, the could-not-confirm line stays with Try again, and never says nothing was used", async () => {
@@ -520,7 +555,7 @@ describe("the report page's versions", () => {
     reports.write = write;
     const node = await mountReport(runId);
     await press(buttonOf(node, "Write my report")!);
-    const card = node.querySelector(".v4RepCard")!;
+    const card = node.querySelector("[data-report-card]")!;
     expect(card.textContent).toContain(word("v4.investigation.startUnconfirmed"));
     expect(card.textContent).not.toMatch(/Nothing was used/u);
     expect(document.activeElement).toBe(card);
@@ -536,7 +571,7 @@ describe("the report page's versions", () => {
     reports.reopen = reopen;
     const node = versionSection(await mountReport(runId))!;
     // report-f17: how digging goes on, with the way back to the map.
-    const more = node.querySelector(".v4RepDigMore")!;
+    const more = node.querySelector("[data-report-keep]")!;
     expect(more.textContent).toContain("You can dig more from the map. This report stays as it is, and your next one becomes version 2.");
     expect(more.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`^/v4/debate/${runId}(?:\\?|$)`, "u"));
     load.mockImplementation(async () => investigation(runId, "OPEN", [finished(1, "2026-10-29T10:00:00.000Z")]));
@@ -562,15 +597,15 @@ describe("the report page's versions", () => {
     reports.load = load;
     const node = await mountReport(runId);
     expect(versionSection(node)).toBeNull();
-    const card = node.querySelector(".v4RepCard")!;
+    const card = node.querySelector("[data-report-card]")!;
     expect(card.textContent).toContain(word("v4.investigation.loadFailed"));
     expect(buttonOf(card, "Write my report")).not.toBeNull();
     // The first answer stays one click away (whether a report exists is not known).
-    expect(node.querySelector("details.v4RepFirst")).not.toBeNull();
+    expect(node.querySelector("[data-report-first] .fold")).not.toBeNull();
     load.mockImplementation(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));
     await press(buttonOf(card, "Try again")!);
     expect(versionSection(node)).not.toBeNull();
-    expect(node.querySelector(".v4RepCard")).toBeNull();
+    expect(node.querySelector("[data-report-card]")).toBeNull();
   });
 
   it("f16: while the report part is read, one grey placeholder holds its place", async () => {
@@ -578,12 +613,12 @@ describe("the report page's versions", () => {
     let answer: (read: InvestigationReports) => void = () => undefined;
     reports.load = vi.fn(() => new Promise<InvestigationReports>((resolveRead) => { answer = resolveRead; }));
     const node = await mountReport(runId);
-    expect(node.querySelector(".v4RepLoading")!.textContent).toBe(word("v4.report.loadingReport"));
-    expect(node.querySelector(".v4RepDoc h1")).toBeNull();
+    expect(node.querySelector("[data-report-loading]")!.textContent).toBe(word("v4.report.loadingReport"));
+    expect(node.querySelector(".rp-doc h1")).toBeNull();
     await act(async () => answer(noInvestigation(runId)));
     await settle();
-    expect(node.querySelector(".v4RepLoading")).toBeNull();
-    expect(node.querySelector(".v4RepDoc h1")).not.toBeNull();
+    expect(node.querySelector("[data-report-loading]")).toBeNull();
+    expect(node.querySelector(".rp-doc h1")).not.toBeNull();
   });
 });
 
@@ -599,7 +634,7 @@ describe("the report page's address and states", () => {
     // The level ruling (owner, 5 Nov; links since 9 Nov): a debate keeps its own level, read from the server, so the moved
     // address and the way back carry none, whatever level the page was opened at.
     expect(window.location.search).toBe("");
-    expect(node.querySelector(".v4RepHdrBack")!.getAttribute("href")).toBe(`/v4/debate/${rootRun}`);
+    expect(node.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/v4/debate/${rootRun}`);
     expect(versionSection(node)).not.toBeNull();
   });
 
@@ -633,7 +668,7 @@ describe("the report page's address and states", () => {
     reports.load = vi.fn(() => new Promise<InvestigationReports | null>((resolveRead) => { answer = resolveRead; }));
     const node = await mountReport(runId);
     expect(node.textContent).not.toContain(word("v4.report.notReady"));
-    expect(node.querySelector(".v4RepState [role=status]")!.textContent).toBe(CATALOG["v4.common.loading"]);
+    expect(node.querySelector("[data-report-state] [role=status]")!.textContent).toBe(CATALOG["v4.common.loading"]);
     await act(async () => answer(noInvestigation(runId)));
     await settle();
     expect(node.textContent).toContain(word("v4.report.notReady"));
@@ -648,9 +683,11 @@ describe("the report page's address and states", () => {
     expect(node.textContent).not.toContain(word("v4.report.loadFailed"));
     const ask = [...node.querySelectorAll("a")].find((link) => link.textContent === CATALOG["v4.debate.askNew"])!;
     expect(ask.getAttribute("href")).toBe("/v4");
-    expect(node.querySelector(".v4RepHdrBack")).toBeNull();
-    // No such debate: no classic view to offer, in the menu or anywhere else.
-    expect(node.querySelector(".v4HdrAccount")!.getAttribute("data-classic")).toBe("none");
+    expect(node.querySelector("[data-report-back]")).toBeNull();
+    // No such debate: no classic view to offer anywhere. The redesign: the app's one top bar holds the account menu, so the
+    // report draws none of its own.
+    expect(node.querySelector("button.av, [role=menu]")).toBeNull();
+    expect(node.querySelector("a[href^=\"/debate/\"]")).toBeNull();
   });
 
   it("f10: a passing fault still offers Try again", async () => {
@@ -664,18 +701,22 @@ describe("the report page's address and states", () => {
     const runId = crypto.randomUUID();
     harness.run = { run_ref: runId, question_line: "Q?", state: "FAILED", terminal_reason: "RUNNER_FAILED", hold_until: null } as RunProjection;
     const node = await mountReport(runId);
-    const state = node.querySelector(".v4RepState")!;
+    const state = node.querySelector("[data-report-state]")!;
     expect(state.textContent).toContain(word("v4.report.failed"));
-    const links = [...state.querySelectorAll("a")];
+    // Its links (the steps above it lead back to the map as on every report).
+    const links = [...state.querySelectorAll(".rp-open a")];
     // map-f30 first: back to the debate's own page, where "Ask this again" is; then report-f10's Ask a new question.
     expect(links.map((link) => link.textContent)).toEqual([CATALOG["v4.report.backToQuestion"], CATALOG["v4.debate.askNew"]]);
-    expect(links[0]!.className).toContain("v4BtnPrimary");
+    // The design's main button first, then an outlined one.
+    expect(links[0]!.className).toBe("btn");
+    expect(links[1]!.className).toBe("btn out");
     // The level ruling (links since 9 Nov): neither carries a level; the debate keeps its own, and a new question picks its own.
     expect(links[0]!.getAttribute("href")).toBe(`/v4/debate/${runId}`);
     expect(links[1]!.getAttribute("href")).toBe("/v4");
-    // The small link under it went, and the account menu is handed no classic view either: every debate is a V4 one.
+    // The small link under it went, and no classic view is offered anywhere: every debate is a V4 one (the report draws no
+    // account menu of its own; the app's top bar has it).
     expect(node.querySelector(`a[href="/debate/${runId}"]`)).toBeNull();
-    expect(node.querySelector(".v4HdrAccount")!.getAttribute("data-classic")).toBe("none");
+    expect(node.querySelector("button.av, [role=menu]")).toBeNull();
   });
 });
 
@@ -688,37 +729,36 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     }));
   afterEach(() => { vi.unstubAllGlobals(); fetches.length = 0; });
 
-  it("is one row: Back to the map and Share, with no level menu (5 Nov ruling); no quota share, and no classic view anywhere", async () => {
+  it("the side column: Back to the map, then Share and Print, with no level menu (5 Nov ruling); no quota share, and no classic view anywhere", async () => {
     answerFetch(200);
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId);
-    const row = node.querySelector(".v4RepHdr")!;
-    // ask-d6 A / journey-f19: the row ends in the V4 header's round account button. Design Document v2: Print is a pill of
-    // its own beside Share (Share's list keeps its Print choice too).
-    expect([...row.children].map((child) => child.className)).toEqual(["v4RepHdrBack", "v4RepMenu v4RepShare", "v4RepMenuButton v4RepPrint", "v4HdrAccount"]);
-    expect(row.querySelector(".v4RepPrint")!.textContent).toBe(CATALOG["v4.report.print"]);
+    // The redesign (22-report.js): the report's own controls are the side column's parts: the way back first, where the reader
+    // is ("On this page"), then Share and Print as two outlined pills and the line that says what a Share choice is doing. The
+    // account menu is the app's top bar's (components/TopBar.tsx), so the column draws none (ask-d6 A's round button went).
+    const side = node.querySelector<HTMLElement>("aside.rp-aside")!;
+    expect([...side.children].map((child) => child.className)).toEqual(["rp-back", "rp-toc", "rp-acts", "rp-shareNote sm t2"]);
+    const acts = side.querySelector(".rp-acts")!;
+    expect([...acts.children].map((child) => child.className)).toEqual(["rp-share", "btn out sm"]);
+    // Design Document v2: Print is a pill of its own beside Share (Share's list keeps its Print choice too).
+    expect(acts.querySelector("[data-report-print]")!.textContent).toBe(CATALOG["v4.report.print"]);
     // The level ruling (owner, 5 Nov; links since 9 Nov): a debate keeps its own level, read from the server, so no link on the
-    // page carries one, though it was opened at ?level=background; the account menu gets none either.
-    expect(row.querySelector(".v4RepHdrBack")!.getAttribute("href")).toBe(`/v4/debate/${runId}`);
-    expect(row.querySelector(".v4HdrAccount")!.getAttribute("data-level")).toBe("none");
+    // page carries one, though it was opened at ?level=background.
+    const back = side.querySelector("[data-report-back]")!;
+    expect(back.getAttribute("href")).toBe(`/v4/debate/${runId}`);
+    expect(text(back)).toBe(CATALOG["v4.report.backToMap"]);
     const levelled = [...node.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? "").filter((href) => href.includes("level="));
     expect(levelled).toEqual([]);
-    // ...and the line above the title says only "Report", with no level (a drafted line).
-    expect(node.querySelector(".v4RepMeta")!.textContent).toBe(CATALOG["v4.report.eyebrow"]);
-    expect(node.querySelector(".v4RepMeta")!.textContent).not.toContain(CATALOG["v4.readingLevel.background"]);
-    // Browser check (4 Nov): the full words, and the short word a phone shows instead; the name is the full sentence.
-    expect(text(row.querySelector(".v4RepHdrBack"))).toBe(`‹${CATALOG["v4.report.backToMap"]}${CATALOG["v4.report.backToMapShort"]}`);
-    expect(row.querySelector(".v4RepHdrBack")!.getAttribute("aria-label")).toBe(CATALOG["v4.report.backToMap"]);
-    expect(row.querySelector(".v4RepHdrBackShort")!.getAttribute("aria-hidden")).toBe("true");
-    // The reading-level ruling (5 Nov): the level is chosen only when asking; the report's header names none.
-    expect(row.querySelector(".v4RepLevel")).toBeNull();
-    expect(text(row)).not.toContain(CATALOG["v4.readingLevel.background"]);
+    // ...and where the reader is says only "Your report", with no level: the four steps, "Your report" marked.
+    expect(text(node.querySelector("[data-report-steps] [aria-current=step]"))).toBe(CATALOG["v4.rail.stepReport"]);
+    // The reading-level ruling (5 Nov): the level is chosen only when asking; the report's controls name none.
+    expect(text(side)).not.toContain(CATALOG["v4.readingLevel.background"]);
+    expect(node.querySelector("select")).toBeNull();
     expect(node.textContent).not.toMatch(/allowance|quota|% used/u);
-    // No foot link, and the account menu is handed no classic view either: every debate is a V4 one.
+    // No foot link, and no account menu of the report's own, so no classic view: every debate is a V4 one.
     expect(node.querySelector(`a[href="/debate/${runId}"]`)).toBeNull();
-    expect(node.querySelector(".v4RepFoot")).toBeNull();
-    expect(row.querySelector(".v4HdrAccount")!.getAttribute("data-classic")).toBe("none");
+    expect(node.querySelector("button.av, [role=menu]")).toBeNull();
     // report-f5: before a report, Share offers Print and Copy link, never the old V3 PDF.
     const items = await shareMenu(node);
     expect(Object.keys(items)).toEqual(["print", "copy"]);
@@ -738,7 +778,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     expect(print).toHaveBeenCalledTimes(1);
     await press((await shareMenu(node)).copy!);
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/v4/debate/${runId}/report`);
-    const status = () => node.querySelector(".v4RepHdrStatus")!.textContent;
+    const status = () => node.querySelector("[data-report-share-status]")!.textContent;
     expect(status()).toBe(word("v4.report.linkCopied"));
     // Owner 5 Nov, question 35 A: "Link copied." stays until the next Share choice (as on the "Public" line), no timer.
     await settle(60_000);
@@ -766,7 +806,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     const node = await mountReport(runId);
-    const status = () => node.querySelector(".v4RepHdrStatus")!.textContent;
+    const status = () => node.querySelector("[data-report-share-status]")!.textContent;
     await press((await shareMenu(node)).copy!);
     expect(status()).toBe(word("v4.report.linkCopied"));
     // The second press: while the copy is under way the line is empty, then it says "Link copied." again. Setting the same
@@ -801,13 +841,13 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     expect(Object.keys(items)).toEqual(["pdf", "print", "copy"]);
     expect(items.pdf!.textContent).toBe("Download version 2 (PDF)");
     await press(items.pdf!);
-    expect(node.querySelector(".v4RepHdrStatus")!.textContent).toBe(word("v4.report.pdfMaking"));
+    expect(node.querySelector("[data-report-share-status]")!.textContent).toBe(word("v4.report.pdfMaking"));
     await act(async () => finish(new Response("%PDF-", { status: 200, headers: {
       "content-type": "application/pdf", "content-disposition": "attachment; filename=\"report.pdf\"; filename*=UTF-8''raport-%C8%99coli.pdf" } })));
     await settle();
     expect(created).toHaveBeenCalledTimes(1);
     expect(clicked).toEqual(["raport-școli.pdf"]);
-    expect(node.querySelector(".v4RepHdrStatus")!.textContent).toBe("");
+    expect(node.querySelector("[data-report-share-status]")!.textContent).toBe("");
     // The address stayed on the page.
     expect(window.location.pathname).toBe("/");
     click.mockRestore();
@@ -819,7 +859,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));
     const node = await mountReport(runId);
     await press((await shareMenu(node)).pdf!);
-    const status = node.querySelector(".v4RepHdrStatus")!;
+    const status = node.querySelector("[data-report-share-status]")!;
     expect(status.textContent).toContain(word("v4.report.pdfFailed"));
     await press(buttonOf(status, "Try again")!);
     expect(fetches.filter(([, method]) => method === undefined)).toHaveLength(2);
@@ -841,10 +881,26 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
 
 describe("the report on paper and in other languages", () => {
   it("f13: on paper each source prints its address, and a closed row prints nothing", () => {
-    const print = css.slice(css.indexOf("@media print"));
-    expect(print).toMatch(/\.v4RepDoc a\.v4RepSourceSite::after \{ content: " " attr\(href\)/u);
-    expect(print).toMatch(/\.v4RepFirst:not\(\[open\]\) \{ display: none; \}/u);
-    expect(print).toMatch(/\.v4RepNoPrint \{ display: none !important; \}/u);
+    expect(printCss).toMatch(/a\.rp-site::after\{content:" " attr\(href\)/u);
+    // The first answer's row prints only when the reader opened it; any closed fold prints nothing.
+    expect(printCss).toMatch(/\.rp-first:has\(> \.fold\.open\)\{display:block\}/u);
+    expect(printCss).toMatch(/\.fold:not\(\.open\)\{display:none\}/u);
+    expect(printCss).toMatch(/\.rp-screenOnly,\.rp-noPrint,[^{]*\{display:none!important\}/u);
+  });
+
+  it("on paper the document stands alone: no top bar, footer, cookie bar or dialog, skip link, help button or new-version note", () => {
+    // The retired app/v4/v4-report.css hid the site's chrome on paper; 22-report.css does now, by the redesign's classes.
+    const chrome = /body:has\(\.rp-doc\) :is\(([^)]*)\)\{display:none!important\}/u.exec(printCss)?.[1]?.split(",") ?? [];
+    for (const part of [".topbar", ".footl", ".foot", ".consentBar", ".consentScrim", ".consentCard", ".scrim", ".skipLink", ".newVersionNote", ".supportWidget"]) {
+      expect(chrome, part).toContain(part);
+    }
+    // The site-wide dig note and the public mark are the map sheet's, kept off paper there.
+    const map = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(map).toMatch(/@media print\{\.mp-sHost,\.mp-sStack,\.mp-sNoPrint\{display:none\}\}/u);
+  });
+
+  it("V4C-10: a press on its way keeps its focus and looks switched off, with the wait cursor (never natively disabled)", () => {
+    expect(ownCss).toMatch(/\.rp-wrap \.btn\[aria-busy="true"\]\{cursor:progress;opacity:\.55;pointer-events:auto\}/u);
   });
 
   it("r2-13: on Free the screen keeps the full line and paper gets 'Not checked on the web.'", async () => {
@@ -853,14 +909,16 @@ describe("the report on paper and in other languages", () => {
     harness.answer = { ...free, web: { ...free.web!, paths: free.web!.paths.map((path) => ({ ...path, search: { status: "NOT_ON_PLAN" }, other_pages: [] })) } } as typeof free;
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));
     const node = await mountReport(runId);
-    for (const note of node.querySelectorAll(".v4WebNote")) {
-      expect(note.querySelector(".v4RepScreenOnly")!.textContent).toBe(CATALOG["v4.web.free"]);
-      expect(note.querySelector(".v4RepPrintOnly")!.textContent).toBe("Not checked on the web.");
+    const notes = [...node.querySelectorAll("[data-report-web]")];
+    expect(notes.length).toBeGreaterThan(0);
+    for (const note of notes) {
+      expect(note.querySelector(".rp-screenOnly")!.textContent).toBe(CATALOG["v4.web.free"]);
+      expect(note.querySelector(".rp-printOnly")!.textContent).toBe("Not checked on the web.");
     }
-    // Shown with the report version too, not only with the first answer.
-    expect(versionSection(node)!.querySelector(".v4WebNote")).not.toBeNull();
-    expect(css).toMatch(/\.v4RepPrintOnly \{ display: none; \}/u);
-    expect(css.slice(css.indexOf("@media print"))).toMatch(/\.v4RepScreenOnly \{ display: none !important; \}/u);
+    // Shown with the report version too (on its cover), not only with the first answer.
+    expect(versionSection(node)!.querySelector("[data-report-version-body] [data-report-web]")).not.toBeNull();
+    expect(ownCss).toMatch(/\.rp-printBrand,\.rp-printOnly\{display:none\}/u);
+    expect(printCss).toMatch(/\.rp-screenOnly,[^{]*\{display:none!important\}/u);
   });
 
   it("f14: AI text carries the debate's language and follows its own direction; lists of it too", async () => {
@@ -869,29 +927,34 @@ describe("the report on paper and in other languages", () => {
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z", { paths: PATHS })]));
     const node = await mountReport(runId);
     // The shared web notes and source lists carry their own language (reader 1's) and are not the report's.
-    const marked = [...node.querySelectorAll<HTMLElement>("[data-ai-generated]")].filter((element) => element.closest(".v4WebNote, .v4Sources, .v4OtherPages") === null);
+    const marked = [...node.querySelectorAll<HTMLElement>("[data-ai-generated]")].filter((element) => element.closest(".v4WebNote, .m4WebNote, .m4Sources, .m4OtherPages") === null);
     expect(marked.length).toBeGreaterThan(10);
     // The w6 browser check (5 Nov): an item of a list of AI text carries no direction of its own, so the list's dir="auto"
     // reads the items' text and takes their direction, and its markers and padding sit on their reading side. With a
     // direction on every item the list found no text of its own and stayed left to right on an English page, and an
     // Arabic item's bullet went past the page's right edge (the page scrolled sideways at 375 px).
-    const items = marked.filter((element) => element.matches(".v4RepList > li, .v4RepDigQuestions > li"));
+    const LISTS = ".rp-opens, .rp-list, .rp-digQs, .rp-text[dir=auto]:not(p)";
+    const items = marked.filter((element) => element.parentElement?.matches(LISTS) === true);
     expect(items.length).toBeGreaterThan(0);
     expect(items.filter((element) => element.hasAttribute("dir"))).toEqual([]);
     expect(marked.filter((element) => element.lang !== "ar" || (!items.includes(element) && element.dir !== "auto"))).toEqual([]);
-    for (const list of node.querySelectorAll<HTMLElement>(".v4RepList, .v4RepDigQuestions")) {
+    expect(node.querySelectorAll(LISTS).length).toBeGreaterThan(0);
+    for (const list of node.querySelectorAll<HTMLElement>(LISTS)) {
       expect(list.getAttribute("dir")).toBe("auto");
       expect(list.lang).toBe("ar");
     }
-    // Padding and rule lines sit on the reading side.
-    expect(css).not.toMatch(/padding-left|border-left|margin-left/u);
+    // Padding and rule lines sit on the reading side: the app's own rules use the reading side's words (or are a right to
+    // left text's own), and the design's lists of AI text keep their marks on the reading side in a right to left text.
+    const sided = ownCss.split("}").filter((rule) => /padding-left|border-left|margin-left/u.test(rule));
+    expect(sided.filter((rule) => !rule.includes(":dir(rtl)"))).toEqual([]);
+    for (const rule of [".rp-opts:dir(rtl) > p", ".rp-opens:dir(rtl) li", ".rp-list:dir(rtl)"]) expect(ownCss).toContain(rule);
     // Art. 50(2), the owner's "Never mark the question": the report's title is the person's question, in its own direction.
     const title = node.querySelector("#v4-report-title")!;
     expect(title.querySelector("[data-ai-generated]")).toBeNull();
     expect(title.closest("[data-ai-generated]")).toBeNull();
     const question = title.querySelector<HTMLElement>("span[dir=auto]")!;
     expect(question.lang).toBe("ar");
-    for (const sent of node.querySelectorAll(".v4RepSentText")) expect(sent.closest("[data-ai-generated]")).toBeNull();
+    for (const sent of node.querySelectorAll("[data-report-sent]")) expect(sent.closest("[data-ai-generated]")).toBeNull();
   });
 });
 
@@ -900,14 +963,17 @@ describe("the first debate's answer on the report", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId);
-    const paths = [...node.querySelectorAll<HTMLElement>(".v4RepFirstOpen .v4RepPath")];
+    // Before any report the first answer is open, its paths in their own part.
+    const paths = [...node.querySelectorAll<HTMLElement>("#rp-paths [data-report-path]")];
     expect(paths).toHaveLength(4);
     // The fallen answer (nuclear) reads "Didn't hold"; every path's word is one of the four trust words, never an outcome tag.
-    expect(paths[2]!.querySelector(".v4RepPathWord")!.textContent).toBe("Didn't hold");
+    expect(paths[2]!.querySelector("[data-report-word-chip]")!.textContent).toBe("Didn't hold");
     const trustWords = ["SURE", "SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD"].map((key) => CATALOG[`v4.trust.${key}`]);
-    expect([...node.querySelectorAll(".v4RepPathWord")].filter((tag) => !trustWords.includes(tag.textContent ?? ""))).toEqual([]);
-    expect(node.querySelector(".v4RepFate")).toBeNull();
-    expect(node.querySelector(".v4BarCounts")).toBeNull();
+    expect([...node.querySelectorAll("[data-report-word-chip]")].filter((tag) => !trustWords.includes(tag.textContent ?? ""))).toEqual([]);
+    for (const tag of ["Held up", "Partly held", "Set aside"]) expect(text(node.querySelector("#rp-paths")), tag).not.toContain(tag);
+    // Shades only on the bars, and their words for a screen reader count nothing.
+    expect([...node.querySelectorAll("#rp-paths .mix")].filter((bar) => bar.textContent !== "")).toEqual([]);
+    expect([...node.querySelectorAll("[data-report-bar]")].filter((words) => /\d/u.test(words.textContent ?? ""))).toEqual([]);
     expect(node.textContent).toContain("A second AI checked each point. Points it did not check are shown in grey.");
   });
 
@@ -916,9 +982,9 @@ describe("the first debate's answer on the report", () => {
     reports.load = vi.fn(async () => noInvestigation(runId));
     reports.servedLevel = "expert";
     const node = await mountReport(runId, "expert");
-    const unchecked = [...node.querySelectorAll<HTMLElement>(".v4RepPoint[data-trust=\"UNCHECKED\"]")];
+    const unchecked = [...node.querySelectorAll<HTMLElement>("[data-report-point=\"UNCHECKED\"]")];
     expect(unchecked.length).toBeGreaterThan(0);
-    expect(unchecked[0]!.querySelector(".v4RepPointWord")!.textContent).toBe(CATALOG["v4.trust.unchecked"]);
+    expect(unchecked[0]!.querySelector(".tag")!.textContent).toBe(CATALOG["v4.trust.unchecked"]);
     expect(node.textContent).not.toMatch(/points? here (?:was|were) not checked/u);
   });
 
@@ -935,7 +1001,7 @@ describe("the first debate's answer on the report", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId, "plain");
-    expect(node.querySelector(".v4RepConfidence")!.textContent).toContain("fairly sure about the direction");
+    expect(node.querySelector("[data-report-confidence]")!.textContent).toContain("fairly sure about the direction");
   });
 
   it("f16: the digs are listed together once every one is read", async () => {
@@ -946,8 +1012,8 @@ describe("the first debate's answer on the report", () => {
     ] };
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId);
-    const digs = node.querySelector(".v4RepDigs")!;
-    expect(digs.querySelectorAll(".v4RepDig")).toHaveLength(2);
+    const digs = node.querySelector("[data-report-digs]")!;
+    expect(digs.querySelectorAll("[data-report-dig]")).toHaveLength(2);
     expect(digs.textContent).not.toContain(CATALOG["v4.common.loading"]);
   });
 });
@@ -968,17 +1034,17 @@ describe("the report's digs (review F6, F7)", () => {
     };
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId);
-    expect(node.querySelector(".v4RepLoading")!.textContent).toBe(word("v4.report.loadingReport"));
-    expect(node.querySelector(".v4RepDoc h1")).toBeNull();
+    expect(node.querySelector("[data-report-loading]")!.textContent).toBe(word("v4.report.loadingReport"));
+    expect(node.querySelector(".rp-doc h1")).toBeNull();
     await act(async () => release());
     await settle();
-    expect(node.querySelector(".v4RepLoading")).toBeNull();
-    const digs = node.querySelector(".v4RepDigs")!;
-    expect(digs.querySelectorAll(".v4RepDig")).toHaveLength(1);
+    expect(node.querySelector("[data-report-loading]")).toBeNull();
+    const digs = node.querySelector("[data-report-digs]")!;
+    expect(digs.querySelectorAll("[data-report-dig]")).toHaveLength(1);
     expect(node.textContent).not.toContain(CATALOG["v4.common.loading"]);
     // The level ruling (owner, 5 Nov; links since 9 Nov): a dig keeps its first question's level, read from the server, so the
     // dig's map link carries none.
-    expect(digs.querySelector("a.v4RepDigLink")!.getAttribute("href")).toBe(`/v4/debate/${child}`);
+    expect(digs.querySelector("[data-report-dig] a.cardLink")!.getAttribute("href")).toBe(`/v4/debate/${child}`);
   });
 
   it("F7: while the report waits, each dig is read again with the versions, so the line names the dig really still going", async () => {
@@ -999,7 +1065,7 @@ describe("the report's digs (review F6, F7)", () => {
     const load = vi.fn(async () => investigation(runId, "CLOSED", [writing(1, 2)]));
     reports.load = load;
     const node = versionSection(await mountReport(runId))!;
-    expect(waitCard(node.querySelector(".v4RepStatusBox")).line).toBe("Your report starts when the digs in progress finish.");
+    expect(waitCard(node.querySelector("[data-report-status]")).line).toBe("Your report starts when the digs in progress finish.");
     // The first dig finishes; the report now waits only for the second one's rewrite.
     now.set(first, { state: "DONE", rewrite: null });
     load.mockImplementation(async () => investigation(runId, "CLOSED", [writing(1, 1)]));
@@ -1007,7 +1073,7 @@ describe("the report's digs (review F6, F7)", () => {
     await settle();
     const lines = buildV4Map({ runId, answer: seededAnswer(runId), story: seededStory() }).paths;
     const renew = lines.find((path) => path.id === "n-renew")!.line;
-    expect(waitCard(node.querySelector(".v4RepStatusBox")).line).toBe(`Your report starts when your dig on “${renew}” finishes.`);
+    expect(waitCard(node.querySelector("[data-report-status]")).line).toBe(`Your report starts when your dig on “${renew}” finishes.`);
     expect(reads.filter((id) => id === first).length).toBeGreaterThan(1);
   });
 });
@@ -1017,24 +1083,26 @@ describe("the map's answer (owner Q-D11; map-d1 and map-f2 of 3 Nov: one answer 
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "OPEN", [finished(1, "2026-10-29T10:00:00.000Z"), finished(2, "2026-10-31T10:00:00.000Z")]));
     await mountMap(1600, runId);
-    const card = page().querySelector<HTMLElement>(".v4AnswerCard")!;
-    expect(card.querySelector(".v4Eyebrow")!.textContent).toBe("From your report, version 2");
+    const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;
+    // The design's eyebrow: the AI badge (drawn only, aria-hidden) and the label's words.
+    expect(card.querySelector(".m4Eyebrow > .mut")!.textContent).toBe("From your report, version 2");
     expect(card.textContent).toContain("The made-up answer of version 2.");
-    const earlier = card.querySelector<HTMLDetailsElement>("details.v4AnswerEarlier")!;
-    expect(earlier.open).toBe(false);
-    expect(earlier.querySelector("summary")!.textContent).toBe(CATALOG["v4.mainAnswer.earlier"]);
+    // The design's inline fold (kit Fold): closed, its head button names it.
+    const earlier = card.querySelector<HTMLElement>(".m4AnswerEarlier")!;
+    expect(earlier.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(earlier.querySelector(".foldH")!.textContent).toBe(CATALOG["v4.mainAnswer.earlier"]);
     expect(earlier.textContent).toContain("Our answer: put most new money into renewables and storage");
     // The panel shows the evidence, not a second copy of either answer.
-    expect(page().querySelector(".v4PanelReportAnswer")).toBeNull();
+    expect(page().querySelector(".m4PanelReportAnswer")).toBeNull();
   });
 
   it("before any finished version the map shows the first debate's answer as before", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [writing(1, 0)]));
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4PanelReportAnswer")).toBeNull();
-    const card = page().querySelector<HTMLElement>(".v4AnswerCard")!;
-    expect(card.querySelector(".v4Eyebrow")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
-    expect(card.querySelector("details.v4AnswerEarlier")).toBeNull();
+    expect(page().querySelector(".m4PanelReportAnswer")).toBeNull();
+    const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;
+    expect(card.querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
+    expect(card.querySelector(".m4AnswerEarlier")).toBeNull();
   });
 });

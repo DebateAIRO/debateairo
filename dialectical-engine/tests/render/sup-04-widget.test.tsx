@@ -60,7 +60,7 @@ describe("SUP-04 product-route support widget", () => {
     </body></html>);
     const parsed = new DOMParser().parseFromString(html, "text/html");
     expect(parsed.documentElement.dir).toBe("rtl");
-    expect(parsed.querySelector(".supportDesk")?.hasAttribute("dir")).toBe(false);
+    expect(parsed.querySelector("[data-support-desk]")?.hasAttribute("dir")).toBe(false);
   });
 
   it("starts collapsed as the exact accessible English button when support is offered", async () => {
@@ -86,15 +86,20 @@ describe("SUP-04 product-route support widget", () => {
   });
 
   it("uses fixed lower-corner geometry and caps the expanded panel at seventy viewport percent", async () => {
-    const css = await readFile("apps/ui/app/globals.css", "utf8");
-    expect(css).toMatch(/[.]supportWidget\s*\{[^}]*position:\s*fixed[^}]*right:\s*var\([^}]*bottom:\s*var\(/su);
-    expect(css).toMatch(/[.]supportWidgetPanel\s*\{[^}]*max-height:\s*70vh/su);
-    expect(css).not.toMatch(/[.]supportWidget(?:Panel)?\s*\{[^}]*top:/su);
+    // The redesign (95-help-widget.css): the design's dock in the lower corner, fixed to the screen by the app; the panel
+    // is capped at seventy viewport percent and its conversation scrolls inside.
+    const css = await readFile("apps/ui/app/design/screens/95-help-widget.css", "utf8");
+    expect(css).toMatch(/[.]sw-dock\s*\{[^}]*right:\s*\d+px[^}]*bottom:\s*\d+px/su);
+    expect(css).toMatch(/[.]supportWidget[.]sw-dock\s*\{[^}]*position:\s*fixed/su);
+    expect(css).toMatch(/[.]supportWidget [.]sw-panel\s*\{[^}]*max-height:\s*min\(70vh/su);
+    expect(css).toMatch(/[.]sw-body\s*\{[^}]*overflow-y:\s*auto/su);
+    expect(css).not.toMatch(/[.](?:sw-dock|sw-panel)[^{]*\{[^}]*[;{]top:/su);
   });
 
   it("publishes the exact primary-control measurement hook on all three owner surfaces", async () => {
     const [home, create, publication] = await Promise.all([
-      readFile("apps/ui/app/page.tsx", "utf8"),
+      // The redesign (20-lists-report.js, Library): the home page's composer is its own section, drawn by LibraryComposer.
+      readFile("apps/ui/components/LibraryComposer.tsx", "utf8"),
       readFile("apps/ui/app/new/NewDebatePageClient.tsx", "utf8"),
       readFile("apps/ui/components/PublicationControl.tsx", "utf8")
     ]);

@@ -99,7 +99,8 @@ it('step-up code dispatch disables method switching and retains a completed gran
   await act(async()=>{release({status:'step_up_complete',csrf_token:'c'.repeat(43),step_up_grant:{action:'CHANGE_EMAIL',token:'g'.repeat(43),expires_at:new Date(Date.now()+300000).toISOString()}});await Promise.resolve();await Promise.resolve();});
   expect(done).not.toHaveBeenCalled();
   expect(host.textContent).toContain('Fresh authentication complete');
-  await click(host,'‹ Settings');
+  // 2026-11-28 redesign: the way back wears the design's arrow icon; the catalogue's ‹ is left off the words.
+  await click(host,'Settings');
   expect(done).toHaveBeenCalledOnce();
  }finally{await unmount(root,host);window.history.replaceState(null,'','/');}
 });
@@ -160,7 +161,7 @@ it.each(['login','stepup'] as const)('social %s refusal unlocks an edited-code r
  try{
   await input(host,'[name=code]','123456');const alternate=[...host.querySelectorAll('button')].find(b=>b.textContent==='Use a recovery code')!;expect(alternate.disabled).toBe(true);
   await act(async()=>reject(new Error('refused')));expect(host.querySelector('[role=alert]')).not.toBeNull();expect(alternate.disabled).toBe(false);
-  await input(host,'[name=code]','654321');if(kind==='stepup')await click(host,'‹ Settings');expect(done).toHaveBeenCalledOnce();
+  await input(host,'[name=code]','654321');if(kind==='stepup')await click(host,'Settings');expect(done).toHaveBeenCalledOnce();
  }finally{await unmount(root,host);window.history.replaceState(null,'','/');}
 });
 

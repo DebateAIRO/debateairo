@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "इसे क्या उलट सकता है",
   "misc.model.houseUnavailable": "मॉडल निर्माता दर्ज नहीं है",
   "misc.model.noRecordedHouse": "इस तर्क के लिए मॉडल निर्माता दर्ज नहीं है।",
-  "misc.scoring.unavailable": "अंकन का उपयोगकर्ता इंटरफ़ेस उपलब्ध नहीं है।"
+  "misc.scoring.unavailable": "अंकन का उपयोगकर्ता इंटरफ़ेस उपलब्ध नहीं है।",
+  "misc.staff.onThisPage": "इस पेज पर",
+  "misc.staff.yourAccess": "आपकी पहुँच",
+  "misc.staff.whoMayBuy": "कौन खरीद सकता है",
+  "misc.staff.openBelow": "नीचे खुला है",
+  "misc.staff.queue": "प्रतीक्षा में अनुरोध, सबसे पुराने पहले",
+  "misc.staff.auditEvent": "घटना",
+  "misc.staff.auditWhen": "कब",
+  "misc.staff.auditNotification": "सूचना"
 }

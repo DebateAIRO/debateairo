@@ -306,5 +306,6 @@
   "runFailure.SET_ASIDE": "Vi kunde inte slutföra den här debatten på grund av en uppdatering hos oss. Den här debatten har inte räknats mot din kvot. Ställ gärna din fråga igen.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Den här debatten skulle kosta mer än den här webbplatsen tillåter för en debatt.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinatorn avvisade begäran: en av debattens uppgifter har ingen AI-modell som kan nås just nu. Försök igen senare.",
-  "debateChrome.condition.backupModelUsed": "Där en planerad AI-modell inte kunde användas trädde en annan in"
+  "debateChrome.condition.backupModelUsed": "Där en planerad AI-modell inte kunde användas trädde en annan in",
+  "debateChrome.aiNoticeLine": "Allt i den här debatten, argument, granskningar, poäng och utslag, genereras av AI-modeller, är maskinläsbart märkt och kan vara felaktigt. Det är inte medicinsk, psykologisk, juridisk, finansiell eller annan professionell rådgivning."
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type MouseEvent } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { I } from "@/components/ui/kit";
 
 /*
  * V4 screen review (owner picks 3 Nov 2026), journey-f17 / wait-f4: the one ready moment, the same for the answer, a dig
@@ -54,21 +55,24 @@ export function V4ReadyNote(props: Readonly<{
 }>) {
   const { text, action, onClose, catalog } = props;
   const close = (event: MouseEvent<HTMLButtonElement>): void => {
-    const inNote = event.currentTarget.parentElement?.contains(document.activeElement) ?? false;
+    const inNote = event.currentTarget.closest(".m4ReadyNote")?.contains(document.activeElement) ?? false;
     onClose();
     if (inNote) props.returnFocus?.()?.focus();
   };
+  // The redesign's toast (MapDigUndo's `.toast.mp-undo`): what is ready, its one action and a close mark, on one row.
   return (
-    <div className="v4ReadyNote v4Highlight">
-      <span className="v4ReadyNoteText"><ReadyWords text={text} /></span>
-      {action.href === undefined ? (
-        <button type="button" className="v4ReadyNoteAct" onClick={action.onAct}>{action.label}</button>
-      ) : (
-        <Link className="v4ReadyNoteAct" href={action.href} onClick={action.onAct}>{action.label}</Link>
-      )}
-      <button type="button" className="v4ReadyNoteClose" onClick={close} aria-label={t(catalog, "v4.ready.close")}>
-        <span aria-hidden="true">✕</span>
-      </button>
+    <div className="toast mp-undo mp-sToast mp-sReady m4ReadyNote v4Highlight">
+      <span className="row between g16 nowrap">
+        <span className="mp-sToastText m4ReadyNoteText"><ReadyWords text={text} /></span>
+        {action.href === undefined ? (
+          <button type="button" className="m4ReadyNoteAct" onClick={action.onAct}>{action.label}</button>
+        ) : (
+          <Link className="m4ReadyNoteAct" href={action.href} onClick={action.onAct}>{action.label}</Link>
+        )}
+        <button type="button" className="mp-sClose m4ReadyNoteClose" onClick={close} aria-label={t(catalog, "v4.ready.close")}>
+          <I.x />
+        </button>
+      </span>
     </div>
   );
 }
@@ -88,5 +92,5 @@ export function V4ReadyAnnouncer({ line, id }: Readonly<{ line: string; /** A ne
     const timer = window.setTimeout(() => setSaid(line), ANNOUNCE_AFTER_MS);
     return () => window.clearTimeout(timer);
   }, [line, id]);
-  return <p className="v4SrOnly" role="status" aria-live="polite" aria-atomic="true">{said}</p>;
+  return <p className="sr" role="status" aria-live="polite" aria-atomic="true">{said}</p>;
 }

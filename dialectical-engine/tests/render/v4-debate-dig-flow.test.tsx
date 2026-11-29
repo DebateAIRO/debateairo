@@ -7,6 +7,10 @@ import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness,
   seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap
 } from "./v4-debate-harness.js";
+import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
+
+/** The redesign draws the leaf's arrow as an icon: its words are the catalogue's without the "›". */
+const CHOOSE_WHAT = arrowless(CATALOG["v4.dig.chooseWhat"]!);
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -17,6 +21,9 @@ vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harn
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
+/** The design's dig card (12-map.js digCard): "Your dig" on its own line, then the state's words, the catalogue's " · " cut. */
+const cardWords = (line: string): string => line.split(" · ").slice(1).join(" ") || line;
+
 /*
  * The first click test of V4DebateClient's dig flow: a dig starts at once with its Undo window and nothing is sent before
  * the window ends, and the dig is sent with its `parent` (AskParentSchema): the debate it digs, its places (its path
@@ -26,10 +33,10 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 
 const word = (key: string, values: Record<string, string | number> = {}): string =>
   Object.entries(values).reduce((line, [name, value]) => line.replaceAll(`{${name}}`, String(value)), CATALOG[key]!);
-const panelBoxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")];
+const panelBoxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")];
 /** The picks still ticked on the tree's renewables path (one pick shows no tray, dig-f4). */
 const pickedOnTree = (): HTMLInputElement[] =>
-  [...branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")].filter((box) => box.checked);
+  [...branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")].filter((box) => box.checked);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -47,11 +54,11 @@ describe("V4DebateClient's dig flow", () => {
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.digMode.thorough"]!, panel()));
     await click(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel())[0]!);
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "Can batteries cover a windless week here?");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Can batteries cover a windless week here?");
     await click(buttonNamed(CATALOG["v4.suggest.editDone"]!, panel()));
     await click(panelBoxes()[2]!);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
     await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
     // The room read is for this dig, so it can say the dig's share of today.
     expect(harness.digRooms.at(-1)).toEqual({ parentRunId: runId, picks: 3 });
@@ -91,11 +98,12 @@ describe("V4DebateClient's dig flow", () => {
     expect(tray()).toBeNull();
     // dig-f10: the note says it started, with its clock time; the person stays on the path they were reading.
     expect(text()).toMatch(/Started \d{2}:\d{2}/u);
-    expect(text()).toContain(CATALOG["v4.dig.started"]!.split("{time}")[1]);
-    expect(panel().classList.contains("v4Panel-path")).toBe(true);
-    expect(branch(PATHS.renew).querySelector(".v4MapDig")).not.toBeNull();
+    // The design's toast writes the catalogue's " · " as a new sentence.
+    expect(text()).toContain(CATALOG["v4.dig.started"]!.split("{time}")[1]!.replace(/^\s*·\s*/u, ""));
+    expect(panel().classList.contains("m4Panel-path")).toBe(true);
+    expect(branch(PATHS.renew).querySelector(".m4MapDig")).not.toBeNull();
     // A path that now has a dig offers a way to dig there again (journey-f13: "Choose what to dig ›", not "Dig here too").
-    expect(buttonsNamed(CATALOG["v4.dig.chooseWhat"]!, branch(PATHS.renew))).toHaveLength(1);
+    expect(buttonsNamed(CHOOSE_WHAT, branch(PATHS.renew))).toHaveLength(1);
   });
 
   it("a whole path dug as before sends its place and no picks", async () => {
@@ -138,7 +146,7 @@ describe("V4DebateClient's dig flow", () => {
     await mountMap();
     // map-f22: the path's suggestions show once its leaves are unfolded (about 12 cards at once).
     await expandBranch(PATHS.renew);
-    await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")!);
+    await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")!);
     // dig-f4: one pick has no tray; its path's panel digs it, "Dig into this" (map-f14, question 1 B of 5 Nov).
     expect(tray()).toBeNull();
     await openPath(PATHS.renew);
@@ -156,7 +164,7 @@ describe("V4DebateClient's dig flow", () => {
       await mountMap();
       // map-f22: the path's suggestions show once its leaves are unfolded (about 12 cards at once).
       await expandBranch(PATHS.renew);
-      await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")!);
+      await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")!);
       await openPath(PATHS.renew);
       await click(buttonNamed(CATALOG["v4.dig.yourPicks.one"]!, panel()));
       await advance(DIG_UNDO_MS + 100);
@@ -188,7 +196,7 @@ describe("V4DebateClient's dig flow", () => {
     expect(text()).not.toContain("The short answer is still being written. This page updates by itself.");
     expect(text()).not.toContain(CATALOG["v4.panel.fallbackWriting"]);
     expect(text()).toContain(harness.answer.composed_text[0]!.text);
-    expect(page().querySelectorAll(".v4MapBranch")).toHaveLength(4);
+    expect(page().querySelectorAll(".m4MapBranch")).toHaveLength(4);
     await unmountMap();
 
     // Back on the map above, the dig's card reads its rewrite, never "Its short answer is not written yet."
@@ -196,8 +204,8 @@ describe("V4DebateClient's dig flow", () => {
     harness.story = seededStory();
     harness.digView = (link) => ({ link, state: "DONE", headline: null, counts: null, rewrite: null, points: [] });
     await mountMap(1600, parentRunId);
-    expect(branch(PATHS.smr).querySelector(".v4MapDig")!.textContent).toContain(CATALOG["v4.rewrite.digCard.DONE"]);
-    await click(branch(PATHS.smr).querySelector<HTMLButtonElement>(".v4MapDig")!);
+    expect(branch(PATHS.smr).querySelector(".m4MapDig")!.textContent).toContain(cardWords(CATALOG["v4.rewrite.digCard.DONE"]!));
+    await click(branch(PATHS.smr).querySelector<HTMLButtonElement>(".m4MapDig")!);
     expect(panel().textContent).not.toContain(CATALOG["v4.panel.digNoHeadline"]);
   });
 

@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Jawaban lain…",
   "newDebate.askText.otherLabel": "Penjelasan tambahan Anda sendiri",
   "newDebate.askText.matters": "Jika jawaban-jawabannya mengarah ke arah yang berbeda, yang paling penting bagi saya: {matters}",
-  "newDebate.freePublicNotice": "Pada paket Gratis, pertanyaan Anda dan debatnya bersifat publik. Jangan sertakan data pribadi."
+  "newDebate.freePublicNotice": "Pada paket Gratis, pertanyaan Anda dan debatnya bersifat publik. Jangan sertakan data pribadi.",
+  "newDebate.redirectingToLogIn": "Mengarahkan Anda untuk masuk…",
+  "newDebate.continueToLogIn": "Lanjutkan untuk masuk"
 }

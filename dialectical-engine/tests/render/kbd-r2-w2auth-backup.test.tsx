@@ -83,7 +83,8 @@ it("AUTH-13: a send with no clear answer sends focus to Check, the one control l
   pressByKeyboard(button(mfa["backup.check"]));
   await settled();
   expect(button(mfa["backup.check"])).toBeUndefined();
-  const card = document.querySelector<HTMLElement>(".setPanelCore")!;
+  // 2026-11-28 redesign: the card is the Security page's Backup email address section (40-settings `backup`).
+  const card = document.querySelector<HTMLElement>("section#backup")!;
   expect(document.activeElement).toBe(card);
   // The card's own heading and the new status are what the next Tab reads past first.
   expect(card.querySelector("[role=status]")?.textContent).toBe(mfa["backup.verified"]);

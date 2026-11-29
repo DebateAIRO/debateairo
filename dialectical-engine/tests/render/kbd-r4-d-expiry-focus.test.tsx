@@ -46,7 +46,10 @@ afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(
 
 async function settle() { await act(async () => { for (let turn = 0; turn < 8; turn += 1) await Promise.resolve(); }); }
 async function runOut() { await act(async () => { vi.advanceTimersByTime(LIMIT + 10); }); await settle(); }
-const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(x => x.textContent?.trim() === text);
+// 2026-11-28: Security confirmation (the settings group's) names its password method without the middle dot
+// ("Password, 6-digit authentication code"); a label is matched either way.
+const plain = (text: string) => text.replace(/ · /gu, ', ');
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(x => plain(x.textContent?.trim() ?? '') === plain(text));
 
 describe('SecuritySettings: the grant behind a resumed confirm card runs out', () => {
     async function mountResumed() {
@@ -55,14 +58,15 @@ describe('SecuritySettings: the grant behind a resumed confirm card runs out', (
         await settle();
         expect(document.querySelector('[data-resumed-confirm]')).not.toBeNull();
     }
-    const errorLine = () => document.querySelector<HTMLElement>('p[role=alert].setError');
+    // 2026-11-28 redesign: the message is the design's `note bad`, and the confirm card a dialog over the page.
+    const errorLine = () => document.querySelector<HTMLElement>('.note.bad p[role=alert]');
 
     it("focus on the backup address's Change button stays there; the alert still says it", async () => {
         await mountResumed();
         const change = button(settings['settings.email.change'])!;
         await act(async () => change.focus());
         await runOut();
-        expect(document.querySelector('section.setCard')).toBeNull();
+        expect(document.querySelector('[role=dialog][aria-labelledby="security-card-title"]')).toBeNull();
         expect(errorLine()?.textContent).toBe(auth['auth.security.expired']);
         expect(document.activeElement).toBe(change);
     });

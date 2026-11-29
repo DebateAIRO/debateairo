@@ -40,7 +40,9 @@ function fixture(dropped = false) {
   }, "/api", () => "B".repeat(43));
   return { client, requests };
 }
-async function click(text: string) { const b = [...host.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent === text)!; expect(b).toBeDefined(); await act(async () => b.click()); }
+// 2026-11-28 redesign: a way out is the design's route row, its words in bold over the line that says where it goes, so a
+// button is found by its whole text or by that bold title.
+async function click(text: string) { const b = [...host.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent === text || item.querySelector(":scope > .grow > .b")?.textContent === text)!; expect(b).toBeDefined(); await act(async () => b.click()); }
 async function type(name: string, value: string) { const input = host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!; expect(input).not.toBeNull(); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
 async function submit() { await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); }
 async function exchange(f = fixture()) { history.replaceState({}, "", `/recover-authenticator#token=${TOKEN}`); await act(async () => root.render(<MfaRecoveryFlow client={f.client} />)); await type("current-password", "known current password"); await act(async () => host.querySelector<HTMLInputElement>('input[name="ready"]')!.click()); await submit(); return f; }
@@ -61,7 +63,8 @@ describe("known-password and verified-mail MFA replacement", () => {
     await act(async () => host.querySelector<HTMLInputElement>('input[name="ready"]')!.click()); await submit();
     expect(f.requests[0]).toEqual({ path: "exchange", body: { token: TOKEN, password: "known current password" } });
     expect(host.querySelector('input[name="current-password"]')).toBeNull();
-    if (!host.querySelector("svg")) await click(en["factor.button"]);
+    // The set-up's QR code is the one svg with role img (the design's icons are svgs too).
+    if (!host.querySelector('svg[role="img"]')) await click(en["factor.button"]);
     expect(host.querySelector('svg[role="img"]')).not.toBeNull();
     expect(host.textContent).toContain(SECRET);
   });
@@ -287,7 +290,8 @@ describe("the 24-hour wait and the finish link", () => {
   // Owner requirement 2026-10-09: the wait screens are "clear plain screens in all 35 locales".
   it("shows the wait in the reader's language and date format (ja)", async () => {
     const f = finishFixture([{ status: "waiting", not_before }]); await open(f, ja, "ja");
-    expect(host.querySelector(".authScreen")?.getAttribute("lang")).toBe("ja");
+    // The screen's body (the shell's .authBody) carries the page language.
+    expect(host.querySelector(".authBody")?.getAttribute("lang")).toBe("ja");
     expect(host.textContent).toContain(ja["finishWait.title"]); expect(ja["finishWait.title"]).not.toBe(en["finishWait.title"]);
     expect(host.querySelector("time")?.textContent).toBe(new Intl.DateTimeFormat("ja", { dateStyle: "medium", timeStyle: "short" }).format(new Date(not_before)));
   });

@@ -121,7 +121,7 @@ function servedAnswer(runId: string, branches: Partial<AnswerBranches> = {}, ext
 
 const writingStory = (): AnswerStory => seed.story(ANSWER_ID, "WRITING", "2026-10-27T15:41:00.000Z") as AnswerStory;
 const card = (id: string): HTMLElement => page().querySelector<HTMLElement>(`[data-path-card="${id}"]`)!;
-const cardButton = (id: string): HTMLButtonElement => card(id).querySelector<HTMLButtonElement>(".v4PathCardMain")!;
+const cardButton = (id: string): HTMLButtonElement => card(id).querySelector<HTMLButtonElement>(".m4PathCardMain")!;
 const waitWord = (): string | null => {
   const found = page().querySelector("[data-wait-block] [data-wait-word]");
   return found === null ? null : flat(found);
@@ -147,24 +147,24 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     harness.run = runRead(runId);
     await mountMap(1600, runId);
     // r2-8 / answer Q17: the first card is the question as it was sent, its answers sentences in it, never chips or pins.
-    expect(flat(page().querySelector(".v4MapRoot .v4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
+    expect(flat(page().querySelector(".m4MapRoot .m4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
     // Art. 50(2), the owner's "Never mark the question": the question as sent and the page's heading are the person's.
-    expect(page().querySelector(".v4MapRoot .v4MapRootTitle")!.closest("[data-ai-generated]")).toBeNull();
+    expect(page().querySelector(".m4MapRoot .m4MapRootTitle")!.closest("[data-ai-generated]")).toBeNull();
     for (const heading of page().querySelectorAll("h1")) expect(heading.closest("[data-ai-generated]"), heading.textContent ?? "").toBeNull();
-    expect(page().querySelector(".v4ChoiceChips")).toBeNull();
+    expect(page().querySelector(".m4ChoiceChips")).toBeNull();
     // journey-d2: the waiting card sits under it, with its one state line.
     expect(waitWord()).toBe(CATALOG["v4.state.LOOKING"]);
-    expect(page().querySelector(".v4MapRootExtra [data-wait-block]")).not.toBeNull();
+    expect(page().querySelector(".m4MapRootExtra [data-wait-block]")).not.toBeNull();
     // The paths beside it, in order, each being looked into.
     expect([...page().querySelectorAll("[data-path-card]")].map((node) => node.getAttribute("data-path-card"))).toEqual(["b1", "b2", "b3"]);
     for (const id of ["b1", "b2", "b3"]) expect(flat(card(id))).toContain(CATALOG["v4.paths.looking"]);
     // Nothing digs, picks or tours during the wait, and no time is promised.
     expect(page().querySelector("input[type=checkbox]")).toBeNull();
-    expect(page().querySelector(".v4PanelDigBtn")).toBeNull();
-    expect(page().querySelector(".v4DebTray")).toBeNull();
+    expect(page().querySelector(".m4PanelDigBtn")).toBeNull();
+    expect(page().querySelector(".m4DebTray")).toBeNull();
     expect(text()).not.toMatch(/usually|minutes/iu);
     // wait-d1 A: with the question selected the map takes the width, so there is no panel column.
-    expect(page().querySelector(".v4DebPanelCol")).toBeNull();
+    expect(page().querySelector(".m4DebPanelCol")).toBeNull();
   });
 
   it("a path fills in on its own; the person stays where they were and hears it once", async () => {
@@ -178,15 +178,15 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     const focused = document.activeElement;
     expect(focused).not.toBeNull();
     // The panel opens only for a path; b1 is still being looked into.
-    expect(page().querySelector(".v4DebPanelCol")).not.toBeNull();
+    expect(page().querySelector(".m4DebPanelCol")).not.toBeNull();
     expect(flat(panel())).toContain(word("v4.paths.lookingPanel", { title: T1 }));
-    expect(flat(panel().querySelector(".v4PanelSection .v4PanelH3"))).toBe(CATALOG["v4.paths.asks"]);
+    expect(flat(panel().querySelector(".m4PanelSection .m4PanelH3"))).toBe(CATALOG["v4.paths.asks"]);
 
     harness.run = runRead(runId, [2]);
     await advance(5_000);
     await settle();
-    expect(card("b2").querySelector(".v4Bar")).not.toBeNull();
-    expect(card("b2").querySelector(".v4Bar [role=img]")!.getAttribute("aria-label")).toContain(word("v4.paths.trustWord", { word: CATALOG["v4.trust.SURE"]! }));
+    expect(card("b2").querySelector(".m4Bar")).not.toBeNull();
+    expect(card("b2").querySelector(".m4Bar [role=img]")!.getAttribute("aria-label")).toContain(word("v4.paths.trustWord", { word: CATALOG["v4.trust.SURE"]! }));
     expect(flat(card("b1"))).toContain(CATALOG["v4.paths.looking"]);
     expect(flat(card("b3"))).toContain(CATALOG["v4.paths.looking"]);
     // map-f4: still on b1, the same button keeps focus; nothing moved by itself.
@@ -204,8 +204,8 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     await advance(5_000);
     await settle();
     expect(flat(panel())).toContain(CATALOG["v4.paths.answerSoFar"]);
-    expect(panel().querySelector(".v4PanelGroupSURE")).not.toBeNull();
-    expect(flat(panel().querySelector(".v4PanelSection .v4PanelH3"))).toBe(CATALOG["v4.paths.asks"]);
+    expect(panel().querySelector(".m4PanelGroupSURE")).not.toBeNull();
+    expect(flat(panel().querySelector(".m4PanelSection .m4PanelH3"))).toBe(CATALOG["v4.paths.asks"]);
     expect(document.activeElement).toBe(focused);
 
     // The answer arrives: b1 still open, its one dig button there, the waiting card gone, the whole line still first.
@@ -214,9 +214,9 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     await advance(5_000);
     await settle();
     expect(cardButton("b1").getAttribute("aria-current")).toBe("true");
-    expect(flat(panel().querySelector(".v4PanelDigBtn"))).toContain(CATALOG["v4.panel.dig"]);
+    expect(flat(panel().querySelector(".m4PanelDigBtn"))).toContain(CATALOG["v4.panel.dig"]);
     expect(page().querySelector("[data-wait-block]")).toBeNull();
-    expect(flat(page().querySelector(".v4MapRoot .v4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
+    expect(flat(page().querySelector(".m4MapRoot .m4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
   });
 
   it("the polite line marks a path's title as AI text only when the AIs wrote it (the person's own path is theirs)", async () => {
@@ -246,7 +246,7 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     const runId = crypto.randomUUID();
     harness.answer = servedAnswer(runId);
     await mountMap(1600, runId);
-    expect(flat(page().querySelector(".v4MapRoot .v4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
+    expect(flat(page().querySelector(".m4MapRoot .m4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
   });
 
   it("while the AIs choose what to look into there is no card; the cards come as the debate names them (wait-f16)", async () => {
@@ -267,12 +267,12 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     const runId = crypto.randomUUID();
     harness.run = { run_ref: runId, question_line: Q, state: "RUNNING", terminal_reason: null, hold_until: null } as RunProjection;
     await mountMap(1600, runId);
-    expect(flat(page().querySelector(".v4DebFirstCard .v4DebStatusQuestion"))).toBe(Q);
-    expect(page().querySelector(".v4DebFirstCard .v4DebStatusQuestion")!.closest("[data-ai-generated]")).toBeNull();
-    expect(page().querySelector(".v4DebFirstCard [data-wait-block]")).not.toBeNull();
+    expect(flat(page().querySelector(".m4DebFirstCard .m4DebStatusQuestion"))).toBe(Q);
+    expect(page().querySelector(".m4DebFirstCard .m4DebStatusQuestion")!.closest("[data-ai-generated]")).toBeNull();
+    expect(page().querySelector(".m4DebFirstCard [data-wait-block]")).not.toBeNull();
     expect(waitWord()).toBe(CATALOG["v4.state.LOOKING"]);
-    expect(page().querySelector(".v4DebMapCol")).toBeNull();
-    expect(page().querySelector(".v4MapBranches")).toBeNull();
+    expect(page().querySelector(".m4DebMapCol")).toBeNull();
+    expect(page().querySelector(".m4MapBranches")).toBeNull();
     expect(text()).not.toMatch(/usually|minutes/iu);
   });
 });
@@ -285,12 +285,12 @@ describe("the month pause on the map (wait-f5)", () => {
     harness.run = runRead(runId, [], { month_pause: { until: "2026-12-01T00:00:00.000Z", can_continue: false } });
     await mountMap(1600, runId);
     const root = page().querySelector("[data-run-root]")!;
-    expect(root.querySelector(".v4Pause")).not.toBeNull();
+    expect(root.querySelector(".m4Pause")).not.toBeNull();
     expect(page().querySelector("[data-wait-block]")).toBeNull();
     expect(page().querySelector(".v4DebPaused")).toBeNull();
     expect(text()).not.toContain(word("v4.state.PAUSED", { date: "1 December" }));
     // The pulses stop; the step lines and dots stay as they were.
-    expect(page().querySelector(".v4PathPulse")).toBeNull();
+    expect(page().querySelector(".m4PathPulse")).toBeNull();
     expect(flat(card("b1"))).toContain(CATALOG["v4.paths.step.ARGUING"]);
   });
 
@@ -319,8 +319,8 @@ describe("the month pause on the map (wait-f5)", () => {
     const runId = crypto.randomUUID();
     harness.run = { run_ref: runId, question_line: Q, state: "RUNNING", terminal_reason: null, hold_until: null, month_pause: PAUSE } as RunProjection;
     await mountMap(1600, runId);
-    const first = (): Element => page().querySelector(".v4DebFirstCard")!;
-    expect(first().querySelector(".v4Pause")).not.toBeNull();
+    const first = (): Element => page().querySelector(".m4DebFirstCard")!;
+    expect(first().querySelector(".m4Pause")).not.toBeNull();
     expect(classicLinks()).toEqual([]);
     harness.loadError = new Error("made-up network fault");
     await advance(5_000);
@@ -337,12 +337,12 @@ describe("the carry-on line (wait-f16, Task 57b)", () => {
     await mountMap(1600, runId);
     expect(text()).toContain(CATALOG["v4.paths.choosing"]);
     expect(page().querySelector("[data-path-card]")).toBeNull();
-    expect(flat(page().querySelector(".v4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.ANSWER"]);
+    expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.ANSWER"]);
     harness.run = runRead(runId, [], { carry_on_part: "ANSWER" }, { carry_on_to_report: true });
     await advance(5_000);
     await settle();
     expect(page().querySelectorAll("[data-path-card]")).toHaveLength(3);
-    expect(flat(page().querySelector(".v4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.ANSWER"]);
+    expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.ANSWER"]);
   });
 
   it("marks the part the server says is running, and goes when the server names none", async () => {
@@ -359,12 +359,12 @@ describe("the carry-on line (wait-f16, Task 57b)", () => {
       harness.run = runRead(runId, [], { carry_on_part: part }, { carry_on_to_report: true });
       await advance(5_000);
       await settle();
-      expect(flat(page().querySelector(".v4CarryOn [aria-current=step]"))).toBe(words);
+      expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(words);
     }
     harness.run = runRead(runId, [], {}, { carry_on_to_report: true });
     await advance(5_000);
     await settle();
-    expect(page().querySelector(".v4CarryOn")).toBeNull();
+    expect(page().querySelector(".m4CarryOn")).toBeNull();
   });
 
   it("after the answer, the owner's run read is asked again once a minute while the line shows, and not after it goes", async () => {
@@ -379,7 +379,7 @@ describe("the carry-on line (wait-f16, Task 57b)", () => {
       ...(part === null ? {} : { carry_on_part: part })
     });
     await mountMap(1600, runId);
-    expect(flat(page().querySelector(".v4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.DIGS"]);
+    expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.DIGS"]);
     expect(runReads.calls).toBe(0);
     await advance(59_000);
     expect(runReads.calls).toBe(0);
@@ -390,12 +390,12 @@ describe("the carry-on line (wait-f16, Task 57b)", () => {
     await advance(60_000);
     await settle();
     expect(runReads.calls).toBe(2);
-    expect(flat(page().querySelector(".v4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.REPORT"]);
+    expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.REPORT"]);
     part = null;
     await advance(60_000);
     await settle();
     expect(runReads.calls).toBe(3);
-    expect(page().querySelector(".v4CarryOn")).toBeNull();
+    expect(page().querySelector(".m4CarryOn")).toBeNull();
     await advance(180_000);
     await settle();
     expect(runReads.calls).toBe(3);
@@ -409,27 +409,29 @@ describe("an old debate whose short answer is still being written (wait-f9)", ()
     harness.story = writingStory();
     await mountMap(1600, runId);
     const own = harness.answer.question_line;
-    expect(flat(page().querySelector(".v4DebFirstCard"))).toContain(own);
+    expect(flat(page().querySelector(".m4DebFirstCard"))).toContain(own);
     const pageText = text();
     expect(pageText.split(CATALOG["v4.panel.fallbackWriting"]!).length - 1).toBe(1);
-    const fold = page().querySelector<HTMLDetailsElement>(".v4AnswerCard details.v4PanelFullAnswer")!;
-    expect(fold.open).toBe(false);
-    expect(flat(fold.querySelector("summary"))).toBe(CATALOG["v4.panel.readFullAnswer"]);
+    // The design's inline fold (kit Fold): closed, its head button names it.
+    const fold = page().querySelector<HTMLElement>(".m4AnswerCard .m4PanelFullAnswer")!;
+    expect(fold.querySelector(".fold")!.classList.contains("open")).toBe(false);
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(flat(fold.querySelector(".foldH"))).toBe(CATALOG["v4.panel.readFullAnswer"]);
     expect(flat(fold)).toContain(harness.answer.composed_text[0]!.text);
     expect(page().querySelector("[data-wait-block]")).toBeNull();
     expect(page().querySelector("[data-wait-word]")).toBeNull();
-    expect(page().querySelector(".v4DebMapCol")).toBeNull();
-    expect(page().querySelector(".v4MapBranch")).toBeNull();
+    expect(page().querySelector(".m4DebMapCol")).toBeNull();
+    expect(page().querySelector(".m4MapBranch")).toBeNull();
 
-    fold.open = true;
+    await click(fold.querySelector<HTMLButtonElement>(".foldH")!);
     harness.story = seededStory();
     await advance(10_100);
     await settle();
-    expect(page().querySelector(".v4AnswerCard .v4AnswerHeadline")).not.toBeNull();
-    const kept = page().querySelector<HTMLDetailsElement>(".v4AnswerCard details.v4PanelFullAnswer")!;
+    expect(page().querySelector(".m4AnswerCard .m4AnswerHeadline")).not.toBeNull();
+    const kept = page().querySelector<HTMLElement>(".m4AnswerCard .m4PanelFullAnswer")!;
     expect(kept).toBe(fold);
-    expect(kept.open).toBe(true);
-    expect(page().querySelectorAll(".v4MapBranch").length).toBeGreaterThan(0);
+    expect(kept.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("true");
+    expect(page().querySelectorAll(".m4MapBranch").length).toBeGreaterThan(0);
     expect(text()).not.toContain("still being written");
   });
 });
@@ -452,7 +454,7 @@ describe("after the page stops waiting for the short answer (wait-f10)", () => {
     await advance(GAVE_UP_MS);
     await settle();
     expect(text()).toContain("You don't need to wait. You can dig or write your report now.");
-    const root = page().querySelector<HTMLButtonElement>(".v4MapRoot")!;
+    const root = page().querySelector<HTMLButtonElement>(".m4MapRoot")!;
     root.focus();
     const before = reads();
     await advance(299_000);
@@ -470,19 +472,19 @@ describe("after the page stops waiting for the short answer (wait-f10)", () => {
     await settle(200);
     expect(reads()).toBe(before + 3);
     expect(page().querySelector("[data-row='path:n-mix']")?.getAttribute("aria-current")).toBe("true");
-    const note = page().querySelector(".v4ReadyNote")!;
+    const note = page().querySelector(".m4ReadyNote")!;
     expect(flat(note)).toContain(CATALOG["v4.ready.shortAnswer"]);
     expect(buttonNamed(CATALOG["v4.ready.seeIt"]!, note)).toBeTruthy();
     expect(document.activeElement).toBe(root);
     // One screen-reader line, and the tab title says it is ready.
-    expect(page().querySelector(".v4DebPage")!.getAttribute("data-tab-prefix")).toBe(CATALOG["v4.ready.tab.ready"]);
+    expect(page().querySelector(".m4DebPage")!.getAttribute("data-tab-prefix")).toBe(CATALOG["v4.ready.tab.ready"]);
     expect([...page().querySelectorAll("[aria-live=polite]")].map((region) => flat(region))).toContain(CATALOG["v4.ready.shortAnswer"]);
     await advance(600_000);
     await settle();
     expect(reads()).toBe(before + 3);
     // Only a press of [See it] takes focus to the answer card's heading.
-    await click(buttonNamed(CATALOG["v4.ready.seeIt"]!, page().querySelector(".v4ReadyNote")!));
-    expect(document.activeElement).toBe(page().querySelector(".v4AnswerCard .v4AnswerHead .v4Eyebrow"));
+    await click(buttonNamed(CATALOG["v4.ready.seeIt"]!, page().querySelector(".m4ReadyNote")!));
+    expect(document.activeElement).toBe(page().querySelector(".m4AnswerCard .m4AnswerHead .m4Eyebrow"));
   });
 
   it("reads once at once when the tab is shown again while it waits slowly", async () => {
@@ -555,13 +557,13 @@ describe("kept where you were (map-f4)", () => {
     harness.answer = servedAnswer(runId, {}, { main_answer: { current: null, history: [], writing: true } });
     harness.search = `?open=${encodeURIComponent("p:n-renew-storage")}`;
     await mountMap(1600, runId);
-    expect(panel().classList.contains("v4Panel-open")).toBe(true);
+    expect(panel().classList.contains("m4Panel-open")).toBe(true);
     expect(page().querySelector("[data-moved]")).toBeNull();
 
     harness.fresh = settled(runId, false);
     await advance(15_100);
     await settle();
-    expect(panel().classList.contains("v4Panel-path")).toBe(true);
+    expect(panel().classList.contains("m4Panel-path")).toBe(true);
     expect(cardButton("b2").getAttribute("aria-current")).toBe("true");
     const moved = page().querySelector("[data-moved]")!;
     expect(moved.getAttribute("role")).toBe("status");
@@ -570,7 +572,7 @@ describe("kept where you were (map-f4)", () => {
     harness.fresh = settled(runId, true);
     await advance(15_100);
     await settle();
-    expect(panel().classList.contains("v4Panel-root")).toBe(true);
+    expect(panel().classList.contains("m4Panel-root")).toBe(true);
     expect(flat(page().querySelector("[data-moved]"))).toBe(CATALOG["v4.paths.movedUp"]);
 
     // The next selection the person makes puts the line away.
@@ -584,40 +586,41 @@ describe("the phone during the wait (wait-d1 A, answer Q15)", () => {
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(375, runId);
-    expect(flat(panel().querySelector(".v4PanelH2"))).toBe(Q);
+    expect(flat(panel().querySelector(".m4PanelH2"))).toBe(Q);
     expect(panel().querySelector("[data-wait-block]")).not.toBeNull();
     expect(flat(panel())).toContain(CATALOG["v4.paths.yourPaths"]);
     const rows = [...panel().querySelectorAll<HTMLElement>("[data-run-root] [data-path-card]")];
     expect(rows.map((row) => row.getAttribute("data-path-card"))).toEqual(["b1", "b2", "b3"]);
     rows.forEach((row, at) => {
-      expect(row.classList.contains("v4PathCardCompact")).toBe(true);
+      expect(row.classList.contains("m4PathCardCompact")).toBe(true);
       expect(flat(row)).toContain(TITLES[at]!);
-      expect(flat(row.querySelector(".v4PathStep"))).toBe(CATALOG["v4.paths.step.ARGUING"]);
-      expect(row.querySelector(".v4PathDotsBtn")).not.toBeNull();
+      expect(flat(row.querySelector(".m4PathStep"))).toBe(CATALOG["v4.paths.step.ARGUING"]);
+      expect(row.querySelector(".m4PathDotsBtn")).not.toBeNull();
     });
-    // Each row keeps the 44px touch height (the card's own button).
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map.css"), "utf8");
-    expect(/\.v4PathCardMain \{[^}]*min-height: 44px/u.test(css)).toBe(true);
-    const bar = page().querySelector<HTMLElement>(".v4DebPhoneBar")!;
+    // Each row keeps the 44px touch height (the card's own button, the design's card pattern in 12-map.css).
+    expect(rows.every((row) => row.querySelector(".m4PathCardMain")!.classList.contains("mp-cbMain"))).toBe(true);
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(/\.mp-cbMain\{[^}]*min-height:44px/u.test(css)).toBe(true);
+    const bar = page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
     expect(buttonNamed(CATALOG["v4.debate.mapButton"]!, bar)).toBeTruthy();
     expect(flat(bar.querySelector("[data-bar-status]"))).toBe(CATALOG["v4.state.LOOKING"]);
     expect(flat(bar)).not.toContain(CATALOG["v4.paths.step.ARGUING"]);
-    expect(page().querySelector(".v4ChoiceChips")).toBeNull();
+    expect(page().querySelector(".m4ChoiceChips")).toBeNull();
     // Review of Tasks 60-62 (Task 61's RUN root): the question's own screen says nothing of an answer while the AIs work: no
     // answer section, no bar, no "Where to dig from here" and no dig button (they come with the main answer, which comes last).
     expect(flat(panel())).not.toContain(CATALOG["v4.panel.answerRoot"]);
     expect(flat(panel())).not.toContain(CATALOG["v4.panel.whereToDig"]);
     expect(flat(panel())).not.toContain(CATALOG["v4.panel.noOpenRoot"]);
-    expect(panel().querySelector(".v4Bar")).toBeNull();
-    expect(panel().querySelector(".v4PanelDigBtn")).toBeNull();
+    expect(panel().querySelector(".m4Bar")).toBeNull();
+    expect(panel().querySelector(".m4PanelDigBtn")).toBeNull();
 
-    await click(rows[0]!.querySelector<HTMLButtonElement>(".v4PathCardMain")!);
-    expect(panel().classList.contains("v4Panel-path")).toBe(true);
-    expect(flat(panel().querySelector(".v4PanelH2"))).toBe(T1);
+    await click(rows[0]!.querySelector<HTMLButtonElement>(".m4PathCardMain")!);
+    expect(panel().classList.contains("m4Panel-path")).toBe(true);
+    expect(flat(panel().querySelector(".m4PanelH2"))).toBe(T1);
 
     harness.run = runRead(runId, [1, 2, 3]);
     await advance(5_000);
     await settle();
-    expect(flat(page().querySelector(".v4DebPhoneBar [data-bar-status]"))).toBe(CATALOG["v4.paths.writingAnswer"]);
+    expect(flat(page().querySelector(".m4DebPhoneBar [data-bar-status]"))).toBe(CATALOG["v4.paths.writingAnswer"]);
   });
 });

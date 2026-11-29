@@ -79,7 +79,14 @@ async function type(selector: string, value: string) {
 }
 /** The security check by password and code: the full code sends it, from the code field. */
 async function prove() {
-  await press(button("Password · 6-digit authentication code"));
+  // The catalogue says "Password · 6-digit authentication code"; the redesign's check draws the two parts with a comma,
+  // as a button when publishing and as a radio in the delete dialog (15-classic ClassicDelete).
+  const words = /^Password[ ,·]+6-digit authentication code$/u;
+  const way = [...document.querySelectorAll("button")].find((candidate) => words.test(candidate.textContent?.trim() ?? ""))
+    ?? [...document.querySelectorAll("label.rad")].find((candidate) => words.test(candidate.textContent?.trim() ?? ""))?.querySelector<HTMLInputElement>('input[type="radio"]')
+    ?? undefined;
+  expect(way, "missing the password and code way").toBeDefined();
+  await press(way!);
   await type('[name="security-password"]', "correct horse");
   await type('[name="security-code"]', "123456");
 }
@@ -150,6 +157,9 @@ describe("DEB2-5: the owner's Ask for approval panel", () => {
 describe("DEB2-6: a refused publish or delete", () => {
   const statement = { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
   const heading = () => document.querySelector<HTMLElement>(".publicationControl h2")!;
+  // Redesign (15-classic): the heading sits in the card's head row (a tile, the heading, the status line); the card's
+  // answer is the first thing after that row. The delete form is a dialog: its answer is the first thing after its title.
+  const afterHead = (title: HTMLElement) => title.closest(".row")!.nextElementSibling as HTMLElement;
 
   it("a publish refused with a statement lands on the card's heading, the statement right under it (not the emptied check)", async () => {
     const api = client({ publishRun: vi.fn(async () => { throw new ContractHttpError("UNPROCESSABLE", 409, "x", "PUBLICATION_REFUSED", statement as never); }) });
@@ -161,7 +171,7 @@ describe("DEB2-6: a refused publish or delete", () => {
     await guardSettled();
     expect(api.publishRun).toHaveBeenCalled();
     expect(document.activeElement).toBe(heading());
-    expect(heading().nextElementSibling!.nextElementSibling!.querySelector("h3")!.textContent).toBe(pub["public.publication.contentCheck.refusedHeading"]);
+    expect(afterHead(heading()).querySelector("h3")!.textContent).toBe(pub["public.publication.contentCheck.refusedHeading"]);
   });
 
   it("a publish that needs approval, or fails, lands on the heading with its line under it", async () => {
@@ -173,21 +183,23 @@ describe("DEB2-6: a refused publish or delete", () => {
       await prove();
       await guardSettled();
       expect(document.activeElement).toBe(heading());
-      expect(document.querySelector('.publicationControl > [role="status"]')).not.toBeNull();
+      expect(afterHead(heading()).matches('[role="status"]')).toBe(true);
       await act(async () => root!.unmount());
       root = null;
       document.body.replaceChildren();
     }
   });
 
-  it("a refused delete lands on the heading with its line under it", async () => {
+  it("a refused delete lands on the delete dialog's title with its line under it", async () => {
     await mount(client({ deletePrivateDebate: vi.fn(async () => { throw new ContractHttpError("UNPROCESSABLE", 409, "x", "LEGACY_CONTENT_RETAINED"); }) }));
     await press(button(pub["public.publication.deletePrivateEllipsis"]));
     await press(document.querySelector<HTMLInputElement>('.publicationControl form input[type="checkbox"]')!);
     await press(button(pub["public.publication.permanentlyDelete"]));
     await prove();
     await guardSettled();
-    expect(document.activeElement).toBe(heading());
-    expect(document.querySelector('.publicationControl > [role="status"]')!.textContent).toBe(pub["public.publication.legacyRetained"]);
+    const title = document.querySelector<HTMLElement>('.publicationControl [role="dialog"] h2')!;
+    expect(document.activeElement).toBe(title);
+    expect(afterHead(title).matches('[role="status"]')).toBe(true);
+    expect(afterHead(title).textContent).toBe(pub["public.publication.legacyRetained"]);
   });
 });

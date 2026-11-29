@@ -1,0 +1,275 @@
+/* The design code of build/app/screens/22-report.js, copied exactly: the classes its screens use (Report, ReportNotWritten, ReportBeingWritten). */
+.rp-wrap{padding-top:8px}
+
+/* ---- the side column: back, where you are, the versions, share and print ---- */
+.rp-aside{position:sticky;top:24px;display:flex;flex-direction:column;gap:28px;min-width:0}
+.rp-back{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;min-height:40px;font-weight:600;color:var(--ink);text-decoration:none}
+.rp-back:hover .tile,.rp-back.is-hot .tile{transform:translateX(-3px)}
+.rp-back:hover span{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.rp-lbl{padding:0 0 6px;font-size:.875rem;font-weight:600;line-height:1.45;color:var(--muted)}
+/* where the reader is: one thread down the side, a knot a section, as the four steps are across the top */
+.rp-toc a{position:relative;display:flex;align-items:flex-start;gap:12px;padding:7px 0;font-size:.875rem;font-weight:500;line-height:1.45;color:var(--text-2);text-decoration:none;transition:color .2s var(--ease)}
+.rp-toc a > i{flex:none;width:10px;height:10px;margin-top:5px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line-strong);transition:transform .4s var(--spring),box-shadow .2s var(--ease)}
+.rp-toc a > span{transition:transform .4s var(--spring)}
+.rp-toc li:not(:last-child) a::after{content:"";position:absolute;left:4px;top:24px;bottom:-10px;width:2px;border-radius:1px;background:var(--line-strong)}
+.rp-toc a:hover,.rp-toc a.is-hot,.rp-toc a.on{color:var(--ink)}
+.rp-toc a:hover > i,.rp-toc a.is-hot > i{transform:scale(1.3);box-shadow:inset 0 0 0 2px var(--ink)}
+.rp-toc a:hover > span,.rp-toc a.is-hot > span{transform:translateX(3px)}
+.rp-toc a.on{font-weight:600}
+.rp-toc a.on > i{background:var(--ink);box-shadow:none}
+/* a version is a living row: it slides, its mark fills; the one being read sits on the surface */
+.rp-vers{display:flex;flex-direction:column;gap:4px}
+.rp-ver{gap:12px;padding:10px 12px;line-height:1.45;color:var(--text-2)}
+.rp-ver:focus-visible{border-radius:14px}
+.rp-verT{display:flex;flex-direction:column;flex:1 1 0;min-width:0}
+.rp-verN{font-weight:600;color:var(--ink)}
+.rp-ver .cardGo{width:28px;height:28px}
+.rp-ver .cardGo svg{width:14px;height:14px}
+.rp-ver.on{background:var(--surface);box-shadow:var(--depth),inset 0 0 0 1px var(--line-strong);color:var(--ink)}
+.rp-ver.on:is(:hover,:focus-visible,.is-hot),.rp-ver.on:is(:hover,:focus-visible,.is-hot) .tile{transform:none}
+.rp-ver .state{align-self:flex-start}
+.rp-acts{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ---- the document ---- */
+.rp-doc{min-width:0}
+.rp-open{margin-top:24px}
+/* the cover: the question, the answer large, how sure it is */
+.rp-cov{display:flex;flex-direction:column;gap:26px;padding:36px 40px 32px}
+/* the cover is the one surface of the screen with the crest and the two lights. The slab is dark in both themes, so
+   they take the two colours as they are on a dark ground (the light theme's blue would not show on it) */
+.rp-cov{--rp-pro:#7C9DFF;--rp-con:#FF9A45}
+.rp-cov.crest::before{background:linear-gradient(90deg,transparent,var(--rp-pro) 70%)}
+.rp-cov.crest::after{background:linear-gradient(270deg,transparent,var(--rp-con) 70%)}
+.rp-cov.lit{background-image:radial-gradient(110% 80% at 0% 0%,color-mix(in srgb,var(--rp-pro) 15%,transparent),transparent 58%),radial-gradient(110% 80% at 100% 100%,color-mix(in srgb,var(--rp-con) 12%,transparent),transparent 58%)}
+.rp-covTop{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 32px}
+.rp-cov .rp-covQ{max-width:36rem;font-weight:500;color:var(--slab-2);text-wrap:pretty}
+.rp-covTop > .rp-covQ{flex:1 1 24rem}
+.rp-covH{max-width:18em;font-family:var(--f-head);font-optical-sizing:auto;font-size:3rem;line-height:1.08;font-weight:600;letter-spacing:-.015em;color:var(--slab-ink);text-wrap:balance}
+.rp-covFoot{display:flex;flex-direction:column;gap:12px;padding-top:24px;border-top:1px solid var(--slab-line)}
+.rp-cov .key{color:var(--slab-2)}
+.rp-writeRow{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:24px 40px}
+.rp-cov .btn:not(.out){background:var(--slab-ink);color:var(--slab)}
+/* running text: its heading hangs on the left, the text keeps one column of about 65 characters on the right */
+.rp-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,35.5rem);gap:12px 56px;align-items:start}
+.rp-ch{margin-top:52px;scroll-margin-top:24px}
+.rp-open > .tray + .rp-ch{margin-top:64px}
+.rp-ch > :is(h2,h3):not(.sr){max-width:18rem;padding-top:2px}
+.rp-ch > .q:not(.big,.rp-wide){position:sticky;top:24px}
+.rp-ch > .rp-wide:not(.sr){grid-column:1 / -1;max-width:none}
+.rp-ch > .rp-col{grid-column:2}
+/* a hanging title carries a small tile that says what kind of section it is */
+.rp-hd{display:flex;align-items:flex-start;gap:12px}
+.rp-hd > .tile{margin-top:-4px}
+.rp-ch > .rp-hd:not(.rp-wide){max-width:21rem}
+.rp-text{font-size:1.125rem;line-height:1.6;color:var(--ink)}
+/* the options hang on one thread, a knot an option, as the digs of a question do in My questions */
+.rp-opts > p{position:relative;padding-left:28px}
+.rp-opts > p::before{content:"";position:absolute;left:0;top:.52em;width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ink)}
+.rp-opts > p:not(:last-child)::after{content:"";position:absolute;left:4px;top:calc(.52em + 14px);bottom:calc(-10px - .52em);width:2px;border-radius:1px;background:var(--line-strong)}
+.rp-text p + p{margin-top:14px}
+.rp-run{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600}
+/* the one sentence that carries a section stands larger, across both columns */
+.rp-pull{margin:4px 0 10px;font-weight:500}
+.rp-hl{margin:4px 0 12px;max-width:24em}
+/* what would change the answer: the hinge of the report, set apart in its own tray */
+.rp-hinge{margin-top:72px;scroll-margin-top:24px}
+.rp-hinge .trayTop{padding:12px 14px 8px}
+.rp-star{color:var(--cta)}
+.rp-hingeIn{display:flex;flex-direction:column;gap:16px}
+.rp-hingeIn .q.big{max-width:23em}
+.rp-hingeIn .rp-text{max-width:35.5rem}
+/* what is still open wears the dashed mark of an open question on the map */
+.rp-opens li{position:relative;padding-left:28px}
+.rp-opens li + li{margin-top:10px}
+.rp-opens li::before{content:"";position:absolute;left:0;top:.5em;width:12px;height:12px;border:1.5px dashed var(--muted);border-radius:4px}
+/* the parts made of things a person opens */
+.rp-part{margin-top:88px;scroll-margin-top:24px}
+.rp-partTop{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:10px 32px;margin-bottom:22px}
+.rp-part > .rp-partTop + .rp-ch{margin-top:28px}
+.rp-part > .rp-lead{margin-top:0}
+.rp-lead > .rp-text{padding-top:8px}
+.rp-paths .rp-dug{grid-row:span 3}
+.rp-pathFoot{margin-top:auto;padding-top:2px}
+.rp-path .fold{margin-top:8px}
+.rp-path .fold:last-child{border-bottom:0}
+.rp-path .foldH{padding:12px 0}
+.rp-path .foldB{position:relative;z-index:1}
+.rp-path .fold.open > .foldB > *{padding-bottom:2px}
+.rp-more{display:flex;flex-direction:column;gap:8px}
+.rp-more + .rp-more{margin-top:20px}
+.rp-more h4{font-size:.875rem;font-weight:600;line-height:1.45;color:var(--ink)}
+.rp-own{font-family:var(--f-head);font-optical-sizing:auto;font-weight:500;font-size:1.125rem;line-height:1.45;color:var(--ink)}
+.rp-list{padding-left:20px;list-style:disc;line-height:1.5}
+.rp-list li + li{margin-top:6px}
+.rp-src{gap:8px}
+.rp-site{font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.rp-src > .t2{margin-bottom:6px}
+.rp-quote{margin:auto 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.rp-quote p{font-family:var(--f-head);font-optical-sizing:auto;font-weight:500;line-height:1.45;color:var(--ink);text-indent:-.44em}
+.rp-quote q{quotes:"“" "”"}
+/* what a person can do next: a panel under the two-sided tile of the engine */
+.rp-keep{display:flex;align-items:center;flex-wrap:wrap;gap:16px 24px;margin-top:40px;padding:18px 20px}
+.rp-keepT{display:flex;align-items:center;gap:16px;flex:1 1 22rem;min-width:0}
+.rp-wordsTray{margin-top:28px}
+.rp-words{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.rp-words > div{display:flex;flex-direction:column;gap:10px}
+/* each word under its own shade of the bar, so the legend explains the bar as well */
+.rp-words dt{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.rp-words dt > .mix{align-self:stretch}
+.rp-first{margin-top:56px}
+.rp-first .rp-hl{margin:0 0 16px}
+.rp-first .rp-text{max-width:35.5rem}
+/* a report being written: the threads run to the one card that says so */
+.rp-loom{justify-content:space-between;gap:56px;min-height:400px;margin-top:24px}
+.rp-loomQ{max-width:20em;padding:28px 32px 0}
+.rp-loomCard{align-self:flex-start;width:min(500px,100%);box-shadow:var(--depth),var(--shadow)}
+.rp-loomIn{display:flex;align-items:center;gap:20px}
+.rp-loomIn .spot{width:76px;height:76px}
+
+@media (max-width:1179px){
+  .rp-row{grid-template-columns:minmax(0,1fr);gap:10px}
+  .rp-ch > :is(h2,h3):not(.sr),.rp-ch > .rp-hd:not(.rp-wide){max-width:none}
+  .rp-ch > .q:not(.big,.rp-wide){position:static}
+  .rp-ch > .rp-col{grid-column:1}
+  .rp-lead > .rp-text{padding-top:0}
+  .rp-row > .rp-text,.rp-row > .rp-opens{max-width:35.5rem}
+}
+@media (max-width:999px){
+  .rp-aside{position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 16px;align-items:center}
+  .rp-toc{display:none}
+  .rp-versBox{grid-column:1 / -1;order:3}
+  .rp-acts{order:2;justify-content:flex-end}
+  .rp-vers{flex-direction:row;gap:6px;overflow-x:auto}
+  .rp-ver{flex:none;width:auto;margin-inline:0;padding:8px 14px;box-shadow:inset 0 0 0 1px var(--line-strong);white-space:nowrap}
+  .rp-ver .cardGo,.rp-ver .tile{display:none}
+  .rp-words{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:759px){
+  .rp-open,.rp-loom{margin-top:18px}
+  .rp-cov{gap:20px;padding:22px 18px}
+  .rp-covH{font-size:2.25rem;line-height:1.12;letter-spacing:-.01em}
+  .rp-covFoot{padding-top:20px}
+  .rp-text{font-size:1rem}
+  .rp-ch{margin-top:36px}
+  .rp-open > .tray + .rp-ch{margin-top:40px}
+  .rp-hinge{margin-top:48px}
+  .rp-part{margin-top:56px}
+  .rp-partTop{margin-bottom:16px}
+  .rp-paths .rp-dug{grid-row:auto}
+  .rp-words{grid-template-columns:minmax(0,1fr)}
+  .rp-keep{padding:18px}
+  .rp-keep .btn,.rp-writeRow .btn{width:100%}
+  .rp-loom{min-height:0;gap:20px}
+  .rp-loomQ{padding:14px 12px 0;font-size:1.125rem;line-height:1.35;letter-spacing:0}
+}
+@media (prefers-reduced-motion: reduce){
+  .rp-toc a > i,.rp-toc a > span{transition:none}
+  .rp-back:hover .tile,.rp-toc a:hover > i,.rp-toc a:hover > span{transform:none}
+}
+/* on paper the report is plain: no side column, no shadows, no motion, ink on white */
+@media print{
+  :root:root:root{color-scheme:light;--bg:#FFFFFF;--surface:#FFFFFF;--raised:#F3F5F9;--well:#FFFFFF;--ink:#121826;--text-2:#4A5468;--muted:#5E6779;--line:#D3D9E4;--line-strong:#B9C1CF;--con:#E8701A;--con-text:#A84B05;--cta:#E8701A}
+  .topbar,.footl,.steps,.rp-aside,.rp-keep,.rp-first,.cardGo,.cardMore,.rp-cov .btn,canvas.flow,.beam,.rp-hd > .tile,.crest::before,.crest::after{display:none}
+  .lit,.rp-cov.lit{background-image:none}
+  .main.wide{width:auto;padding:0}
+  .side{display:block}
+  .rise > *,.mix > span,.state.run i{animation:none}
+  .tray{padding:0;border:0;background:none}
+  .slab{--slab:transparent;--slab-ink:var(--ink);--slab-2:var(--text-2);--slab-3:var(--muted);--slab-line:var(--line-strong);padding:0 0 8px}
+  .panel,.card,.rp-loomCard{box-shadow:none;break-inside:avoid}
+  .card,.card:hover,.card:focus-within{transform:none;border-color:var(--line-strong);box-shadow:none;background-image:none}
+  .card::before,.card::after{display:none}
+  .rp-ch > .q:not(.big,.rp-wide){position:static}
+  .rp-ch > :is(h2,h3){break-after:avoid}
+  .rp-partTop,.rp-pull{break-after:avoid}
+  .rp-hinge,.rp-wordsTray{break-inside:avoid}
+  .rp-ch{margin-top:32px}
+  .rp-part,.rp-hinge{margin-top:44px}
+}
+
+/* ================= the app: what the design does not draw =================
+   (the parts below are the report's states and controls that the three screens do not show, in the design's own parts) */
+/* Share's list, under its button (the design's popover), and the one line that says what a Share choice is doing */
+.rp-share{position:relative}
+.rp-shareList{top:calc(100% + 8px);left:0}
+.rp-shareNote:empty{margin-top:-28px}
+.rp-wrap button.link{padding:0;border:0;background:none}
+/* the steps: "The map" leads back to the map */
+.rp-doc .steps a.stepT{color:inherit;text-decoration:none}
+.rp-doc .steps a.stepT:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+/* what the document says before the version: a waiting or failed version, a press that could not be confirmed */
+.rp-status:not(:empty){margin-top:24px}
+.rp-status:focus{outline:none}
+.rp-status > .rp-loomCard{width:100%;max-width:none}
+.rp-pressNote{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.rp-status > .rp-pressNote{margin-top:12px}
+.rp-loomFailed{min-height:0;gap:24px;padding-bottom:28px}
+.rp-loomFailed > .note{margin:0 24px}
+.rp-failed .btn{align-self:flex-start}
+.rp-loading{min-height:400px;margin-top:24px;align-items:center;justify-content:center}
+/* the cover: its own lines on the dark slab, and its button and lines when no report is written yet */
+.rp-cov:focus{outline:none}
+.rp-cov .rp-covNote{max-width:36rem;font-size:1.125rem;line-height:1.5;color:var(--slab-2)}
+.rp-cov .rp-web,.rp-cov [data-report-shortened]{color:var(--slab-2)}
+.rp-cov .rp-pressNote,.rp-cov [data-report-public],.rp-cov .rp-waitLine{color:var(--slab-2)}
+.rp-writeGo{display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:22rem}
+.rp-writeGo > p{text-align:end}
+.rp-writeRowStart{justify-content:flex-start;align-items:center;gap:12px}
+.rp-writeRowStart .rp-writeGo{align-items:flex-start}
+.rp-keep .rp-writeGo{align-items:flex-end}
+.rp-wrap .btn.rp-waits{pointer-events:auto;cursor:not-allowed}
+/* the debate's web line above the paths */
+.rp-part > .rp-web{margin:-8px 0 16px}
+/* a path's points at the expert level, and its other pages */
+.rp-points{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--line)}
+.rp-point{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.rp-smallHead{font-size:.875rem;font-weight:600;line-height:1.45;color:var(--ink)}
+/* a path card's first path: its parts lie in the card as the design lays them out */
+.rp-pathOwn{display:contents}
+/* the paths dug later, inside their path's fold */
+.rp-dugPath{display:flex;flex-direction:column;gap:20px}
+.rp-dugPath + .rp-dugPath{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.rp-dugPath[data-level="2"]{padding-inline-start:14px}
+.rp-dugPath[data-level="3"]{padding-inline-start:28px}
+.rp-dugPath[data-level="4"]{padding-inline-start:42px}
+/* AI text in a right-to-left language (report-f14): the design's lists keep their marks and room on the reading side */
+.rp-opts:dir(rtl) > p,.rp-opens:dir(rtl) li{padding-left:0;padding-right:28px}
+.rp-opts:dir(rtl) > p::before,.rp-opens:dir(rtl) li::before{left:auto;right:0}
+.rp-opts:dir(rtl) > p:not(:last-child)::after{left:auto;right:4px}
+.rp-list:dir(rtl){padding-left:0;padding-right:20px}
+.rp-dugWord{align-self:flex-start}
+.rp-more .mix{margin:2px 0}
+.rp-ownList{display:flex;flex-direction:column;gap:6px}
+.rp-ownList q{quotes:"“" "”"}
+.rp-path .rp-more:not(.fold .rp-more){padding-top:12px;border-top:1px solid var(--line)}
+/* the person's digs, as cards */
+.rp-digQs{display:flex;flex-direction:column;gap:6px}
+/* V4C-10 (keyboard audit, 12 Nov): a press on its way (aria-busy) keeps its focus, so its button is never natively
+   disabled; it looks switched off and shows the wait cursor, and a press meanwhile does nothing (its own handler) */
+.rp-wrap .btn[aria-busy="true"]{cursor:progress;opacity:.55;pointer-events:auto}
+/* on screen the paper's own parts stay out of sight */
+.rp-printBrand,.rp-printOnly{display:none}
+@media (max-width:999px){
+  .rp-shareNote{grid-column:1 / -1;order:4}
+  .rp-shareNote:empty{margin-top:0}
+}
+@media (max-width:759px){
+  .rp-writeGo{align-items:stretch;max-width:none;width:100%}
+  .rp-writeGo > p{text-align:start}
+}
+@media print{
+  /* paper shows the document alone: no top bar, no footer (the line or the full one), no cookie bar or dialog, no skip link,
+     help button or new-version note */
+  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.supportWidget){display:none!important}
+  .v4Root:has(.rp-doc){background:none;min-height:0}
+  .rp-printBrand{display:block;margin-bottom:12px;font-family:var(--f-head);font-weight:600;font-size:10pt;color:var(--ink)}
+  .rp-printOnly{display:inline}
+  .rp-screenOnly,.rp-noPrint,.rp-status :is(.rp-loomCard,.rp-failed,.rp-pressNote){display:none!important}
+  .rp-status > .rp-loom{min-height:0;margin:0}
+  /* a printed source keeps its address, since a printed link cannot be followed (report-f13) */
+  a.rp-site::after{content:" " attr(href);font-weight:400;overflow-wrap:anywhere}
+  /* a fold the reader opened prints its words; a closed one prints nothing */
+  .rp-first:has(> .fold.open){display:block}
+  .rp-first .foldH{padding:0 0 8px}
+  .fold:not(.open){display:none}
+}

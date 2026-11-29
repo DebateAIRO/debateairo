@@ -67,17 +67,17 @@ async function mount(works: boolean) {
 describe("DEB2-12: Try again on the public page", () => {
   it("a retry that brings the debate lands on its question heading", async () => {
     await mount(true);
-    pressByKeyboard(document.querySelector<HTMLButtonElement>(".v4PubRetry")!);
+    pressByKeyboard(document.querySelector<HTMLButtonElement>("[data-public-retry]")!);
     await settle();
     await guardSettled();
-    expect(document.querySelector(".v4PubRetry")).toBeNull();
+    expect(document.querySelector("[data-public-retry]")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement).toBe(document.querySelector("h1.v4PubTitle"));
+    expect(document.activeElement).toBe(document.querySelector("h1.pd-title"));
   });
 
   it("a retry that fails keeps focus on Try again, and a later fresh debate page takes no focus of its own", async () => {
     await mount(false);
-    const retry = document.querySelector<HTMLButtonElement>(".v4PubRetry")!;
+    const retry = document.querySelector<HTMLButtonElement>("[data-public-retry]")!;
     pressByKeyboard(retry);
     await settle();
     await guardSettled();
@@ -111,13 +111,13 @@ describe("DEB2-12: Try again on the public page", () => {
     await mount(false);
     // The press and the person leaving happen before the retry has ended: the note goes while its retry is pending.
     await act(async () => {
-      document.querySelector<HTMLButtonElement>(".v4PubRetry")!.click();
+      document.querySelector<HTMLButtonElement>("[data-public-retry]")!.click();
       root!.unmount();
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
     root = createRoot(document.createElement("div"));
     await openAfresh();
-    expect(document.querySelector("h1.v4PubTitle")).not.toBeNull();
+    expect(document.querySelector("h1.pd-title")).not.toBeNull();
     expect(document.activeElement).toBe(document.body);
   });
 
@@ -127,12 +127,12 @@ describe("DEB2-12: Try again on the public page", () => {
       await mount(false);
       // The person follows a link to another debate while the retry runs: its page mounts as this note goes.
       await act(async () => {
-        document.querySelector<HTMLButtonElement>(".v4PubRetry")!.click();
+        document.querySelector<HTMLButtonElement>("[data-public-retry]")!.click();
         window.history.pushState({}, "", "/public/debate/another");
         root!.render(<PublicDebatePageClient debate={debate} locale="en" storyLocale="en" storyCatalog={publicEnglish} publicCatalog={publicEnglish} homeCatalog={{}} v4Catalog={v4English} />);
       });
       await settle();
-      expect(document.querySelector("h1.v4PubTitle")).not.toBeNull();
+      expect(document.querySelector("h1.pd-title")).not.toBeNull();
       expect(document.activeElement).toBe(document.body);
     } finally {
       window.history.pushState({}, "", here);

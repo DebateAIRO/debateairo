@@ -1,5 +1,6 @@
 "use client";
 
+import { I } from "@/components/ui/kit";
 import Link from "next/link";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { DigTrail } from "@/lib/v4/load";
@@ -33,26 +34,28 @@ export function V4LevelTrail(props: Readonly<{
   const { trail, catalog } = props;
   const steps = trail?.steps ?? [];
   const root = trail !== null && trail.complete ? steps[0] ?? null : null;
+  // The design's breadcrumb (12-map.js .mp-crumb, as the panel's), then the level as a small muted line.
   return (
-    <nav className="v4Trail" aria-label={t(catalog, "v4.nest.trailLabel")}>
+    <nav className="row between g8 mp-trail m4Trail" aria-label={t(catalog, "v4.nest.trailLabel")}>
       {trail === null ? null : (
-        <ol className="v4TrailParts">
+        <ol className="mp-crumb sm m4TrailParts">
           {root !== null ? (
-            <li><Link className="v4Link" href={mapHref(root.runId, null, props.linkLevel)}>{t(catalog, "v4.nest.trailRoot")}</Link></li>
-          ) : <li aria-hidden="true">…</li>}
+            <li className="row g8 nowrap"><Link href={mapHref(root.runId, null, props.linkLevel)}>{t(catalog, "v4.nest.trailRoot")}</Link><I.right /></li>
+          ) : <li className="row g8 nowrap" aria-hidden="true">…<I.right /></li>}
           {steps.map((step) => step.pathRef === null ? null : (
-            <li key={`${step.runId}/${step.pathRef}`}>
-              <Link className="v4Link" href={mapHref(step.runId, step.pathRef, props.linkLevel)}>
+            <li key={`${step.runId}/${step.pathRef}`} className="row g8 nowrap">
+              <Link href={mapHref(step.runId, step.pathRef, props.linkLevel)}>
                 {step.line === null || step.line.trim().length === 0
                   ? t(catalog, "v4.map.pathUntitled")
                   // map-f25 / r2-20 A: a path in the trail is named by its short label, never with its outcome words.
                   : <span data-ai-generated="true" dir="auto">{shortText(cardLabel(step.line), 40)}</span>}
               </Link>
+              <I.right />
             </li>
           ))}
         </ol>
       )}
-      <p className="v4TrailLevel">{t(catalog, "v4.nest.level", { n: props.level })}</p>
+      <p className="sm mut m4TrailLevel">{t(catalog, "v4.nest.level", { n: props.level })}</p>
     </nav>
   );
 }

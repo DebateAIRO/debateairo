@@ -10,6 +10,8 @@ import { checkDob, dobToIso, meetsMinimumAge, type DobParts, type DobErrorCode }
 import { loadClientLegalDocument } from '@/components/consent/useLegalDocument';
 import { LegalDocumentModal } from '@/components/consent/LegalDocumentModal';
 import type { LegalDocument } from '@/lib/legalDocument';
+import { I } from '@/components/ui/kit';
+import { AuthAlert } from './AuthParts';
 export type EvidenceAuthority = {
     kind: 'pending' | 'recovery';
     token: string;
@@ -122,8 +124,10 @@ export function OnboardingEvidence({ authority, client = contractClient, locale,
             setBusy(false);
         }
     }
-    return <section>{error ? <div><p className="authFieldError" role="alert">{error}</p><button ref={tryAgain} type="button" className="authSecondary" onClick={() => setReload(n => n + 1)}>{t(catalog, "auth.onboarding.tryAgain")}</button></div> : null}
- {!requirements || !documents ? <p role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p> : <form className="authForm" method="post" action="/enroll-mfa" noValidate onSubmit={e => {
+    /* Drawn with the sign-up form's parts (30-auth.js signUpForm): the date of birth, the two boxes on the orange tint, and
+       Continue; a failure is the alert with Try again. Its groups stay the page flow's own children. */
+    return <section className="au-group">{error ? <><AuthAlert>{error}</AuthAlert><button ref={tryAgain} type="button" className="btn out wide authSecondary" onClick={() => setReload(n => n + 1)}>{t(catalog, "auth.onboarding.tryAgain")}</button></> : null}
+ {!requirements || !documents ? <p className="t2" role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p> : <form className="au-form authForm" method="post" action="/enroll-mfa" noValidate onSubmit={e => {
                 e.preventDefault();
                 void submit(e.currentTarget);
             }}>
@@ -133,13 +137,13 @@ export function OnboardingEvidence({ authority, client = contractClient, locale,
                 }} error={birthError} minimumAgeMessage={t(catalog, "auth.dob.underAge")} disabled={busy}/> : null}
  {/* Each box has a visible label (auth UI repair, 2026-10-09). A box ticks only through its document's
      "I have read it"; ticking an empty box opens the document, unticking a ticked one just unticks it. */}
- {requirements.legal_acceptance_required ? <div className="consentGroup">{(['privacy', 'terms'] as const).map(name => <div className="consentRow" key={name}><input className="consentBox" id={`onboarding-${name}`} type="checkbox" checked={accepted[name]} disabled={busy} onChange={() => {
+ {requirements.legal_acceptance_required ? <div className="say au-agree consentGroup">{(['privacy', 'terms'] as const).map(name => <div className={accepted[name] ? "chk au-con on consentRow" : "chk au-con consentRow"} key={name}><input className="sr consentBox" id={`onboarding-${name}`} type="checkbox" checked={accepted[name]} disabled={busy} onChange={() => {
                         if (accepted[name])
                             setAccepted(x => ({ ...x, [name]: false }));
                         else
                             setOpen(name);
-                    }}/><label className="consentText" htmlFor={`onboarding-${name}`}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyAgreementPrefix" : "auth.signUp.termsAgreementPrefix")} <button type="button" className="consentPolicyLink" data-document={name} onClick={() => setOpen(name)}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyPolicy" : "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</label></div>)}</div> : null}
- <button type="submit" className="authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>}
+                    }}/><span className="chkBox" aria-hidden="true" onClick={() => document.getElementById(`onboarding-${name}`)?.click()}><I.tick/></span><div className="stack g4"><label className="consentText" htmlFor={`onboarding-${name}`}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyAgreementPrefix" : "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" data-document={name} onClick={() => setOpen(name)}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyPolicy" : "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</label>{accepted[name] ? null : <p className="help">{t(catalog, name === 'privacy' ? "auth.signUp.privacyHow" : "auth.signUp.termsHow")}</p>}</div></div>)}</div> : null}
+ <button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>}
  {open && documents ? <LegalDocumentModal document={documents[open]} open mode="consent" onClose={() => setOpen(null)} onAcknowledge={() => {
                 setAccepted(x => ({ ...x, [open]: true }));
                 setOpen(null);

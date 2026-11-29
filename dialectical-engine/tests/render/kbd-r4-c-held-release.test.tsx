@@ -11,8 +11,9 @@ import time from "../../apps/ui/messages/en/time.json";
 
 /**
  * Keyboard audit round 4 (2026-11-12), C7: a held debate (the check still running) shows a short page; when the check
- * clears it, the full page replaces it. The two share their header controls (account menu, language, theme); a person
- * on one of them must still be on it afterwards, not parked with the next Tab starting at the brand link.
+ * clears it, the full page replaces it. The account menu, language and theme are the layout's top bar now, outside the
+ * page; the two pages share the debate's head row (build/app/screens/15-classic.js `head`), drawn in the same place, so
+ * a person on its control (the AI line's link) must still be on it afterwards, not parked at the top of the page.
  * Mounted as synthesis-hold-page mounts the held page.
  */
 const { stream, takeNotice } = vi.hoisted(() => ({ stream: vi.fn(), takeNotice: vi.fn() }));
@@ -29,8 +30,8 @@ const held = debateDetailFromRunProjection({
   hold_until: null, waits_until: null, waits_for: null, synthesis_check: "CHECKING"
 } as never);
 
-describe("C7: releasing a held debate keeps focus on the header control that had it", () => {
-  it.each([0, 1, -1])("header control #%i of the held page is still focused, and the same element, on the full page", async (which) => {
+describe("C7: releasing a held debate keeps focus on the head row's control that had it", () => {
+  it("the held page's head-row link is still focused, and the same element, on the full page", async () => {
     vi.useFakeTimers();
     stream.mockImplementation((_id: string, _emit: unknown, signal: AbortSignal) =>
       new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true })));
@@ -45,14 +46,14 @@ describe("C7: releasing a held debate keeps focus on the header control that had
       timeCatalog={time} publicCatalog={publicCatalog} homeCatalog={home}
       storyLocale="en" storyCatalog={publicCatalog} />); });
     expect(node.querySelector(".checkingNotice")).not.toBeNull();
-    const controls = [...node.querySelectorAll<HTMLElement>(".debateTopControlRow :is(a[href], button, summary, select)")];
-    expect(controls.length).toBeGreaterThan(1);
-    const control = controls.at(which)!;
+    const controls = [...node.querySelectorAll<HTMLElement>("header.cl-head :is(a[href], button, summary, select)")];
+    expect(controls.length).toBeGreaterThan(0);
+    const control = controls.at(-1)!;
     act(() => control.focus());
     expect(document.activeElement).toBe(control);
     await act(async () => { vi.advanceTimersByTime(5_000); });
     expect(node.querySelector(".checkingNotice")).toBeNull();
-    expect(node.querySelector(".debateUtilityActions")).not.toBeNull();
+    expect(node.querySelector('header.cl-head .cl-tools button[aria-label="How it works"]')).not.toBeNull();
     expect(control.isConnected).toBe(true);
     expect(document.activeElement).toBe(control);
     act(() => root.unmount());

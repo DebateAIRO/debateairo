@@ -1,54 +1,44 @@
 import { AccountMenu } from "@/components/AccountMenu";
 import { BetaBadge } from "@/components/BetaNotice";
 import type { JSX } from "react";
-import { ModeToggle } from "@/components/ModeToggle";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { LandingThemeToggle } from "./LandingThemeToggle";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
-/* The document's floating glass nav: detached, centred, 34px from the top. It is pinned to the viewport, so it
-   stays with the visitor down the page; the strip beside the bar lets clicks through to the page under it
-   (`.lpNav` takes them back). `billingOn`: the pricing page is "not found" while billing is off, so "Pricing"
-   leads there only while it is on, and otherwise to the landing's own pricing line. */
-export function LandingChrome({ catalog, billingOn = false }: { catalog: MessageCatalog; billingOn?: boolean }): JSX.Element {
+/*
+ * The landing's own top bar (build/landing/gen.js, the nav): the wordmark and its Beta mark, Method, Pricing, the
+ * language and the theme, Log in, and "Ask a question". It sticks to the top of the window: clear over the hero, the
+ * page's ground once the page has scrolled (motion.mjs startNav). On a phone Method, Pricing and Log in step back.
+ * Owner, 28 Nov 2026: the language and the theme are this bar's at every width (the footers no longer hold them); on a
+ * phone they draw as their marks alone and the button says "Ask".
+ * `pricingHref`: the plans on this page while billing is on; while it is off (the pricing page is "not found"), the
+ * closing's "Start free" line, which then carries the same id.
+ */
+export function LandingChrome({ catalog, pricingHref = "#pricing" }: { catalog: MessageCatalog; pricingHref?: string }): JSX.Element {
   return (
-    <header
-      data-landing-section="chrome"
-      style={{
-        position: "fixed",
-        top: "34px",
-        left: 0,
-        right: 0,
-        display: "flex",
-        justifyContent: "center",
-        zIndex: 60,
-        pointerEvents: "none"
-      }}
-    >
-      <div className="lpNav">
-        {/* Design Document v2: the wordmark of the public top bar, "Engine" in the brand colour. */}
-        <span className="lpBrand">
-          <a href="/" className="lpWordmark">
-            Dialectical <span className="lpWordmarkAccent">Engine</span>
-          </a>
-          {/* A visitor learns before signing up that the site is in Beta; "Report a problem" is in the footer. */}
+    <header className="navBar" id="navBar" data-landing-section="chrome">
+      <div className="wrap nav">
+        <a className="brand" href="#top">
+          <span className="wm">Dialectical Engine</span>
+          {/* A visitor learns before signing up that the site is in Beta; "Report a problem" is under the hero and in the footer. */}
           <BetaBadge />
-        </span>
-        <nav aria-label={t(catalog, "chrome.landingNavigation")} className="lpNavLinks">
-          <a href="#method">{t(catalog, "chrome.method")}</a>
-          <a href={billingOn ? "/pricing" : "#pricing"}>{t(catalog, "chrome.pricing")}</a>
-        </nav>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        </a>
+        <nav className="links" aria-label={t(catalog, "chrome.landingNavigation")}>
+          <a className="hideS" href="#method">{t(catalog, "chrome.method")}</a>
+          <a className="hideS" href={pricingHref}>{t(catalog, "chrome.pricing")}</a>
+          {/* The app's language list, in the landing's look (app/design/screens/landing.css names the language). */}
+          <span className="landingLang"><LanguageSwitcher /></span>
+          <LandingThemeToggle
+            dark={t(catalog, "home.landing.dark")} light={t(catalog, "home.landing.light")}
+            toDark={t(catalog, "chrome.switchToDark")} toLight={t(catalog, "chrome.switchToLight")}
+          />
           {/* The landing renders only without a session cookie, so the visitor is signed out. */}
-          <AccountMenu catalog={catalog} authenticated={false} signInHref="/login" signInClassName="lpNavSignIn" />
-          <LanguageSwitcher />
-          <ModeToggle />
-          <a className="lpCta lpCtaNav" href="/login?next=%2Fv4">
-            <span className="lpCtaLabel">{t(catalog, "chrome.startRound")}</span>
-            <span className="lpArrow" aria-hidden="true">
-              →
-            </span>
+          <AccountMenu catalog={catalog} authenticated={false} signInHref="/login" signInClassName="hideS" />
+          {/* On a phone "Ask", as the app's top bar says it (kit.top), so the bar keeps the language and the theme. */}
+          <a className="navCta" href="/login?next=%2Fv4">
+            <span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span>
           </a>
-        </div>
+        </nav>
       </div>
     </header>
   );

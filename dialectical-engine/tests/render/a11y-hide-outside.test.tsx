@@ -125,6 +125,25 @@ describe("the tab title under an open dialog (2026-10-18)", () => {
     expect(document.title).toBe("Brand");
   });
 
+  it("names the tab by the h1's words a screen reader hears, never its hidden drawn copies (the landing's headline)", async () => {
+    // The redesign's landing headline (build/landing): the words for screen readers, then two drawn copies of the same
+    // words letter by letter, hidden from them. The tab said all three, run together.
+    mounted = await mount(
+      <div>
+        <DocumentTitle brand="Brand" />
+        <main id="main-content">
+          <h1>
+            <span className="sr">Good questions deserve more than one answer.</span>
+            <span aria-hidden="true"><span>G</span><span>o</span><span>o</span><span>d</span></span>
+            <span aria-hidden="true"><span>G</span><span>o</span><span>o</span><span>d</span></span>
+          </h1>
+        </main>
+      </div>
+    );
+    await settle();
+    expect(document.title).toBe("Good questions deserve more than one answer. — Brand");
+  });
+
   it("puts a page's state word first (V4 wait-f4: \"Ready · …\") and follows it as it changes, also behind a dialog", async () => {
     const Stated = ({ prefix, open }: { prefix: string | null; open: boolean }) => (
       <div>

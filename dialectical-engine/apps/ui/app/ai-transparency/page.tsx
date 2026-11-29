@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { LegalHead, TileHeading } from "@/components/legal/LegalDocBlocks";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
@@ -11,10 +12,13 @@ const AI_DISCLOSURE_FIELD = "ai_disclosure";
 const DEBATEAI_BRAND = "Dialectical Engine";
 const PRODUCT_NAME = "Dialectical Engine";
 
-async function settingsCatalog() {
+async function pageLocale() {
   const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
-  const locale = isLocale(requestedLocale) ? requestedLocale : "en";
-  return loadNamespace(locale, "settings");
+  return isLocale(requestedLocale) ? requestedLocale : "en";
+}
+
+async function settingsCatalog() {
+  return loadNamespace(await pageLocale(), "settings");
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,41 +29,52 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function AiTransparencyPage() {
-  const catalog = await settingsCatalog();
+/** A name the product writes into its pages and downloads: shown as code, always left to right. */
+function Marking({ children }: { children: string }) {
   return (
-    <div className="screen scroll aiTransparencyPage">
-      <article>
-        <p className="libEyebrow">{t(catalog, "settings.transparency.eyebrow")}</p>
-        <h1>{t(catalog, "settings.transparency.title")}</h1>
-        <p>{t(catalog, "settings.transparency.notice", { brand: DEBATEAI_BRAND })}</p>
-        <h2>{t(catalog, "settings.transparency.readCriticallyTitle")}</h2>
-        <p>{t(catalog, "settings.transparency.readCriticallyBody")}</p>
-        <h2>{t(catalog, "settings.transparency.visibleLabelsTitle")}</h2>
+    <code className="lg-code" dir="ltr">
+      {children}
+    </code>
+  );
+}
+
+/**
+ * How AI content is labelled (the design's AiTransparency: the `out` shell, the narrow column). Not one of the seven
+ * legal pages, so no legal menu and no full footer: the head is the legal pages' surface with an info tile, the three
+ * (four where the help chat is offered) headings each carry a small blue tile, and the way back is an outlined button.
+ */
+export default async function AiTransparencyPage() {
+  const locale = await pageLocale();
+  const [catalog, chrome] = await Promise.all([loadNamespace(locale, "settings"), loadNamespace(locale, "chrome")]);
+  return (
+    <div className="main narrow">
+      <article className="doc lg-ai">
+        <LegalHead icon="info" eyebrow={t(chrome, "chrome.aiTransparency")} title={t(catalog, "settings.transparency.title")} />
+        <p className="lead">{t(catalog, "settings.transparency.notice", { brand: DEBATEAI_BRAND })}</p>
+        <TileHeading icon="search">{t(catalog, "settings.transparency.readCriticallyTitle")}</TileHeading>
+        <p>{t(catalog, "settings.transparency.readCriticallyText")}</p>
+        <TileHeading icon="eye">{t(catalog, "settings.transparency.visibleLabelsTitle")}</TileHeading>
         <p>{t(catalog, "settings.transparency.visibleLabelsBody")}</p>
-        <h2>{t(catalog, "settings.transparency.machineReadableTitle")}</h2>
+        <TileHeading icon="link">{t(catalog, "settings.transparency.machineReadableTitle")}</TileHeading>
         <p>
-          {t(catalog, "settings.transparency.machineReadableLead")}{" "}
-          <code>{AI_GENERATED_MARKING}</code>.
-          {" "}{t(catalog, "settings.transparency.machineReadableMiddle")}{" "}
-          <code>{AUTOMATED_ORIGIN_MARKING}</code>{" "}
+          {t(catalog, "settings.transparency.machineReadableLead")} <Marking>{AI_GENERATED_MARKING}</Marking>.{" "}
+          {t(catalog, "settings.transparency.machineReadableMiddle")} <Marking>{AUTOMATED_ORIGIN_MARKING}</Marking>{" "}
           {t(catalog, "settings.transparency.machineReadableTail")}
         </p>
         <p>
-          {t(catalog, "settings.transparency.downloadsLead")}{" "}
-          <code>{AI_DISCLOSURE_FIELD}</code>{" "}
+          {t(catalog, "settings.transparency.downloadsLead")} <Marking>{AI_DISCLOSURE_FIELD}</Marking>{" "}
           {t(catalog, "settings.transparency.downloadsTail")}
         </p>
         <p>{t(catalog, "settings.transparency.markingsLimit")}</p>
         <WhenSupportOffered>
-          <h2>{t(catalog, "settings.transparency.supportTitle")}</h2>
+          <TileHeading icon="users">{t(catalog, "settings.transparency.supportTitle")}</TileHeading>
           <p>
             {t(catalog, "settings.transparency.supportLead")}{" "}
             <a href="/help">{t(catalog, "settings.transparency.help")}</a>{" "}
             {t(catalog, "settings.transparency.supportTail")}
           </p>
         </WhenSupportOffered>
-        <a className="btn" href="/">
+        <a className="btn out" href="/">
           {t(catalog, "settings.transparency.back", { brand: DEBATEAI_BRAND })}
         </a>
       </article>

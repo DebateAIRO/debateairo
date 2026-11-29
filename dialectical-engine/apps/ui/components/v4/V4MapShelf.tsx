@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { V4TrustBar } from "@/components/v4/V4TrustBar";
+import { CardGo, Mix, State, Tile } from "@/components/ui/kit";
+import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { readMapShelf, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
@@ -111,41 +112,76 @@ function mapHref(runId: string): string {
   return `/v4/debate/${encodeURIComponent(runId)}`;
 }
 
+/** The design's state line (kit.state) for a shelf state: its kind, its word, and the start time as its quiet extra. */
+const STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "bad">> = Object.freeze({
+  WORKING: "run", WAITING: "wait", PAUSED: "wait", READY: "done", FAILED: "bad"
+});
+function ShelfStateLine({ state, startedAt, pause, catalog, locale }: Readonly<{
+  state: ShelfState; startedAt: string | null; pause: ShelfPause | null; catalog: MessageCatalog; locale: string;
+}>) {
+  if (state === "WORKING") {
+    const since = startedAt === null ? "" : startedText(startedAt, locale);
+    // The leading space keeps "Started 14:00" a word of its own for a screen reader; the state's row draws nothing for it.
+    return (
+      <State kind="run" className="state run a4ShelfState" data-state={state} extra={since === "" ? undefined : ` ${t(catalog, "v4.wait.started", { time: since })}`}>
+        {stateWordText({ kind: "LOOKING" }, catalog, locale)}
+      </State>
+    );
+  }
+  return <State kind={STATE_KIND[state]} className={`state ${STATE_KIND[state]} a4ShelfState`} data-state={state}>{shelfStateText(state, startedAt, catalog, locale, pause)}</State>;
+}
+
+/** A dig under its question: a small fact with the blue tile (we are telling you), a link of its own to the dig's map. */
 function DigLine({ dig, catalog, locale }: Readonly<{ dig: ShelfDig; catalog: MessageCatalog; locale: string }>) {
   return (
     <li>
-      <Link className="v4ShelfDig" href={mapHref(dig.runId)}>
-        <span className="v4ShelfDigText" dir="auto" data-ai-generated="true">
-          {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
+      <Link className="fact ak-dig a4ShelfDig" href={mapHref(dig.runId)}>
+        <Tile icon="search" kind="tell" size="sm" />
+        <span className="stack g4">
+          <span className="sm t2 a4ShelfDigText" dir="auto" data-ai-generated="true">
+            {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
+          </span>
+          <ShelfStateLine state={dig.state} startedAt={null} pause={dig.pause} catalog={catalog} locale={locale} />
         </span>
-        <span className="v4ShelfDigState" data-state={dig.state}>{shelfStateText(dig.state, null, catalog, locale, dig.pause)}</span>
       </Link>
     </li>
   );
 }
 
+/**
+ * A question on the shelf is a living card (the redesign, 10-ask.js): the question with its open mark, the four-shade bar
+ * when known, its state line with "Open the map" said under the hand, then its digs. The question is the card's stretched
+ * link; each dig is a link of its own above it. The a4Shelf* classes are hooks, styled by nothing.
+ */
 function MapCard({ map, catalog, locale, digsMax }: Readonly<{
   map: ShelfMap; catalog: MessageCatalog; locale: string; digsMax: number;
 }>) {
+  const bar = map.bar;
   return (
-    <li className="v4ShelfItem">
-      <Link className="v4ShelfCard" href={mapHref(map.runId)} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
+    <li className="card tight a4ShelfItem">
+      <span className="row between top nowrap g16">
         {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
             card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
-        <span className="v4ShelfQuestion" dir="auto" data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}</span>
-        {map.bar === null ? null : <V4TrustBar counts={map.bar} catalog={catalog} />}
-        <span className="v4ShelfMeta">
-          {map.state === "WORKING" ? <span className="v4ShelfPulse" aria-hidden="true" /> : null}
-          {/* public-f17: a question paused at the month wall has the still pause mark, never the pulse. */}
-          {map.state === "PAUSED" ? <span className="v4PauseDot" aria-hidden="true" /> : null}
-          <span className="v4ShelfState" data-state={map.state}>{shelfStateText(map.state, map.startedAt, catalog, locale, map.pause)}</span>
-          {map.changed ? (
-            <span className="v4ShelfNew"><span className="v4ShelfNewDot" aria-hidden="true" />{t(catalog, "v4.maps.new")}</span>
-          ) : null}
+        <Link className="q grow ak-q2 cardLink a4ShelfCard a4ShelfQuestion" href={mapHref(map.runId)} dir="auto"
+          data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
+          {map.question}
+        </Link>
+        <CardGo />
+      </span>
+      {bar === null ? null : (
+        <span className="a4ShelfBar" role="img" aria-label={t(catalog, "v4.bar.label", { counts: howSureSentence(bar, catalog) })}>
+          <Mix sure={bar.SURE} cased={bar.SURE_FOR_CASE} argued={bar.STILL_ARGUED} fell={bar.DIDNT_HOLD} />
         </span>
-      </Link>
+      )}
+      <span className="row between g8 a4ShelfMeta">
+        <span className="row g8">
+          <ShelfStateLine state={map.state} startedAt={map.startedAt} pause={map.pause} catalog={catalog} locale={locale} />
+          {map.changed ? <span className="tag tell a4ShelfNew">{t(catalog, "v4.maps.new")}</span> : null}
+        </span>
+        <span className="cardMore sm b" aria-hidden="true">{t(catalog, "v4.phone.openMap")}</span>
+      </span>
       {map.digs.length === 0 ? null : (
-        <ul className="v4ShelfDigs">
+        <ul className="ak-digs a4ShelfDigs">
           {map.digs.slice(0, digsMax).map((dig) => <DigLine key={dig.runId} dig={dig} catalog={catalog} locale={locale} />)}
         </ul>
       )}
@@ -160,13 +196,13 @@ export function MapList({ maps, catalog, locale, digsMax }: Readonly<{
   digsMax: number;
 }>) {
   return (
-    <ul className="v4ShelfList">
+    <ul className="cards a4ShelfList">
       {maps.map((map) => <MapCard key={map.runId} map={map} catalog={catalog} locale={locale} digsMax={digsMax} />)}
     </ul>
   );
 }
 
-/** The ask page's "Your maps": shown once read with at least one map; quiet when there is none or the read failed. */
+/** The ask page's "My questions": shown once read with at least one map; quiet when there is none or the read failed. */
 export function V4MapShelf({ load, catalog, locale }: Readonly<{
   load: ShelfLoad; catalog: MessageCatalog; locale: string;
   /** Accepted and unused (the 5 Nov reading-level ruling: no link carries a level). */
@@ -175,10 +211,12 @@ export function V4MapShelf({ load, catalog, locale }: Readonly<{
   const headingId = useId();
   if (load.status !== "READ" || load.read.maps.length === 0) return null;
   return (
-    <section className="v4Shelf" aria-labelledby={headingId}>
-      <h2 id={headingId} className="v4ShelfTitle">{t(catalog, "v4.maps.title")}</h2>
+    <section className="stack g12 a4Shelf" aria-labelledby={headingId}>
+      <div className="row between">
+        <h2 id={headingId} className="h-sec ak-head a4ShelfTitle"><Tile icon="map" kind="pair" size="sm" />{t(catalog, "v4.maps.title")}</h2>
+        <Link className="link sm a4ShelfAll" href={allMapsHref()}>{t(catalog, "v4.maps.all")}</Link>
+      </div>
       <MapList maps={load.read.maps} catalog={catalog} locale={locale} digsMax={SHELF_DIGS_MAX} />
-      <Link className="v4Link v4ShelfAll" href={allMapsHref()}>{t(catalog, "v4.maps.all")}</Link>
     </section>
   );
 }

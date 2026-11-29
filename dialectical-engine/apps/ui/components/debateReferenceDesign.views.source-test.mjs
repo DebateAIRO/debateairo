@@ -5,58 +5,51 @@ import test from "node:test";
 
 const read = (path) => readFileSync(join(process.cwd(), path), "utf8");
 const canvas = read("components/DebateCanvas.tsx");
-const viewport = read("components/CanvasViewport.tsx");
 const thread = read("components/DebateThread.tsx");
 const split = read("components/DebateSplit.tsx");
 const map = read("components/DebateMap.tsx");
 const meta = read("components/ReferenceNodeMeta.tsx");
-const layout = read("lib/debatePresentation.ts");
-const css = read("app/globals.css");
+// The redesign's own sheet for the classic debate (build/app/screens/15-classic.js, copied exactly).
+const css = read("app/design/screens/15-classic.css");
 
-test("Turn 1 tree uses the coded 392px card grid and compact card anatomy", () => {
-  assert.match(layout, /export const CARD_W = 392;/);
-  assert.match(layout, /const COL = 444;/);
-  assert.match(layout, /const VGAP = 30;/);
-  assert.match(layout, /const PADY = 56;/);
-  assert.match(canvas, /className="nodeArgHeader"/);
-  assert.match(canvas, /className="nodeScoreRow"/);
-  assert.match(canvas, /className="modelPill metaLine"/);
-  assert.match(canvas, /data-reference-tree-footer/);
-  assert.match(canvas, /initialAnchorTop=\{allCardsMeasured \? layout\.placed\[0\]\?\.y \?\? null : null\}/);
-  assert.match(viewport, /surface\.scrollTo\(\{ left: 0, top: Math\.max\(0, initialAnchorTop \* fitStateRef\.current\.zoom - 120\) \}\)/);
-  // REMOVED by V's ruling of 2026-09-20: the canvas card SHALL show the review
-  // marks. This line asserted the opposite — it was introduced by 2b670d30
-  // ("chore: checkpoint local development state", no body) alongside the
-  // deletion of the review block that 8230bc27 had built, and it then held the
-  // deletion in place against t1-canvas, role-token-map and v2ui-pages, which
-  // all demand the marks. V chose the card over the drawer-only alternative
-  // knowing this assertion existed. Removing it does not build the feature; it
-  // stops one gate from forbidding what another gate requires. The positive
-  // rows stay RED on purpose — they now read "ruled, not yet built" instead of
-  // "two gates fighting". The build is ticketed as
-  // F-T4-UI-8-REVIEW-VOCABULARY-CARD.
-  assert.match(css, /\.nodeWrap \{[\s\S]*?border-radius: 16px;[\s\S]*?padding: 6px;/);
-  assert.match(css, /\.nodeWrap\[data-stance="root"\] \{[^}]*padding: 7px;[^}]*box-shadow: var\(--shadow-big\);/);
-  assert.match(css, /\.nodeStanceTab,\s*\.referenceStanceTab \{[^}]*left: 15px;[^}]*width: 44px;[^}]*height: 4px;/);
-  assert.match(css, /\.nodeStanceTab\[data-stance="root"\],\s*\.referenceStanceTab\.root \{[^}]*left: 20px;[^}]*width: 52px;/);
-  assert.match(css, /\.node \{[\s\S]*?border-radius: 11px;[\s\S]*?padding: 16px 15px 11px;/);
-  assert.match(css, /\.nodeClaim \{[\s\S]*?font-size: 15\.5px;[\s\S]*?line-height: 1\.4;/);
+test("the Tree and the Thread draw the redesign's point card and trays (15-classic)", () => {
+  // The Tree: the question, its positions, the points under each, in the design's static tray.
+  assert.match(canvas, /className=\{cx\("tray cl-view", live && "cl-live", wide && "cl-wide"\)\}/);
+  assert.match(canvas, /aria-label=\{t\(catalog, "chrome\.tree"\)\}/);
+  assert.match(canvas, /\{live \? <Beam \/> : null\}/);
+  assert.match(canvas, /<div className="cl-tree" ref=\{canvasRef\}>/);
+  // The Thread: one column under the question.
+  assert.match(thread, /<div className="cl-th">/);
+  // One point card for both (15-classic `box`): side, who made it, the claim as the card's own button, the second
+  // opinion, Challenge and Details. No score badge and no Regenerate.
+  assert.match(meta, /className=\{cx\("card tight cl-pt"/);
+  assert.match(meta, /<button type="button" className="cardLink"/);
+  assert.match(meta, /className="cl-a go"/);
+  assert.match(meta, /className="cl-cur"/);
+  assert.doesNotMatch(meta, /debateViews\.regenerate/);
+  assert.doesNotMatch(canvas + thread, /ScoreBadges|scoreBadge/);
+  // The design's own rules are in the sheet, untouched.
+  assert.match(css, /\.cl-tree > \.cl-pt\{flex:none;width:236px\}/);
+  assert.match(css, /\.cl-tree > ul > li > \.cl-pt\{flex:none;width:384px\}/);
+  assert.match(css, /\.cl-th\{width:100%;max-width:960px;margin-inline:auto\}/);
+  assert.match(css, /\.card\.cl-held\{z-index:30\}/);
 });
 
-test("Turn 1 Thread, Split, and Map retain their coded view-specific anatomy", () => {
-  assert.match(thread, /data-reference-thread-card/);
-  assert.match(thread, /<ReferenceReviewLine review=\{v3Node\?\.review\}/);
-  assert.match(meta, /className="nodeReviewLine"/);
-  assert.match(thread, /data-reference-thread-footer/);
+test("Turn 1 Split and Map retain their coded view-specific anatomy", () => {
+  // The redesign (28 Nov 2026, build/app/screens/15-classic.js `split` and `map`): Split is the path's chips, the point
+  // in focus as the chosen card, then the two sides; the Map is boxes, one row a level, beside the point in focus.
   assert.match(split, /data-reference-split-focus/);
-  assert.match(split, /className="splitCardShell"/);
-  assert.match(map, /className="mapLegendItem">[\s\S]*?Reasoning/);
+  assert.match(split, /<nav className="cl-path" aria-label=\{t\(catalog, "debateViews\.pathFromRoot"\)\}>/);
+  assert.match(split, /className=\{cx\("card on cl-focus", focusHeld && "cl-held"\)\}/);
+  assert.match(split, /<div className="grid2 cl-sides">/);
+  assert.match(split, /className=\{cx\("card tight cl-pt", \(held \|\| openNodeId === node\.id \|\| scrutiny\) && "on", held && "cl-held"\)\}/);
+  assert.match(map, /<div className="cl-mapGrid">/);
+  assert.match(map, /className=\{cx\("card tight cl-cell", isRoot && "root", sideClass\(node\)/);
+  assert.match(map, /<span><i className="cl-sw" \/>\{t\(catalog, "debateViews\.mapReasoning"\)\}<\/span>/);
   assert.match(map, /data-reference-map-readout/);
-  assert.match(css, /\.mapStage \{[^}]*align-self: start;/);
-  assert.match(css, /\.threadInner \{[\s\S]*?max-width: 780px;[\s\S]*?padding: 38px 48px 46px;/);
-  assert.match(css, /\.splitInner \{[\s\S]*?max-width: 1080px;[\s\S]*?padding: 38px 48px 46px;/);
-  assert.match(css, /\.splitCardClaim \{[\s\S]*?-webkit-line-clamp: 6;/);
-  assert.match(css, /\.splitFocusClaim \{[\s\S]*?-webkit-line-clamp: 5;/);
-  assert.match(css, /\.splitRebuttalClaim \{[\s\S]*?-webkit-line-clamp: 4;/);
-  assert.match(css, /\.mapInner \{[\s\S]*?padding: 44px 48px;/);
+  // An argument's prose sits above the card's press, so a sentence in it can still be selected and challenged.
+  assert.match(css, /:is\(\.cl-focus,\.cl-side\) \[data-challenge-prose\]\{position:relative;z-index:1;/);
+  // The design's own rules are in the sheet, untouched.
+  assert.match(css, /\.cl-mapGrid\{display:grid;grid-template-columns:minmax\(0,1fr\) 348px;gap:8px;align-items:start\}/);
+  assert.match(css, /\.card\.cl-focus\{gap:16px;padding:32px 36px\}/);
 });

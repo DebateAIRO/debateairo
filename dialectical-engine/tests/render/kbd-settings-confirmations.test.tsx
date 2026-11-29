@@ -36,7 +36,7 @@ async function type(selector: string, value: string) {
   await settle();
 }
 async function prove() {
-  await press("Password · 6-digit authentication code");
+  await press("Password, 6-digit authentication code");
   await type('[name="security-password"]', "correct horse");
   await type('[name="security-code"]', "123456");
 }

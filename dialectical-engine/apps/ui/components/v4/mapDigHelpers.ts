@@ -57,14 +57,14 @@ export function picksPlaceOf(map: V4Map, draft: V4DigDraft, catalog: MessageCata
 
 /**
  * dig-f31: brings the place's choices (a path's "Choose what to dig") or its dig block into view at once, moves focus there
- * and gives it the shared 1-second highlight (app/v4/v4-base.css). Nothing is dug. ACCESS-11: the phone's where-bar is
+ * and gives it the shared 1-second highlight (app/design/base.css). Nothing is dug. ACCESS-11: the phone's where-bar is
  * pinned to the top, so the place stops just under it instead of behind it.
  */
 export function showChoices(column: HTMLElement | null, place: "choices" | "dig"): void {
-  const choices = place === "choices" ? column?.querySelector<HTMLElement>(".v4Sugs") ?? null : null;
-  const target = choices ?? column?.querySelector<HTMLElement>(".v4PanelDig") ?? null;
+  const choices = place === "choices" ? column?.querySelector<HTMLElement>(".m4Sugs") ?? null : null;
+  const target = choices ?? column?.querySelector<HTMLElement>(".m4PanelDig") ?? null;
   if (target === null) return;
-  const pinned = document.querySelector<HTMLElement>(".v4WhereBar");
+  const pinned = document.querySelector<HTMLElement>(".m4WhereBar");
   const room = pinned === null ? 0 : Math.ceil(pinned.getBoundingClientRect().height);
   target.style.scrollMarginTop = room > 0 ? `${room + 8}px` : "";
   if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
@@ -74,7 +74,7 @@ export function showChoices(column: HTMLElement | null, place: "choices" | "dig"
   void target.offsetWidth;
   target.classList.add("v4Highlight");
   // dig-f11 / journey-f14: the line that says why digging cannot start now takes the highlight again too.
-  for (const line of target.querySelectorAll<HTMLElement>(".v4DigWaitLine, [data-dig-rest]")) {
+  for (const line of target.querySelectorAll<HTMLElement>(".m4DigWaitLine, [data-dig-rest]")) {
     line.classList.remove("v4Highlight");
     void line.offsetWidth;
     line.classList.add("v4Highlight");

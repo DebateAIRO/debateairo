@@ -5,7 +5,10 @@ import chromeEnglish from "@/messages/en/chrome.json";
 import chromeRomanian from "@/messages/ro/chrome.json";
 import { LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import "./globals.css";
+import { Says } from "@/components/ui/kit";
+import "./design/tokens.css";
+import "./design/app.css";
+import "./design/base.css";
 
 /*
  * The page for an error in the root layout itself. It replaces that layout, so it draws its own <html> and <body> and has
@@ -31,18 +34,16 @@ export default function GlobalError({ reset }: Readonly<{ error: Error & { diges
     <html lang={locale}>
       <body>
         <main id="main-content" className="appMain">
-          <div className="screen scroll">
-            <div className="screenInner narrow">
-              <h1>{t(catalog, "chrome.error.title")}</h1>
-              <p className="muted" role="alert">{t(catalog, "chrome.error.body")}</p>
-              <p>
-                {/* The layout itself failed, so the whole page is loaded again from the server. */}
-                <button type="button" className="btn" onClick={() => { reset(); window.location.reload(); }}>{t(catalog, "chrome.error.retry")}</button>
-              </p>
-              <p>
-                {/* A full load, not a client move: the layout that failed is built again from the server. */}
-                <a href="/">{t(catalog, "chrome.footer.home")}</a>
-              </p>
+          <div className="main narrow">
+            <div className="rise gt-msg">
+              <Says icon="warn" kind="bad" tag="h1" title={t(catalog, "chrome.error.title")}
+                text={<span role="alert">{t(catalog, "chrome.error.body")}</span>}
+                acts={<>
+                  {/* The layout itself failed, so the whole page is loaded again from the server. */}
+                  <button type="button" className="btn" onClick={() => { reset(); window.location.reload(); }}>{t(catalog, "chrome.error.retry")}</button>
+                  {/* A full load, not a client move: the layout that failed is built again from the server. */}
+                  <a className="btn quiet" href="/">{t(catalog, "chrome.footer.home")}</a>
+                </>} />
             </div>
           </div>
         </main>

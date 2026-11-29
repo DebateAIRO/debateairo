@@ -29,7 +29,7 @@ function Bar({ canAsk }: Readonly<{ canAsk: boolean }>) {
     <header className="v4Hdr">
       <a className="v4HdrBrand" href="/v4">Dialectical Engine</a>
       <div className="v4HdrRight">
-        <button ref={opener} type="button" className="v4DebReportLink" onClick={() => start.open("top")}>{CATALOG["v4.rail.writeReport"]}</button>
+        <button ref={opener} type="button" className="m4DebReportLink" onClick={() => start.open("top")}>{CATALOG["v4.rail.writeReport"]}</button>
       </div>
       {start.at === null ? null : (
         <V4ReportStrip id="v4-report-strip-top" place="top" hasDigs={false} sharePercent={null} publicLine={false}
@@ -63,7 +63,7 @@ afterEach(() => {
 describe("V4C-11: the report strip closes under focus when the report is asked for from elsewhere", () => {
   it("focus goes back to the bar's report button, not to the top of the header", async () => {
     render(true);
-    pressByKeyboard(host!.querySelector<HTMLButtonElement>(".v4DebReportLink")!);
+    pressByKeyboard(host!.querySelector<HTMLButtonElement>(".m4DebReportLink")!);
     const write = [...host!.querySelectorAll<HTMLButtonElement>("[data-report-strip] button")].find((button) => button.textContent === CATALOG["v4.reportStrip.write"])!;
     expect(document.activeElement).toBe(write);
     render(false);
@@ -71,12 +71,12 @@ describe("V4C-11: the report strip closes under focus when the report is asked f
       await vi.advanceTimersByTimeAsync(FOCUS_GUARD_SETTLE_MS + 20);
     });
     expect(host!.querySelector("[data-report-strip]")).toBeNull();
-    expect(document.activeElement).toBe(host!.querySelector(".v4DebReportLink"));
+    expect(document.activeElement).toBe(host!.querySelector(".m4DebReportLink"));
   });
 
   it("focus elsewhere stays where it is", async () => {
     render(true);
-    pressByKeyboard(host!.querySelector<HTMLButtonElement>(".v4DebReportLink")!);
+    pressByKeyboard(host!.querySelector<HTMLButtonElement>(".m4DebReportLink")!);
     const brand = host!.querySelector<HTMLElement>(".v4HdrBrand")!;
     act(() => brand.focus());
     render(false);

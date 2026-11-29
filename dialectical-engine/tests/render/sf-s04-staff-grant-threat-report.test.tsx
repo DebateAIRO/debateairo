@@ -61,8 +61,9 @@ describe("S04 threat report staff grant", () => {
   });
   it("labels a threat-report read audit row without a delivery state", async () => {
     await openTeam();
-    const row = [...host.querySelectorAll(".staffAuditList li")].find(item => item.textContent?.includes("Threat report read"));
-    expect(row?.querySelector("strong")?.textContent).toBe("Threat report read");
-    expect(row?.querySelector(".staffDelivery")).toBeNull();
+    // The redesign (60-staff.js): the audit is a table with named columns; the event is its row's first cell.
+    const row = [...host.querySelectorAll(".sf-audit tbody tr")].find(item => item.textContent?.includes("Threat report read"));
+    expect(row?.querySelector("td")?.textContent).toBe("Threat report read");
+    expect(row?.querySelector("[data-staff-delivery]")).toBeNull();
   });
 });

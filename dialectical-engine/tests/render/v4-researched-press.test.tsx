@@ -18,8 +18,8 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
  * nuclear path has an other page nobody added.
  */
 const PATH = "n-nuclear";
-const panelText = (): string => (page().querySelector(".v4DebPanelCol")?.textContent ?? "");
-const addButton = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(".v4DebPanelCol .v4OtherPageAdd");
+const panelText = (): string => (page().querySelector(".m4DebPanelCol")?.textContent ?? "");
+const addButton = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(".m4DebPanelCol .m4OtherPageAdd");
 const addedOutcome = (runId: string, state: object): Answer => {
   const answer = seededAnswer(runId);
   // The seeded debate has another page still being read on another path: it settles too.

@@ -171,7 +171,7 @@ function owner(props: OwnerProps): ReactElement {
 }
 
 function verdictOf(container: HTMLElement): HTMLElement {
-  const verdict = container.querySelector<HTMLElement>(".synthVerdictBody");
+  const verdict = container.querySelector<HTMLElement>("[data-verdict-body]");
   if (verdict === null) throw new Error("no verdict area");
   return verdict;
 }
@@ -213,6 +213,9 @@ afterEach(async () => {
 
 describe("the owner's page shows a floor answer as an answer (§14.4.4)", () => {
   it("shows the label in words, 'Our best answer:' and the leading position's statement, never 'Components-only'", async () => {
+    // The redesign shows the answer once: in the story tray once a story is read, and on the answer's slab
+    // (the verdict area) until then. These read the verdict area, so the story's first reply never comes.
+    mocks.readAnswerStory.mockReset().mockReturnValue(new Promise(() => {}));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: FLOOR }));
     const verdict = verdictOf(container);
     // The verdict area's fixed words follow the interface (English); the statement is the debate's own (Romanian).
@@ -227,24 +230,36 @@ describe("the owner's page shows a floor answer as an answer (§14.4.4)", () => 
   });
 
   it("says plainly when the label had less than usual to compare", async () => {
+    // The redesign shows the answer once: in the story tray once a story is read, and on the answer's slab
+    // (the verdict area) until then. These read the verdict area, so the story's first reply never comes.
+    mocks.readAnswerStory.mockReset().mockReturnValue(new Promise(() => {}));
     mocks.readAnswerDisclosure.mockResolvedValue(disclosureOf(THIN_FLOOR));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: THIN_FLOOR }));
     expect(verdictOf(container).querySelector(".floorAnswerNote")?.textContent).toBe("We had less to compare than usual for this answer.");
   });
 
   it("learns the floor from its own refresh when the server read none", async () => {
+    // The redesign shows the answer once: in the story tray once a story is read, and on the answer's slab
+    // (the verdict area) until then. These read the verdict area, so the story's first reply never comes.
+    mocks.readAnswerStory.mockReset().mockReturnValue(new Promise(() => {}));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: null }));
     expect(verdictOf(container).querySelector(".floorAnswerStatement")?.textContent).toBe(LEADING.claim);
     expect(container.textContent).not.toContain(COMPONENTS_ONLY_WORDS);
   });
 
   it("keeps the floor it has when a refresh cannot read the record", async () => {
+    // The redesign shows the answer once: in the story tray once a story is read, and on the answer's slab
+    // (the verdict area) until then. These read the verdict area, so the story's first reply never comes.
+    mocks.readAnswerStory.mockReset().mockReturnValue(new Promise(() => {}));
     mocks.readAnswerDisclosure.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 500, "boom"));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: FLOOR }));
     expect(verdictOf(container).querySelector(".floorAnswerStatement")?.textContent).toBe(LEADING.claim);
   });
 
   it("renders a components-only answer without a floor exactly as today", async () => {
+    // The redesign shows the answer once: in the story tray once a story is read, and on the answer's slab
+    // (the verdict area) until then. These read the verdict area, so the story's first reply never comes.
+    mocks.readAnswerStory.mockReset().mockReturnValue(new Promise(() => {}));
     mocks.readAnswerDisclosure.mockImplementation(notFound);
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: null }));
     expect(verdictOf(container).textContent).toBe(COMPONENTS_ONLY_WORDS);
@@ -253,6 +268,9 @@ describe("the owner's page shows a floor answer as an answer (§14.4.4)", () => 
   });
 
   it("never reads a record for a served answer, and shows its prose", async () => {
+    // The redesign shows the answer once: in the story tray once a story is read, and on the answer's slab
+    // (the verdict area) until then. These read the verdict area, so the story's first reply never comes.
+    mocks.readAnswerStory.mockReset().mockReturnValue(new Promise(() => {}));
     mocks.readRunAnswer.mockResolvedValue(STORY_FIXTURE_ANSWER);
     const container = await mount(owner({ answer: STORY_FIXTURE_ANSWER, initialFloor: null }));
     expect(container.querySelector(".floorAnswer")).toBeNull();
@@ -263,9 +281,9 @@ describe("the owner's page shows a floor answer as an answer (§14.4.4)", () => 
   it("gives the story strip the floor's label, and the floor answer in the question's language while the story is written", async () => {
     mocks.readAnswerDisclosure.mockResolvedValue(disclosureOf(THIN_FLOOR));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: THIN_FLOOR }));
-    const panel = container.querySelector<HTMLElement>("section.storyPanel");
+    const panel = container.querySelector<HTMLElement>("section.cl-story[data-story-status]");
     expect(panel?.getAttribute("data-story-status")).toBe("WRITING");
-    expect(panel?.querySelector(".storyPanelLabel")?.textContent).toBe("Decizie strânsă");
+    expect(panel?.querySelector(".trayTop .tag")?.textContent).toBe("Decizie strânsă");
     const interim = panel?.querySelector(".floorAnswer");
     expect(interim?.querySelector(".floorAnswerLead")?.textContent).toBe(words(publicRomanian, "public.story.floorLead"));
     expect(interim?.querySelector(".floorAnswerStatement")?.textContent).toBe(LEADING.claim);
@@ -277,9 +295,9 @@ describe("the owner's page shows a floor answer as an answer (§14.4.4)", () => 
   it("gives a READY story of a floor answer the floor's label", async () => {
     mocks.readAnswerStory.mockResolvedValue(storyFixture("READY"));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: FLOOR }));
-    const panel = container.querySelector<HTMLElement>("section.storyPanel");
+    const panel = container.querySelector<HTMLElement>("section.cl-story[data-story-status]");
     expect(panel?.getAttribute("data-story-status")).toBe("READY");
-    expect(panel?.querySelector(".storyPanelLabel")?.textContent).toBe("Decizie strânsă");
+    expect(panel?.querySelector(".trayTop .tag")?.textContent).toBe("Decizie strânsă");
     expect(panel?.querySelector(".floorAnswer")).toBeNull();
   });
 
@@ -287,9 +305,9 @@ describe("the owner's page shows a floor answer as an answer (§14.4.4)", () => 
     mocks.readAnswerStory.mockResolvedValue(storyFixture("READY"));
     mocks.readAnswerDisclosure.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 500, "boom"));
     const container = await mount(owner({ answer: FLOOR_ANSWER, initialFloor: null }));
-    const panel = container.querySelector<HTMLElement>("section.storyPanel");
+    const panel = container.querySelector<HTMLElement>("section.cl-story[data-story-status]");
     expect(panel?.getAttribute("data-story-status")).toBe("READY");
-    expect(panel?.querySelector(".storyPanelLabel")?.textContent).toBe("Decizie strânsă");
+    expect(panel?.querySelector(".trayTop .tag")?.textContent).toBe("Decizie strânsă");
   });
 
   it("tells both drawers when the page shows a floor (fix round 1)", () => {
@@ -362,7 +380,7 @@ describe("the public page shows the same floor answer, in the question's languag
     const container = await overview(THIN_FLOOR);
     expect(container.querySelector("#public-verdict-label")).toBeNull();
     expect(container.textContent).not.toContain("Decizie strânsă");
-    const text = container.querySelector(".v4PubAnswer")!;
+    const text = container.querySelector("[data-public-answer]")!;
     expect(text.querySelector(".floorAnswer")?.getAttribute("lang")).toBe("ro");
     expect(text.querySelector(".floorAnswerLead")?.textContent).toBe(words(publicRomanian, "public.story.floorLead"));
     expect(text.querySelector(".floorAnswerStatement")?.textContent).toBe(LEADING.claim);
@@ -407,7 +425,11 @@ describe("the public page shows the same floor answer, in the question's languag
   it("wires the snapshot's floor into the public page's answer (components/v4/V4PublicPage.tsx, public-d1 A)", () => {
     const source = readFileSync(resolve(process.cwd(), "apps/ui/components/v4/V4PublicPage.tsx"), "utf8");
     expect(source).toMatch(/resolveFloor\(publicFloorHost\(debate\.answer\), debate\.floor\)/);
-    expect(source).toMatch(/<FloorAnswer view=\{floorView\} showLabel=\{false\} \/>/);
+    // The redesign: the floor is drawn in the answer's own type on the slab (its statement the headline), keeping
+    // FloorAnswer's parts (lead, statement, thin-basis note) and no label pill.
+    expect(source).toMatch(/className="pd-contents floorAnswer"/);
+    expect(source).toMatch(/className="pd-ansH floorAnswerStatement"/);
+    expect(source).not.toMatch(/floorAnswerLabel/);
   });
 });
 
@@ -448,7 +470,7 @@ describe("a public node pill never names an owner-only stop cause", () => {
     );
     await act(async () => container.querySelector<HTMLButtonElement>("[data-test-read]")!.click());
     await flush();
-    const pill = container.querySelector<HTMLElement>('.drawerConditionPill[title="ENVELOPE_EXHAUSTED"]');
+    const pill = container.querySelector<HTMLElement>('[data-condition-pill][title="ENVELOPE_EXHAUSTED"]');
     expect(pill?.textContent).toBe("Ended early");
     expect(container.textContent).not.toContain("problem with an AI service");
     expect(container.textContent).not.toContain("to stay within budget");

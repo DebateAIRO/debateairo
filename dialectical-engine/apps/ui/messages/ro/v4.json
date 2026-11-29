@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "Combinați",
   "v4.digPaths.keepApart": "Păstrați-le separate",
   "v4.digPaths.full": "O aprofundare cercetează cel mult 7 căi. Combinați două elemente din selecție sau eliminați unul.",
-  "v4.digPaths.ownTooLong": "Opinia dumneavoastră este prea lungă pentru o cale. Scrieți-o în mai puțin de 1.000 de caractere."
+  "v4.digPaths.ownTooLong": "Opinia dumneavoastră este prea lungă pentru o cale. Scrieți-o în mai puțin de 1.000 de caractere.",
+  "v4.report.onThisPage": "Pe această pagină",
+  "v4.report.asideLabel": "Acest raport",
+  "v4.investigation.versionWrittenLine": "Versiunea {n}, scrisă pe {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Până la {percent}% din cota de azi. Vă puteți încheia în continuare raportul.",
+  "v4.dig.shareLine.PERSON_WEEK": "Până la {percent}% din cota acestei săptămâni. Vă puteți încheia în continuare raportul.",
+  "v4.dig.shareLine.PERSON_MONTH": "Până la {percent}% din cota acestei luni. Vă puteți încheia în continuare raportul.",
+  "v4.public.ownKnowledge": "Din cunoștințele proprii ale modelelor IA, verificat de un al doilea model IA",
+  "v4.public.signedOut.logIn": "Autentificare",
+  "v4.public.source.opens": "Se deschide într-o filă nouă",
+  "v4.public.openQuestions": "Întrebări deschise"
 }

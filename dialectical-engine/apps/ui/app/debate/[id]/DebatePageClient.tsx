@@ -1,9 +1,7 @@
 "use client";
-import { AccountMenu } from "@/components/AccountMenu";
 import { fundingFailureMessage } from "@/lib/billing/fundingFailure";
 import { focusIsLost } from "@/lib/focusGuard";
 
-import { AiNotice } from "@/components/AiNotice";
 import { RESET_TIME_MARK, ResetSentence } from "@/components/billing/ResetSentence";
 import debateChromeEnglish from "@/messages/en/debateChrome.json";
 import debateDrawersEnglish from "@/messages/en/debateDrawers.json";
@@ -13,7 +11,7 @@ import composeEnglish from "@/messages/en/compose.json";
 import homeEnglish from "@/messages/en/home.json";
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import {
   COOKIE_SESSION_MARKER,
@@ -42,11 +40,6 @@ import {
 } from "@/lib/v3/adapter";
 import { buildAnswerExport, type AnswerExport } from "@/lib/v3/answerExport";
 import { projectCanvasCensus } from "@/lib/v3/census";
-import {
-  measureDebateHeaderCollapse,
-  observeDebateHeaderFit,
-  readDebateHeaderGeometry
-} from "@/lib/debateHeaderOverflow";
 import { classifyTokenUnlockFailure } from "@/lib/v3/tokenUnlock";
 import { requestFailureMessage } from "@/lib/v3/requestFailure";
 import { announceNewerVersion, newerVersionReasonOf } from "@/lib/v3/releaseWatch";
@@ -62,22 +55,16 @@ import {
   type LiveRunState } from "@/lib/v3/liveEvents";
 import { AnswerHonestyDrawer } from "@/components/AnswerHonestyDrawer";
 import type {
-  AdaptiveDepthDryRunItem,
   DebateAdaptiveDepthDryRunResponse,
   DebateDetail,
   DebateNode,
   DebateScoringResponse,
-  DepthPressure,
-  InvestigationAction,
   LifecycleDecision,
   NodeScoringPayload,
-  RecommendedInvestigation,
   SingleShotResult
 } from "@/lib/types";
 
-import { BrandMark } from "@/components/TopBar";
 import { DebateCanvas } from "@/components/DebateCanvas";
-import { RecommendedInvestigations } from "@/components/RecommendedInvestigations";
 import { DebateThread } from "@/components/DebateThread";
 import { DebateSplit } from "@/components/DebateSplit";
 import { DebateMap } from "@/components/DebateMap";
@@ -95,45 +82,33 @@ import { NodeDetailDrawer } from "@/components/NodeDetailDrawer";
 import { ChallengePopover } from "@/components/ChallengePopover";
 import { InvestigationDrawer } from "@/components/InvestigationDrawer";
 import { GuideModal } from "@/components/GuideModal";
-import { ModeToggle } from "@/components/ModeToggle";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { localeDirection, questionLocale as questionLocaleOf } from "@/lib/i18n/questionLocale";
 import { DebateTextLocaleProvider } from "@/components/debateTextLang";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { Toast } from "@/components/Toast";
-import { AlsoRaisedList } from "@/components/AlsoRaisedList";
+import { AlsoRaisedPanel } from "@/components/AlsoRaisedList";
+import { Beam, I, Says, Spot, State, cx, type IconName, type TileKind } from "@/components/ui/kit";
+import { fellPositionsOf } from "@/lib/v4/trust";
 import { PositionTitlesContext, type PositionTitles } from "@/components/PositionTitle";
 import { positionTitlesFrom } from "@/lib/v3/mapView";
 import {
   PublicationControl,type PrivateDeletionStatus
 } from "@/components/PublicationControl";
 import { CheckRemovalNotice, useCrisisCountryHint } from "@/components/CheckRemovalNotice";
-import { ScoringErrorBoundary } from "@/components/ScoringErrorBoundary";
-import { computeLean, countClaims, renderStateOf, treeDepth } from "@/lib/debatePresentation";
+import { computeLean, renderStateOf } from "@/lib/debatePresentation";
 import type { PopoverState } from "@/lib/scrutiny";
 import { isComplete, statusLabel } from "@/lib/format";
 import {
   formatScoringVisibilityState,
-  indexScoringResponse,
-  selectStrongestUnresolvedScoringIssue,
-  summarizeScoringFatalFlags,
-  summarizeScoringHoles
+  indexScoringResponse
 } from "@/lib/scoringResponse";
 import type {
-  DebateScoringFatalFlagSummary,
-  DebateScoringHoleSummary,
-  DebateScoringUnresolvedIssue,
   ScoringVisibilityState
 } from "@/lib/scoringResponse";
-import { formatScoringConfidenceCopy, formatScoringStatusCopy } from "@/lib/scoringStatusCopy";
 import { useDialogSurface } from "@/components/dialogSurface";
 import { useSelectionChallenge } from "@/lib/useSelectionChallenge";
-
-function DebateLocaleAndModeControls() {
-  return <><LanguageSwitcher /><ModeToggle compact /></>;
-}
 
 export function debateAfterRunTerminalFailure(debate: DebateDetail, reason: string): DebateDetail {
   return {
@@ -366,13 +341,6 @@ function nodeFocusTarget(nodeId: string): HTMLElement | null {
   return card?.querySelector<HTMLElement>("button:not([disabled]), a[href]") ?? null;
 }
 
-/** The width at which globals.css hides the header's inline actions whatever the fit says. */
-const PHONE_WIDTH_QUERY = "(max-width: 640px)";
-
-function phoneWidth(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia(PHONE_WIDTH_QUERY).matches;
-}
-
 function hasHighPriorityScoringIssue(scoring: NodeScoringPayload): boolean {
   const highImpact = scoring.scores.impact >= 0.7;
   return (
@@ -396,47 +364,11 @@ function matchesScoreAwareFilter(scoring: NodeScoringPayload, filter: ScoreAware
   return true;
 }
 
-function collectRecommendedInvestigations(response: DebateScoringResponse | null): RecommendedInvestigation[] {
-  return (response?.items ?? []).flatMap((item) => item.recommended_investigations ?? []);
-}
 
-function formatAdaptiveDepthAction(
-  action: InvestigationAction | null,
-  catalog: MessageCatalog = debateChromeEnglish
-): string {
-  switch (action) {
-    case "challenge": return t(catalog, "debateChrome.adaptiveDepth.action.challenge");
-    case "support": return t(catalog, "debateChrome.adaptiveDepth.action.support");
-    case "find_evidence": return t(catalog, "debateChrome.adaptiveDepth.action.findEvidence");
-    case "decompose": return t(catalog, "debateChrome.adaptiveDepth.action.decompose");
-    case "ask_user": return t(catalog, "debateChrome.adaptiveDepth.action.askUser");
-    case null: return t(catalog, "debateChrome.adaptiveDepth.action.review");
-  }
-}
 
-function formatAdaptiveDepthReason(reason: string): string {
-  return reason.replace(/_/g, " ");
-}
 
-function formatAdaptiveDepthPressure(
-  pressure: DepthPressure,
-  catalog: MessageCatalog = debateChromeEnglish
-): string {
-  switch (pressure) {
-    case "low": return t(catalog, "debateChrome.adaptiveDepth.pressure.low");
-    case "medium": return t(catalog, "debateChrome.adaptiveDepth.pressure.medium");
-    case "high": return t(catalog, "debateChrome.adaptiveDepth.pressure.high");
-  }
-}
 
-function formatAdaptiveDepthScore(score: number): string {
-  const percent = Math.max(0, Math.min(100, Math.round(score * 100)));
-  return `${percent}%`;
-}
 
-function compactNodeId(nodeId: string): string {
-  return nodeId.length > 13 ? `${nodeId.slice(0, 8)}...` : nodeId;
-}
 
 function adaptiveDepthDryRunStateFromPayload(
   payload: DebateAdaptiveDepthDryRunResponse,
@@ -499,42 +431,34 @@ function localizedAnswerExport(
   }
 }
 
+/**
+ * What the page says while the debate has not arrived yet: the stage it is at (connecting, planning, debating,
+ * composing), and when the live connection dropped, when it reconnects. The design shows no numbers about a debate, so
+ * the old "{settled} of {total} nodes" part is gone.
+ */
 function localizedPendingProgressCopy(
   live: LiveRunState,
   stream: StreamState,
   catalog: MessageCatalog,
   locale: string
-): string {
+): { title: string; note: string | null } {
   const total = live.nodeOrder.length;
-  const settled = live.nodeOrder.filter((ref) => {
-    const lifecycle = live.nodes[ref]?.lifecycle;
-    return lifecycle === "scored" || lifecycle === "complete";
-  }).length;
   const noEvidence = live.runPhase === "idle" && total === 0;
   if (stream.status === "connecting" && noEvidence) {
-    return t(catalog, "debateChrome.progress.connecting");
+    return { title: t(catalog, "debateChrome.progress.connecting"), note: null };
   }
-
-  const parts: string[] = [];
-  if (live.servePhase === "composing" || live.servePhase === "conformance") {
-    parts.push(t(catalog, "debateChrome.progress.composing"));
-  } else if (total > 0) {
-    parts.push(t(catalog, "debateChrome.progress.debating"));
-  } else {
-    parts.push(t(catalog, live.runPhase === "planning"
-      ? "debateChrome.progress.planning"
-      : "debateChrome.progress.accepted"));
-  }
-  if (total > 0) {
-    parts.push(settled > 0
-      ? tPlural(catalog, "debateChrome.progress.nodesSettled", total, locale, { settled, total })
-      : tPlural(catalog, "debateChrome.progress.nodesInPlay", total, locale, { total }));
-  }
-  if (stream.status === "reconnecting") {
-    const seconds = Math.max(1, Math.round((stream.retryInMs ?? 1000) / 1000));
-    parts.push(tPlural(catalog, "debateChrome.progress.reconnecting", seconds, locale, { seconds }));
-  }
-  return t(catalog, "debateChrome.progress.summary", { parts: parts.join(" — ") });
+  const stage = live.servePhase === "composing" || live.servePhase === "conformance"
+    ? t(catalog, "debateChrome.progress.composing")
+    : total > 0
+      ? t(catalog, "debateChrome.progress.debating")
+      : t(catalog, live.runPhase === "planning" ? "debateChrome.progress.planning" : "debateChrome.progress.accepted");
+  const seconds = Math.max(1, Math.round((stream.retryInMs ?? 1000) / 1000));
+  return {
+    title: t(catalog, "debateChrome.progress.summary", { parts: stage }),
+    note: stream.status === "reconnecting"
+      ? tPlural(catalog, "debateChrome.progress.reconnecting", seconds, locale, { seconds })
+      : null
+  };
 }
 
 function localizedScoringVisibility(
@@ -793,7 +717,10 @@ export default function DebatePageClient({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
-  const [replayNonce, setReplayNonce] = useState(0);
+  // The view a person chose rises once as it arrives (design `fresh`); the first one arrives with the page.
+  const [viewSwitched, setViewSwitched] = useState(false);
+  // "Show set-aside paths": the page draws the box in its bar, the Tree reads it.
+  const [showSetAside, setShowSetAside] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   // anchorBottom lets the popover open below its anchor when there is no room above it; `part` is
@@ -810,14 +737,6 @@ export default function DebatePageClient({
   const toastTimer = useRef<number | null>(null);
   const canvasElRef = useRef<HTMLDivElement | null>(null);
   const drawerReturnFocusRef = useRef<HTMLElement | null>(null);
-  const debateHeaderRef = useRef<HTMLElement | null>(null);
-  const debateHeaderIdentityRef = useRef<HTMLDivElement | null>(null);
-  const debateHeaderClaimRef = useRef<HTMLDivElement | null>(null);
-  const debateHeaderTitleMeasureRef = useRef<HTMLSpanElement | null>(null);
-  const debateHeaderControlsRef = useRef<HTMLDivElement | null>(null);
-  const debateHeaderInlineActionsRef = useRef<HTMLDivElement | null>(null);
-  const debateHeaderOverflowRef = useRef<HTMLDetailsElement | null>(null);
-  const [headerActionsCollapsed, setHeaderActionsCollapsed] = useState(false);
   // The message or heading of a whole-page swap (deleted, held, fatal error, loading), for focus.
   const pageSwapFocusRef = useRef<HTMLElement | null>(null);
   const investigationReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -1189,6 +1108,8 @@ export default function DebatePageClient({
     answerVersion: answer?.answer_version
   });
   const storyLocaleReady = useStoryLocaleReady({ questionLocale, readQuestionLocale, storyLocale, hasAnswer: answer !== null });
+  // The positions the story says fell: the Tree and the Thread mark them "Didn't hold" (lib/v4/trust.ts, Decision B).
+  const fellNodeIds = useMemo(() => fellPositionsOf(story), [story]);
   // The floor answer (spec 2026-09-26 §14.4.4): a components-only answer whose
   // label the engine kept shows that label, "Our best answer:" and the leading
   // position's statement instead of the "Components-only…" line. The owner's
@@ -1260,7 +1181,7 @@ export default function DebatePageClient({
           gap.gap_ref,
           { user_input: gap.accepts_user_input && verbatim.length > 0 ? verbatim : null, human_steer_input: true }
         );
-        setHonestyActionState(`${accepted.status} · replay ${accepted.replay_handle}`);
+        setHonestyActionState(`${accepted.status}, replay ${accepted.replay_handle}`);
       } catch (failure) {
         setHonestyActionState(failure instanceof ContractHttpError ? failure.code : "NETWORK_FAILURE");
       }
@@ -1339,9 +1260,9 @@ export default function DebatePageClient({
           }
         : null;
   const synthesisMeta = synthesisDraft?.model_id
-    ? `${synthesisDraft.model_id}${synthesisDraft.worker_id ? ` · ${synthesisDraft.worker_id}` : ""}`
+    ? `${synthesisDraft.model_id}${synthesisDraft.worker_id ? `, ${synthesisDraft.worker_id}` : ""}`
     : debate?.synthesis
-      ? `${debate.synthesis.model_id}${debate.synthesis.worker_name ? ` · ${debate.synthesis.worker_name}` : ""}`
+      ? `${debate.synthesis.model_id}${debate.synthesis.worker_name ? `, ${debate.synthesis.worker_name}` : ""}`
       : "";
 
   const singleShotResult = isSingleShotResult(debate?.config?.single_shot_result)
@@ -1405,145 +1326,6 @@ export default function DebatePageClient({
         debate.agent_runs.length)
   );
 
-  useLayoutEffect(() => {
-    const header = debateHeaderRef.current;
-    const identity = debateHeaderIdentityRef.current;
-    const claim = debateHeaderClaimRef.current;
-    const titleMeasure = debateHeaderTitleMeasureRef.current;
-    const controls = debateHeaderControlsRef.current;
-    const inlineActions = debateHeaderInlineActionsRef.current;
-    if (!header || !identity || !claim || !titleMeasure || !controls || !inlineActions) return;
-
-    const measureHeaderFit = () => {
-      const geometry = readDebateHeaderGeometry({
-        header,
-        identity,
-        claim,
-        titleMeasure,
-        controls
-      }, (element) => window.getComputedStyle(element));
-      const fit = measureDebateHeaderCollapse(geometry);
-      setHeaderActionsCollapsed(fit.collapse);
-    };
-
-    measureHeaderFit();
-    // Same guard CanvasViewport already applies: environments without
-    // ResizeObserver still get the one-shot measurement above, they just do
-    // not get live re-measurement.
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measureHeaderFit);
-    return observeDebateHeaderFit({
-      observer,
-      targets: [header, titleMeasure, inlineActions],
-      resizeTarget: window,
-      measure: measureHeaderFit
-    });
-  }, [answerExport.available, completionReason, debate?.status, debate?.topic, hasArtifacts, hasTree]);
-
-  // Keyboard audit 2026-11-12: the header shows its actions either inline or in the "⋯" menu, and
-  // CSS hides the other copy. When the copy holding focus is hidden, focus moves to its twin (same
-  // aria-label) in the copy now shown, or to the menu's summary when the menu is closed.
-  const handOffHeaderFocus = useCallback((overflowShown: boolean) => {
-    const inlineActions = debateHeaderInlineActionsRef.current;
-    const overflow = debateHeaderOverflowRef.current;
-    const active = document.activeElement;
-    if (!inlineActions || !overflow || !(active instanceof HTMLElement)) return;
-    const label = active.getAttribute("aria-label");
-    const twinIn = (scope: Element) =>
-      label === null ? null : scope.querySelector<HTMLElement>(`.debateOverflowAction[aria-label="${label.replace(/["\\]/g, "\\$&")}"]`);
-    if (overflowShown && inlineActions.contains(active)) {
-      ((overflow.open ? twinIn(overflow) : null) ?? overflow.querySelector<HTMLElement>(":scope > summary"))?.focus();
-    } else if (!overflowShown && overflow.contains(active)) {
-      overflow.open = false;
-      (twinIn(inlineActions) ?? inlineActions.querySelector<HTMLElement>("a[href], button"))?.focus();
-    }
-  }, []);
-  const headerCollapsedRef = useRef<boolean | null>(null);
-  useLayoutEffect(() => {
-    const before = headerCollapsedRef.current;
-    headerCollapsedRef.current = headerActionsCollapsed;
-    // Not on mount: nothing in the header holds focus yet.
-    if (before === null || before === headerActionsCollapsed) return;
-    handOffHeaderFocus(headerActionsCollapsed || phoneWidth());
-  }, [handOffHeaderFocus, headerActionsCollapsed]);
-  // At 640px and below the inline copy is hidden whatever the fit says (globals.css), so crossing
-  // that width (a phone turned, browser zoom) hands focus over too.
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const phone = window.matchMedia(PHONE_WIDTH_QUERY);
-    const onChange = () => handOffHeaderFocus(phone.matches || headerCollapsedRef.current === true);
-    phone.addEventListener?.("change", onChange);
-    return () => phone.removeEventListener?.("change", onChange);
-  }, [handOffHeaderFocus]);
-
-  // Keyboard audit round 4 (2026-11-12): a dialog opened from a header action (How it works, Workspace, Honesty)
-  // returns focus to its opener on close. If the header refitted while it was open (a run settling adds actions, a
-  // zoom, a resize), that opener is now the copy CSS hides, which the browser will not focus. Focus then goes to the
-  // copy shown: the ⋯ summary, or the same action inline. The action used is kept at the click, since an item of the
-  // ⋯ menu hands focus to the summary before it acts.
-  const headerDialogOpenerRef = useRef<HTMLElement | null>(null);
-  const openFromHeader = useCallback(
-    (open: (value: boolean) => void) => (event: MouseEvent<HTMLElement>) => {
-      headerDialogOpenerRef.current = event.currentTarget;
-      open(true);
-    },
-    []
-  );
-  const headerDialogOpen = guideOpen || workspaceOpen || honestyOpen;
-  const headerDialogWasOpenRef = useRef(headerDialogOpen);
-  useEffect(() => {
-    const wasOpen = headerDialogWasOpenRef.current;
-    headerDialogWasOpenRef.current = headerDialogOpen;
-    if (!wasOpen || headerDialogOpen) return;
-    const used = headerDialogOpenerRef.current;
-    headerDialogOpenerRef.current = null;
-    const inlineActions = debateHeaderInlineActionsRef.current;
-    const overflow = debateHeaderOverflowRef.current;
-    if (used === null || inlineActions === null || overflow === null) return;
-    const overflowShown = headerCollapsedRef.current === true || phoneWidth();
-    const hiddenCopy: Element = overflowShown ? inlineActions : overflow;
-    const active = document.activeElement;
-    // Only focus the dialog's close put on the hidden copy, or lost: never focus that is somewhere real.
-    if (!(active instanceof Element && hiddenCopy.contains(active)) && !focusIsLost()) return;
-    if (overflowShown) {
-      overflow.open = false;
-      overflow.querySelector<HTMLElement>(":scope > summary")?.focus();
-      return;
-    }
-    const label = used.getAttribute("aria-label");
-    const twin = label === null ? null
-      : inlineActions.querySelector<HTMLElement>(`.debateOverflowAction[aria-label="${label.replace(/["\\]/g, "\\$&")}"]`);
-    (twin ?? inlineActions.querySelector<HTMLElement>("a[href], button"))?.focus();
-  }, [headerDialogOpen]);
-
-  // Keyboard audit round 4 (2026-11-12): at 640px and below the view switch is drawn on its own row under the
-  // header's other controls (globals.css, `order: 10`), so the page puts it after them there and Tab follows what is
-  // seen. False on the server and the first client render, as on a computer; CSS draws it the same either way.
-  // Crossing that width moves the switch in the page, so a button of it that had focus is given focus again; where
-  // the person was is read before the state changes.
-  const [phoneHeader, setPhoneHeader] = useState(false);
-  const viewSwitchFocusRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const phone = window.matchMedia(PHONE_WIDTH_QUERY);
-    const sync = () => {
-      const active = document.activeElement;
-      const buttons = [...(debateHeaderRef.current?.querySelectorAll<HTMLElement>(".segment button") ?? [])];
-      const index = active instanceof HTMLElement ? buttons.indexOf(active) : -1;
-      viewSwitchFocusRef.current = index === -1 ? null : index;
-      setPhoneHeader(phone.matches);
-    };
-    sync();
-    phone.addEventListener?.("change", sync);
-    return () => phone.removeEventListener?.("change", sync);
-  }, []);
-  useLayoutEffect(() => {
-    const index = viewSwitchFocusRef.current;
-    viewSwitchFocusRef.current = null;
-    if (index === null || !focusIsLost()) return;
-    debateHeaderRef.current?.querySelectorAll<HTMLElement>(".segment button")[index]?.focus();
-  }, [phoneHeader]);
-
   // Keyboard audit 2026-11-12: the page replaces itself whole (a private debate deleted, the run
   // held for the check, a fatal error, the debate gone) and the control that held focus goes with
   // it. The deleted screen always takes focus, as the step that asked for it; the others take it
@@ -1592,22 +1374,6 @@ export default function DebatePageClient({
         .map((scoring) => scoring.node_id)
     );
   }, [scoreAwareFilter, scoringByNodeId, scoringErrorsByNodeId]);
-  const debateRecommendations = useMemo(
-    () => collectRecommendedInvestigations(scoringState.data),
-    [scoringState.data]
-  );
-  const scoringHolesSummary = useMemo(
-    () => summarizeScoringHoles(scoringState.data),
-    [scoringState.data]
-  );
-  const scoringFatalFlagsSummary = useMemo(
-    () => summarizeScoringFatalFlags(scoringState.data),
-    [scoringState.data]
-  );
-  const strongestUnresolvedScoringIssue = useMemo(
-    () => selectStrongestUnresolvedScoringIssue(scoringState.data),
-    [scoringState.data]
-  );
   const scoringVisibility = useMemo(() => {
     const visibility = formatScoringVisibilityState({
         enabled: true,
@@ -1659,10 +1425,7 @@ export default function DebatePageClient({
     setView("split");
   }
 
-  function replayGeneration() {
-    setReplayNonce((nonce) => nonce + 1);
-    showToast(t(debateChromeCatalog, "debateChrome.toast.replayingGeneration"));
-  }
+
 
   function openChallenge(node: DebateNode, anchor: HTMLElement, text = "") {
     if (publicMode) return;
@@ -1717,545 +1480,395 @@ export default function DebatePageClient({
     setActionToken(null);
   }
 
-  function scoringStatusMessage(): string | null {
-    return formatScoringStatusCopy({
-      enabled: true,
-      scoringStatus: scoringState.status,
-      refreshStatus: scoringRefreshState.status,
-      responseStatus: scoringState.data?.status,
-      reason: scoringState.data?.reason,
-      error: scoringRefreshState.error || scoringState.error,
-      cacheHit: scoringState.data?.cache?.hit,
-      staleReason: scoringState.data?.cache?.stale?.reason,
-      checkedAt: scoringState.data?.model_metadata?.checked_at,
-      provider: scoringState.data?.model_metadata?.provider,
-      model: scoringState.data?.model_metadata?.model,
-      composeCatalog
-    }, debateChromeCatalog);
-  }
 
+
+  // The page is the design's classic workspace (build/app/screens/15-classic.js): the debate's head row under the
+  // layout's one top bar, the answer, the four views as tabs, the Visibility card last. Every whole-page swap below is a
+  // page that says one thing: the design's statement card (kit.says) in the narrow column.
   // Fatal dead-end ONLY for a definitive error with no data. A transient SSR
   // failure never reaches here: it leaves error null (pending), so it falls
   // through to the loading/connecting state below and the client retries.
+  const libraryLink = <Link className="btn out" href="/">{t(chromeCatalog, "chrome.library")}</Link>;
+  // The page that takes the place of the debate holds focus on its heading, or for an error on the card itself
+  // (keyboard audit 2026-11-12): the ref goes to that element.
+  const swapRef = (element: HTMLElement | null) => { pageSwapFocusRef.current = element; };
   if (privateDeletionStatus!==null) {
     return (
-      <div className="screen scroll" id="page-content" tabIndex={-1}><div className="screenInner narrow">
-        <p className="eyebrow">{t(debateChromeCatalog, "debateChrome.privateDebate")}</p>
-        <h1 tabIndex={-1} ref={(element) => { pageSwapFocusRef.current = element; }}>{privateDeletionStatus==="CLEANED"
-          ? t(debateChromeCatalog, "debateChrome.privateDebateDeleted")
-          : t(debateChromeCatalog, "debateChrome.privateDebateDeletionProcessing")}</h1>
-        <p role="status">{privateDeletionStatus==="CLEANED"
-          ? t(debateChromeCatalog, "debateChrome.privateDebateDeletedDetail")
-          : t(debateChromeCatalog, "debateChrome.privateDebateDeletionProcessingDetail")}</p>
-        <Link className="btn" href="/">{t(debateChromeCatalog, "debateChrome.backToLibrary")}</Link>
-      </div></div>
+      <div className="main narrow cl-page" id="page-content" tabIndex={-1}>
+        <div className="cl-nf">
+          <SwapCard icon="trash" kind="done" tag="h1" focus="heading" focusRef={swapRef}
+            label={t(debateChromeCatalog, "debateChrome.privateDebate")}
+            title={privateDeletionStatus==="CLEANED"
+              ? t(debateChromeCatalog, "debateChrome.privateDebateDeleted")
+              : t(debateChromeCatalog, "debateChrome.privateDebateDeletionProcessing")}
+            more={<p className="t2" role="status">{privateDeletionStatus==="CLEANED"
+              ? t(debateChromeCatalog, "debateChrome.privateDebateDeletedDetail")
+              : t(debateChromeCatalog, "debateChrome.privateDebateDeletionProcessingDetail")}</p>}
+            acts={libraryLink} />
+        </div>
+      </div>
     );
   }
+  const aiLine = (
+    <p className="ainote cl-ai" role="note" aria-label={t(homeCatalog, "home.aiDisclosure")}>
+      <span className="aiBadge" aria-hidden="true">AI</span>
+      <span>
+        {t(debateChromeCatalog, "debateChrome.aiNoticeLine")}{" "}
+        <a className="link" href="/ai-transparency" target="_blank" rel="noopener noreferrer"
+          aria-label={t(homeCatalog, "home.aiLinkLabel")}>{t(homeCatalog, "home.aiLink")}</a>
+      </span>
+    </p>
+  );
   if (held || removedByCheck) {
-    // Keyboard audit round 4 (2026-11-12): the same two providers and keys as the full page below, so releasing the
-    // hold keeps the header's controls (account menu, language, theme) instead of rebuilding them under focus.
+    // Keyboard audit round 4 (2026-11-12): the same two providers as the full page below, so releasing the hold keeps
+    // what is around the page instead of rebuilding it under focus.
     return <PositionTitlesContext.Provider value={positionTitles}>
     <DebateTextLocaleProvider value={readQuestionLocale ?? storyLocale}>
-    <div className="debateView">
-      {removedByCheck ? null : <h1 className="srOnly" lang={readQuestionLocale ?? storyLocale}
-        dir={localeDirection(readQuestionLocale ?? storyLocale)}>{debate?.topic}</h1>}
-      <header key="debateTopBar" className="debateTopBar" data-debate-reference-chrome>
-        <div className="debateTopIdentityRow">
-          <BrandMark />
-          <span className="debateTopDivider" aria-hidden />
-          {removedByCheck ? null : <div className="debateTopClaim"><span className="debateTopTitle">{debate?.topic}</span></div>}
+    <div className="main wide cl-page">
+      <header className="cl-head" id="page-content" tabIndex={-1} data-debate-reference-chrome>
+        <div className="stack g12">
+          {removedByCheck ? null : <h1 className="h-page" lang={readQuestionLocale ?? storyLocale}
+            dir={localeDirection(readQuestionLocale ?? storyLocale)}>{debate?.topic}</h1>}
         </div>
-        <div className="debateTopControlRow"><AccountMenu key="accountMenu" catalog={chromeCatalog} /><DebateLocaleAndModeControls key="localeAndMode" /></div>
+        <div className="cl-tools" />
+        {aiLine}
       </header>
-      <div className="debateAiDisclosure" id="page-content" tabIndex={-1}>
-        <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} body={t(debateChromeCatalog, "debateChrome.aiNotice")} />
-      </div>
-      {removedByCheck ? null : <p className="heldMobileQuestion" lang={readQuestionLocale ?? storyLocale}
-        dir={localeDirection(readQuestionLocale ?? storyLocale)}>{debate?.topic}</p>}
       {removedByCheck
         ? <CheckRemovalNotice catalog={homeCatalog} locale={locale} countryHint={crisisCountryHint} onClose={() => window.location.assign("/?tab=yours")} />
-        : <p role="status" className="checkingNotice" tabIndex={-1} ref={(element) => { pageSwapFocusRef.current = element; }}>{t(publicCatalog, "public.publication.checkingDebate")}</p>}
+        // A content check is really running on the debate, so the card's ring turns (design kit.spot run).
+        : <SwapCard icon="shield" kind="tell" run h="h-sec" className="checkingNotice" tag="p" role="status"
+            focus="heading" focusRef={swapRef} title={t(publicCatalog, "public.publication.checkingDebate")} />}
     </div>
     </DebateTextLocaleProvider>
     </PositionTitlesContext.Provider>;
   }
   if (error && !debate) {
+    const [errorTitle, errorText] = firstSentenceAndRest(error);
     return (
-      <div className="screen scroll" id="page-content" tabIndex={-1}>
-        <div className="screenInner narrow">
-          <div className="error" role="alert" tabIndex={-1} ref={(element) => { pageSwapFocusRef.current = element; }}>{error}</div>
-          <Link className="btn" href="/" style={{ marginTop: 16 }}>
-            {t(debateChromeCatalog, "debateChrome.backToLibrary")}
-          </Link>
+      <div className="main narrow cl-page" id="page-content" tabIndex={-1}>
+        <div className="cl-nf">
+          <SwapCard icon="warn" kind="bad" h="h-sec" role="alert" className="error" focus="card" focusRef={swapRef}
+            title={errorTitle} text={errorText} acts={libraryLink} />
         </div>
       </div>
     );
   }
   if (!debate) {
     // Final fix wave W3: once the stream is offline for good, the reload note speaks; no progress line stays under it.
+    const pending = initialPending ? localizedPendingProgressCopy(live, streamState, debateChromeCatalog, locale) : null;
     return (
-      <div className="screen scroll" id="page-content" tabIndex={-1}>
-        <div className="screenInner narrow">
-          {streamState.status === "offline" ? null : (
-            <p className="muted" role="status" tabIndex={-1} ref={(element) => { pageSwapFocusRef.current = element; }}>
-              {initialPending
-                ? localizedPendingProgressCopy(live, streamState, debateChromeCatalog, locale)
-                : t(debateChromeCatalog, "debateChrome.loading")}
-            </p>
-          )}
-        </div>
+      <div className="main narrow cl-page" id="page-content" tabIndex={-1}>
+        {streamState.status === "offline" ? null : (
+          <div className="cl-nf">
+            <SwapCard icon="chat" run h="h-sec" tag="p" role="status" focus="heading" focusRef={swapRef}
+              title={pending === null ? t(debateChromeCatalog, "debateChrome.loading") : pending.title}
+              text={pending?.note ?? null} />
+          </div>
+        )}
       </div>
     );
   }
 
-  const statusKind = complete ? "pillOk" : generating ? "pillGen" : "";
+  const failed = (debate.status || "").toLowerCase() === "failed" || debate.run_state === "FAILED";
   const runStatusText = statusLabel(debate.run_state ?? debate.status, timeCatalog);
+  // What state the debate is in, as the design's state line: done, running (with what it is doing), failed, waiting.
+  const stateKind: "done" | "run" | "bad" | "wait" = complete ? "done" : failed ? "bad" : generating
+    ? (debate.run_state === "WAITING" || debate.run_state === "QUEUED" ? "wait" : "run") : "wait";
+  const stateExtra = completionReason !== null
+    ? <span role="status" title={completionReason}>{completionReason}</span>
+    : generating && progress.pct !== null && progress.label !== "" ? progress.label : null;
   // The debate's own text (topic, claims, arguments) is tagged with the language it was argued
   // in, so a screen reader reads it in that language's voice (components/debateTextLang.tsx).
   const debateTextLocale = readQuestionLocale ?? storyLocale;
   const debateTextDir = localeDirection(debateTextLocale);
-  const scoringStatusText = scoringStatusMessage();
-  const scoringConfidenceText = formatScoringConfidenceCopy(debateChromeCatalog);
-  const scoringInsightsExpandable = scoringState.status === "loaded" && scoringByNodeId.size > 0;
-  // At 640px and below the switch is drawn on its own row under the header's other controls, so it comes after them
-  // in the page too (keyboard audit round 4); on a computer it keeps its place between the scoring pill and the menu.
-  const viewSwitch = hasTree ? (
-    <div className="segment" role="group" aria-label={t(chromeCatalog, "chrome.view")}>
-      {publicMode && publicOverview ? (
-        <button type="button" aria-pressed={view === "overview"} onClick={() => setView("overview")}>
-          {t(chromeCatalog, "chrome.overview")}
-        </button>
-      ) : null}
-      <button type="button" aria-pressed={view === "thread"} onClick={() => setView("thread")}>
-        {t(chromeCatalog, "chrome.thread")}
-      </button>
-      <button
-        type="button"
-        aria-pressed={view === "split"}
-        onClick={() => {
-          setFocusNodeId((current) => current ?? debate.tree?.children[0]?.id ?? debate.tree?.id ?? null);
-          setView("split");
-        }}
-      >
-        {t(chromeCatalog, "chrome.split")}
-      </button>
-      <button type="button" aria-pressed={view === "tree"} onClick={() => setView("tree")}>
-        {t(chromeCatalog, "chrome.tree")}
-      </button>
-      <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}>
-        {t(chromeCatalog, "chrome.map")}
-      </button>
+  // Each view has a small picture of how it lays the debate out, so a tab is known before it is read (design VIEWS).
+  const VIEW_TABS: ReadonlyArray<readonly [DebateView, string, ReactNode]> = [
+    ["tree", t(chromeCatalog, "chrome.tree"), <I.map key="i" />],
+    ["thread", t(chromeCatalog, "chrome.thread"), <svg key="i" className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 3.5h9M4.5 6v6.5h2M4.5 8.5h2M9 8.5h4.5M9 12.5h3" /></svg>],
+    ["split", t(chromeCatalog, "chrome.split"), <svg key="i" className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="3" width="5" height="10" rx="1.5" /><rect x="9" y="3" width="5" height="10" rx="1.5" /></svg>],
+    ["map", t(chromeCatalog, "chrome.map"), <svg key="i" className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="2.5" width="12" height="4" rx="1.2" /><rect x="2" y="9" width="5" height="4.5" rx="1.2" /><rect x="9.5" y="9" width="4.5" height="4.5" rx="1.2" /></svg>]
+  ];
+  const chooseView = (next: DebateView) => {
+    if (next === "split") setFocusNodeId((current) => current ?? debate.tree?.children[0]?.id ?? debate.tree?.id ?? null);
+    setViewSwitched(true);
+    setView(next);
+  };
+  // The "Show set-aside paths" box sits in the bar beside the tabs, on the Tree, once the debate is no longer running.
+  const setAsideBox = view === "tree" && !generating ? (
+    <label className={cx("chk", showSetAside && "on")}>
+      <input type="checkbox" className="srOnly" checked={showSetAside} onChange={(event) => setShowSetAside(event.currentTarget.checked)} />
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      <span>{t(chromeCatalog, "debateViews.showSetAsidePaths")}</span>
+    </label>
+  ) : null;
+  const viewBar = hasTree ? (
+    <div className="cl-bar">
+      <div className="tabs" role="group" aria-label={t(chromeCatalog, "chrome.view")}>
+        {publicMode && publicOverview ? (
+          <button type="button" className={cx("tab", view === "overview" && "on")} aria-pressed={view === "overview"} onClick={() => chooseView("overview")}>
+            <span>{t(chromeCatalog, "chrome.overview")}</span>
+          </button>
+        ) : null}
+        {VIEW_TABS.map(([id, label, icon]) => (
+          <button key={id} type="button" className={cx("tab", view === id && "on")} aria-pressed={view === id} onClick={() => chooseView(id)}>
+            {icon}<span>{label}</span>
+          </button>
+        ))}
+      </div>
+      {setAsideBox}
     </div>
   ) : null;
+  const openNode = (nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    setDetailNodeId(nodeId);
+  };
+  const challengeNodeId = popover?.nodeId ?? null;
+  // The place where the tree would be, as an open slot (design ClassicFailed `.cl-none`).
+  const noTree = (
+    <section className="cl-none" aria-label={t(chromeCatalog, "chrome.tree")}>
+      <span className="tile lg" aria-hidden="true"><I.map /></span>
+      <p className="t2">{t(debateChromeCatalog, "debateChrome.tree.notProduced")}</p>
+    </section>
+  );
+  const theView = hasTree && debate.tree ? (
+    view === "thread" ? (
+      <DebateThread
+        root={debate.tree}
+        expanded={expanded}
+        collapsed={collapsed}
+        scrutiny={scrutiny}
+        v3NodesById={v3NodeById ?? undefined}
+        openNodeId={detailNodeId}
+        challengeNodeId={challengeNodeId}
+        fellNodeIds={fellNodeIds}
+        onOpenNode={openNode}
+        {...challengeProps}
+        onToggleExpand={toggleExpand}
+        onToggleCollapse={toggleCollapse}
+        onProseSelect={onProseSelect}
+        miscCatalog={miscCatalog}
+        debateChromeCatalog={debateChromeCatalog}
+        composeCatalog={composeCatalog}
+      />
+    ) : view === "split" ? (
+      <DebateSplit
+        root={debate.tree}
+        focusNodeId={focusNodeId}
+        expanded={expanded}
+        scrutiny={scrutiny}
+        v3NodesById={v3NodeById ?? undefined}
+        openNodeId={detailNodeId}
+        challengeNodeId={challengeNodeId}
+        onFocus={setFocusNodeId}
+        onOpenNode={openNode}
+        {...challengeProps}
+        onToggleExpand={toggleExpand}
+        onProseSelect={onProseSelect}
+        miscCatalog={miscCatalog}
+        debateChromeCatalog={debateChromeCatalog}
+        composeCatalog={composeCatalog}
+      />
+    ) : view === "map" ? (
+      <DebateMap
+        root={debate.tree}
+        focusNodeId={focusNodeId}
+        onOpenSplit={openInSplit}
+        miscCatalog={miscCatalog}
+        debateChromeCatalog={debateChromeCatalog}
+        composeCatalog={composeCatalog}
+      />
+    ) : (
+      <DebateCanvas
+        root={debate.tree}
+        expanded={expanded}
+        selectedNodeId={selectedNodeId}
+        scrutiny={scrutiny}
+        scoringByNodeId={scoringByNodeId}
+        scoringErrorsByNodeId={scoringErrorsByNodeId}
+        scoreFilterNodeIds={scoreAwareFilterNodeIds}
+        v3NodesById={v3NodeById}
+        lowStrengthThreshold={lowStrengthThreshold}
+        showSetAside={showSetAside}
+        openNodeId={detailNodeId}
+        challengeNodeId={challengeNodeId}
+        fellNodeIds={fellNodeIds}
+        canvasRef={(el) => {
+          canvasElRef.current = el;
+        }}
+        onOpenNode={openNode}
+        {...challengeProps}
+        onToggleExpand={toggleExpand}
+        onProseSelect={onProseSelect}
+        miscCatalog={miscCatalog}
+        debateChromeCatalog={debateChromeCatalog}
+        composeCatalog={composeCatalog}
+      />
+    )
+  ) : singleShotResult ? (
+    <SingleShotMain result={singleShotResult} catalog={debateChromeCatalog} />
+  ) : generating ? (
+    // Nothing of the tree has arrived yet: the tray it will fill, with the thread of a debate that is really running.
+    <section className="tray cl-view cl-live" aria-label={t(chromeCatalog, "chrome.tree")}>
+      <Beam />
+      <p className="cl-building" role="status"><State kind="run">{t(debateChromeCatalog, "debateChrome.tree.building")}</State></p>
+    </section>
+  ) : noTree;
+  // "Also raised, not debated" (owner; the public page shows it in its own answer), in the question's language.
+  const alsoRaised = publicMode || !storyLocaleReady || mapView === null
+    ? null
+    : <AlsoRaisedPanel view={mapView} catalog={storyCatalog} locale={storyLocale} />;
+  // The answer: its story once there is one; before it (or with none), the composed answer on the same slab.
+  const answerArea = storyView !== null ? (
+    <StoryPanel view={storyView} catalog={storyCatalog} locale={storyLocale} alsoRaised={alsoRaised} />
+  ) : failed && !synthesisStreaming && !debate.synthesis ? null : (
+    <SynthesisPanel
+      ready={complete}
+      pending={generating}
+      streaming={synthesisStreaming}
+      structured={Boolean(
+        // UI-01: V3 supplies no strongest-pro/strongest-con projections, so
+        // a served answer with neither renders in V2's own verdict-led
+        // "structured" mode instead of two forever-"Pending" stance cards.
+        debate?.synthesis && !strongestCon.trim() && (synthesisSections.length > 0 || !strongestPro.trim())
+      )}
+      proClaim={strongestPro}
+      conClaim={strongestCon}
+      verdict={verdict}
+      verdictGate={
+        process.env.NEXT_PUBLIC_VERDICT_FIRST_UI === "true" ? debate.synthesis?.verdict_gate : undefined
+      }
+      meta={synthesisMeta}
+      lean={lean}
+      sections={synthesisSections}
+      floor={floorView}
+      catalog={debateDrawersCatalog}
+      title={t(storyCatalog, "public.story.panelTitle")}
+      titleLang={storyLocale}
+      after={alsoRaised === null ? null : <div className="cl-sub one">{alsoRaised}</div>}
+    />
+  );
+  // A debate that failed says so first, on the statement card; the place of a tree it never made is an open slot beside it.
+  // A tree that holds only the question is no tree: nothing was argued, so the slot stands beside the card and no view
+  // tabs follow (design ClassicFailed).
+  const failedBare = failed && (debate.tree?.children?.length ?? 0) === 0 && !singleShotResult;
+  const failure = failed && error ? (() => {
+    const [failTitle, failText] = firstSentenceAndRest(error);
+    return (
+      <div className={failedBare ? "cl-fail" : "cl-fail one"}>
+        <Says icon="warn" kind="bad" h="h-sec" role="alert" className="error"
+          title={failTitle} text={failText ?? undefined}
+          acts={<Link className="btn cta" href="/v4">{t(chromeCatalog, "chrome.startRound")}</Link>} />
+        {failedBare ? noTree : null}
+      </div>
+    );
+  })() : null;
+  const tools = (
+    <div className="cl-tools">
+      {publicMode ? <span className="tag">{t(chromeCatalog, "chrome.publicViewLocked")}</span> : null}
+      {hasArtifacts && !publicMode ? (
+        <button type="button" className="btn out sm" aria-label={t(chromeCatalog, "chrome.workspace")} onClick={() => setWorkspaceOpen(true)}>{t(chromeCatalog, "chrome.workspace")}</button>
+      ) : null}
+      {honestyAvailable ? (
+        <button type="button" className="btn out sm" aria-label={t(chromeCatalog, "chrome.honesty")} onClick={() => setHonestyOpen(true)}>{t(chromeCatalog, "chrome.honesty")}</button>
+      ) : null}
+      {answerExport.available ? (
+        <a className="btn out sm" href={answerExport.href} download={answerExport.filename} title={answerExport.label} aria-label={t(chromeCatalog, "chrome.export")} onClick={() => showToast(answerExport.toast)}>
+          <I.download />{t(chromeCatalog, "chrome.export")}
+        </a>
+      ) : null}
+      <button type="button" className="ibtn" aria-label={t(chromeCatalog, "chrome.howItWorks")} onClick={() => setGuideOpen(true)}><I.help /></button>
+    </div>
+  );
+  const viewPart = failure !== null && failedBare ? null : (
+    <>
+      {viewBar}
+      <div key={view} className={viewSwitched ? "rise" : undefined}>{theView}</div>
+    </>
+  );
   return (
     <PositionTitlesContext.Provider value={positionTitles}>
     <DebateTextLocaleProvider value={debateTextLocale}>
     <div
-      className="debateView"
+      className="main wide cl-page"
       data-public-mode={publicMode ? "true" : "false"}
       data-scoring-state={scoringState.status}
       data-scoring-enabled={true}
       data-scoring-visibility={scoringVisibility.kind}
       data-scoring-node-count={scoringByNodeId.size}
       data-adaptive-depth-dry-run-state={adaptiveDepthDryRunState.status}
-      data-actions-collapsed={headerActionsCollapsed ? "true" : "false"}
     >
-      <h1 className="srOnly" lang={debateTextLocale} dir={debateTextDir}>{debate.topic}</h1>
-      <p className="srOnly" role="status">
-        {runStatusText}
-      </p>
-      {/* ---- top bar ---- */}
-      <header key="debateTopBar" className="debateTopBar" data-debate-reference-chrome ref={debateHeaderRef}>
-        <div className="debateTopIdentityRow" ref={debateHeaderIdentityRef}>
-          <BrandMark />
-          <span className="debateTopDivider" aria-hidden />
-          <div className="debateTopClaim" ref={debateHeaderClaimRef}>
-            <span className="debateTopTitle" aria-hidden="true">{debate.topic}</span>
-            <span className="debateTopTitle debateTopTitleMeasure" aria-hidden ref={debateHeaderTitleMeasureRef}>
-              {debate.topic}
-            </span>
-            <span className={`pill ${statusKind}`} aria-hidden="true">
-              <span className="dot" />
-              {runStatusText}
-            </span>
-            {completionReason ? (
-              <span className="topSwitchStatus" role="status" title={completionReason}>
-                {completionReason}
-              </span>
-            ) : null}
-          </div>
+      {/* ---- the debate's head row: the question, its state, the page's own tools, the AI line. The held page draws the
+          same row in the same place, so releasing the hold keeps what had focus in it (keyboard audit round 4, C7). ---- */}
+      <header className="cl-head" id="page-content" tabIndex={-1} data-debate-reference-chrome>
+        <div className="stack g12">
+          <h1 className="h-page" lang={debateTextLocale} dir={debateTextDir}>{debate.topic}</h1>
+          {/* While the debate runs, the state's mark beats (design k.state run): progress with no number. It is busy and
+              says what it is doing ("Models arguing"), or only that it runs while the tree's size is not known yet. */}
+          <State kind={stateKind} extra={stateExtra} aria-hidden={completionReason === null ? "true" : undefined}
+            aria-busy={generating ? "true" : undefined}
+            data-progress={generating ? (progress.pct === null ? "indeterminate" : "live") : undefined}>{runStatusText}</State>
         </div>
-        <div className="debateTopControlRow" ref={debateHeaderControlsRef}>
-          {publicMode ? (
-            <span className="publicViewPill"><span aria-hidden>🔒</span> {t(chromeCatalog, "chrome.publicViewLocked")}</span>
-          ) : null}
-          {/* Scoring diagnostics is a read-only drawer, so the public reader
-              keeps it: "actions locked" withholds writes, not evidence. */}
-          <ScoringErrorBoundary catalog={miscCatalog}>
-            <button
-              type="button"
-              className="debateScoringPill"
-              data-debate-scoring-pill
-              aria-label={t(chromeCatalog, "chrome.openScoringDiagnostics")}
-              aria-describedby="debate-scoring-count"
-              onClick={() => setScoringDiagnosticsOpen(true)}
-            >
-              <span className="debateScoringDot" aria-hidden />
-              {/* The count is the pill's only visible text; the name says what the button does,
-                  so the count travels as its description instead of being dropped. */}
-              <span id="debate-scoring-count">{t(chromeCatalog, "chrome.scoring", { scored: scoringByNodeId.size, total: countClaims(debate.tree) })}</span>
-            </button>
-          </ScoringErrorBoundary>
-          {phoneHeader ? null : viewSwitch}
-          <AccountMenu key="accountMenu" catalog={chromeCatalog} />
-          <DebateLocaleAndModeControls key="localeAndMode" />
-          <div className="debateUtilityActions" ref={debateHeaderInlineActionsRef}>
-            <Link className="btnGhost debateOverflowAction" href="/" aria-label={t(chromeCatalog, "chrome.library")}>
-              <span aria-hidden>←</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.library")}</span>
-            </Link>
-            {hasTree && !publicMode ? (
-              <button type="button" className="btn debateOverflowAction" onClick={replayGeneration} title={t(chromeCatalog, "chrome.replayGeneration")} aria-label={t(chromeCatalog, "chrome.replay")}>
-                <span aria-hidden>↻</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.replay")}</span>
-              </button>
-            ) : null}
-            {hasArtifacts && !publicMode ? (
-              <button type="button" className="btn debateOverflowAction" onClick={openFromHeader(setWorkspaceOpen)} aria-label={t(chromeCatalog, "chrome.workspace")}>
-                <span aria-hidden>◫</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.workspace")}</span>
-              </button>
-            ) : null}
-            {honestyAvailable ? (
-              <button type="button" className="btn debateOverflowAction" onClick={openFromHeader(setHonestyOpen)} aria-label={t(chromeCatalog, "chrome.honesty")}>
-                <span aria-hidden>◈</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.honesty")}</span>
-              </button>
-            ) : null}
-            {answerExport.available ? (
-              <a className="btn debateOverflowAction" href={answerExport.href} download={answerExport.filename} title={answerExport.label} onClick={() => showToast(answerExport.toast)} aria-label={t(chromeCatalog, "chrome.export")}>
-                <span aria-hidden>↓</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.export")}</span>
-              </a>
-            ) : null}
-            <button type="button" className="iconBtn debateOverflowAction" aria-label={t(chromeCatalog, "chrome.howItWorks")} onClick={openFromHeader(setGuideOpen)}>?</button>
-          </div>
-          {/* Keyboard audit 2026-11-12: a menu closes on Escape (back to its summary), when focus
-              leaves it for another control, and once an item is used. Focus goes back to the
-              summary before the item acts, so a dialog the item opens returns focus there and
-              not to an item the closed menu hides. */}
-          <details
-            className="debateUtilityOverflow"
-            ref={debateHeaderOverflowRef}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || !event.currentTarget.open) return;
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector<HTMLElement>(":scope > summary")?.focus();
-            }}
-            onBlur={(event) => {
-              const next = event.relatedTarget;
-              if (next instanceof Node && !event.currentTarget.contains(next)) event.currentTarget.open = false;
-            }}
-            onClickCapture={(event) => {
-              if (!(event.target instanceof Element) || event.target.closest(".debateOverflowMenu .debateOverflowAction") === null) return;
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector<HTMLElement>(":scope > summary")?.focus();
-            }}
-          >
-            <summary className="iconBtn" role="button" aria-label={t(chromeCatalog, "chrome.moreDebateActions")} title={t(chromeCatalog, "chrome.moreDebateActions")}>
-              <span aria-hidden>⋯</span>
-            </summary>
-            <div className="debateOverflowMenu">
-              <Link className="btnGhost debateOverflowAction" href="/" aria-label={t(chromeCatalog, "chrome.library")}>
-                <span aria-hidden>←</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.library")}</span>
-              </Link>
-              {hasTree && !publicMode ? (
-                <button type="button" className="btn debateOverflowAction" onClick={replayGeneration} title={t(chromeCatalog, "chrome.replayGeneration")} aria-label={t(chromeCatalog, "chrome.replay")}>
-                  <span aria-hidden>↻</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.replay")}</span>
-                </button>
-              ) : null}
-              {hasArtifacts && !publicMode ? (
-                <button type="button" className="btn debateOverflowAction" onClick={openFromHeader(setWorkspaceOpen)} aria-label={t(chromeCatalog, "chrome.workspace")}>
-                  <span aria-hidden>◫</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.workspace")}</span>
-                </button>
-              ) : null}
-              {honestyAvailable ? (
-                <button type="button" className="btn debateOverflowAction" onClick={openFromHeader(setHonestyOpen)} aria-label={t(chromeCatalog, "chrome.honesty")}>
-                  <span aria-hidden>◈</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.honesty")}</span>
-                </button>
-              ) : null}
-              {answerExport.available ? (
-                <a className="btn debateOverflowAction" href={answerExport.href} download={answerExport.filename} title={answerExport.label} onClick={() => showToast(answerExport.toast)} aria-label={t(chromeCatalog, "chrome.export")}>
-                  <span aria-hidden>↓</span><span className="debateActionLabel">{t(chromeCatalog, "chrome.export")}</span>
-                </a>
-              ) : null}
-              <button type="button" className="iconBtn debateOverflowAction" aria-label={t(chromeCatalog, "chrome.howItWorks")} onClick={openFromHeader(setGuideOpen)}>?</button>
-            </div>
-          </details>
-          {phoneHeader ? viewSwitch : null}
-        </div>
+        {tools}
+        {aiLine}
       </header>
+      <p className="srOnly" role="status">{runStatusText}</p>
 
       {publicMode && publicHeader ? publicHeader : null}
-
-      {/* Where the page's content starts, after its own header: the skip link's target (keyboard audit 2026-11-12). */}
-      <div className="debateAiDisclosure" id="page-content" tabIndex={-1}>
-        <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} body={t(debateChromeCatalog, "debateChrome.aiNotice")} />
-      </div>
 
       {/* ---- verdict-first banner (flag-gated: NEXT_PUBLIC_VERDICT_FIRST_UI) ---- */}
       {!publicMode && process.env.NEXT_PUBLIC_VERDICT_FIRST_UI === "true" ? <VerdictBanner verdict={debate.verdict} catalog={debateDrawersCatalog} debateChromeCatalog={debateChromeCatalog} /> : null}
 
-      <QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale={locale} catalog={chromeCatalog} />
-
-      {/* ---- verdict story strip (owner only; spec 2026-09-26 §10) ---- */}
-      {storyView === null ? null : <StoryPanel view={storyView} catalog={storyCatalog} locale={storyLocale} />}
-
-      {/* ---- also raised, not debated (owner; the public page shows it in its overview) ---- */}
-      {publicMode ? null : <AlsoRaisedList view={storyLocaleReady ? mapView : null} catalog={storyCatalog} locale={storyLocale} />}
-
-      {/* The reference design clips this panel to one pixel (globals.css
-          `.debateView > .scoringInsightsPanel`), so nobody can see it; `inert` keeps its summary
-          and buttons from being invisible Tab stops. Un-clip it and drop `inert` together. */}
-      <ScoringErrorBoundary catalog={miscCatalog}>
-        {scoringInsightsExpandable ? (
-          <details className="scoringInsightsPanel" inert>
-            <summary className="scoringInsightsSummary">
-              <span className="progressLabel">{t(debateChromeCatalog, "debateChrome.scoring.insights")}</span>
-              <span className="progressCount">{scoringVisibility.title}</span>
-              <span className="scoringInsightsDetail">{scoringVisibility.detail}</span>
-              {scoringStatusText || scoringConfidenceText ? (
-                <span className="scoringInsightsStatus" data-mobile-scoring-status="true">
-                  {scoringStatusText ? <span>{scoringStatusText}</span> : null}
-                  {scoringConfidenceText ? <span>{scoringConfidenceText}</span> : null}
-                </span>
-              ) : null}
-            </summary>
-            <div className="scoringInsightsBody scroll">
-              <ScoringVisibilityPanel state={scoringVisibility} catalog={debateChromeCatalog} />
-              <ScoringHolesSummaryPanel
-                enabled={true}
-                state={scoringState}
-                holesSummary={scoringHolesSummary}
-                fatalFlagsSummary={scoringFatalFlagsSummary}
-                strongestIssue={strongestUnresolvedScoringIssue}
-                catalog={debateChromeCatalog}
-              />
-              <ScoreAwareFilterPanel
-                enabled={true}
-                filter={scoreAwareFilter}
-                matchCount={scoreAwareFilterNodeIds?.size ?? scoringByNodeId.size}
-                scoredCount={scoringByNodeId.size}
-                onChange={setScoreAwareFilter}
-                catalog={debateChromeCatalog}
-              />
-              <RecommendedInvestigations
-                recommendations={debateRecommendations}
-                canOpenTarget={canFocusRecommendationNode}
-                onOpenTarget={focusRecommendationNode}
-                emptyMessage={
-                  t(debateChromeCatalog, "debateChrome.scoring.noRecommendedInvestigations")
-                }
-                catalog={debateDrawersCatalog}
-                composeCatalog={composeCatalog}
-              />
-              <AdaptiveDepthDryRunPanel
-                enabled={true}
-                state={adaptiveDepthDryRunState}
-                catalog={debateChromeCatalog}
-              />
-            </div>
-          </details>
-        ) : (
-          <section
-            inert
-            className="scoringInsightsPanel scoringInsightsPanelCompact"
-            aria-label={t(debateChromeCatalog, "debateChrome.scoring.insights")}
-            data-scoring-insights-compact="true"
-          >
-            <div className="scoringInsightsSummary">
-              <span className="progressLabel">{t(debateChromeCatalog, "debateChrome.scoring.insights")}</span>
-              <span className="progressCount">{scoringVisibility.title}</span>
-              <span className="scoringInsightsDetail">{scoringVisibility.detail}</span>
-              {scoringStatusText || scoringConfidenceText ? (
-                <span className="scoringInsightsStatus" data-mobile-scoring-status="true">
-                  {scoringStatusText ? <span>{scoringStatusText}</span> : null}
-                  {scoringConfidenceText ? <span>{scoringConfidenceText}</span> : null}
-                </span>
-              ) : null}
-            </div>
-            <AdaptiveDepthDryRunPanel
-              enabled={true}
-              state={adaptiveDepthDryRunState}
-              catalog={debateChromeCatalog}
-            />
-          </section>
-        )}
-      </ScoringErrorBoundary>
-
-      {/* Budget spec §2.11: sentence C, with its start time, in its own full-width
-          line below the top bar. The top bar's status slot is clamped to one
-          ellipsed line and the claim row is hidden on a phone, so C lives here,
-          where it wraps and is never cut. */}
-      {waitingStart !== null ? (
-        <div className="debateWaitingNotice" role="status">
-          {waitingOnOwnDebates ? (
-            <span>{t(debateChromeCatalog, "debateChrome.status.waitingOwnDebates")}</span>
-          ) : (
-            <ResetSentence
-              text={t(debateChromeCatalog, "debateChrome.status.waiting", { time: RESET_TIME_MARK })}
-              at={waitingStart}
-              locale={locale}
-            />
-          )}
-        </div>
-      ) : null}
-
-      {/* ---- generation progress strip ---- */}
-      {generating ? (
-        <div className="progressStrip">
-          <span className="progressLabel">{progress.label}</span>
-          <div className="progressTrack" aria-busy={progress.pct === null ? true : undefined}>
-            {progress.pct === null ? (
-              <div className="progressFill progressFillIndeterminate" />
-            ) : (
-                <div className="progressFill" style={{ width: `${progress.pct}%` }} />
-            )}
+      <div className="cl-notes">
+        <QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale={locale} catalog={chromeCatalog} />
+        {/* Budget spec §2.11: sentence C, with its start time, as a notice of its own under the head row. */}
+        {waitingStart !== null ? (
+          <div className="note tell debateWaitingNotice" role="status">
+            <I.clock />
+            <div><p>
+              {waitingOnOwnDebates ? (
+                t(debateChromeCatalog, "debateChrome.status.waitingOwnDebates")
+              ) : (
+                <ResetSentence
+                  text={t(debateChromeCatalog, "debateChrome.status.waiting", { time: RESET_TIME_MARK })}
+                  at={waitingStart}
+                  locale={locale}
+                />
+              )}
+            </p></div>
           </div>
-          {progress.pct === null ? null : <span className="progressCount">{progress.count}</span>}
+        ) : null}
+        {error && failure === null ? (
+          <div className="note bad debateError" role="alert"><I.warn /><div><p>{error}</p></div></div>
+        ) : null}
+      </div>
+
+      {/* ---- the answer first, then the views (the page arrives once: the answer, then the view) ---- */}
+      {publicMode && view === "overview" && publicOverview ? (
+        <>
+          {viewBar}
+          {publicOverview({ onDetails: () => setHonestyOpen(true), onRead: openNode })}
+        </>
+      ) : (
+        <div className="rise cl-arrive">
+          {failure ?? answerArea}
+          {failure !== null && !failedBare ? answerArea : null}
+          {viewPart}
         </div>
-      ) : null}
+      )}
 
-      {error ? (
-        <div className="debateError">
-          <div className="error" role="alert">{error}</div>
-        </div>
-      ) : null}
+      {debate && !publicMode ? <PublicationControl
+        runId={actingRunRef}
+        onPrivateDeletion={purgePrivateDebate}
+        onRemovedByCheck={() => { void contractClient.takeRemovalNotice().then((taken) => {
+          if (taken.notice) showRemovalNotice();
+        }).catch((failure) => {
+          setDebate(null);
+          setError(requestFailureMessage("DEBATE_READ", failure, debateChromeCatalog));
+        }); }}
+        catalog={publicCatalog}
+      /> : null}
 
-      {/* ---- main split ---- */}
-      {publicMode && view === "overview" && publicOverview ? publicOverview({
-        onDetails: () => setHonestyOpen(true),
-        onRead: (nodeId) => {
-          setSelectedNodeId(nodeId);
-          setDetailNodeId(nodeId);
-        }
-      }) : <div className="debateMain">
-        <div key={`${view}-${replayNonce}`} className="fadeup" style={{ flex: 1, minWidth: 0, display: "flex" }}>
-          {hasTree && debate.tree ? (
-            view === "thread" ? (
-              <DebateThread
-                root={debate.tree}
-                expanded={expanded}
-                collapsed={collapsed}
-                scrutiny={scrutiny}
-                v3NodesById={v3NodeById ?? undefined}
-                meta={{ nodes: countClaims(debate.tree), depth: treeDepth(debate.tree) }}
-                onOpenNode={(nodeId) => {
-                  setSelectedNodeId(nodeId);
-                  setDetailNodeId(nodeId);
-                }}
-                {...challengeProps}
-                onToggleExpand={toggleExpand}
-                onToggleCollapse={toggleCollapse}
-                onProseSelect={onProseSelect}
-                miscCatalog={miscCatalog}
-                debateChromeCatalog={debateChromeCatalog}
-                composeCatalog={composeCatalog}
-              />
-            ) : view === "split" ? (
-              <DebateSplit
-                root={debate.tree}
-                focusNodeId={focusNodeId}
-                expanded={expanded}
-                scrutiny={scrutiny}
-                v3NodesById={v3NodeById ?? undefined}
-                onFocus={setFocusNodeId}
-                onOpenNode={(nodeId) => {
-                  setSelectedNodeId(nodeId);
-                  setDetailNodeId(nodeId);
-                }}
-                {...challengeProps}
-                onToggleExpand={toggleExpand}
-                onProseSelect={onProseSelect}
-                miscCatalog={miscCatalog}
-                debateChromeCatalog={debateChromeCatalog}
-                composeCatalog={composeCatalog}
-              />
-            ) : view === "map" ? (
-              <DebateMap
-                root={debate.tree}
-                onOpenSplit={openInSplit}
-                miscCatalog={miscCatalog}
-                debateChromeCatalog={debateChromeCatalog}
-                composeCatalog={composeCatalog}
-              />
-            ) : (
-              <DebateCanvas
-                root={debate.tree}
-                expanded={expanded}
-                selectedNodeId={selectedNodeId}
-                scrutiny={scrutiny}
-                scoringByNodeId={scoringByNodeId}
-                scoringErrorsByNodeId={scoringErrorsByNodeId}
-                scoreFilterNodeIds={scoreAwareFilterNodeIds}
-                v3NodesById={v3NodeById}
-                lowStrengthThreshold={lowStrengthThreshold}
-                meta={{
-                  claims: canvasCensus?.claims ?? countClaims(debate.tree),
-                  depth: treeDepth(debate.tree),
-                  judged: canvasCensus?.judged ?? 0,
-                  derivedStanding: canvasCensus?.derivedStanding ?? 0,
-                  setAside: canvasCensus?.setAside ?? 0
-                }}
-                canvasRef={(el) => {
-                  canvasElRef.current = el;
-                }}
-                onOpenNode={(nodeId) => {
-                  setSelectedNodeId(nodeId);
-                  setDetailNodeId(nodeId);
-                }}
-                {...challengeProps}
-                onToggleExpand={toggleExpand}
-                onProseSelect={onProseSelect}
-                miscCatalog={miscCatalog}
-                debateChromeCatalog={debateChromeCatalog}
-                composeCatalog={composeCatalog}
-              />
-            )
-          ) : singleShotResult ? (
-            <SingleShotMain result={singleShotResult} catalog={debateChromeCatalog} />
-          ) : (
-            <div className="canvasEmpty">
-              <p className="muted">
-                {generating
-                  ? t(debateChromeCatalog, "debateChrome.tree.building")
-                  : t(debateChromeCatalog, "debateChrome.tree.notProduced")}
-              </p>
-            </div>
-          )}
-        </div>
-
-        <SynthesisPanel
-          ready={complete}
-          pending={generating}
-          streaming={synthesisStreaming}
-          structured={Boolean(
-            // UI-01: V3 supplies no strongest-pro/strongest-con projections, so
-            // a served answer with neither renders in V2's own verdict-led
-            // "structured" mode instead of two forever-"Pending" stance cards.
-            debate?.synthesis && !strongestCon.trim() && (synthesisSections.length > 0 || !strongestPro.trim())
-          )}
-          proClaim={strongestPro}
-          conClaim={strongestCon}
-          verdict={verdict}
-          verdictGate={
-            process.env.NEXT_PUBLIC_VERDICT_FIRST_UI === "true" ? debate.synthesis?.verdict_gate : undefined
-          }
-          meta={synthesisMeta}
-          lean={lean}
-          sections={synthesisSections}
-          floor={floorView}
-          catalog={debateDrawersCatalog}
-        />
-      </div>}
-
-      {/* ---- overlays ---- */}
+      {/* ---- what opens over the page ---- */}
       {detailNode ? (
         <NodeDetailDrawer
           node={detailNode}
@@ -2382,47 +1995,23 @@ export default function DebatePageClient({
         />
       ) : null}
 
-      {scoringDiagnosticsOpen ? (
-        <ScoringDiagnosticsDrawer
-          scoringState={scoringState}
-          refreshState={scoringRefreshState}
-          onClose={() => setScoringDiagnosticsOpen(false)}
-          catalog={debateChromeCatalog}
-        />
-      ) : null}
-
-      {debate && !publicMode ? <PublicationControl
-        runId={actingRunRef}
-        onPrivateDeletion={purgePrivateDebate}
-        onRemovedByCheck={() => { void contractClient.takeRemovalNotice().then((taken) => {
-          if (taken.notice) showRemovalNotice();
-        }).catch((failure) => {
-          setDebate(null);
-          setError(requestFailureMessage("DEBATE_READ", failure, debateChromeCatalog));
-        }); }}
-        catalog={publicCatalog}
-      /> : null}
       {guideOpen ? <GuideModal onClose={() => setGuideOpen(false)} catalog={debateDrawersCatalog} /> : null}
 
       {toast ? <Toast message={toast} /> : null}
-
-      {/* S5: the only browser credential is the server-set HttpOnly cookie.
-          A public reader is not missing a session — they need none — so the
-          dock states an owner-mode fact and stays out of the public page. */}
-      {publicMode ? null : (
-        <div className="tokenDock">
-          <span className="btn" aria-live="polite">
-            {t(
-              debateChromeCatalog,
-              actionToken ? "debateChrome.session.signedIn" : "debateChrome.session.required"
-            )}
-          </span>
-        </div>
-      )}
     </div>
     </DebateTextLocaleProvider>
     </PositionTitlesContext.Provider>
   );
+}
+
+/**
+ * The first sentence of a message and the rest of it, so a statement card can lead with what happened and say what to
+ * do under it (design ClassicFailed). A message of one sentence stays whole; the rest is null.
+ */
+export function firstSentenceAndRest(message: string): readonly [string, string | null] {
+  const match = /^(.+?[.!?。！？])(\s+|(?<=[。！？]))(\S[\s\S]*)$/u.exec(message.trim());
+  if (match === null) return [message, null];
+  return [match[1]!, match[3]!];
 }
 
 function formatDebugValue(
@@ -2452,189 +2041,8 @@ function formatCacheDebug(
   return t(catalog, "debateChrome.scoring.cacheStale", { base, reason: staleReason });
 }
 
-function ScoreAwareFilterPanel({
-  enabled,
-  filter,
-  matchCount,
-  scoredCount,
-  onChange,
-  catalog = debateChromeEnglish
-}: {
-  enabled: boolean;
-  filter: ScoreAwareFilter;
-  matchCount: number;
-  scoredCount: number;
-  onChange: (filter: ScoreAwareFilter) => void;
-  catalog?: MessageCatalog;
-}) {
-  return (
-    <section className="progressStrip" aria-label={t(catalog, "debateChrome.scoring.navigationFilters")}>
-      <span className="progressLabel">{t(catalog, "debateChrome.scoring.navigation")}</span>
-      <div className="segment" role="group" aria-label={t(catalog, "debateChrome.scoring.filter")}>
-        {SCORE_AWARE_FILTERS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={filter === item.id}
-            disabled={!enabled}
-            onClick={() => onChange(item.id)}
-          >
-            {t(catalog, item.key)}
-          </button>
-        ))}
-      </div>
-      <span className="progressCount">
-        {enabled
-          ? t(catalog, "debateChrome.scoring.matches", { matches: matchCount, total: scoredCount })
-          : t(catalog, "debateChrome.scoring.filterRequiresData")}
-      </span>
-    </section>
-  );
-}
 
-function ScoringVisibilityPanel({
-  state,
-  catalog = debateChromeEnglish
-}: {
-  state: ScoringVisibilityState;
-  catalog?: MessageCatalog;
-}) {
-  return (
-    <section
-      className="progressStrip"
-      aria-label={t(catalog, "debateChrome.scoring.visibilityState")}
-      data-scoring-visibility-kind={state.kind}
-    >
-      <span className="progressLabel">{state.title}</span>
-      <span className="progressCount">{state.detail}</span>
-    </section>
-  );
-}
 
-function ScoringHolesSummaryPanel({
-  enabled,
-  state,
-  holesSummary,
-  fatalFlagsSummary,
-  strongestIssue,
-  catalog = debateChromeEnglish
-}: {
-  enabled: boolean;
-  state: ScoringAsyncState;
-  holesSummary: DebateScoringHoleSummary;
-  fatalFlagsSummary: DebateScoringFatalFlagSummary;
-  strongestIssue: DebateScoringUnresolvedIssue | null;
-  catalog?: MessageCatalog;
-}) {
-  const reason = state.error || state.data?.reason;
-
-  if (!enabled) {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.scoring.issueSummary")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.scoring.issueSummaryUnavailable")}</span>
-        <span className="progressCount">{t(catalog, "debateChrome.scoring.issueSummaryRequiresData")}</span>
-      </section>
-    );
-  }
-
-  if (state.status === "loading") {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.scoring.issueSummary")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.progress.loadingScoringSummary")}</span>
-        <span className="progressCount">{t(catalog, "debateChrome.progress.waitingForScoredClaims")}</span>
-      </section>
-    );
-  }
-
-  if (state.status === "error" || state.status === "unavailable") {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.scoring.issueSummary")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.scoring.issueSummaryUnavailable")}</span>
-        <span className="progressCount">{reason || t(catalog, "debateChrome.scoring.noPayload")}</span>
-      </section>
-    );
-  }
-
-  if (!state.data) return null;
-
-  if (holesSummary.total === 0 && fatalFlagsSummary.total === 0) {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.scoring.issueSummary")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.scoring.issueSummary")}</span>
-        <span className="progressCount">{t(catalog, "debateChrome.scoring.noUnresolvedIssues")}</span>
-      </section>
-    );
-  }
-
-  return (
-    <section
-      className="progressStrip scoringIssueStrip"
-      aria-label={t(catalog, "debateChrome.scoring.issueSummary")}
-    >
-      <div className="scoringIssueIntro">
-        <span className="progressLabel">{t(catalog, "debateChrome.scoring.issueSummary")}</span>
-        <div className="scoringIssueSubcopy">
-          {t(catalog, "debateChrome.scoring.issueCounts", {
-            holes: holesSummary.total,
-            fatalFlags: fatalFlagsSummary.total,
-            claims: state.data.items.length
-          })}
-        </div>
-      </div>
-      <div className="scoringIssuePills">
-        {strongestIssue ? (
-          <div className="pill scoringIssuePill" title={`${strongestIssue.claim}: ${strongestIssue.description}`}>
-            <span>{t(catalog, "debateChrome.scoring.strongestUnresolvedIssue")}</span>
-            <span>{t(
-              catalog,
-              strongestIssue.kind === "fatal_flag"
-                ? "debateChrome.scoring.fatal"
-                : "debateChrome.scoring.hole"
-            )}</span>
-            <span>{strongestIssue.severity}</span>
-            <span>{strongestIssue.type}</span>
-            <span title={strongestIssue.nodeId}>{compactNodeId(strongestIssue.nodeId)}</span>
-          </div>
-        ) : null}
-        <div className="pill scoringIssuePill" title={t(catalog, "debateChrome.scoring.holeSeverityTitle")}>
-          <span>{t(catalog, "debateChrome.scoring.holes")}</span>
-          <span>{t(catalog, "debateChrome.scoring.highCount", { count: holesSummary.bySeverity.high })}</span>
-          <span>{t(catalog, "debateChrome.scoring.mediumCount", { count: holesSummary.bySeverity.medium })}</span>
-          <span>{t(catalog, "debateChrome.scoring.lowCount", { count: holesSummary.bySeverity.low })}</span>
-        </div>
-        <div className="pill scoringIssuePill" title={t(catalog, "debateChrome.scoring.fatalFlagSeverityTitle")}>
-          <span>{t(catalog, "debateChrome.scoring.fatalFlags")}</span>
-          <span>{t(catalog, "debateChrome.scoring.highCount", { count: fatalFlagsSummary.bySeverity.high })}</span>
-          <span>{t(catalog, "debateChrome.scoring.mediumCount", { count: fatalFlagsSummary.bySeverity.medium })}</span>
-          <span>{t(catalog, "debateChrome.scoring.lowCount", { count: fatalFlagsSummary.bySeverity.low })}</span>
-        </div>
-        {fatalFlagsSummary.items.slice(0, 4).map((flag, index) => (
-          <div
-            key={`${flag.nodeId}-${flag.type}-${index}`}
-            className="pill scoringIssuePill"
-            title={`${flag.claim}: ${flag.description}`}
-          >
-            <span>{t(catalog, "debateChrome.scoring.fatal")}</span>
-            <span>{flag.severity}</span>
-            <span>{flag.type}</span>
-            <span title={flag.nodeId}>{compactNodeId(flag.nodeId)}</span>
-          </div>
-        ))}
-        {holesSummary.items.slice(0, 4).map((hole, index) => (
-          <div
-            key={`${hole.nodeId}-${hole.type}-${index}`}
-            className="pill scoringIssuePill"
-            title={`${hole.claim}: ${hole.description}`}
-          >
-            <span>{hole.severity}</span>
-            <span>{hole.type}</span>
-            <span title={hole.nodeId}>{compactNodeId(hole.nodeId)}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
 
 export function ScoringDiagnosticsDrawer({
   scoringState,
@@ -2670,229 +2078,46 @@ export function ScoringDiagnosticsDrawer({
     [t(catalog, "debateChrome.scoring.error"), error]
   ];
 
+  // The design's drawer (build/app/screens/15-classic.js): the head band with a tile, the rows as a key and value list.
   return (
     <>
-      <div className="drawerScrim" onClick={onClose} />
+      <div className="scrim cl-over" onClick={onClose} />
       <aside
         ref={dialogRef}
         tabIndex={-1}
-        className="drawer scroll"
+        className="drawer cl-d"
         role="dialog"
         aria-modal
         aria-label={t(catalog, "debateChrome.scoring.diagnostics")}
       >
-        <div className="drawerHead">
-          <div className="drawerHeadMeta">
-            <div className="nodeEyebrow">{t(catalog, "debateChrome.scoring.developerDiagnostics")}</div>
-            <h2>{t(catalog, "debateChrome.scoring.diagnostics")}</h2>
-          </div>
-          <button
-            type="button"
-            className="iconBtn"
-            onClick={onClose}
-            aria-label={t(catalog, "debateChrome.scoring.close")}
-          >
-            x
-          </button>
-        </div>
         {/* A Tab stop of its own: the body is what scrolls (keyboard audit 2026-11-12). */}
-        <div className="drawerBody" tabIndex={0} role="region" aria-label={t(catalog, "debateChrome.scoring.diagnostics")}>
-          <div className="drawerHintMuted">{t(catalog, "debateChrome.scoring.diagnosticsHint")}</div>
-          <ul className="drawerFindingList">
+        <div className="stack g24 cl-dBody" data-drawer-body tabIndex={0} role="region" aria-label={t(catalog, "debateChrome.scoring.diagnostics")}>
+          <header className="cl-dh">
+            <span className="tile" aria-hidden="true"><I.gear /></span>
+            <div className="stack g4 grow">
+              <h2 className="h-sec">{t(catalog, "debateChrome.scoring.diagnostics")}</h2>
+              <p className="sm mut">{t(catalog, "debateChrome.scoring.developerDiagnostics")}</p>
+            </div>
+            <button type="button" className="ibtn bare" onClick={onClose} aria-label={t(catalog, "debateChrome.scoring.close")}>
+              <I.x />
+            </button>
+          </header>
+          <p className="sm t2">{t(catalog, "debateChrome.scoring.diagnosticsHint")}</p>
+          <dl className="kv cl-kv sm">
             {rows.map(([label, value]) => (
-              <li key={label} className="drawerFindingItem">
-                <div className="drawerFindingMeta">
-                  <span>{label}</span>
-                </div>
-                <div className="drawerFindingText">{formatDebugValue(value, catalog)}</div>
-              </li>
+              <div key={label} style={{ display: "contents" }}>
+                <dt>{label}</dt>
+                <dd>{formatDebugValue(value, catalog)}</dd>
+              </div>
             ))}
-          </ul>
+          </dl>
         </div>
       </aside>
     </>
   );
 }
 
-function AdaptiveDepthDryRunPanel({
-  enabled,
-  state,
-  catalog = debateChromeEnglish
-}: {
-  enabled: boolean;
-  state: AdaptiveDepthDryRunAsyncState;
-  catalog?: MessageCatalog;
-}) {
-  const reason =
-    state.error ||
-    state.data?.reason ||
-    (!enabled ? t(catalog, "debateChrome.adaptiveDepth.requiresScoring") : null);
 
-  if (!enabled) {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.adaptiveDepth.title")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.adaptiveDepth.unavailable")}</span>
-        <span className="progressCount">{reason}</span>
-      </section>
-    );
-  }
-
-  if (state.status === "loading") {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.adaptiveDepth.title")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.progress.loadingAdaptiveDepth")}</span>
-        <span className="progressCount">{t(catalog, "debateChrome.progress.readOnlyPlan")}</span>
-      </section>
-    );
-  }
-
-  if (state.status === "error" || state.status === "unavailable") {
-    return (
-      <section className="progressStrip" aria-label={t(catalog, "debateChrome.adaptiveDepth.title")}>
-        <span className="progressLabel">{t(catalog, "debateChrome.adaptiveDepth.unavailable")}</span>
-        <span className="progressCount">{reason || t(catalog, "debateChrome.adaptiveDepth.noPlan")}</span>
-        <button
-          type="button"
-          className="btn btnDark"
-          disabled
-          aria-disabled="true"
-          title={t(catalog, "debateChrome.adaptiveDepth.approvalUnavailable")}
-        >
-          {t(catalog, "debateChrome.adaptiveDepth.approveSelected")}
-        </button>
-        <span className="progressCount adaptiveDepthActionMessage">
-          {t(catalog, "debateChrome.adaptiveDepth.approvalUnavailable")}
-        </span>
-      </section>
-    );
-  }
-
-  if (!state.data) return null;
-
-  const items = state.data.plan.items;
-  return (
-    <section
-      className="progressStrip adaptiveDepthStrip"
-      aria-label={t(catalog, "debateChrome.adaptiveDepth.title")}
-    >
-      <div className="scoringIssueIntro">
-        <span className="progressLabel">{t(catalog, "debateChrome.adaptiveDepth.title")}</span>
-        <div className="scoringIssueSubcopy">
-          {t(catalog, "debateChrome.adaptiveDepth.summary", {
-            expansions: state.data.plan.expansion_count,
-            candidates: state.data.plan.candidate_count
-          })}
-        </div>
-      </div>
-      {items.length === 0 ? (
-        <span className="progressCount">{t(catalog, "debateChrome.adaptiveDepth.noneRecommended")}</span>
-      ) : (
-        <div className="adaptiveDepthChips">
-          {items.map((item) => (
-            <AdaptiveDepthDryRunChip key={item.node_id} item={item} catalog={catalog} />
-          ))}
-        </div>
-      )}
-      <div className="adaptiveDepthActions">
-        <button
-          type="button"
-          className="btn btnDark"
-          disabled
-          aria-disabled="true"
-          title={t(catalog, "debateChrome.adaptiveDepth.approvalUnavailable")}
-        >
-          {t(catalog, "debateChrome.adaptiveDepth.approveSelected")}
-        </button>
-        <span className="progressCount adaptiveDepthActionMessage">
-          {t(catalog, "debateChrome.adaptiveDepth.approvalUnavailable")}
-        </span>
-      </div>
-    </section>
-  );
-}
-
-function AdaptiveDepthDryRunChip({
-  item,
-  catalog = debateChromeEnglish
-}: {
-  item: AdaptiveDepthDryRunItem;
-  catalog?: MessageCatalog;
-}) {
-  const reasons = item.reasons.map(formatAdaptiveDepthReason);
-  const recommendedDepthLabel =
-    t(
-      catalog,
-      item.expansion_hint === "expand"
-        ? "debateChrome.adaptiveDepth.recommendedExpand"
-        : "debateChrome.adaptiveDepth.recommendedReview"
-    );
-
-  return (
-    <div
-      title={reasons.join(", ") || t(catalog, "debateChrome.adaptiveDepth.noListedReasons")}
-      style={{
-        display: "grid",
-        gap: 6,
-        width: 220,
-        padding: "8px 10px",
-        border: "1px solid var(--line-strong)",
-        borderRadius: 6,
-        background: item.expansion_hint === "expand" ? "var(--score-strength-bg)" : "var(--surface-2)"
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span className="progressLabel">{t(catalog, "debateChrome.adaptiveDepth.pressure", {
-          pressure: formatAdaptiveDepthPressure(item.pressure, catalog)
-        })}</span>
-        <span className="progressCount">{formatAdaptiveDepthScore(item.score)}</span>
-      </div>
-      <div
-        className="adaptiveDepthMeter"
-        aria-label={t(catalog, "debateChrome.adaptiveDepth.score", {
-          score: formatAdaptiveDepthScore(item.score)
-        })}
-        style={{
-          height: 5,
-          overflow: "hidden",
-          borderRadius: 4,
-          background: "var(--surface-sunken)"
-        }}
-      >
-        <div
-          style={{
-            width: formatAdaptiveDepthScore(item.score),
-            height: "100%",
-            borderRadius: 4,
-            background:
-              item.pressure === "high"
-                ? "var(--dispute)"
-                : item.pressure === "medium"
-                  ? "var(--gen-dot)"
-                  : "var(--agree)"
-          }}
-        />
-      </div>
-      <div className="progressCount" style={{ whiteSpace: "normal", lineHeight: 1.35 }}>
-        {t(catalog, "debateChrome.adaptiveDepth.recommendation", {
-          depth: recommendedDepthLabel,
-          action: formatAdaptiveDepthAction(item.recommended_action, catalog)
-        })}
-      </div>
-      <div className="progressCount" style={{ whiteSpace: "normal", lineHeight: 1.35 }}>
-        {t(catalog, "debateChrome.adaptiveDepth.counts", {
-          holes: item.hole_count,
-          investigations: item.recommended_investigation_count,
-          claim: compactNodeId(item.node_id)
-        })}
-      </div>
-      {reasons.length > 0 ? (
-        <div className="progressCount" style={{ whiteSpace: "normal", lineHeight: 1.35 }}>
-          {reasons.join("; ")}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 function SingleShotMain({
   result,
@@ -2902,51 +2127,58 @@ function SingleShotMain({
   catalog?: MessageCatalog;
 }) {
   return (
-    // A Tab stop of its own: this box is the only way to read the result, and it holds no
-    // control a keyboard could scroll it with (keyboard audit 2026-11-12).
-    <div className="singleShot scroll" tabIndex={0} role="region" aria-label={t(catalog, "debateChrome.singleShot.result")}>
-      <div className="singleShotInner">
-        <div className="nodeEyebrow">{t(catalog, "debateChrome.singleShot.result")}</div>
-        <h1 className="display sm" style={{ marginTop: 8 }} data-ai-generated="true">
-          {result.final_text}
-        </h1>
-        <p className="lede" style={{ marginTop: 10 }} data-ai-generated="true">
-          {result.global_winner.reason}
-        </p>
-        <div className="singleShotGrid" data-ai-generated="true">
-          <section className="synthCard synthPro">
-            <div className="synthCardLabel pro">{t(catalog, "debateChrome.singleShot.strongestPro")}</div>
-            <div className="synthCardClaim">{result.strongest_pro}</div>
-          </section>
-          <section className="synthCard synthCon">
-            <div className="synthCardLabel con">{t(catalog, "debateChrome.singleShot.strongestCon")}</div>
-            <div className="synthCardClaim">{result.strongest_con}</div>
-          </section>
+    // An older format the engine no longer makes, drawn with the design's parts: the answer on the slab, the two
+    // strongest cases and the two lists in panels. It is a tray in the page and the page scrolls it, so it is a named
+    // region and no longer a scroll box that needed a Tab stop of its own (keyboard audit 2026-11-12).
+    <section className="tray cl-view" role="region" aria-label={t(catalog, "debateChrome.singleShot.result")}>
+      <div className="slab cl-ans" data-ai-generated="true">
+        <div className="stack g16">
+          <h2 className="q big">{result.final_text}</h2>
+          <p className="lead t2">{result.global_winner.reason}</p>
         </div>
-        <div className="singleShotColumns" data-ai-generated="true">
-          <section>
-            <div className="synthSectionTitle">{t(catalog, "debateChrome.singleShot.pros", { count: result.pros.length })}</div>
-            <ul className="synthSectionList">
-              {result.pros.map((item, index) => (
-                <li key={`${index}-${item}`}>{item}</li>
-              ))}
-            </ul>
-          </section>
-          <section>
-            <div className="synthSectionTitle">{t(catalog, "debateChrome.singleShot.cons", { count: result.cons.length })}</div>
-            <ul className="synthSectionList">
-              {result.cons.map((item, index) => (
-                <li key={`${index}-${item}`}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        </div>
-        <div className="singleShotMeta">
-          <span className="pill">{result.model_id}</span>
-          <span className="pill">{t(catalog, "debateChrome.singleShot.tokensIn", { count: result.tokens_in })}</span>
-          <span className="pill">{t(catalog, "debateChrome.singleShot.tokensOut", { count: result.tokens_out })}</span>
+        <div className="stack g16">
+          <div className="stack g4"><h3 className="b">{t(catalog, "debateChrome.singleShot.strongestPro")}</h3><p className="t2">{result.strongest_pro}</p></div>
+          <div className="stack g4"><h3 className="b">{t(catalog, "debateChrome.singleShot.strongestCon")}</h3><p className="t2">{result.strongest_con}</p></div>
+          <p className="sm mut">{result.model_id}</p>
         </div>
       </div>
-    </div>
+      <div className="grid2 cl-sides" data-ai-generated="true">
+        <div className="panel stack g8">
+          <h3 className="h-sec cl-for">{t(catalog, "debateChrome.singleShot.pros", { count: result.pros.length })}</h3>
+          <ul className="rows">{result.pros.map((item, index) => <li key={`${index}-${item}`} className="rowi t2">{item}</li>)}</ul>
+        </div>
+        <div className="panel stack g8">
+          <h3 className="h-sec cl-con">{t(catalog, "debateChrome.singleShot.cons", { count: result.cons.length })}</h3>
+          <ul className="rows">{result.cons.map((item, index) => <li key={`${index}-${item}`} className="rowi t2">{item}</li>)}</ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A page that says one thing, in place of the debate (design kit.says, as in build/app/screens/15-classic.js ClassicFailed
+ * and ClassicNotFound): the round mark, a small label, the sentence, a line, the way on. Unlike the kit's, it can hand
+ * its heading or the card itself to the page, which moves focus there when the page swaps (keyboard audit 2026-11-12).
+ * `mid` centres it in the narrow column; the held page sets it under the question, so it is not centred there.
+ */
+function SwapCard({ icon, kind = "pair", run = false, label, title, text = null, more, acts, h = "h-page", tag = "h2", role, className, focus, focusRef }: {
+  icon: IconName; kind?: TileKind; run?: boolean; label?: ReactNode; title: ReactNode; text?: ReactNode | null; more?: ReactNode;
+  acts?: ReactNode; h?: "h-page" | "h-sec"; tag?: "h1" | "h2" | "p"; role?: "status" | "alert"; className?: string;
+  focus: "heading" | "card"; focusRef: (element: HTMLElement | null) => void;
+}) {
+  const Tag = tag;
+  return (
+    <section className={cx("says panel lg lit crest", className !== "checkingNotice" && "mid", className)} role={role}
+      tabIndex={focus === "card" ? -1 : undefined} ref={focus === "card" ? focusRef : undefined}>
+      <Spot icon={icon} kind={kind} run={run} />
+      <div className="saysT">
+        {label ? <p className="sm mut">{label}</p> : null}
+        <Tag className={h} tabIndex={focus === "heading" ? -1 : undefined} ref={focus === "heading" ? focusRef : undefined}>{title}</Tag>
+        {text ? <p className="t2">{text}</p> : null}
+        {more}
+        {acts ? <div className="saysA">{acts}</div> : null}
+      </div>
+    </section>
   );
 }

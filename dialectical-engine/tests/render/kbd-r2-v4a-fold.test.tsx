@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 const blockOf = (question: ClarifyQuestion): HTMLElement =>
-  [...host!.querySelectorAll<HTMLElement>('.v4AskBlock[role="group"]')].find((one) => one.querySelector(".v4AskLabel")?.textContent === question.text)!;
+  [...host!.querySelectorAll<HTMLElement>('.a4AskBlock[role="group"]')].find((one) => one.querySelector(".a4AskLabel")?.textContent === question.text)!;
 const buttonIn = (within: ParentNode, name: string): HTMLButtonElement =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent?.trim() === name)!;
 const hiddenAbove = (element: Element): boolean => element.closest("[hidden]") !== null;

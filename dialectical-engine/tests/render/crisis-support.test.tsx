@@ -119,7 +119,7 @@ async function startFromHome(question: string, countryHint: string | null = null
     <LibraryComposer catalog={catalog} newDebateCatalog={catalogue("en", "newDebate")} locale="en" crisisCountryHint={countryHint} />
   );
   await type(container.querySelector<HTMLTextAreaElement>("#library-claim")!, question);
-  await click(container.querySelector(".libStart"));
+  await click(container.querySelector("[data-library-start]"));
   return container;
 }
 
@@ -153,7 +153,7 @@ describe("crisis check on the home composer", () => {
     expect(mocks.createDebate).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
     expect(crisisText()).toContain(HOME_EN["home.crisisSupport.title"]);
-    const call = crisisDialog()!.querySelector<HTMLAnchorElement>(".crisisSupportCall");
+    const call = crisisDialog()!.querySelector<HTMLAnchorElement>("[data-part='call']");
     expect(call?.getAttribute("href")).toBe("tel:0800000001");
     expect(crisisText()).toContain(HOME_EN["home.crisisSupport.emergency"].replace("{number}", "112"));
     expect(crisisDialog()!.querySelector("a[href='https://findahelpline.com']")).not.toBeNull();
@@ -167,7 +167,7 @@ describe("crisis check on the home composer", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await settle();
-    expect(crisisDialog()!.querySelector(".crisisSupportCall")?.getAttribute("href")).toBe("tel:000000");
+    expect(crisisDialog()!.querySelector("[data-part='call']")?.getAttribute("href")).toBe("tel:000000");
     expect(crisisDialog()!.querySelector("a[href='sms:85258']")).not.toBeNull();
     expect(crisisText()).toContain(HOME_EN["home.crisisSupport.emergency"].replace("{number}", "999"));
   });
@@ -179,22 +179,22 @@ describe("crisis check on the home composer", () => {
       <LibraryComposer catalog={catalog} newDebateCatalog={catalogue("ar", "newDebate")} locale="ar" />
     );
     await type(container.querySelector<HTMLTextAreaElement>("#library-claim")!, CRISIS);
-    await click(container.querySelector(".libStart"));
+    await click(container.querySelector("[data-library-start]"));
     expect(crisisDialog()).not.toBeNull();
-    expect(crisisDialog()!.querySelector(".crisisSupportCall")).toBeNull();
-    expect(crisisDialog()!.querySelector(".crisisSupportEmergency")).not.toBeNull();
+    expect(crisisDialog()!.querySelector("[data-part='call']")).toBeNull();
+    expect(crisisDialog()!.querySelector("[data-part='emergency']")).not.toBeNull();
   });
 
   it("links the emergency number, keeps numbers left to right, and focuses its title", async () => {
     await startFromHome(CRISIS, "RO");
-    expect(crisisDialog()!.querySelector(".crisisSupportEmergencyCall")?.getAttribute("href")).toBe("tel:112");
-    expect(crisisDialog()!.querySelector(".crisisSupportCall")!.textContent).toContain("\u20660800 000 001\u2069");
+    expect(crisisDialog()!.querySelector("[data-part='emergency'] a[href^='tel:']")?.getAttribute("href")).toBe("tel:112");
+    expect(crisisDialog()!.querySelector("[data-part='call']")!.textContent).toContain("\u20660800 000 001\u2069");
     expect(document.activeElement?.id).toBe("crisis-support-title");
   });
 
   it("closes on Esc but not on a click on the backdrop", async () => {
     await startFromHome(CRISIS, "RO");
-    await click(document.querySelector(".policyScrim"));
+    await click(document.querySelector(".scrim"));
     expect(crisisDialog()).not.toBeNull();
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -206,7 +206,7 @@ describe("crisis check on the home composer", () => {
 
   it("goes back to the question, which is kept, and never starts a debate", async () => {
     const container = await startFromHome(CRISIS, "RO");
-    await click(crisisDialog()!.querySelector(".crisisSupportBack"));
+    await click(crisisDialog()!.querySelector("[data-part='back']"));
     expect(crisisDialog()).toBeNull();
     expect(container.querySelector<HTMLTextAreaElement>("#library-claim")!.value).toBe(CRISIS);
     expect(mocks.createDebate).not.toHaveBeenCalled();
@@ -245,10 +245,10 @@ describe("crisis check before the form's own rules", () => {
     );
     const field = container.querySelector<HTMLTextAreaElement>("#library-claim")!;
     await type(field, "hello");
-    expect(container.querySelector<HTMLButtonElement>(".libStart")!.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>("[data-library-start]")!.disabled).toBe(true);
     await type(field, SHORT_CRISIS);
-    expect(container.querySelector<HTMLButtonElement>(".libStart")!.disabled).toBe(false);
-    await click(container.querySelector(".libStart"));
+    expect(container.querySelector<HTMLButtonElement>("[data-library-start]")!.disabled).toBe(false);
+    await click(container.querySelector("[data-library-start]"));
     expect(crisisDialog()).not.toBeNull();
     expect(mocks.validateSession).not.toHaveBeenCalled();
     expect(mocks.createDebate).not.toHaveBeenCalled();
@@ -295,7 +295,7 @@ describe("crisis check on /new", () => {
     expect(consentDialog()).toBeNull();
     expect(mocks.readSensitiveDataConsent).not.toHaveBeenCalled();
     expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(crisisDialog()!.querySelector(".crisisSupportCall")?.getAttribute("href")).toBe("tel:000000");
+    expect(crisisDialog()!.querySelector("[data-part='call']")?.getAttribute("href")).toBe("tel:000000");
   });
 });
 

@@ -1,6 +1,7 @@
 "use client";
 import type { JSX, RefObject } from 'react';
 import { ITALY_APPROVAL_CLAUSES } from '@debateai/kernel';
+import { I } from '@/components/ui/kit';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import type { LegalDocument } from '@/lib/legalDocument';
 import { InlineFieldMessage } from './InlineFieldMessage';
@@ -29,7 +30,8 @@ function clauseCells(catalog: MessageCatalog, number: number, title: string): Re
  * consent group, under Terms. Unlike the Privacy and Terms rows, its text is a real <label for>, it holds no
  * document button and opens nothing, so a click on the box or on its label ticks it. The clause list is spans,
  * because a <label> holds phrasing content only; a visually hidden separator between clauses lets a screen reader
- * pause between them.
+ * pause between them. Drawn as the design's row (30-auth.js italy): the drawn box, the sentence, and the five clauses
+ * in two columns, number and title. The real checkbox stays, visually hidden, named by its one label; a click on the drawn box clicks it.
  */
 export function ItalyApprovalBox({ idPrefix, catalog, terms, checked, onChange, disabled, error, inputRef }: Readonly<{
     idPrefix: 'signup' | 'social';
@@ -46,11 +48,15 @@ export function ItalyApprovalBox({ idPrefix, catalog, terms, checked, onChange, 
     const errorId = `${inputId}-error`;
     const separator = t(catalog, 'auth.signUp.italyApprovalClauseSeparator');
     const items = italyClauseItems(terms);
-    return <>
- <div className="consentRow"><input className="consentBox" type="checkbox" name="italy-approval" id={inputId} ref={inputRef} checked={checked} disabled={disabled} aria-labelledby={textId} aria-invalid={error !== null} aria-describedby={error === null ? undefined : errorId} onChange={event => onChange(event.currentTarget.checked)}/><label className="consentText" id={textId} htmlFor={inputId}>{t(catalog, 'auth.signUp.italyApproval')} <span className="consentClauseList">{items.map((item, index) => {
+    return <div className={checked ? 'chk au-con on consentRow' : 'chk au-con consentRow'}>
+ <input className="sr consentBox" type="checkbox" name="italy-approval" id={inputId} ref={inputRef} checked={checked} disabled={disabled} aria-labelledby={textId} aria-invalid={error !== null} aria-describedby={error === null ? undefined : errorId} onChange={event => onChange(event.currentTarget.checked)}/>
+ <span className="chkBox" aria-hidden="true" onClick={() => document.getElementById(inputId)?.click()}><I.tick /></span>
+ <div className="stack g8">
+ <label className="stack g8 consentText" id={textId} htmlFor={inputId}><span>{t(catalog, 'auth.signUp.italyApproval')} </span><span className="au-clauses consentClauseList">{items.map((item, index) => {
             const cells = clauseCells(catalog, item.number, item.title);
-            return <span className="consentClause" data-clause={item.number} key={item.number}><span className="consentClauseNumber">{cells.number}</span><span className="consentClauseTitle">{cells.title}{index < items.length - 1 ? <span className="srOnly">{separator}</span> : null}</span></span>;
-        })}</span></label></div>
+            return <span className="consentClause" data-clause={item.number} key={item.number}><span className="b num consentClauseNumber">{cells.number}</span><span className="consentClauseTitle">{cells.title}{index < items.length - 1 ? <span className="srOnly">{separator}</span> : null}</span></span>;
+        })}</span></label>
  <InlineFieldMessage id={errorId} message={error}/>
- </>;
+ </div>
+ </div>;
 }

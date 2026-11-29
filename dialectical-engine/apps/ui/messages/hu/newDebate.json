@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Más válasz…",
   "newDebate.askText.otherLabel": "Saját kiegészítő pontosítás",
   "newDebate.askText.matters": "Ha a válaszok különböző irányba mutatnak, nekem a legfontosabb: {matters}",
-  "newDebate.freePublicNotice": "Az ingyenes szinten a kérdése és a hozzá tartozó vita nyilvános. Ne adjon meg személyes adatokat."
+  "newDebate.freePublicNotice": "Az ingyenes szinten a kérdése és a hozzá tartozó vita nyilvános. Ne adjon meg személyes adatokat.",
+  "newDebate.redirectingToLogIn": "Átirányítás a bejelentkezéshez…",
+  "newDebate.continueToLogIn": "Tovább a bejelentkezéshez"
 }

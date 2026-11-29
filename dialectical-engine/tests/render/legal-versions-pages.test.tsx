@@ -39,23 +39,23 @@ describe("P21 the previous versions the Privacy Policy promises, and one page pe
     for (const locale of ["en", "ro"]) {
       mocks.locale = locale;
       const document = await page(PrivacyVersionsPage);
-      const rows = [...document.querySelectorAll('[data-legal-versions="PRIVACY"] li.legalVersionRow')];
+      const rows = [...document.querySelectorAll('[data-legal-versions="PRIVACY"] > li')];
       expect(rows.map((row) => row.querySelector("a")?.getAttribute("href")), locale)
         .toEqual(legalArchive("PRIVACY", locale).map((entry) => `/privacy/versions/${entry.sha256}`));
       const current = currentDocument("PRIVACY", locale)!;
       // English first: the text in force is archived by the release step, which refuses a release until it is. While
       // work goes on (an English edit whose translations lag) it may not be listed yet, and then no row is tagged.
       const inForce = legalArchive("PRIVACY", locale).filter((entry) => entry.sha256 === current.sha256);
-      const tagged = rows.filter((row) => row.querySelector(".legalVersionTag") !== null);
+      const tagged = rows.filter((row) => row.querySelector(".tag.tell") !== null);
       expect(tagged.map((row) => row.querySelector("a")?.getAttribute("href")), locale)
         .toEqual(inForce.map((entry) => `/privacy/versions/${entry.sha256}`));
-      if (inForce.length > 0) expect(tagged[0]?.querySelector(".legalVersionNo")?.textContent, locale).toBe(current.version);
+      if (inForce.length > 0) expect(tagged[0]?.querySelector(".lg-ver")?.textContent, locale).toBe(current.version);
       // The colleague's layout, with the Privacy Policy marked in its side navigation.
       expect(document.querySelector("nav.legalNav a[aria-current='page']")?.getAttribute("href"), locale).toBe("/privacy");
     }
     // The policy itself links there, as its own text promises (privacy-policy.md:26).
     mocks.locale = "en";
-    expect((await page(() => PrivacyPage({}))).querySelector('.legalMain a[href="/privacy/versions"]')?.textContent).toBe("All versions of this policy");
+    expect((await page(() => PrivacyPage({}))).querySelector('.doc a[href="/privacy/versions"]')?.textContent).toBe("All versions of this policy");
   });
 
   it("opens one text exactly as it was published, inside the legal layout, and reads it from apps/ui too (the service's working directory)", async () => {
@@ -65,12 +65,12 @@ describe("P21 the previous versions the Privacy Policy promises, and one page pe
     expect(termsPage.querySelector("pre[data-legal-archive]")?.textContent).toBe(archivedBytes("TERMS", terms.sha256));
     expect(termsPage.querySelector("h1")?.textContent).toBe(`Version ${terms.version}`);
     expect(termsPage.querySelector("nav.legalNav a[aria-current='page']")?.getAttribute("href")).toBe("/terms/versions");
-    expect(termsPage.querySelector('.legalMain a[href="/terms/versions"]')).not.toBeNull();
-    expect(termsPage.querySelector('.legalMain a[href="/terms"]')).not.toBeNull();
+    expect(termsPage.querySelector('.doc a[href="/terms/versions"]')).not.toBeNull();
+    expect(termsPage.querySelector('.doc a[href="/terms"]')).not.toBeNull();
     const privacy = legalArchive("PRIVACY", "en")[0]!;
     const privacyPage = await page(textPage(PrivacyVersionTextPage, privacy.sha256));
     expect(privacyPage.querySelector("pre[data-legal-archive]")?.textContent).toBe(archivedBytes("PRIVACY", privacy.sha256));
-    expect(privacyPage.querySelector('.legalMain a[href="/privacy/versions"]')).not.toBeNull();
+    expect(privacyPage.querySelector('.doc a[href="/privacy/versions"]')).not.toBeNull();
     expect(archivedLegalText("TERMS", terms.sha256, "en", join(process.cwd(), "apps/ui"))?.text)
       .toBe(archivedBytes("TERMS", terms.sha256));
     // A link copied from another language still opens: the hash names the text wherever it was archived.

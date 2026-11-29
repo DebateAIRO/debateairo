@@ -63,7 +63,10 @@ test("every consent key used by owned source exists in English", () => {
     }
   }
   assert.ok(used.size > 0, "expected consent translation keys in owned source");
-  assert.deepEqual([...used].sort(), Object.keys(english).sort(), "catalog has unused or missing keys");
+  // The cookie card's lede is no longer drawn whole: the redesign (70-consent.js CookieCard) shows its two sentences as two
+  // fact cards (consent.preferences.factCount, factNothing). It stays as the source those two are checked against.
+  const keptUnread = new Set(["consent.preferences.lede"]);
+  assert.deepEqual([...used].sort(), Object.keys(english).filter((key) => !keptUnread.has(key)).sort(), "catalog has unused or missing keys");
   for (const key of used) {
     assert.equal(typeof english[key], "string", `missing English message: ${key}`);
     assert.notEqual(english[key].trim(), "", `empty English message: ${key}`);

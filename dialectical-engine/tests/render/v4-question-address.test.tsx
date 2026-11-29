@@ -31,12 +31,12 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
  */
 
 const params = (): URLSearchParams => new URLSearchParams(window.location.search);
-const selectedCard = (): string | null => page().querySelector(".v4MapPath[aria-current='true'] .v4MapPathTitle")?.textContent ?? null;
-const pathTitleAt = (index: number): string => branch(index).querySelector(".v4MapPathTitle")!.textContent!;
-const panelHeading = (): string => panel().querySelector(".v4PanelH2")?.textContent ?? "";
-const panelBoxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")];
+const selectedCard = (): string | null => page().querySelector(".m4MapPath[aria-current='true'] .m4MapPathTitle")?.textContent ?? null;
+const pathTitleAt = (index: number): string => branch(index).querySelector(".m4MapPathTitle")!.textContent!;
+const panelHeading = (): string => panel().querySelector(".m4PanelH2")?.textContent ?? "";
+const panelBoxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")];
 /** journey-f23 (w1-wait-card): the tray shows the picks as chips, never as "N picked". */
-const trayChips = (): HTMLElement[] => [...(tray()?.querySelectorAll<HTMLElement>(".v4ChoiceChip") ?? [])];
+const trayChips = (): HTMLElement[] => [...(tray()?.querySelectorAll<HTMLElement>(".m4ChoiceChip") ?? [])];
 
 /** What the browser does on Back or Forward: the address becomes `href`, then popstate. */
 async function traverseTo(href: string): Promise<void> {
@@ -89,7 +89,7 @@ describe("every opened question has its own address (journey-d4 A, map-f24)", ()
     expect(selectedCard()).toBe(pathTitleAt(PATHS.smr));
     expect(params().get("level")).toBe("background");
     // An open question: find one, then reload on its address.
-    await click(page().querySelector<HTMLButtonElement>(".v4MapLeafOpen .v4MapOpenMain")!);
+    await click(page().querySelector<HTMLButtonElement>(".m4MapLeafOpen .m4MapOpenMain")!);
     const openId = params().get("open");
     expect(openId).not.toBeNull();
     const heading = panelHeading();
@@ -97,7 +97,7 @@ describe("every opened question has its own address (journey-d4 A, map-f24)", ()
     harness.search = `?open=${encodeURIComponent(openId!)}`;
     await mountMap();
     expect(panelHeading()).toBe(heading);
-    expect(page().querySelector(".v4MapOpen.v4MapSelected")).not.toBeNull();
+    expect(page().querySelector(".m4MapOpen.m4MapSelected")).not.toBeNull();
   });
 
   it("phone: the Map sheet adds no step, Back with it open closes it, and a row opened from it is one step", async () => {
@@ -106,20 +106,20 @@ describe("every opened question has its own address (journey-d4 A, map-f24)", ()
     const start = window.history.length;
     // Open and close with ✕: the sheet's own step is given back.
     await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
-    expect(page().querySelector(".v4DebSheet")).not.toBeNull();
-    await click(page().querySelector<HTMLButtonElement>(".v4DebSheetClose")!);
-    expect(page().querySelector(".v4DebSheet")).toBeNull();
+    expect(page().querySelector(".m4DebSheet")).not.toBeNull();
+    await click(page().querySelector<HTMLButtonElement>(".m4DebSheetClose")!);
+    expect(page().querySelector(".m4DebSheet")).toBeNull();
     expect(back).toHaveBeenCalledTimes(1);
     // Open again; the browser's Back closes it and stays on the question.
     await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
     await traverseTo(`/v4/debate/${runId}`);
-    expect(page().querySelector(".v4DebSheet")).toBeNull();
+    expect(page().querySelector(".m4DebSheet")).toBeNull();
     expect(params().get("path")).toBeNull();
     // A row of the sheet: its step becomes the question's, so the history grows by one in all.
     const lengthBefore = window.history.length;
     await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
-    await click([...page().querySelectorAll<HTMLButtonElement>(".v4OutPath")][PATHS.renew]!);
-    expect(page().querySelector(".v4DebSheet")).toBeNull();
+    await click([...page().querySelectorAll<HTMLButtonElement>(".m4OutPath")][PATHS.renew]!);
+    expect(page().querySelector(".m4DebSheet")).toBeNull();
     expect(params().get("path")).toBe("n-renew");
     expect(window.history.length).toBe(lengthBefore + 1);
     expect(window.history.length).toBeGreaterThan(start);
@@ -137,7 +137,7 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     expect(ticks[0]).toMatch(/^s\./u);
     // The own view is added to the picks, but its words never reach the address.
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "My private view about my street");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "My private view about my street");
     await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
     expect(trayChips()).toHaveLength(2);
     expect(window.location.href).not.toMatch(/private|street/iu);
@@ -155,33 +155,33 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     await mountMap();
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "Storage is cheaper where I live");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Storage is cheaper where I live");
     await openPath(PATHS.mix);
-    expect(panel().querySelector(".v4SugEditor textarea")).toBeNull();
+    expect(panel().querySelector(".m4SugEditor textarea")).toBeNull();
     await openPath(PATHS.renew);
-    expect(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")?.value).toBe("Storage is cheaper where I live");
+    expect(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")?.value).toBe("Storage is cheaper where I live");
   });
 
   it("keeps a wording being edited while the person looks at another question", async () => {
     await mountMap();
     await openPath(PATHS.renew);
     await click(buttonsNamed(CATALOG["v4.suggest.edit"]!, panel())[0]!);
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "My own wording of this");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "My own wording of this");
     await openPath(PATHS.mix);
     await openPath(PATHS.renew);
-    expect(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")?.value).toBe("My own wording of this");
+    expect(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")?.value).toBe("My own wording of this");
   });
 
   it("asks before a link would lose typed words; Stay keeps them, and the browser asks before a reload", async () => {
     await mountMap();
-    const report = page().querySelector<HTMLAnchorElement>("a.v4DebReportLink")!;
+    const report = page().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
     // Nothing typed: no question, and the browser lets the page go.
     const free = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(free);
     expect(free.defaultPrevented).toBe(false);
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
-    await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, "A view I have not added");
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "A view I have not added");
     const held = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(held);
     expect(held.defaultPrevented).toBe(true);
@@ -190,7 +190,7 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     expect(question?.textContent).toContain(CATALOG["v4.suggest.leaveQuestion"]);
     await click(buttonNamed(CATALOG["v4.suggest.leaveStay"]!));
     expect(page().querySelector("[role='alertdialog']")).toBeNull();
-    expect(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")?.value).toBe("A view I have not added");
+    expect(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")?.value).toBe("A view I have not added");
     // Leave lets the same link go on (here stopped before jsdom would navigate), and asks nothing more.
     const followed = vi.spyOn(report, "click").mockImplementation(() => undefined);
     await act(async () => {
@@ -216,8 +216,8 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     expect(text()).toContain(CATALOG["v4.dig.picksCleared"]);
     expect(params().getAll("pick")).toEqual([]);
     // journey-f21: the shared Undo note (V4UndoNote), with its shrinking line.
-    expect(page().querySelector(".v4PicksCleared .v4Undo-counting .v4UndoLine")).not.toBeNull();
-    await click(page().querySelector<HTMLButtonElement>(".v4PicksCleared .v4UndoBtn")!);
+    expect(page().querySelector(".m4PicksCleared .m4Undo-counting .m4UndoLine")).not.toBeNull();
+    await click(page().querySelector<HTMLButtonElement>(".m4PicksCleared .m4UndoBtn")!);
     expect(trayChips()).toHaveLength(2);
     expect(params().getAll("pick")).toHaveLength(2);
     expect(text()).not.toContain(CATALOG["v4.dig.picksCleared"]);
@@ -225,7 +225,7 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     await click(buttonNamed(CATALOG["v4.dig.trayClear"]!, tray()!));
     await advance(PICKS_UNDO_MS);
     await settle();
-    expect(page().querySelector(".v4PicksCleared")).toBeNull();
+    expect(page().querySelector(".m4PicksCleared")).toBeNull();
     expect(tray()).toBeNull();
   });
 
@@ -238,7 +238,7 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     const clear = buttonNamed(CATALOG["v4.dig.trayClear"]!, tray()!);
     await act(async () => { clear.focus(); clear.click(); });
     await settle();
-    const undo = page().querySelector<HTMLButtonElement>(".v4PicksCleared .v4UndoBtn")!;
+    const undo = page().querySelector<HTMLButtonElement>(".m4PicksCleared .m4UndoBtn")!;
     expect(document.activeElement).toBe(undo);
     await act(async () => { undo.click(); });
     await settle();
@@ -247,10 +247,10 @@ describe("picks and typed words are not lost (dig-f23)", () => {
     const again = buttonNamed(CATALOG["v4.dig.trayClear"]!, tray()!);
     await act(async () => { again.focus(); again.click(); });
     await settle();
-    expect(document.activeElement).toBe(page().querySelector(".v4PicksCleared .v4UndoBtn"));
+    expect(document.activeElement).toBe(page().querySelector(".m4PicksCleared .m4UndoBtn"));
     await advance(PICKS_UNDO_MS);
     await settle();
-    expect(page().querySelector(".v4PicksCleared")).toBeNull();
+    expect(page().querySelector(".m4PicksCleared")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
   });
 });
@@ -259,8 +259,8 @@ describe("loading and an ended sign-in (map-f6, wait-f1)", () => {
   it("shows one grey outline while the debate loads, never a bare \"Loading…\" line", async () => {
     harness.loadPending = true;
     await mountMap();
-    expect(page().querySelector(".v4DebOutline")).not.toBeNull();
-    expect(page().querySelector(".v4DebOutline .v4SrOnly")?.textContent).toBe(CATALOG["v4.common.loading"]);
+    expect(page().querySelector(".m4DebOutline")).not.toBeNull();
+    expect(page().querySelector(".m4DebOutline .sr")?.textContent).toBe(CATALOG["v4.common.loading"]);
     expect(page().querySelector(".v4DebLoading")).toBeNull();
   });
 
@@ -270,17 +270,17 @@ describe("loading and an ended sign-in (map-f6, wait-f1)", () => {
     let answer: (level: "plain" | null) => void = () => undefined;
     harness.accountLevel = new Promise((done) => { answer = done; });
     await mountMap(1600, crypto.randomUUID(), null, null);
-    expect(page().querySelector(".v4DebOutline")).toBeNull();
-    expect(page().querySelector(".v4MapBranch")).not.toBeNull();
+    expect(page().querySelector(".m4DebOutline")).toBeNull();
+    expect(page().querySelector(".m4MapBranch")).not.toBeNull();
     await act(async () => answer("plain"));
     await settle();
-    expect(page().querySelector(".v4MapBranch")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranch")).not.toBeNull();
   });
 
   it("an account level that never comes holds nothing back", async () => {
     harness.accountLevel = new Promise(() => undefined);
     await mountMap(1600, crypto.randomUUID(), null, null);
-    expect(page().querySelector(".v4MapBranch")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranch")).not.toBeNull();
   });
 
   it("a debate read refused as signed out asks to sign in again, with the way back to the same question", async () => {

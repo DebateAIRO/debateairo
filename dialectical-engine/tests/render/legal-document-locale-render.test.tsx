@@ -130,11 +130,11 @@ describe("legal documents follow the interface locale", () => {
     // LegalDocumentModal, so eyebrow, title, lede, end marker and body label come from the
     // localized document, never from a second copy in the consent catalogue.
     const dialog = container.querySelector('[role="dialog"]')!;
-    expect(dialog.querySelector(".policyEyebrow")?.textContent).toBe("プライバシー");
-    expect(dialog.querySelector(".policyTitle")?.textContent).toBe("保存する情報");
-    expect(dialog.querySelector(".policyLede")?.textContent).toBe("日本語の説明");
-    expect(dialog.querySelector(".policyBody")?.lastElementChild?.textContent).toBe("終了");
-    expect(dialog.querySelector(".policyBody")?.getAttribute("aria-label")).toBe("プライバシー本文");
+    expect(dialog.querySelector(".lm-head .stack > p.sm")?.textContent).toBe("プライバシー");
+    expect(dialog.querySelector(".lm-head h2")?.textContent).toBe("保存する情報");
+    expect(dialog.querySelector(".lm-head p.read")?.textContent).toBe("日本語の説明");
+    expect(dialog.querySelector(".lm-body")?.lastElementChild?.textContent).toBe("終了");
+    expect(dialog.querySelector(".lm-body")?.getAttribute("aria-label")).toBe("プライバシー本文");
   });
 
   it("falls back to English when no legal-document provider is present", async () => {

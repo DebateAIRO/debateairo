@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Other…",
   "newDebate.askText.otherLabel": "Your own extra clarification",
   "newDebate.askText.matters": "If the answers pull in different directions, what matters most to me: {matters}",
-  "newDebate.freePublicNotice": "On the Free plan your question and its debate are public. Don't include personal details."
+  "newDebate.freePublicNotice": "On the Free plan your question and its debate are public. Don't include personal details.",
+  "newDebate.redirectingToLogIn": "Taking you to log in…",
+  "newDebate.continueToLogIn": "Continue to log in"
 }

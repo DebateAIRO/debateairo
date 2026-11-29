@@ -83,7 +83,7 @@ describe("the debate page's checks while the question runs (wait-f19)", () => {
     await advance(5_000);
     await settle();
     const served = seen.reads;
-    expect(page().querySelector(".v4DebGrid")).not.toBeNull();
+    expect(page().querySelector(".m4DebGrid")).not.toBeNull();
     await advance(60_000);
     await settle();
     expect(seen.reads).toBe(served);
@@ -137,7 +137,7 @@ describe("question 12 B on the screen itself: the failed screen draws no classic
     const failedBox = await draw(
       <V4FailedScreen run={failed} askAgainHref="/v4?again=1" askHref="/v4" dig={null} catalog={CATALOG} homeCatalog={HOME} />
     );
-    expect(failedBox.querySelector(".v4DebFailed")).not.toBeNull();
+    expect(failedBox.querySelector(".m4DebFailed")).not.toBeNull();
     expect(classicIn(failedBox)).toEqual([]);
   });
 });

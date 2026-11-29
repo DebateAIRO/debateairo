@@ -106,5 +106,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "판정을 뒤집을 수 있는 요인",
   "misc.model.houseUnavailable": "모델 개발사 기록 없음",
   "misc.model.noRecordedHouse": "이 논거에는 모델 개발사 기록이 없습니다.",
-  "misc.scoring.unavailable": "채점 UI를 사용할 수 없습니다."
+  "misc.scoring.unavailable": "채점 UI를 사용할 수 없습니다.",
+  "misc.staff.onThisPage": "이 페이지에서",
+  "misc.staff.yourAccess": "내 접근 권한",
+  "misc.staff.whoMayBuy": "구매할 수 있는 사람",
+  "misc.staff.openBelow": "아래에 열림",
+  "misc.staff.queue": "대기 중인 요청, 오래된 순",
+  "misc.staff.auditEvent": "이벤트",
+  "misc.staff.auditWhen": "일시",
+  "misc.staff.auditNotification": "알림"
 }

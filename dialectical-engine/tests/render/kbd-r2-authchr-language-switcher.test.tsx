@@ -52,11 +52,12 @@ it("still opens and moves where scrollIntoView does not exist", async () => {
 });
 
 it("rings the highlighted row with the focus colour, inset so the list's edge does not clip it, only for a person using keys", () => {
-  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/language-switcher.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // The redesign keeps the language list's rules in the shell's glue (app/design/shell.css); the focus colour is --pro.
+  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/design/shell.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = /(?:^|\})\s*\.languageSwitcherPanel\[data-keys="true"\] \.languageSwitcherRow\[data-highlighted="true"\]\s*\{([^}]*)\}/m.exec(css);
   expect(rule).not.toBeNull();
-  expect(rule![1]).toContain("outline: 2px solid var(--focus)");
-  expect(rule![1]).toContain("outline-offset: -2px");
+  expect(rule![1]).toContain("outline:2px solid var(--pro)");
+  expect(rule![1]).toContain("outline-offset:-2px");
   // No rule rings the highlighted row without that mark.
   const bare = [...css.matchAll(/(?:^|[},])\s*\.languageSwitcherRow\[data-highlighted="true"\]\s*\{([^}]*)\}/gm)].map((match) => match[1]!).join(";");
   expect(bare).not.toContain("outline");

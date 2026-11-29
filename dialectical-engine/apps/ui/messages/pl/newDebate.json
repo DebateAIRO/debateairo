@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Inna odpowiedź…",
   "newDebate.askText.otherLabel": "Własne dodatkowe wyjaśnienie",
   "newDebate.askText.matters": "Jeśli odpowiedzi idą w różne strony, dla mnie najważniejsze jest: {matters}",
-  "newDebate.freePublicNotice": "W planie Bezpłatnym Twoje pytanie i debata na jego temat są publiczne. Nie podawaj danych osobowych."
+  "newDebate.freePublicNotice": "W planie Bezpłatnym Twoje pytanie i debata na jego temat są publiczne. Nie podawaj danych osobowych.",
+  "newDebate.redirectingToLogIn": "Przekierowanie do logowania…",
+  "newDebate.continueToLogIn": "Przejdź do logowania"
 }

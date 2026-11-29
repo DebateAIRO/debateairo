@@ -299,5 +299,6 @@
   "runFailure.SET_ASIDE": "由于我们这边的网站更新，本场辩论未能完成。它没有计入您的额度。请重新提出您的问题。",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "这场辩论的费用将超过本站对单场辩论允许的额度。",
   "requestFailure.kind.MODEL_UNAVAILABLE": "协调器拒绝了该请求：辩论中的某项任务目前没有可用的 AI 模型。请稍后重试。",
-  "debateChrome.condition.backupModelUsed": "计划使用的 AI 模型无法使用时，已由另一个模型接替"
+  "debateChrome.condition.backupModelUsed": "计划使用的 AI 模型无法使用时，已由另一个模型接替",
+  "debateChrome.aiNoticeLine": "本场辩论中的一切内容，包括论证、评审、评分和裁决，均由 AI 模型生成，带有机器可读标记，并且可能不准确。这不构成医疗、心理、法律、财务或其他专业建议。"
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { AskClarifyResponse, ClarifyQuestion } from "@debateai/contract";
+import { Tile } from "@/components/ui/kit";
 import { V4StartAnswersFold } from "@/components/v4/V4StartCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -97,15 +98,14 @@ function HeldRow({ folding, onFolded }: Readonly<{ folding: boolean; onFolded():
       clearTimeout(latest);
     };
   }, [folding]);
+  // The redesign (10-ask.js, AskPathsWaiting): a held question is its grey lines, the question's and three answers'.
   return (
-    <div ref={row} className={folding ? "v4AskHeldRow v4AskHeldFold" : "v4AskHeldRow"} aria-hidden="true">
-      <div className="v4AskHeldInner">
-        <span className="v4AskHeldBar" />
-        <span className="v4AskHeldPills">
-          <span className="v4AskHeldPill" />
-          <span className="v4AskHeldPill" />
-          <span className="v4AskHeldPill" />
-        </span>
+    <div ref={row} className={folding ? "stack g12 a4AskHeldRow a4AskHeldFold" : "stack g12 a4AskHeldRow"} aria-hidden="true">
+      <div className="sk" style={{ height: 14, width: "52%" }} />
+      <div className="row g8">
+        <span className="sk" style={{ height: 36, width: 110, borderRadius: 999 }} />
+        <span className="sk" style={{ height: 36, width: 150, borderRadius: 999 }} />
+        <span className="sk" style={{ height: 36, width: 130, borderRadius: 999 }} />
       </div>
     </div>
   );
@@ -143,9 +143,13 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
     focusOther.current = false;
     otherField.current?.focus();
   }, [open]);
-  const muted = (isMuted: boolean, guessed = false) => (isMuted
-    ? { "aria-disabled": true as const, "aria-describedby": capId, className: guessed ? "v4Chip v4ChipMuted v4ChipAssumed" : "v4Chip v4ChipMuted" }
-    : { className: guessed ? "v4Chip v4ChipAssumed" : "v4Chip" });
+  // The design's answer pills (10-ask.js): pressed reads "on", the AI's assumption a dashed edge ("as"); muted at Free's cap.
+  const muted = (isMuted: boolean, guessed = false, pressed = false) => {
+    const look = `ap-pill${pressed ? " on" : ""}${guessed ? " as a4ChipAssumed" : ""}`;
+    return isMuted
+      ? { "aria-disabled": true as const, "aria-describedby": capId, className: `${look} a4ChipMuted` }
+      : { className: look };
+  };
   // Design Document v2 (16b): the assumption shows until the question has a real answer (an "Other…" with no words says nothing).
   const assumedShown = assumed !== undefined && (given === undefined || !answerCounts(given));
   // read-f8 (ruling): an open "Other…" line with no words takes no typing while the cap is reached, as the muted buttons take no press.
@@ -153,13 +157,13 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
   return (
     <div
       id={assumed?.groupId}
-      className={move === null ? "v4AskBlock" : move.held ? "v4AskBlock v4AskReveal" : "v4AskBlock v4AskArrive"}
+      className={move === null ? "stack g8 a4AskBlock" : move.held ? "stack g8 a4AskBlock ap-reveal a4AskReveal" : "stack g8 a4AskBlock ap-arrive a4AskArrive"}
       style={move === null ? undefined : { animationDelay: `${move.delayMs}ms` }}
       role="group"
       aria-labelledby={labelId}
     >
-      <span id={labelId} className="v4AskLabel" dir="auto" data-ai-generated="true">{question.text}</span>
-      <div className="v4AskChips">
+      <p id={labelId} className="b a4AskLabel" dir="auto" data-ai-generated="true">{question.text}</p>
+      <div className="row g8 a4AskChips">
         {question.answers.map((answer) => {
           const pressed = given !== undefined && !given.other && given.answer === answer;
           const waits = capped && !pressed;
@@ -168,7 +172,7 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
             <button
               key={answer}
               type="button"
-              {...muted(waits, guessed)}
+              {...muted(waits, guessed, pressed)}
               dir="auto"
               aria-pressed={pressed}
               onClick={(event) => {
@@ -182,7 +186,7 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
         })}
         <button
           type="button"
-          {...muted(capped && !open)}
+          {...muted(capped && !open, false, open)}
           aria-pressed={open}
           onClick={() => {
             if (capped && !open) return;
@@ -194,12 +198,12 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
         </button>
       </div>
       {given?.other === true ? (
-        <div className="v4AskInline">
-          <label className="v4AskLabelSmall" htmlFor={inputId}>{otherInputLabel}</label>
+        <div className="field ap-other a4AskInline">
+          <label className="label a4AskLabelSmall" htmlFor={inputId}>{otherInputLabel}</label>
           <input
             ref={otherField}
             id={inputId}
-            className="v4AskInput"
+            className="input a4AskInput"
             type="text"
             dir="auto"
             value={given.answer}
@@ -222,7 +226,8 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
  * questions (with read-d4 A's fold of the answered ones) and Free's joined line.
  */
 export function V4AskQuestions({
-  clarify, questions, goal, planIsFree, seeded, onAnswer, fold, setAside = [], onPutBack, quiet = false, assumptions, catalog, newDebateCatalog
+  clarify, questions, goal, planIsFree, seeded, onAnswer, fold, setAside = [], onPutBack, quiet = false, assumptions, waitInHead = false, catalog,
+  newDebateCatalog
 }: Readonly<{
   /** The clarifying call (useAskClarify): its reply, whether the page waits for it and since when, and a fresh ask of the same line. */
   clarify: Readonly<{ reply: AskClarifyResponse | null; waiting: boolean; startedAt: number | null; retry(): void }>;
@@ -247,6 +252,11 @@ export function V4AskQuestions({
    * group takes and the answer the AI assumed. Absent: no group has an id and no answer is drawn as an assumption.
    */
   assumptions?: ReadonlyMap<string, Readonly<{ groupId: string; answer: string }>>;
+  /**
+   * The redesign (10-ask.js, AskPathsWaiting): the panel's head shows the wait's state line, so this block's one status line is
+   * heard but not seen while the AIs read (it stays the live region it always was).
+   */
+  waitInHead?: boolean;
   catalog: MessageCatalog;
   newDebateCatalog: MessageCatalog;
   locale: string;
@@ -302,7 +312,7 @@ export function V4AskQuestions({
   // read-f5: the one line's words, and how it shows (the title is heard only; nothing to say is heard as nothing). Task 76g: after
   // a reading that brought nothing back, the earlier questions stay and the line says nothing new.
   const says = waiting ? WAIT_KEYS[waitLine] : quiet && shown ? null : shown ? "v4.read.optionalTitle" : none ? "v4.read.noQuestions" : null;
-  const lineClass = waiting ? "v4AskHint v4Muted" : none ? "v4AskHint v4Muted v4AskNoQuestions" : "v4SrOnly";
+  const lineClass = waiting ? (waitInHead ? "sr" : "sm mut") : none ? "sm mut a4AskNoQuestions" : "sr";
 
   // read-f8: Free's cap counts only real answers. Review of Task 76g: on every plan the answers stop at the most an ask carries
   // (GOAL_ANSWERS_MAX); kept blocks and "Put it back" can put more questions on screen than that. On a paid plan the cap line
@@ -351,21 +361,20 @@ export function V4AskQuestions({
   useEffect(() => {
     const text = putBackFocus.current;
     if (text === null) return;
-    const back = [...(questionsBox.current?.querySelectorAll<HTMLElement>(".v4AskBlock") ?? [])]
-      .find((one) => one.querySelector(".v4AskLabel")?.textContent === text);
+    const back = [...(questionsBox.current?.querySelectorAll<HTMLElement>(".a4AskBlock") ?? [])]
+      .find((one) => one.querySelector(".a4AskLabel")?.textContent === text);
     if (back === undefined) return;
     putBackFocus.current = null;
-    if (focusIsLost()) (back.querySelector<HTMLElement>(".v4AskInput") ?? back.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
+    if (focusIsLost()) (back.querySelector<HTMLElement>(".a4AskInput") ?? back.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
   });
   // Task 76g (read-f1): one line per answer set aside, "Set aside: To 2035 · Put it back". Putting it back is one more answer, so
   // while Free's cap is reached the button waits, muted, described by the cap line, and a press changes nothing.
   const asideLine = (aside: SetAsideAnswer) => (
-    <p key={`aside:${setAside.indexOf(aside)}`} className="v4AskHint v4AskSetAside">
-      <span dir="auto">{t(catalog, "v4.read.setAside", { answer: aside.given.answer })}</span>
-      <span aria-hidden="true"> · </span>
+    <p key={`aside:${setAside.indexOf(aside)}`} className="row g16 sm a4AskSetAside">
+      <span className="t2" dir="auto">{t(catalog, "v4.read.setAside", { answer: aside.given.answer })}</span>
       <button
         type="button"
-        className="v4Link v4AskPutBack"
+        className="link ak-linkBtn a4AskPutBack"
         {...(full ? { "aria-disabled": true as const, "aria-describedby": capId } : {})}
         onClick={() => {
           if (full) return;
@@ -386,40 +395,45 @@ export function V4AskQuestions({
     ...setAside.filter((aside) => aside.at >= list.length).map(asideLine)
   ];
 
+  // The redesign (10-ask.js, AskPaths): a hairline under the reading, then the questions' head (an orange tile: you are asked;
+  // the title with its quiet "optional"; the note), the questions as groups of answer pills, and Free's joined line.
+  const optional = t(catalog, "v4.read.optionalNote").replace(/^\s*\u00B7\s*/u, "");
+  const anything = waiting || shown || none || held.length > 0;
   return (
     <>
-      <div className={waiting || none ? "v4AskClarifyStatus" : "v4AskClarifyStatus v4AskClarifyStatus--quiet"}>
+      {anything ? <hr className="hr" /> : null}
+      <div className={waiting || none ? "a4AskClarifyStatus" : "a4AskClarifyStatus a4AskClarifyStatus--quiet"}>
         <p className={lineClass} role="status">{says === null ? "" : t(catalog, says)}</p>
         {waiting && waitLine === "LONGER" ? (
-          <button type="button" className="v4Link v4AskTryAgain" onClick={() => clarify.retry()}>{t(catalog, "v4.read.clarifyTryAgain")}</button>
+          <button type="button" className="link sm ak-linkBtn a4AskTryAgain" onClick={() => clarify.retry()}>{t(catalog, "v4.read.clarifyTryAgain")}</button>
         ) : null}
-        {!waiting ? null : less ? (
-          <span className="v4AskWaitDots" aria-hidden="true">
-            <span className="v4AskWaitDot" />
-            <span className="v4AskWaitDot" />
-            <span className="v4AskWaitDot" />
-          </span>
-        ) : <span className="v4AskWaitLine" aria-hidden="true" />}
       </div>
       {shown ? (
-        <div ref={questionsBox} className={arriving?.less === true ? "v4AskQuestions v4Highlight" : "v4AskQuestions"}>
-          <h2 className="v4AskSubTitle">
-            {t(catalog, "v4.read.optionalTitle")} <span className="v4Muted v4AskOptional">{t(catalog, "v4.read.optionalNote")}</span>
-          </h2>
-          {/* chat-one-place-for-answers: the note stays, under the questions' heading. */}
-          <p className="v4AskHint v4Muted v4AskHonest">{t(catalog, "v4.read.honestNote")}</p>
+        <div ref={questionsBox} className={arriving?.less === true ? "stack g24 a4AskQuestions v4Highlight" : "stack g24 a4AskQuestions"}>
+          <div className="ap-head">
+            <Tile icon="help" kind="ask" size="sm" />
+            <div>
+              <h2 className="h-sec a4AskSubTitle">
+                {t(catalog, "v4.read.optionalTitle")} <span className="mut a4AskOptional" style={{ fontWeight: 400 }}>{optional}</span>
+              </h2>
+              {/* chat-one-place-for-answers: the note stays, under the questions' heading. */}
+              <p className="sm t2 a4AskHonest">{t(catalog, "v4.read.honestNote")}</p>
+            </div>
+          </div>
           {/* read-f8: one still line under the title once Free's cap is reached; no dots, no counter. */}
-          {capWaits ? <p id={capId} className="v4AskHint v4AskCapLine">{t(catalog, "v4.read.capReached", { count: cap })}</p> : null}
-          <V4StartAnswersFold folded={folded} onShow={() => fold?.onShow()} catalog={catalog}>
-            {folded ? answered.map(block) : withAsides(questions)}
-          </V4StartAnswersFold>
-          {/* Task 76g: with the answered questions folded, the set-aside lines follow the questions still open. */}
-          {folded ? [...questions.filter((question) => !answered.includes(question)).map(block), ...setAside.map(asideLine)] : null}
+          {capWaits ? <p id={capId} className="sm b a4AskCapLine">{t(catalog, "v4.read.capReached", { count: cap })}</p> : null}
+          <div className="ap-qs">
+            <V4StartAnswersFold folded={folded} onShow={() => fold?.onShow()} catalog={catalog}>
+              {folded ? answered.map(block) : withAsides(questions)}
+            </V4StartAnswersFold>
+            {/* Task 76g: with the answered questions folded, the set-aside lines follow the questions still open. */}
+            {folded ? [...questions.filter((question) => !answered.includes(question)).map(block), ...setAside.map(asideLine)] : null}
+          </div>
           {/* Answer Q4: no "what matters most" box; decision 2: no own-angle box (an own angle is a path at the choosing step). */}
         </div>
       ) : null}
       {held.length === 0 ? null : (
-        <div className="v4AskHeld" aria-hidden="true">
+        <div className="stack g24 a4AskHeld" aria-hidden="true">
           {held.map((row) => (
             <HeldRow key={row} folding={!waiting} onFolded={() => setFolding((rows) => rows.filter((one) => one !== row))} />
           ))}
@@ -427,7 +441,7 @@ export function V4AskQuestions({
       )}
       {/* choose-f15 / read-f8: Free's one joined line, only once the questions are on screen. */}
       {planIsFree && shown ? (
-        <p className="v4AskHint v4Muted v4AskFreeJoined">
+        <p className="sm mut a4AskFreeJoined">
           {t(catalog, "v4.read.freeJoined", { count: FREE_GOAL_CHOICES_MAX, paths: PATH_PLAN_LIMITS.freePathsMax })}
         </p>
       ) : null}

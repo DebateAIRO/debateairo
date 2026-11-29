@@ -5,17 +5,6 @@ import { ContractHttpError } from "@debateai/contract";
 import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import { MADE_BY_NEWER_RELEASE } from "@/lib/v3/releaseWatch";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
-import "@/app/v4/v4-base.css";
-import "@/app/v4/v4-ask.css";
-import "@/app/v4/v4-report.css";
-// public-d1 A: the answer card, the trust words and bars, the read-only map and the waiting card are the own map's.
-import "@/app/v4/v4-map.css";
-import "@/app/v4/v4-map-looks.css";
-import "@/app/v4/v4-wait.css";
-// Owner screen review (public-f11, public-d2): the public dig flow uses the site's one Undo note and the map's looks.
-import "@/app/v4/v4-undo.css";
-import "@/app/v4/v4-public.css";
-import "./public-lane.css";
 import { CouldNotLoadRetry } from "./CouldNotLoad";
 import { MadeByNewerRelease } from "./MadeByNewerRelease";
 import { PublicDebatePageClient } from "./PublicDebatePageClient";
@@ -62,9 +51,8 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
     // A read that ran out of time (even while its body was arriving, which the client calls an invalid answer) is a passing fault, never "newer".
     if (timeout.aborted) {
       return (
-        <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn} waysOn={false}>
-          <CouldNotLoadRetry catalog={v4Catalog} />
-        </PublicPageNote>
+        <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn} waysOn={false}
+          retry={<CouldNotLoadRetry catalog={v4Catalog} />} />
       );
     }
     // Side-by-side spec §7 (plan C13): a debate a newer version made (the server says so, or its answer does not
@@ -82,9 +70,8 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
     // says so, with Try again.
     if (failure instanceof ContractHttpError && failure.status === 404) notFound();
     return (
-      <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn} waysOn={false}>
-        <CouldNotLoadRetry catalog={v4Catalog} />
-      </PublicPageNote>
+      <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn} waysOn={false}
+        retry={<CouldNotLoadRetry catalog={v4Catalog} />} />
     );
   }
   // The language the debate was argued in, as the snapshot recorded it (spec

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId, type ReactNode } from "react";
 import { FloorAnswer } from "@/components/FloorAnswer";
 import { useDebateTextLang } from "@/components/debateTextLang";
 import type { Synthesis } from "@/lib/types";
@@ -28,104 +29,79 @@ export type SynthesisView = {
   floor?: FloorAnswerView | null;
 };
 
-const LEAN_SOURCE_TITLE_KEYS: Record<"dialectical" | "structural", string> = {
-  dialectical: "debateDrawers.synthesis.leanDialecticalTitle",
-  structural: "debateDrawers.synthesis.leanStructuralTitle"
-};
-
+/**
+ * The answer while the debate has no story to show (build/app/screens/15-classic.js `answerRunning`): the tray of the
+ * answer with its slab. While the tree is still being argued the slab holds grey bars and "Synthesis runs once the tree
+ * completes…"; while the answer is being written it shows the words as they arrive; once it is served (and before its
+ * story, or with none) it shows the composed answer, the floor answer, or the line that says why it is withheld, and the
+ * lists the answer carries (agreements, tensions, evidence gaps, key takeaways). The design shows no numbers about a
+ * debate, so the old "Leans" bar is gone, and the empty "strongest pro / con" cards of the older two-sided format with it.
+ * `title` is the tray's heading (the page passes the story's title, in the question's language, `titleLang`);
+ * `after` is what the page puts under the slab (the "Also raised, not debated" panel).
+ */
 export function SynthesisPanel({
   catalog = debateDrawersEnglish,
+  title,
+  titleLang,
+  after = null,
   ...view
-}: SynthesisView & { catalog?: MessageCatalog }) {
+}: SynthesisView & { catalog?: MessageCatalog; title?: string; titleLang?: string; after?: ReactNode }) {
+  const titleId = useId();
   const verdictWithheld = view.verdictGate?.state === "suppressed_no_evidence";
-  const verdictBody = verdictWithheld
-    ? t(catalog, "debateDrawers.synthesis.verdictWithheldNoEvidence")
-    : view.verdict || t(catalog, "debateDrawers.common.pending");
   // The debate's own words take its language; the panel's fallbacks are interface copy.
   const textLang = useDebateTextLang();
-  const verdictLang = !view.floor && !verdictWithheld && view.verdict ? textLang : {};
-
-  // A Tab stop of its own: the panel scrolls and holds no control, so Safari could not scroll it
-  // from the keyboard (keyboard audit 2026-11-12).
+  const waiting = view.pending && !view.streaming;
+  const verdictBody = verdictWithheld
+    ? <p className="t2">{t(catalog, "debateDrawers.synthesis.verdictWithheld")}</p>
+    : view.floor
+      ? <FloorAnswer view={view.floor} showLabel />
+      : view.verdict
+        ? (
+          <div className="stack g12" data-ai-generated="true" data-synthesis-verdict="true" {...textLang}>
+            {view.verdict.split("\n\n").map((paragraph, index, all) => (
+              <p key={index}>{paragraph}{view.streaming && index === all.length - 1 ? <span className="cl-cur" aria-hidden="true" /> : null}</p>
+            ))}
+          </div>
+        )
+        : <p className="t2">{t(catalog, "debateDrawers.common.pending")}</p>;
+  const sections = view.sections ?? [];
   return (
-    <aside className="synthPanel scroll" tabIndex={0} aria-label={t(catalog, "debateDrawers.synthesis.title")}>
-      <div className="synthInner">
-        <div className="synthTitle">
-          <span className="synthDiamond" aria-hidden />
-          <span>{t(catalog, "debateDrawers.synthesis.title")}</span>
-        </div>
-        <div className="synthSubtitle">{t(catalog, "debateDrawers.synthesis.subtitle")}</div>
-
-        {view.pending && !view.streaming ? (
-          <div className="synthSkeletons">
-            <div className="skel" style={{ height: 96, borderRadius: 12 }} />
-            <div className="skel" style={{ height: 96, borderRadius: 12 }} />
-            <div className="skel" style={{ height: 120, borderRadius: 12 }} />
-            <div className="synthPendingNote">{t(catalog, "debateDrawers.synthesis.pendingNote")}</div>
-          </div>
+    <section className="tray" aria-labelledby={titleId} data-synthesis-panel={waiting ? "pending" : view.streaming ? "streaming" : "ready"}>
+      <div className="trayTop">
+        <h2 className="b" id={titleId} lang={titleLang}>{title ?? t(catalog, "debateDrawers.synthesis.title")}</h2>
+      </div>
+      <div className="slab cl-ans">
+        {waiting ? (
+          <>
+            <div className="stack g12" aria-hidden="true">
+              <span className="cl-slk" style={{ width: "82%", height: 22 }} />
+              <span className="cl-slk" style={{ width: "58%", height: 22 }} />
+            </div>
+            <div className="stack g12">
+              <p className="t2">{t(catalog, "debateDrawers.synthesis.pendingNote")}</p>
+              <span className="cl-slk" style={{ width: "90%" }} aria-hidden="true" />
+              <span className="cl-slk" style={{ width: "74%" }} aria-hidden="true" />
+              <span className="cl-slk" style={{ width: "46%" }} aria-hidden="true" />
+            </div>
+          </>
         ) : (
-          <div className="synthCards" data-ai-generated="true">
-            {view.structured ? null : (
-              <>
-                <section className="synthCard synthPro">
-                  <div className="synthCardHead">
-                    <span className="synthCardLabel pro">↑ {t(catalog, "debateDrawers.synthesis.strongestPro")}</span>
-                  </div>
-                  <div className={`synthCardClaim${view.streaming ? " cursor" : ""}`} {...(view.proClaim ? textLang : {})}>{view.proClaim || t(catalog, "debateDrawers.common.pending")}</div>
-                </section>
-
-                <section className="synthCard synthCon">
-                  <div className="synthCardHead">
-                    <span className="synthCardLabel con">↓ {t(catalog, "debateDrawers.synthesis.strongestCon")}</span>
-                  </div>
-                  <div className={`synthCardClaim${view.streaming ? " cursor" : ""}`} {...(view.conClaim ? textLang : {})}>{view.conClaim || t(catalog, "debateDrawers.common.pending")}</div>
-                </section>
-              </>
-            )}
-
-            <section className="synthCard synthVerdict">
-              <div className="synthCardHead">
-                <span className="synthCardLabel verdict">{t(catalog, "debateDrawers.synthesis.verdict")}</span>
-                {view.meta ? <span className="synthVerdictMeta">{view.meta}</span> : null}
-              </div>
-              <div className={`synthVerdictBody${view.streaming ? " cursor" : ""}`} {...verdictLang}>
-                {view.floor ? <FloorAnswer view={view.floor} showLabel /> : verdictBody}
-              </div>
-              {view.lean ? (
-                <div className="synthLean" title={t(catalog, LEAN_SOURCE_TITLE_KEYS[view.lean.source])}>
-                  <span className="synthLeanLabel">{t(catalog, "debateDrawers.synthesis.leans")}</span>
-                  <div
-                    className="synthLeanBar"
-                    style={{
-                      background: `linear-gradient(90deg, var(--pro) ${view.lean.pct}%, var(--con) ${view.lean.pct}%)`
-                    }}
-                  />
-                  <span className="synthLeanValue">{view.lean.label}</span>
+          <>
+            <div className="stack g16" data-verdict-body>{verdictBody}</div>
+            <div className="stack g16">
+              {sections.map((section) => (
+                <div key={section.title} className="stack g4">
+                  <h3 className="b">{section.title}</h3>
+                  <ul className="stack g4" data-ai-generated="true">
+                    {section.items.map((item) => <li key={item} className="t2" {...textLang}>{item}</li>)}
+                  </ul>
                 </div>
-              ) : null}
-              {/* The tooltip's sentence, for a keyboard: shown while the panel has the keyboard's ring (keyboard audit 2026-11-12). */}
-              {view.lean ? (
-                <p className="synthLeanSource">{t(catalog, LEAN_SOURCE_TITLE_KEYS[view.lean.source])}</p>
-              ) : null}
-            </section>
-
-            {view.sections && view.sections.length > 0 ? (
-              <div className="synthSections">
-                {view.sections.map((section) => (
-                  <section key={section.title} className="synthSection">
-                    <div className="synthSectionTitle">{section.title}</div>
-                    <ul className="synthSectionList">
-                      {section.items.map((item) => (
-                        <li key={item} {...textLang}>{item}</li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </div>
-            ) : null}
-          </div>
+              ))}
+              {view.meta ? <p className="sm mut">{view.meta}</p> : null}
+            </div>
+          </>
         )}
       </div>
-    </aside>
+      {after}
+    </section>
   );
 }

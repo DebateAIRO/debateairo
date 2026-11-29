@@ -28,7 +28,6 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/components/AuthGate", () => ({ AuthGate: ({ children }: { children: (marker: string) => React.ReactNode }) => children("cookie-session") }));
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 
 type Read = { want: number; answer: (more: boolean) => void; fail: () => void };
 const shelf = vi.hoisted(() => ({ reads: [] as Read[] }));
@@ -90,7 +89,8 @@ async function answer(more: boolean): Promise<void> {
 
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find((one) => one.textContent?.trim() === name);
-const cards = (): HTMLAnchorElement[] => [...document.querySelectorAll<HTMLAnchorElement>("a.v4ShelfCard")];
+// The redesign (build/app/screens/20-lists-report.js, MyQuestions): each question is a living card whose title is its link.
+const cards = (): HTMLAnchorElement[] => [...document.querySelectorAll<HTMLAnchorElement>(".mq-card a.cardLink")];
 
 describe("'My questions' under the focus guard (V4A-12)", () => {
   it("Show more: once the next 20 are read, focus is on the first new card (more still to come)", async () => {
@@ -134,15 +134,15 @@ describe("'My questions' under the focus guard (V4A-12)", () => {
     await flush();
     pressByKeyboard(buttonNamed("Try again")!);
     await guardSettled();
-    const area = document.querySelector<HTMLElement>(".v4MapsMain")!;
+    // The redesign (20-lists-report.js, MyQuestions): the page's list area is the column that holds the cards and Show more.
+    const area = document.querySelector<HTMLElement>("#page-content > .stack")!;
     expect(document.activeElement).toBe(area);
     await answer(false);
     await guardSettled();
     expect(document.activeElement, "the read landing does not move focus").toBe(area);
-    // "Try again" stood after the title's row (which holds "New") and before the cards. Tab carries on from where the
-    // pressed control was, and the first control after the title's row is the first card.
-    const head = area.querySelector(".v4MapsHead")!;
-    const first = [...area.querySelectorAll<HTMLElement>("a, button")].find((one) => !head.contains(one));
+    // "Try again" stood above the cards, in the list's column. Tab carries on from where the pressed control was, and the
+    // first control in the column is the first card.
+    const first = area.querySelector<HTMLElement>("a, button");
     expect(first).toBe(cards()[0]);
   });
 });

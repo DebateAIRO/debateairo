@@ -39,7 +39,7 @@ function stubScrollMetrics(): void {
     Object.defineProperty(HTMLElement.prototype, key, {
       configurable: true,
       get(this: HTMLElement): number {
-        return this.classList.contains("policyBody") ? metrics[key] : 0;
+        return this.classList.contains("lm-body") ? metrics[key] : 0;
       }
     });
   }
@@ -70,7 +70,7 @@ function dialog(): HTMLElement {
 }
 
 function scrollRegion(): HTMLElement {
-  return document.querySelector(".policyBody") as HTMLElement;
+  return document.querySelector(".lm-body") as HTMLElement;
 }
 
 /** The single control whose own text is exactly `label`. */
@@ -260,7 +260,7 @@ describe("privacy policy modal — behaviour", () => {
     expect(document.activeElement).toBe(opener);
 
     await render(<Harness open />);
-    const close = dialog().querySelector<HTMLButtonElement>(".policyClose")!;
+    const close = dialog().querySelector<HTMLButtonElement>(".lm-head .ibtn")!;
     expect(document.activeElement).toBe(close);
 
     // Exactly ONE document-level keydown listener exists for this surface: the helper's. A modal
@@ -312,7 +312,7 @@ describe("privacy policy modal — behaviour", () => {
       <PrivacyPolicyModal open mode="consent" onClose={onClose} onAcknowledge={onAcknowledge} />
     );
     await act(async () => {
-      dialog().querySelector<HTMLButtonElement>(".policyClose")!.click();
+      dialog().querySelector<HTMLButtonElement>(".lm-head .ibtn")!.click();
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -345,7 +345,7 @@ describe("privacy policy modal — behaviour", () => {
     await render(
       <PrivacyPolicyModal open mode="consent" onClose={onClose} onAcknowledge={onAcknowledge} />
     );
-    const scrim = document.querySelector<HTMLElement>(".policyScrim")!;
+    const scrim = document.querySelector<HTMLElement>(".scrim.cc-in")!;
 
     // A click that lands on the CARD must not close: the backdrop route is the scrim itself.
     await act(async () => {

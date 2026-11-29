@@ -118,7 +118,7 @@ async function mountSettled(): Promise<HTMLElement> {
 }
 
 async function openThread(page: HTMLElement): Promise<void> {
-  const button = [...page.querySelectorAll<HTMLElement>('.segment[aria-label="View"] button')].find((b) => b.textContent === "Thread")!;
+  const button = [...page.querySelectorAll<HTMLElement>('.cl-bar [role="group"][aria-label="View"] button')].find((b) => b.textContent === "Thread")!;
   await act(async () => button.click());
   await settle();
 }
@@ -153,13 +153,13 @@ describe("PR #204 item 4: on the owner's debate page, every Thread row has its C
   it("each row, at every depth, offers one Tab-reachable Challenge named with its own claim, and a keyboard press opens the challenge", async () => {
     const page = await mountSettled();
     await openThread(page);
-    const rows = [...page.querySelectorAll<HTMLElement>(".threadRow")];
-    // The fixture's tree has a claim below the root's child too, so a row deeper than the first level is checked
-    // (a row draws one lane per ancestor above its parent).
+    // Each point is a card in the thread's list; a point under another sits in a list inside its parent's item.
+    const rows = [...page.querySelectorAll<HTMLElement>(".cl-th li > article.cl-pt")];
+    // The fixture's tree has a claim below the root's child too, so a row deeper than the first level is checked.
     expect(rows.length).toBeGreaterThan(1);
-    expect(rows.some((row) => row.querySelectorAll(".threadLane").length > 0)).toBe(true);
+    expect(rows.some((row) => row.closest("ul")?.parentElement?.closest(".cl-th li") != null)).toBe(true);
     for (const row of rows) {
-      const challenges = row.querySelectorAll<HTMLButtonElement>("button.nodeCtrl.challenge");
+      const challenges = row.querySelectorAll<HTMLButtonElement>('button[id^="thread-challenge-"]');
       expect(challenges, "one Challenge per row").toHaveLength(1);
       const button = challenges[0]!;
       expect(button.disabled).toBe(false);
@@ -173,25 +173,24 @@ describe("PR #204 item 4: on the owner's debate page, every Thread row has its C
       expect(claim!.textContent?.trim()).not.toBe("");
     }
 
-    const button = rows.at(-1)!.querySelector<HTMLButtonElement>("button.nodeCtrl.challenge")!;
-    expect(document.querySelector(".popCard")).toBeNull();
+    const button = rows.at(-1)!.querySelector<HTMLButtonElement>('button[id^="thread-challenge-"]')!;
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
     await act(async () => {
       button.focus();
       button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       button.click();
     });
     await settle();
-    expect(document.querySelector(".popCard")).not.toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).not.toBeNull();
   });
 });
 
 describe("PR #204 item 14: the clipped scoring-insights panel holds no invisible Tab stop", () => {
-  // The page draws the compact form today: `getDebateScoring` (lib/api.ts) always answers "unavailable", so the
-  // expandable `<details>` form cannot render until scoring is served (and that form carries `inert` in the source).
-  it("the panel a settled debate draws is inert, so its contents are no Tab stops", async () => {
+  // The redesign (build/app/screens/15-classic.js) shows no numbers about a debate, so the page no longer draws the
+  // clipped scoring-insights panel at all: nothing hidden is left to hold a Tab stop.
+  it("a settled debate draws no scoring-insights panel and nothing inert", async () => {
     const page = await mountSettled();
-    const panels = [...page.querySelectorAll<HTMLElement>(".scoringInsightsPanel")];
-    expect(panels).toHaveLength(1);
-    expect(panels[0]!.hasAttribute("inert")).toBe(true);
+    expect(page.querySelector(".scoringInsightsPanel")).toBeNull();
+    expect(page.querySelector("[inert]")).toBeNull();
   });
 });

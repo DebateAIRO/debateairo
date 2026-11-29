@@ -183,11 +183,6 @@ export function digGround(dig: DigView): Ground {
   return digIsWorking(dig) && dig.pausedUntil === undefined ? "LOOKING" : "SETTLED";
 }
 
-/** The class a card of this ground carries (v4-map-looks.css). */
-export function groundClass(ground: Ground): string {
-  return `v4Ground v4Ground${ground}`;
-}
-
 // ── map-f25 / map-f29 / dig-f20: titles ────────────────────────────────────────────────────────────────────────────
 
 /**

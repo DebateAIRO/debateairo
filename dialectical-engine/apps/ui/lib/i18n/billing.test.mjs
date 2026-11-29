@@ -498,3 +498,31 @@ test("every locale names NETOPIA Payments where it names the card processor, and
     }
   }
 });
+
+test("the parts the redesign shows apart are the approved sentences, word for word, in every language (45-plans.js)", () => {
+  // The design sets some sentences as a title and a line, or as separate facts; each part is its own key, and together
+  // they are the whole approved sentence, so the legal wording cannot drift between the two.
+  const PARTS = {
+    "billing.cancelPage.lede": ["billing.cancelPage.ledeKeep", "billing.cancelPage.ledeRefund", "billing.cancelPage.ledeAsk"],
+    "billing.cancelPage.sent": ["billing.cancelPage.sentTitle", "billing.cancelPage.sentText"],
+    "billing.cancelPage.done": ["billing.cancelPage.doneTitle", "billing.cancelPage.doneText"],
+    "billing.withdrawPage.refund": ["billing.withdrawPage.refundShare", "billing.withdrawPage.refundFull", "billing.withdrawPage.refundCard"],
+    "billing.checkout.cardNote": ["billing.checkout.cardNoteSecure", "billing.checkout.cardNoteNever"],
+    "billing.checkout.priceCleared": ["billing.checkout.priceClearedTitle", "billing.checkout.priceClearedText"],
+    "billing.checkout.formUnavailable": ["billing.checkout.formUnavailableTitle", "billing.checkout.formUnavailableText"],
+    "billing.checkout.failed": ["billing.checkout.failedTitle", "billing.checkout.failedText"],
+    "billing.checkout.refundPending": ["billing.checkout.refundPendingTitle", "billing.checkout.refundPendingText"]
+  };
+  const squeeze = (text) => text.replace(/\s+/gu, "");
+  for (const { code } of LOCALES) {
+    const billing = catalogue(code);
+    for (const [whole, parts] of Object.entries(PARTS)) {
+      assert.equal(squeeze(parts.map((key) => billing[key]).join("")), squeeze(billing[whole]), `${code}: ${whole}`);
+    }
+    // The order's lines are the total sentence's own words: its words a month and its renewal sentence.
+    const total = billing["billing.checkout.total"];
+    assert.ok(total.includes(billing["billing.checkout.renews"]), `${code}: renews`);
+    assert.ok(squeeze(total).includes(squeeze(billing["billing.checkout.totalPerMonth"])), `${code}: total a month`);
+    assert.ok(billing["billing.checkout.taxLabel"].endsWith(billing["billing.checkout.taxRow"]), `${code}: tax row`);
+  }
+});

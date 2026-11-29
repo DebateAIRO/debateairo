@@ -87,12 +87,12 @@ describe("B2: the debate finishes while focus is on a path of the phone's waitin
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(375, runId);
-    const old = page().querySelector<HTMLElement>(".v4RunPhonePaths [data-path-card='b2'] .v4PathCardMain");
+    const old = page().querySelector<HTMLElement>(".m4RunPhonePaths [data-path-card='b2'] .m4PathCardMain");
     expect(old, "the waiting card lists the paths on a phone").not.toBeNull();
     act(() => old!.focus());
     await runEnds(runId);
-    expect(page().querySelector(".v4RunPhonePaths")).toBeNull();
-    const row = page().querySelector<HTMLElement>(".v4PathList [data-path='b2']");
+    expect(page().querySelector(".m4RunPhonePaths")).toBeNull();
+    const row = page().querySelector<HTMLElement>(".m4PathList [data-path='b2']");
     expect(row, "the new list's row of the same path can be found").not.toBeNull();
     expect(document.activeElement).toBe(row);
   });
@@ -101,7 +101,7 @@ describe("B2: the debate finishes while focus is on a path of the phone's waitin
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(375, runId);
-    const old = page().querySelector<HTMLElement>(".v4RunPhonePaths [data-path-card='b2'] .v4PathCardMain")!;
+    const old = page().querySelector<HTMLElement>(".m4RunPhonePaths [data-path-card='b2'] .m4PathCardMain")!;
     act(() => old.focus());
     // Another window takes focus: the browser blurs the card, naming nothing it went to.
     const windowFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
@@ -109,7 +109,7 @@ describe("B2: the debate finishes while focus is on a path of the phone's waitin
     await advance(10);
     await runEnds(runId);
     windowFocus.mockReturnValue(true);
-    const row = page().querySelector<HTMLElement>(".v4PathList [data-path='b2']");
+    const row = page().querySelector<HTMLElement>(".m4PathList [data-path='b2']");
     expect(document.activeElement).toBe(row);
   });
 
@@ -117,7 +117,7 @@ describe("B2: the debate finishes while focus is on a path of the phone's waitin
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(375, runId);
-    const old = page().querySelector<HTMLElement>(".v4RunPhonePaths [data-path-card='b2'] .v4PathCardMain")!;
+    const old = page().querySelector<HTMLElement>(".m4RunPhonePaths [data-path-card='b2'] .m4PathCardMain")!;
     act(() => old.focus());
     const outside = document.createElement("button");
     document.body.append(outside);
@@ -131,7 +131,7 @@ describe("B2: the debate finishes while focus is on a path of the phone's waitin
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(width, runId);
-    const cardButton = (): HTMLElement => page().querySelector<HTMLElement>("[data-path-card='b2'] .v4PathCardMain")!;
+    const cardButton = (): HTMLElement => page().querySelector<HTMLElement>("[data-path-card='b2'] .m4PathCardMain")!;
     const before = cardButton();
     act(() => before.focus());
     await runEnds(runId);

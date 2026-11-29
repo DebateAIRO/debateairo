@@ -71,5 +71,12 @@
   "support.aiBanner": "A válaszokat MI hozza létre, géppel olvashatóan jelöljük őket, és tévesek lehetnek.",
   "support.cookiePreferences": "Az általunk tárolt sütik",
   "support.recoverAccount": "Fiók helyreállítása",
-  "support.countryUnavailable": "A Dialectical Engine az Ön országában még nem érhető el."
+  "support.countryUnavailable": "A Dialectical Engine az Ön országában még nem érhető el.",
+  "support.docsGuide": "Dokumentáció, termékútmutató",
+  "support.youAsked": "Ön ezt kérdezte:",
+  "support.viewSourceNamed": "Forrás megtekintése: {source}",
+  "support.helpUnavailableTitle": "A súgó tartalmát nem sikerült betölteni.",
+  "support.helpUnavailableText": "Töltse újra az oldalt, és próbálja meg ismét.",
+  "support.writing": "Válasz készül",
+  "support.replyWaiting": "Válasz érkezett"
 }

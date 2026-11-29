@@ -61,11 +61,11 @@ describe("privacy policy modal — rendered", () => {
     expect(container!.childNodes.length).toBe(0);
   });
 
-  // S02-S34 — scrim, bezel, core, gold tab, and the three dialog ARIA attributes.
+  // S02-S34 — the dim, the dialog with the crest and the two lights (the design's LegalModal), and the three ARIA attributes.
   it("announces itself as one dialog whose name resolves to its own title", async () => {
     await render(<PrivacyPolicyModal open mode="consent" onClose={vi.fn()} />);
 
-    const scrims = document.querySelectorAll(".policyScrim");
+    const scrims = document.querySelectorAll(".scrim.cc-in");
     expect(scrims.length).toBe(1);
     const dialogs = scrims[0]!.querySelectorAll('[role="dialog"]');
     expect(dialogs.length).toBe(1);
@@ -77,24 +77,27 @@ describe("privacy policy modal — rendered", () => {
     const title = document.getElementById(labelledBy!);
     expect(title, `aria-labelledby="${labelledBy}" resolves to nothing`).not.toBeNull();
     expect(title!.textContent).toBe("What we store, and why");
-    expect(dialog.querySelector(".policyBody")!.getAttribute("aria-label")).toBe(
+    expect(dialog.querySelector(".lm-body")!.getAttribute("aria-label")).toBe(
       "Privacy Policy text"
     );
 
-    expect(dialog.querySelectorAll(".policyCore .policyTab").length).toBe(1);
+    expect(dialog.classList.contains("crest"), "the dialog carries the crest").toBe(true);
+    expect(dialog.classList.contains("lit"), "and the two lights").toBe(true);
+    expect(dialog.querySelectorAll(".lm-head > .tile.tell").length, "one blue tile at its head").toBe(1);
   });
 
-  // S02-S35 — header copy is byte-exact and `×` is labelled. The eyebrow and the lede are
-  // derived from the v3.2 draft's own version line by the generator.
+  // S02-S35 — header copy is byte-exact and the close control is labelled. The version line and the lede are
+  // derived from the draft's own version line by the generator; the design draws the version line's parts joined by
+  // commas, not middle dots (build/app/screens/70-consent.js), with the document's own words.
   it("shows the header copy byte-exact and labels the close control", async () => {
     await render(<PrivacyPolicyModal open mode="consent" onClose={vi.fn()} />);
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
 
-    expect(dialog.querySelector(".policyEyebrow")!.textContent).toBe(
-      `PRIVACY POLICY · v1.4 · EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`
+    expect(dialog.querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
+      `PRIVACY POLICY, v1.4, EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`
     );
-    expect(dialog.querySelector(".policyTitle")!.textContent).toBe("What we store, and why");
-    expect(dialog.querySelector(".policyLede")!.textContent).toBe(
+    expect(dialog.querySelector(".lm-head h2")!.textContent).toBe("What we store, and why");
+    expect(dialog.querySelector(".lm-head p.read")!.textContent).toBe(
       "Your rights and our obligations under the GDPR (EU) 2016/679, in plain language. Fourteen sections and Annex B — scroll to the end."
     );
 
@@ -102,7 +105,10 @@ describe("privacy policy modal — rendered", () => {
       (element) => element.getAttribute("aria-label") === "Close"
     );
     expect(closers.length).toBe(1);
-    expect(closers[0]!.textContent).toBe("×");
+    // The design's close control: a round icon button holding the x icon, hidden from screen readers.
+    expect(closers[0]!.tagName).toBe("BUTTON");
+    expect(closers[0]!.classList.contains("ibtn")).toBe(true);
+    expect(closers[0]!.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   });
 
   // S02-S36 — eight pills render in order and every `data-jump` resolves inside the modal.
@@ -129,7 +135,7 @@ describe("privacy policy modal — rendered", () => {
   // S02-S37 — every section of the v3.3 draft, in order: the summary, fourteen numbered
   // sections, the annex and its six parts, each with number, title, paragraphs, bullets and
   // accent.
-  it("renders the twenty-two sections in order, with their paragraphs, bullets and accent tokens", async () => {
+  it("renders the twenty-two sections in order, with their paragraphs, lists and tables", async () => {
     await render(<PrivacyPolicyModal open mode="consent" onClose={vi.fn()} />);
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
 
@@ -143,59 +149,38 @@ describe("privacy policy modal — rendered", () => {
     expect(sections[15]!.id).toBe("policy-section-B");
     expect(sections[21]!.id).toBe("policy-section-B.6");
 
-    expect(sections.map((section) => section.querySelector(".policySectionTitle")!.textContent)).toEqual(
+    expect(sections.map((section) => section.querySelector("h3")!.textContent)).toEqual(
       POLICY_SECTIONS.map((section) => section.title)
     );
-    expect(sections.map((section) => section.querySelector(".policyNo")!.textContent)).toEqual(
+    expect(sections.map((section) => section.querySelector(".secNo")!.textContent)).toEqual(
       POLICY_SECTIONS.map((section) => section.no)
     );
+    // The number is decorative (the heading names the section); it is hidden from screen readers.
+    for (const section of sections) expect(section.querySelector(".secNo")!.getAttribute("aria-hidden")).toBe("true");
 
-    // Paragraphs and bullets are rendered in DOCUMENT order from the section's blocks. The
-    // expected totals are DERIVED from the data and the data's own totals are then pinned, so
-    // neither a dropped paragraph, a dropped table row nor a dropped list passes.
+    // Paragraphs, list items and table rows are rendered in DOCUMENT order from the section's blocks. The expected
+    // totals are DERIVED from the data and the data's own totals are then pinned, so neither a dropped paragraph, a
+    // dropped table row nor a dropped list passes. The tables are drawn as tables (the design's `cols`, `inv`), each
+    // cell in the document's own words; a table the draft broke with blank lines is drawn as the one table it is.
+    const drawn = (element: Element) => {
+      const copy = element.cloneNode(true) as Element;
+      copy.querySelectorAll("[aria-hidden='true']").forEach((label) => label.remove());
+      return copy.textContent;
+    };
     for (const [index, section] of sections.entries()) {
       const blocks = POLICY_SECTIONS[index]!.blocks;
-      const paragraphs = [...section.querySelectorAll(".policyText")].map(
-        (element) => element.textContent
-      );
+      const paragraphs = [...section.querySelectorAll(":scope > div > p")].map((element) => element.textContent);
       expect(paragraphs, `section ${POLICY_SECTIONS[index]!.no} paragraphs`).toEqual(
         blocks.filter((block) => block.kind === "p").map((block) => block.text)
       );
-      // A table row keeps its visible text untouched (aria-hidden) and adds one sr-only copy that names
-      // each value's column; what a sighted reader sees is the row text alone, so compare that.
-      const visibleText = (element: Element) => {
-        const copy = element.cloneNode(true) as Element;
-        copy.querySelectorAll(".srOnly").forEach((hidden) => hidden.remove());
-        return copy.textContent;
-      };
-      const bullets = [...section.querySelectorAll(".policyItemText")].map(visibleText);
-      expect(bullets, `section ${POLICY_SECTIONS[index]!.no} bullets`).toEqual(
-        blocks.flatMap((block) => (block.kind === "list" ? [...block.items] : []))
+      const items = [...section.querySelectorAll("ul.list > li")].map((element) => element.textContent);
+      expect(items, `section ${POLICY_SECTIONS[index]!.no} list items`).toEqual(
+        blocks.flatMap((block) => (block.kind === "list" && block.table === undefined ? [...block.items] : []))
       );
-      const spoken = [...section.querySelectorAll(".policyItemText .srOnly")].map((element) => element.textContent);
-      const expectedSpoken = blocks.flatMap((block) =>
-        block.kind === "list" && block.table !== undefined
-          ? block.table.rows.map((row) =>
-              row
-                .flatMap((cell, column) => {
-                  if (cell.length === 0) return [];
-                  const name = block.table!.head[column] ?? "";
-                  return [`${name ? `${name}: ` : ""}${cell}${/[.!?;:…。！？]$/u.test(cell) ? " " : ". "}`];
-                })
-                .join("")
-            )
-          : []
+      const rows = [...section.querySelectorAll("tbody tr")].map((row) => [...row.children].map(drawn));
+      expect(rows, `section ${POLICY_SECTIONS[index]!.no} table rows`).toEqual(
+        blocks.flatMap((block) => (block.kind === "list" && block.table !== undefined ? block.table.rows.map((row) => [...row]) : []))
       );
-      expect(spoken, `section ${POLICY_SECTIONS[index]!.no} spoken rows`).toEqual(expectedSpoken);
-      for (const copy of section.querySelectorAll(".policyItemText .srOnly")) {
-        const host = copy.parentElement as HTMLElement;
-        // The visible run comes first and is hidden from screen readers; the copy follows in its own box.
-        expect(host.parentElement!.firstElementChild!.getAttribute("aria-hidden")).toBe("true");
-        // The copy is absolutely positioned: an empty positioned box must hold it, or the copies overflow the modal's
-        // frame (outside the scrolling text) and make the frame scrollable too. The box holds no visible text.
-        expect(host.style.position).toBe("relative");
-        expect(host.childNodes.length).toBe(1);
-      }
     }
     const expectedParagraphs = POLICY_SECTIONS.reduce(
       (total, section) => total + section.blocks.filter((block) => block.kind === "p").length,
@@ -224,15 +209,8 @@ describe("privacy policy modal — rendered", () => {
     // Privacy 1.2: sections 2, 4 and 7 each gain a row on requests for help getting back into an account.
     // Privacy 1.3: sections 2, 4 and 7 each gain a row on upvotes on public debates.
     expect(expectedBullets).toBe(98);
-    expect(dialog.querySelectorAll(".policyText").length).toBe(expectedParagraphs);
-    expect(dialog.querySelectorAll(".policyItem").length).toBe(expectedBullets);
-
-    for (const [index, section] of sections.entries()) {
-      const number = section.querySelector<HTMLElement>(".policyNo")!;
-      const token = POLICY_SECTIONS[index]!.accent;
-      expect(number.dataset.accent).toBe(token);
-      expect(number.style.getPropertyValue("--accent")).toBe(`var(${token})`);
-    }
+    expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
+    expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });
 
   // S02-S38 — footer contact line, end marker last in the scroll region, and NO `Download PDF`.
@@ -245,9 +223,11 @@ describe("privacy policy modal — rendered", () => {
     );
     expect(contacts.length).toBeGreaterThanOrEqual(1);
 
-    const scrollRegion = dialog.querySelector(".policyBody")!;
+    const scrollRegion = dialog.querySelector(".lm-body")!;
     const last = scrollRegion.lastElementChild!;
-    expect(last.textContent).toBe("END OF POLICY · GDPR (EU) 2016/679 · v1.4");
+    // The end marker, drawn as the design draws it: its parts joined by commas, under an ink tick.
+    expect(last.classList.contains("lm-end")).toBe(true);
+    expect(last.textContent).toBe("END OF POLICY, GDPR (EU) 2016/679, v1.4");
 
     // The honesty rule: this repository generates no policy PDF, so no control claims one.
     const pdf = [...dialog.querySelectorAll("*")].filter(
@@ -273,7 +253,7 @@ describe("privacy policy modal — rendered", () => {
     ).toBeGreaterThanOrEqual(1);
 
     const footerControls = [
-      ...dialog.querySelectorAll<HTMLElement>(".policyFoot button, .policyFoot [role='button']")
+      ...dialog.querySelectorAll<HTMLElement>(".lm-foot button, .lm-foot [role='button']")
     ];
     expect(footerControls.length).toBeGreaterThanOrEqual(1);
     await act(async () => {

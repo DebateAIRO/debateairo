@@ -16,6 +16,8 @@ import { isMailAddress } from "@debateai/kernel";
 import {useChromeI18n} from '@/lib/i18n/I18nProvider';
 import type {ConfirmedSecurityAction} from '@/lib/securityConfirmation';
 import settingsEnglish from "@/messages/en/settings.json";
+import { I, Note, Says } from "@/components/ui/kit";
+import { OkTag, Sec, StDialog, bareWords } from "@/components/settings/SettingsFrame";
 
 /**
  * Turn 14 — change email (design doc 14A Email card, 14B change form, 14C
@@ -125,67 +127,61 @@ export function EmailSettingsCard({
     }
   }
 
+  const successes = [t(catalog, "settings.email.requested"), t(catalog, "settings.email.resent"), t(catalog, "settings.email.cancelled")];
+  const line = message ? <Note kind={successes.includes(message) ? "tell" : "bad"} role="status">{message}</Note> : null;
+  // The design's Email (40-settings `email`): a section with a mail tile; the address, the recovery address under it and
+  // "Change email" beside them; "Verified" is a small blue label with a tick on the head.
   if (account === null) {
     return (
-      <section className="setCard emlCard" aria-labelledby="account-email-heading">
-        <h2 className="emlCardTitle" id="account-email-heading" ref={heading} tabIndex={-1}>{t(catalog, "settings.email.title")}</h2>
-        <p className="setStatus" role="status">
+      <Sec id="email" title={t(catalog, "settings.email.title")} icon="mail" headingId="account-email-heading" headingRef={heading} headingFocusable>
+        <p className="t2" role="status">
           {failed ? t(catalog, "settings.email.unavailable") : t(catalog, "settings.email.loading")}
         </p>
-      </section>
+      </Sec>
     );
   }
 
   const pending = account.pending;
   return (
-    <section
-      className="setCard emlCard"
+    <Sec id="email" title={t(catalog, "settings.email.title")} icon="mail" headingId="account-email-heading" headingRef={heading} headingFocusable
       data-state={pending === null ? "current" : "pending"}
-      aria-labelledby="account-email-heading"
-    >
+      tag={pending === null
+        ? <OkTag>{bareWords(t(catalog, "settings.email.verified"))}</OkTag>
+        : <span className="tag ask">{t(catalog, "settings.email.pendingBadge")}</span>}>
       {pending === null ? (
-        <div className="emlCardRow">
-          <div className="emlCardMain">
-            <div className="emlCardHead">
-              <h2 className="emlCardTitle" id="account-email-heading" ref={heading} tabIndex={-1}>{t(catalog, "settings.email.title")}</h2>
-              <span className="emlVerified">{t(catalog, "settings.email.verified")}</span>
-            </div>
-            <p className="emlAddress">{account.email}</p>
+        <div className="row between top">
+          <div className="stack g4">
+            <p className="b">{account.email}</p>
             {account.recovery_email === null ? null : (
-              <p className="emlRecovery">{t(catalog, "settings.email.recovery", { email: account.recovery_email })}</p>
+              <p className="sm t2">{t(catalog, "settings.email.recovery", { email: account.recovery_email })}</p>
             )}
           </div>
-          <button type="button" className="emlPill" ref={change} onClick={() => onChange(account.email)}>
+          <button type="button" className="btn out" ref={change} onClick={() => onChange(account.email)}>
             {t(catalog, "settings.email.change")}
           </button>
         </div>
       ) : (
         <>
-          <span className="emlPendingTab" aria-hidden="true" />
-          <div className="emlCardHead">
-            <h2 className="emlCardTitle" id="account-email-heading" ref={heading} tabIndex={-1}>{t(catalog, "settings.email.title")}</h2>
-            <span className="emlPendingBadge">{t(catalog, "settings.email.pendingBadge")}</span>
-          </div>
-          <dl className="emlPendingGrid">
+          <dl className="kv">
             <dt>{t(catalog, "settings.email.current")}</dt>
             <dd>{account.email}</dd>
             <dt>{t(catalog, "settings.email.new")}</dt>
             <dd>{pending.new_email}</dd>
           </dl>
-          <p className="emlPendingHint">{t(catalog, "settings.email.pendingHint")}</p>
-          <div className="emlPendingActions">
-            <button type="button" className="emlPill emlPillSmall" disabled={busy} onClick={() => { void resend(); }}>
+          <p className="sm t2 read">{t(catalog, "settings.email.pendingHint")}</p>
+          <div className="row g12">
+            <button type="button" className="btn out sm" disabled={busy} onClick={() => { void resend(); }}>
               {t(catalog, "settings.email.resend")}
             </button>
-            <button type="button" className="emlPill emlPillSmall emlPillQuiet" disabled={busy}
+            <button type="button" className="btn quiet sm" disabled={busy}
               onClick={() => { void cancel(); }}>
               {t(catalog, "settings.email.cancel")}
             </button>
           </div>
         </>
       )}
-      {message ? <p className="setStatus" role="status">{message}</p> : null}
-    </section>
+      {line}
+    </Sec>
   );
 }
 
@@ -299,75 +295,75 @@ export function ChangeEmailScreen({
   const newMessage = checkMessage(newCheck);
   const confirmMessage = confirmCheck === "mismatch" ? checkMessage(confirmCheck) : null;
 
+  // The design draws no change form; it is given the design's own parts: the page title and its sentence, one form on
+  // one surface (label over the field, the check under it), and the identity check as the account's dialog.
+  const check = (fieldId: string, kind: FieldCheck, text: string | null) => text === null ? null : kind === "valid"
+    ? <p className="help row g8 nowrap" id={fieldId} data-check={kind}><I.tick /><span>{bareWords(text)}</span></p>
+    : <p className="err" id={fieldId} data-check={kind}><I.warn /><span>{bareWords(text)}</span></p>;
   return (
-    <div className="screen scroll setScreen emlScreen" ref={screen}>
-      <div className="emlScreenBody">
-        <div className="emlScreenInner">
-          <button type="button" className="emlBack" onClick={onBack}>{t(catalog, "settings.emailChange.back")}</button>
-          <p className="emlEyebrow">{t(catalog, "settings.emailChange.eyebrow")}</p>
-          <h1 className="emlTitle" ref={title} tabIndex={-1}>{t(catalog, "settings.emailChange.title")}</h1>
-          <p className="emlLede">{t(catalog, "settings.emailChange.lede")}</p>
-          <form className="emlShell" onSubmit={(event) => { void submit(event); }} noValidate>
-            <div className="emlCore">
-              <div className="emlField">
-                <span className="emlLabel" id="email-change-current-label">
-                  {t(catalog, "settings.emailChange.currentLabel")}
-                </span>
-                <div className="emlCurrent" aria-labelledby="email-change-current-label">{currentEmail}</div>
-              </div>
-              <div className="emlField">
-                <label className="emlLabel" htmlFor="email-change-new">{t(catalog, "settings.emailChange.newLabel")}</label>
-                <input
-                  id="email-change-new"
-                  disabled={busy||confirming}
-                  className="emlInput"
-                  type="email"
-                  autoComplete="email"
-                  spellCheck={false}
-                  value={newEmail}
-                  aria-required="true"
-                  aria-invalid={newCheck === "invalid" || newCheck === "same"}
-                  aria-describedby={newMessage === null ? undefined : "email-change-new-check"}
-                  data-check={newCheck}
-                  onChange={(event) => setNewEmail(event.target.value)}
-                />
-                {newMessage === null ? null : (
-                  <p className="emlCheck" id="email-change-new-check" data-check={newCheck}>{newMessage}</p>
-                )}
-              </div>
-              <div className="emlField">
-                <label className="emlLabel" htmlFor="email-change-confirm">
-                  {t(catalog, "settings.emailChange.confirmLabel")}
-                </label>
-                <input
-                  id="email-change-confirm"
-                  disabled={busy||confirming}
-                  className="emlInput"
-                  type="email"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={confirmEmail}
-                  aria-required="true"
-                  aria-invalid={confirmCheck === "mismatch"}
-                  aria-describedby={confirmMessage === null ? undefined : "email-change-confirm-check"}
-                  data-check={confirmCheck}
-                  onChange={(event) => setConfirmEmail(event.target.value)}
-                />
-                {confirmMessage === null ? null : (
-                  <p className="emlCheck" id="email-change-confirm-check" data-check={confirmCheck}>{confirmMessage}</p>
-                )}
-              </div>
-              <div className="emlRule" aria-hidden="true" />
-              <button type="submit" className="emlSubmit" disabled={busy} aria-disabled={!ready || undefined}>
-                {busy ? t(catalog, "settings.emailChange.submitting") : t(catalog, "settings.emailChange.submit")}
-              </button>
-              <p className="emlNote">{t(catalog, "settings.emailChange.note")}</p>
-              {message ? <p className="setError" role="alert">{message}</p> : null}
-            </div>
-          </form>
-          {confirming?<SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'CHANGE_EMAIL'}} onError={failure=>setMessage(failure instanceof ContractHttpError&&failure.code==="RATE_LIMITED"?t(catalog,"settings.emailChange.rateLimited"):t(catalog,"settings.emailChange.credentialsInvalid"))} onConfirmed={changeConfirmed} onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>:null}
-        </div>
+    <div className="main slim" ref={screen}>
+      <div className="pageHead">
+        <button type="button" className="btn quiet sm st-back" onClick={onBack}><I.left />{bareWords(t(catalog, "settings.emailChange.back"))}</button>
+        <h1 className="h-page" ref={title} tabIndex={-1}>{t(catalog, "settings.emailChange.title")}</h1>
+        <p className="lead">{t(catalog, "settings.emailChange.lede")}</p>
       </div>
+      <form className="panel lg crest stack g24" onSubmit={(event) => { void submit(event); }} noValidate>
+        <div className="stack">
+          <div className="field">
+            <span className="label" id="email-change-current-label">{t(catalog, "settings.emailChange.currentLabel")}</span>
+            <p className="b" aria-labelledby="email-change-current-label">{currentEmail}</p>
+          </div>
+          <div className={newCheck === "invalid" || newCheck === "same" ? "field bad" : "field"}>
+            <label className="label" htmlFor="email-change-new">{t(catalog, "settings.emailChange.newLabel")}</label>
+            <input
+              id="email-change-new"
+              disabled={busy||confirming}
+              className="input"
+              type="email"
+              autoComplete="email"
+              spellCheck={false}
+              value={newEmail}
+              aria-required="true"
+              aria-invalid={newCheck === "invalid" || newCheck === "same"}
+              aria-describedby={newMessage === null ? undefined : "email-change-new-check"}
+              data-check={newCheck}
+              onChange={(event) => setNewEmail(event.target.value)}
+            />
+            {check("email-change-new-check", newCheck, newMessage)}
+          </div>
+          <div className={confirmCheck === "mismatch" ? "field bad" : "field"}>
+            <label className="label" htmlFor="email-change-confirm">
+              {t(catalog, "settings.emailChange.confirmLabel")}
+            </label>
+            <input
+              id="email-change-confirm"
+              disabled={busy||confirming}
+              className="input"
+              type="email"
+              autoComplete="off"
+              spellCheck={false}
+              value={confirmEmail}
+              aria-required="true"
+              aria-invalid={confirmCheck === "mismatch"}
+              aria-describedby={confirmMessage === null ? undefined : "email-change-confirm-check"}
+              data-check={confirmCheck}
+              onChange={(event) => setConfirmEmail(event.target.value)}
+            />
+            {check("email-change-confirm-check", confirmCheck, confirmMessage)}
+          </div>
+        </div>
+        <Note kind="tell" icon="mail">{t(catalog, "settings.emailChange.note")}</Note>
+        <button type="submit" className="btn" data-email-change-send="" disabled={busy} aria-disabled={!ready || undefined}>
+          {busy ? t(catalog, "settings.emailChange.submitting") : t(catalog, "settings.emailChange.submit")}
+        </button>
+        {message ? <Note kind="bad" role="alert">{message}</Note> : null}
+      </form>
+      {confirming ? (
+        <StDialog title={t(catalog, "settings.emailChange.title")} sub={t(authCatalog, "auth.security.title")} titleId="email-check-title"
+          returnFocusRef={title} onClose={() => { returnFocus.current = true; setConfirming(false); }}>
+          <SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'CHANGE_EMAIL'}} onError={failure=>setMessage(failure instanceof ContractHttpError&&failure.code==="RATE_LIMITED"?t(catalog,"settings.emailChange.rateLimited"):t(catalog,"settings.emailChange.credentialsInvalid"))} onConfirmed={changeConfirmed} onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>
+        </StDialog>
+      ) : null}
     </div>
   );
 }
@@ -435,23 +431,17 @@ export function EmailChangeLinkScreen({
   }, [client, link]);
 
   const copy = outcome === "checking" ? null : outcomeCopy(catalog, outcome);
+  const good = outcome === "confirmed" || outcome === "cancelled";
+  // A page that only says one thing (the design's `says`): its ring turns while the link is checked.
   return (
-    <div className="screen scroll setScreen emlScreen">
-      <div className="emlScreenBody">
-        <div className="emlScreenInner" role="status" aria-live="polite">
-          <p className="emlEyebrow">{t(catalog, "settings.emailChange.eyebrow")}</p>
-          {copy === null ? (
-            <p className="emlLede">{t(catalog, "settings.emailLink.checking")}</p>
-          ) : (
-            <>
-              <h1 className="emlTitle">{copy[0]}</h1>
-              <p className="emlLede">{copy[1]}</p>
-              <button type="button" className="emlSubmit emlContinue" onClick={onDone}>
-                {t(catalog, "settings.emailLink.continue")}
-              </button>
-            </>
-          )}
-        </div>
+    <div className="main narrow">
+      <div className="rise" role="status" aria-live="polite">
+        {copy === null ? (
+          <Says icon="mail" kind="tell" run title={t(catalog, "settings.emailLink.checking")} h="h-sec" tag="p" cls="st-one" />
+        ) : (
+          <Says icon={good ? "tick" : "warn"} kind={good ? "done" : "bad"} tag="h1" title={copy[0]} text={copy[1]}
+            acts={<button type="button" className="btn" onClick={onDone}>{t(catalog, "settings.emailLink.continue")}</button>} />
+        )}
       </div>
     </div>
   );

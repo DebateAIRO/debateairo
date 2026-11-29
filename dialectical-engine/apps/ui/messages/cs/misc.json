@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} provedené položky protokolu.",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} provedené položky protokolu.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "{count} využité pokusy modelu",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "{count} využitého pokusu modelu"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "{count} využitého pokusu modelu",
+  "misc.staff.onThisPage": "Na této stránce",
+  "misc.staff.yourAccess": "Váš přístup",
+  "misc.staff.whoMayBuy": "Kdo smí nakupovat",
+  "misc.staff.openBelow": "Otevřeno níže",
+  "misc.staff.queue": "Čekající žádosti, nejstarší první",
+  "misc.staff.auditEvent": "Událost",
+  "misc.staff.auditWhen": "Kdy",
+  "misc.staff.auditNotification": "Oznámení"
 }

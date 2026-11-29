@@ -1,5 +1,9 @@
 /**
- * The four delimiters that fence each consent slice's block in `apps/ui/app/globals.css`.
+ * RETIRED with the redesign (28 Nov 2026): `apps/ui/app/globals.css` and its delimited consent blocks are gone (the
+ * consent styles are `apps/ui/app/design/screens/70-consent.css`), and no suite imports these constants any more
+ * (tests/unit/consent-s02-style-contract.test.ts reads the design's sheets). Nothing reads them; safe to delete.
+ *
+ * The four delimiters that fenced each consent slice's block in `apps/ui/app/globals.css`.
  *
  * ONE source for four load-bearing constants that cross a slice boundary
  * (CODE-REV-S02-C9 r1 **N3**). Before this module `tests/render/consent-bar.test.tsx` — S01's

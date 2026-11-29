@@ -19,11 +19,12 @@ const full = (billing?: SiteFooterBilling | null): Element =>
 const line = (): Element => markup(<SiteFooter variant="line" />).querySelector("footer.siteFooterLine")!;
 const ALL_MARKS = { netopia: true, visa: true, mastercard: true };
 
-const expectBadge = (root: Element): void => {
+/** The badge, in the design's placeholder box: full size in the full footer (`.ph.anpc`), small on the one line. */
+const expectBadge = (root: Element, size: "full" | "line"): void => {
   const badges = root.querySelectorAll(`a[href="${ANPC_SAL_URL}"]`);
   expect(badges).toHaveLength(1);
   const badge = badges[0]!;
-  expect(badge.className).toBe("siteFooterAnpc");
+  expect(badge.className).toBe(size === "full" ? "ph anpc anpcLg" : "anpcSm");
   expect(badge.getAttribute("target")).toBe("_blank");
   expect(badge.getAttribute("rel")?.split(" ")).toContain("noopener");
   expect(badge.getAttribute("title")).toBe(ANPC_SAL_TITLE);
@@ -39,26 +40,31 @@ describe("ANPC's SAL badge in the site footer (design 15a full, 15b one line, 15
     const off: SiteFooterBilling = { billingOn: false, marks: ALL_MARKS, netopiaLogo: null };
     const on: SiteFooterBilling = { billingOn: true, marks: ALL_MARKS, netopiaLogo: null };
     for (const root of [full(), full(null), full(off), full(on)]) {
-      expectBadge(root);
-      const row = root.querySelector(".siteFooterConsumer")!;
-      expect(row.querySelector(".siteFooterHead")?.textContent).toBe(chromeEnglish["chrome.footer.consumerProtection"]);
-      expect(row.lastElementChild?.matches("a.siteFooterAnpc")).toBe(true);
+      expectBadge(root, "full");
+      // kit.fullFoot: the trust row's last group, its head first and the badge after it.
+      const row = root.querySelector(".fTrust > .fGroup:last-child")!;
+      expect(row.querySelector(".fLbl")?.textContent).toBe(chromeEnglish["chrome.footer.consumerProtection"]);
+      expect(row.lastElementChild?.matches("a.anpc")).toBe(true);
     }
     expect(chromeEnglish["chrome.footer.consumerProtection"]).toBe("Consumer protection");
   });
 
-  it("the full footer's row sits after the link columns, before the card marks and the copyright line (15a)", () => {
+  it("the full footer's trust row sits after the link columns and before the copyright line, the card marks before it (kit.fullFoot)", () => {
     for (const netopiaLogo of [null, "https://mny.ro/np-black-0.svg?id=123456"]) {
-      const children = [...full({ billingOn: true, marks: ALL_MARKS, netopiaLogo }).children].map((child) => child.className);
-      expect(children).toEqual(["siteFooterColumns", "siteFooterConsumer", "siteFooterMarks", "siteFooterBase"]);
+      const root = full({ billingOn: true, marks: ALL_MARKS, netopiaLogo });
+      expect([...root.querySelector(".footIn")!.children].map((child) => child.className)).toEqual(["fTop", "fTrust", "footLine"]);
+      expect([...root.querySelectorAll(".fTrust > .fGroup > .fLbl")].map((head) => head.textContent))
+        .toEqual([chromeEnglish["chrome.footer.paymentMarks"], chromeEnglish["chrome.footer.consumerProtection"]]);
     }
   });
 
-  it("the one-line footer ends with it, after cookie preferences (15b)", () => {
+  it("the one-line footer ends with it, after cookie preferences and the language (kit.footLine)", () => {
     const root = line();
-    expectBadge(root);
-    expect(root.lastElementChild?.matches("a.siteFooterAnpc")).toBe(true);
-    expect(root.querySelector("nav")?.contains(root.querySelector("a.siteFooterAnpc"))).toBe(false);
+    expectBadge(root, "line");
+    const end = root.querySelector(".footlIn")!.lastElementChild!;
+    expect(end.className).toBe("footlEnd");
+    expect(end.lastElementChild?.matches("a.anpcSm")).toBe(true);
+    expect(end.previousElementSibling?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
   });
 
   it("the artwork is in the repository, and its size matches the image's width and height attributes", () => {
@@ -66,7 +72,7 @@ describe("ANPC's SAL badge in the site footer (design 15a full, 15b one line, 15
     expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     const width = png.readUInt32BE(16);
     const height = png.readUInt32BE(20);
-    const image = line().querySelector("a.siteFooterAnpc img")!;
+    const image = line().querySelector("a.anpcSm img")!;
     expect([width, height]).toEqual([Number(image.getAttribute("width")), Number(image.getAttribute("height"))]);
     // The CSS draws it at most 50px tall; 88px keeps it close to sharp on a 2x screen.
     expect(height).toBeGreaterThanOrEqual(88);
@@ -81,16 +87,17 @@ describe("ANPC's SAL badge in the site footer (design 15a full, 15b one line, 15
     }
   });
 
-  it("legal.css draws it in a 250 x 50 box in the full footer at every width, 22px on the line, and the line makes room", () => {
-    const css = readFileSync(resolve("apps/ui/app/legal.css"), "utf8");
+  it("the design draws it in a 250 x 50 box in the full footer at every width, and 22px high on the line", () => {
+    const sheet = (name: string): string => readFileSync(resolve("apps/ui/app/design", name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const app = sheet("app.css");
+    const shell = sheet("shell.css");
     // ANPC's order: 250 (wide) x 50 (high) pixels on the home page. The artwork keeps its proportions inside the box.
-    expect(css).toMatch(/\.siteFooterAnpc img \{ display: block; width: 250px; height: 50px; object-fit: contain; \}/);
-    // The one line keeps the small badge: without `width: auto` it would take the full footer's 250px box.
-    expect(css).toMatch(/\.siteFooterLine \.siteFooterAnpc img \{ width: auto; height: 22px; \}/);
-    // No width overrides the box: no phone rule, and nothing else sizes the full footer's badge.
-    expect(css).not.toMatch(/\.siteFooterConsumer \.siteFooterAnpc img/);
-    expect(css.match(/\.siteFooterAnpc img \{/g)).toHaveLength(2);
-    // The canvas gives the line exactly this much room: the 28px chip, 10px of padding above and below, the 1px top border.
-    expect(css).toMatch(/\.appShell \{ --site-footer-line-h: 49px; \}/);
+    expect(app).toMatch(/\n\.ph\.anpc\{width:250px;height:50px;max-width:100%\}/);
+    expect(shell).toMatch(/\n\.ph\.anpc img\{width:100%;height:100%;object-fit:contain\}/);
+    // The one line keeps the small badge, on a white chip as ANPC's artwork needs.
+    expect(shell).toMatch(/\n\.anpcSm img\{display:block;height:22px;width:auto\}/);
+    expect(shell).toMatch(/\n\.anpcSm\{[^}]*height:22px;[^}]*background:#fff/);
+    // No other rule sizes the badge: no phone rule, and nothing else sets the full footer's box.
+    for (const css of [app, shell]) expect(css.match(/\.anpc(?:Lg)?\b[^{]*\{[^}]*(?:width|height)/g) ?? []).toHaveLength(1);
   });
 });

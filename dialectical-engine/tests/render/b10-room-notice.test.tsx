@@ -537,21 +537,21 @@ describe("the home composer shows the same sentences where the person types", ()
       room: "FULL", scope: "PERSON_DAY", resets_at: RESET, plan_id: "PLUS", waits_for: "OWN_DEBATES"
     }));
     const container = await mount(composer("en"));
-    expect(container.querySelector(".libComposer .roomNoticeText")?.textContent).toBe(en["newDebate.room.ownDebatesFull"]);
-    expect(container.querySelector('.libComposer a[href="/pricing"]')).toBeNull();
+    expect(container.querySelector(".lb-comp ~ .roomNotice .roomNoticeText")?.textContent).toBe(en["newDebate.room.ownDebatesFull"]);
+    expect(container.querySelector('.lb-comp ~ .roomNotice a[href="/pricing"]')).toBeNull();
   });
 
   it("shows P1 under the composer when today's plan limit is full", async () => {
     mocks.getAskRoom.mockResolvedValue(room({ room: "FULL", scope: "PERSON_DAY", resets_at: RESET, plan_id: "PLUS" }));
     const container = await mount(composer("en"));
-    expect(container.querySelector(".libComposer .roomNoticeText")?.textContent).toBe(timed("newDebate.room.personDayFull"));
+    expect(container.querySelector(".lb-comp ~ .roomNotice .roomNoticeText")?.textContent).toBe(timed("newDebate.room.personDayFull"));
   });
 
   it("disables the start button while one question waits", async () => {
     mocks.getAskRoom.mockResolvedValue(room({ room: "ALREADY_WAITING", resets_at: RESET, waiting_run_ref: "run:waiting" }));
     const container = await mount(composer("ro"));
     await type(container.querySelector<HTMLTextAreaElement>("#library-claim")!, "Cities should ban cars downtown");
-    expect(container.querySelector<HTMLButtonElement>(".libStart")!.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>("[data-library-start]")!.disabled).toBe(true);
     expect(container.querySelector(".roomNoticeText")?.textContent).toBe(timed("newDebate.room.alreadyWaiting", "ro"));
   });
 });

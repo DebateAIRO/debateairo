@@ -46,9 +46,10 @@ describe("CSS-7: cut-off V4 text shows whole without a pointer", () => {
   // Wave-3 fix round (A4 iii): every question in the list shows whole while the ring is anywhere in it, so moving down the
   // list does not grow one line and shrink another under the person's focus.
   it("Not started yet: every question shows whole while the keyboard's ring is anywhere in the list", () => {
-    const css = read("v4-ask.css");
-    expect(css).not.toMatch(/\.v4NotStartedItem:has\(:focus-visible\)/);
-    const rule = /\.v4NotStartedList:has\(:focus-visible\) \.v4NotStartedQuestion\s*\{([^}]*)\}/.exec(css);
+    // The redesign (2026-11-28): the ask page's rules are in app/design/screens/10-ask.css; the question is the design's .ak-q2.
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
+    expect(css).not.toMatch(/\.a4NotStartedItem:has\(:focus-visible\)/);
+    const rule = /\.a4NotStartedList:has\(:focus-visible\) \.ak-q2\s*\{([^}]*)\}/.exec(css);
     expect(rule, "the unclamp rule").not.toBeNull();
     expect(rule![1]).toMatch(/-webkit-line-clamp:\s*unset/);
     expect(rule![1]).toMatch(/overflow:\s*visible/);
@@ -62,7 +63,7 @@ describe("CSS-7: cut-off V4 text shows whole without a pointer", () => {
       onPickUp={() => undefined}
       onDelete={() => undefined}
     />);
-    const line = host!.querySelector<HTMLElement>(".v4NotStartedQuestion")!;
+    const line = host!.querySelector<HTMLElement>(".a4NotStartedQuestion")!;
     expect(line.textContent).toBe(LONG);
     expect(line.getAttribute("aria-hidden")).toBeNull();
     for (const button of host!.querySelectorAll("button")) expect(button.getAttribute("aria-describedby")).toBe(line.id);
@@ -70,18 +71,19 @@ describe("CSS-7: cut-off V4 text shows whole without a pointer", () => {
 
   // Wave-3 fix round (A4 i): the ring on ANY part of the map or the outline, not only the question's card, so the top line
   // changes once as focus enters the map and not on every arrow press.
-  it("the map's top line: the whole question shows while the keyboard's ring is anywhere in the map or the outline", () => {
-    const css = read("v4-map-looks.css");
-    expect(css).not.toMatch(/\.v4MapRoot:focus-visible, \.v4OutRoot:focus-visible/);
-    const rule = /\.v4DebBehind:has\(\.v4MapCanvas :focus-visible, \.v4OutTree :focus-visible\) \.v4TopLineQuestion\s*\{([^}]*)\}/.exec(css);
-    expect(rule, "the unclamp rule").not.toBeNull();
-    expect(rule![1]).toMatch(/white-space:\s*normal/);
-    expect(rule![1]).toMatch(/overflow:\s*visible/);
+  // The redesign (12-map.js .mp-qline): the top line wraps and never cuts the question, so it shows whole with or without a
+  // pointer and wherever the keyboard's ring is; nothing in the design's map css cuts it.
+  it("the map's top line: the whole question always shows (the design's line wraps, nothing cuts it)", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(/\.mp-qline\{([^}]*)\}/u.exec(css)?.[1]).toMatch(/flex-wrap:\s*wrap/u);
+    for (const rule of css.match(/[^{}]*(?:\.mp-qline|\.mp-runQ|\.m4TopLineQuestion)[^{}]*\{[^}]*\}/gu) ?? []) {
+      expect(rule).not.toMatch(/line-clamp|text-overflow|white-space:\s*nowrap|overflow:\s*hidden/u);
+    }
   });
 
   it("the map's top line keeps the whole question as its text (hidden from screen readers: the page's heading says it)", async () => {
     await mount(<V4TopLine question={LONG} share={null} catalog={{}} />);
-    const line = host!.querySelector<HTMLElement>(".v4TopLineQuestion")!;
+    const line = host!.querySelector<HTMLElement>(".m4TopLineQuestion")!;
     expect(line.textContent).toBe(LONG);
     expect(line.getAttribute("aria-hidden")).toBe("true");
   });

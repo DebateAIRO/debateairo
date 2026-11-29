@@ -66,7 +66,7 @@ beforeEach(() => {
 
 const members = () => [...document.querySelectorAll<HTMLElement>("[data-staff-member]")];
 const target = () => members()[1]!;
-const topLine = () => document.querySelector<HTMLElement>(".staffAccess > [role=status]");
+const topLine = () => document.querySelector<HTMLElement>("[data-staff-column] > [role=status]");
 async function unlocked() {
   await mountPage(<StaffAccessPanel client={staffClient()} />);
   await press(button(S["staff.elevate"]!));
@@ -86,7 +86,7 @@ describe("the outcome shows inside the member's article that was acted on", () =
     await grantOnTarget();
     const line = target().querySelector<HTMLElement>("[role=status]");
     expect(line?.textContent).toBe(S["staff.complete"]);
-    expect(line?.className).toBe("staffNotice");
+    expect(line?.querySelector(".facts .fact")).not.toBeNull();
     expect(members()[0]!.querySelector("[role=status]")).toBeNull();
     expect(topLine()).toBeNull();
     expectParkedOn(target());
@@ -98,7 +98,7 @@ describe("the outcome shows inside the member's article that was acted on", () =
     await grantOnTarget();
     const line = target().querySelector<HTMLElement>("[role=status]");
     expect(line?.textContent).toBe(S["staff.failed"]);
-    expect(line?.className).toBe("setError");
+    expect(line?.querySelector(".err")).not.toBeNull();
     expect(topLine()).toBeNull();
     expect(target().contains(document.activeElement)).toBe(true);
   });
@@ -116,7 +116,7 @@ describe("the outcome shows inside the member's article that was acted on", () =
     await unlocked();
     await press(button(S["staff.action.invite"]!));
     const form = document.querySelector<HTMLFormElement>("[data-staff-mutation=invite]")!;
-    const card = form.closest<HTMLElement>("section.setCard")!;
+    const card = form.closest<HTMLElement>("section#sf-members")!;
     form.querySelector<HTMLInputElement>("[name=target_id]")!.value = otherId;
     form.querySelector<HTMLInputElement>("[name=confirmed]")!.checked = true;
     submitByKeyboard(form.querySelector<HTMLInputElement>("[name=ticket_ref]")!);

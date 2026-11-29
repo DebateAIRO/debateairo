@@ -71,5 +71,12 @@
   "support.aiBanner": "התשובות נוצרות בידי בינה מלאכותית, מסומנות באופן קריא למכונה ועלולות להיות שגויות.",
   "support.cookiePreferences": "העוגיות שאנחנו שומרים",
   "support.recoverAccount": "שחזור החשבון",
-  "support.countryUnavailable": "Dialectical Engine עדיין לא זמין במדינה שלך."
+  "support.countryUnavailable": "Dialectical Engine עדיין לא זמין במדינה שלך.",
+  "support.docsGuide": "תיעוד, מדריך המוצר",
+  "support.youAsked": "שאלת:",
+  "support.viewSourceNamed": "הצגת המקור: {source}",
+  "support.helpUnavailableTitle": "לא ניתן היה לטעון את תוכן העזרה.",
+  "support.helpUnavailableText": "יש לרענן את הדף ולנסות שוב.",
+  "support.writing": "נכתבת תשובה",
+  "support.replyWaiting": "תשובה ממתינה"
 }

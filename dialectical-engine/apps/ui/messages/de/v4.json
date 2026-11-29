@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Zusammenlegen",
   "v4.digPaths.keepApart": "Getrennt lassen",
   "v4.digPaths.full": "Eine Vertiefung untersucht bis zu 7 Pfade. Legen Sie zwei ausgewählte Pfade zusammen oder entfernen Sie einen.",
-  "v4.digPaths.ownTooLong": "Ihr Standpunkt ist für einen Pfad zu lang. Bleiben Sie unter 1.000 Zeichen."
+  "v4.digPaths.ownTooLong": "Ihr Standpunkt ist für einen Pfad zu lang. Bleiben Sie unter 1.000 Zeichen.",
+  "v4.report.onThisPage": "Auf dieser Seite",
+  "v4.report.asideLabel": "Dieser Bericht",
+  "v4.investigation.versionWrittenLine": "Fassung {n}, geschrieben am {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Bis zu {percent} % von heute. Ihren Bericht können Sie trotzdem fertigstellen.",
+  "v4.dig.shareLine.PERSON_WEEK": "Bis zu {percent} % dieser Woche. Ihren Bericht können Sie trotzdem fertigstellen.",
+  "v4.dig.shareLine.PERSON_MONTH": "Bis zu {percent} % dieses Monats. Ihren Bericht können Sie trotzdem fertigstellen.",
+  "v4.public.ownKnowledge": "Aus dem eigenen Wissen der KI-Modelle, von einem zweiten KI-Modell geprüft",
+  "v4.public.signedOut.logIn": "Anmelden",
+  "v4.public.source.opens": "Öffnet in einem neuen Tab",
+  "v4.public.openQuestions": "Offene Fragen"
 }

@@ -71,5 +71,12 @@
   "support.aiBanner": "Les réponses sont générées par l’IA, signalées dans un format lisible par machine et peuvent être erronées.",
   "support.cookiePreferences": "Les cookies que nous stockons",
   "support.recoverAccount": "Récupérer votre compte",
-  "support.countryUnavailable": "Dialectical Engine n’est pas encore disponible dans votre pays."
+  "support.countryUnavailable": "Dialectical Engine n’est pas encore disponible dans votre pays.",
+  "support.docsGuide": "Documentation, manuel du produit",
+  "support.youAsked": "Vous avez demandé :",
+  "support.viewSourceNamed": "Voir la source : {source}",
+  "support.helpUnavailableTitle": "Le contenu d’aide n’a pas pu être chargé.",
+  "support.helpUnavailableText": "Rechargez la page pour réessayer.",
+  "support.writing": "Réponse en cours de rédaction",
+  "support.replyWaiting": "Une réponse vous attend"
 }

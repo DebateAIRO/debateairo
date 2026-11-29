@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, createPasswordResetClient, type PasswordResetClient, type PasswordResetState } from "@debateai/contract";
-import { AuthShell } from "@/components/AuthShell";
+import { AuthScreen, AuthAlert, RouteRow, Statement, Ways, firstSentence } from "@/components/auth/AuthParts";
+import { Facts, Note, type IconName } from "@/components/ui/kit";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
@@ -42,6 +44,8 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
   const switchSection = useRef<HTMLElement>(null), switchOpener = useRef<HTMLElement | null>(null);
   const link = useRef<string | null>(null), cancellation = useRef<string | null>(null), mounted = useRef(true), inFlight = useRef(false), switchingToRecovery = useRef(false);
   const switchingMethod = useRef<"saved" | "known">("saved");
+  // The large sentence on the threads' side is the default one (home.closingTitle, in the chrome's catalogue).
+  const { catalog: sayCatalog } = useChromeI18n();
   // Keyboard audit 2026-11-12 (AUTH-10): with no clear answer every control stays off but Check reset status, above the
   // control that was pressed; focus goes to it, unless the person has already moved on.
   const checkState = useRef<HTMLButtonElement>(null);
@@ -183,20 +187,32 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
   const invalid = (field: Field) => error !== null && errorField === field;
   const describedBy = (field: Field, hint?: string) => [hint, invalid(field) ? "password-reset-error" : null].filter(Boolean).join(" ") || undefined;
   function openSwitch(event: { currentTarget: HTMLElement }, method: "saved" | "known") { switchOpener.current = event.currentTarget; setSwitchConfirmation(method); }
-  return <AuthShell lang={locale} eyebrow={text("eyebrow")} title={text(`${prefix}.title`)} description={text(`${prefix}.description`)} focusTitle={moved} footer={<>
-    <p><a href="/login" onClick={clearSecrets}>{text("login")}</a></p>
-    {phase === "request" || phase === "cancelled" || phase === "refused" ? <><p><a href="/recover-authenticator" onClick={clearSecrets}>{methodText("known.link")}</a><span className="authFieldHint">{methodText("known.hint")}</span></p><p><a href="/recover" onClick={clearSecrets}>{text("fallback.link")}</a><span className="authFieldHint"> {text("fallback.hint")}</span></p></>
-      : phase === "password_required" || phase === "email_link" || phase === "cancel_link" ? <><p><button className="authTextButton" type="button" disabled={disabled} onClick={event => openSwitch(event, "known")}>{methodText("known.link")}</button></p><p><button className="authTextButton" type="button" disabled={disabled} onClick={event => openSwitch(event, "saved")}>{text("fallback.link")}</button><span className="authFieldHint">{text("fallback.switch")}</span></p></>
-        : phase === "sent" || phase === "expired" ? <p className="authFieldHint">{text("fallback.pending")}</p> : null}
-  </>}>
+  // The way back and the other routes under every step (30-auth.js ways). While a reset is open the routes first close it, so
+  // they are buttons that open the switch; on the sent and expired steps only the line that says how is left.
+  const ways = <Ways back={<a className="link" href="/login" onClick={clearSecrets}>{text("login")}</a>} note={phase === "sent" || phase === "expired" ? text("fallback.pending") : undefined}>
+    {phase === "request" || phase === "cancelled" || phase === "refused" ? <>
+      <RouteRow href="/recover-authenticator" onClick={clearSecrets} text={methodText("known.link")} hint={methodText("known.hint")} />
+      <RouteRow href="/recover" onClick={clearSecrets} text={text("fallback.link")} hint={text("fallback.hint")} />
+    </> : phase === "password_required" || phase === "email_link" || phase === "cancel_link" ? <>
+      <RouteRow text={methodText("known.link")} hint={methodText("known.hint")} disabled={disabled} onClick={event => openSwitch(event, "known")} />
+      <RouteRow text={text("fallback.link")} hint={text("fallback.switch")} disabled={disabled} onClick={event => openSwitch(event, "saved")} />
+    </> : null}
+  </Ways>;
+  // The request's lede is its first sentence; what the person will need goes on the blue tint (ResetPassword).
+  const [requestLede, requestKeep] = firstSentence(text("request.description"), locale);
+  const [doneReady, doneOut] = firstSentence(text("done.description"), locale);
+  const [doneKeep, doneWait] = firstSentence(text("done.hint"), locale);
+  const HEADS: Partial<Record<Phase, IconName>> = { request: "lock", email_link: "lock", password_required: "lock", cancel_link: "out" };
+  const headIcon = HEADS[phase];
+  const head = headIcon === undefined ? null : { title: text(`${prefix}.title`), lede: phase === "request" ? requestLede : text(`${prefix}.description`), icon: headIcon };
+  return <AuthScreen lang={locale} say={t(sayCatalog, "home.closingTitle")} head={head} focusTitle={moved}>
     {announcer.region}{expiry.region}
-    {phase === "password_required" && expiresAt && <p className="authFieldHint">{text("deadline")} <time dateTime={expiresAt}>{new Intl.DateTimeFormat(dateLocale(locale), { hour: "2-digit", minute: "2-digit" }).format(new Date(expiresAt))}</time></p>}
-    {warning && <p className="authFieldHint">{text("deadline.warning")}</p>}
-    {error && <div className="authAlert" id="password-reset-error" role="alert">{error}</div>}
-    {notice && <p className="authFieldHint" role="status">{notice}</p>}
-    {/* Opened from the footer, far below: focus moves to it, and Stay returns focus to the link that opened it. */}
-    {switchConfirmation && <section className="recoveryStatus" ref={switchSection} tabIndex={-1} aria-label={methodText("switch.title")}><p>{methodText("switch.description")}</p><button className="authPrimary" type="button" disabled={disabled} onClick={() => switchToRecovery(switchConfirmation)}>{methodText("switch.confirm")}</button><button className="authSecondary" type="button" disabled={disabled} onClick={() => { setSwitchConfirmation(null); switchOpener.current?.focus(); }}>{methodText("switch.stay")}</button></section>}
-    {unknown && <button ref={checkState} className="authSecondary" type="button" disabled={busy} onClick={() => void perform(async () => {
+    {phase === "password_required" && expiresAt ? <Note kind="ask" icon="clock" title={<>{text("deadline")} <time dateTime={expiresAt}>{new Intl.DateTimeFormat(dateLocale(locale), { hour: "2-digit", minute: "2-digit" }).format(new Date(expiresAt))}</time></>}>{warning ? text("deadline.warning") : undefined}</Note> : null}
+    {error ? <AuthAlert id="password-reset-error">{error}</AuthAlert> : null}
+    {notice ? <p className="t2" role="status">{notice}</p> : null}
+    {/* Opened from the ways, far below: focus moves to it, and Stay returns focus to the row that opened it. */}
+    {switchConfirmation ? <section className="say au-agree recoveryStatus" ref={switchSection} tabIndex={-1} aria-label={methodText("switch.title")}><p>{methodText("switch.description")}</p><div className="row g8"><button className="btn" type="button" disabled={disabled} onClick={() => switchToRecovery(switchConfirmation)}>{methodText("switch.confirm")}</button><button className="btn out" type="button" disabled={disabled} onClick={() => { setSwitchConfirmation(null); switchOpener.current?.focus(); }}>{methodText("switch.stay")}</button></div></section> : null}
+    {unknown ? <button ref={checkState} className="btn out wide authSecondary" type="button" disabled={busy} onClick={() => void perform(async () => {
       const state = await client.status();
       if (!mounted.current) return;
       if (switchingToRecovery.current && (state.status === "cancelled" || state.status === "refused")) { recoverAccessAfterClosure(); return; }
@@ -208,37 +224,47 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
         switchingToRecovery.current = false;
         if (state.status === "password_required") setNotice(text("checked.hint"));
       }
-    }, true)}>{busy ? text("working") : text("check.state")}</button>}
-    {phase === "request" && <form className="authForm" method="post" action="/reset-password" aria-busy={busy} onSubmit={event => {
-      event.preventDefault(); void perform(async () => { await client.start(email.trim()); if (mounted.current) { setEmail(""); setPhase("sent"); } });
-    }}>
-      <div className="authField"><label htmlFor="password-reset-email">{text("email")}</label><input id="password-reset-email" name="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} aria-describedby="password-reset-email-hint" required aria-invalid="false" disabled={disabled} /><p id="password-reset-email-hint" className="authFieldHint">{text("email.hint")}</p></div>
-      <button className="authPrimary" disabled={disabled}>{busy ? text("working") : text("request.button")}</button>
-      <p className="authFieldHint">{text("request.hint")}</p>
-    </form>}
-    {phase === "sent" && <div className="recoveryStatus" role="status"><p>{text("sent.hint")}</p><button className="authSecondary" type="button" onClick={() => { setUnknown(false); setError(null); setPhase("request"); }}>{text("sent.another")}</button></div>}
-    {phase === "email_link" && <button className="authPrimary" type="button" disabled={disabled} onClick={() => void perform(async () => {
+    }, true)}>{busy ? text("working") : text("check.state")}</button> : null}
+    {phase === "request" ? <>
+      {/* What the person will need, said before they ask for the link (ResetPassword). */}
+      <Note kind="tell" icon="phone" title={text("request.hint")}>{requestKeep || undefined}</Note>
+      <form className="stack g16 authForm" method="post" action="/reset-password" aria-busy={busy} onSubmit={event => {
+        event.preventDefault(); void perform(async () => { await client.start(email.trim()); if (mounted.current) { setEmail(""); setPhase("sent"); } });
+      }}>
+        <div className="field authField"><label className="label" htmlFor="password-reset-email">{text("email")}</label><input className="input" id="password-reset-email" name="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} aria-describedby="password-reset-email-hint" required aria-invalid="false" disabled={disabled} /><p id="password-reset-email-hint" className="help">{text("email.hint")}</p></div>
+        <button className="btn wide authPrimary" disabled={disabled}>{busy ? text("working") : text("request.button")}</button>
+      </form>
+    </> : null}
+    {phase === "sent" ? <Statement icon="mail" title={text("sent.title")} text={text("sent.description")} more={<p className="t2 recoveryStatus" role="status">{text("sent.hint")}</p>} acts={<button className="btn out wide authSecondary" type="button" onClick={() => { setUnknown(false); setError(null); setPhase("request"); }}>{text("sent.another")}</button>} /> : null}
+    {phase === "email_link" ? <button className="btn wide authPrimary" type="button" disabled={disabled} onClick={() => void perform(async () => {
       if (link.current === null) throw new Error("PASSWORD_RESET_LINK_MISSING");
       const state = await client.exchange(link.current);
       if (mounted.current) apply(state);
-    })}>{busy ? text("working") : text("continue")}</button>}
-    {phase === "password_required" && <form className="authForm" method="post" action="/reset-password" aria-busy={busy} onSubmit={submitReset}>
-      <div className="authField"><label htmlFor="password-reset-password">{text("password.label")}</label><input id="password-reset-password" name="new-password" type="password" autoComplete="new-password" minLength={minimum} maxLength={maximum ?? undefined} value={password} onChange={event => setPassword(event.target.value)} required disabled={disabled} aria-invalid={invalid("password")} aria-describedby={describedBy("password", "password-reset-password-hint")} /><p id="password-reset-password-hint" className="authFieldHint">{text("password.hint", { minimum })}</p></div>
-      <div className="authField"><label htmlFor="password-reset-confirmation">{text("password.confirm")}</label><input id="password-reset-confirmation" name="confirm-password" type="password" autoComplete="new-password" minLength={minimum} maxLength={maximum ?? undefined} value={confirmation} onChange={event => setConfirmation(event.target.value)} required disabled={disabled} aria-invalid={invalid("confirmation")} aria-describedby={describedBy("confirmation")} /></div>
-      <div className="authField"><label htmlFor="password-reset-code">{text("code.label")}</label><input id="password-reset-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={12} value={code} onChange={event => setCode(event.target.value.replace(/\s/g, ""))} required disabled={disabled} aria-invalid={invalid("code")} aria-describedby={describedBy("code", "password-reset-code-hint")} /><p id="password-reset-code-hint" className="authFieldHint">{text("code.hint")}</p></div>
-      <button className="authPrimary" disabled={disabled}>{busy ? text("working") : text("password.button")}</button>
-      <p className="authFieldHint">{text("password.effect")}</p>
-    </form>}
-    {phase === "completed" && <div className="recoveryStatus" role="status"><p>{text("done.hint")}</p><a className="authPrimary" href="/login" onClick={clearSecrets}>{text("login")}</a></div>}
-    {phase === "cancel_link" && <button className="authPrimary" type="button" disabled={disabled} onClick={() => void perform(async () => {
+    })}>{busy ? text("working") : text("continue")}</button> : null}
+    {phase === "password_required" ? <form className="au-form authForm" method="post" action="/reset-password" aria-busy={busy} onSubmit={submitReset}>
+      <div className="stack g16">
+        <div className={invalid("password") ? "field bad authField" : "field authField"}><label className="label" htmlFor="password-reset-password">{text("password.label")}</label><input className="input" id="password-reset-password" name="new-password" type="password" autoComplete="new-password" minLength={minimum} maxLength={maximum ?? undefined} value={password} onChange={event => setPassword(event.target.value)} required disabled={disabled} aria-invalid={invalid("password")} aria-describedby={describedBy("password", "password-reset-password-hint")} /><p id="password-reset-password-hint" className="help">{text("password.hint", { minimum })}</p></div>
+        <div className={invalid("confirmation") ? "field bad authField" : "field authField"}><label className="label" htmlFor="password-reset-confirmation">{text("password.confirm")}</label><input className="input" id="password-reset-confirmation" name="confirm-password" type="password" autoComplete="new-password" minLength={minimum} maxLength={maximum ?? undefined} value={confirmation} onChange={event => setConfirmation(event.target.value)} required disabled={disabled} aria-invalid={invalid("confirmation")} aria-describedby={describedBy("confirmation")} /></div>
+        <div className={invalid("code") ? "field bad authField" : "field authField"}><label className="label" htmlFor="password-reset-code">{text("code.label")}</label><input className="input code" id="password-reset-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={12} value={code} onChange={event => setCode(event.target.value.replace(/\s/g, ""))} required disabled={disabled} aria-invalid={invalid("code")} aria-describedby={describedBy("code", "password-reset-code-hint")} /><p id="password-reset-code-hint" className="help">{text("code.hint")}</p></div>
+      </div>
+      <div className="stack g12">
+        <button className="btn wide authPrimary" disabled={disabled}>{busy ? text("working") : text("password.button")}</button>
+        <p className="sm t2">{text("password.effect")}</p>
+        <button className="btn out wide authSecondary recoveryCancel" type="button" disabled={disabled} onClick={() => void perform(async () => {
+          await client.cancelCurrent();
+          if (mounted.current) { clearSecrets(); setPhase("cancelled"); }
+        })}>{text("cancel")}</button>
+      </div>
+    </form> : null}
+    {/* Done (ResetPasswordDone): what changed and what stays as fact cards; the wait for a fresh code is asked of them. */}
+    {phase === "completed" ? <Statement icon="tick" kind="done" title={text("done.title")} text={doneReady} more={<div className="recoveryStatus" role="status"><Facts items={[...(doneOut ? [{ icon: "out" as const, text: doneOut }] : []), { icon: "phone", text: doneKeep }, ...(doneWait ? [{ icon: "clock" as const, kind: "ask" as const, text: doneWait }] : [])]} /></div>} acts={<a className="btn wide authPrimary" href="/login" onClick={clearSecrets}>{text("login")}</a>} /> : null}
+    {phase === "cancel_link" ? <button className="btn wide authPrimary" type="button" disabled={disabled} onClick={() => void perform(async () => {
       if (cancellation.current === null) throw new Error("PASSWORD_RESET_LINK_MISSING");
       await client.cancel(cancellation.current);
       if (mounted.current) { clearSecrets(); setPhase("cancelled"); }
-    })}>{busy ? text("working") : text("cancel.button")}</button>}
-    {phase === "expired" && <button className="authPrimary" type="button" onClick={() => { clearSecrets(); switchingToRecovery.current = false; setError(null); setUnknown(false); setPhase("request"); }}>{text("expired.button")}</button>}
-    {phase === "password_required" && <button className="authSecondary recoveryCancel" type="button" disabled={disabled} onClick={() => void perform(async () => {
-      await client.cancelCurrent();
-      if (mounted.current) { clearSecrets(); setPhase("cancelled"); }
-    })}>{text("cancel")}</button>}
-  </AuthShell>;
+    })}>{busy ? text("working") : text("cancel.button")}</button> : null}
+    {phase === "cancelled" ? <Statement icon="tick" kind="done" title={text("cancelled.title")} text={text("cancelled.description")} /> : null}
+    {phase === "expired" || phase === "refused" ? <Statement icon="clock" kind="ask" title={text("expired.title")} text={text("expired.description")} acts={phase === "expired" ? <button className="btn wide authPrimary" type="button" onClick={() => { clearSecrets(); switchingToRecovery.current = false; setError(null); setUnknown(false); setPhase("request"); }}>{text("expired.button")}</button> : undefined} /> : null}
+    {phase === "completed" ? null : ways}
+  </AuthScreen>;
 }

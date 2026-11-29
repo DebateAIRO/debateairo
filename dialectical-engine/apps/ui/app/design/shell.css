@@ -1,0 +1,154 @@
+/* The shell's parts that the design draws as one look and the app has to make work: the bar steps back on pages that
+   draw their own chrome, the quota ring opens its bars, the language list and the account menu are the design's
+   popover (.pop), and the payment and ANPC marks fill the design's placeholder boxes (.ph). */
+
+/* a page that draws its own chrome (the landing page, the sign-in shell, a bare page) */
+.appShell:has([data-own-chrome]) > .topbar,
+.appShell:has([data-own-chrome]) > .footl{display:none}
+/* a page with the full footer (legal pages, plans) has no one-line footer under it */
+.appShell:has(.foot) > .footl{display:none}
+/* a page whose design shows no quota ring */
+.appShell:has([data-no-quota]) .topQuota{display:none}
+
+/* "Ask a question" on a wide screen, "Ask" on a phone (kit.top) */
+.showS{display:none}
+@media (max-width:759px){.showS{display:inline}}
+
+/* ---------- the quota ring and its bars ---------- */
+.topQuota{display:inline-flex}
+.quotaWrap{position:relative;display:inline-flex}
+.quotaHold{visibility:hidden}
+.quota[data-quota-over] .qFill{stroke:var(--con)}
+.quota .num[data-quota-wide]{font-size:.75rem}
+.quotaBars{top:calc(100% + 8px);right:0;display:flex;flex-direction:column;gap:14px;width:280px;padding:16px}
+.quotaBars[hidden]{display:none}
+.quotaBar{display:flex;flex-direction:column;gap:6px}
+.quotaBarHead{display:flex;justify-content:space-between;gap:12px;color:var(--text-2)}
+/* each bar's empty part in the ring's own track colour, so a bar reads as a share of a whole in both themes */
+.quotaBarTrack{display:block;height:6px;border-radius:3px;background:var(--line-strong);overflow:hidden}
+.quotaBarFill{display:block;height:100%;border-radius:3px;background:var(--ink)}
+
+/* ---------- the account menu: the round button and the design's popover ---------- */
+.topAccount{position:relative;display:inline-flex}
+.av{border:0;padding:0;cursor:pointer;transition:transform .4s var(--spring)}
+.av:hover{transform:translateY(-1px)}
+.av:active{transform:scale(.94)}
+.accountMenuPanel{position:fixed;z-index:60;display:flex;flex-direction:column}
+.accountMenuPanel svg{width:16px;height:16px;color:var(--text-2)}
+.accountMenuPanel .hr{margin:6px 4px}
+.accountMenuPanel .err{padding:6px 12px}
+.pop [role="menuitem"]:focus-visible{outline-offset:-2px;border-radius:10px}
+
+/* ---------- the language list, opened from the globe pill or the account menu ---------- */
+.languageSwitcher{display:inline-flex}
+.lang .languageSwitcherCaret{width:16px;height:16px;color:var(--text-2);transition:transform .25s var(--ease)}
+.lang[aria-expanded="true"] .languageSwitcherCaret{transform:rotate(180deg)}
+.lang:hover{border-color:var(--ink)}
+/* never taller than the window less 12px each side: the list shrinks and scrolls, the head and the search box keep their
+   height, so the arrow keys' row never leaves the window (keyboard audit round 4, E5) */
+.languageSwitcherPanel{position:fixed;z-index:60;display:flex;flex-direction:column;gap:8px;max-height:calc(100dvh - 24px);padding:12px;overflow:hidden}
+.languageSwitcherHead{flex:none;display:flex;align-items:center;gap:8px;padding:4px 6px;font-size:.875rem;font-weight:600;color:var(--ink)}
+.languageSwitcherCount{color:var(--muted);font-weight:500}
+.languageSwitcherCurrent{margin-left:auto;color:var(--muted)}
+.languageSwitcherSearch{flex:none;position:relative;display:block}
+.languageSwitcherSearch > svg{position:absolute;left:13px;top:50%;width:16px;height:16px;margin-top:-8px;color:var(--muted);pointer-events:none}
+.languageSwitcherSearch input{display:block;width:100%;min-height:44px;padding:10px 14px 10px 38px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink)}
+.languageSwitcherSearch input:focus-visible{outline:2px solid var(--pro);outline-offset:1px;border-color:var(--pro);box-shadow:0 0 0 4px color-mix(in srgb,var(--pro) 18%,transparent)}
+.languageSwitcherList{min-height:0;overflow-y:auto}
+.languageSwitcherGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
+.pop .languageSwitcherRow{display:grid;grid-template-columns:3ch minmax(0,1fr) 16px;gap:10px;align-items:center;min-height:40px}
+.languageSwitcherRowCode{font-size:.875rem;font-weight:600;color:var(--muted)}
+.languageSwitcherName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.languageSwitcherCheck{width:16px;height:16px;visibility:hidden}
+.languageSwitcherRow[data-current] .languageSwitcherCheck{visibility:visible}
+.languageSwitcherRow[data-current]{font-weight:600}
+/* the row the arrow keys are on (focus stays in the search box): ringed in the focus colour, inset so the list's edge does
+   not clip it, only for a person using keys (keyboard audit CHR1-3) */
+.languageSwitcherPanel[data-keys="true"] .languageSwitcherRow[data-highlighted="true"]{background:var(--raised);outline:2px solid var(--pro);outline-offset:-2px}
+@media (max-width:560px){.languageSwitcherGrid{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- the marks in the design's placeholder boxes ---------- */
+.ph img{display:block;max-width:100%;max-height:100%;width:auto;height:22px}
+/* each mark file is drawn for a white ground: a white chip in both themes, as ANPC's badge (a dark wordmark would vanish
+   on the dark theme's surface) */
+.marks > .ph:not(.markNetopia){background:#fff;forced-color-adjust:none}
+/* NETOPIA's hosted logo, in two versions: blue wordmarks on the light chip, white ones in the dark theme. 24px tall
+   (133 x 24), well inside NETOPIA's 250 x 50 box. An image that did not load shows its alt text, never a broken-image icon. */
+.markNetopia img{position:relative;height:24px;aspect-ratio:418 / 75;object-fit:contain}
+.markNetopia img::after{content:attr(alt);position:absolute;inset:0;display:flex;align-items:center;background:var(--surface);color:var(--ink);font:600 .75rem/1.25 var(--f-ui)}
+.markNetopia .siteFooterNetopiaOnDark{display:none}
+/* only on a screen in normal colours: paper is white, and a high-contrast mode can paint a light page under the dark
+   theme, so print and that mode keep the blue version on a white chip */
+@media screen and (forced-colors: none) and (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .markNetopia .siteFooterNetopiaOnLight{display:none}:root:not([data-mode="terracotta"]) .markNetopia .siteFooterNetopiaOnDark{display:block}}
+@media screen and (forced-colors: none){:root[data-mode="chamber"] .markNetopia .siteFooterNetopiaOnLight{display:none}:root[data-mode="chamber"] .markNetopia .siteFooterNetopiaOnDark{display:block}}
+@media print, (forced-colors: active){.markNetopia{background:#fff;forced-color-adjust:none}}
+.ph.anpc{padding:0;overflow:hidden;background:#fff}
+.ph.anpc img{width:100%;height:100%;object-fit:contain}
+.anpcSm{display:inline-flex;align-items:center;height:22px;border-radius:5px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px var(--line-strong)}
+.anpcSm img{display:block;height:22px;width:auto}
+.footl .lang{height:30px;padding:0 10px}
+.footl .anpcSm:hover{text-decoration:none}
+.fCo address,.fCo{font-style:normal}
+/* The Help button is fixed in the window's bottom right corner (95-help-widget.css .sw-dock: 24px in, 16px on a phone, a
+   56px pill: the mark and the word). At the foot of the page both footers end in that corner (ANPC's badge), so while
+   the button shows they keep the corner clear: the last line stops short of it, and on a phone, where the line wraps,
+   the footer ends above it. The corner is the window's right one in either direction of writing. The room is only what
+   the button really covers (170px: its 24px inset, the pill with a longer word than "Help", a gap): the line's right end
+   is min(half the window + half the column, the window less the gutter), so on a wide window, where the button sits
+   clear of the column, the line keeps the design's full width and nothing wraps. */
+.appShell:has(.supportWidget) .footlIn{padding-right:max(0px,calc(min(640px - 50vw,0px - var(--gut)) + 170px))}
+.appShell:has(.supportWidget) .footLine{padding-right:max(0px,calc(min(560px - 50vw,0px - var(--gut)) + 170px))}
+@media (max-width:759px){
+  .appShell:has(.supportWidget) .footlIn,.appShell:has(.supportWidget) .footLine{padding-right:0}
+  .appShell:has(.supportWidget) .footl,.appShell:has(.supportWidget) .foot{padding-bottom:calc(16px + 56px + 16px)}
+}
+
+/* the theme switch, when it sits in a row of text (the full footer) */
+.modeToggle.compact{width:36px;height:36px}
+
+/* ---------- the account menu drops from its button (25-gates AccountMenuOpen: .gt-pop, .gt-who) ---------- */
+@keyframes menuDrop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
+.pop.menuPop{transform-origin:top right;animation:menuDrop .25s var(--ease) backwards}
+[dir="rtl"] .pop.menuPop{transform-origin:top left}
+.menuWho{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.menuPop :is(a,button){transition:background-color .2s var(--ease)}
+.menuPop :is(a,button) svg{transition:transform .4s var(--spring)}
+.menuPop :is(a,button):is(:hover,:focus-visible){background:var(--raised)}
+.menuPop :is(a,button):is(:hover,:focus-visible) svg{transform:translateX(2px)}
+@media (prefers-reduced-motion:reduce){
+  .pop.menuPop{animation:none}
+  .menuPop :is(a,button) svg{transition:none}
+  .menuPop :is(a,button):is(:hover,:focus-visible) svg{transform:none}
+}
+/* a page that only says one thing (the error page, the 404): the statement card, centred in the narrow column */
+.msgPage{display:flex;flex-direction:column;align-items:stretch}
+
+/* ---------- a toast and the new-version line ---------- */
+.toast.toastShown{position:fixed;left:50%;bottom:24px;z-index:70;transform:translateX(-50%);animation:rise .35s var(--ease) backwards}
+.newVersionNote{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0;grid-template-columns:20px minmax(0,1fr) auto;align-items:center}
+.newVersionNote > .t2{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.toast.toastShown{animation:none}}
+
+/* Owner, 28 Nov 2026: the language and the theme are in the top bar at every width (the footers no longer hold them).
+   On a phone the bar draws them as their marks alone and "Log in" as a person mark (its words stay its name), and below
+   420px the wordmark and the Beta mark are a step smaller, so the bar holds on one line down to 360px with both still
+   on screen. */
+.topLogInMark{display:none}
+@media (max-width:759px){
+  .topIn{gap:8px}
+  .topNav{gap:2px}
+  .topPrefs{gap:2px}
+  .topPrefs .lang{width:32px;height:32px;padding:0;justify-content:center}
+  .topPrefs .languageSwitcherCode,.topPrefs .languageSwitcherCaret{display:none}
+  .topPrefs .modeToggle{width:32px;height:32px}
+  .topLogIn{width:32px;height:32px;padding:0;justify-content:center}
+  .topLogInWords{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .topLogInMark{display:block;width:18px;height:18px}
+  .topLogIn.on::after{left:6px;right:6px}
+  .topNav .btn.sm{padding:0 12px}
+}
+@media (max-width:419px){
+  .topbar .brand{gap:6px}
+  .topbar .wm{font-size:1rem}
+  .topbar .beta{font-size:.75rem}
+}

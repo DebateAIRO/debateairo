@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Câu trả lời khác…",
   "newDebate.askText.otherLabel": "Lời giải thích thêm của riêng bạn",
   "newDebate.askText.matters": "Nếu các câu trả lời đi theo hướng khác nhau, điều quan trọng nhất đối với tôi là: {matters}",
-  "newDebate.freePublicNotice": "Với gói Miễn phí, câu hỏi của bạn và cuộc tranh luận về câu hỏi đó sẽ được công khai. Đừng đưa thông tin cá nhân vào."
+  "newDebate.freePublicNotice": "Với gói Miễn phí, câu hỏi của bạn và cuộc tranh luận về câu hỏi đó sẽ được công khai. Đừng đưa thông tin cá nhân vào.",
+  "newDebate.redirectingToLogIn": "Đang chuyển bạn đến trang đăng nhập…",
+  "newDebate.continueToLogIn": "Tiếp tục đăng nhập"
 }

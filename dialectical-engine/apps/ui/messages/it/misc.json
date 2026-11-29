@@ -112,5 +112,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Che cosa potrebbe capovolgere l’esito",
   "misc.model.houseUnavailable": "Casa produttrice non registrata",
   "misc.model.noRecordedHouse": "Per questa argomentazione non è registrata alcuna casa produttrice.",
-  "misc.scoring.unavailable": "Interfaccia di valutazione non disponibile."
+  "misc.scoring.unavailable": "Interfaccia di valutazione non disponibile.",
+  "misc.staff.onThisPage": "In questa pagina",
+  "misc.staff.yourAccess": "Il tuo accesso",
+  "misc.staff.whoMayBuy": "Chi può acquistare",
+  "misc.staff.openBelow": "Aperto qui sotto",
+  "misc.staff.queue": "Richieste in attesa, prima le più vecchie",
+  "misc.staff.auditEvent": "Evento",
+  "misc.staff.auditWhen": "Quando",
+  "misc.staff.auditNotification": "Notifica"
 }

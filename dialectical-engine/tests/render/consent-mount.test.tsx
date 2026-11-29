@@ -86,7 +86,7 @@ const bar = (): HTMLElement | null =>
     `[role="region"][aria-label="${(consentEnglish as Record<string, string>)["consent.bar.label"]}"]`
   );
 const card = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="dialog"]');
-const scrims = (): number => document.querySelectorAll(".consentScrim").length;
+const scrims = (): number => document.querySelectorAll(".scrim.cc-in").length;
 
 const ACK_AT = "2026-09-29T00:00:00.000Z";
 
@@ -125,14 +125,14 @@ const parsed = (): Record<string, unknown> => JSON.parse(raw() ?? "null") as Rec
 
 /** The bar's card button (DONE.md 10a: the strong ghost pill), clicked. */
 function openFromBar(): void {
-  const button = document.querySelector<HTMLButtonElement>(".consentBar button.consentGhostStrong");
+  const button = document.querySelector<HTMLButtonElement>(".consentBar .cc-barActs button.btn.out");
   expect(button, "the bar renders its card button").not.toBeNull();
   act(() => button!.click());
 }
 
 /** The bar's acknowledgement (DONE.md 10a: the dark primary pill), clicked. */
 function acknowledgeOnBar(): void {
-  const button = document.querySelector<HTMLButtonElement>(".consentBar button.consentPrimary");
+  const button = document.querySelector<HTMLButtonElement>(".consentBar .cc-barActs button.btn:not(.out)");
   expect(button, "the bar renders its acknowledgement").not.toBeNull();
   act(() => button!.click());
 }
@@ -224,9 +224,10 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     );
     expect(source.split("<CookieConsent").length - 1, "exactly one mount").toBe(1);
     expect(source.split("import { CookieConsent }").length - 1, "exactly one import").toBe(1);
-    // Only the skip link (first in the Tab order) may precede it: the consent mount never does.
+    // Only the skip link (first in the Tab order) may precede it: the consent mount never does. The shell is the design's
+    // page root (kit.root), and the bar sits in its Suspense boundary (it reads the address's query).
     expect(source, "TopBar is still the first child of appShell after the skip link").toMatch(
-      /<div className="appShell">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<TopBar \/>/
+      /<div className="appShell page" data-app-root="1">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<Suspense fallback=\{null\}>\s*<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>\s*<\/Suspense>/
     );
 
     // `t3-library.test.tsx:244` and `t9-landing.test.tsx:121-125` assert on the
@@ -344,16 +345,16 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     mountSettings();
 
     const catalog = consentEnglish as Record<string, string>;
-    expect(document.querySelector(".setSectionTitle")?.textContent, "section title").toBe("Privacy");
+    expect(document.querySelector("#privacy h2.h-sec")?.textContent, "section title").toBe("Privacy");
     expect(catalog["consent.settings.title"]).toBe("Privacy");
-    expect(document.querySelector(".setSectionHint")?.textContent, "section hint").toBe(
+    expect(document.querySelector("#privacy p.t2")?.textContent, "section hint").toBe(
       catalog["consent.settings.hint"]
     );
     expect(catalog["consent.settings.hint"]).toBe(
       "This browser keeps only what Dialectical Engine needs to work. See the full list here any time."
     );
-    const opener = document.querySelector<HTMLButtonElement>("button.setBtn");
-    expect(opener, "one .setBtn opener").not.toBeNull();
+    const opener = document.querySelector<HTMLButtonElement>("#privacy button.btn");
+    expect(opener, "one opener button in Privacy").not.toBeNull();
     expect(opener!.textContent?.trim(), "its label").toBe(catalog["consent.settings.button"]);
     expect(catalog["consent.settings.button"]).toBe("What we store");
     expect(card(), "no card before the button is pressed").toBeNull();
@@ -361,7 +362,7 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     act(() => opener!.click());
 
     expect(card(), "the same card opens").not.toBeNull();
-    expect(card()!.querySelectorAll(".consentCatRow").length, "the twenty-one items").toBe(21);
+    expect(card()!.querySelectorAll(".cc-item").length, "the twenty-one items").toBe(21);
     expect(raw(), "opening the card writes nothing").toBe(before);
 
     // One panel, mounted once, in the page the SPEC names.
@@ -380,7 +381,7 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     mountSettings();
     expect(bar(), "the bar is showing behind Settings, because nothing is stored").not.toBeNull();
 
-    act(() => document.querySelector<HTMLButtonElement>("button.setBtn")!.click());
+    act(() => document.querySelector<HTMLButtonElement>("#privacy button.btn")!.click());
     expect(card(), "the card opened from Settings").not.toBeNull();
     expect(bar(), "and the bar is not rendered while it is open").toBeNull();
 
@@ -399,7 +400,7 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     mountSettings();
     expect(bar(), "a stored decision means no bar").toBeNull();
 
-    act(() => document.querySelector<HTMLButtonElement>("button.setBtn")!.click());
+    act(() => document.querySelector<HTMLButtonElement>("#privacy button.btn")!.click());
     expect(card(), "the card opened from Settings").not.toBeNull();
 
     dismissCard();
@@ -445,7 +446,7 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
       mountSettings();
       expect(bar(), "the bar is showing, because nothing VALID is stored").not.toBeNull();
 
-      act(() => document.querySelector<HTMLButtonElement>("button.setBtn")!.click());
+      act(() => document.querySelector<HTMLButtonElement>("#privacy button.btn")!.click());
       expect(card(), "the card opened from Settings").not.toBeNull();
       expect(bar(), "and the bar is not rendered while it is open").toBeNull();
 

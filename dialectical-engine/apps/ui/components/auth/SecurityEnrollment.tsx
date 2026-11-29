@@ -2,7 +2,10 @@
 import {ContractHttpError} from "@debateai/contract";
 import {clearStoredSupportConversation} from "../support/conversation";
 import {announceSessionChange} from "../support/sessionChange";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { I } from '@/components/ui/kit';
+import { Choice } from './AuthParts';
+import { Fold } from '@/components/ui/live';
 import type { AuthenticationResponse, ContractClient, TotpEnrollmentResponse } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
@@ -29,7 +32,7 @@ export type EnrollmentAuthority = {
     totpUnavailableReason?: 'PASSWORD_UNAVAILABLE' | null;
 };
 export type EnrollmentClient = Pick<ContractClient, 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
-export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel }: {
+export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel, variant = 'page', after }: {
     authority: EnrollmentAuthority;
     client?: EnrollmentClient;
     catalog?: MessageCatalog;
@@ -45,6 +48,14 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
     deadline?: string;
     /** The account's email, when the page knows it: the name the browser shows for the new passkey. */
     accountLabel?: string;
+    /**
+     * How it is drawn. 'page' (the sign-in pages, build/app/screens/30-auth.js ProtectChoose / ProtectAuthenticator):
+     * the ways as living choice cards, the QR code on its own panel, the setup key in a fold. 'dialog' (Security,
+     * 40-settings SecurityPasskey / SecurityAuthenticator): the body of the dialog whose title and sentence the caller
+     * draws, its buttons in one row with `after` (the dialog's Cancel) beside them.
+     */
+    variant?: 'page' | 'dialog';
+    after?: ReactNode;
 }) {
     const browser = useRef(provided ?? createConsumerWebAuthnBrowser()).current;
     const sequence = useRef(0);
@@ -263,40 +274,23 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
     const matrix = totp ? totpQrMatrix(totp.uri) : null;
     if (enrolled)
         return <p role="status">{t(catalog, "auth.enroll.methodAdded")}</p>;
-    return <section ref={section} tabIndex={-1} className="authEnrollment" aria-label={t(catalog, "auth.enroll.securityTitle")}>
-    {warningAnnouncer.region}
-    {/* The setup's own time limit ran out (the link, if any, was used long before): say so and let the person start over.
-        The alert is always mounted, so the time-out is announced as a change. */}
-    <p ref={expiredMessage} tabIndex={-1} className={expired ? 'authFieldError' : 'srOnly'} role="alert">{expired ? t(catalog, "auth.enroll.timedOut") : null}</p>
-    {expired ? authority.kind === 'recovery' ? null : <button type="button" className="authPrimary" onClick={() => {
-                clearCeremony();
-                setError(null);
-                setExpired(false);
-                // The choices replace the button that held focus.
-                section.current?.focus();
-            }}>{t(catalog, "auth.enroll.startAgain")}</button> : <>
-    {error ? <p className="authFieldError" role="alert">{error}</p> : null}
-    {warning ? <p className="authFieldHint">{t(catalog, 'auth.security.expiresSoon')}</p> : null}
-    {restartable ? <button type="button" className="authTextButton" disabled={busy} onClick={() => {
+    const dialog = variant === 'dialog';
+    // Drawn black on a white square whatever the theme, so it stays scannable in the dark theme.
+    const qr = matrix ? <svg viewBox={`0 0 ${matrix.length + 8} ${matrix.length + 8}`} aria-hidden="true" focusable="false"><rect width="100%" height="100%" fill="white"/><path fill="black" d={matrix.flatMap((row, y) => row.flatMap((v, x) => v ? [`M${x + 4} ${y + 4}h1v1h-1z`] : [])).join('')}/></svg> : null;
+    const refusal = error ? <div className="note bad" role="alert"><I.warn /><div><p className="t2">{error}</p></div></div> : null;
+    const passkeyHelp = <>{t(catalog, "auth.enroll.passkeyExplanation")}{authority.kind === 'pending' ? <> {t(catalog, "auth.enroll.passkeyRecoveryCodesNext")}</> : null}</>;
+    const restart = restartable ? <button type="button" className={dialog ? 'link st-lb' : 'link au-txt'} disabled={busy} onClick={() => {
                 restarted.current = true;
                 void beginTotp();
-            }}>{t(catalog, "auth.enroll.startAgain")}</button> : null}
-    <p>{t(catalog, "auth.enroll.passkeyPreferred")}</p>
-    {/* At sign-up a passkey is followed by recovery codes to save (the "Don't get locked out" card), so the choice says so. */}
-    {allowed.includes('passkey') ? <p id="enrollment-passkey-help">{t(catalog, "auth.enroll.passkeyExplanation")}{authority.kind === 'pending' ? <> {t(catalog, "auth.enroll.passkeyRecoveryCodesNext")}</> : null}</p> : null}
-    {allowed.includes('passkey') ? <button type="button" className="authPrimary" aria-describedby="enrollment-passkey-help" disabled={busy} onClick={() => void passkey()}>{t(catalog, "auth.passkey.create")}</button> : null}
-    {allowed.includes('totp') ? <button type="button" className="authTextButton" disabled={completing} onClick={() => void beginTotp()}>{t(catalog, "auth.enroll.useAuthenticator")}</button> : null}
-    {authority.kind === 'recovery' && authority.totpUnavailableReason === 'PASSWORD_UNAVAILABLE' ? <p>{t(catalog, "auth.recovery.passwordUnavailable")}</p> : null}
-    {totp ? <div className="authEnrollment">
-      {matrix ? <svg width="180" height="180" viewBox={`0 0 ${matrix.length + 8} ${matrix.length + 8}`} role="img" aria-label={t(catalog, "auth.enroll.scanQr")}><rect width="100%" height="100%" fill="white"/><path fill="black" d={matrix.flatMap((row, y) => row.flatMap((v, x) => v ? [`M${x + 4} ${y + 4}h1v1h-1z`] : [])).join('')}/></svg> : null}
-      <button type="button" className="authTextButton" aria-expanded={showKey} onClick={() => setShowKey(!showKey)}>{t(catalog, "auth.enroll.useSetupKey")}</button>
-      {showKey ? <div className="authSetupKey"><code>{totp.secret}</code><button type="button" className="authSecondary" onClick={() => void navigator.clipboard.writeText(totp.secret)}>{t(catalog, "auth.enroll.copySetupKey")}</button></div> : null}
-      <form className="authForm" method="post" action="/enroll-mfa" noValidate onSubmit={e => {
+            }}>{t(catalog, "auth.enroll.startAgain")}</button> : null;
+    const keyBox = totp ? <div className={dialog ? 'st-key' : 'au-key'}><span className={dialog ? 'st-keyT' : 'au-keyT'}>{totp.secret}</span><button type="button" className="btn out sm" onClick={() => void navigator.clipboard.writeText(totp.secret)}>{t(catalog, "auth.enroll.copySetupKey")}</button></div> : null;
+    const codeComplete = readSixDigitCode(code).complete;
+    const codeForm = totp ? <form className={dialog ? 'stack' : 'stack g16'} method="post" action="/enroll-mfa" noValidate onSubmit={e => {
                 e.preventDefault();
                 void submitCode(code);
             }}>
-        <div className="authField"><label htmlFor="enrollment-code">{t(catalog, "auth.enroll.currentSixDigitCode")}</label>
-        <input ref={codeField} id="enrollment-code" name="code" value={code} autoComplete="one-time-code" inputMode="numeric" disabled={busy} aria-invalid={!!codeError} aria-describedby={codeError ? 'enrollment-code-error' : undefined} onChange={e => {
+        <div className={codeError ? 'field bad' : 'field'}><label className="label" htmlFor="enrollment-code">{t(catalog, "auth.enroll.currentSixDigitCode")}</label>
+        <input ref={codeField} className="input code" id="enrollment-code" name="code" value={code} autoComplete="one-time-code" inputMode="numeric" disabled={busy} aria-invalid={!!codeError} aria-describedby={codeError ? 'enrollment-code-error' : dialog ? 'enrollment-code-help' : undefined} onChange={e => {
                 const typed = readSixDigitCode(e.target.value);
                 const shown = typed.valid ? typed.digits : e.target.value;
                 if (shown !== code)
@@ -308,11 +302,71 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
                     announcer.announce(t(catalog, "auth.login.codeFormat"));
                 if (typed.complete)
                     void submitCode(typed.digits);
-            }}/><InlineFieldMessage id="enrollment-code-error" message={codeError}/></div>
-        <button type="submit" className="authPrimary" disabled={busy || !readSixDigitCode(code).complete}>{t(catalog, "auth.continue")}</button>
+            }}/>{dialog && !codeError ? <p className="help" id="enrollment-code-help">{t(catalog, "auth.login.codeFormat")}</p> : null}<InlineFieldMessage id="enrollment-code-error" message={codeError}/></div>
+        {dialog
+            ? <div className="row g12"><button type="submit" className={busy || !codeComplete ? 'btn off' : 'btn'} disabled={busy || !codeComplete}>{t(catalog, "auth.continue")}</button>{after}</div>
+            : <button type="submit" className={busy || !codeComplete ? 'btn wide off' : 'btn wide'} disabled={busy || !codeComplete}>{t(catalog, "auth.continue")}</button>}
         {announcer.region}
-      </form>
-    </div> : null}
+      </form> : null;
+    // The setup's own time limit ran out (the link, if any, was used long before): say so and let the person start over.
+    // The alert is always mounted, so the time-out is announced as a change.
+    const expiredLine = <p ref={expiredMessage} tabIndex={-1} className={expired ? 'err' : 'srOnly'} role="alert">{expired ? <><I.warn /><span>{t(catalog, "auth.enroll.timedOut")}</span></> : null}</p>;
+    const startOver = <button type="button" className={dialog ? 'btn' : 'btn wide'} onClick={() => {
+                clearCeremony();
+                setError(null);
+                setExpired(false);
+                // The choices replace the button that held focus.
+                section.current?.focus();
+            }}>{t(catalog, "auth.enroll.startAgain")}</button>;
+    if (dialog)
+        return <section ref={section} tabIndex={-1} className="authEnrollment stack g16" aria-label={t(catalog, "auth.enroll.securityTitle")}>
+    {warningAnnouncer.region}
+    {expiredLine}
+    {expired ? <div className="row g12">{authority.kind === 'recovery' ? null : startOver}{after}</div> : <>
+    {refusal}
+    {warning ? <p className="sm t2">{t(catalog, 'auth.security.expiresSoon')} {restart}</p> : null}
+    {allowed.includes('passkey') ? <p className="sr" id="enrollment-passkey-help">{passkeyHelp}</p> : null}
+    {totp ? <>
+      <div className="st-qrRow">
+        <div className={qr ? 'st-qr is-code' : 'st-qr'} role="img" aria-label={t(catalog, "auth.enroll.scanQr")}>{qr}</div>
+        <button type="button" className="link st-lb" aria-expanded={showKey} onClick={() => setShowKey(!showKey)}>{t(catalog, "auth.enroll.useSetupKey")}</button>
+      </div>
+      {showKey ? keyBox : null}
+      {codeForm}
+    </> : <div className="row g12">
+      {allowed.includes('passkey') ? <button type="button" className={busy ? 'btn off' : 'btn'} aria-describedby="enrollment-passkey-help" disabled={busy} onClick={() => void passkey()}>{t(catalog, "auth.passkey.create")}</button> : null}
+      {allowed.includes('totp') ? <button type="button" className={completing ? (allowed.includes('passkey') ? 'btn out off' : 'btn off') : allowed.includes('passkey') ? 'btn out' : 'btn'} disabled={completing} onClick={() => void beginTotp()}>{t(catalog, "auth.enroll.useAuthenticator")}</button> : null}
+      {after}
+    </div>}
+    {totp && allowed.includes('passkey') ? <div className="row g12"><button type="button" className="btn out" aria-describedby="enrollment-passkey-help" disabled={busy} onClick={() => void passkey()}>{t(catalog, "auth.passkey.create")}</button></div> : null}
+    {authority.kind === 'recovery' && authority.totpUnavailableReason === 'PASSWORD_UNAVAILABLE' ? <p className="t2">{t(catalog, "auth.recovery.passwordUnavailable")}</p> : null}
+    </>}
+  </section>;
+    // The sign-in pages' set-up (30-auth ProtectChoose, ProtectAuthenticator): the ways are living choice cards (AuthParts
+    // `Choice`), the passkey leading in blue; once the authenticator is chosen, its QR code in a panel, the setup key in a
+    // fold, the code and a wide Continue, then a rule and the passkey as the other way.
+    return <section ref={section} tabIndex={-1} className="authEnrollment stack g16" aria-label={t(catalog, "auth.enroll.securityTitle")}>
+    {warningAnnouncer.region}
+    {expiredLine}
+    {expired ? authority.kind === 'recovery' ? null : startOver : <>
+    {refusal}
+    {warning ? <p className="sm t2">{t(catalog, 'auth.security.expiresSoon')}</p> : null}
+    {restart}
+    {totp ? <>
+      <div className="panel au-qrRow">
+        <div className="au-qr" role="img" aria-label={t(catalog, "auth.enroll.scanQr")}>{qr}</div>
+        <p className="t2">{t(catalog, "auth.enroll.scanQr")}</p>
+      </div>
+      <div><Fold head={t(catalog, "auth.enroll.useSetupKey")} open={showKey} onToggle={setShowKey}>{keyBox}</Fold></div>
+      {codeForm}
+      {allowed.includes('passkey') ? <><hr className="hr" />
+        <div className="au-pick"><Choice icon="key" text={t(catalog, "auth.passkey.create")} describedBy="enrollment-passkey-help" disabled={busy} onClick={() => void passkey()}/></div>
+        <p className="srOnly" id="enrollment-passkey-help">{passkeyHelp}</p></> : null}
+    </> : <div className="au-pick">
+      {allowed.includes('passkey') ? <Choice icon="key" main text={t(catalog, "auth.passkey.create")} say={passkeyHelp} sayId="enrollment-passkey-help" describedBy="enrollment-passkey-help" disabled={busy} onClick={() => void passkey()}/> : null}
+      {allowed.includes('totp') ? <Choice icon="phone" main={!allowed.includes('passkey')} text={t(catalog, "auth.enroll.useAuthenticator")} say={t(catalog, "auth.enroll.authenticatorSay")} disabled={completing} onClick={() => void beginTotp()}/> : null}
+    </div>}
+    {authority.kind === 'recovery' && authority.totpUnavailableReason === 'PASSWORD_UNAVAILABLE' ? <p className="t2">{t(catalog, "auth.recovery.passwordUnavailable")}</p> : null}
     </>}
   </section>;
 }

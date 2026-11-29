@@ -45,7 +45,6 @@ vi.mock("@/lib/api", async (original) => {
 });
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => ({
@@ -101,7 +100,7 @@ function digAllButOne(runId: string): string {
 }
 
 const strip = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-report-strip]");
-const goodWrite = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4StackGoodTime .v4StackGoodReport");
+const goodWrite = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4StackGoodTime .m4StackGoodReport");
 
 async function press(button: HTMLElement): Promise<void> {
   await act(async () => {
@@ -144,7 +143,7 @@ describe("B4: the report strip opened from the Good time line's own button", () 
     await press(buttonNamed(CATALOG["v4.reportStrip.notYet"]!, strip()!));
     expect(strip()).toBeNull();
     expect(goodWrite()).not.toBeNull();
-    expect(document.activeElement?.className, "focus is on the Good time line's button").toContain("v4StackGoodReport");
+    expect(document.activeElement?.className, "focus is on the Good time line's button").toContain("m4StackGoodReport");
     expect(document.activeElement).toBe(goodWrite());
   });
 
@@ -157,7 +156,7 @@ describe("B4: the report strip opened from the Good time line's own button", () 
     });
     await settle();
     expect(strip()).toBeNull();
-    expect(document.activeElement?.className, "focus is on the Good time line's button").toContain("v4StackGoodReport");
+    expect(document.activeElement?.className, "focus is on the Good time line's button").toContain("m4StackGoodReport");
     expect(document.activeElement).toBe(goodWrite());
   });
 });

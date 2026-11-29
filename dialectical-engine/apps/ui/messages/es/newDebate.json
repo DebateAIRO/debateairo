@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Otra respuesta…",
   "newDebate.askText.otherLabel": "Su propia aclaración adicional",
   "newDebate.askText.matters": "Si las respuestas apuntan en direcciones distintas, lo que más me importa es: {matters}",
-  "newDebate.freePublicNotice": "En el plan Gratuito, su pregunta y su debate son públicos. No incluya datos personales."
+  "newDebate.freePublicNotice": "En el plan Gratuito, su pregunta y su debate son públicos. No incluya datos personales.",
+  "newDebate.redirectingToLogIn": "Redirigiendo al inicio de sesión…",
+  "newDebate.continueToLogIn": "Continuar al inicio de sesión"
 }

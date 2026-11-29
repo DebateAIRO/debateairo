@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ContractHttpError, type ContractClient, type LocaleCode } from "@debateai/contract";
-import { AuthShell } from "@/components/AuthShell";
+import { AuthScreen, Statement } from "@/components/auth/AuthParts";
+import { I } from "@/components/ui/kit";
 import { TurnstileChallenge } from "@/components/auth/TurnstileChallenge";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -101,21 +102,24 @@ export function EmailPendingScreen({ email, retryAfterSeconds, client, catalog, 
   // After sign-up the sentence is the submit's outcome, a status message. The resend entry's sentence is an
   // instruction until a send, and the send is said by the announcer, so it is not a live region there.
   const outcome = notice === undefined && context === undefined;
-  // The screen replaces the form whose button had focus, so focus starts on its headline.
-  return <AuthShell eyebrow={context?.eyebrow ?? t(catalog, "auth.signUp.eyebrow")} title={context?.title ?? t(catalog, "auth.pending.title")}
-    description={email} footer={null} focusTitle>
-    {announcer.region}
-    <p ref={outcomeLine} tabIndex={-1} className="authFinePrint" role={outcome ? "status" : undefined} aria-live={outcome ? "polite" : undefined}>{sent && context !== undefined ? context.sent : notice ?? t(catalog, "auth.signUp.registrationSent")}</p>
-    {configured ? <TurnstileChallenge siteKey={turnstile.siteKey} nonce={turnstile.nonce} action="resend-verification"
-      locale={locale} resetKey={resetKey} onToken={token => { setProof(token); if (token !== null) setProofUnavailable(false); }} onError={() => setProofUnavailable(true)} /> : null}
-    {/* Countdown text has no live region; assistive readers hear only stable state. */}
-    {seconds > 0 ? <p className="authFinePrint">{t(catalog, "auth.pending.retry", { seconds })}</p>
-      : context === undefined ? <p className="authFinePrint">{t(catalog, "auth.pending.resend")}</p> : null}
-    <button className="authPrimary" type="button" data-action="resend" disabled={busy || seconds > 0 || proof === null || !configured} onClick={() => { void resend(); }}>
-      {context?.action ?? t(catalog, "auth.pending.resend")}
-    </button>
-    {error !== null ? <p ref={refusalLine} tabIndex={-1} className="authFinePrint" role="alert">{t(catalog, error)}</p> : null}
-    {!configured || proofUnavailable ? <p className="authFinePrint" role="status">{t(catalog, "auth.pending.proofUnavailable")}</p> : null}
-    <button className="authSecondary" type="button" disabled={busy} onClick={onDifferentEmail}>{t(catalog, "auth.pending.different")}</button>
-  </AuthShell>;
+  // The screen replaces the form whose button had focus, so focus starts on its headline: the statement card's
+  // (30-auth.js SignUpCheckEmail: the address under the title, what follows, then the bot check and the two buttons).
+  return <AuthScreen say={context?.eyebrow ?? t(catalog, "auth.signUp.title")} focusTitle>
+    <Statement icon="mail" title={context?.title ?? t(catalog, "auth.pending.title")} text={<span className="b">{email}</span>}
+      more={<p ref={outcomeLine} tabIndex={-1} className="t2 authFinePrint" role={outcome ? "status" : undefined} aria-live={outcome ? "polite" : undefined}>{sent && context !== undefined ? context.sent : notice ?? t(catalog, "auth.signUp.registrationSent")}</p>} />
+    <div className="stack g12">
+      {announcer.region}
+      {configured ? <TurnstileChallenge siteKey={turnstile.siteKey} nonce={turnstile.nonce} action="resend-verification"
+        locale={locale} resetKey={resetKey} onToken={token => { setProof(token); if (token !== null) setProofUnavailable(false); }} onError={() => setProofUnavailable(true)} /> : null}
+      <button className="btn wide authPrimary" type="button" data-action="resend" disabled={busy || seconds > 0 || proof === null || !configured} onClick={() => { void resend(); }}>
+        {context?.action ?? t(catalog, "auth.pending.resend")}
+      </button>
+      {/* Countdown text has no live region; assistive readers hear only stable state. */}
+      {seconds > 0 ? <p className="sm t2 authFinePrint">{t(catalog, "auth.pending.retry", { seconds })}</p>
+        : context === undefined ? <p className="sm t2 authFinePrint">{t(catalog, "auth.pending.resend")}</p> : null}
+      {error !== null ? <p ref={refusalLine} tabIndex={-1} className="err authFinePrint" role="alert"><I.warn /><span>{t(catalog, error)}</span></p> : null}
+      {!configured || proofUnavailable ? <p className="sm t2 authFinePrint" role="status">{t(catalog, "auth.pending.proofUnavailable")}</p> : null}
+    </div>
+    <button className="btn out wide authSecondary" type="button" disabled={busy} onClick={onDifferentEmail}>{t(catalog, "auth.pending.different")}</button>
+  </AuthScreen>;
 }

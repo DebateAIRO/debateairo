@@ -96,7 +96,7 @@ function mountConsent(): void {
 
 /** The bar's primary control: the acknowledgement (DONE.md 10a: the dark pill, last). */
 function acknowledge(): void {
-  const primary = document.querySelector<HTMLButtonElement>(".consentBar button.consentPrimary");
+  const primary = document.querySelector<HTMLButtonElement>(".consentBar .cc-barActs button.btn:not(.out)");
   expect(primary, "the bar renders its primary control").not.toBeNull();
   act(() => primary!.click());
 }

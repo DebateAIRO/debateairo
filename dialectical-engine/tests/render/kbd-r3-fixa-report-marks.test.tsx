@@ -20,7 +20,6 @@ const reports = vi.hoisted(() => ({
 }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => <span className="v4HdrAccount" /> }));
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => {
@@ -130,32 +129,33 @@ describe("the report page marks where its content starts, once (A10)", () => {
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]);
     const node = await mountReport(runId);
-    oneMarkOn(node, "article.v4RepDoc");
+    oneMarkOn(node, "article.rp-doc");
   });
 
   it("no report yet (the versions read answers none): on its article", async () => {
     const runId = crypto.randomUUID();
     reports.load = async () => noInvestigation(runId);
     const node = await mountReport(runId);
-    oneMarkOn(node, "article.v4RepDoc");
+    oneMarkOn(node, "article.rp-doc");
   });
 
-  it("while the report's versions are read: on the loading box", async () => {
+  it("while the report's versions are read: on the document that holds the loading box", async () => {
     const runId = crypto.randomUUID();
     const later = held<InvestigationReports>();
     reports.load = () => later.promise;
     const node = await mountReport(runId);
-    expect(node.querySelector(".v4RepLoading")).not.toBeNull();
-    oneMarkOn(node, "div.v4RepDoc");
+    expect(node.querySelector("[data-report-loading]")).not.toBeNull();
+    // The redesign (22-report.js): the document is drawn from the first moment, its placeholder inside it.
+    oneMarkOn(node, "article.rp-doc");
     await act(async () => later.answer(investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")])));
     await settle();
-    oneMarkOn(node, "article.v4RepDoc");
+    oneMarkOn(node, "article.rp-doc");
   });
 
   it("the debate could not be read: on the state box", async () => {
     reports.fail = new Error("made-up network fault");
     const node = await mountReport(crypto.randomUUID());
     expect(node.querySelector("[role='alert']")).not.toBeNull();
-    oneMarkOn(node, ".v4RepState");
+    oneMarkOn(node, "article.rp-doc[data-report-state]");
   });
 });

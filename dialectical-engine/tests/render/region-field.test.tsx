@@ -97,7 +97,8 @@ describe("RegionField artboard states", () => {
     const form = query<HTMLFormElement>('form[data-form="signup"]');
     const confirmation = query("#signup-password");
     const region = query("#signup-region-trigger");
-    const date = query(".dobFieldset");
+    // 2026-11-28 redesign: the date of birth is the design's fieldset (.au-dob, its first box named dob-…).
+    const date = query('input[name^="dob-"]');
     expect(form.querySelectorAll(".regionField")).toHaveLength(1);
     expect(confirmation.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(region.compareDocumentPosition(date) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -109,7 +110,8 @@ describe("RegionField artboard states", () => {
     expect(trigger.type).toBe("button");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.textContent).toContain("Select your region");
-    expect(trigger.textContent).toContain("▾");
+    // 2026-11-28 redesign: the design draws the chevron as its icon beside the trigger (.selWrap), not a ▾ glyph.
+    expect(trigger.closest(".selWrap")?.querySelector(":scope > svg")).not.toBeNull();
     for (const selector of [".regionFlag", ".regionPath", ".regionPopover", "#signup-region-state"]) expect(host.querySelector(selector)).toBeNull();
   });
 
@@ -121,14 +123,17 @@ describe("RegionField artboard states", () => {
     expect(query(".regionHeader").textContent).toBe("CONTINENT");
     expect(all<HTMLElement>(".regionContinent .regionContinentName").map((row) => row.textContent)).toEqual([...REGION_CONTINENTS]);
     expect(all<HTMLElement>(".regionContinent .regionCount").map((row) => row.textContent)).toEqual(["12", "12", "35", "10", "5", "7", "3"]);
-    expect(all<HTMLElement>(".regionContinent").every((row) => row.textContent?.endsWith("›"))).toBe(true);
+    // 2026-11-28 redesign: each row ends with the design's arrow icon instead of a › glyph.
+    expect(all<HTMLElement>(".regionContinent").every((row) => row.lastElementChild?.matches("svg.au-regionGo"))).toBe(true);
   });
 
   it("E4 shows the English Europe grid and returns to continents", async () => {
     await mountRegion();
     await click("#signup-region-trigger");
     await click('.regionContinent[data-continent="Europe"]');
-    expect(query(".regionBack").textContent).toBe("‹ Continents");
+    // 2026-11-28 redesign: the back arrow is the design's icon; the catalogue's ‹ is left off the words.
+    expect(query(".regionBack").textContent).toBe("Continents");
+    expect(query(".regionBack").firstElementChild?.tagName.toLowerCase()).toBe("svg");
     expect(query(".regionContinentTitle").textContent).toBe("Europe");
     const cells = all<HTMLElement>(".regionCountry");
     expect(cells).toHaveLength(35);
@@ -146,7 +151,8 @@ describe("RegionField artboard states", () => {
     expect(host.querySelector(".regionPopover")).toBeNull();
     expect(query(".regionFlag").textContent).toBe("🇷🇴");
     expect(query(".regionName").textContent).toBe("Romania");
-    expect(query(".regionPath").textContent).toBe("Europe · RO");
+    // 2026-11-28 redesign: the words carry no middle dot (BUILD.md), so the path is "continent, code".
+    expect(query(".regionPath").textContent).toBe("Europe, RO");
   });
 
   it("tells a screen reader what is picked: the label names the trigger, the pick describes it (a11y 2026-10-17)", async () => {
@@ -192,7 +198,7 @@ describe("RegionField artboard states", () => {
     await click(".regionBack");
     await click('.regionContinent[data-continent="Asia"]');
     await click("#signup-region-trigger");
-    expect(query(".regionPath").textContent).toBe("Europe · RO");
+    expect(query(".regionPath").textContent).toBe("Europe, RO");
     await click("#signup-region-trigger");
     expect(query(".regionContinentTitle").textContent).toBe("Europe");
   });
@@ -338,10 +344,12 @@ describe("RegionField artboard states", () => {
     expect(Array.from(select.options, (option) => option.value)).toEqual(["", ...US_STATE_CODES]);
     expect(Array.from(select.options, (option) => option.textContent)).toEqual(["Select a state", ...US_STATES.map((state) => state.name)]);
     expect(select.dataset.state).toBe("bad");
-    expect(query('.authValidity[data-state="bad"]').textContent).toBe("✗ Select your state.");
+    // 2026-11-28 redesign: the design marks the line with its icon, so the catalogue's ✗ and ✓ are left off the words.
+    expect(query('.authValidity[data-state="bad"]').textContent).toBe("Select your state.");
+    expect(query('.authValidity[data-state="bad"] svg')).not.toBeNull();
     await act(async () => { select.value = "CA"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(query<HTMLSelectElement>("#signup-region-state").dataset.state).toBe("ok");
-    expect(query('.authValidity[data-state="ok"]').textContent).toBe("✓ Region complete");
+    expect(query('.authValidity[data-state="ok"]').textContent).toBe("Region complete");
     await click("#signup-region-trigger");
     await click(".regionBack");
     await click('.regionContinent[data-continent="Europe"]');

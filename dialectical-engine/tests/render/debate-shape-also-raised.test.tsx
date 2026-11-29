@@ -62,9 +62,6 @@ vi.mock("@/components/AuthGate", () => ({
   AuthGate: ({ children }: { children: (token: string) => ReactNode }) => children("t".repeat(43))
 }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
-// ask-d6 A: the public page's V4 header ends in the account button, which reads the session and the account's address; its
-// own test is v4-header-account, so here it stands in (as in the other suites that render the real V4 header).
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("next/link", () => ({
   default: ({ children, ...props }: { children: ReactNode; href: string }) => <a {...props}>{children}</a>
 }));
@@ -187,7 +184,7 @@ function expectNoWhoOrHowMany(text: string): void {
 }
 
 function titlesIn(container: HTMLElement): string[] {
-  return [...new Set([...container.querySelectorAll(".positionTitle")].map((title) => title.textContent ?? ""))];
+  return [...new Set([...container.querySelectorAll("[data-position-title]")].map((title) => title.textContent ?? ""))];
 }
 
 beforeEach(() => {
@@ -262,7 +259,7 @@ describe("debate shape P2c — the published debate page", () => {
     expect(section?.getAttribute("lang")).toBe("ro");
     expect([...section!.querySelectorAll(".alsoRaisedItem")].map((item) => item.textContent)).toEqual(VIEW.also_raised);
     expectNoWhoOrHowMany(section!.textContent ?? "");
-    expect(container.querySelector(".positionTitle")).toBeNull();
+    expect(container.querySelector("[data-position-title]")).toBeNull();
   });
 });
 
@@ -270,7 +267,7 @@ describe("debate shape P2c — the owner's debate page", () => {
   it("titles each position in the question's language, and only the positions the view names", async () => {
     const container = await mount(owner(VIEW));
     expect(titlesIn(container).sort()).toEqual([...TITLES].sort());
-    for (const title of container.querySelectorAll(".positionTitle")) expect(title.getAttribute("lang")).toBe("ro");
+    for (const title of container.querySelectorAll("[data-position-title]")) expect(title.getAttribute("lang")).toBe("ro");
   });
 
   it("keeps the titles when a refresh cannot read the map", async () => {
@@ -281,7 +278,7 @@ describe("debate shape P2c — the owner's debate page", () => {
     expect(mocks.readRunAnswer).toHaveBeenCalled();
     expect(mocks.readAnswerMapView).toHaveBeenCalledWith(STORY_FIXTURE_ANSWER.answer_id);
     expect(titlesIn(container).sort()).toEqual([...TITLES].sort());
-    expect(container.querySelectorAll("section.alsoRaised .alsoRaisedItem")).toHaveLength(2);
+    expect(container.querySelectorAll("[data-also-raised] li")).toHaveLength(2);
   });
 
   it("learns the map view from its own refresh when the server read none", async () => {
@@ -291,17 +288,17 @@ describe("debate shape P2c — the owner's debate page", () => {
     await flush();
     expect(mocks.readAnswerMapView).toHaveBeenCalledWith(STORY_FIXTURE_ANSWER.answer_id);
     expect(titlesIn(container).sort()).toEqual([...TITLES].sort());
-    expect([...container.querySelectorAll(".alsoRaisedItem")].map((item) => item.textContent)).toEqual(VIEW.also_raised);
+    expect([...container.querySelectorAll("[data-also-raised] li")].map((item) => item.textContent)).toEqual(VIEW.also_raised);
   });
 
   it("lists the also-raised points on the owner's page too, and nothing without a map", async () => {
     const withMap = await mount(owner(VIEW));
-    expect([...withMap.querySelectorAll(".alsoRaisedItem")].map((item) => item.textContent)).toEqual(VIEW.also_raised);
+    expect([...withMap.querySelectorAll("[data-also-raised] li")].map((item) => item.textContent)).toEqual(VIEW.also_raised);
     await act(async () => root!.unmount());
     root = null;
     document.body.replaceChildren();
     const without = await mount(owner(null));
-    expect(without.querySelector(".alsoRaised")).toBeNull();
-    expect(without.querySelector(".positionTitle")).toBeNull();
+    expect(without.querySelector("[data-also-raised]")).toBeNull();
+    expect(without.querySelector("[data-position-title]")).toBeNull();
   });
 });

@@ -215,10 +215,18 @@ describe("v2-ui scoring copy consults the V3 absence rule before crying failure"
 });
 
 describe("UI-02a: the node card shows V3's recorded numbers, in V2's own vocabulary", () => {
+  // THE REDESIGN (build/app/screens/15-classic.js `box`, `pointDrawer`): no screen shows numbers about a debate, so the
+  // Tree's cards and the argument drawer no longer draw V3's two percentages. What these rows guarded still holds and is
+  // pinned where it now lives: the card reads the served contract node, never a raw score field; the one renderer of
+  // V3's numbers that is left (ReferenceScoreBadges, components/ReferenceNodeMeta.tsx) still takes its text and its typed
+  // absence from the adapter; and the drawer still projects the record through the adapter's rows.
   const adapter = source("lib/v3/adapter.ts");
   const canvas = source("components/DebateCanvas.tsx");
+  const meta = source("components/ReferenceNodeMeta.tsx");
   const debatePage = source("app/debate/[id]/DebatePageClient.tsx");
   const drawer = source("components/NodeDetailDrawer.tsx");
+  const card = region(meta, "export function PointCard(", "function wayTag(");
+  const badges = region(meta, "export function ReferenceScoreBadges(", "type ReviewOutcome");
 
   it("passes the served answer's contract nodes into the canvas", () => {
     expect(debatePage).toContain("v3NodesById={v3NodeById}");
@@ -227,40 +235,44 @@ describe("UI-02a: the node card shows V3's recorded numbers, in V2's own vocabul
     expect(debatePage).toContain("answer === null ? null : contractNodesById(answer)");
   });
 
-  it("resolves each card through the adapter instead of reading fields inline", () => {
-    // ADDRESS CHANGE, not a relaxation (FIX-DEBATE-CATALOGS follow-up 2, 2026-09-26): the
-    // presentation copy now reads the reader's compose catalogue.
-    expect(canvas).toContain("v3ScorePresentation(v3NodeScoreState(node, v3NodesById), composeCatalog)");
+  it("resolves each card through the served contract node instead of reading fields inline", () => {
+    // ADDRESS CHANGE (the redesign): the Tree's card is the shared PointCard; the canvas hands it the card's own
+    // contract node and whether a V3 data path exists at all.
+    expect(canvas).toContain("v3Node={v3NodesById?.get(node.id)}");
+    expect(canvas).toContain("hasV3={v3NodesById !== undefined}");
     // No hand-rolled field access: the projection owns the absence rules.
-    expect(canvas).not.toContain(".base_score.");
-    expect(canvas).not.toContain(".final_strength.");
+    for (const text of [canvas, meta]) {
+      expect(text).not.toContain(".base_score.");
+      expect(text).not.toContain(".final_strength.");
+    }
+    // The design shows no numbers about a debate: the card draws no score badge at all.
+    expect(card).not.toContain("ReferenceScoreBadges");
+    expect(card).not.toContain("pillText");
   });
 
-  it("renders both numbers in V2's existing scoreBadge vocabulary, not a new widget", () => {
-    const badges = canvas.slice(canvas.indexOf("function V3ScoreBadges"), canvas.indexOf("function summarizeCardScoringIssues"));
-    expect(badges).toContain('className="scoreBadgeButton"');
-    expect(badges).toContain("scoreBadge");
-    expect(badges).toContain("{badge.pillText}");
-    // The label/provenance travels with the number as title AND accessible name.
-    expect(badges).toContain("aria-label={badge.title}");
+  it("the renderer of V3's numbers that is left reads them through the adapter, number and name together", () => {
+    expect(badges).toContain("v3ScorePresentation(v3NodeScoreState(node, new Map([[node.id, v3Node]])), composeCatalog)");
+    expect(badges).toContain("badge.pillText");
+    // The label/provenance travels with the number as title, and the accessible name carries the numbers.
     expect(badges).toContain("title={badge.title}");
+    expect(badges).toContain("aria-label={name}");
   });
 
   it("renders the typed absence rather than a placeholder number (DR-115)", () => {
-    const badges = canvas.slice(canvas.indexOf("function V3ScoreBadges"), canvas.indexOf("function summarizeCardScoringIssues"));
     expect(badges).toContain('presentation.status === "ABSENT"');
     expect(badges).toContain("{presentation.badge.pillText}");
-    expect(badges).toContain('className="scoreBadge unavailable"');
-    // No literal stand-in for a real number anywhere in the V3 badge block.
-    expect(badges).not.toMatch(/>\s*(0|—|-{1,2}|N\/A)\s*</);
+    expect(badges).toContain("title={presentation.badge.title}");
+    // No literal stand-in for a real number anywhere in the V3 badge block, nor on the card.
+    for (const text of [badges, card]) expect(text).not.toMatch(/>\s*(0|—|-{1,2}|N\/A)\s*</);
+    // The drawer says in words why a point has no score (the redesign: it shows no number either way).
+    expect(drawer).toContain("data-no-score-reason>{t(catalog, NO_SCORE_KEYS[noScoreReason])}");
   });
 
   it("gets the ruled percentage from the adapter instead of formatting a V3 number on the card", () => {
-    const badges = canvas.slice(canvas.indexOf("function V3ScoreBadges"), canvas.indexOf("function summarizeCardScoringIssues"));
     for (const transform of ["formatScorePercent", "toFixed", "Math.round", "* 100"]) {
       expect(badges).not.toContain(transform);
+      expect(card).not.toContain(transform);
     }
-    expect(badges).toContain("{badge.pillText}");
   });
 
   // SYNC3 fix round 1: this was ONE row whose first assertion fails on dev itself
@@ -272,8 +284,11 @@ describe("UI-02a: the node card shows V3's recorded numbers, in V2's own vocabul
     expect(drawer).not.toContain("final_strength");
   });
 
-  it("dev's b7ca2c41 pin: the drawer projects the fuller record through v3NodeScoreDetails(v3)", () => {
-    expect(drawer).toContain("v3NodeScoreDetails(v3)");
+  it("dev's b7ca2c41 pin: the drawer projects the fuller record through the adapter (v3NodeHonestyRows over v3NodeScoreDetails)", () => {
+    // ADDRESS CHANGE (the redesign): the drawer shows the record's rows but not its two percentages, so it takes the
+    // adapter's rows and skips the first two (base score, final strength); the rows still come from v3NodeScoreDetails.
+    expect(drawer).toContain("const [, , replay, restatement, defeaters, disagreement] = v3NodeHonestyRows(v3, composeCatalog, locale);");
+    expect(region(adapter, "export function v3NodeHonestyRows(", "return [")).toContain("v3NodeScoreDetails(node, catalog)");
   });
 
   it("keeps adapter source text-searchable while preserving escaped NUL delimiters", () => {
@@ -317,68 +332,57 @@ describe("v2-ui /settings reports the deployment without inventing money", () =>
 describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
   const client = source("app/debate/[id]/DebatePageClient.tsx");
   const canvas = source("components/DebateCanvas.tsx");
-  const globals = source("app/globals.css");
+  // The redesign's stylesheets (app/layout.tsx): the design's app.css, the app's glue and the classic page's screen CSS.
+  const globals = ["app/design/app.css", "app/design/base.css", "app/design/shell.css", "app/design/screens/15-classic.css"].map(source).join("\n");
   const drawer = source("components/NodeDetailDrawer.tsx");
   const thread = source("components/DebateThread.tsx");
   const tree = source("components/DebateTree.tsx");
   const settings = source("components/SettingsPageClient.tsx");
 
-  it("ports CanvasViewport without dropping the approved V3 score and maker inputs", () => {
-    expect(canvas).toContain('import { CanvasViewport } from "@/components/CanvasViewport"');
-    expect(canvas).toContain("<CanvasViewport");
-    expect(canvas).toContain("v3ScorePresentation(v3NodeScoreState(node, v3NodesById), composeCatalog)");
-    expect(canvas).toContain("function V3ScoreBadges");
-    // ADDRESS CHANGE, not a relaxation (FIX-DEBATE-CATALOGS, 2026-09-26): the call
-    // site now also hands over the locale's misc catalogue; maker is still pinned.
-    expect(canvas).toContain('<ModelMetaLine modelId={generation?.model_id ?? null} maker={node.maker} catalog={miscCatalog} composeCatalog={composeCatalog} />');
+  // THE REDESIGN (build/app/screens/15-classic.js `tree`): the Tree is a static tree of the shared point cards
+  // (components/ReferenceNodeMeta.tsx PointCard), not a pan-and-zoom canvas, so CanvasViewport is gone; and no screen
+  // shows numbers about a debate, so the card has no score row. The inputs this row guarded still reach the card: its
+  // contract node (the second opinion, the way of knowing) and its recorded maker.
+  const meta = source("components/ReferenceNodeMeta.tsx");
+  const card = region(meta, "export function PointCard(", "function wayTag(");
+
+  it("hands each Tree card its V3 contract node and its maker (CanvasViewport went with the redesign)", () => {
+    expect(canvas).toContain('import { PointCard, RootPoint, isSetAsidePath, treeIsRunning } from "@/components/ReferenceNodeMeta"');
+    expect(canvas).toContain("<PointCard");
+    expect(canvas).toContain("v3Node={v3NodesById?.get(node.id)}");
+    expect(canvas).not.toContain("CanvasViewport");
+    expect(meta).toMatch(/export function ReferenceAuthorPill\([\s\S]*?<ModelMetaLine[\s\S]*?maker=\{node\.maker\}[\s\S]*?\/>/);
     expect(client).toContain("v3NodesById={v3NodeById}");
   });
 
   /**
-   * ADDRESS CHANGE, not a relaxation. 2b670d30 split the single `nodeHeader`
-   * into `nodeArgHeader` (role badge + maker line) and `nodeScoreRow` (the
-   * score badges), and deleted `independencePill`, which was MUT-A's end
-   * marker. Nothing a reader sees moved — the same things sit on the card in
-   * the same order — so the coordinator ruled on 2026-09-20 to follow the
-   * regions rather than rename the component back. Each guard still watches
-   * exactly one deletable thing, and each region is still bounded on both
-   * sides so a deletion cannot hide by drifting out of the window.
+   * ADDRESS CHANGE (the redesign). The card's V3 render site is now the second opinion in the card's foot (the score
+   * badges are gone: no numbers about a debate), and the maker line sits in the card's top row. Each guard still watches
+   * exactly one deletable thing, and each region is bounded on both sides.
    */
-  it("kills MUT-A: deleting the V3ScoreBadges JSX render site", () => {
-    const scoreRow = region(canvas, '<div className="nodeScoreRow">', "</ScoringErrorBoundary>");
-    expect(scoreRow).toContain("<V3ScoreBadges");
-    expect(scoreRow).toContain("presentation={v3Scores}");
+  it("kills MUT-A: deleting the card's V3 render site (the second opinion in its foot)", () => {
+    const foot = region(card, '<div className="cl-ptFoot">', '<span className="cl-acts">');
+    expect(foot).toContain("<SecondOpinion review={v3Node?.review}");
   });
 
   it("kills MUT-C: deleting the maker meta line from the contentful node header", () => {
-    const argHeader = region(canvas, '<div className="nodeArgHeader">', '<div className="nodeScoreRow">');
-    expect(argHeader).toMatch(/\{generation \|\| node\.maker !== undefined \? \([\s\S]*?<ModelMetaLine[\s\S]*?maker=\{node\.maker\}[\s\S]*?\) : null\}/);
+    const top = region(card, '<div className="cl-ptTop">', "{wayTag(");
+    expect(top).toContain("<ReferenceAuthorPill node={node}");
+    // The point that found nothing strong still names who looked.
+    const empty = region(card, 'if (state === "empty")', "const stopped =");
+    expect(empty).toMatch(/\{generation \|\| node\.maker !== undefined \? \([\s\S]*?<ModelMetaLine[\s\S]*?maker=\{node\.maker\}[\s\S]*?\) : null\}/);
   });
 
-  it("uses DR-160 content-aware overflow instead of a fixed collapse breakpoint", () => {
-    expect(client).toContain('className="debateTopIdentityRow"');
-    expect(client).toContain('className="debateTopControlRow"');
-    expect(client).toContain('<details className="debateOverflow">');
-    expect(client).toContain('aria-label="More debate actions"');
-    expect(client).toContain("measureDebateHeaderCollapse");
-    expect(client).toContain("readDebateHeaderGeometry");
-    expect(client).toContain("observeDebateHeaderFit({");
-    expect(client).toContain("targets: [header, titleMeasure, inlineActions]");
-    // Kills B6-W1: replacing the live header width with availableWidth: 1e9.
-    expect(client).toContain("readDebateHeaderGeometry({");
-    // Kills B6-W2: multiplying the title mirror's intrinsic width by zero.
-    expect(client).toContain("titleMeasure,");
-    // Kills B6-W3: forcing setHeaderActionsCollapsed(false) at the call site.
-    expect(client).toContain("setHeaderActionsCollapsed(fit.collapse);");
-    const measurementEffect = region(client, "useLayoutEffect(() => {", "const detailNode =");
-    expect(measurementEffect.match(/setHeaderActionsCollapsed\(/g)).toHaveLength(1);
-    // Kills B6-W4: replacing the observer callback with measure: () => {}.
-    expect(client).toContain("measure: measureHeaderFit");
-    expect(client).toContain('data-actions-collapsed={headerActionsCollapsed ? "true" : "false"}');
-    expect(globals).toMatch(/\[data-actions-collapsed="true"\][\s\S]*?\.debateInlineActions\s*\{[\s\S]*?visibility:\s*hidden;/);
-    expect(globals).toMatch(/\[data-actions-collapsed="true"\][\s\S]*?\.debateOverflow\s*\{[\s\S]*?display:\s*block;/);
-    expect(globals).toMatch(/@media \(max-width:\s*920px\)\s*\{[\s\S]*?\.debateTopBar\s*\{[\s\S]*?grid-template-rows:\s*auto auto;/);
-    expect(globals).toMatch(/@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.debateInlineActions\s*\{[\s\S]*?display:\s*none;[\s\S]*?\.debateOverflow\s*\{[\s\S]*?display:\s*block;/);
+  it("the head row lays its few tools beside the question and stacks them under it on a phone (DR-160's overflow menu went with the redesign)", () => {
+    // ADDRESS CHANGE (the redesign, 15-classic `head`): the head row holds the question, its state, and a short row of
+    // tools (Workspace, Honesty, Export, How it works), with no overflow menu to measure; lib/debateHeaderOverflow.ts
+    // is no longer used by the page (its own arithmetic is still pinned in the rows below). On a narrow screen the
+    // tools drop under the question instead of overflowing.
+    expect(client).toContain('<header className="cl-head" id="page-content" tabIndex={-1} data-debate-reference-chrome>');
+    expect(client).toContain('<div className="cl-tools">');
+    expect(client).not.toContain("measureDebateHeaderCollapse");
+    expect(globals).toMatch(/\.cl-head\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;/);
+    expect(globals).toMatch(/@media[^{]*max-width[^{]*\{[^@]*?\.cl-head\{grid-template-columns:minmax\(0,1fr\)\}/);
   });
 
   it("keeps the ruled predicate boundary exact", () => {
@@ -546,97 +550,45 @@ describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
     expect(english.debateDrawers["debateDrawers.node.regenerationUnavailable"]).toBe(
       V3_MISSING_CAPABILITIES.nodeRegeneration
     );
-    for (const [name, text, label, capability] of [
-      [
-        "canvas",
-        canvas,
-        't(catalog, "debateViews.regenerate")',
-        't(catalog, "debateViews.nodeRegenerationUnavailable")'
-      ],
-      [
-        "thread",
-        thread,
-        't(catalog, "debateViews.regenerate")',
-        't(catalog, "debateViews.nodeRegenerationUnavailable")'
-      ],
-      [
-        "tree",
-        tree,
-        't(catalog, "debateViews.regenerate")',
-        't(catalog, "debateViews.nodeRegenerationUnavailable")'
-      ],
-      [
-        // ADDRESS CHANGE, not a relaxation (FIX-DEBATE-CATALOGS follow-up 3): the
-        // drawer's tooltip read the English registry directly; it now reads its
-        // own debateDrawers key, pinned equal to the registry below, in the
-        // reader's locale.
-        "drawer",
-        drawer,
-        't(catalog, "debateDrawers.node.regenerate")',
-        't(catalog, "debateDrawers.node.regenerationUnavailable")'
-      ]
-    ] as const) {
-      const buttons = buttonBlocksContaining(text, label);
-      expect(buttons.length, `${name} regenerate button count`).toBeGreaterThan(0);
-      for (const button of buttons) {
-        expect(button, `${name} regenerate disabled`).toMatch(/\bdisabled\b/);
-        expect(button, `${name} regenerate aria-disabled`).toContain('aria-disabled="true"');
-        expect(button, `${name} regenerate capability`).toContain(capability);
-        expect(button, `${name} regenerate has no click path`).not.toContain("onClick=");
-      }
-      expect(text, name).not.toContain("await regenerateNode(");
+    // ADDRESS CHANGE (the redesign, 15-classic): the classic page's Tree, Thread, Split and argument drawer no longer
+    // draw Regenerate at all (it never worked; see the drawer's own note). The old V2 tree card
+    // (components/DebateTree.tsx, which no page draws any more) still has one, and it must stay switched off.
+    const split = source("components/DebateSplit.tsx");
+    for (const [name, text] of [["canvas", canvas], ["thread", thread], ["split", split], ["point card", meta], ["drawer", drawer]] as const) {
+      expect(text, `${name} draws no Regenerate`).not.toMatch(/debateViews\.regenerate"|debateDrawers\.node\.regenerate"/);
+      expect(text, name).not.toContain("regenerateNode(");
     }
+    const buttons = buttonBlocksContaining(tree, 't(catalog, "debateViews.regenerate")');
+    expect(buttons.length, "tree regenerate button count").toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button, "tree regenerate disabled").toMatch(/\bdisabled\b/);
+      expect(button, "tree regenerate aria-disabled").toContain('aria-disabled="true"');
+      expect(button, "tree regenerate capability").toContain('t(catalog, "debateViews.nodeRegenerationUnavailable")');
+      expect(button, "tree regenerate has no click path").not.toContain("onClick=");
+    }
+    expect(tree).not.toContain("await regenerateNode(");
   });
 
-  it("keeps scoring feedback and adaptive-depth approval visible but disabled without refusal calls", () => {
-    // ADDRESS CHANGE, not a relaxation (FIX-DEBATE-CATALOGS follow-up 3): the
-    // scoring-feedback capability copy moved from the English registry into a
-    // debateDrawers key whose English value is pinned to that registry.
-    const feedbackCapability = 't(catalog, "debateDrawers.node.scoringFeedbackUnavailable")';
+  it("makes no scoring-feedback or adaptive-depth approval call (the redesign removed their switched-off controls)", () => {
+    // ADDRESS CHANGE (the redesign): DR-146 kept these two visible but switched off. The design removed both from the
+    // drawer and the page (they never worked); what is left to guard is that neither refused resource is ever called,
+    // and that the capability copy stays tied to the one registry for any surface that names it again.
     expect(english.debateDrawers["debateDrawers.node.scoringFeedbackUnavailable"]).toBe(
       V3_MISSING_CAPABILITIES.scoringFeedback
     );
-    expect(drawer).toContain(feedbackCapability);
-    expect(drawer).not.toContain("V3_MISSING_CAPABILITIES");
-    for (const label of ["{upLabel}", "{downLabel}"]) {
-      const buttons = buttonBlocksContaining(drawer, label);
-      expect(buttons, `${label} feedback control`).toHaveLength(1);
-      expect(buttons[0]).toMatch(/\bdisabled\b/);
-      expect(buttons[0]).toContain('aria-disabled="true"');
-      expect(buttons[0]).toContain(feedbackCapability);
-      expect(buttons[0]).not.toContain("onClick=");
-    }
-    expect(drawer).not.toContain('onClick={() => onSubmit("up")}');
-    expect(drawer).not.toContain('onClick={() => onSubmit("down")}');
-    expect(client).toContain('t(catalog, "debateChrome.adaptiveDepth.approvalUnavailable")');
     expect(english.debateChrome["debateChrome.adaptiveDepth.approvalUnavailable"]).toBe(
       "V3 exposes no adaptive-depth approval resource."
     );
     expect(english.debateChrome["debateChrome.adaptiveDepth.approvalUnavailable"]).toBe(
       V3_MISSING_CAPABILITIES.adaptiveDepthApproval
     );
-    expect(english.debateChrome["debateChrome.adaptiveDepth.approveSelected"]).toBe(
-      "Approve selected expansions"
-    );
-    const compactScoring = region(client, 'data-scoring-insights-compact="true"', "</ScoringErrorBoundary>");
-    expect(compactScoring).toContain("<AdaptiveDepthDryRunPanel");
-    expect(compactScoring).toContain("enabled={true}");
-    const adaptivePanel = region(client, "function AdaptiveDepthDryRunPanel", "function AdaptiveDepthDryRunChip");
-    const unavailablePanel = region(adaptivePanel, 'if (state.status === "error" || state.status === "unavailable")', "  if (!state.data) return null;");
-    const approveButtons = buttonBlocksContaining(
-      unavailablePanel,
-      't(catalog, "debateChrome.adaptiveDepth.approveSelected")'
-    );
-    expect(approveButtons).toHaveLength(1);
-    expect(approveButtons[0]).toMatch(/\bdisabled\b/);
-    expect(approveButtons[0]).toContain('aria-disabled="true"');
-    expect(approveButtons[0]).toContain(
-      't(catalog, "debateChrome.adaptiveDepth.approvalUnavailable")'
-    );
-    expect(unavailablePanel).toContain("adaptiveDepthActionMessage");
-    expect(client).not.toContain("await approveDebateAdaptiveDepthExpansion(");
-    expect(client).not.toContain("await submitScoringFeedback(");
-    expect(globals).toMatch(/@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.scoringInsightsPanelCompact > \.progressStrip\s*\{[\s\S]*?height:\s*auto;[\s\S]*?flex-wrap:\s*wrap;/);
+    expect(drawer).not.toContain("V3_MISSING_CAPABILITIES");
+    expect(drawer).not.toContain('onClick={() => onSubmit("up")}');
+    expect(drawer).not.toContain('onClick={() => onSubmit("down")}');
+    for (const text of [client, drawer]) {
+      expect(text).not.toContain("submitScoringFeedback(");
+      expect(text).not.toContain("approveDebateAdaptiveDepthExpansion(");
+    }
   });
 
   it("restores the V2 settings write affordance as disabled-not-hidden", () => {
@@ -659,7 +611,6 @@ describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
 
 describe("UI-02c B1 — both shared model renderers consume the tested house label", () => {
   const presentation = source("components/ModelPresentation.tsx");
-  const globals = source("app/globals.css");
 
   it("routes ModelMetaLine and ModelBadge through makerIdentityLabel", () => {
     expect(presentation).toContain('import { makerIdentityLabel } from "@/lib/makerIdentity"');
@@ -671,15 +622,17 @@ describe("UI-02c B1 — both shared model renderers consume the tested house lab
     const badge = presentation.slice(presentation.indexOf("export function ModelBadge"));
     for (const [name, renderer] of [["ModelMetaLine", metaLine], ["ModelBadge", badge]] as const) {
       expect(renderer.match(/makerIdentityLabel\(\{ maker, modelId, catalog: composeCatalog \}\)/g), name).toHaveLength(1);
+      // ADDRESS CHANGE (the redesign, 15-classic): the tested label still decides absence; the words shown are the
+      // house and the exact recorded model id ("OpenAI gpt-5.6-sol"), with no friendly family between them.
       expect(
-        renderer.match(/const visibleLabel = label\.absence \? t\(catalog, "misc\.model\.houseUnavailable"\) : label\.text;/g),
+        renderer.match(/const visibleLabel = label\.absence \? t\(catalog, "misc\.model\.houseUnavailable"\) : modelIdentityText\(maker, modelId\);/g),
         name
       ).toHaveLength(1);
       expect(renderer.match(/\{visibleLabel\}/g), name).toHaveLength(1);
     }
   });
 
-  it("styles typed absence like an unavailable pill and suppresses its identity dot", () => {
+  it("says why a typed absence has no house, and gives it no identity dot or colour", () => {
     expect(english.misc["misc.model.noRecordedHouse"]).toBe(
       "No recorded house is available for this argument."
     );
@@ -692,8 +645,12 @@ describe("UI-02c B1 — both shared model renderers consume the tested house lab
     expect(presentation.match(
       /aria-label=\{label\.absence \? absenceExplanation : undefined\}/g
     )).toHaveLength(2);
-    expect(presentation).toMatch(/\{label\.absence \? null : <span className="modelDot"/);
-    expect(globals).toMatch(/\[data-maker-absence="true"\]\s*\{[\s\S]*?border:\s*1px solid var\(--line-strong\);[\s\S]*?background:\s*var\(--surface-sunken\);[\s\S]*?color:\s*var\(--muted\);/);
+    expect(presentation.match(/data-maker-absence=\{label\.absence \? "true" : undefined\}/g)).toHaveLength(2);
+    // ADDRESS CHANGE (the redesign): in a debate blue and orange mean For and Against and nothing else, so no model
+    // line draws an identity dot at all, and the badge's colour is withheld for an absence. The design draws the absence
+    // in the line's own words and type, so there is no separate unavailable-pill rule to pin.
+    expect(presentation).not.toContain("modelDot");
+    expect(presentation).toContain("style={label.absence ? undefined : ({ \"--model-color\": color } as CSSProperties)}");
   });
 });
 
@@ -722,21 +679,28 @@ describe("UI-02d — every non-canvas maker surface preserves its recorded maker
     // fall back to English identity copy); the maker prop is pinned exactly as before.
     // Follow-up 2 adds the compose catalogue (model family name) at the same sites.
     expect(tree).toContain('<ModelBadge modelId={generation?.model_id ?? null} maker={node.maker} catalog={miscCatalog} composeCatalog={composeCatalog} />');
-    expect(thread).toContain("<ReferenceAuthorPill node={node} miscCatalog={miscCatalog} composeCatalog={composeCatalog} />");
+    // ADDRESS CHANGE (the redesign): the Thread draws the shared PointCard, whose top row is the shared
+    // ReferenceAuthorPill (pinned above); components/DebateTree.tsx and DebateOutline.tsx are no longer drawn by a page.
+    expect(thread).toContain("<PointCard");
+    expect(meta).toContain('<ReferenceAuthorPill node={node} className="sm mut" miscCatalog={miscCatalog} composeCatalog={composeCatalog} />');
     expect(outline).toContain('<ModelMetaLine modelId={generation?.model_id ?? null} maker={node.maker} catalog={miscCatalog} composeCatalog={composeCatalog} />');
     expect(split.match(/<ReferenceAuthorPill node=\{(?:focus|node)\} miscCatalog=\{miscCatalog\} composeCatalog=\{composeCatalog\} \/>/g)).toHaveLength(2);
     expect(map).toMatch(/<ModelMetaLine\s+modelId=\{readoutNode\.active_generation\?\.model_id \?\? null\}\s+maker=\{readoutNode\.maker\}\s+catalog=\{miscCatalog\}\s+composeCatalog=\{composeCatalog\}\s+\/>/);
-    expect(drawer.match(/<ModelMetaLine\s+modelId=\{generation\?\.model_id \?\? null\}\s+maker=\{node\.maker\}\s+className="modelPill metaLine"\s+catalog=\{miscCatalog\}\s+composeCatalog=\{composeCatalog\}\s*\/>/g)).toHaveLength(2);
+    // The drawer's two (its head and the version comparison) wear the design's small muted line.
+    expect(drawer.match(/<ModelMetaLine\s+modelId=\{generation\?\.model_id \?\? null\}\s+maker=\{node\.maker\}\s+className="sm mut"\s+catalog=\{miscCatalog\}\s+composeCatalog=\{composeCatalog\}\s*\/>/g)).toHaveLength(2);
   });
 });
 
 describe("XREV-01 — node review uses the existing V2 card and drawer vocabulary", () => {
-  const canvas = source("components/DebateCanvas.tsx");
   const drawer = source("components/NodeDetailDrawer.tsx");
+  // ADDRESS CHANGE (the redesign): the Tree's and the Thread's card is the shared PointCard, whose second opinion is
+  // SecondOpinion (components/ReferenceNodeMeta.tsx).
+  const meta = source("components/ReferenceNodeMeta.tsx");
+  const opinion = region(meta, "export function SecondOpinion(", "export function ReferenceReviewLine(");
 
   it("shows typed review outcome and reviewer house on cards, including honest absence", () => {
-    expect(canvas).toContain('data-node-review={v3Review?.outcome ?? "absent"}');
-    expect(canvas).toContain("v3Review?.reviewer_lineage.maker ?? null");
+    expect(opinion).toContain('data-node-review={review?.outcome ?? "absent"}');
+    expect(opinion).toContain("maker={review.reviewer_lineage.maker}");
     // ADDRESS CHANGE, not a relaxation (V's ruling of 2026-09-28, wording
     // column C). The card's words now go through the debateViews catalogue in
     // 35 languages, as the drawer's already do (the pins below), so the English
@@ -745,10 +709,8 @@ describe("XREV-01 — node review uses the existing V2 card and drawer vocabular
     // outcome-to-words mapping itself is pinned by behaviour in t1-canvas
     // ("labels every review state in plain words…"), which also refuses any
     // "REVIEW" engine wording on the card.
-    expect(canvas).toContain('t(catalog, "debateViews.secondOpinionAgrees")');
-    expect(canvas).toContain('t(catalog, "debateViews.secondOpinionDisagrees")');
-    expect(canvas).toContain('t(catalog, "debateViews.secondOpinionUnsure")');
-    expect(canvas).toContain('t(catalog, "debateViews.noSecondOpinionYet")');
+    expect(opinion).toContain('t(catalog, outcome === "agreed" ? "debateViews.secondOpinionAgrees" : outcome === "disputed" ? "debateViews.secondOpinionDisagrees" : "debateViews.secondOpinionUnsure")');
+    expect(opinion).toContain('t(catalog, "debateViews.noSecondOpinionYet")');
     expect(english.debateViews["debateViews.secondOpinionAgrees"]).toBe("Second opinion: agrees");
     expect(english.debateViews["debateViews.secondOpinionDisagrees"]).toBe("Second opinion: disagrees");
     expect(english.debateViews["debateViews.secondOpinionUnsure"]).toBe("Second opinion: unsure");

@@ -252,11 +252,15 @@ describe("the month pause (wait-f2, wait-f5, map-f31, public-f16)", () => {
 
 describe("the greyed Continue before the new month (the owner's answers of 5 Nov, question 19 A)", () => {
   it("has no dashed outline: dashed is kept for \"New\" (journey-f2), and the old plain label's rule is gone", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-debate.css"), "utf8");
-    const pauseRules = [...css.matchAll(/([^{}]*\.v4(?:Pause|DebPhonePaused)[^{}]*)\{([^}]*)\}/gu)];
+    // The redesign: the greyed Continue is the design's .btn.off (app.css), kept pressable on the map (12-map.css
+    // .mp-sPress, .mp-sPausedJob); the pause's rules were in app/v4/v4-debate.css, retired with the redesign.
+    const read = (file: string): string => readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design", file), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//gu, "");
+    const css = `${read("app.css")}\n${read("screens/12-map.css")}`;
+    const pauseRules = [...css.matchAll(/([^{}]*(?:\.btn\.off|\.mp-sPress|\.mp-sPaus|\.m4Pause)[^{}]*)\{([^}]*)\}/gu)];
     expect(pauseRules.length).toBeGreaterThan(0);
     for (const [, selector, body] of pauseRules) expect(body, selector!.trim()).not.toMatch(/dashed/u);
-    expect(css).not.toMatch(/\.v4PauseUntil\b/u);
+    expect(css).not.toMatch(/\.(?:v4|m4)PauseUntil\b/u);
   });
 });
 

@@ -84,7 +84,7 @@ function failed(questionLine: string, readingLevel?: "plain" | "background" | "e
     ...(readingLevel === undefined ? {} : { reading_level: readingLevel }) };
 }
 
-const levelsChecked = (): boolean[] => [...host!.querySelectorAll<HTMLInputElement>(".v4AskLevels input[type=radio]")].map((radio) => radio.checked);
+const levelsChecked = (): boolean[] => [...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")].map((radio) => radio.checked);
 const justAnswer = (): HTMLButtonElement => [...host!.querySelectorAll("button")].find((button) => button.textContent?.trim() === CATALOG["v4.ask.justAnswer"])!;
 
 describe("'Ask this again' fills the ask step from the server (wait-f11)", () => {
@@ -159,7 +159,7 @@ describe("'Ask this again' keeps the failed debate's level (Task 75d)", () => {
     let answer: (run: unknown) => void = () => undefined;
     reads.runs.set(RUN, new Promise((resolve) => { answer = resolve; }));
     await mountAsk(RUN);
-    const background = host!.querySelectorAll<HTMLInputElement>(".v4AskLevels input[type=radio]")[1]!;
+    const background = host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")[1]!;
     await act(async () => background.click());
     await act(async () => answer(failed("Will AI tutors replace homework help?", "expert")));
     await act(async () => undefined);

@@ -32,7 +32,7 @@ const CONTESTED_SENTENCE =
   "The run did not settle this either way: the positions were too close, the judges disagreed, the leading position was not strong enough, or part of the comparison was missing.";
 /** Rung 1 — and only rung 1 — prints UNSUPPORTED. */
 const UNSUPPORTED_SENTENCE =
-  "Even the leading position here came out weak once the arguments were weighed against each other — a weak case, not a disproved one.";
+  "Even the leading position here came out weak once the arguments were weighed against each other: a weak case, not a disproved one.";
 const RETIRED_WITHHELD_SENTENCE = "no endorsed verdict is shown";
 const RETIRED_UNLOCK_SENTENCE = "To unlock an endorsed verdict";
 

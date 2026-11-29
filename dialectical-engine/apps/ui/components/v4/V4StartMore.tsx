@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { StartAngle } from "@debateai/contract";
+import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { pathPlanByArea, pathPlanDirections, type PathPlan, type PathPlanAction, type PlanPath } from "@/lib/v4/pathPlan";
 import type { StartFullRequest } from "./V4StartCard";
@@ -58,6 +59,11 @@ export type V4StartMoreProps = StartPlanProps & Readonly<{
 }>;
 
 /** "+ N more to explore" and its drawer; null while "+ N more" is empty and the drawer is shut. */
+/** The design draws a plus as an icon before the words, so a catalogue line that starts with "+ " is shown without it. */
+export function plusWords(words: string): string {
+  return words.replace(/^\s*\+\s*/u, "");
+}
+
 export function V4StartMore(props: V4StartMoreProps) {
   const { plan, catalog, dispatch, onRefusal, angles } = props;
   const ids = useId();
@@ -85,10 +91,10 @@ export function V4StartMore(props: V4StartMoreProps) {
     // An idea that moved up into the freed place (the 11th of "Most useful first" once the 10th is used) comes first: its
     // button did not exist at the press.
     const inPlace = landing.section !== null && landing.section.isConnected
-      ? [...landing.section.querySelectorAll<HTMLElement>(".v4StartMoreAdd")].filter((one) => one.dataset.idea !== landing.idea)[landing.index]
+      ? [...landing.section.querySelectorAll<HTMLElement>(".a4StartMoreAdd")].filter((one) => one.dataset.idea !== landing.idea)[landing.index]
       : undefined;
     const to = inPlace ?? landing.wish.find((one) => one.isConnected) ??
-      box.current?.querySelector<HTMLElement>(".v4StartMoreDone") ?? box.current;
+      box.current?.querySelector<HTMLElement>(".a4StartMoreDone") ?? box.current;
     to?.focus();
   });
 
@@ -96,7 +102,7 @@ export function V4StartMore(props: V4StartMoreProps) {
   // drawer took the last idea, so that the button is gone).
   useEffect(() => {
     if (open) box.current?.focus();
-    else if (wasOpen.current) (opener.current ?? document.querySelector<HTMLElement>(".v4StartList .v4StartRowButton"))?.focus();
+    else if (wasOpen.current) (opener.current ?? document.querySelector<HTMLElement>(".a4StartList .a4StartRowButton"))?.focus();
     wasOpen.current = open;
   }, [open]);
 
@@ -112,11 +118,11 @@ export function V4StartMore(props: V4StartMoreProps) {
    * next idea's "+ Look into this", else the one before, else Done (round 4, A3).
    */
   const landed = (idea: PlanPath, from: HTMLElement | null): void => {
-    const others = [...(box.current?.querySelectorAll<HTMLElement>(".v4StartMoreAdd") ?? [])]
+    const others = [...(box.current?.querySelectorAll<HTMLElement>(".a4StartMoreAdd") ?? [])]
       .filter((one) => one.dataset.idea !== idea.key);
     const after = from === null ? [] : others.filter((one) => (from.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
-    const section = from?.closest(".v4StartMoreSection") ?? null;
-    const index = section === null ? -1 : [...section.querySelectorAll<HTMLElement>(".v4StartMoreAdd")].indexOf(from!);
+    const section = from?.closest(".a4StartMoreSection") ?? null;
+    const index = section === null ? -1 : [...section.querySelectorAll<HTMLElement>(".a4StartMoreAdd")].indexOf(from!);
     carryOn.current = {
       wish: [...after, ...others.filter((one) => !after.includes(one)).reverse()],
       section: index < 0 ? null : section,
@@ -165,15 +171,15 @@ export function V4StartMore(props: V4StartMoreProps) {
     const titleId = `${ids}-${at}`;
     const ai = path.wording !== "PERSON" ? "true" : undefined;
     return (
-      <li key={path.key} className="v4StartMoreIdea">
-        {area === undefined ? null : <p className="v4StartMoreIdeaArea" dir="auto" data-ai-generated="true">{area}</p>}
-        <p className="v4StartMoreIdeaHead">
-          <span id={titleId} className="v4StartMoreIdeaTitle" dir="auto" data-ai-generated={ai}>{path.title}</span>
-          {path.isNew ? <>{" · "}<span className="v4StartMoreNew">{t(catalog, "v4.start.tag.new")}</span></> : null}
+      <li key={path.key} className="ap-idea a4StartMoreIdea">
+        {area === undefined ? null : <p className="sm mut a4StartMoreIdeaArea" dir="auto" data-ai-generated="true">{area}</p>}
+        <p className="row g8 a4StartMoreIdeaHead">
+          <span id={titleId} className="b a4StartMoreIdeaTitle" dir="auto" data-ai-generated={ai}>{path.title}</span>
+          {path.isNew ? <span className="tag tell a4StartMoreNew">{t(catalog, "v4.start.tag.new")}</span> : null}
         </p>
-        <p className="v4StartMoreIdeaQuestion" dir="auto" data-ai-generated={ai}>{path.question}</p>
-        <button type="button" className="v4Btn v4StartMoreAdd" data-idea={path.key} aria-describedby={titleId} onClick={(event) => look(at, path, event.currentTarget)}>
-          {t(catalog, "v4.start.lookInto")}
+        <p className="t2 a4StartMoreIdeaQuestion" dir="auto" data-ai-generated={ai}>{path.question}</p>
+        <button type="button" className="btn out sm a4StartMoreAdd" data-idea={path.key} aria-describedby={titleId} onClick={(event) => look(at, path, event.currentTarget)}>
+          <I.plus />{plusWords(t(catalog, "v4.start.lookInto"))}
         </button>
         {full === at && listFull && props.fullChoice !== undefined ? props.fullChoice({
           make: (target) => ({ type: "ADD_FROM_MORE", key: path.key, ...target }),
@@ -195,8 +201,8 @@ export function V4StartMore(props: V4StartMoreProps) {
   const groups = pathPlanByArea(plan, angles);
   const status = added === null ? null : startAddedLine(plan, added.ideaKey, added.viewpointKey, catalog);
   const section = (name: string, title: string, body: ReactNode): ReactNode => (
-    <section className="v4StartMoreSection" aria-labelledby={`${ids}-${name}`}>
-      <h3 id={`${ids}-${name}`} className="v4StartMoreSectionTitle">{title}</h3>
+    <section className="stack g8 a4StartMoreSection" aria-labelledby={`${ids}-${name}`}>
+      <h3 id={`${ids}-${name}`} className="h-sec a4StartMoreSectionTitle">{title}</h3>
       {body}
     </section>
   );
@@ -206,43 +212,43 @@ export function V4StartMore(props: V4StartMoreProps) {
         <button
           ref={opener}
           type="button"
-          className="v4Btn v4StartMoreOpen"
+          className="btn out sm a4StartMoreOpen"
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(true)}
         >
-          {t(catalog, "v4.start.more.open", { count: plan.more.length })}
+          <I.plus />{plusWords(t(catalog, "v4.start.more.open", { count: plan.more.length }))}
         </button>
       ) : null}
       {open ? (
         <div
           ref={box}
-          className={sheet ? "v4StartMore v4StartMore--sheet" : "v4StartMore"}
+          className={sheet ? "drawer ap-drawer ap-sheet a4StartMore a4StartMore--sheet" : "drawer ap-drawer a4StartMore"}
           role="dialog"
           aria-modal="true"
           aria-labelledby={`${ids}-title`}
           tabIndex={-1}
           onKeyDown={onKeyDown}
         >
-          <div className="v4StartMoreTop">
-            <h2 id={`${ids}-title`} className="v4StartMoreHead">{t(catalog, "v4.start.more.title")}</h2>
-            <button type="button" className="v4Btn v4StartMoreDone" onClick={close}>{t(catalog, "v4.start.more.done")}</button>
+          <div className="row between a4StartMoreTop">
+            <h2 id={`${ids}-title`} className="h-page a4StartMoreHead">{t(catalog, "v4.start.more.title")}</h2>
+            <button type="button" className="btn sm a4StartMoreDone" onClick={close}>{t(catalog, "v4.start.more.done")}</button>
           </div>
-          <p className="v4StartMoreStatus" role="status">{status ?? ""}</p>
+          <p className="sm b a4StartMoreStatus" role="status">{status ?? ""}</p>
           {useful.length > 0 ? section("useful", t(catalog, "v4.start.more.useful"), (
-            <ul className="v4StartMoreList">{useful.map((path) => idea("useful", path))}</ul>
+            <ul className="a4StartMoreList">{useful.map((path) => idea("useful", path))}</ul>
           )) : null}
           {directions.length > 0 ? section("directions", t(catalog, "v4.start.more.directions"), (
-            <ul className="v4StartMoreList">{directions.map(({ angle, path }) => idea("directions", path, angle.label))}</ul>
+            <ul className="a4StartMoreList">{directions.map(({ angle, path }) => idea("directions", path, angle.label))}</ul>
           )) : null}
           {groups.length > 0 ? section("area", t(catalog, "v4.start.more.byArea"), groups.map((group) => {
             const area = group.angle?.angle_id ?? "none";
             return (
-              <div key={area} className="v4StartMoreGroup">
-                <h4 className="v4StartMoreGroupTitle" dir="auto" data-ai-generated={group.angle === null ? undefined : "true"}>
+              <div key={area} className="stack g4 a4StartMoreGroup">
+                <h4 className="b a4StartMoreGroupTitle" dir="auto" data-ai-generated={group.angle === null ? undefined : "true"}>
                   {group.angle?.label ?? t(catalog, "v4.start.more.addedByYou")}
                 </h4>
-                <ul className="v4StartMoreList">{group.paths.map((path) => idea(`area-${area}`, path))}</ul>
+                <ul className="a4StartMoreList">{group.paths.map((path) => idea(`area-${area}`, path))}</ul>
               </div>
             );
           })) : null}

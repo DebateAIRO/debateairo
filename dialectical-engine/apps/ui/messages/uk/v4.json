@@ -1057,5 +1057,15 @@
   "v4.digPaths.overlapCombine": "Об’єднати",
   "v4.digPaths.keepApart": "Залишити окремо",
   "v4.digPaths.full": "Поглиблення розглядає до 7 шляхів. Об’єднайте два з вибраних або приберіть один.",
-  "v4.digPaths.ownTooLong": "Ваш погляд задовгий для шляху. Він має бути коротшим за 1 000 символів."
+  "v4.digPaths.ownTooLong": "Ваш погляд задовгий для шляху. Він має бути коротшим за 1 000 символів.",
+  "v4.report.onThisPage": "На цій сторінці",
+  "v4.report.asideLabel": "Цей звіт",
+  "v4.investigation.versionWrittenLine": "Версія {n}, написано {date}",
+  "v4.dig.shareLine.PERSON_DAY": "До {percent}% сьогоднішньої квоти. Ви ще можете завершити звіт.",
+  "v4.dig.shareLine.PERSON_WEEK": "До {percent}% квоти цього тижня. Ви ще можете завершити звіт.",
+  "v4.dig.shareLine.PERSON_MONTH": "До {percent}% квоти цього місяця. Ви ще можете завершити звіт.",
+  "v4.public.ownKnowledge": "Із власних знань моделей ШІ, перевірено другою моделлю ШІ",
+  "v4.public.signedOut.logIn": "Увійти",
+  "v4.public.source.opens": "Відкривається в новій вкладці",
+  "v4.public.openQuestions": "Відкриті запитання"
 }

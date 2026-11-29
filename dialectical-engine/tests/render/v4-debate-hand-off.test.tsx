@@ -116,8 +116,8 @@ const T2 = "Traffic on the old bridge";
 const STARTING = CATALOG["v4.ask.starting"]!;
 const LOOKING = CATALOG["v4.paths.looking"]!;
 const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
-const cardIds = (): (string | null)[] => [...page().querySelectorAll(".v4MapBranches [data-path-card]")].map((node) => node.getAttribute("data-path-card"));
-const cards = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".v4MapBranches [data-path-card]")];
+const cardIds = (): (string | null)[] => [...page().querySelectorAll(".m4MapBranches [data-path-card]")].map((node) => node.getAttribute("data-path-card"));
+const cards = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4MapBranches [data-path-card]")];
 const header = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4StandInHeader");
 const before = (first: Element, second: Element): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
@@ -187,20 +187,22 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     used.push(runId);
     handOffStart(handOffOf(runId));
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebOutline")).toBeNull();
-    // The held header bar of the checking view (V4LoadingPage's), with the real header's size; the real header is not here yet.
-    expect(page().querySelector(".v4DebOutlineHdr")).not.toBeNull();
+    expect(page().querySelector(".m4DebOutline")).toBeNull();
+    // The redesign: the site's top bar is the shell's (always there), so the checking view holds no header bar of its own; the
+    // steps and the question stand where the map's head draws them. The page's header is not here yet.
+    expect(page().querySelector(".m4DebMain nav.a4Steps-line")).not.toBeNull();
+    expect(flat(page().querySelector(".m4DebMain .mp-runQ"))).toContain(QUESTION);
     expect(header()).toBeNull();
-    expect(flat(page().querySelector(".v4MapRoot"))).toContain(QUESTION);
+    expect(flat(page().querySelector(".m4MapRoot"))).toContain(QUESTION);
     expect(cardIds()).toEqual(["b1", "b2"]);
     expect(flat(cards()[0])).toContain(T1);
     expect(flat(cards()[1])).toContain(T2);
     for (const card of cards()) expect(flat(card)).toContain(LOOKING);
-    const status = [...page().querySelectorAll('.v4MapRootExtra [role="status"]')];
+    const status = [...page().querySelectorAll('.m4MapRootExtra [role="status"]')];
     expect(status.map((line) => flat(line))).toEqual([STARTING]);
     // Read-only: no pick boxes, nothing pulses.
     expect(page().querySelector("input[type=checkbox]")).toBeNull();
-    expect(page().querySelector(".v4PathPulse")).toBeNull();
+    expect(page().querySelector(".m4PathPulse")).toBeNull();
   });
 
   it("once the session is known and the run read is on its way: the same, under the real header", async () => {
@@ -211,14 +213,13 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     await mountMap(1600, runId);
     await finishSessionCheck();
     expect(reads.waiting).toHaveLength(1);
-    expect(page().querySelector(".v4DebOutline")).toBeNull();
-    expect(page().querySelector(".v4DebOutlineHdr")).toBeNull();
+    expect(page().querySelector(".m4DebOutline")).toBeNull();
     expect(header()).not.toBeNull();
-    expect(before(header()!, page().querySelector(".v4MapRoot")!)).toBe(true);
-    expect(flat(page().querySelector(".v4MapRoot"))).toContain(QUESTION);
+    expect(before(header()!, page().querySelector(".m4MapRoot")!)).toBe(true);
+    expect(flat(page().querySelector(".m4MapRoot"))).toContain(QUESTION);
     expect(cardIds()).toEqual(["b1", "b2"]);
     for (const card of cards()) expect(flat(card)).toContain(LOOKING);
-    expect(flat(page().querySelector('.v4MapRootExtra [role="status"]'))).toBe(STARTING);
+    expect(flat(page().querySelector('.m4MapRootExtra [role="status"]'))).toBe(STARTING);
   });
 
   it("the first run read: the run map takes over with the same path ids, under the same header element, and the hand-off is used up", async () => {
@@ -230,16 +231,16 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     await finishSessionCheck();
     const held = header();
     expect(held).not.toBeNull();
-    const firstCard = page().querySelector(".v4MapRoot");
+    const firstCard = page().querySelector(".m4MapRoot");
     await answerRead({ kind: "RUN", runId, run: runRead(runId) });
     expect(page().querySelector("[data-wait-block]")).not.toBeNull();
     expect(cardIds()).toEqual(["b1", "b2"]);
     expect(header()).toBe(held);
     expect(held!.isConnected).toBe(true);
     expect(page().querySelectorAll(".v4StandInHeader")).toHaveLength(1);
-    expect(page().querySelector(".v4MapRoot")).not.toBeNull();
+    expect(page().querySelector(".m4MapRoot")).not.toBeNull();
     expect(firstCard).not.toBeNull();
-    expect(page().querySelector(".v4DebOutline")).toBeNull();
+    expect(page().querySelector(".m4DebOutline")).toBeNull();
     // Used: a reload, or this map opened again, finds none.
     expect(handOffFor(runId, Date.now())).toBeNull();
   });
@@ -257,8 +258,8 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
       kind: "RUN", runId,
       run: RunProjectionSchema.parse({ run_ref: runId, question_line: QUESTION, state: "RUNNING", terminal_reason: null, hold_until: null })
     });
-    expect(page().querySelector(".v4DebFirstCard")).not.toBeNull();
-    expect(page().querySelector(".v4MapBranches")).toBeNull();
+    expect(page().querySelector(".m4DebFirstCard")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranches")).toBeNull();
     expect(page().textContent).not.toContain(STARTING);
     expect(header()).toBe(held);
     expect(handOffFor(runId, Date.now())).toBeNull();
@@ -273,8 +274,8 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     harness.loadError = new Error("made-up network fault");
     gate.checking = false;
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebCentre")).not.toBeNull();
-    expect(page().querySelector(".v4MapBranches")).toBeNull();
+    expect(page().querySelector(".m4DebCentre")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranches")).toBeNull();
     expect(page().textContent).not.toContain(STARTING);
     expect(header()).not.toBeNull();
   });
@@ -283,11 +284,11 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     vi.useFakeTimers();
     const runId = crypto.randomUUID();
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebOutline")).not.toBeNull();
-    expect(page().querySelector(".v4MapBranches")).toBeNull();
+    expect(page().querySelector(".m4DebOutline")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranches")).toBeNull();
     await finishSessionCheck();
-    expect(page().querySelector(".v4DebOutline")).not.toBeNull();
-    expect(page().querySelector(".v4MapBranches")).toBeNull();
+    expect(page().querySelector(".m4DebOutline")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranches")).toBeNull();
     expect(page().textContent).not.toContain(STARTING);
   });
 
@@ -298,10 +299,10 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     used.push(other);
     handOffStart(handOffOf(other));
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebOutline")).not.toBeNull();
+    expect(page().querySelector(".m4DebOutline")).not.toBeNull();
     expect(page().textContent).not.toContain(QUESTION);
     await finishSessionCheck();
-    expect(page().querySelector(".v4DebOutline")).not.toBeNull();
+    expect(page().querySelector(".m4DebOutline")).not.toBeNull();
     expect(page().textContent).not.toContain(QUESTION);
   });
 
@@ -311,7 +312,7 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     used.push(runId);
     handOffStart(handOffOf(runId, Date.now() - 60_001));
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebOutline")).not.toBeNull();
+    expect(page().querySelector(".m4DebOutline")).not.toBeNull();
     expect(page().textContent).not.toContain(QUESTION);
   });
 
@@ -363,8 +364,8 @@ describe("the ask page hands the question and its paths over at STARTED (wait-f1
         locale="en" crisisCountryHint={null} initialQuestion={START_FIXTURE_QUESTION} initialLevel="plain" />
     ));
     await flush();
-    await press(askHost.querySelector(".v4AskActions .v4BtnPrimary")!);
-    expect(askHost.querySelector(".v4AskReadTitle")).not.toBeNull();
+    await press(askHost.querySelector(".a4AskActions .a4StartBarNext")!);
+    expect(askHost.querySelector(".a4AskReadTitle")).not.toBeNull();
     const north = [...askHost.querySelectorAll("button")].find((button) => button.textContent?.trim() === "The north.")!;
     await press(north);
     await act(async () => {
@@ -379,7 +380,7 @@ describe("the ask page hands the question and its paths over at STARTED (wait-f1
     await flush();
     vi.useFakeTimers();
     const pressedAt = Date.now();
-    await press(askHost.querySelector(".v4StartBarStart")!);
+    await press(askHost.querySelector(".a4StartBarStart")!);
     expect(handOffFor(runId, Date.now())).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(START_UNDO_MS); });
     await flush();

@@ -71,5 +71,12 @@
   "support.aiBanner": "Phản hồi do AI tạo, có dấu hiệu máy có thể đọc và có thể sai.",
   "support.cookiePreferences": "Các cookie chúng tôi lưu",
   "support.recoverAccount": "Khôi phục tài khoản",
-  "support.countryUnavailable": "Dialectical Engine hiện chưa có tại quốc gia của bạn."
+  "support.countryUnavailable": "Dialectical Engine hiện chưa có tại quốc gia của bạn.",
+  "support.docsGuide": "Tài liệu, hướng dẫn sản phẩm",
+  "support.youAsked": "Bạn đã hỏi:",
+  "support.viewSourceNamed": "Xem nguồn: {source}",
+  "support.helpUnavailableTitle": "Không thể tải phần trợ giúp.",
+  "support.helpUnavailableText": "Vui lòng tải lại trang để thử lại.",
+  "support.writing": "Đang viết câu trả lời",
+  "support.replyWaiting": "Có một câu trả lời đang chờ bạn"
 }

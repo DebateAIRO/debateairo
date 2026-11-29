@@ -25,7 +25,7 @@ const dig = (state: Answer["contribution"] extends infer C ? C extends { state: 
   return { ...answer, web: { paths: answer.web!.paths.map((path) => ({ ...path, other_pages: path.other_pages.map((other) =>
     other.researched?.state === "READING" ? { ...other, researched: { state: "ADDS_NOTHING" as const } } : other) })) } };
 };
-const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4ContributionNote");
+const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4ContributionNote");
 
 beforeEach(() => { vi.useFakeTimers(); resetHarness(); });
 afterEach(async () => { await unmountMap(); vi.useRealTimers(); });

@@ -106,5 +106,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Điều gì sẽ đảo ngược kết quả này",
   "misc.model.houseUnavailable": "Chưa ghi nhận nhà phát triển mô hình",
   "misc.model.noRecordedHouse": "Chưa ghi nhận nhà phát triển mô hình cho lập luận này.",
-  "misc.scoring.unavailable": "Giao diện chấm điểm không khả dụng."
+  "misc.scoring.unavailable": "Giao diện chấm điểm không khả dụng.",
+  "misc.staff.onThisPage": "Trên trang này",
+  "misc.staff.yourAccess": "Quyền truy cập của bạn",
+  "misc.staff.whoMayBuy": "Ai được mua",
+  "misc.staff.openBelow": "Đang mở bên dưới",
+  "misc.staff.queue": "Yêu cầu đang chờ, cũ nhất trước",
+  "misc.staff.auditEvent": "Sự kiện",
+  "misc.staff.auditWhen": "Thời điểm",
+  "misc.staff.auditNotification": "Thông báo"
 }

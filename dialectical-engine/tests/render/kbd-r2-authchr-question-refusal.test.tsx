@@ -67,9 +67,9 @@ it("the help numbers screen's Back returns focus to the question too", async () 
   await refusedAfterStart();
   await act(async () => document.querySelector<HTMLAnchorElement>('[data-part="help-numbers"]')!.click());
   expect(document.querySelector('[data-dialog="question-refusal"]')).toBeNull();
-  const back = document.querySelector<HTMLButtonElement>(".crisisSupportBack")!;
+  const back = document.querySelector<HTMLButtonElement>("[data-part='back']")!;
   expect(back).not.toBeNull();
   await act(async () => back.click());
-  expect(document.querySelector(".crisisSupportBack")).toBeNull();
+  expect(document.querySelector("[data-part='back']")).toBeNull();
   expect(document.activeElement).toBe(question());
 });

@@ -1,47 +1,61 @@
 /*
  * Keyboard audit 2026-11-12 (V4A-16, V4A-17, V4A-19, V4A-20): the ask page's rules that keep the keyboard's place in sight.
  * jsdom computes no style, so this reads the rules themselves (as kbd-focus-rings.test.ts does); how they look is V's.
+ * The redesign (2026-11-28): the ask page is drawn by app/design/screens/10-ask.css (the design's own rules, then what the app
+ * needs), so the same guards are read there.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 function declarations(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`(?:^|[},])\\s*${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "m").exec(css);
+  const match = new RegExp(`(?:^|[},\\n])\\s*${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "m").exec(css);
   expect(match, `${selector} has a rule`).not.toBeNull();
   return match![1]!;
 }
 
 describe("the ask page keeps the keyboard's place in sight", () => {
-  it("V4A-16: while the bar is pinned, the window keeps its measured height free at the foot (not while it sits in the page)", () => {
-    const rule = declarations("html:has(.v4StartBar:not(.v4StartBar--aside):not(.v4StartBar--next)):not(:has(.appShell .consentBar))");
-    expect(rule).toContain("scroll-padding-block-end: max(calc(var(--v4-start-bar-room, 0px) + 8px), var(--v4-note-foot, 0px))");
+  it("V4A-16: while the start bar is pinned, the window keeps its measured height free at the foot (not while it sits in the page)", () => {
+    const rule = declarations("html:has(.ap-start:not([data-aside])):not(:has(.appShell .consentBar))");
+    expect(rule).toContain("scroll-padding-block-end:max(calc(var(--v4-start-bar-room,0px) + 8px),var(--v4-note-foot,0px))");
     // No other rule gives the window a foot room of its own on this page.
     expect(css.match(/scroll-padding/gu)).toHaveLength(1);
-    // The states that put the bar in the page are untouched.
-    expect(declarations(".v4StartBar--aside")).toContain("position: static");
-    expect(declarations(".appShell:has(.consentBar) .v4StartBar")).toContain("position: static");
+    // The states that put the bar in the page: a text box with focus, and the cookie bar at the window's foot.
+    expect(declarations(".ap-start[data-aside]")).toContain("position:static");
+    expect(declarations(".appShell:has(.consentBar) .ap-start")).toContain("position:static");
   });
 
   it("V4A-17: the suggestions' list draws no ring for a pointer only; a keyboard press keeps the ring", () => {
-    expect(css).not.toMatch(/\.v4StartSuggest:focus\s*\{/u);
-    expect(declarations(".v4StartSuggest:focus:not(:focus-visible)")).toContain("outline: none");
+    expect(css).not.toMatch(/\.ap-suggest:focus\s*\{/u);
+    expect(declarations(".ap-suggest:focus:not(:focus-visible)")).toContain("outline:none");
   });
 
-  it("V4A-20: the phone's cards row, a Tab stop, keeps the V4 pages' ring (nothing here takes it away)", () => {
-    const base = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-base.css"), "utf8");
-    expect(base).toContain(".v4Root :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }");
-    expect(css).not.toMatch(/\.v4StartWays[^{,]*:focus[^{]*\{[^}]*outline:\s*(none|0)/u);
+  it("V4A-20: the phone's cards row, a Tab stop, keeps the pages' ring (nothing here takes it away)", () => {
+    const app = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8");
+    expect(app).toContain(":focus-visible{outline:2px solid var(--pro);outline-offset:3px;border-radius:4px}");
+    expect(css).not.toMatch(/\.ap-alt[^{,]*:focus[^{]*\{[^}]*outline:\s*(none|0)/u);
   });
 
-  it("V4A-19: a saved question wraps to two lines at most instead of one cut line", () => {
-    const rule = declarations(".v4NotStartedQuestion");
-    expect(rule).toContain("-webkit-line-clamp: 2");
-    expect(rule).toContain("overflow: hidden");
-    expect(rule).not.toContain("white-space: nowrap");
-    expect(rule).not.toContain("text-overflow: ellipsis");
+  it("V4A-19: a saved question (and a question on the shelf) wraps to two lines at most instead of one cut line", () => {
+    const rule = declarations(".ak-q2");
+    expect(rule).toContain("-webkit-line-clamp:2");
+    expect(rule).toContain("overflow:hidden");
+    expect(rule).not.toContain("white-space:nowrap");
+    expect(rule).not.toContain("text-overflow:ellipsis");
+  });
+
+  it("the real controls drawn as the design's parts keep a visible ring: the level tabs, the path ticks, the carry-on box", () => {
+    expect(declarations(".ak-level .tab:has(input:focus-visible)")).toContain("outline:2px solid var(--pro)");
+    expect(declarations(".ap-tick:has(input:focus-visible) .chkBox")).toContain("outline:2px solid var(--pro)");
+    expect(declarations(".slab .chk:has(input:focus-visible) .chkBox")).toContain("outline:2px solid");
+  });
+
+  it("everything that moves has a still twin for people who asked for less motion", () => {
+    const still = /@media \(prefers-reduced-motion: reduce\)\{([^@]*)\}/gu;
+    const blocks = [...css.matchAll(still)].map((match) => match[1]!).join("\n");
+    for (const part of [".card.ak-ns", ".ap-pill", ".ap-arrive", ".ap-snap", ".ap-roll"]) expect(blocks, part).toContain(part);
   });
 });

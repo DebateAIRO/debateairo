@@ -3,13 +3,11 @@
   "consent.settings.hint": "Ši naršyklė saugo tik tai, ko Dialectical Engine reikia veikti. Visą sąrašą čia galite peržiūrėti bet kada.",
   "consent.settings.button": "Ką saugome",
   "consent.bar.label": "Pranešimas apie slapukus",
-  "consent.bar.eyebrow": "JŪSŲ DUOMENYS – AIŠKIAI UŽFIKSUOTI",
   "consent.bar.title": "Saugome tik tai, ko reikia sistemai veikti.",
   "consent.bar.body": "13 slapukų ir 8 įrašai jūsų naršyklės saugykloje – kiekvienas būtinas, kad Dialectical Engine veiktų. Nieko neprivalomo, niekuo nesidalijama su kitais.",
   "consent.bar.acknowledge": "Supratau",
   "consent.bar.whatWeStore": "Ką saugome",
   "consent.link.cookiePolicy": "Slapukų politika",
-  "consent.preferences.eyebrow": "KĄ SAUGOME",
   "consent.preferences.title": "Slapukai ir naršyklės saugykla",
   "consent.preferences.lede": "21 įrašas, kiekvienas būtinas, kad paslauga veiktų. Čia nėra nieko neprivalomo, ir niekuo nesidalijama su kitais.",
   "consent.preferences.privacyNotice": "Pranešimas apie privatumą",
@@ -17,5 +15,8 @@
   "consent.policy.questions": "Klausimai:",
   "consent.policy.gateHint": "Norėdami tęsti, nuslinkite iki politikos pabaigos.",
   "consent.policy.gateOpened": "Pasiekėte pabaigą. Dabar galite tęsti.",
-  "consent.policy.acknowledge": "Perskaičiau"
+  "consent.policy.acknowledge": "Perskaičiau",
+  "consent.preferences.factCount": "21 įrašas, kiekvienas būtinas, kad paslauga veiktų.",
+  "consent.preferences.factNothing": "Čia nėra nieko neprivalomo, ir niekuo nesidalijama su kitais.",
+  "consent.preferences.lasts": "Trukmė"
 }

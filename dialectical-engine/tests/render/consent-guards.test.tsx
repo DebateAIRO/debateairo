@@ -156,7 +156,7 @@ describe("S01-C7 the slice-wide guards", () => {
     expect(hits, `colour literals in the files this slice adds:\n${hits.join("\n")}`).toEqual([]);
   });
 
-  it("names every consent selector that carries motion in the S01 block's reduced-motion rule", () => {
+  it("names every consent selector that carries motion in the consent stylesheet's reduced-motion rule", () => {
     // S01-S43 · serves S01-R27. PROPERTY: motion this slice introduces can be
     // switched off by the visitor's own operating-system setting. There is no
     // global reduced-motion reset in this codebase — the four existing blocks
@@ -183,12 +183,12 @@ describe("S01-C7 the slice-wide guards", () => {
     //
     // RED watched against the N7 mutant: `transition: opacity .18s ease;` added
     // to `.consentBar` inside the S01 block with no counterpart in the rule.
-    const css = read("apps/ui/app/globals.css");
-    const opening = css.indexOf("/* === consent-ui S01 === */");
-    const closing = css.indexOf("/* === end consent-ui S01 === */");
-    expect(opening, "the S01 delimited block opens").toBeGreaterThan(-1);
-    expect(closing, "and closes after it opens").toBeGreaterThan(opening);
-    const block = css.slice(opening, closing);
+    //
+    // Since the redesign the consent surfaces have a stylesheet of their own
+    // (`app/design/screens/70-consent.css`, from build/app/screens/70-consent.js), so
+    // EVERY selector in it is a consent selector, whatever its name; the shared
+    // kit's own motion (`.btn`, `.rise > *`, …) is switched off by app.css's rule.
+    const block = read("apps/ui/app/design/screens/70-consent.css");
 
     // The extractor is proved on synthetic input INSIDE the case, so this
     // assertion can never pass because the parser silently returned nothing
@@ -216,11 +216,11 @@ describe("S01-C7 the slice-wide guards", () => {
       "known-GOOD synthetic input: none, and comments are not rules"
     ).toEqual([]);
 
-    const uncovered = uncoveredMotionSelectors(block);
+    const uncovered = uncoveredMotionSelectors(block, true);
 
     expect(
       uncovered,
-      `consent selectors carrying animation/transition inside the S01 block with no counterpart in its reduced-motion rule: ${uncovered.join(", ") || "none"}`
+      `consent selectors carrying animation/transition in the consent stylesheet with no counterpart in its reduced-motion rules: ${uncovered.join(", ") || "none"}`
     ).toEqual([]);
   });
 
@@ -355,16 +355,17 @@ describe("S01-C7 the slice-wide guards", () => {
  * declaration inside `css` and are NOT named inside a
  * `prefers-reduced-motion` at-rule in the same text.
  */
-function uncoveredMotionSelectors(css: string): string[] {
+function uncoveredMotionSelectors(css: string, everySelector = false): string[] {
   const rules = locatedRules(withoutComments(css));
+  const counts = (selector: string): boolean => everySelector || isConsentSelector(selector);
   const carrying = rules
     .filter((rule) => !rule.reducedMotion && MOTION.test(rule.declarations))
     .flatMap((rule) => rule.selectors)
-    .filter(isConsentSelector);
+    .filter(counts);
   const named = rules
     .filter((rule) => rule.reducedMotion)
     .flatMap((rule) => rule.selectors)
-    .filter(isConsentSelector);
+    .filter(counts);
   return [...new Set(carrying)].filter((selector) => !named.includes(selector)).sort();
 }
 

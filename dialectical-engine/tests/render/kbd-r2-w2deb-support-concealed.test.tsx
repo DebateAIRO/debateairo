@@ -87,7 +87,7 @@ describe("CHR2-9: the chat conceals itself across a sleep", () => {
     main.append(guardHost, chatHost);
     await mount(<SupportConversationGuard />, guardHost);
     await mount(<Assistant fullPage />, chatHost);
-    const fresh = () => chatHost.querySelector<HTMLButtonElement>(".supportNewConversation");
+    const fresh = () => chatHost.querySelector<HTMLButtonElement>("[data-support-new]");
     expect(await until(() => fresh() !== null && !fresh()!.disabled), "the chat is ready").toBe(true);
     const button = fresh()!;
     await act(async () => {

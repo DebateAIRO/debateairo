@@ -1,7 +1,11 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, createBackupEmailClient, type BackupEmailClient } from "@debateai/contract";
-import { AuthShell } from "@/components/AuthShell";
+import { AuthScreen, AuthAlert, Statement, Ways, firstSentence } from "@/components/auth/AuthParts";
+import { Facts } from "@/components/ui/kit";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
+import { OkTag, Sec } from "@/components/settings/SettingsFrame";
+import { I } from "@/components/ui/kit";
 import { API_BASE } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useMfaRecoveryCatalog } from "@/components/MfaRecoveryCatalog";
@@ -21,7 +25,24 @@ export function BackupEmailVerification({ client = browserClient }: Readonly<{ l
   useEffect(() => { if (unknown && !busy && focusIsLost()) checkButton.current?.focus(); }, [unknown, busy]);
   useEffect(() => { mounted.current = true; void client.status().then(value => { if (mounted.current) setState(value); }).catch(() => { if (mounted.current) setError(text("backup.error")); }); return () => { mounted.current = false; }; }, [client]);
   async function send(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (inFlight.current || unknown) return; if (!/^[0-9]{6}$/.test(code)) { setError(text("error.code")); return; } inFlight.current = true; setBusy(true); setError(null); try { await client.startVerification(password, code); if (mounted.current) setNotice(text("backup.sent")); } catch (failure) { if (mounted.current) { const expected = failure instanceof ContractHttpError && (failure.status === 400 || failure.status === 401 || failure.status === 403 || failure.status === 410 || failure.status === 429); setUnknown(!expected); setError(text(expected ? "error.proof" : "backup.error")); } } finally { inFlight.current = false; if (mounted.current) { setPassword(""); setCode(""); setBusy(false); } } }
-  return <section className="setPanel recoveryActivity" aria-labelledby="backup-email-title"><div className="setPanelCore"><h2 id="backup-email-title">{text("backup.title")}</h2><p>{text("backup.description")}</p>{state?.email && <p>{state.email}</p>}{state && <p role="status">{text(`backup.${state.status}`)}</p>}{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{unknown && <button ref={checkButton} className="authSecondary recoveryCancel" type="button" disabled={busy} onClick={() => { setBusy(true); void client.status().then(value => { if (mounted.current) { setState(value); setUnknown(false); setError(null); } }).catch(() => { if (mounted.current) setError(text("backup.error")); }).finally(() => { if (mounted.current) setBusy(false); }); }}>{text("backup.check")}</button>}{state?.status === "pending" && <form className="authForm" method="post" action="/settings" onSubmit={send}><div className="authField"><label htmlFor="backup-current-password">{text("password")}</label><input id="backup-current-password" name="backup-password" type="password" autoComplete="current-password" required aria-invalid="false" disabled={busy || unknown} value={password} onChange={event => setPassword(event.target.value)} /></div><div className="authField"><label htmlFor="backup-current-code">{text("backup.code")}</label><input id="backup-current-code" name="backup-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={12} required aria-invalid="false" disabled={busy || unknown} value={code} onChange={event => setCode(event.target.value.replace(/\s/g, ""))} /></div><button className="authPrimary" disabled={busy || unknown}>{busy ? text("working") : text("backup.button")}</button></form>}</div></section>;
+  // The design's backup section (40-settings `backup`): a blue tile (we are telling you), what it is for, the address
+  // with its state as a small label; while it is not confirmed, the password and code that send the link.
+  const status = state ? text(`backup.${state.status}`) : null;
+  return <Sec id="backup" headingId="backup-email-title" title={text("backup.title")} icon="copy" kind="tell" headingFocusable>
+    <p className="t2 read">{text("backup.description")}</p>
+    {state?.email ? <p className="row g12"><span className="b">{state.email}</span>{state.status === "verified" ? <span role="status"><OkTag>{status}</OkTag></span> : state.status === "pending" ? <span className="tag ask" role="status">{status}</span> : null}</p> : null}
+    {state && (!state.email || state.status === "unavailable") ? <p className="t2" role="status">{status}</p> : null}
+    {error ? <div className="note bad"><I.warn /><div><p className="t2" role="alert">{error}</p></div></div> : null}
+    {notice ? <div className="note tell"><I.mail /><div><p className="t2" role="status">{notice}</p></div></div> : null}
+    {unknown ? <button ref={checkButton} className={busy ? "btn out off" : "btn out"} type="button" disabled={busy} onClick={() => { setBusy(true); void client.status().then(value => { if (mounted.current) { setState(value); setUnknown(false); setError(null); } }).catch(() => { if (mounted.current) setError(text("backup.error")); }).finally(() => { if (mounted.current) setBusy(false); }); }}>{text("backup.check")}</button> : null}
+    {state?.status === "pending" ? <form className="stack st-backupForm" method="post" action="/settings" onSubmit={send}>
+      <div className="grid2">
+        <div className="field"><label className="label" htmlFor="backup-current-password">{text("password")}</label><input className="input" id="backup-current-password" name="backup-password" type="password" autoComplete="current-password" required aria-invalid="false" disabled={busy || unknown} value={password} onChange={event => setPassword(event.target.value)} /></div>
+        <div className="field"><label className="label" htmlFor="backup-current-code">{text("backup.code")}</label><input className="input code" id="backup-current-code" name="backup-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={12} required aria-invalid="false" disabled={busy || unknown} value={code} onChange={event => setCode(event.target.value.replace(/\s/g, ""))} /></div>
+      </div>
+      <button className={busy || unknown ? "btn out off" : "btn out"} disabled={busy || unknown}>{busy ? text("working") : text("backup.button")}</button>
+    </form> : null}
+  </Sec>;
 }
 export function BackupEmailConfirmation({ catalog = en, locale = "en", client = browserClient }: Readonly<{ catalog?: MessageCatalog; locale?: LocaleCode; client?: BackupEmailClient }>) {
   const token = useRef<string | null>(null), mounted = useRef(true), inFlight = useRef(false); const [phase, setPhase] = useState<"link" | "done" | "expired">("expired"), [busy, setBusy] = useState(false), [unknown, setUnknown] = useState(false), [error, setError] = useState<string | null>(null); const text = (key: string) => t(catalog, key);
@@ -29,5 +50,16 @@ export function BackupEmailConfirmation({ catalog = en, locale = "en", client = 
   const [moved, setMoved] = useState(false);
   useEffect(() => { mounted.current = true; const hash = location.hash.slice(1); if (hash) { history.replaceState(null, "", location.pathname + location.search); const entries = [...new URLSearchParams(hash).entries()]; if (entries.length === 1 && entries[0]![0] === "token" && /^[A-Za-z0-9_-]{43}$/.test(entries[0]![1])) { token.current = entries[0]![1]; setPhase("link"); } } return () => { mounted.current = false; queueMicrotask(() => { if (!mounted.current) token.current = null; }); }; }, []);
   async function confirm() { if (inFlight.current || !token.current) return; inFlight.current = true; setBusy(true); setError(null); try { await client.confirm(token.current); if (mounted.current) { token.current = null; setUnknown(false); setPhase("done"); setMoved(true); } } catch (failure) { if (!mounted.current) return; if (failure instanceof ContractHttpError && [401, 403, 410].includes(failure.status)) { token.current = null; setPhase("expired"); setUnknown(false); setMoved(true); } else { setUnknown(true); setError(text("backup.confirm.unknown")); } } finally { inFlight.current = false; if (mounted.current) setBusy(false); } }
-  return <AuthShell lang={locale} eyebrow={text("backup.title")} title={text(`backup.${phase}.title`)} description={text(`backup.${phase}.description`)} focusTitle={moved} footer={<p><a href="/settings">{text("backup.settings")}</a></p>}>{error && <div className="authAlert" role="alert">{error}</div>}{phase === "link" && <button className="authPrimary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? text("working") : unknown ? text("backup.confirm.check") : text("continue")}</button>}</AuthShell>;
+  const { catalog: chrome } = useChromeI18n();
+  // The link opened (BackupEmail): what it does, and what stays the same as a fact card; the way on is Continue.
+  const [linkLede, linkSame] = firstSentence(text("backup.link.description"), locale);
+  const back = <a className="link" href="/settings">{text("backup.settings")}</a>;
+  return <AuthScreen lang={locale} say={t(chrome, "home.closingTitle")} focusTitle={moved}>
+    {error ? <AuthAlert>{error}</AuthAlert> : null}
+    {phase === "link" ? <Statement icon="mail" kind="ask" title={text("backup.link.title")} text={linkLede} more={linkSame ? <Facts items={[{ icon: "lock", text: linkSame }]} /> : undefined}
+      acts={<button className="btn wide authPrimary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? text("working") : unknown ? text("backup.confirm.check") : text("continue")}</button>} /> : null}
+    {phase === "done" ? <Statement icon="tick" kind="done" title={text("backup.done.title")} text={text("backup.done.description")} acts={<a className="btn out wide" href="/settings">{text("backup.settings")}</a>} /> : null}
+    {phase === "expired" ? <Statement icon="link" kind="ask" title={text("backup.expired.title")} text={text("backup.expired.description")} /> : null}
+    {phase === "done" ? null : <Ways back={back} />}
+  </AuthScreen>;
 }

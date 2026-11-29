@@ -20,10 +20,16 @@ import { useFormAnnouncer } from './auth/InlineFieldMessage';
 import { useDeadlineWarning } from './auth/timedStep';
 import { focusIsLost } from '@/lib/focusGuard';
 import { lockoutNeed } from '@/lib/lockoutRisk';
+import { useMfaRecoveryCatalog } from './MfaRecoveryCatalog';
+import { OkTag, Sec, SettingsNav, SettingsPage, StDialog, StTile, bareWords, type SettingsNavLabels } from './settings/SettingsFrame';
+import { I } from './ui/kit';
 const providerName = (id: string) => id === 'google' ? 'Google' : id === 'apple' ? 'Apple' : id === 'facebook' ? 'Facebook' : 'X';
-export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, client = contractClient, resume: provided }: {
-    catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; locale: LocaleCode; client?: ContractClient; resume?: SecurityResume | null;
+/** The list at the side: its words and whether it offers "Update your card" (read on the server, lib/settingsNav.ts). */
+export type SecurityNav = Readonly<{ labels: SettingsNavLabels; card: boolean }>;
+export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, client = contractClient, resume: provided, nav }: {
+    catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; locale: LocaleCode; client?: ContractClient; resume?: SecurityResume | null; nav?: SecurityNav;
 }) {
+    const mfaCatalog = useMfaRecoveryCatalog();
     const router = useRouter();
     const [returnToQuestion, setReturnToQuestion] = useState(false);
     const phoneReturnFlight = useRef(false);
@@ -57,9 +63,8 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
     // when it passes, focus lands on the message with Try again (which keeps a typed recovery address) after it.
     const announcer = useFormAnnouncer();
     const pageTitle = useRef<HTMLHeadingElement>(null);
-    const cardHeading = useRef<HTMLHeadingElement>(null);
     const errorMessage = useRef<HTMLParagraphElement>(null);
-    const card = useRef<HTMLElement>(null);
+    const card = useRef<HTMLDivElement>(null);
     // Keyboard audit round 4: whether the expiry may take focus, read before the card goes (focus was in it, or nowhere).
     const expiryTakesFocus = useRef(false);
     const opener = useRef<HTMLElement | null>(null);
@@ -108,9 +113,11 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         if (expiredAt && (expiryTakesFocus.current || focusIsLost()))
             errorMessage.current?.focus();
     }, [expiredAt]);
+    // The action opens as a dialog, which takes focus itself; when the identity check inside it gives way to the set-up,
+    // the pressed button goes with it, so focus goes back to the dialog.
     useEffect(() => {
-        if (selected)
-            cardHeading.current?.focus();
+        if (selected && enrollment && focusIsLost())
+            document.querySelector<HTMLElement>('[role=dialog][aria-labelledby="security-card-title"]')?.focus();
     }, [selected, enrollment]);
     useEffect(() => {
         if (!returnFocus.current || busy)
@@ -181,8 +188,8 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
     function choose(authorization: StepUpAuthorizationRequest, remove = false) {
         const focused = document.activeElement;
         opener.current = focused instanceof HTMLElement ? focused : null;
-        const list = focused instanceof HTMLElement ? focused.closest('section.setList')?.previousElementSibling : null;
-        openerList.current = list?.querySelector<HTMLElement>('h2.setSectionTitle') ?? null;
+        const list = focused instanceof HTMLElement ? focused.closest('section.st-sec') : null;
+        openerList.current = list?.querySelector<HTMLElement>('h2.h-sec') ?? null;
         cancel(); setNotice(null); setError(null); setSelected(authorization); setRemoveRecovery(remove);
     }
     /** Closes the card and gives focus back to the button that opened it (the page title when it is gone). */
@@ -192,7 +199,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
     function expire(key: 'auth.security.expired' | 'auth.enroll.timedOut') {
         const { selected: action, removeRecovery: remove, email: typed } = latest.current;
         // Focus elsewhere on the page stays where the person is: the alert says the time ran out.
-        expiryTakesFocus.current = !!card.current?.contains(document.activeElement) || focusIsLost();
+        expiryTakesFocus.current = !!card.current?.closest('[role=dialog]')?.contains(document.activeElement) || focusIsLost();
         cancel();
         setNotice(null);
         setError(t(authCatalog, key));
@@ -264,70 +271,89 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
             default: return t(authCatalog, 'auth.security.title');
         }
     }
-    return <div className="screen scroll setScreen"><div className="setBody"><div className="setInner">
-        <h1 className="setTitle" ref={pageTitle} tabIndex={-1}>{t(catalog, 'settings.security.title')}</h1>
+    const need = methods ? lockoutNeed(methods) : 'none';
+    // The section the page is about carries the crest and the two lights, unless the alert above it or a dialog has them.
+    const lit = !pendingRecovery && !selected;
+    const labels: SettingsNavLabels = nav?.labels ?? { label: t(catalog, 'settings.operator.title'), settings: t(catalog, 'settings.operator.title'), security: t(catalog, 'settings.security.title'), card: t(catalog, 'settings.nav.card'), notices: t(catalog, 'settings.notices.title') };
+    const secs: ReadonlyArray<readonly [string, string]> = [['phone', t(authCatalog, 'auth.phone.label')], ['protect', t(authCatalog, 'auth.enroll.securityTitle')], ['recovery', t(authCatalog, 'auth.recovery.emailTitle')], ['backup', t(mfaCatalog, 'backup.title')], ['ways', t(catalog, 'settings.security.waysTitle')], ['sessions', t(catalog, 'settings.sessions.title')]];
+    // "Recovery codes: {count}": the count is set bold, as the design shows it.
+    const [codesBefore = '', codesAfter = ''] = t(catalog, 'settings.security.codesRemaining', { count: '\u0000' }).split('\u0000');
+    const off = (base: string, disabled: boolean) => disabled ? `${base} off` : base;
+    const enrolling = selected?.action === 'ADD_TOTP' ? 'totp' : 'passkey';
+    return <SettingsPage title={t(catalog, 'settings.security.title')} titleRef={pageTitle} titleFocusable nav={<SettingsNav page="security" secs={secs} labels={labels} card={nav?.card ?? false}/>}>
         {announcer.region}
-        {pendingRecovery ? <section className="setCard" data-pending-recovery aria-label={t(catalog, 'settings.security.pendingRecovery.title')}>
-            <p className="setCardTitle">{t(catalog, 'settings.security.pendingRecovery.title')}</p>
+        {pendingRecovery ? <section className="panel lg crest lit st-sec" data-pending-recovery aria-labelledby="h-replacing">
+            <div className="st-head"><StTile icon="warn" kind="ask"/><h2 className="h-sec" id="h-replacing">{t(catalog, 'settings.security.pendingRecovery.title')}</h2></div>
             {/* Review M2 2026-10-09: it never finishes by itself; say from when it can be finished, and "now" once that time has passed. */}
-            <p className="setStatus">{Date.parse(pendingRecovery.not_before) <= Date.now() ? t(catalog, 'settings.security.pendingRecovery.bodyReady') : withTime(t(catalog, 'settings.security.pendingRecovery.body'), pendingRecovery.not_before)}</p>
-            <p className="setStatus">{t(catalog, 'settings.security.pendingRecovery.keep')}</p>
-            {recoveryError ? <p className="setError" role="alert">{recoveryError}</p> : null}
-            <div className="setCardRow"><button type="button" className="setBtn setBtnRevoke" disabled={recoveryBusy} onClick={() => void cancelPendingRecovery()}>{t(catalog, 'settings.security.pendingRecovery.cancel')}</button></div>
-        </section> : recoveryCancelled ? <p className="setStatus" role="status" ref={recoveryCancelledLine} tabIndex={-1}>{t(catalog, 'settings.security.pendingRecovery.cancelled')}</p> : null}
+            <div className="stack g8 read"><p className="t2">{Date.parse(pendingRecovery.not_before) <= Date.now() ? t(catalog, 'settings.security.pendingRecovery.bodyReady') : withTime(t(catalog, 'settings.security.pendingRecovery.body'), pendingRecovery.not_before)}</p>
+            <p className="t2">{t(catalog, 'settings.security.pendingRecovery.keep')}</p></div>
+            {recoveryError ? <div className="note bad"><I.warn /><div><p className="t2" role="alert">{recoveryError}</p></div></div> : null}
+            <button type="button" className={off('btn sm', recoveryBusy)} disabled={recoveryBusy} onClick={() => void cancelPendingRecovery()}>{t(catalog, 'settings.security.pendingRecovery.cancel')}</button>
+        </section> : recoveryCancelled ? <div className="note tell"><I.tick /><div><p className="t2" role="status" ref={recoveryCancelledLine} tabIndex={-1}>{t(catalog, 'settings.security.pendingRecovery.cancelled')}</p></div></div> : null}
         <SecurityActionResume catalog={authCatalog} settingsCatalog={catalog} publicCatalog={publicCatalog} locale={locale} client={client} onResume={receive}/>
-        {notice ? <p className="setStatus" role="status">{notice}</p> : null}
+        {notice ? <div className="note tell"><I.tick /><div><p className="t2" role="status">{notice}</p></div></div> : null}
         {/* Always mounted, so a new error is announced as a change; focus lands here when the grant runs out. */}
-        <p ref={errorMessage} tabIndex={-1} className={error ? 'setError' : 'srOnly'} role="alert">{error}</p>
-        {error && retry ? <p className="setListActions"><button type="button" className="setBtn" onClick={() => {
+        <div className={error ? 'note bad' : 'srOnly'}>{error ? <I.warn /> : null}<div><p ref={errorMessage} tabIndex={-1} className={error ? 't2' : undefined} role="alert">{error}</p>
+        {error && retry ? <div className="row st-retry"><button type="button" className="btn out sm" onClick={() => {
             const again = retry, back = opener.current;
             choose(again.authorization, again.remove);
             setEmail(again.email);
             opener.current = back;
-        }}>{t(authCatalog, 'auth.onboarding.tryAgain')}</button></p> : null}
+        }}>{t(authCatalog, 'auth.onboarding.tryAgain')}</button></div> : null}</div></div>
         <PhoneProfileCard catalog={catalog} authCatalog={authCatalog} client={client} resume={phoneResume} onUpdated={phoneUpdated}/>
-        {returnToQuestion ? <p className="setListActions"><a className="setBtn setBtnPrimary" href="/new">{t(authCatalog, 'auth.continue')}</a></p> : null}
-        <div className="setSectionHead"><h2 className="setSectionTitle" tabIndex={-1}>{t(authCatalog, 'auth.enroll.securityTitle')}</h2></div>
-        <section className="setList">
-            {methods && lockoutNeed(methods) !== 'none' ? <p className="setStatus" data-lockout-reminder>{lockoutNeed(methods) === 'codes' ? t(catalog, 'settings.security.lockoutReminderPasskey') : t(catalog, 'settings.security.lockoutReminder')}</p> : null}
-            {(methods?.methods ?? []).map(method => <div key={method.factor_id} className="setSessionRow"><div className="setSessionMain"><span className="setSessionDevice">{method.label ?? t(authCatalog, method.type === 'passkey' ? 'auth.passkey.use' : 'auth.login.useAuthenticatorCode')}</span>{!method.removable ? <p className="setSessionSeen">{t(catalog, 'settings.security.lastPath')}</p> : null}</div><button type="button" className="setBtn setBtnRevoke" data-remove-factor aria-label={removeMethodLabel(method)} disabled={busy || !method.removable} onClick={() => choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(catalog, 'settings.security.remove')}</button></div>)}
-            <div className="setListActions">
-                <button type="button" className="setBtn" disabled={busy} onClick={() => choose({ action: 'ADD_PASSKEY' })}>{t(authCatalog, 'auth.passkey.create')}</button>
-                <button type="button" className="setBtn" disabled={busy} onClick={() => choose({ action: 'ADD_TOTP' })}>{t(authCatalog, 'auth.enroll.useAuthenticator')}</button>
+        {returnToQuestion ? <div className="row"><a className="btn" href="/new">{t(authCatalog, 'auth.continue')}</a></div> : null}
+        <Sec id="protect" title={t(authCatalog, 'auth.enroll.securityTitle')} icon="shield" kind={need !== 'none' ? 'ask' : 'tell'} cls={lit ? 'crest lit' : undefined} headingFocusable>
+            {need !== 'none' ? <div className="note ask" data-lockout-reminder><I.warn /><div><p className="t2">{need === 'codes' ? t(catalog, 'settings.security.lockoutReminderPasskey') : t(catalog, 'settings.security.lockoutReminder')}</p></div></div> : null}
+            <div className="stack g12">
+                {methods && methods.methods.length > 0 ? <ul className="rows">{methods.methods.map(method => <li key={method.factor_id}><div className="st-meth st-row">
+                    <StTile icon={method.type === 'passkey' ? 'key' : 'phone'} size="sm"/>
+                    <div className="stack g4 grow"><p className="b">{method.label ?? t(authCatalog, method.type === 'passkey' ? 'auth.passkey.use' : 'auth.login.useAuthenticatorCode')}</p>{!method.removable ? <p className="sm t2">{t(catalog, 'settings.security.lastMethod')}</p> : null}</div>
+                    <button type="button" className={off('btn out sm', busy || !method.removable)} data-remove-factor aria-label={removeMethodLabel(method)} disabled={busy || !method.removable} onClick={() => choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(catalog, 'settings.security.remove')}</button>
+                </div></li>)}</ul> : null}
+                <div className="row g12">
+                    <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ADD_PASSKEY' })}>{t(authCatalog, 'auth.passkey.create')}</button>
+                    <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ADD_TOTP' })}>{t(authCatalog, 'auth.enroll.useAuthenticator')}</button>
+                </div>
             </div>
-            {methods ? <p className="setStatus">{t(catalog, 'settings.security.codesRemaining', { count: methods.recovery_codes_remaining })}</p> : null}
-            <div className="setListActions"><button type="button" className="setBtn" disabled={busy || !methods} onClick={() => choose({ action: 'REGENERATE_RECOVERY_CODES' })}>{t(catalog, 'settings.security.regenerate')}</button></div>
-            {codes ? <EphemeralCodes catalog={authCatalog} codes={codes}/> : null}
-        </section>
-        <div className="setSectionHead"><h2 className="setSectionTitle" tabIndex={-1}>{t(authCatalog, 'auth.recovery.emailTitle')}</h2></div>
-        <section className="setList">
-            <div className="setSessionRow"><div className="setSessionMain"><span className="setSessionDevice">{recovery?.email ?? '—'}</span>{recovery?.state === 'verified' ? <p className="setSessionSeen">{t(catalog, 'settings.email.verified')}</p> : null}{recovery?.pending ? <p className="setSessionSeen">{t(catalog, 'settings.email.pendingBadge')} · {recovery.pending.email}</p> : null}</div></div>
-            <div className="setListActions">
-                <button type="button" className="setBtn" disabled={busy} onClick={() => choose({ action: 'CHANGE_RECOVERY_EMAIL' })}>{t(catalog, 'settings.email.change')}</button>
-                {recovery && recovery.state !== 'absent' ? <button type="button" className="setBtn setBtnRevoke" aria-label={t(catalog, 'settings.security.removeNamed', { method: recoveryAddress })} disabled={busy} onClick={() => choose({ action: 'CHANGE_RECOVERY_EMAIL' }, true)}>{t(catalog, 'settings.security.remove')}</button> : null}
+            <div className="fact st-fact"><StTile icon="doc" kind={methods && methods.recovery_codes_remaining > 0 ? 'tell' : 'ask'} size="sm"/>
+                <p className="grow">{methods ? <>{codesBefore}<span className="b num">{methods.recovery_codes_remaining}</span>{codesAfter}</> : null}</p>
+                <button type="button" className={off('btn out sm', busy || !methods)} disabled={busy || !methods} onClick={() => choose({ action: 'REGENERATE_RECOVERY_CODES' })}>{t(catalog, 'settings.security.regenerate')}</button>
             </div>
-        </section>
+            {codes ? <EphemeralCodes catalog={authCatalog} codes={codes} variant="settings"/> : null}
+        </Sec>
+        <Sec id="recovery" title={t(authCatalog, 'auth.recovery.emailTitle')} icon="mail" tag={recovery?.state === 'verified' ? <OkTag>{bareWords(t(catalog, 'settings.email.verified'))}</OkTag> : null} headingFocusable>
+            <div className="row between">{recovery?.email ? <p className="b">{recovery.email}</p> : <span />}<div className="row g8">
+                <button type="button" className={off('btn out sm', busy)} disabled={busy} onClick={() => choose({ action: 'CHANGE_RECOVERY_EMAIL' })}>{t(catalog, 'settings.email.change')}</button>
+                {recovery && recovery.state !== 'absent' ? <button type="button" className={off('btn out sm', busy)} aria-label={t(catalog, 'settings.security.removeNamed', { method: recoveryAddress })} disabled={busy} onClick={() => choose({ action: 'CHANGE_RECOVERY_EMAIL' }, true)}>{t(catalog, 'settings.security.remove')}</button> : null}
+            </div></div>
+            {recovery?.pending ? <p className="row g8"><span className="tag ask">{t(catalog, 'settings.email.pendingBadge')}</span><span className="t2">{recovery.pending.email}</span></p> : null}
+        </Sec>
         <BackupEmailVerification locale={locale}/>
-        <div className="setSectionHead"><h2 className="setSectionTitle" tabIndex={-1}>{t(authCatalog, 'auth.social.methods')}</h2></div>
-        <section className="setList">
-            {(links?.providers ?? []).map(link => <div key={link.provider} className="setSessionRow"><div className="setSessionMain"><span className="setSessionDevice">{providerName(link.provider)}</span>{!link.removable ? <p className="setSessionSeen">{t(catalog, 'settings.security.lastPath')}</p> : null}</div><button type="button" className="setBtn setBtnRevoke" aria-label={t(catalog, 'settings.security.removeNamed', { method: providerName(link.provider) })} disabled={busy || !link.removable} onClick={() => choose({ action: 'UNLINK_PROVIDER', target_provider: link.provider })}>{t(catalog, 'settings.security.remove')}</button></div>)}
-            <div className="setListActions">
-                {(providers?.providers ?? []).filter(provider => !links?.providers.some(link => link.provider === provider.id)).map(provider => <button type="button" className="setBtn" key={provider.id} disabled={busy || !links} onClick={() => choose({ action: 'LINK_PROVIDER', target_provider: provider.id })}>{t(authCatalog, 'auth.social.continue', { provider: provider.name })}</button>)}
+        <Sec id="ways" title={t(catalog, 'settings.security.waysTitle')} icon="link" headingFocusable>
+            {links && links.providers.length > 0 ? <ul className="rows">{links.providers.map(link => <li key={link.provider}><div className="rowi st-row">
+                <span className="grow stack g4"><span className="b">{providerName(link.provider)}</span>{!link.removable ? <span className="sm t2">{t(catalog, 'settings.security.lastMethod')}</span> : null}</span>
+                <button type="button" className={off('btn out sm', busy || !link.removable)} aria-label={t(catalog, 'settings.security.removeNamed', { method: providerName(link.provider) })} disabled={busy || !link.removable} onClick={() => choose({ action: 'UNLINK_PROVIDER', target_provider: link.provider })}>{t(catalog, 'settings.security.remove')}</button>
+            </div></li>)}</ul> : null}
+            <div className="row g12">
+                {(providers?.providers ?? []).filter(provider => !links?.providers.some(link => link.provider === provider.id)).map(provider => <button type="button" className={off('btn out', busy || !links)} key={provider.id} disabled={busy || !links} onClick={() => choose({ action: 'LINK_PROVIDER', target_provider: provider.id })}>{t(authCatalog, 'auth.social.continue', { provider: provider.name })}</button>)}
             </div>
-        </section>
-        {selected ? <section className="setCard" ref={card} aria-labelledby="security-card-title">
-            <h2 className="setCardTitle" id="security-card-title" ref={cardHeading} tabIndex={-1}>{cardTitle(selected)}</h2>
-            {warning ? <p className="setStatus">{t(authCatalog, 'auth.security.expiresSoon')}</p> : null}
-            {selected.action === 'CHANGE_RECOVERY_EMAIL' ? <>{removeRecovery ? null : <div className="authField"><label htmlFor="security-recovery-email">{t(authCatalog, 'auth.recovery.emailTitle')}</label><input id="security-recovery-email" type="email" value={email} autoComplete="email" onChange={event => setEmail(event.target.value)}/></div>}
-                {held ? <button type="button" className="setBtn setBtnQuiet" onClick={() => setRemoveRecovery(!removeRecovery)}>{t(catalog, removeRecovery ? 'settings.email.change' : 'settings.security.remove')}</button> : null}</> : null}
-            {enrollment ? <><SecurityEnrollment authority={{ kind: 'grant', token: enrollment.token }} deadline={enrollment.expiresAt} availableMethods={selected.action === 'ADD_TOTP' ? ['totp'] : ['passkey']} catalog={authCatalog} client={client} accountLabel={accountEmail} onEnrolled={enrollmentFinished} onExpired={() => expire('auth.enroll.timedOut')}/><div className="setCardRow"><button type="button" className="setBtn setBtnQuiet" onClick={dismiss}>{t(authCatalog, 'auth.security.cancel')}</button></div></>
-                : held ? <div className="setCardRow"><button type="button" className="setBtn setBtnPrimary" data-resumed-confirm disabled={busy || !allowed} onClick={() => void execute(held)}>{t(authCatalog, 'auth.security.confirm')}</button><button type="button" className="setBtn setBtnQuiet" onClick={dismiss}>{t(authCatalog, 'auth.security.cancel')}</button></div>
+        </Sec>
+        {selected ? <StDialog titleId="security-card-title" title={cardTitle(selected)} onClose={dismiss}
+            icon={enrollment ? (enrolling === 'totp' ? 'phone' : 'key') : 'lock'}
+            sub={enrollment ? t(authCatalog, enrolling === 'totp' ? 'auth.enroll.scanQr' : 'auth.enroll.passkeyExplanation') : held ? undefined : t(authCatalog, 'auth.security.title')}>
+            <div className="stack" ref={card}>
+            {warning ? <p className="sm t2">{t(authCatalog, 'auth.security.expiresSoon')}</p> : null}
+            {selected.action === 'CHANGE_RECOVERY_EMAIL' ? <>{removeRecovery ? null : <div className="field"><label className="label" htmlFor="security-recovery-email">{t(authCatalog, 'auth.recovery.emailTitle')}</label><input className="input" id="security-recovery-email" type="email" value={email} autoComplete="email" onChange={event => setEmail(event.target.value)}/></div>}
+                {held ? <button type="button" className="link st-lb" onClick={() => setRemoveRecovery(!removeRecovery)}>{t(catalog, removeRecovery ? 'settings.email.change' : 'settings.security.remove')}</button> : null}</> : null}
+            {enrollment ? <SecurityEnrollment variant="dialog" after={<button type="button" className="btn quiet" onClick={dismiss}>{t(authCatalog, 'auth.security.cancel')}</button>} authority={{ kind: 'grant', token: enrollment.token }} deadline={enrollment.expiresAt} availableMethods={selected.action === 'ADD_TOTP' ? ['totp'] : ['passkey']} catalog={authCatalog} client={client} accountLabel={accountEmail} onEnrolled={enrollmentFinished} onExpired={() => expire('auth.enroll.timedOut')}/>
+                : held ? <div className="row g12"><button type="button" className={off('btn', busy || !allowed)} data-resumed-confirm disabled={busy || !allowed} onClick={() => void execute(held)}>{t(authCatalog, 'auth.security.confirm')}</button><button type="button" className="btn quiet" onClick={dismiss}>{t(authCatalog, 'auth.security.cancel')}</button></div>
                 : <SecurityConfirmation catalog={authCatalog} client={client} authorization={selected} disabled={busy || !allowed} onConfirmed={execute} onCancel={dismiss}/>}
-        </section> : null}
+            </div>
+        </StDialog> : null}
         <SessionControls catalog={catalog} locale={locale} client={client}/>
-    </div></div></div>;
+    </SettingsPage>;
 }
 
-export function SecuritySettingsPageClient(props: {catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; newDebateCatalog: MessageCatalog; locale: LocaleCode}) {
+export function SecuritySettingsPageClient(props: {catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; newDebateCatalog: MessageCatalog; locale: LocaleCode; nav?: SecurityNav}) {
     return <AuthGate catalog={props.newDebateCatalog} legalGate={false}>{() => <SecuritySettings {...props}/>}</AuthGate>;
 }

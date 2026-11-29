@@ -38,7 +38,8 @@ async function mount(resume?: unknown) {
     await settle();
 }
 const byText = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!;
-const card = () => document.querySelector<HTMLElement>('section.setCard');
+// 2026-11-28 redesign (40-settings `dlg`): the confirm card is a dialog over the page, which takes focus itself.
+const card = () => document.querySelector<HTMLElement>('[role=dialog][aria-labelledby="security-card-title"]');
 const cardCancel = () => [...(card()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(button => button.textContent === auth['auth.security.cancel'])!;
 /** A keyboard press: the control has focus, Enter goes down on it, and it is activated. */
 async function press(control: HTMLElement) {
@@ -52,13 +53,13 @@ describe('SecuritySettings dismiss(): Cancel on a confirm card returns focus to 
         ['Use an authenticator app instead', auth['auth.enroll.useAuthenticator']],
         ['Generate new recovery codes', settings['settings.security.regenerate']],
         ['Change email (the backup address)', settings['settings.email.change']]
-    ])('%s: the card takes focus on its heading, and Cancel gives it back to the button', async (_name, label) => {
+    ])('%s: the dialog takes focus, and Cancel gives it back to the button', async (_name, label) => {
         await mount();
         const opener = byText(label);
         expect(opener, label).toBeDefined();
         await press(opener);
         expect(card()).not.toBeNull();
-        expect(document.activeElement).toBe(card()!.querySelector('h2.setCardTitle'));
+        expect(document.activeElement).toBe(card());
         await press(cardCancel());
         expect(card()).toBeNull();
         expect(document.activeElement).toBe(opener);
@@ -79,6 +80,6 @@ describe('SecuritySettings dismiss(): Cancel on a confirm card returns focus to 
         expect(document.querySelector('[data-resumed-confirm]')).not.toBeNull();
         await press(cardCancel());
         expect(card()).toBeNull();
-        expect(document.activeElement).toBe(document.querySelector('h1.setTitle'));
+        expect(document.activeElement).toBe(document.querySelector('h1.h-page'));
     });
 });

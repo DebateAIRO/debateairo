@@ -58,11 +58,11 @@ function surfaces() {
   return {
     widget: host.querySelector("[data-support-widget-toggle]"),
     footer: host.querySelector('.siteFooterFull a[href="/help"]'),
-    transparency: host.querySelector('.aiTransparencyPage a[href="/help"]'),
+    transparency: host.querySelector('article.lg-ai a[href="/help"]'),
     chat: host.querySelector('[data-help-page] [data-help-chat]'),
-    country: host.querySelector("[data-help-page] .supportCountryUnavailable"),
-    unavailable: host.querySelector("[data-help-page] .supportHelpUnavailable"),
-    numbers: host.querySelector("[data-help-page] .supportHelpNumbers")
+    country: host.querySelector("[data-help-page] [data-help-not-offered]"),
+    unavailable: host.querySelector("[data-help-page] [data-help-unavailable]"),
+    numbers: host.querySelector("[data-help-page] [data-support-help-numbers]")
   };
 }
 
@@ -130,9 +130,12 @@ describe.each(MODES)("S05 support surfaces in %s mode", (mode) => {
     const view = surfaces();
     expect([view.widget, view.footer, view.transparency, view.chat, view.country])
       .toEqual([null, null, null, null, null]);
-    expect(view.unavailable?.textContent).toBe(supportEnglish["support.helpUnavailable"]);
+    // The redesign: the red card says it in two parts, its title and the line under it.
+    expect(view.unavailable?.querySelector("h2")?.textContent).toBe(supportEnglish["support.helpUnavailableTitle"]);
+    expect(view.unavailable?.textContent).toContain(supportEnglish["support.helpUnavailableText"]);
+    expect(view.unavailable?.getAttribute("role")).toBe("alert");
     expect(view.numbers?.querySelector("select")).not.toBeNull();
-    expect(view.numbers?.querySelector(".crisisSupportEmergency")).not.toBeNull();
+    expect(view.numbers?.querySelector("[data-part='emergency']")).not.toBeNull();
   });
 
   it("V5 hides a widget already on screen when a support route refuses", async () => {
@@ -153,10 +156,10 @@ it("V6 resolves help numbers from browser languages and page language, with a pi
   vi.stubGlobal("navigator", { languages: ["ro-RO"], language: "ro-RO" });
   await renderSurfaces();
   const help = host.querySelector("[data-help-page]")!;
-  const picker = help.querySelector<HTMLSelectElement>(".crisisSupportCountry select");
+  const picker = help.querySelector<HTMLSelectElement>("[data-part='country'] select");
   expect(picker?.value).toBe("RO");
-  expect(help.querySelector(".crisisSupportEmergency")).not.toBeNull();
-  expect(help.querySelector(".crisisSupportBack")).toBeNull();
+  expect(help.querySelector("[data-part='emergency']")).not.toBeNull();
+  expect(help.querySelector("[data-part='back']")).toBeNull();
   expect(help.textContent).not.toContain(homeEnglish["home.crisisSupport.notSaved"]);
   expect(help.textContent).not.toContain(homeEnglish["home.crisisSupport.misread"]);
 });

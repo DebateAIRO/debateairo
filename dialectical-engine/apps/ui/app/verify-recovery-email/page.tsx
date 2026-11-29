@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
-import { AuthShell, useSelectedAuthCatalog } from '@/components/AuthShell';
+import { useSelectedAuthCatalog } from '@/components/AuthShell';
+import { AuthScreen, Statement } from '@/components/auth/AuthParts';
 import { takeFragmentToken } from '@/lib/mfaEnrollment';
 import { contractClient } from '@/lib/api';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
@@ -22,5 +23,12 @@ export default function VerifyRecoveryEmailPage() {
         }
         void contractClient.confirmRecoveryEmail({ token }).then(() => setConfirmed(true), () => setError(true));
     }, []);
-    return <AuthShell eyebrow={t(catalog, "auth.login.recoveryAccess")} title={t(catalog, "auth.recovery.emailTitle")} description="" footer={null}><p role="status">{error ? t(catalog, "auth.enroll.invalidLink") : confirmed ? t(catalog, "auth.recovery.emailConfirmed") : t(catalog, "auth.login.verifying")}</p><a href="/login">{t(catalog, "auth.signUp.logIn")}</a></AuthShell>;
+    // The headline stays in all three states, so the mark and the line under it say the outcome (RecoveryEmail,
+    // RecoveryEmailConfirmed): the ring of the two threads turns while the link is really being checked.
+    const status = error ? t(catalog, "auth.enroll.invalidLink") : confirmed ? t(catalog, "auth.recovery.emailConfirmed") : t(catalog, "auth.login.verifying");
+    return <AuthScreen say={t(catalog, "auth.signUp.title")}>
+ <Statement icon={confirmed ? "tick" : error ? "link" : "mail"} kind={confirmed ? "done" : error ? "ask" : "pair"} run={!confirmed && !error} title={confirmed ? t(catalog, "auth.recovery.emailConfirmed") : t(catalog, "auth.recovery.emailTitle")}
+   more={<p className={confirmed ? "sr" : "lead"} role="status">{status}</p>}
+   acts={<a className={confirmed ? "btn wide" : "btn out wide"} href="/login">{t(catalog, "auth.signUp.logIn")}</a>}/>
+ </AuthScreen>;
 }

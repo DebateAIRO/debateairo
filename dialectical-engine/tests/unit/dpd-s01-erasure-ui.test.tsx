@@ -114,11 +114,11 @@ describe("R22 decision 21: erasing an account offers no public-debate choice", (
     expect(settingsEnglish["settings.erasure.dataWarning"]).toContain("a contributor");
     expect(settingsEnglish).not.toHaveProperty("settings.erasure.deletePublicDebates");
     await mount(stubClient());
-    expect(document.querySelector("p.setCardNote")!.textContent).toBe(settingsEnglish["settings.erasure.dataWarning"]);
+    expect(document.querySelector("p[data-erasure-data-warning]")!.textContent).toBe(settingsEnglish["settings.erasure.dataWarning"]);
     await act(async () => { root?.unmount(); });
     root = null;
     await mount(stubClient(vi.fn(async () => scheduled("SCHEDULED"))));
-    expect(document.querySelector("p.setCardNote")!.textContent).toBe(settingsEnglish["settings.erasure.dataWarning"]);
+    expect(document.querySelector("p[data-erasure-data-warning]")!.textContent).toBe(settingsEnglish["settings.erasure.dataWarning"]);
     expect(document.body.textContent).not.toContain("retired pseudonym");
   });
 

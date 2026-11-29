@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// Keyboard audit round 3 (2026-11-12), K4 / CSS-12: the V4 header's round account button reuses the site's AccountMenu
-// (PR #204 item 5) with its own trigger and items, and only kbd-account-menu pinned the keyboard rules, on the classic
-// look. Here the same rules are followed through the V4 header: open by keyboard, the arrows, Escape back to the
-// button, and Tab out closing the menu onto the button. Mocks copied from v4-header-account.test.tsx.
+// Keyboard audit round 3 (2026-11-12), K4 / CSS-12: the round account button reuses the site's AccountMenu (PR #204 item
+// 5) with its own trigger and items, and only kbd-account-menu pinned the keyboard rules, on the classic look. The
+// redesign's one top bar (components/TopBar.tsx, build/app/kit.js top and accountMenu) holds that button on every page,
+// the V4 pages' too: here the same rules are followed through it: open by keyboard, the arrows, Escape back to the button,
+// and Tab out closing the menu onto the button. Mocks copied from v4-header-account.test.tsx.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act } from "react";
@@ -22,14 +23,16 @@ vi.mock("@/lib/api", () => ({
   }
 }));
 
-import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
+import { setPathname } from "next/navigation";
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 
-const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
+const CHROME = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
 
 let root: Root | null = null;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.history.replaceState(null, "", "/v4/debate/11111111-1111-4111-8111-111111111111");
+  setPathname("/v4/debate/11111111-1111-4111-8111-111111111111");
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
@@ -37,6 +40,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   delete document.documentElement.dataset.mode;
   vi.unstubAllGlobals();
+  setPathname("/");
 });
 
 async function settle(): Promise<void> {
@@ -48,11 +52,11 @@ async function mount(): Promise<void> {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<V4Header catalog={CATALOG} readingLevel="plain" classicHref="/debate/11111111-1111-4111-8111-111111111111" />));
+  await act(async () => root!.render(<TopBar />));
   await settle();
 }
 
-const trigger = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>(".v4HdrAccountButton")!;
+const trigger = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>("header.topbar button.av")!;
 const menu = (): HTMLElement | null => document.querySelector<HTMLElement>("[role=menu]");
 const items = (): HTMLElement[] => [...(menu()?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
 async function key(target: Element, init: KeyboardEventInit): Promise<KeyboardEvent> {
@@ -73,10 +77,11 @@ async function pressTrigger(): Promise<void> {
   });
 }
 
-describe("the V4 account menu by keyboard", () => {
+describe("the top bar's account menu by keyboard", () => {
   it("Enter on the round button opens the menu with focus on its first item, and says so on the button", async () => {
     await mount();
     expect(trigger().getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger().getAttribute("aria-label")).toBe(CHROME["chrome.yourAccount"]);
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     await pressTrigger();
     expect(menu()).not.toBeNull();
@@ -97,8 +102,9 @@ describe("the V4 account menu by keyboard", () => {
     await mount();
     await pressTrigger();
     const all = items();
-    // My questions, Language, Light or dark, Settings, Report a problem, the classic view, Sign out.
-    expect(all).toHaveLength(7);
+    // My questions, Language, Light or dark, Settings, Report a problem, Log out (kit.accountMenu).
+    expect(all).toHaveLength(6);
+    expect(all.at(-1)!.textContent).toBe(CHROME["chrome.logout"]);
     for (let index = 1; index < all.length; index += 1) {
       await key(document.activeElement!, { key: "ArrowDown" });
       expect(document.activeElement).toBe(all[index]);

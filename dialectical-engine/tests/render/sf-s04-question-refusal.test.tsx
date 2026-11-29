@@ -53,12 +53,15 @@ const REFUSING_KINDS = ["HARM_TO_OTHERS", "WEAPONS_TERRORISM", "DRUGS", "CRIME",
 
 describe("question refusal screens", () => {
   it.each([...REFUSING_KINDS, "UNAVAILABLE"] as const)("places the opening words with the title for %s", async (kind) => {
-    // Property: the opening words remain in the modal head, like the help screen's ledes.
+    // Property: the opening words come right under the title, before anything else; the design (25-gates) then sets the
+    // reason first among its fact cards.
     const { node } = await open(kind === "UNAVAILABLE" ? unavailable() : refusal(kind));
-    const head = node.querySelector(".policyHeadText");
-    expect(head?.querySelector('[data-part="not-started"].crisisSupportLede')).not.toBeNull();
-    expect(head?.querySelector(kind === "UNAVAILABLE" ? '[data-part="try-again"].crisisSupportLede' : '[data-part="automatic"].crisisSupportLede')).not.toBeNull();
-    expect(node.querySelector('.crisisSupportBody [data-part="not-started"]')).toBeNull();
+    const head = part(node, "head");
+    expect(head?.querySelector("#question-refusal-title")).not.toBeNull();
+    expect(head?.nextElementSibling).toBe(part(node, "not-started"));
+    const reason = part(node, kind === "UNAVAILABLE" ? "try-again" : "automatic");
+    expect(reason?.classList.contains("fact")).toBe(true);
+    expect(reason?.parentElement?.firstElementChild).toBe(reason);
   });
   it.each(REFUSING_KINDS)("renders parts 1-6 and only one button for %s", async (kind) => {
     const { node, accepted } = await open(refusal(kind), { country: "RO" });
@@ -71,7 +74,7 @@ describe("question refusal screens", () => {
     expect(node.querySelectorAll("button")).toHaveLength(1);
     expect(node.querySelector("button")).toBe(part(node, "back"));
     expect([...node.querySelectorAll("a")].every((link) => link.hasAttribute("href"))).toBe(true);
-    expect(node.querySelector(".policyEyebrow")).toBeNull();
+    expect(part(node, "eyebrow")).toBeNull();
   });
 
   // Property (V, 2026-10-28): nothing of a question is kept, so no screen says it was.
@@ -104,7 +107,7 @@ describe("question refusal screens", () => {
     const root = createRoot(node); roots.push({ root, node });
     await act(async () => root.render(<HarmHelpLine catalog={home} locale="en" country="GB" helpline={fixture} />));
     expect(part(node, "helpline")?.querySelector('a[href="tel:0800123456"]')).not.toBeNull();
-    expect(part(node, "helpline")?.classList.contains("harmHelpLine")).toBe(true);
+    expect(part(node, "helpline")?.classList.contains("fact")).toBe(true);
     await act(async () => root.render(<HarmHelpLine catalog={home} locale="en" country="RO" helpline={fixture} />));
     expect(part(node, "helpline")).toBeNull();
   });
@@ -134,7 +137,7 @@ describe("question refusal screens", () => {
     for (const name of ["not-started", "back", "try-again", "help-numbers"]) expect(part(node, name)).not.toBeNull();
     for (const name of ["automatic", "rule", "complain", "kept", "emergency", "helpline"]) expect(part(node, name)).toBeNull();
     expect(node.querySelectorAll("button")).toHaveLength(1);
-    expect(node.querySelector(".policyEyebrow")).toBeNull();
+    expect(part(node, "eyebrow")).toBeNull();
   });
 
   it("opens the existing help screen from the help-number link", async () => {
@@ -144,15 +147,17 @@ describe("question refusal screens", () => {
     expect(node.querySelector('[data-dialog="crisis-support"]')).not.toBeNull();
   });
 
-  it("declares the new classes with token-only colors", async () => {
+  // The old stylesheet went with the redesign: the screen now wears the design's dialog parts (25-gates.css), and what this
+  // guarded still holds: the classes it uses are declared, and their colours are tokens only.
+  it("declares the dialog's classes with token-only colors", async () => {
     const { node } = await open(refusal("HARM_TO_OTHERS"), { country: "RO" });
-    const css = readFileSync(join(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-    for (const className of ["questionRefusal", "questionRefusalRule", "questionRefusalComplain", "harmHelpLine"]) {
-      if (className !== "harmHelpLine") expect(node.querySelector(`.${className}`), className).not.toBeNull();
-      const rule = css.match(new RegExp(`\\.${className}\\s*\\{([^}]*)\\}`, "u"));
+    const css = readFileSync(join(process.cwd(), "apps/ui/app/design/screens/25-gates.css"), "utf8");
+    for (const className of ["gt-scrim", "gt-dlg", "gt-w", "gt-head", "gt-acts"]) {
+      expect(node.querySelector(`.${className}`), className).not.toBeNull();
+      const rule = css.match(new RegExp(`\\.${className}(?![\\w-])[^{]*\\{([^}]*)\\}`, "u"));
       expect(rule, className).not.toBeNull();
       expect(rule![1]).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu);
-      for (const color of rule![1]!.matchAll(/(?:color|background|border-color):\s*([^;]+);/gu)) expect(color[1]).toMatch(/var\(--(?:ink|text-2|line|line-strong|link|focus|bg|surface-2)\)/u);
+      for (const color of rule![1]!.matchAll(/(?:color|background|border-color):\s*([^;]+);/gu)) expect(color[1]).toMatch(/var\(--/u);
     }
   });
 });

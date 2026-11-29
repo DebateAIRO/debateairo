@@ -88,32 +88,24 @@ const visibleText = (container: HTMLElement): string => {
 };
 
 describe("DEB1-11: the drawer says what the Tree's score pills say only in their tooltip", () => {
-  // Fix round (B1): the facts, in plain words. The uncertainty pill's "(UNC 48 · heuristic)" suffix is an abbreviation
-  // and a raw source name, so the drawer says the drivers only.
+  // The redesign (build/app/screens/15-classic.js) shows no numbers about a debate: the Tree's cards carry no score
+  // pills. The per-node scoring record (which today's engine never sends: lib/api.ts getDebateScoring is a typed
+  // absence) keeps its facts in the drawer's folds as plain sentences, never as an abbreviation or a raw source.
   it("V2 scores: the strength kind's sentence and the uncertainty's drivers, without the abbreviation or the source", async () => {
     const strengthTitle = formatStrengthPill("argument_only", formatScorePercent(0.72)).title!;
     const container = await render(drawer({ scoring }));
-    const rationale = `.drawerScoringRationale[aria-label="${DRAWERS["debateDrawers.node.scoringRationale"]}"]`;
-    const lines = [...container.querySelectorAll(`${rationale} p`)].map((line) => line.textContent);
-    expect(lines).toEqual([strengthTitle, "no external evidence; ambiguous wording"]);
-    expect(visibleText(container)).not.toContain("UNC");
-    expect(visibleText(container)).not.toContain("heuristic");
+    const seen = visibleText(container);
+    expect(seen).toContain(strengthTitle);
+    expect(seen).toContain("no external evidence; ambiguous wording");
+    expect(seen).not.toContain("UNC");
+    expect(seen).not.toContain("heuristic");
   });
 
-  it("V2 scores with no drivers and a plain strength: no line is added", async () => {
-    const plain = { ...scoring, uncertainty_drivers: [], strength_kind: "evidence_weighted" } as unknown as NodeScoringPayload;
-    const container = await render(drawer({ scoring: plain }));
-    expect(container.querySelector(`.drawerScoringRationale[aria-label="${DRAWERS["debateDrawers.node.scoringRationale"]}"]`)).toBeNull();
-  });
-
-  // Fix round (B1): the honesty table already shows both percentages with a plain source label; the only tooltip fact
-  // left is how a ROUNDED percentage was rounded, said under the table. The pills' whole sentences carried the raw
-  // source id, kind and replay handle, so they are no longer shown.
-  it("V3 scores: a rounded percentage's detail shows; the pills' sentences with ids and kinds do not", async () => {
+  it("V3 scores: the drawer shows no percentage, nor the pills' sentences with ids and kinds", async () => {
     const base = buildFairShapedAnswer().nodes[0]! as ContractNode;
     const v3: ContractNode = { ...base, base_score: { ...base.base_score, value: 0.6234917 } };
     const container = await render(drawer({ v3 }));
-    expect(visibleText(container)).toContain(v3ScorePercentage(0.6234917).detail);
+    expect(visibleText(container)).not.toContain(v3ScorePercentage(0.6234917).detail);
     expect(visibleText(container)).not.toContain(v3ScorePercentage(v3.final_strength!.value).detail);
     expect(visibleText(container)).not.toContain(base.base_score.replay_handle);
     expect(visibleText(container)).not.toContain(base.base_score.source);
@@ -135,7 +127,7 @@ describe("DEB1-11: a card with no score says why in its drawer, not only in the 
     ["NODE_ABSENT_FROM_SERVED_ANSWER", "debateDrawers.node.noScore.notInAnswer", "compose.v3.score.cardHasNoScore"]
   ] as const)("%s: the reason shows in the drawer in plain words", async (reason, key, tooltipKey) => {
     const container = await render(drawer({ scoreAbsence: reason }));
-    const lines = [...container.querySelectorAll(".drawerFindingText")].map((line) => line.textContent);
+    const lines = [...container.querySelectorAll("[data-no-score-reason]")].map((line) => line.textContent);
     expect(lines).toContain(DRAWERS[key]);
     expect(visibleText(container)).not.toContain(COMPOSE[tooltipKey]);
     expect(visibleText(container)).not.toContain("V3");
@@ -155,46 +147,35 @@ describe("DEB1-11: a card with no score says why in its drawer, not only in the 
   });
 });
 
-describe("CSS-7: the drawer's switched-off feedback buttons are described by their visible reason", () => {
-  it("both buttons point at the line that says why", async () => {
+describe("CSS-7: the drawer's switched-off feedback buttons", () => {
+  // The redesign drops the two feedback buttons that never worked (build/app/screens/15-classic.js ClassicPoint), and
+  // the line that said why with them: no control is left that a keyboard meets switched off.
+  it("are gone, with the line that explained them", async () => {
     const container = await render(drawer({ scoring }));
-    const reason = DRAWERS["debateDrawers.node.scoringFeedbackUnavailable"];
-    const group = container.querySelector<HTMLElement>('[data-scoring-feedback="user-feedback"]')!;
-    const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons).toHaveLength(2);
-    for (const button of buttons) {
-      const ids = (button.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
-      expect(ids).toHaveLength(1);
-      const line = document.getElementById(ids[0]!);
-      expect(line?.textContent).toBe(reason);
-      expect(line?.classList.contains("srOnly")).toBe(false);
-    }
+    expect(container.querySelector('[data-scoring-feedback="user-feedback"]')).toBeNull();
+    expect(container.textContent).not.toContain(DRAWERS["debateDrawers.node.scoringFeedbackUnavailable"]);
+    expect([...container.querySelectorAll("button")].filter((button) => button.disabled)).toHaveLength(0);
   });
 });
 
-describe("CSS-7: the synthesis lean's source is said, not only hovered", () => {
+describe("CSS-7: the synthesis lean's source", () => {
   const view = {
     ready: true, pending: false, streaming: false, structured: false, proClaim: "Pro.", conClaim: "Con.", verdict: "Verdict.", meta: "",
     lean: { pct: 60, label: "Pro", source: "structural" as const }
   };
-  // Fix round (B5): the lean is a plain div with no role, so `aria-describedby` on it is ignored by most readers and
-  // doubles the sentence where honoured (the line is read anyway). The line stands alone.
-  it("a line after the lean bar carries the tooltip's sentence, and the lean does not point at it", () => {
-    const html = renderToStaticMarkup(<SynthesisPanel {...view} />);
+  // The redesign shows no numbers about a debate, so the "Leans" bar is gone, and with it the source that a tooltip
+  // carried: nothing is said only on hover.
+  it("has no lean bar left to describe, and no tooltip", () => {
     const host = document.createElement("div");
-    host.innerHTML = html;
-    document.body.append(host);
-    const line = host.querySelector<HTMLElement>(".synthLeanSource")!;
-    expect(line).not.toBeNull();
-    expect(line.textContent).toBe(DRAWERS["debateDrawers.synthesis.leanStructuralTitle"]);
-    const lean = host.querySelector<HTMLElement>(".synthLean")!;
-    expect(lean.hasAttribute("aria-describedby")).toBe(false);
-    expect(lean.getAttribute("title")).toBe(line.textContent);
+    host.innerHTML = renderToStaticMarkup(<SynthesisPanel {...view} />);
+    expect(host.textContent).not.toContain("60");
+    expect(host.textContent).not.toContain(DRAWERS["debateDrawers.synthesis.leanStructuralTitle"]);
+    expect(host.querySelector("[title]")).toBeNull();
   });
 });
 
 describe("CHR1-6: a library row names its models where a keyboard reaches them", () => {
-  it("the row's link carries the model names, not only the dots' tooltips", () => {
+  it("the card shows the model names as text, not only in the dots' tooltips", () => {
     const debate = {
       id: "run:k1b", topic: "A library question", status: "complete", created_at: "2026-11-12T10:00:00.000Z", completed_at: null,
       models: ["claude-sonnet-4", "gpt-5.6-sol"]
@@ -203,30 +184,33 @@ describe("CHR1-6: a library row names its models where a keyboard reaches them",
     host.innerHTML = renderToStaticMarkup(
       <>{DebatesBuffer({ debates: [debate], catalog: homeEnglish, timeCatalog: timeEnglish, locale: "en", checkingLabel: "Checking" })}</>
     );
-    const link = host.querySelector<HTMLAnchorElement>("a.libRow")!;
-    const names = link.querySelector<HTMLElement>(".libRowModels")!;
-    expect(names).not.toBeNull();
-    expect(names.closest(".libRowMeta")).not.toBeNull();
-    expect(names.textContent).toContain("Claude");
-    expect(names.textContent).toContain("GPT");
-    expect(link.querySelector(".libDots")!.getAttribute("aria-hidden")).toBe("true");
+    // The redesign (build/app/screens/20-lists-report.js, Library): the card's quiet line under the question says how many
+    // models and which, always on screen (no dots, no tooltip), so a keyboard and a screen reader meet them with the card.
+    const card = host.querySelector<HTMLElement>("[data-library-row]")!;
+    const meta = card.querySelector<HTMLElement>(".lb-meta")!;
+    expect(meta).not.toBeNull();
+    expect(meta.textContent).toContain("Claude");
+    expect(meta.textContent).toContain("GPT");
+    expect(card.querySelector("a.cardLink")!.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.querySelector(".libDots, [title]")).toBeNull();
   });
 });
 
 describe("the CSS that shows these lines to a keyboard user", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = (selector: RegExp): string => {
-    const match = css.match(new RegExp(`${selector.source}\\s*\\{([^}]*)\\}`));
-    expect(match, String(selector)).not.toBeNull();
-    return match![1]!;
-  };
-  it("the completion reason in the debate header wraps instead of being cut to one line", () => {
-    const body = rule(/\.debateTopClaim \.topSwitchStatus/);
-    expect(body).toMatch(/white-space:\s*normal/);
-    expect(body).toMatch(/-webkit-line-clamp:\s*4/);
-  });
-  it("the lean's source and a row's model names stay hidden until a keyboard ring is on their panel or row", () => {
-    expect(rule(/\.synthPanel:not\(:focus-visible\) \.synthLeanSource/)).toMatch(/clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
-    expect(rule(/\.libRow:not\(:focus-visible\) \.libRowModels/)).toMatch(/clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+  // The redesign's stylesheets (app/design/app.css holds the kit's state line; 15-classic.css the classic page).
+  const css = ["app.css", "screens/15-classic.css"]
+    .map((file) => readFileSync(resolve(import.meta.dirname, `../../apps/ui/app/design/${file}`), "utf8"))
+    .join("\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  it("the completion reason in the debate's head row is said in the state line itself and wraps, never cut", () => {
+    // The page puts the reason in the head row's state line (kit State, its `extra`), as visible text.
+    const page = readFileSync(resolve(process.cwd(), "apps/ui/app/debate/[id]/DebatePageClient.tsx"), "utf8");
+    expect(page).toContain("<span role=\"status\" title={completionReason}>{completionReason}</span>");
+    for (const match of css.matchAll(/([^{}]*\.state\b[^{}]*)\{([^}]*)\}/g)) {
+      expect(match[2], match[1]!.trim()).not.toMatch(/white-space:\s*nowrap|line-clamp|text-overflow/);
+    }
+    for (const match of css.matchAll(/([^{}]*\.cl-head\b[^{}]*)\{([^}]*)\}/g)) {
+      expect(match[2], match[1]!.trim()).not.toMatch(/white-space:\s*nowrap|line-clamp|text-overflow/);
+    }
   });
 });

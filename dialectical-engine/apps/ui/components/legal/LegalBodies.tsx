@@ -1,15 +1,15 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { CookiePreferencesButton } from "@/components/legal/CookiePreferencesButton";
+import { CardGo, cx, Facts, Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import type { LegalBlock, LegalDocument, LegalTable } from "@/lib/legalDocument";
+import type { LegalDocument } from "@/lib/legalDocument";
 import {
   ADR_URL,
   COMPANY,
   isUnverified,
   LEGAL_BROWSER_STORAGE,
   LEGAL_COOKIES,
-  LEGAL_INVENTORY,
   LEGAL_PAGES,
   TERMS_VERSIONS,
   type LegalInventoryItem,
@@ -17,19 +17,21 @@ import {
   type ProviderPurpose,
   type ProviderRegisterEntry
 } from "@/lib/legal/pages";
+import { InventoryTable, KvTable, LegalDocBlocks, TellLine, TileHeading } from "./LegalDocBlocks";
+
+export { LegalParagraphText, withNames } from "./LegalDocBlocks";
 
 /**
- * The bodies of the seven legal pages (design 15a). Server components with no state: each one
- * turns data — a generated legal document, or the facts in `lib/legal/pages.ts` — into the
- * numbered column or the table the design draws.
+ * The bodies of the legal pages (build/app/screens/50-legal.js). Server components with no state: each one turns data —
+ * a generated legal document, or the facts in `lib/legal/pages.ts` — into the design's numbered sections, tables and
+ * cards. The words are the catalogues' and the documents' own; only how they are drawn follows the design.
  */
 
-type NumberedSection = Readonly<{ no: string; title: string; blocks: readonly LegalBlock[] }>;
-
-function LegalSection({ no, title, children }: { no: string; title: string; children: ReactNode }) {
+/** A numbered section (kit `sec`): the number in the margin, as the text is cited by it, and its anchor. */
+function LegalSection({ no, title, className, children }: { no: string; title: string; className?: string; children: ReactNode }) {
   return (
-    <section className="legalSection" id={`legal-section-${no}`} aria-labelledby={`legal-section-${no}-title`}>
-      <span className="legalSectionNo" aria-hidden>
+    <section className={cx("sec", className)} id={`legal-section-${no}`} aria-labelledby={`legal-section-${no}-title`}>
+      <span className="secNo" aria-hidden="true">
         {no}
       </span>
       <div>
@@ -37,107 +39,6 @@ function LegalSection({ no, title, children }: { no: string; title: string; chil
         {children}
       </div>
     </section>
-  );
-}
-
-/** The eight stored-item names of record, longest first, as one alternation (a fixed allow-list, never a pattern). */
-const INVENTORY_NAMES = new RegExp(
-  `(${LEGAL_INVENTORY.map(({ name }) => name)
-    .sort((a, b) => b.length - a.length)
-    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|")})`
-);
-
-/**
- * Document text with every stored-item name (the privacy policy's §13 lines) as its own left-to-right run: on a
- * right-to-left page a bare `__Host-debateai-session` line is drawn `Host-debateai-session__` (REV-S01 p2 PT2-N2).
- * The ONE place this is done: the legal pages below and the policy modal (`consent/LegalDocumentModal.tsx`) both call it.
- */
-export function withNames(text: string): ReactNode {
-  const parts = text.split(INVENTORY_NAMES);
-  if (parts.length === 1) return text;
-  return parts.map((part, index) => (index % 2 === 1 ? <bdi dir="ltr" key={index}>{part}</bdi> : part));
-}
-
-/**
- * A paragraph's words. When the draft opens the paragraph with a bold run ("Delivery.", "Cancelling."), that run is
- * drawn bold, so a reader can find the paragraph by eye; the words a reader gets are `text` either way. Used by the
- * legal pages below and by the policy modal (`consent/LegalDocumentModal.tsx`), so the two cannot differ.
- */
-export function LegalParagraphText({ block }: { block: Extract<LegalBlock, { kind: "p" }> }): ReactNode {
-  if (block.lead === undefined || !block.text.startsWith(block.lead)) return withNames(block.text);
-  return (
-    <>
-      <strong>{withNames(block.lead)}</strong>
-      {withNames(block.text.slice(block.lead.length))}
-    </>
-  );
-}
-
-/**
- * What a screen reader hears for one row of a legal table rendered as a list: each value after its
- * column name, "Category: Account. What, exactly: Email …". Null for a plain list item (no table, or
- * no cells for this row), which renders exactly as before.
- *
- * The visible line stays ONE untouched run of text, `cell — cell — cell`, hidden from screen readers
- * (aria-hidden) while this sr-only copy is read instead. Splitting the visible text around per-column
- * labels would change how the browser shapes it, and the page must look the same to the pixel.
- */
-export function legalRowSpoken(table: LegalTable | undefined, cells: readonly string[] | undefined): ReactNode {
-  if (table === undefined || cells === undefined) return null;
-  const parts: ReactNode[] = [];
-  cells.forEach((cell, column) => {
-    if (cell.length === 0) return;
-    const name = table.head[column] ?? "";
-    const end = /[.!?;:…。！？]$/u.test(cell) ? " " : ". ";
-    parts.push(<Fragment key={column}>{name.length > 0 ? `${name}: ` : ""}{withNames(cell)}{end}</Fragment>);
-  });
-  if (parts.length === 0) return null;
-  // `.srOnly` is absolutely positioned, so the copy is placed against its nearest positioned ancestor. In the sign-up
-  // modal that ancestor sits outside the scrolling policy text, and the copies overflowed it and made it scrollable
-  // too. This empty wrapper is that ancestor instead: it holds no visible text (a positioned box around the visible
-  // line would be painted on a layer of its own and its text antialiased differently), and it has no width.
-  return (
-    <span style={{ position: "relative" }}>
-      <span className="srOnly">{parts}</span>
-    </span>
-  );
-}
-
-function NumberedSections({ sections }: { sections: readonly NumberedSection[] }) {
-  return (
-    <div className="legalSections">
-      {sections.map(({ no, title, blocks }) => (
-        <LegalSection no={no} title={title} key={no}>
-          {blocks.map((block, index) =>
-            block.kind === "p" ? (
-              <p key={index}>
-                <LegalParagraphText block={block} />
-              </p>
-            ) : (
-              <ul key={index}>
-                {block.items.map((item, itemIndex) => {
-                  // `.legalSection li` is a flex row: a line with an isolated name goes in ONE span, or the name's <bdi>
-                  // becomes its own flex item, gets a column of its own and breaks mid-word (REV-S01 p3 PT3-B1). A table
-                  // row's visible run and its sr-only spoken copy share that one wrapper too.
-                  const line = withNames(item);
-                  const spoken = legalRowSpoken(block.table, block.table?.rows[itemIndex]);
-                  if (spoken === null) return <li key={itemIndex}>{typeof line === "string" ? line : <span>{line}</span>}</li>;
-                  return (
-                    <li key={itemIndex}>
-                      <span>
-                        <span aria-hidden="true">{line}</span>
-                        {spoken}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )
-          )}
-        </LegalSection>
-      ))}
-    </div>
   );
 }
 
@@ -174,7 +75,13 @@ function languageList(locale: LocaleCode): string {
   return list.charAt(0).toLocaleUpperCase(locale) + list.slice(1);
 }
 
-const READ_MORE: readonly LegalPageKey[] = ["terms", "privacy", "cookies", "providers"];
+/** "Where to read more": four small cards, each the way into a page, with the tile of that page. */
+const READ_MORE: ReadonlyArray<readonly [LegalPageKey, IconName]> = [
+  ["terms", "doc"],
+  ["privacy", "lock"],
+  ["cookies", "key"],
+  ["providers", "send"]
+];
 
 /**
  * The legal notice (`/legal`): the company and seller details every user is shown. Every fact —
@@ -217,7 +124,7 @@ export function LegalNoticeBody({
   ];
 
   return (
-    <div className="legalSections">
+    <>
       <LegalSection no="01" title={t(legalCatalog, "legal.notice.s01.title")}>
         <p>
           {withFacts(t(legalCatalog, "legal.notice.s01.body"), {
@@ -226,45 +133,32 @@ export function LegalNoticeBody({
           })}
         </p>
         {billingOn ? <p>{withFacts(t(legalCatalog, "legal.notice.s01.seller"), { company: COMPANY.legalName })}</p> : null}
-        <table className="legalTable legalFactTable">
-          <tbody>
-            {companyRows.map(([labelKey, value]) => (
-              <tr key={labelKey}>
-                <th scope="row">{t(legalCatalog, labelKey)}</th>
-                <td>
-                  <bdi>{value}</bdi>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <KvTable rows={companyRows.map(([labelKey, value]) => [t(legalCatalog, labelKey), <bdi>{value}</bdi>, labelKey] as const)} />
       </LegalSection>
 
       <LegalSection no="02" title={t(legalCatalog, "legal.notice.s02.title")}>
-        <p>{t(legalCatalog, "legal.notice.s02.body")}</p>
-        <table className="legalTable legalFactTable">
-          <tbody>
-            {contactRows.map(([labelKey, forKey, address]) => (
-              <tr key={labelKey}>
-                <th scope="row">{t(legalCatalog, labelKey)}</th>
-                <td>
-                  <Email address={address} />
-                  <span className="legalFactNote">{t(legalCatalog, forKey)}</span>
-                </td>
-              </tr>
-            ))}
-            <tr>
-              <th scope="row">{t(legalCatalog, "legal.notice.contact.phone")}</th>
-              <td>
-                <bdi>{isUnverified(COMPANY.phone) ? COMPANY.phone : <a href={`tel:${COMPANY.phone.replace(/\s/g, "")}`}>{COMPANY.phone}</a>}</bdi>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">{t(legalCatalog, "legal.notice.contact.languages")}</th>
-              <td>{languageList(locale)}</td>
-            </tr>
-          </tbody>
-        </table>
+        <TellLine>{t(legalCatalog, "legal.notice.s02.body")}</TellLine>
+        <KvTable
+          rows={[
+            ...contactRows.map(
+              ([labelKey, forKey, address]) =>
+                [
+                  t(legalCatalog, labelKey),
+                  <>
+                    <Email address={address} />
+                    <span className="lg-sub">{t(legalCatalog, forKey)}</span>
+                  </>,
+                  labelKey
+                ] as const
+            ),
+            [
+              t(legalCatalog, "legal.notice.contact.phone"),
+              <bdi>{isUnverified(COMPANY.phone) ? COMPANY.phone : <a href={`tel:${COMPANY.phone.replace(/\s/g, "")}`}>{COMPANY.phone}</a>}</bdi>,
+              "legal.notice.contact.phone"
+            ] as const,
+            [t(legalCatalog, "legal.notice.contact.languages"), languageList(locale), "legal.notice.contact.languages"] as const
+          ]}
+        />
       </LegalSection>
 
       <LegalSection no="03" title={t(legalCatalog, "legal.notice.s03.title")}>
@@ -279,10 +173,8 @@ export function LegalNoticeBody({
           <>
             <p>{t(legalCatalog, "legal.notice.s04.bodyPaid")}</p>
             <p>{t(legalCatalog, "legal.notice.s04.payments")}</p>
-            <p>
+            <p className="lg-links">
               <a href="/pricing">{t(legalCatalog, "legal.notice.s04.pricingLink")}</a>
-            </p>
-            <p>
               <a href="/cancel">{t(legalCatalog, "legal.notice.s04.cancelLink")}</a>
             </p>
           </>
@@ -293,12 +185,8 @@ export function LegalNoticeBody({
 
       <LegalSection no="05" title={t(legalCatalog, "legal.notice.s05.title")}>
         <p>{t(legalCatalog, billingOn ? "legal.notice.s05.bodyPaid" : "legal.notice.s05.body")}</p>
-        {billingOn ? (
-          <p>
-            <a href="/withdraw">{t(legalCatalog, "legal.notice.s05.withdrawLink")}</a>
-          </p>
-        ) : null}
-        <p>
+        <p className="lg-links">
+          {billingOn ? <a href="/withdraw">{t(legalCatalog, "legal.notice.s05.withdrawLink")}</a> : null}
           <a href="/terms#legal-section-13">{t(legalCatalog, "legal.notice.s05.link")}</a>
         </p>
       </LegalSection>
@@ -311,140 +199,143 @@ export function LegalNoticeBody({
             <a href={ADR_URL}>{new URL(ADR_URL).host}</a>
           </bdi>
         </p>
+        <p>{t(legalCatalog, "legal.notice.s06.courts")}</p>
         <p>
-          {t(legalCatalog, "legal.notice.s06.courts")} <a href="/terms#legal-section-18">{t(legalCatalog, "legal.notice.s06.courtsLink")}</a>
+          <a href="/terms#legal-section-18">{t(legalCatalog, "legal.notice.s06.courtsLink")}</a>
         </p>
       </LegalSection>
 
       <LegalSection no="07" title={t(legalCatalog, "legal.notice.s07.title")}>
-        <ul>
-          {LEGAL_PAGES.filter(({ key }) => READ_MORE.includes(key)).map(({ key, href, labelKey }) => (
-            <li key={key}>
-              <a href={href}>{t(chromeCatalog, labelKey)}</a>
-            </li>
-          ))}
+        <ul className="cards two lg-more">
+          {READ_MORE.map(([key, icon]) => {
+            const page = LEGAL_PAGES.find((candidate) => candidate.key === key);
+            if (page === undefined) return null;
+            return (
+              <li className="card tight" key={key}>
+                <span className="row nowrap g12">
+                  <Tile icon={icon} kind="tell" size="sm" />
+                  <a className="cardLink grow" href={page.href}>
+                    {t(chromeCatalog, page.labelKey)}
+                  </a>
+                  <CardGo />
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </LegalSection>
-    </div>
-  );
-}
-
-/**
- * The terms of service and the privacy policy: the SAME generated document the sign-up modals
- * show, in the reader's locale, so the page and the modal cannot say different things. Section
- * ids are page-owned (`legal-section-*`), never the modal's `policy-section-*`.
- */
-export function LegalDocumentBody({ document }: { document: LegalDocument }) {
-  return <NumberedSections sections={document.sections} />;
-}
-
-export function LegalVersionsBody({ legalCatalog }: { legalCatalog: MessageCatalog }) {
-  return (
-    <>
-      <ol className="legalVersions">
-        {TERMS_VERSIONS.map(({ version, noteKey, current, href }) => (
-          <li className="legalVersionRow" key={version}>
-            <span className="legalVersionNo">{version}</span>
-            <div>
-              {current ? (
-                <div className="legalVersionHead">
-                  <span className="legalVersionTag">{t(legalCatalog, "legal.versions.current")}</span>
-                </div>
-              ) : null}
-              <p>{t(legalCatalog, noteKey)}</p>
-            </div>
-            {href === null ? null : (
-              <a className="legalVersionAction" href={href}>
-                {t(legalCatalog, "legal.versions.read")}
-              </a>
-            )}
-          </li>
-        ))}
-      </ol>
-      {TERMS_VERSIONS.length === 1 ? (
-        <p className="legalVersionsNone">{t(legalCatalog, "legal.versions.none")}</p>
-      ) : null}
     </>
   );
 }
 
 /**
- * A stored item's name, breakable only after a dot (DONE.md default 8): each dot-ended part is one run that
- * `legal.css` keeps from wrapping, with a <wbr> after it. The text is the name exactly, so a copy is the real key.
- * `dir="ltr"` makes it its own left-to-right run (DONE screen 18, as the card draws it): on a right-to-left page the
- * neutral leading `__` of a `__Host-` name would otherwise be drawn at its right end (REV-S01 p2 PT2-N2).
+ * The terms of service and the privacy policy: the SAME generated document the sign-up dialogs
+ * show, in the reader's locale, so the page and the dialog cannot say different things. Section
+ * ids are page-owned (`legal-section-*`), never the dialog's `policy-section-*`. "In short" sits on
+ * the blue tint (the one passage a page most wants read).
  */
-function InventoryName({ name }: { name: string }) {
-  const parts = name.split(/(?<=\.)/);
+export function LegalDocumentBody({ document }: { document: LegalDocument }) {
   return (
-    <code dir="ltr">
-      {parts.map((part, index) => (
-        <Fragment key={index}>
-          <span className="legalNamePart">{part}</span>
-          {index < parts.length - 1 ? <wbr /> : null}
-        </Fragment>
+    <>
+      {document.sections.map(({ no, title, blocks }) => (
+        <LegalSection no={no} title={title} key={no} className={no === "00" ? "lg-short" : undefined}>
+          <LegalDocBlocks docKey={document.key} sectionNo={no} blocks={blocks} />
+        </LegalSection>
       ))}
-    </code>
-  );
-}
-
-/** One /cookies row: the name as the code writes it, then kind, purpose, who receives it, and lifetime. */
-function InventoryRow({ item, legalCatalog }: { item: LegalInventoryItem; legalCatalog: MessageCatalog }) {
-  return (
-    <tr role="row">
-      <th scope="row" role="rowheader">
-        <InventoryName name={item.name} />
-      </th>
-      <td role="cell" className="legalKindCell">{t(legalCatalog, item.kindKey)}</td>
-      <td role="cell">{t(legalCatalog, item.purposeKey)}</td>
-      <td role="cell">{t(legalCatalog, item.recipientKey)}</td>
-      <td role="cell">{t(legalCatalog, item.lifeKey)}</td>
-    </tr>
+    </>
   );
 }
 
 /**
- * The cookie policy (`/cookies`): the stored items of record, the cookies (`LEGAL_COOKIES`) in one table and
+ * One version in a list of versions (kit `versions`): a living card, the whole card one link to that text. The version
+ * in force has the blue tile and the "Current" tag; an earlier one a grey clock. A version never published on its own
+ * has no link, so it is a still card with no "Read".
+ */
+function VersionCard({ href, version, current, note, read }: { href: string | null; version: string; current: string | null; note: ReactNode; read: string }) {
+  const body = (
+    <>
+      <Tile icon={current === null ? "clock" : "doc"} kind={current === null ? "" : "tell"} />
+      <span className="grow lg-verT">
+        <span className="row g12 nowrap">
+          <span className="q lg-ver">{version}</span>
+          {current === null ? null : <span className="tag tell">{current}</span>}
+        </span>
+        {note ? <span className="sm t2">{note}</span> : null}
+      </span>
+    </>
+  );
+  if (href === null) return <div className="card tight lg-verC">{body}</div>;
+  return (
+    <a className="card tight lg-verC" href={href}>
+      {body}
+      <span className="cardMore sm b lg-read">{read}</span>
+      <CardGo />
+    </a>
+  );
+}
+
+export { VersionCard as LegalVersionCard };
+
+export function LegalVersionsBody({ legalCatalog }: { legalCatalog: MessageCatalog }) {
+  return (
+    <>
+      <ol className="cards lg-vers">
+        {TERMS_VERSIONS.map(({ version, noteKey, current, href }) => (
+          <li key={version}>
+            <VersionCard
+              href={href}
+              version={version}
+              current={current ? t(legalCatalog, "legal.versions.current") : null}
+              note={t(legalCatalog, noteKey)}
+              read={t(legalCatalog, "legal.versions.read")}
+            />
+          </li>
+        ))}
+      </ol>
+      {TERMS_VERSIONS.length === 1 ? <p className="lg-none">{t(legalCatalog, "legal.versions.none")}</p> : null}
+    </>
+  );
+}
+
+/** One /cookies row: the name as the code writes it, then kind, purpose, who receives it, and lifetime. */
+function inventoryRows(items: readonly LegalInventoryItem[], legalCatalog: MessageCatalog) {
+  return items.map((item) => ({
+    name: item.name,
+    kind: t(legalCatalog, item.kindKey),
+    purpose: t(legalCatalog, item.purposeKey),
+    facts: [
+      [t(legalCatalog, "legal.cookies.colRecipient"), t(legalCatalog, item.recipientKey)],
+      [t(legalCatalog, "legal.cookies.colLasts"), t(legalCatalog, item.lifeKey)]
+    ] as const
+  }));
+}
+
+/**
+ * The cookie policy (`/cookies`): the stored items of record, the cookies (`LEGAL_COOKIES`) in one list and
  * the browser-storage keys (`LEGAL_BROWSER_STORAGE`) in another, then how to refuse them and what then stops working.
  */
 export function LegalCookiesBody({ legalCatalog }: { legalCatalog: MessageCatalog }) {
-  // Explicit table roles: below 1000px the cookie tables stack (display:block), and Safari then drops native table
-  // semantics; the roles keep each cell named by its column header for screen readers (WCAG 1.3.1).
-  const head = (
-    <thead role="rowgroup">
-      <tr role="row">
-        <th scope="col" role="columnheader">{t(legalCatalog, "legal.cookies.colName")}</th>
-        <th scope="col" role="columnheader">{t(legalCatalog, "legal.cookies.colType")}</th>
-        <th scope="col" role="columnheader">{t(legalCatalog, "legal.cookies.colPurpose")}</th>
-        <th scope="col" role="columnheader">{t(legalCatalog, "legal.cookies.colRecipient")}</th>
-        <th scope="col" role="columnheader">{t(legalCatalog, "legal.cookies.colLasts")}</th>
-      </tr>
-    </thead>
-  );
+  // Real tables with their roles written out: each row is laid out as blocks, and Safari then drops a table's meaning;
+  // the roles keep each cell named by its column for screen readers (WCAG 1.3.1). The column names are out of sight.
+  const head = [
+    t(legalCatalog, "legal.cookies.colName"),
+    t(legalCatalog, "legal.cookies.colType"),
+    t(legalCatalog, "legal.cookies.colPurpose"),
+    t(legalCatalog, "legal.cookies.colRecipient"),
+    t(legalCatalog, "legal.cookies.colLasts")
+  ];
   return (
     <>
-      <p className="legalIntro">{t(legalCatalog, "legal.cookies.intro")}</p>
-      <table role="table" className="legalTable legalCookieTable">
-        {head}
-        <tbody role="rowgroup">
-          {LEGAL_COOKIES.map((item) => (
-            <InventoryRow item={item} legalCatalog={legalCatalog} key={item.name} />
-          ))}
-        </tbody>
-      </table>
-      <h2 className="legalSubhead">{t(legalCatalog, "legal.cookies.storageTitle")}</h2>
-      <p className="legalIntro">{t(legalCatalog, "legal.cookies.storageIntro")}</p>
-      <table role="table" className="legalTable legalCookieTable">
-        {head}
-        <tbody role="rowgroup">
-          {LEGAL_BROWSER_STORAGE.map((item) => (
-            <InventoryRow item={item} legalCatalog={legalCatalog} key={item.name} />
-          ))}
-        </tbody>
-      </table>
-      <p className="legalRefuse">{t(legalCatalog, "legal.cookies.refuse")}</p>
-      <p className="legalRefuse">{t(legalCatalog, "legal.cookies.refuseEffect")}</p>
-      <CookiePreferencesButton className="btn btnDark legalAction" label={t(legalCatalog, "legal.cookies.change")} />
+      <TellLine>{t(legalCatalog, "legal.cookies.intro")}</TellLine>
+      <InventoryTable head={head} rows={inventoryRows(LEGAL_COOKIES, legalCatalog)} />
+      <TileHeading icon="download">{t(legalCatalog, "legal.cookies.storageTitle")}</TileHeading>
+      <p>{t(legalCatalog, "legal.cookies.storageIntro")}</p>
+      <InventoryTable head={head} rows={inventoryRows(LEGAL_BROWSER_STORAGE, legalCatalog)} />
+      <p className="lg-end">{t(legalCatalog, "legal.cookies.refuse")}</p>
+      <p>{t(legalCatalog, "legal.cookies.refuseEffect")}</p>
+      <div className="row lg-acts">
+        <CookiePreferencesButton className="btn out" label={t(legalCatalog, "legal.cookies.change")} />
+      </div>
     </>
   );
 }
@@ -472,6 +363,14 @@ const FLAG_KEYS: Readonly<Record<ProviderRegisterEntry["zeroRetention"] | Provid
   notApplicable: "legal.providers.notApplicable"
 };
 
+/** The tile at the head of a company's entry: a model provider talks, search searches, the payment provider is grey. */
+function providerTile(entry: ProviderRegisterEntry): readonly [IconName, TileKind] {
+  if (entry.key === "perplexity") return ["search", "tell"];
+  if (entry.key === "support") return ["help", "tell"];
+  if (entry.purposes.includes("payments")) return ["card", ""];
+  return ["chat", "tell"];
+}
+
 /**
  * The AI Provider Register (`/providers`), which Privacy Policy §5 makes part of the policy: one
  * label/value table per provider with every fact §5 promises, so it stays readable on a phone.
@@ -486,22 +385,23 @@ export function LegalProvidersBody({ legalCatalog, entries }: {
 }) {
   return (
     <>
-      <p className="legalIntro">{t(legalCatalog, "legal.providers.intro")}</p>
+      <p>{t(legalCatalog, "legal.providers.intro")}</p>
       {entries.map((entry) => {
         const name = entry.nameKey === null ? entry.provider : t(legalCatalog, entry.nameKey);
+        const [icon, kind] = providerTile(entry);
         const rows: ReadonlyArray<readonly [string, ReactNode]> = [
           ["legal.providers.colEntity", <bdi>{entry.entity}</bdi>],
           ["legal.providers.colCountry", t(legalCatalog, entry.homeCountryKey)],
           [
             "legal.providers.colPurpose",
-            <div className="legalProviderPurposes">
+            <>
               <ul>
                 {entry.purposes.map((purpose) => (
                   <li key={purpose}>{t(legalCatalog, PURPOSE_KEYS[purpose])}</li>
                 ))}
               </ul>
-              {entry.purposesConfirmed ? null : <span className="legalFactNote">{t(legalCatalog, "legal.providers.purposesUnconfirmed")}</span>}
-            </div>
+              {entry.purposesConfirmed ? null : <span className="lg-sub">{t(legalCatalog, "legal.providers.purposesUnconfirmed")}</span>}
+            </>
           ],
           ["legal.providers.colLocation", t(legalCatalog, entry.locationKey)],
           ["legal.providers.colRetention", t(legalCatalog, entry.retentionKey)],
@@ -512,18 +412,11 @@ export function LegalProvidersBody({ legalCatalog, entries }: {
           ["legal.providers.colChecked", entry.checkedOn === null ? t(legalCatalog, "legal.providers.notChecked") : <bdi>{entry.checkedOn}</bdi>]
         ];
         return (
-          <section key={entry.key} className="legalProviderEntry" aria-labelledby={`legal-provider-${entry.key}`}>
-            <h2 id={`legal-provider-${entry.key}`}>{name}</h2>
-            <table className="legalTable legalFactTable">
-              <tbody>
-                {rows.map(([labelKey, value]) => (
-                  <tr key={labelKey}>
-                    <th scope="row">{t(legalCatalog, labelKey)}</th>
-                    <td>{value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <section key={entry.key} className="lg-prov" data-provider={entry.key} aria-labelledby={`legal-provider-${entry.key}`}>
+            <TileHeading icon={icon} kind={kind} id={`legal-provider-${entry.key}`}>
+              {name}
+            </TileHeading>
+            <KvTable rows={rows.map(([labelKey, value]) => [t(legalCatalog, labelKey), value, labelKey] as const)} />
           </section>
         );
       })}
@@ -532,13 +425,30 @@ export function LegalProvidersBody({ legalCatalog, entries }: {
 }
 
 const HEALTH_SECTIONS = ["01", "02", "03", "04", "05", "06"] as const;
-const HEALTH_RIGHTS = ["legal.health.s05.item1", "legal.health.s05.item2", "legal.health.s05.item3"] as const;
+const HEALTH_RIGHTS: ReadonlyArray<readonly [string, IconName]> = [
+  ["legal.health.s05.item1", "eye"],
+  ["legal.health.s05.item2", "users"],
+  ["legal.health.s05.item3", "trash"]
+];
 
+/**
+ * The US consumer health data policy (`/privacy/us-health-data`): six short sections. The one sentence the page most
+ * wants read (we do not ask for health data) sits on the blue tint; the three rights are three fact cards.
+ */
 export function LegalHealthBody({ legalCatalog }: { legalCatalog: MessageCatalog }) {
-  const sections: NumberedSection[] = HEALTH_SECTIONS.map((no) => {
-    const blocks: LegalBlock[] = [{ kind: "p", text: t(legalCatalog, `legal.health.s${no}.body`) }];
-    if (no === "05") blocks.push({ kind: "list", items: HEALTH_RIGHTS.map((key) => t(legalCatalog, key)) });
-    return { no, title: t(legalCatalog, `legal.health.s${no}.title`), blocks };
-  });
-  return <NumberedSections sections={sections} />;
+  return (
+    <>
+      {HEALTH_SECTIONS.map((no) => {
+        const body = t(legalCatalog, `legal.health.s${no}.body`);
+        return (
+          <LegalSection no={no} title={t(legalCatalog, `legal.health.s${no}.title`)} key={no}>
+            {no === "02" ? <TellLine>{body}</TellLine> : <p>{body}</p>}
+            {no === "05" ? (
+              <Facts items={HEALTH_RIGHTS.map(([key, icon]) => ({ key, icon, text: t(legalCatalog, key) }))} />
+            ) : null}
+          </LegalSection>
+        );
+      })}
+    </>
+  );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { Facts, Spot, type FactItem } from "@/components/ui/kit";
 import type { RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
@@ -94,66 +95,89 @@ export function V4FailedScreen({
   const digKeepsFailing = dig !== null && run.keeps_failing === true;
   const keepsFailing = digRetry === "KEEPS_FAILING" || digKeepsFailing;
   const mapOffersTry = !digKeepsFailing && (digRetry === undefined || digRetry === "OFFER");
+  const foundId = useId();
+  const reason = dig !== null
+    ? digFailureMessage(run.terminal_reason, catalog, keepsFailing)
+    : (questionKeepsFailing
+      ? keepsFailingReason(run.terminal_reason, catalog)
+      : continuing ? continuingReason(run.terminal_reason, catalog) : null)
+      ?? runFailureMessage(run.terminal_reason, homeCatalog);
+  // MapFailed: what the person keeps and what was used, as short facts (k.facts) under the reason, the way on under them.
+  const facts: FactItem[] = [];
+  if (quotaKey !== null) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
+  if (dig === null) {
+    if (continuing && quotaSomeUsed(run)) facts.push({ key: "continue", icon: "refresh", text: <span className="m4DebFailedNote">{t(catalog, "v4.failed.continueLine")}</span> });
+    facts.push({
+      key: "again",
+      icon: "refresh",
+      text: (
+        <span className="m4DebFailedNote">
+          {t(catalog, continuing
+            ? (picksKept ? "v4.failed.changeQuestionNotePicks" : "v4.failed.changeQuestionNote")
+            : (picksKept ? "v4.debate.askAgainNote" : "v4.debate.askAgainNoteQuestion"))}
+        </span>
+      )
+    });
+  } else if (dig.backHref !== null && mapOffersTry) {
+    facts.push({ key: "back", icon: "refresh", text: <span className="m4DebFailedNote">{t(catalog, "v4.debate.digFailedBackNote")}</span> });
+  }
+  const askNewIsMain = dig !== null && dig.backHref === null;
   return (
-    <section className="v4Card v4DebStatus v4DebFailed">
-      <p className="v4Eyebrow">{t(catalog, dig === null ? "v4.debate.yourQuestion" : "v4.seed.yourDig")}</p>
-      <p className="v4Serif v4DebStatusQuestion">{ownWords(run.question_line)}</p>
-      <h1 className="v4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
-      <p>
-        {dig !== null
-          ? digFailureMessage(run.terminal_reason, catalog, keepsFailing)
-          : (questionKeepsFailing
-            ? keepsFailingReason(run.terminal_reason, catalog)
-            : continuing ? continuingReason(run.terminal_reason, catalog) : null)
-            ?? runFailureMessage(run.terminal_reason, homeCatalog)}
-      </p>
-      {questionKeepsFailing ? <p>{t(catalog, "v4.failed.keepsFailing")}</p> : null}
-      {digKeepsFailing ? <p>{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
-      {quotaKey === null ? null : <p>{t(catalog, quotaKey)}</p>}
-      {/* Decision 12: what the AIs found before an update stopped this debate stays readable here. */}
-      {run.found === undefined || run.found.length === 0 ? null : (
-        <section>
-          <h2>{t(catalog, "v4.debate.foundTitle")}</h2>
-          <ul>
-            {run.found.map((page) => (
-              <li key={page.url}>
-                <a className="v4Link" href={page.url} rel="noopener noreferrer" target="_blank">{page.title}</a>
-                {page.note === null ? null : <p data-ai-generated="true">{page.note}</p>}
-                {page.quotes.map((quote) => <blockquote key={quote}>{quote}</blockquote>)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {dig === null ? (
-        <div className="v4DebFailedAgain">
-          {continuing ? (
-            <>
-              <button type="button" className="v4Btn v4BtnPrimary v4DebFailedContinue" onClick={onContinue}>{t(catalog, "v4.failed.continue")}</button>
-              {continueNote}
-              {quotaSomeUsed(run) ? <p className="v4Muted v4DebFailedNote">{t(catalog, "v4.failed.continueLine")}</p> : null}
-            </>
-          ) : null}
-          <Link className={continuing ? "v4Btn" : "v4Btn v4BtnPrimary"} href={askAgainHref}>
-            {t(catalog, continuing || questionKeepsFailing ? "v4.failed.changeQuestion" : "v4.debate.askAgain")}
-          </Link>
-          <p className="v4Muted v4DebFailedNote">
-            {t(catalog, continuing
-              ? (picksKept ? "v4.failed.changeQuestionNotePicks" : "v4.failed.changeQuestionNote")
-              : (picksKept ? "v4.debate.askAgainNote" : "v4.debate.askAgainNoteQuestion"))}
-          </p>
-        </div>
-      ) : dig.backHref !== null ? (
-        <div className="v4DebFailedAgain">
-          <Link className="v4Btn v4BtnPrimary" href={dig.backHref}>{t(catalog, "v4.report.backToMap")}</Link>
-          {mapOffersTry ? <p className="v4Muted v4DebFailedNote">{t(catalog, "v4.debate.digFailedBackNote")}</p> : null}
-        </div>
-      ) : null}
-      <div className="v4DebStatusActions v4DebFailedLinks">
-        <Link className={dig !== null && dig.backHref === null ? "v4Btn v4BtnPrimary" : "v4Link v4DebFailedNew"} href={askHref}>
-          {t(catalog, "v4.debate.askNew")}
-        </Link>
+    // The wrapper adds no box (the page's one-thing column lays the two parts out); it keeps the failed page's hook around both.
+    <div className="mp-sFailed m4DebFailed">
+      <div className="stack g8 mp-sFailedQ">
+        <p className="sm mut m4Eyebrow">{t(catalog, dig === null ? "v4.debate.yourQuestion" : "v4.seed.yourDig")}</p>
+        <p className="q m4Serif m4DebStatusQuestion">{ownWords(run.question_line)}</p>
       </div>
-    </section>
+      <section className="says panel lg lit crest m4Card m4DebStatus">
+        <Spot icon="warn" kind="bad" />
+        <div className="saysT">
+          <h1 className="h-page m4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
+          <p className="t2">{reason}</p>
+          {questionKeepsFailing ? <p className="t2">{t(catalog, "v4.failed.keepsFailing")}</p> : null}
+          {digKeepsFailing ? <p className="t2">{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
+          {facts.length === 0 ? null : <Facts items={facts} />}
+          {/* Decision 12: what the AIs found before an update stopped this debate stays readable here. */}
+          {run.found === undefined || run.found.length === 0 ? null : (
+            <section className="stack g12 mp-sFound" aria-labelledby={foundId}>
+              <h2 className="h-sec" id={foundId}>{t(catalog, "v4.debate.foundTitle")}</h2>
+              <ul className="stack g12">
+                {run.found.map((page) => (
+                  <li key={page.url} className="stack g4">
+                    <a className="link m4Link" href={page.url} rel="noopener noreferrer" target="_blank">{page.title}</a>
+                    {page.note === null ? null : <p className="sm t2" data-ai-generated="true">{page.note}</p>}
+                    {page.quotes.map((quote) => <blockquote key={quote} className="sm t2 mp-sQuote">{quote}</blockquote>)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {/* The way on, and (Task 57g) the press's Undo note and its outcome right under it, in one part: when the note and
+              the button go, focus is held here, right before "Ask this again". */}
+          <div className="stack g12 mp-sAgain m4DebFailedAgain">
+            <div className="saysA">
+              {dig === null ? (
+                <>
+                  {continuing ? (
+                    <button type="button" className="btn cta m4Btn m4BtnPrimary m4DebFailedContinue" onClick={onContinue}>{t(catalog, "v4.failed.continue")}</button>
+                  ) : null}
+                  <Link className={continuing ? "btn out m4Btn" : "btn cta m4Btn m4BtnPrimary"} href={askAgainHref}>
+                    {t(catalog, continuing || questionKeepsFailing ? "v4.failed.changeQuestion" : "v4.debate.askAgain")}
+                  </Link>
+                </>
+              ) : dig.backHref !== null ? (
+                <Link className="btn m4Btn m4BtnPrimary" href={dig.backHref}>{t(catalog, "v4.report.backToMap")}</Link>
+              ) : null}
+              <span className="m4DebStatusActions m4DebFailedLinks">
+                <Link className={askNewIsMain ? "btn cta m4Btn m4BtnPrimary" : "link sm m4Link m4DebFailedNew"} href={askHref}>
+                  {t(catalog, "v4.debate.askNew")}
+                </Link>
+              </span>
+            </div>
+            {continuing ? continueNote : null}
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }

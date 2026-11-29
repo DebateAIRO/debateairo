@@ -52,7 +52,9 @@ describe("removing a sign-in method says Remove", () => {
     };
     const host = await render(<SecuritySettings client={client as never} catalog={settings} authCatalog={auth} publicCatalog={publicCatalog} locale="en" />);
     // The session list (empty here) keeps its own "Revoke"; every other removal reads "Remove".
-    const labels = [...host.querySelectorAll("button.setBtnRevoke")].map((button) => button.textContent);
+    // 2026-11-28 redesign: each removal is a small outlined button named for what it removes.
+    const named = settings["settings.security.removeNamed"].split("{method}")[0]!;
+    const labels = [...host.querySelectorAll("button")].filter((button) => button.getAttribute("aria-label")?.startsWith(named)).map((button) => button.textContent);
     expect(labels).toEqual(["Remove", "Remove", "Remove"]);
   });
 });
@@ -60,10 +62,13 @@ describe("removing a sign-in method says Remove", () => {
 describe("sign-in has one Can't sign in? entry", () => {
   it("opens three choices, each a link with one plain sentence", async () => {
     const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn() }} />);
-    const help = host.querySelector("details")!;
-    expect(help.querySelector("summary")?.textContent).toBe("Can't sign in?");
-    expect(help.open).toBe(false);
-    const choices = [...help.querySelectorAll("li")].map((item) => ({ href: item.querySelector("a")?.getAttribute("href"), sentence: item.querySelector("p")?.textContent ?? "" }));
+    // 2026-11-28 redesign: the entry is the design's fold (30-auth.js cant): its head a button that opens it, its
+    // choices route rows, each a link holding its words and the plain sentence under them.
+    const help = host.querySelector<HTMLElement>(".au-fold .fold")!;
+    const head = help.querySelector<HTMLButtonElement>(".foldH")!;
+    expect(head.textContent).toBe("Can't sign in?");
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    const choices = [...help.querySelectorAll(".au-routes a.rowLink")].map((item) => ({ href: item.getAttribute("href"), sentence: item.querySelector(".sm.t2")?.textContent ?? "" }));
     expect(choices.map((choice) => choice.href)).toEqual(["/reset-password", "/recover-authenticator", "/recover"]);
     for (const choice of choices) expect(choice.sentence.length).toBeGreaterThan(20);
     const outside = [...host.querySelectorAll("a")].filter((link) => !help.contains(link)).map((link) => link.getAttribute("href"));
@@ -89,8 +94,8 @@ describe("sign-in copy says what to do", () => {
 
   it("the recovery-code choice under Can't sign in?", async () => {
     const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn() }} />);
-    const recover = [...host.querySelectorAll("details li")].find((item) => item.querySelector("a")?.getAttribute("href") === "/recover");
-    expect(recover?.querySelector("p")?.textContent).toBe("Lost both your password and authenticator? Use a recovery code you saved, plus a link we email you.");
+    const recover = [...host.querySelectorAll(".au-fold .au-routes a.rowLink")].find((item) => item.getAttribute("href") === "/recover");
+    expect(recover?.querySelector(".sm.t2")?.textContent).toBe("Lost both your password and authenticator? Use a recovery code you saved, plus a link we email you.");
   });
 });
 

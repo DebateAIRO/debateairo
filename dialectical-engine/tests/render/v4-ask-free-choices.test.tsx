@@ -104,7 +104,7 @@ async function pressStart(): Promise<void> {
 }
 
 // Task 76 (read-d3): what the AIs get is what the question box says.
-const sentText = (page: HTMLDivElement): string => page.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")?.value ?? "";
+const sentText = (page: HTMLDivElement): string => page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")?.value ?? "";
 const sentLines = (page: HTMLDivElement): readonly string[] => sentText(page).split("\n\n")[1]?.split("\n") ?? [];
 const startName = () => CATALOG["v4.start.start"]!;
 const FREE_JOINED = "Free: up to 3 answers above, up to 3 paths below.";
@@ -115,9 +115,9 @@ describe("V4 step 2: the AI's questions, in the same look", () => {
   it("asks once with the question, shows each question with its answers and Other, and the purpose question last", async () => {
     const page = await atStepTwo("premium");
     expect(clarify.asked).toEqual([QUESTION]);
-    const labels = [...page.querySelectorAll('.v4AskBlock[role="group"] .v4AskLabel')].map((label) => label.textContent);
+    const labels = [...page.querySelectorAll('.a4AskBlock[role="group"] .a4AskLabel')].map((label) => label.textContent);
     expect(labels).toEqual(["Which region?", "Which years?", "What do you want it for?"]);
-    expect(page.querySelectorAll('.v4AskBlock[role="group"] .v4Chip')).toHaveLength(9);
+    expect(page.querySelectorAll('.a4AskBlock[role="group"] .ap-pill')).toHaveLength(9);
     // Task 76 (answer Q4): no "If the answers pull in different directions, what matters most to you?" box.
     expect(page.querySelector('[id$="-matters"]')).toBeNull();
   });
@@ -156,7 +156,7 @@ describe("V4 step 2: the AI's questions, in the same look", () => {
     const otherChips = [...page.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Other…");
     expect(otherChips).toHaveLength(3);
     await act(async () => otherChips[0]!.click());
-    const typed = page.querySelector('.v4AskInline input') as HTMLInputElement;
+    const typed = page.querySelector('.a4AskInline input') as HTMLInputElement;
     expect(sentLines(page)).toEqual([]);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(typed, "The  capital");
@@ -197,7 +197,7 @@ describe("V4 step 2: the AI's questions, in the same look", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(clarify.asked).toEqual([QUESTION]);
     expect(sentLines(page)).toEqual(["Which region? The north.", "What do you want it for? To teach."]);
-    await act(async () => page.querySelector<HTMLButtonElement>(".v4AskBack")!.click());
+    await act(async () => page.querySelector<HTMLButtonElement>(".a4AskBack")!.click());
     await type(page.querySelector("textarea") as HTMLTextAreaElement, "Should Bulgaria build more nuclear plants?");
     await press(CATALOG["v4.ask.continue"]!);
     await act(async () => { for (let tick = 0; tick < 6; tick += 1) await Promise.resolve(); });
@@ -205,12 +205,12 @@ describe("V4 step 2: the AI's questions, in the same look", () => {
     // Kept: "To teach", still offered under "What do you want it for?". Set aside: "The north", where "Which region?" was.
     expect(sentLines(page)).toEqual(["What do you want it for? To teach."]);
     expect(buttonNamed("To teach").getAttribute("aria-pressed")).toBe("true");
-    const aside = page.querySelector(".v4AskSetAside");
+    const aside = page.querySelector(".a4AskSetAside");
     expect(aside?.textContent).toContain("Set aside: The north");
-    expect(aside!.compareDocumentPosition(page.querySelector('.v4AskBlock[role="group"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(aside!.compareDocumentPosition(page.querySelector('.a4AskBlock[role="group"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // "Put it back": its own question comes back, answered, and its sentence goes back in the box.
     await press("Put it back");
-    expect(page.querySelector(".v4AskSetAside")).toBeNull();
+    expect(page.querySelector(".a4AskSetAside")).toBeNull();
     expect(buttonNamed("The north").getAttribute("aria-pressed")).toBe("true");
     expect(sentLines(page)).toEqual(["What do you want it for? To teach.", "Which region? The north."]);
   });
@@ -220,7 +220,7 @@ describe("V4 step 2 on every language", () => {
   // Task 76 (answer Q4): the "what matters most" box is gone; the answers go in the question and its purpose lines, no matters.
   it.each(["en", "ro", "de", "ar", "ja"])("%s: the step shows and the answers go in the question; no what-matters box (Q4), no own-angle box (decision 2)", async (locale) => {
     const page = await atStepTwo("premium", locale);
-    expect(page.querySelectorAll('.v4AskBlock[role="group"]')).toHaveLength(3);
+    expect(page.querySelectorAll('.a4AskBlock[role="group"]')).toHaveLength(3);
     expect(page.querySelector('[id$="-matters"]')).toBeNull();
     expect(page.querySelector('[id$="-angle"]')).toBeNull();
     expect(page.textContent).not.toContain("only on the English site");
@@ -238,11 +238,11 @@ describe("V4 step 2 never gets stuck", () => {
    * read-f5, read-f6): one calm status line says there is none; no heading, no honest note, no what-matters box (answer Q4).
    */
   function ownWordsOnly(page: HTMLDivElement) {
-    expect(page.querySelectorAll('.v4AskBlock[role="group"]')).toHaveLength(0);
+    expect(page.querySelectorAll('.a4AskBlock[role="group"]')).toHaveLength(0);
     expect(page.querySelector('[id$="-matters"]')).toBeNull();
     expect(page.querySelector('[id$="-angle"]')).toBeNull();
     expect(page.textContent).not.toContain(CATALOG["v4.read.honestNote"]);
-    expect(page.querySelector(".v4AskCard h2")).toBeNull();
+    expect(page.querySelector(".a4AskCard .a4AskSubTitle")).toBeNull();
     expect(page.querySelector('[role="status"]')?.textContent).toBe("No extra questions for this one.");
     expect(buttonNamed(startName()).disabled).toBe(false);
   }
@@ -278,8 +278,8 @@ describe("V4 step 2 never gets stuck", () => {
     clarify.consent = false;
     const page = await atStepTwo("premium");
     expect(clarify.asked).toEqual([]);
-    expect(page.querySelector(".v4AskReadTitle")).toBeNull();
-    const line = page.querySelector(".v4AskDeclined");
+    expect(page.querySelector(".a4AskReadTitle")).toBeNull();
+    const line = page.querySelector(".a4AskDeclined");
     expect(line?.textContent).toContain(CATALOG["v4.ask.consentDeclined"]);
     expect(buttonNamed(CATALOG["v4.ask.continue"]!).compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -287,18 +287,18 @@ describe("V4 step 2 never gets stuck", () => {
   it("no purpose question: the AI's other questions show", async () => {
     clarify.answer = async () => ({ source: "AI", questions: AI.questions });
     const page = await atStepTwo("premium");
-    expect(page.querySelectorAll('.v4AskBlock[role="group"]')).toHaveLength(2);
+    expect(page.querySelectorAll('.a4AskBlock[role="group"]')).toHaveLength(2);
   });
 
   // Task 76 (Step 1b, chat-one-place-for-answers): the note moved under the questions' heading.
   it("with questions, the note under the questions' heading says the owner's words, and Other's box its hint", async () => {
     const page = await atStepTwo("premium");
-    const heading = page.querySelector(".v4AskCard h2")!;
+    const heading = page.querySelector(".a4AskCard .a4AskSubTitle")!;
     expect(heading.textContent).toContain(CATALOG["v4.read.optionalTitle"]);
     expect(heading.nextElementSibling?.textContent).toBe("These would help us better understand your question");
     const other = [...page.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Other…")!;
     await act(async () => other.click());
-    expect(page.querySelector(".v4AskInline label")?.textContent).toBe("Your own extra clarification");
+    expect(page.querySelector(".a4AskInline label")?.textContent).toBe("Your own extra clarification");
   });
 });
 

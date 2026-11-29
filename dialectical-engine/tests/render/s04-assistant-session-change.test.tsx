@@ -286,8 +286,9 @@ async function sleepWakeRun(
   await send(panel, PENDING);
   expect(await until(() => api.calls.some((call) => call.url.endsWith("/messages"))), "in flight").toBe(true);
   composer().value = DRAFT;
-  // the reading position (PT2-N4): the pane scrolled to the middle; a browser resets it when the content goes
-  const pane = panel.querySelector<HTMLDivElement>(".supportChatScroll")!;
+  // the reading position (PT2-N4): the page scrolled to the middle (the redesign scrolls the page, not a pane); a
+  // browser resets it when the content goes
+  const pane = document.documentElement;
   let scrollTop = 0;
   Object.defineProperty(pane, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
   scrollTop = 321;
@@ -371,7 +372,7 @@ async function wakeWindow(api: Api, panel: HTMLElement, typeInWindow: boolean, r
   await pause(20);
   expect(panel.textContent, "nothing old in the window").not.toMatch(new RegExp(`${OLD}|${PENDING}|${REPLY}`, "u"));
   const buttons = [
-    ...panel.querySelectorAll<HTMLButtonElement>("button.supportSend, .supportSuggestions button, button.supportTopic, button.supportNewConversation")
+    ...panel.querySelectorAll<HTMLButtonElement>("button[data-support-send], [data-support-suggestions] button, button[data-support-topic], button[data-support-new]")
   ];
   expect(buttons.length, "the controls are rendered").toBeGreaterThan(6);
   expect(buttons.filter((button) => !button.disabled).map((button) => button.textContent), "every control busy").toEqual([]);
@@ -490,7 +491,7 @@ describe("S04-C3 the help panel and the layout guard follow a session change", (
     expect(panel.textContent).not.toContain(REPLY);
     expect(keyHoldsNoMessage()).toBe(true);
     expect(storedRaw() ?? "").not.toContain(REPLY);
-    const sendButton = panel.querySelector<HTMLButtonElement>("button.supportSend");
+    const sendButton = panel.querySelector<HTMLButtonElement>("button[data-support-send]");
     expect(sendButton?.disabled, "the composer is not left busy").toBe(false);
 
     // SD-N1: a session change that lands between a reply's DOM commit and that commit's write effect. The erase
@@ -733,7 +734,7 @@ describe("S04-C3 the help panel and the layout guard follow a session change", (
         expect(watched2.seen(), `${label}: not shown while unknown`).toBe(false);
         expect(storedRaw() ?? "", `${label}: untouched while unknown`).toContain(OLD);
         expect(writes, `${label}: nothing written while unknown`).toEqual([]);
-        expect(host2.querySelector<HTMLButtonElement>("button.supportSend")?.disabled, `${label}: busy`).toBe(true);
+        expect(host2.querySelector<HTMLButtonElement>("button[data-support-send]")?.disabled, `${label}: busy`).toBe(true);
         const postsBefore = unknown.calls.filter((call) => call.method === "POST").length;
         await send(host2, "first note words");
         await pause(50);
@@ -754,7 +755,7 @@ describe("S04-C3 the help panel and the layout guard follow a session change", (
             .toBe(true);
           expect(storedRaw(), `${label}: still stored`).toContain(OLD);
         }
-        expect(host2.querySelector<HTMLButtonElement>("button.supportSend")?.disabled, `${label}: usable once known`)
+        expect(host2.querySelector<HTMLButtonElement>("button[data-support-send]")?.disabled, `${label}: usable once known`)
           .toBe(false);
         expect(writes.filter((value) => (JSON.parse(value) as { identityBound: boolean }).identityBound !== signedInNow),
           `${label}: nothing ever written under the wrong identity`).toEqual([]);

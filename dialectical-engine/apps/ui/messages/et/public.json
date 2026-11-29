@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Avalik väitlus · autor {author} · avaldatud {date}",
   "public.badges.heading": "Märgid",
   "public.residualObjections.heading": "Allesjäänud vastuväited",
   "public.overview.verdictUnavailable": "OTSUS POLE SAADAVAL",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "Väitluses endas, kohas {pointer}",
   "public.moderation.place.UPDATE": "Panuses, kohas {pointer}",
   "public.moderation.place.REPORT": "Aruandes, kohas {pointer}",
-  "public.moderation.routes": "Selle otsuse vaidlustamiseks vastake meie e-kirjale või kirjutage kuue kuu jooksul aadressile office@dezbatere.ro: selle vaatab üle inimene, kes ei olnud otsusega seotud. Võite pöörduda ka sertifitseeritud vaidluste kohtuvälise lahendamise organi või kohtu poole."
+  "public.moderation.routes": "Selle otsuse vaidlustamiseks vastake meie e-kirjale või kirjutage kuue kuu jooksul aadressile office@dezbatere.ro: selle vaatab üle inimene, kes ei olnud otsusega seotud. Võite pöörduda ka sertifitseeritud vaidluste kohtuvälise lahendamise organi või kohtu poole.",
+  "public.header.byline": "Avalik väitlus, autor {author}, avaldatud {date}"
 }

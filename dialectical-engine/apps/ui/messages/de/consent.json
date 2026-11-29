@@ -3,13 +3,11 @@
   "consent.settings.hint": "Dieser Browser speichert nur, was Dialectical Engine zum Funktionieren braucht. Die vollständige Liste finden Sie hier jederzeit.",
   "consent.settings.button": "Was wir speichern",
   "consent.bar.label": "Cookie-Hinweis",
-  "consent.bar.eyebrow": "IHRE DATEN, TRANSPARENT DOKUMENTIERT",
   "consent.bar.title": "Wir speichern nur, was für den Betrieb erforderlich ist.",
   "consent.bar.body": "13 Cookies und 8 Einträge im Speicher Ihres Browsers, jeder davon für das Funktionieren von Dialectical Engine nötig. Nichts Optionales, nichts wird mit anderen geteilt.",
   "consent.bar.acknowledge": "Verstanden",
   "consent.bar.whatWeStore": "Was wir speichern",
   "consent.link.cookiePolicy": "Cookie-Richtlinie",
-  "consent.preferences.eyebrow": "WAS WIR SPEICHERN",
   "consent.preferences.title": "Cookies und Browserspeicher",
   "consent.preferences.lede": "21 Einträge, jeder für das Funktionieren des Dienstes nötig. Nichts davon ist optional, und nichts wird mit anderen geteilt.",
   "consent.preferences.privacyNotice": "Datenschutzerklärung",
@@ -17,5 +15,8 @@
   "consent.policy.questions": "Fragen:",
   "consent.policy.gateHint": "Scrollen Sie bis zum Ende der Datenschutzerklärung, um fortzufahren.",
   "consent.policy.gateOpened": "Sie haben das Ende erreicht. Sie können jetzt fortfahren.",
-  "consent.policy.acknowledge": "Ich habe sie gelesen"
+  "consent.policy.acknowledge": "Ich habe sie gelesen",
+  "consent.preferences.factCount": "21 Einträge, jeder für das Funktionieren des Dienstes nötig.",
+  "consent.preferences.factNothing": "Nichts davon ist optional, und nichts wird mit anderen geteilt.",
+  "consent.preferences.lasts": "Laufzeit"
 }

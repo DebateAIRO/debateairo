@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Muu vastus…",
   "newDebate.askText.otherLabel": "Teie enda täiendav selgitus",
   "newDebate.askText.matters": "Kui vastused lähevad eri suundades, on mulle kõige olulisem: {matters}",
-  "newDebate.freePublicNotice": "Tasuta paketis on teie küsimus ja selle väitlus avalikud. Ärge lisage isikuandmeid."
+  "newDebate.freePublicNotice": "Tasuta paketis on teie küsimus ja selle väitlus avalikud. Ärge lisage isikuandmeid.",
+  "newDebate.redirectingToLogIn": "Teid suunatakse sisselogimisele…",
+  "newDebate.continueToLogIn": "Jätkake sisselogimist"
 }

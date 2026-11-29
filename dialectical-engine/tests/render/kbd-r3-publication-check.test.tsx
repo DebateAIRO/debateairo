@@ -57,7 +57,8 @@ describe("the security check on the Visibility card takes focus when it opens", 
     // Focusable by script only: the region is not a Tab stop of its own.
     expect(region!.tabIndex).toBe(-1);
     const after = tabStops().find((node) => region!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(after?.textContent).toBe(auth["auth.security.passwordMethod"]);
+    // The catalogue joins the way's two parts with a middle dot; the redesign's check draws them with a comma.
+    expect(after?.textContent).toBe(auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "));
     expect(region!.contains(after!)).toBe(true);
   });
 

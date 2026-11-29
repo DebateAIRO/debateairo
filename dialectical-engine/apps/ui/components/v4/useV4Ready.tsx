@@ -145,16 +145,16 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
   const [cardFocus, setCardFocus] = useState(0);
   useEffect(() => {
     if (cardFocus === 0) return;
-    document.querySelector<HTMLElement>(".v4AnswerCard .v4AnswerHead .v4Eyebrow")?.focus();
+    document.querySelector<HTMLElement>(".m4AnswerCard .m4AnswerHead .m4Eyebrow")?.focus();
   }, [cardFocus]);
 
   // The soft highlight on the place just opened: its card on the map, its heading, and the main answer for the question.
   useEffect(() => {
     if (flash === null) return;
     const targets: Element[] = [];
-    const card = document.querySelector(".v4DebMapCol [aria-current='true']");
-    const heading = document.querySelector(".v4PanelH2");
-    const main = flash.stop === "root" ? document.querySelector(".v4AnswerCard") : null;
+    const card = document.querySelector(".m4DebMapCol [aria-current='true']");
+    const heading = document.querySelector(".m4PanelH2");
+    const main = flash.stop === "root" ? document.querySelector(".m4AnswerCard") : null;
     for (const target of [main, card, heading]) {
       if (target === null) continue;
       targets.push(target);
@@ -307,7 +307,7 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
   const underCrumbs = (
     <>
       {sinceWord === undefined ? null : (
-        <p className="v4PanelSince">{t(catalog, "v4.panel.sinceLastLooked", { result: t(catalog, `v4.digsDid.result.${sinceWord}`) })}</p>
+        <p className="sm t2 m4PanelSince">{t(catalog, "v4.panel.sinceLastLooked", { result: t(catalog, `v4.digsDid.result.${sinceWord}`) })}</p>
       )}
       {input.phone ? null : tourBar}
     </>
