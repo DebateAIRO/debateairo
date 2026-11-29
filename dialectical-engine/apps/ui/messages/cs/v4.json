@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Přečíst první odpověď",
   "v4.public.pathOwnWords": "Napsala osoba, která otázku položila",
   "v4.public.digPaths": "Cesty z tohoto hlubšího zkoumání",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Z hlubšího zkoumání, které spustil(a) {name}",
   "v4.public.digFromGone": "Z hlubšího zkoumání přispěvatele",
   "v4.public.digFromAnother": "Z jiného hlubšího zkoumání",

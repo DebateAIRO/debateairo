@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Læs det første svar",
   "v4.public.pathOwnWords": "Skrevet af den, der stillede spørgsmålet",
   "v4.public.digPaths": "Argumentstier fra denne fordybelse",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Fra en fordybelse af {name}",
   "v4.public.digFromGone": "Fra en bidragyders fordybelse",
   "v4.public.digFromAnother": "Fra en anden fordybelse",

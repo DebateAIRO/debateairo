@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Preberite prvi odgovor",
   "v4.public.pathOwnWords": "Napisala oseba, ki je postavila vprašanje",
   "v4.public.digPaths": "Poti iz te poglobitve",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Iz poglobitve osebe {name}",
   "v4.public.digFromGone": "Iz poglobitve sodelujoče osebe",
   "v4.public.digFromAnother": "Iz druge poglobitve",

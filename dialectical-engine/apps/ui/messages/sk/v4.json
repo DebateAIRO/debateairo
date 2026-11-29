@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Prečítať prvú odpoveď",
   "v4.public.pathOwnWords": "Napísal autor otázky",
   "v4.public.digPaths": "Cesty z tohto prehĺbenia",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Z prehĺbenia (autor: {name})",
   "v4.public.digFromGone": "Z prehĺbenia prispievateľa",
   "v4.public.digFromAnother": "Z iného prehĺbenia",

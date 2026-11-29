@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Διαβάστε την πρώτη απάντηση",
   "v4.public.pathOwnWords": "Γράφτηκε από το άτομο που έκανε την ερώτηση",
   "v4.public.digPaths": "Διαδρομές από αυτή την εμβάθυνση",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Από την εμβάθυνση που έκανε {name}",
   "v4.public.digFromGone": "Από την εμβάθυνση ενός συνεισφέροντα",
   "v4.public.digFromAnother": "Από άλλη εμβάθυνση",

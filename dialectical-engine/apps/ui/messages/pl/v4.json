@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Przeczytaj pierwszą odpowiedź",
   "v4.public.pathOwnWords": "Napisane przez osobę, która zadała pytanie",
   "v4.public.digPaths": "Ścieżki z tego pogłębienia",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Z pogłębienia: {name}",
   "v4.public.digFromGone": "Z pogłębienia współtwórcy",
   "v4.public.digFromAnother": "Z innego pogłębienia",

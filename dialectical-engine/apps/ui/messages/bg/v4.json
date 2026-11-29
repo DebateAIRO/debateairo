@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Прочетете първия отговор",
   "v4.public.pathOwnWords": "Написано от човека, който зададе въпроса",
   "v4.public.digPaths": "Пътища от това задълбочаване",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "От задълбочаването на {name}",
   "v4.public.digFromGone": "От задълбочаване на участник",
   "v4.public.digFromAnother": "От друго задълбочаване",

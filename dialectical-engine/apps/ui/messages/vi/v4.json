@@ -725,6 +725,7 @@
   "v4.public.firstAnswer": "Đọc câu trả lời đầu tiên",
   "v4.public.pathOwnWords": "Do người đặt câu hỏi viết",
   "v4.public.digPaths": "Các nhánh từ lần đào sâu này",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Từ lần đào sâu của {name}",
   "v4.public.digFromGone": "Từ lần đào sâu của một người đóng góp",
   "v4.public.digFromAnother": "Từ một lần đào sâu khác",

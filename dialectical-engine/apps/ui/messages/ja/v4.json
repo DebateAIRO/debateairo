@@ -725,6 +725,7 @@
   "v4.public.firstAnswer": "最初の回答を読む",
   "v4.public.pathOwnWords": "質問者が書いたもの",
   "v4.public.digPaths": "この掘り下げの道筋",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "{name}の掘り下げより",
   "v4.public.digFromGone": "投稿者の掘り下げより",
   "v4.public.digFromAnother": "別の掘り下げより",

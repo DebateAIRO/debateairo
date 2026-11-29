@@ -55,6 +55,15 @@ export function howSureKeys(counts: TrustCounts, unchecked = 0): readonly string
   return keys;
 }
 
+/**
+ * The "How sure" sentence of an answer that has its own trust word (a path debate's `main_trust`, worked out by the weakest-path
+ * rule): that word alone ("Still argued."). It stands in for the count of the points, whose majority can say "Mostly sure" while
+ * the answer itself is still argued.
+ */
+export function answerSureKey(word: TrustWord): string {
+  return MAIN_KEYS[word].all;
+}
+
 // ── dig-d4 / journey-f11: what a finished dig did ──────────────────────────────────────────────────────────────────
 
 /** journey-f11 (3 Nov): the three result tags; "Still open" is gone (it read like "Still argued" and "Open"). */

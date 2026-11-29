@@ -8,8 +8,8 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
-import { cardLabel } from "@/lib/v4/mapLooks";
-import { publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
+import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { pointPointer, publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
 import type { PublicPathView } from "@/lib/v4/publicPage";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion, type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
@@ -74,6 +74,11 @@ type V4PublicPageProps = Readonly<{
   reviewDoors?: Readonly<{ onDetails: () => void; onRead: (nodeId: string) => void }>;
 }>;
 
+/** A text the AIs wrote as paragraphs (a blank line between them), each paragraph once, empty ones left out. */
+function paragraphsOf(text: string): string[] {
+  return text.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);
+}
+
 /** The AI-text marks for a piece of text in the debate's language. */
 function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; lang: string; dir: "auto" }> {
   return { "data-ai-generated": "true", lang: storyLocale, dir: "auto" };
@@ -87,6 +92,36 @@ function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
 /** "How sure: …" over the large bar (kit.howSure): the sentence in words, never a count (map-f8, map-f28). */
 function PublicHowSure({ counts, unchecked, catalog }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog }>) {
   return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked)} shares={shadesOf(counts)} />;
+}
+
+/**
+ * "How sure" beside the answer. The answer's own words lead: a path debate's own trust word for its answer (`branches.main_trust`, the
+ * weakest-path rule, as the owner's map says it) and the storyteller's own sentence on how sure the answer is. The count of the points
+ * (howSureSentence) speaks for the answer only when the debate has neither: a majority of agreed points can read "Mostly sure" over an
+ * answer that is still argued. The bar and its key stay whenever the published tree has checked points.
+ */
+function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; catalog: MessageCatalog; storyLocale: string }>) {
+  const word = map.mainTrust ?? null;
+  const confidence = map.confidence?.trim() ?? "";
+  const story = confidence.length > 0 ? <p className="t2" {...aiText(storyLocale)} data-public-confidence>{confidence}</p> : null;
+  const key = words ? (
+    <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
+  ) : null;
+  if (word === null && story === null) return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} />{key}</> : null;
+  return (
+    <>
+      {word === null ? null : (
+        <div className="howSure" data-public-how-sure={word}>
+          <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{t(catalog, answerSureKey(word))}</span></p>
+          {words ? <Mix {...shadesOf(map.counts)} /> : null}
+        </div>
+      )}
+      {story}
+      {word === null && words ? <Mix {...shadesOf(map.counts)} /> : null}
+      {key}
+    </>
+  );
 }
 
 /** The paths whose cards the address opens: `?path=<id>`, or the path that holds the dig box `?dig=<ref>` names (the way back after signing in). */
@@ -217,10 +252,12 @@ function PublicAnswer({ debate, map, catalog, storyCatalog, storyLocale, locale 
   return (
     <>
       <div className="pd-contents" data-public-main-update>
+        {/* The updated answer is whole paragraphs, not a headline: the section keeps one heading of its own, for the page's outline. */}
+        <h2 className="sr">{t(catalog, "v4.mainAnswer.title")}</h2>
         <div className="pd-contents" data-ai-generated="true" lang={storyLocale}>
-          {update.segments.map((segment, at) => (at === 0
-            ? <h2 key={at} className="pd-ansH" dir="auto">{segment.text}</h2>
-            : <p key={at} className="lead t2" dir="auto">{segment.text}</p>))}
+          {update.segments.flatMap((segment, at) => paragraphsOf(segment.text).map((paragraph, line) => (
+            <p key={`${at}:${line}`} className={at === 0 ? "lead" : "lead t2"} dir="auto">{paragraph}</p>
+          )))}
         </div>
         <p className="sm mut">
           {t(catalog, "v4.public.mainUpdated", { date: formatDate(locale, update.updated_at, { year: "numeric", month: "long", day: "numeric" }) })}
@@ -263,14 +300,18 @@ function Sides({ forSide, againstSide, catalog, publicCatalog, storyLocale, onRe
 }
 
 /** One open question: its kind in the site's words, the star's words when it carries the star, and its text as the AIs wrote it. */
-function OpenLine({ question, catalog, storyLocale }: Readonly<{ question: V4OpenQuestion; catalog: MessageCatalog; storyLocale: string }>) {
+function OpenLine({ question, catalog, storyLocale, pointer = false }: Readonly<{
+  question: V4OpenQuestion; catalog: MessageCatalog; storyLocale: string;
+  /** The page already shows this question's whole text (a still-argued point, under "What we found"): only a short pointer to it here. */
+  pointer?: boolean;
+}>) {
   return (
     <li className="stack g4" data-public-open={question.id}>
       <span className="sm mut">{t(catalog, `v4.map.openKind.${question.kind}`)}</span>
       {question.star ? (
         <span className="sm b" data-public-star><span className="pd-star" aria-hidden="true">★</span> {t(catalog, "v4.map.starHint")}</span>
       ) : null}
-      <p {...aiText(storyLocale)}>{question.text}</p>
+      <p {...aiText(storyLocale)} {...(pointer ? { "data-public-open-pointer": "" } : {})}>{pointer ? pointPointer(question.text) : question.text}</p>
     </li>
   );
 }
@@ -432,13 +473,18 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
     </>
   );
   const found = checked ? <PublicFound points={path.points} level={publicDebateLevel(props.debate)} catalog={catalog} locale={locale} /> : null;
+  // The open questions that are this path's own points, by the id publicMap gives them ("p:" and the point's id).
+  const foundIds = new Set(path.points.filter((point) => point.trust !== null).map((point) => `p:${point.id}`));
   const dig = (
     <>
       {path.open.length > 0 ? (
         <>
           <h4 className="h-sec">{t(catalog, "v4.panel.whereToDig")}</h4>
           <ul className="stack g12">
-            {path.open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
+            {/* A still-argued point is both a finding and a place to dig: "What we found" holds its whole text, so here it is a pointer. */}
+            {path.open.map((question) => (
+              <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} pointer={found !== null && foundIds.has(question.id)} />
+            ))}
           </ul>
         </>
       ) : null}
@@ -611,16 +657,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             <PublicAnswer debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} locale={locale} />
           </div>
           <div className="pd-ansR">
-            {words ? (
-              <>
-                <PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} />
-                <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-                  argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
-              </>
-            ) : map.confidence !== null && map.confidence.trim().length > 0 ? (
-              // Without a published tree there is no bar: the storyteller's own plain sentence says how sure the answer is.
-              <p className="t2" {...aiText(storyLocale)}>{map.confidence}</p>
-            ) : null}
+            <AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />
           </div>
         </div>
         {hasSides || map.open.length > 0 ? (

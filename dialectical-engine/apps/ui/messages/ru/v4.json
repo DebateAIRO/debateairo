@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Читать первый ответ",
   "v4.public.pathOwnWords": "Написано тем, кто задал вопрос",
   "v4.public.digPaths": "Пути из этого разбора",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Из разбора пользователя {name}",
   "v4.public.digFromGone": "Из разбора участника",
   "v4.public.digFromAnother": "Из другого разбора",

@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Прочитати першу відповідь",
   "v4.public.pathOwnWords": "Написано тим, хто ставив запитання",
   "v4.public.digPaths": "Шляхи з цього поглиблення",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "З поглиблення (автор: {name})",
   "v4.public.digFromGone": "З поглиблення учасника",
   "v4.public.digFromAnother": "З іншого поглиблення",

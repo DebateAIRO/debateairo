@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "İlk yanıtı okuyun",
   "v4.public.pathOwnWords": "Soruyu soran kişi tarafından yazıldı",
   "v4.public.digPaths": "Bu derinlemesine incelemeden çıkan yollar",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "{name} adlı kişinin derinlemesine incelemesinden",
   "v4.public.digFromGone": "Katkıda bulunan birinin derinlemesine incelemesinden",
   "v4.public.digFromAnother": "Başka bir derinlemesine incelemeden",

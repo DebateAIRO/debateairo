@@ -755,6 +755,7 @@
   "v4.public.firstAnswer": "Skaityti pirmąjį atsakymą",
   "v4.public.pathOwnWords": "Parašė klausimą uždavęs asmuo",
   "v4.public.digPaths": "Šio gilinimosi kryptys",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Iš gilinimosi, kurį atliko {name}",
   "v4.public.digFromGone": "Iš bendraautorio gilinimosi",
   "v4.public.digFromAnother": "Iš kito gilinimosi",

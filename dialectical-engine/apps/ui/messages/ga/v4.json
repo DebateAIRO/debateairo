@@ -765,6 +765,7 @@
   "v4.public.firstAnswer": "Léigh an chéad fhreagra",
   "v4.public.pathOwnWords": "Scríofa ag an duine a chuir an cheist",
   "v4.public.digPaths": "Cosáin ón tochailt seo",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Ó thochailt le {name}",
   "v4.public.digFromGone": "Ó thochailt le rannpháirtí",
   "v4.public.digFromAnother": "Ó thochailt eile",

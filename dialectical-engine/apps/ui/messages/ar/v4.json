@@ -775,6 +775,7 @@
   "v4.public.firstAnswer": "اقرأ الإجابة الأولى",
   "v4.public.pathOwnWords": "كتبه صاحب السؤال",
   "v4.public.digPaths": "مسارات من هذا التعمّق",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "من تعمّق {name}",
   "v4.public.digFromGone": "من تعمّق أحد المساهمين",
   "v4.public.digFromAnother": "من تعمّق آخر",

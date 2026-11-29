@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Leer la primera respuesta",
   "v4.public.pathOwnWords": "Escrito por quien preguntó",
   "v4.public.digPaths": "Caminos de esta indagación",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "De la indagación de {name}",
   "v4.public.digFromGone": "De la indagación de un colaborador",
   "v4.public.digFromAnother": "De otra indagación",

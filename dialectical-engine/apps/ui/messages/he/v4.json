@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "קריאת התשובה הראשונה",
   "v4.public.pathOwnWords": "נכתב בידי מי ששאל",
   "v4.public.digPaths": "מסלולים מההעמקה הזו",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "מתוך ההעמקה של {name}",
   "v4.public.digFromGone": "מתוך העמקה של תורם",
   "v4.public.digFromAnother": "מתוך העמקה אחרת",
