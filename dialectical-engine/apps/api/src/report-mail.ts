@@ -43,9 +43,9 @@ export type ReportMailPorts = Readonly<{
 }>;
 
 /** A file that could not be made is tried again on the next tries; from this try on the mail goes with the link alone. */
-export const REPORT_MAIL_PDF_TRIES = 2;
+const REPORT_MAIL_PDF_TRIES = 2;
 /** Mails one pass claims; each makes one PDF, one after another. */
-export const REPORT_MAIL_BATCH = 5;
+const REPORT_MAIL_BATCH = 5;
 
 type Attachment = Readonly<{ kind: "ATTACHED"; attachment: MailAttachment }> | Readonly<{ kind: "MISSING"; why: "LANGUAGE" | "SIZE" | "FAILED" }>;
 

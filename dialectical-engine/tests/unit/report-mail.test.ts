@@ -10,7 +10,7 @@ import { encrypt, generateDek } from "@debateai/crypto";
 import { mailAttachmentFactsOf, renderMail } from "@debateai/mail-templates";
 import type { ReportMailClaim, ReportMailOutcome, ReportMailSettled, ReportMailWish } from "@debateai/db";
 import { MAIL_ATTACHMENTS_MAX_BYTES, MemoryTemplatedMailSender, type TemplatedMail } from "../../apps/api/src/mail-channel.js";
-import { REPORT_MAIL_PDF_TRIES, ReportMailReconciler, reportMailParams, type ReportForMail, type ReportMailPorts } from "../../apps/api/src/report-mail.js";
+import { ReportMailReconciler, reportMailParams, type ReportForMail, type ReportMailPorts } from "../../apps/api/src/report-mail.js";
 import { reportPdfMaker, type ReportPdf, type ReportPdfMaker, type ReportPdfWorker } from "../../apps/api/src/report-pdf.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -117,7 +117,7 @@ describe("the report by email: the sweep", () => {
     expect(textOf(mail)).toContain("The PDF is too large to send by email, so this email carries only the link to your report.");
   });
 
-  it("a PDF that cannot be made waits for the next try; from the last try the mail goes with the link alone", async () => {
+  it("a PDF that cannot be made waits for the next try; from the second try the mail goes with the link alone", async () => {
     const failing: ReportPdfMaker = async () => { throw new Error("REPORT_PDF_FAILED"); };
     const first = repositoryOf({ attempts: 0 });
     const firstSweep = sweepOf({ repository: first.repository, makePdf: failing });
@@ -125,7 +125,7 @@ describe("the report by email: the sweep", () => {
     expect(first.completed).toEqual(["RETRY"]);
     expect((firstSweep.channel as MemoryTemplatedMailSender).messages).toEqual([]);
     expect(firstSweep.log).toEqual(["[REPORT_MAIL_PDF_FAILED]"]);
-    const last = repositoryOf({ attempts: REPORT_MAIL_PDF_TRIES - 1 });
+    const last = repositoryOf({ attempts: 1 });
     const lastSweep = sweepOf({ repository: last.repository, makePdf: failing });
     expect(await lastSweep.reconciler.reconcile()).toBe(1);
     expect(textOf((lastSweep.channel as MemoryTemplatedMailSender).messages[0]!.mail))

@@ -25,7 +25,7 @@ export type ReportPdf =
 export type ReportPdfMaker = (input: ReportPdfInput) => Promise<ReportPdf>;
 
 /** Past this a file is given up and its thread ended: the download's own limit for one report. */
-export const REPORT_PDF_DEADLINE_MS = 120_000;
+const REPORT_PDF_DEADLINE_MS = 120_000;
 
 /**
  * The website's report worker, found from the working directory the way the website finds it (no machine path): the API runs
