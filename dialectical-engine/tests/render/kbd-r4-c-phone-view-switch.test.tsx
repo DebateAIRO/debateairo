@@ -9,9 +9,8 @@ import { debateDetailFromRunProjection } from "../../apps/ui/lib/v3/adapter.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 
 /**
- * Keyboard audit round 4 (2026-11-12), C2: at 640px and below the Tree / Map / Split / Thread switch is drawn on its
- * own row under the header's other controls (globals.css: `.debateTopBar .segment { order: 10 }`), so Tab must reach
- * it after them, not between the scoring pill and the account menu. On a computer it keeps its place in the row.
+ * Keyboard audit round 4 (2026-11-12), C2: Tab reaches the Tree / Thread / Split / Map switch where it is drawn. In
+ * the redesign that is the page's own tab bar, the same place at every width.
  */
 const RUN = "22222222-2222-4222-8222-222222222222";
 
@@ -194,39 +193,34 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("C2: Tab reaches the view switch where it is drawn", () => {
-  it("on a computer the switch sits between the scoring pill and the account menu, as drawn", async () => {
+// The redesign (build/app/screens/15-classic.js `bar`): the four views are a tab bar of the page itself, under the
+// answer and right before the view they switch, at every width. The head row's tools (Honesty, Export, How it works)
+// come before them in the page as on the screen, so Tab meets the tabs where they are seen, on a phone too.
+describe("C2: Tab reaches the view tabs where they are drawn", () => {
+  const tabsOf = (page: HTMLElement) => page.querySelector<HTMLElement>('.cl-bar [role="group"][aria-label="View"]')!;
+
+  it.each([false, true])("phone %s: after the head row, right before the view they switch", async (phone) => {
+    mocks.phone = phone;
     const page = await mount();
-    const pill = page.querySelector(".debateScoringPill")!;
-    expect(before(pill, viewSwitch(page))).toBe(true);
-    expect(before(viewSwitch(page), summary(page))).toBe(true);
-    expect(before(viewSwitch(page), inline(page))).toBe(true);
+    const tabs = tabsOf(page);
+    expect(tabs).not.toBeNull();
+    expect(before(page.querySelector("header.cl-head")!, tabs)).toBe(true);
+    const view = page.querySelector('section[aria-label="Tree"]')!;
+    expect(view).not.toBeNull();
+    expect(before(tabs, view)).toBe(true);
   });
 
-  it("on a phone it comes after every control of the row above it, the ⋯ menu included", async () => {
-    mocks.phone = true;
-    const page = await mount();
-    const row = page.querySelector(".debateTopControlRow")!;
-    const stops = [...row.querySelectorAll<HTMLElement>("a[href], button, summary, select, [tabindex]")]
-      .filter((element) => element.closest(".debateUtilityActions, .debateOverflowMenu") === null);
-    const firstSwitchButton = viewSwitch(page).querySelector("button")!;
-    expect(stops.at(-viewSwitch(page).querySelectorAll("button").length)).toBe(firstSwitchButton);
-    expect(before(summary(page), viewSwitch(page))).toBe(true);
-  });
-
-  it.each([[false, true], [true, false]])("crossing the phone width (phone %s -> %s) keeps focus on the same view button", async (from, to) => {
+  it.each([[false, true], [true, false]])("crossing the phone width (phone %s -> %s) leaves focus on the same tab", async (from, to) => {
     mocks.phone = from;
     const page = await mount();
-    const tree = [...viewSwitch(page).querySelectorAll<HTMLElement>("button")].find((button) => button.textContent === "Tree")!;
+    const tree = [...tabsOf(page).querySelectorAll<HTMLElement>("button")].find((button) => button.textContent === "Tree")!;
     act(() => tree.focus());
     await setPhone(to);
-    expect(before(summary(page), viewSwitch(page))).toBe(to);
-    expect(document.activeElement?.textContent).toBe("Tree");
-    expect(viewSwitch(page).contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(tree);
   });
 
-  it("the stylesheet still draws the switch on its own row at 640px and below (so the first paint matches)", () => {
-    const css = readFileSync(`${process.cwd()}/apps/ui/app/globals.css`, "utf8");
-    expect(css).toMatch(/\.debateTopBar \.segment \{\s*order: 10;\s*flex: 1 1 100%;/);
+  it("the stylesheet keeps the tabs in the page's flow at phone width, the unchosen ones without their pictures", () => {
+    const css = readFileSync(`${process.cwd()}/apps/ui/app/design/screens/15-classic.css`, "utf8");
+    expect(css).toMatch(/@media \(max-width:759px\)\{[\s\S]*?\.cl-bar \.tab:not\(\.on\) svg\{display:none\}/);
   });
 });

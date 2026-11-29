@@ -6,6 +6,7 @@ import { contractClient } from '@/lib/api';
 import { endSession, type EndSessionClient } from '@/lib/endSession';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
+import { I } from '@/components/ui/kit';
 /**
  * V4 screen review (ask-d6 A, 3 Nov 2026): the V4 header keeps this one menu (its keyboard, focus and sign-out rules) with
  * its own trigger, items and words. Every part left out is the site's own: the "Account" button, Account and Security, "Log out".
@@ -107,13 +108,14 @@ export function AccountMenu({ authenticated, catalog: provided, client = contrac
         items[next]?.focus();
     }}>
         <button ref={trigger} type="button" className={look?.trigger?.className ?? 'btn'} aria-label={look?.trigger === undefined ? undefined : menuLabel} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => { if (open) close(); else setOpen(true); }}>{look?.trigger?.content ?? t(catalog, 'chrome.account')}</button>
-        {open ? createPortal(<div ref={panel} style={{position: 'fixed', top: position.top, left: position.left, right: 'auto', bottom: 'auto', width: position.width}} id={id} role="menu" aria-label={menuLabel} className="accountMenuPanel">
+        {open ? createPortal(<div ref={panel} style={{position: 'fixed', top: position.top, left: position.left, right: 'auto', bottom: 'auto', width: position.width}} id={id} role="menu" aria-label={menuLabel} className={look?.items === undefined ? "pop accountMenuPanel" : "pop menuPop crest accountMenuPanel"}>
             {look?.items === undefined ? <>
                 <a role="menuitem" href="/settings" onClick={() => close(false)}>{t(catalog, 'chrome.account')}</a>
                 <a role="menuitem" href="/settings/security" onClick={() => close(false)}>{t(catalog, 'chrome.security')}</a>
             </> : look.items(close)}
-            <button role="menuitem" type="button" data-account-logout disabled={busy} onClick={() => void logout()}>{look?.logoutLabel ?? t(catalog, 'chrome.logout')}</button>
-            {error ? <p role="alert">{t(catalog, 'chrome.accountError')}</p> : null}
+            {look?.items === undefined ? null : <hr className="hr" aria-hidden="true" />}
+            <button role="menuitem" type="button" data-account-logout disabled={busy} onClick={() => void logout()}>{look?.items === undefined ? null : <I.out />}{look?.logoutLabel ?? t(catalog, 'chrome.logout')}</button>
+            {error ? <p role="alert" className="err">{t(catalog, 'chrome.accountError')}</p> : null}
         </div>, document.body) : null}
     </div>;
 }

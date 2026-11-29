@@ -1081,5 +1081,15 @@
   "v4.digPaths.overlapCombine": "Comhcheangail",
   "v4.digPaths.keepApart": "Coinnigh ar leith",
   "v4.digPaths.full": "Fiosraíonn tochailt suas le 7 gcosán. Comhcheangail dhá cheann de do roghanna, nó bain ceann amach.",
-  "v4.digPaths.ownTooLong": "Tá do thuairim rófhada do chosán. Coinnigh faoi 1,000 carachtar í."
+  "v4.digPaths.ownTooLong": "Tá do thuairim rófhada do chosán. Coinnigh faoi 1,000 carachtar í.",
+  "v4.report.onThisPage": "Ar an leathanach seo",
+  "v4.report.asideLabel": "An tuarascáil seo",
+  "v4.investigation.versionWrittenLine": "Leagan {n}, scríofa {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Suas le {percent}% de chuóta an lae inniu. Is féidir leat do thuarascáil a chríochnú fós.",
+  "v4.dig.shareLine.PERSON_WEEK": "Suas le {percent}% de chuóta na seachtaine seo. Is féidir leat do thuarascáil a chríochnú fós.",
+  "v4.dig.shareLine.PERSON_MONTH": "Suas le {percent}% de chuóta na míosa seo. Is féidir leat do thuarascáil a chríochnú fós.",
+  "v4.public.ownKnowledge": "Ó eolas na samhlacha IS féin, seiceáilte ag an dara samhail IS",
+  "v4.public.signedOut.logIn": "Sínigh isteach",
+  "v4.public.source.opens": "Osclaítear i gcluaisín nua",
+  "v4.public.openQuestions": "Ceisteanna oscailte"
 }

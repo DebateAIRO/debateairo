@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ContractHttpError, type BillingCurrency, type ContractClient } from "@debateai/contract";
 import { contractClient } from "@/lib/api";
-import { formatLongDate, formatMoney, planName } from "@/lib/billing/format";
+import { allowanceText, formatLongDate, formatMoney, planName } from "@/lib/billing/format";
+import { CardGo, I, Note, Says, Spinner, Tile, cx, type IconName } from "@/components/ui/kit";
 import type { PaidPlanId } from "@/lib/billing/plans";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { COMPANY } from "@/lib/legal/pages";
@@ -176,6 +177,21 @@ function withdrawFailureWords(failure: unknown): FailureWords {
   return Object.freeze({ key: "billing.subscription.actionFailed", reload: true });
 }
 
+/** Stands for `{plan}` in "Plan: {plan}", so the design can set the plan's name apart from its label. */
+const PLAN_MARK = "\u0001";
+function splitAround(text: string): readonly [string, string] {
+  const [before = "", after = ""] = text.split(PLAN_MARK);
+  return [before, after];
+}
+/**
+ * A confirmation that opens with its question ("Cancel your plan? You keep it until …"): the design sets the question
+ * as the panel's title and the rest under it. Greek asks with ";". A sentence with no question stays whole.
+ */
+function splitQuestion(text: string, locale: string): readonly [string, string] {
+  const found = (locale === "el" ? /^(.+?[;;?])\s*(.*)$/su : /^(.+?[?？؟])\s*(.*)$/su).exec(text);
+  return found === null ? [text, ""] : [found[1]!, found[2]!];
+}
+
 export function SubscriptionControls({
   catalog = billingEnglish,
   locale = "en",
@@ -183,7 +199,10 @@ export function SubscriptionControls({
   now = () => new Date(),
   renewalConsent = null,
   testMode = false,
-  goToPayment = (url: string): void => { window.location.assign(url); }
+  goToPayment = (url: string): void => { window.location.assign(url); },
+  usage = null,
+  allowances = null,
+  onPlan
 }: Readonly<{
   catalog?: MessageCatalog;
   locale?: LocaleCode;
@@ -195,6 +214,15 @@ export function SubscriptionControls({
   testMode?: boolean;
   /** Spec §2.10: NETOPIA's page for the upgrade is reached by a top-level navigation. */
   goToPayment?: (url: string) => void;
+  /** The plan's usage (UsageBars, embedded): the design draws it inside the plan it measures. */
+  usage?: ReactNode;
+  /** Each paid plan's quota as a multiple of Plus (the plans read's `allowance_vs_plus`), for the plan's one line. */
+  allowances?: Readonly<Record<string, string>> | null;
+  /**
+   * What the page around needs to know once the subscription is read: whether billing exists here (else the page draws
+   * no Subscription), and whether a live plan's card can change (the side list's "Update your card").
+   */
+  onPlan?: (state: Readonly<{ billing: boolean; card: boolean }>) => void;
 }>) {
   const [loaded, setLoaded] = useState<"LOADING" | "ABSENT" | "READY">("LOADING");
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -209,12 +237,21 @@ export function SubscriptionControls({
     planId: DowngradeTarget; netPrice: string; currency: BillingCurrency;
   }> | null>(null);
   const [busy, setBusy] = useState(false);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const [focusCancel, setFocusCancel] = useState(false);
+  useEffect(() => {
+    if (!focusCancel || busy) return;
+    cancelButton.current?.focus();
+    setFocusCancel(false);
+  }, [focusCancel, busy, subscription]);
   const [statementFacts, setStatementFacts] = useState<StatementFacts>(NO_FACTS);
   // `linksHome`: W10 (P2-M20) the updated-Terms sentence is a plain link to the signed-in home page, whose accept
   // screen L4 shows (a full page load, never a client-side move). Every other sentence is plain text.
-  const [message, setMessageState] = useState<Readonly<{ text: string; linksHome: boolean }> | null>(null);
-  const setMessage = useCallback((text: string | null, linksHome = false): void => {
-    setMessageState(text === null ? null : { text, linksHome });
+  // `success`: a result that only says something was done (a move scheduled, a withdrawal received): the design's
+  // statement card. Every other sentence is a refusal or a "try again", on the red tint.
+  const [message, setMessageState] = useState<Readonly<{ text: string; linksHome: boolean; success: boolean }> | null>(null);
+  const setMessage = useCallback((text: string | null, linksHome = false, success = false): void => {
+    setMessageState(text === null ? null : { text, linksHome, success });
   }, []);
 
   /**
@@ -251,6 +288,12 @@ export function SubscriptionControls({
   }, [catalog, client, setMessage]);
 
   useEffect(() => { void reload(); }, [reload]);
+  // Pass a stable callback: it is told again only when the read changes.
+  useEffect(() => {
+    if (loaded === "LOADING") return;
+    const current = subscription !== null && LIVE_STATUSES.has(subscription.status) ? subscription : null;
+    onPlan?.({ billing: loaded === "READY", card: current !== null && current.can_change_card });
+  }, [loaded, subscription, onPlan]);
 
 
   async function run(
@@ -316,7 +359,7 @@ export function SubscriptionControls({
       const withdrawn = await client.withdrawSubscription();
       setPanel("NONE");
       await reload();
-      setMessage(withdrawDoneText(catalog, locale, withdrawn.refund, withdrawn.currency));
+      setMessage(withdrawDoneText(catalog, locale, withdrawn.refund, withdrawn.currency), false, true);
     }, withdrawFailureWords);
   }
 
@@ -353,253 +396,328 @@ export function SubscriptionControls({
         ? t(catalog, "billing.subscription.downgradedNoTotal", { plan: planName(catalog, planId), date: nextRenewalText })
         : t(catalog, "billing.subscription.downgraded", {
           plan: planName(catalog, planId), date: nextRenewalText, total: formatMoney(locale, total, fresh.currency)
-        }));
+        }), false, true);
     }, downgradeFailureWords);
   }
 
+  // The design's Subscription (40-settings `subscription`): the one section in a tray. The plan is the page's lit
+  // surface, with its usage inside it; where a panel asks something (upgrade, move down, cancel, withdraw), the light
+  // moves to that panel; a result that only says one thing is a statement card above the tray, and has the light.
+  const asking = upgrade !== null || downgrade !== null || (live !== null && (panel === "CANCEL" || panel === "WITHDRAW"));
+  const lit = !asking && !(message?.success ?? false);
+  const planWords = live === null ? null : splitAround(t(catalog, "billing.subscription.plan", { plan: PLAN_MARK }));
+  const includes = live === null
+    ? t(catalog, "billing.subscription.includesFree", {
+      quota: t(catalog, "billing.pricing.allowanceFree"), features: t(catalog, "billing.pricing.freeFeatures")
+    })
+    : live.plan_id === "PLUS" || allowances?.[live.plan_id] !== undefined
+      ? t(catalog, "billing.subscription.includesPaid", {
+        quota: allowanceText(catalog, locale, live.plan_id as PaidPlanId, live.plan_id === "PLUS" ? "1" : allowances![live.plan_id]!),
+        features: t(catalog, "billing.pricing.paidFeatures")
+      })
+      : null;
+  const askPanel = (icon: IconName, title: string, sub: string, inner: ReactNode, attrs: Record<string, string> = {}): ReactNode => (
+    <div className="panel lg stack crest lit" {...attrs}>
+      <div className={sub ? "st-head top" : "st-head"}>
+        <Tile icon={icon} kind="ask" />
+        <div className="stack g4"><h3 className="h-sec">{title}</h3>{sub ? <p className="t2 read">{sub}</p> : null}</div>
+      </div>
+      {inner}
+    </div>
+  );
+  // While the plan's choices are open they take the withdrawal's place at the foot of the plan (the design's one
+  // `more` slot); closing Change plan brings the withdrawal back.
+  const withdrawBlock = live !== null && panel !== "CHANGE" && (withdrawOpen || panel === "WITHDRAW") ? (
+    <>
+      <hr className="hr" />
+      <div className="stack g4" data-subscription-withdraw>
+        {withdrawOpen ? (
+          <button type="button" className="link st-lb" disabled={busy} onClick={openWithdrawal}>
+            {t(catalog, "billing.subscription.withdraw")}
+          </button>
+        ) : null}
+        <p className="sm t2 read">{t(catalog, "billing.subscription.withdrawHint", { date: date(live.withdrawal_last_day) })}</p>
+      </div>
+    </>
+  ) : null;
+  const statusLine = live === null ? null : live.cancel_requested && paused
+    // P2-W10: the paid features are paused, so no "ends on {date}" promise; only that it won't renew.
+    ? <p className="say tell b">{t(catalog, "billing.subscription.wontRenew")}</p>
+    : live.cancel_requested && live.current_period_end !== null
+      ? <p className="say tell b">{t(catalog, "billing.subscription.endsOn", { date: periodOver ? today : date(live.current_period_end) })}</p>
+      : renewalOverdue && live.status === "ACTIVE"
+        // Ruling Q-1: no past date is promised while the renewal is retried; nothing has failed.
+        ? <p className="b">{t(catalog, "billing.subscription.renewalProcessing")}</p>
+        : live.renews_on !== null && live.renewal_total !== null
+          ? <p className="b">{t(catalog, "billing.subscription.renews", { date: date(live.renews_on), total: formatMoney(locale, live.renewal_total, live.currency) })}</p>
+          : null;
+  const cancelWords = live === null ? null : splitQuestion(live.status === "PAST_DUE"
+    ? t(catalog, "billing.subscription.cancelConfirmPastDue")
+    : paused
+      // P2-W10: no "you keep it until": its paid features stay paused while the dispute is open.
+      ? t(catalog, "billing.subscription.cancelConfirmSuspended")
+      : t(catalog, "billing.subscription.cancelConfirm", { date: periodOver ? today : date(nextRenewal) }), locale);
+  const downgradeWords = live === null || downgrade === null ? null : splitQuestion(t(catalog, "billing.subscription.downgradeConfirm", {
+    plan: planName(catalog, downgrade.planId), price: formatMoney(locale, downgrade.netPrice, downgrade.currency), date: nextRenewalText
+  }), locale);
+
   return (
-    <section className="setCard subCard" aria-labelledby="subscription-heading">
-      <h2 className="setCardTitle" id="subscription-heading">{t(catalog, "billing.subscription.title")}</h2>
-      {live === null ? (
-        <>
-          <p className="setCardHint">{t(catalog, "billing.subscription.free")}</p>
-          <div className="setCardRow">
-            <a className="setBtn subBtnPrimary" href="/pricing">{t(catalog, "billing.subscription.choosePlan")}</a>
-          </div>
-        </>
-      ) : null}
-      {live !== null ? (
-        <>
-          <p className="setCardHint subPlan">{t(catalog, "billing.subscription.plan", { plan: planName(catalog, live.plan_id) })}</p>
-          {live.status === "PAST_DUE" ? <p className="setCardNote">{t(catalog, "billing.subscription.pastDue")}</p> : null}
-          {live.status === "SUSPENDED" ? <p className="setCardNote">{t(catalog, "billing.subscription.suspended")}</p> : null}
-          {live.cancel_requested && paused
-            // P2-W10: the paid features are paused, so no "ends on {date}" promise; only that it won't renew.
-            ? <p className="setStatus">{t(catalog, "billing.subscription.wontRenew")}</p>
-            : live.cancel_requested && live.current_period_end !== null
-            ? <p className="setStatus">{t(catalog, "billing.subscription.endsOn", { date: periodOver ? today : date(live.current_period_end) })}</p>
-            : renewalOverdue && live.status === "ACTIVE"
-              // Ruling Q-1: no past date is promised while the renewal is retried; nothing has failed.
-              ? <p className="setStatus">{t(catalog, "billing.subscription.renewalProcessing")}</p>
-              : live.renews_on !== null && live.renewal_total !== null
-                ? <p className="setStatus">{t(catalog, "billing.subscription.renews", { date: date(live.renews_on), total: formatMoney(locale, live.renewal_total, live.currency) })}</p>
-                : null}
-          {live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
-            <p className="setStatus">{t(catalog, "billing.subscription.downgradeScheduled", {
-              plan: planName(catalog, live.scheduled_downgrade_plan_id), date: nextRenewalText
-            })}</p>
-          ) : null}
-          <div className="setCardRow">
-            {live.status === "ACTIVE" && !live.cancel_requested ? (
-              <button type="button" className="setBtn subBtnPrimary" disabled={busy} onClick={() => setPanel(panel === "CHANGE" ? "NONE" : "CHANGE")}>
-                {t(catalog, "billing.subscription.changePlan")}
-              </button>
-            ) : null}
-            {live.can_change_card
-              ? <a className="setBtn" href="/settings/card">{t(catalog, "billing.subscription.updateCard")}</a>
-              : null}
-            {/* C-15: Undo only where the server says the revoke route would accept it (`can_revoke_cancel`): never for
-                a plan of another payment system, whose cancel stands. After the period end the server refuses the undo
-                (NOT_SUBSCRIBED) and the sweep ends the plan: offer neither (the page's own clock hides it too, for a
-                view read just before the end). While SUSPENDED it refuses the undo too, whatever wrote the cancel
-                (P2-W10, the W7 review's item 3); a won dispute resumes the plan, and the undo comes back until the
-                period end (C5). P2-W10: a plan paused by a dispute can be cancelled; nothing ends at once. */}
-            {live.cancel_requested ? (!live.can_revoke_cancel || periodOver ? null : (
-              <button type="button" className="setBtn" disabled={busy}
-                onClick={() => { void run(async () => { await client.revokeSubscriptionCancel(); await reload(); }, revokeFailureWords); }}>
-                {t(catalog, "billing.subscription.revoke")}
-              </button>
-            )) : (
-              <button type="button" className="setBtn" disabled={busy} onClick={() => setPanel("CANCEL")}>
-                {t(catalog, "billing.subscription.cancel")}
-              </button>
-            )}
-          </div>
-          {panel === "CHANGE" ? (
-            <div className="setCardRow">
-              {live.can_upgrade ? UPGRADE_TARGETS.filter((planId) => rankOf(planId) > currentRank).map((planId) => (
-                <button key={planId} type="button" className="setBtn" disabled={busy}
-                  onClick={() => { void run(async () => {
-                    setDowngrade(null);
-                    const quote = await client.quoteSubscriptionUpgrade(planId);
-                    setUpgradeAgreed(false);
-                    setUpgrade({ planId, quote });
-                  }, quoteFailureWords); }}>
-                  {t(catalog, "billing.subscription.upgradeTo", { plan: planName(catalog, planId) })}
-                </button>
-              )) : null}
-              {DOWNGRADE_TARGETS.filter((planId) => rankOf(planId) < currentRank).map((planId) => (
-                <button key={planId} type="button" className="setBtn" disabled={busy} onClick={() => askDowngrade(planId, live.currency)}>
-                  {t(catalog, "billing.subscription.downgradeTo", { plan: planName(catalog, planId) })}
-                </button>
-              ))}
+    <section className="st-sec st-says" id="subscription" aria-labelledby="subscription-heading">
+      {message !== null ? (
+        message.success
+          ? <div role="status"><Says icon="tick" kind="done" title={message.text} h="h-sec" tag="p" cls="st-one" /></div>
+          : (
+            <div className="note bad" role="status">
+              <I.warn />
+              <div><p className="t2">{message.linksHome ? <a className="link" href="/">{message.text}</a> : message.text}</p></div>
             </div>
-          ) : null}
-          {downgrade !== null ? (
-            <div className="subPanel">
-              {/* Ruling Q-7: the lower plan's price from GET /v1/billing/plans, from the renewal date. That answer prices
-                  tax only for the visitor's connection, not for the subscription's billing address, so the sentence
-                  calls this figure the price before tax; the total with tax (renewal_total) shows once it is scheduled. */}
-              <p className="setCardNote">{t(catalog, "billing.subscription.downgradeConfirm", {
-                plan: planName(catalog, downgrade.planId), price: formatMoney(locale, downgrade.netPrice, downgrade.currency), date: nextRenewalText
-              })}</p>
-              <div className="setCardRow">
-                <button type="button" className="setBtn" disabled={busy} onClick={() => confirmDowngrade(downgrade)}>
-                  {t(catalog, "billing.subscription.downgradeYes", { plan: planName(catalog, downgrade.planId) })}
-                </button>
-                <button type="button" className="setBtn" onClick={() => { setDowngrade(null); setPanel("NONE"); }}>
-                  {t(catalog, "billing.subscription.keep")}
-                </button>
+          )
+      ) : null}
+      <div className="tray rise">
+        <div className="trayTop st-head"><Tile icon="card" /><h2 className="h-sec" id="subscription-heading">{t(catalog, "billing.subscription.title")}</h2></div>
+        {live === null ? (
+          <div className={cx("panel lg live stack g24 st-planP", lit && "crest lit")}>
+            <div className="stack g8">
+              <p className="st-plan">{t(catalog, "billing.subscription.free")}</p>
+              <p className="t2 read">{includes}</p>
+            </div>
+            {usage}
+            <div className="stack g12">
+              <div className="row g12"><a className="btn cta" href="/pricing">{t(catalog, "billing.subscription.choosePlan")}</a></div>
+            </div>
+          </div>
+        ) : (
+          <div className={cx("panel lg live stack g24 st-planP", lit && "crest lit")}>
+            <div className="stack g8">
+              <p className="st-plan big"><span className="mut">{planWords![0]}</span>{planName(catalog, live.plan_id)}{planWords![1]}</p>
+              {includes !== null ? <p className="t2 read">{includes}</p> : null}
+            </div>
+            {usage}
+            <div className="stack g12">
+              {live.status === "PAST_DUE" ? <Note kind="bad">{t(catalog, "billing.subscription.pastDue")}</Note> : null}
+              {live.status === "SUSPENDED" ? <Note kind="tell">{t(catalog, "billing.subscription.suspended")}</Note> : null}
+              {statusLine}
+              {live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
+                <p className="b">{t(catalog, "billing.subscription.downgradeScheduled", {
+                  plan: planName(catalog, live.scheduled_downgrade_plan_id), date: nextRenewalText
+                })}</p>
+              ) : null}
+              {upgradeCharge !== null ? (
+                <ChargeStatusPoller
+                  chargeRef={upgradeCharge.chargeRef}
+                  catalog={catalog}
+                  client={client}
+                  successText={t(catalog, "billing.subscription.upgraded", { plan: planName(catalog, upgradeCharge.planId) })}
+                  failureText={t(catalog, "billing.subscription.upgradeFailed")}
+                  onSettled={(state) => { if (state === "SUCCEEDED") void reload(); }}
+                  render={(status) => (
+                    <p className={status.state === "PENDING" ? "row g8 t2" : "b"} role="status" data-charge-state={status.state}>
+                      {status.state === "PENDING" ? <Spinner /> : null}<span>{status.text}</span>
+                    </p>
+                  )}
+                />
+              ) : null}
+              <div className="row g12">
+                {live.status === "ACTIVE" && !live.cancel_requested ? (
+                  <button type="button" className="btn" disabled={busy} aria-expanded={panel === "CHANGE"}
+                    onClick={() => setPanel(panel === "CHANGE" ? "NONE" : "CHANGE")}>
+                    {t(catalog, "billing.subscription.changePlan")}
+                  </button>
+                ) : null}
+                {/* C-15: Undo only where the server says the revoke route would accept it (`can_revoke_cancel`): never for
+                    a plan of another payment system, whose cancel stands. After the period end the server refuses the undo
+                    (NOT_SUBSCRIBED) and the sweep ends the plan: offer neither (the page's own clock hides it too, for a
+                    view read just before the end). While SUSPENDED it refuses the undo too, whatever wrote the cancel
+                    (P2-W10, the W7 review's item 3); a won dispute resumes the plan, and the undo comes back until the
+                    period end (C5). P2-W10: a plan paused by a dispute can be cancelled; nothing ends at once. */}
+                {live.cancel_requested ? (!live.can_revoke_cancel || periodOver ? null : (
+                  <button type="button" className="btn" disabled={busy}
+                    onClick={(event) => {
+                      // The design keeps Undo first and Cancel last: once undone, focus that was on Undo goes on to
+                      // Cancel, the button that now stands for the same choice.
+                      const fromHere = document.activeElement === event.currentTarget;
+                      void run(async () => {
+                        await client.revokeSubscriptionCancel();
+                        await reload();
+                        if (fromHere) setFocusCancel(true);
+                      }, revokeFailureWords);
+                    }}>
+                    {t(catalog, "billing.subscription.revoke")}
+                  </button>
+                )) : null}
+                {live.can_change_card
+                  ? <a className="btn out" href="/settings/card">{t(catalog, "billing.subscription.updateCard")}</a>
+                  : null}
+                {live.cancel_requested ? null : (
+                  <button ref={cancelButton} type="button" className="btn out" disabled={busy} onClick={() => setPanel("CANCEL")}>
+                    {t(catalog, "billing.subscription.cancel")}
+                  </button>
+                )}
               </div>
             </div>
-          ) : null}
-          {upgrade !== null ? (
-            <div className="subPanel">
-              <p className="billingTotal">{t(catalog, "billing.subscription.upgradeQuote", {
-                total: formatMoney(locale, upgrade.quote.total, upgrade.quote.currency), date: date(upgrade.quote.renews_on),
-                plan: planName(catalog, upgrade.planId),
-                // A7: this is the price the next renewal charges without an M3 notice, so it is seen before paying.
-                recurringTotal: formatMoney(locale, upgrade.quote.recurring_total, upgrade.quote.currency)
-              })}</p>
-              {/* Spec §2.18: the card-saving agreement with the new plan's monthly total, before NETOPIA's page. */}
-              <label className="billingConsent">
+            {panel === "CHANGE" ? (
+              <>
+                <hr className="hr" />
+                <div className="row g12">
+                  {live.can_upgrade ? UPGRADE_TARGETS.filter((planId) => rankOf(planId) > currentRank).map((planId) => (
+                    <button key={planId} type="button" className="btn cta sm" disabled={busy} aria-pressed={upgrade?.planId === planId}
+                      onClick={() => { void run(async () => {
+                        setDowngrade(null);
+                        const quote = await client.quoteSubscriptionUpgrade(planId);
+                        setUpgradeAgreed(false);
+                        setUpgrade({ planId, quote });
+                      }, quoteFailureWords); }}>
+                      {t(catalog, "billing.subscription.upgradeTo", { plan: planName(catalog, planId) })}
+                    </button>
+                  )) : null}
+                  {DOWNGRADE_TARGETS.filter((planId) => rankOf(planId) < currentRank).map((planId) => (
+                    <button key={planId} type="button" className="btn out sm" disabled={busy} aria-pressed={downgrade?.planId === planId}
+                      onClick={() => askDowngrade(planId, live.currency)}>
+                      {t(catalog, "billing.subscription.downgradeTo", { plan: planName(catalog, planId) })}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            {withdrawBlock}
+          </div>
+        )}
+        {live !== null && downgrade !== null && downgradeWords !== null ? askPanel("help", downgradeWords[0], downgradeWords[1], (
+          /* Ruling Q-7: the lower plan's price from GET /v1/billing/plans, from the renewal date. That answer prices tax
+             only for the visitor's connection, not for the subscription's billing address, so the sentence calls this
+             figure the price before tax; the total with tax (renewal_total) shows once it is scheduled. */
+          <div className="row g12">
+            <button type="button" className="btn" disabled={busy} onClick={() => confirmDowngrade(downgrade)}>
+              {t(catalog, "billing.subscription.downgradeYes", { plan: planName(catalog, downgrade.planId) })}
+            </button>
+            <button type="button" className="btn out" onClick={() => { setDowngrade(null); setPanel("NONE"); }}>
+              {t(catalog, "billing.subscription.keep")}
+            </button>
+          </div>
+        )) : null}
+        {live !== null && upgrade !== null ? askPanel("card", t(catalog, "billing.subscription.upgradeTo", { plan: planName(catalog, upgrade.planId) }), "", (
+          <>
+            <p className="read">{t(catalog, "billing.subscription.upgradeQuote", {
+              total: formatMoney(locale, upgrade.quote.total, upgrade.quote.currency), date: date(upgrade.quote.renews_on),
+              plan: planName(catalog, upgrade.planId),
+              // A7: this is the price the next renewal charges without an M3 notice, so it is seen before paying.
+              recurringTotal: formatMoney(locale, upgrade.quote.recurring_total, upgrade.quote.currency)
+            })}</p>
+            {/* Spec §2.18: the card-saving agreement with the new plan's monthly total, before NETOPIA's page. The
+                sentence being agreed to sits on the orange tint; the box in it is a real box. */}
+            <div className="say st-agree">
+              <label className={upgradeAgreed ? "chk on" : "chk"}>
                 <input id="upgrade-agreement" type="checkbox" checked={upgradeAgreed}
                   onChange={(event) => setUpgradeAgreed(event.target.checked)} />
+                <span className="chkBox" aria-hidden="true"><I.tick /></span>
                 <span>{t(catalog, "billing.consent.renewal", { total: formatMoney(locale, upgrade.quote.recurring_total, upgrade.quote.currency) })}</span>
               </label>
-              {testMode ? <p className="billingNote" role="note">{t(catalog, "billing.testMode.notice")}</p> : null}
-              <div className="setCardRow">
-                <button type="button" className="setBtn subBtnPrimary" disabled={busy || !upgradeAgreed || renewalConsent === null}
-                  onClick={() => { void run(async () => {
-                    if (renewalConsent === null) return;
-                    let started: Awaited<ReturnType<SubscriptionClient["upgradeSubscription"]>>;
-                    try {
-                      started = await client.upgradeSubscription(upgrade.planId, upgrade.quote.quote_ref, {
-                        locale: catalogLocale(locale), renewal_terms: renewalConsent
-                      });
-                    } catch (failure) {
-                      // N19b (A3 (a)): a failed start holds this quote's one use, so it is never sent again; choosing
-                      // the upgrade again asks for a fresh quote. `run` words the failure as for every other action.
-                      setUpgrade(null);
-                      throw failure;
-                    }
-                    // N12's 409 UPGRADE_PENDING read as data: wait on that charge instead of paying twice.
-                    if ("state" in started) {
-                      setUpgradeCharge({ planId: upgrade.planId, chargeRef: started.charge_ref });
-                      setUpgrade(null);
-                      setPanel("NONE");
-                      return;
-                    }
-                    goToPayment(started.redirect_url);
-                  }, upgradeFailureWords); }}>
-                  {t(catalog, "billing.subscription.upgradePay", { amount: formatMoney(locale, upgrade.quote.total, upgrade.quote.currency) })}
-                </button>
-              </div>
             </div>
-          ) : null}
-          {upgradeCharge !== null ? (
-            <ChargeStatusPoller
-              chargeRef={upgradeCharge.chargeRef}
-              catalog={catalog}
-              client={client}
-              successText={t(catalog, "billing.subscription.upgraded", { plan: planName(catalog, upgradeCharge.planId) })}
-              failureText={t(catalog, "billing.subscription.upgradeFailed")}
-              onSettled={(state) => { if (state === "SUCCEEDED") void reload(); }}
-            />
-          ) : null}
-          {panel === "CANCEL" ? (
-            <div className="subPanel">
-              {/* PAST_DUE: P12 ends access at once and the retries stop; there is no paid-through date to promise. Once
-                  the period end has passed (ruling Q-1's grace, or a postponed renewal), P12 ends an ACTIVE plan today
-                  too, as M7 says; before that, it runs to the next renewal. */}
-              <p className="setCardNote">{live.status === "PAST_DUE"
-                ? t(catalog, "billing.subscription.cancelConfirmPastDue")
-                : paused
-                  // P2-W10: no "you keep it until": its paid features stay paused while the dispute is open.
-                  ? t(catalog, "billing.subscription.cancelConfirmSuspended")
-                  : t(catalog, "billing.subscription.cancelConfirm", { date: periodOver ? today : date(nextRenewal) })}</p>
-              <div className="setCardRow">
-                <button type="button" className="setBtn" disabled={busy}
-                  onClick={() => { void run(async () => { await client.cancelSubscription(); setPanel("NONE"); await reload(); }); }}>
-                  {t(catalog, "billing.subscription.cancelYes")}
-                </button>
-                <button type="button" className="setBtn" onClick={() => setPanel("NONE")}>
-                  {t(catalog, "billing.subscription.keep")}
-                </button>
-              </div>
+            {testMode ? <Note kind="tell" role="note">{t(catalog, "billing.testMode.notice")}</Note> : null}
+            <button type="button" className="btn cta" disabled={busy || !upgradeAgreed || renewalConsent === null}
+              onClick={() => { void run(async () => {
+                if (renewalConsent === null) return;
+                let started: Awaited<ReturnType<SubscriptionClient["upgradeSubscription"]>>;
+                try {
+                  started = await client.upgradeSubscription(upgrade.planId, upgrade.quote.quote_ref, {
+                    locale: catalogLocale(locale), renewal_terms: renewalConsent
+                  });
+                } catch (failure) {
+                  // N19b (A3 (a)): a failed start holds this quote's one use, so it is never sent again; choosing
+                  // the upgrade again asks for a fresh quote. `run` words the failure as for every other action.
+                  setUpgrade(null);
+                  throw failure;
+                }
+                // N12's 409 UPGRADE_PENDING read as data: wait on that charge instead of paying twice.
+                if ("state" in started) {
+                  setUpgradeCharge({ planId: upgrade.planId, chargeRef: started.charge_ref });
+                  setUpgrade(null);
+                  setPanel("NONE");
+                  return;
+                }
+                goToPayment(started.redirect_url);
+              }, upgradeFailureWords); }}>
+              {t(catalog, "billing.subscription.upgradePay", { amount: formatMoney(locale, upgrade.quote.total, upgrade.quote.currency) })}
+            </button>
+          </>
+        )) : null}
+        {/* PAST_DUE: P12 ends access at once and the retries stop; there is no paid-through date to promise. Once the
+            period end has passed (ruling Q-1's grace, or a postponed renewal), P12 ends an ACTIVE plan today too, as M7
+            says; before that, it runs to the next renewal. */}
+        {live !== null && panel === "CANCEL" && cancelWords !== null ? askPanel("help", cancelWords[0], cancelWords[1], (
+          <div className="row g12">
+            <button type="button" className="btn" disabled={busy}
+              onClick={() => { void run(async () => { await client.cancelSubscription(); setPanel("NONE"); await reload(); }); }}>
+              {t(catalog, "billing.subscription.cancelYes")}
+            </button>
+            <button type="button" className="btn out" onClick={() => setPanel("NONE")}>
+              {t(catalog, "billing.subscription.keep")}
+            </button>
+          </div>
+        )) : null}
+        {/* OUG 34/2014 art. 11^1: the statement the person confirms, on the orange tint, with no password and no code.
+            A plan paused by a dispute gets the e-mail route instead. */}
+        {live !== null && panel === "WITHDRAW" && paused ? askPanel("doc", t(catalog, "billing.subscription.withdrawStatementTitle"), "", (
+          <>
+            <p className="read">{t(catalog, "billing.subscription.withdrawWhilePaused", { email: COMPANY.emails.general })}</p>
+            {/* The model form the sentence names is printed on /withdraw. */}
+            <a className="link st-lb" href="/withdraw">{t(catalog, "billing.checkout.withdrawalLink")}</a>
+          </>
+        ), { "data-withdraw-while-paused": "" }) : null}
+        {live !== null && panel === "WITHDRAW" && !paused ? askPanel("doc", t(catalog, "billing.subscription.withdrawStatementTitle"), "", (
+          <>
+            <div className="say stack g8">
+              <p className="q">{t(catalog, "billing.subscription.withdrawStatementText")}</p>
+              {statementFacts.name !== null
+                ? <p>{t(catalog, "billing.subscription.withdrawStatementName", { name: statementFacts.name })}</p>
+                : null}
+              <p>{live.started_on === null
+                ? t(catalog, "billing.subscription.plan", { plan: planName(catalog, live.plan_id) })
+                : t(catalog, "billing.subscription.withdrawStatementContract", {
+                  plan: planName(catalog, live.plan_id), date: date(live.started_on)
+                })}</p>
+              <p>{statementFacts.email !== null
+                ? t(catalog, "billing.subscription.withdrawStatementEmail", { email: statementFacts.email })
+                : t(catalog, "billing.subscription.withdrawStatementEmailAccount")}</p>
             </div>
-          ) : null}
-          {/* The withdrawal is its own block above a rule: the link, then until when and what comes back. The
-              confirmation opens under them; for a plan paused by a dispute, the e-mail route opens there instead. */}
-          {withdrawOpen || panel === "WITHDRAW" ? (
-            <div className="subBlock" data-subscription-withdraw>
-              {withdrawOpen ? (
-                <button type="button" className="subLink" disabled={busy} onClick={openWithdrawal}>
-                  {t(catalog, "billing.subscription.withdraw")}
-                </button>
-              ) : null}
-              <p className="subHint">{t(catalog, "billing.subscription.withdrawHint", { date: date(live.withdrawal_last_day) })}</p>
-              {panel === "WITHDRAW" && paused ? (
-                <>
-                  <p className="setCardNote" data-withdraw-while-paused>
-                    {t(catalog, "billing.subscription.withdrawWhilePaused", { email: COMPANY.emails.general })}
-                  </p>
-                  {/* The model form the sentence names is printed on /withdraw. */}
-                  <a className="subHint" href="/withdraw">{t(catalog, "billing.checkout.withdrawalLink")}</a>
-                </>
-              ) : null}
-              {panel === "WITHDRAW" && !paused ? (
-                <div className="subStatement" data-withdraw-statement>
-                  <h3 className="setCardTitle">{t(catalog, "billing.subscription.withdrawStatementTitle")}</h3>
-                  <p className="setStatus">{t(catalog, "billing.subscription.withdrawStatementText")}</p>
-                  {statementFacts.name !== null
-                    ? <p className="setStatus">{t(catalog, "billing.subscription.withdrawStatementName", { name: statementFacts.name })}</p>
-                    : null}
-                  <p className="setStatus">{live.started_on === null
-                    ? t(catalog, "billing.subscription.plan", { plan: planName(catalog, live.plan_id) })
-                    : t(catalog, "billing.subscription.withdrawStatementContract", {
-                      plan: planName(catalog, live.plan_id), date: date(live.started_on)
-                    })}</p>
-                  <p className="setStatus">{statementFacts.email !== null
-                    ? t(catalog, "billing.subscription.withdrawStatementEmail", { email: statementFacts.email })
-                    : t(catalog, "billing.subscription.withdrawStatementEmailAccount")}</p>
-                  <p className="subHint">{t(catalog, "billing.subscription.withdrawStatementChangeEmail")}</p>
-                </div>
-              ) : null}
-              {panel === "WITHDRAW" && !paused ? (
-                <form onSubmit={withdraw}>
-                  <div className="setCardRow">
-                    <button type="submit" className="setBtn" disabled={busy}>{t(catalog, "billing.subscription.withdrawConfirm")}</button>
-                  </div>
-                </form>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-      {message !== null ? (
-        <p className="setStatus" role="status">{message.linksHome ? <a href="/">{message.text}</a> : message.text}</p>
-      ) : null}
-      {invoices !== null ? (
-        <div className="subBlock subInvoices">
-          <h3 className="setCardTitle">{t(catalog, "billing.subscription.invoices")}</h3>
-          {invoices.length === 0 ? <p className="setCardHint">{t(catalog, "billing.subscription.noInvoices")}</p> : (
-            <ul className="setInvoiceList">
-              {invoices.map((invoice) => (
-                <li key={`${invoice.kind}:${invoice.number}`}>
-                  <span>
-                    {t(catalog, "billing.subscription.invoiceRow", {
-                      number: invoice.number, date: formatLongDate(locale, invoice.issued_on), total: formatMoney(locale, invoice.total, invoice.currency)
-                    })}
-                    {invoice.kind === "CREDIT_NOTE" ? <> · {t(catalog, "billing.subscription.creditNote")}</> : null}
-                  </span>
-                  {invoice.url !== null ? <a href={invoice.url} rel="noopener noreferrer" target="_blank">{t(catalog, "billing.subscription.openInvoice")}</a> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
+            <p className="sm t2">{t(catalog, "billing.subscription.withdrawStatementChangeEmail")}</p>
+            <form onSubmit={withdraw}>
+              <button type="submit" className="btn" disabled={busy}>{t(catalog, "billing.subscription.withdrawConfirm")}</button>
+            </form>
+          </>
+        ), { "data-withdraw-statement": "" }) : null}
+        {invoices !== null ? (
+          <div className="panel stack g8">
+            <div className="st-head"><Tile icon="doc" size="sm" /><h3 className="b">{t(catalog, "billing.subscription.invoices")}</h3></div>
+            {invoices.length === 0 ? <p className="t2">{t(catalog, "billing.subscription.noInvoices")}</p> : (
+              <ul className="rows">
+                {invoices.map((invoice) => {
+                  // The design's invoice row: the number, the date and the total as three cells, never one line with dots.
+                  const cells = (
+                    <>
+                      <span className="b num st-invNo">{invoice.number}</span>
+                      <span className="t2 st-invDate">{formatLongDate(locale, invoice.issued_on)}</span>
+                      <span className="num st-invTot">
+                        <span>{formatMoney(locale, invoice.total, invoice.currency)}</span>
+                        {invoice.kind === "CREDIT_NOTE" ? <span className="tag">{t(catalog, "billing.subscription.creditNote")}</span> : null}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li key={`${invoice.kind}:${invoice.number}`}>
+                      {invoice.url !== null ? (
+                        <a className="rowLink st-inv" href={invoice.url} rel="noopener noreferrer" target="_blank">
+                          {cells}<span className="cardMore sm b">{t(catalog, "billing.subscription.openInvoice")}</span><CardGo />
+                        </a>
+                      ) : <div className="st-inv st-invFlat">{cells}</div>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }

@@ -3,19 +3,18 @@
   "consent.settings.hint": "Acest browser păstrează doar ce îi trebuie lui Dialectical Engine ca să funcționeze. Lista completă o găsiți aici oricând.",
   "consent.settings.button": "Ce stocăm",
   "consent.bar.label": "Notificare privind modulele cookie",
-  "consent.bar.eyebrow": "DATELE DUMNEAVOASTRĂ, CONSEMNATE CLAR",
   "consent.bar.title": "Stocăm doar ceea ce menține platforma în funcțiune.",
   "consent.bar.body": "13 module cookie și 8 elemente în spațiul de stocare al browserului dvs., fiecare necesar pentru funcționarea Dialectical Engine. Nimic opțional, nimic partajat cu altcineva.",
   "consent.bar.acknowledge": "Am înțeles",
   "consent.bar.whatWeStore": "Ce stocăm",
   "consent.link.cookiePolicy": "Politica privind modulele cookie",
-  "consent.preferences.eyebrow": "CE STOCĂM",
   "consent.preferences.title": "Module cookie și stocarea din browser",
   "consent.preferences.lede": "21 de elemente, fiecare necesar pentru funcționarea serviciului. Nimic de aici nu este opțional și nimic nu este împărtășit cu altcineva.",
   "consent.preferences.privacyNotice": "Notificare de confidențialitate",
   "consent.policy.close": "Închideți",
   "consent.policy.questions": "Întrebări:",
-  "consent.policy.gateHint": "Derulați până la sfârșitul politicii pentru a continua.",
-  "consent.policy.gateOpened": "Ați ajuns la final. Acum puteți continua.",
-  "consent.policy.acknowledge": "Am citit"
+  "consent.policy.acknowledge": "Am citit",
+  "consent.preferences.factCount": "21 de elemente, fiecare necesar pentru funcționarea serviciului.",
+  "consent.preferences.factNothing": "Nimic de aici nu este opțional și nimic nu este împărtășit cu altcineva.",
+  "consent.preferences.lasts": "Durată"
 }

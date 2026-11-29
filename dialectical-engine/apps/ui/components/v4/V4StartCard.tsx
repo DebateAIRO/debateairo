@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { StartStepRoom } from "@debateai/contract";
+import { I, Spot, Tile } from "@/components/ui/kit";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import type { MoneyLine } from "@/lib/v4/money";
@@ -197,13 +198,13 @@ function V4StartFullButtons({ plan, catalog, widerWidth, wider, onInto, onSwap, 
   useEffect(() => {
     if (pick !== "NONE") firstPath.current?.focus();
   }, [pick]);
-  const cancel = <button type="button" className="v4Btn" onClick={onCancel}>{t(catalog, "v4.start.full.cancel")}</button>;
+  const cancel = <button type="button" className="btn quiet sm" onClick={onCancel}>{t(catalog, "v4.start.full.cancel")}</button>;
   if (pick !== "NONE") {
     const choose = pick === "ADD" ? onInto : onSwap;
     return (
       <>
         {plan.paths.map((path, at) => (
-          <button key={path.key} ref={at === 0 ? firstPath : undefined} type="button" className="v4Btn v4StartOwnPick" onClick={() => choose(path.key)}>
+          <button key={path.key} ref={at === 0 ? firstPath : undefined} type="button" className="btn out sm a4StartOwnPick" onClick={() => choose(path.key)}>
             <LineText line={titledLine(catalog, "v4.start.full.path", path, { n: at + 1 })} />
           </button>
         ))}
@@ -213,10 +214,10 @@ function V4StartFullButtons({ plan, catalog, widerWidth, wider, onInto, onSwap, 
   }
   return (
     <>
-      <button type="button" className="v4Btn" onClick={() => setPick("ADD")}>{t(catalog, "v4.start.full.addTo")}</button>
-      <button type="button" className="v4Btn" onClick={() => setPick("SWAP")}>{t(catalog, "v4.start.full.swap")}</button>
+      <button type="button" className="btn out sm" onClick={() => setPick("ADD")}>{t(catalog, "v4.start.full.addTo")}</button>
+      <button type="button" className="btn out sm" onClick={() => setPick("SWAP")}>{t(catalog, "v4.start.full.swap")}</button>
       {widerWidth !== null && wider !== null ? (
-        <button type="button" className="v4Btn" onClick={onWider}>
+        <button type="button" className="btn out sm" onClick={onWider}>
           {t(catalog, "v4.start.lookWider", { wider: widerWidth, percent: wider.percent, delta: wider.delta })}
         </button>
       ) : null}
@@ -257,9 +258,9 @@ export function V4StartFullChoice({ plan, widths, catalog, wider, send, request 
     else if (result.refusal === null) request.onDone();
   };
   return (
-    <div className="v4StartFull">
-      <p className="v4StartFullLine" role="status">{startRefusalLine("PATHS_FULL", plan, widths, catalog, { wider })}</p>
-      <div className="v4StartFullButtons">
+    <div className="stack g8 a4StartFull">
+      <p className="sm t2 a4StartFullLine" role="status">{startRefusalLine("PATHS_FULL", plan, widths, catalog, { wider })}</p>
+      <div className="row g8 a4StartFullButtons">
         <V4StartFullButtons
           plan={plan}
           catalog={catalog}
@@ -271,7 +272,7 @@ export function V4StartFullChoice({ plan, widths, catalog, wider, send, request 
           onCancel={request.onCancel}
         />
       </div>
-      {error === null ? null : <p className="v4StartFullError" role="status">{error}</p>}
+      {error === null ? null : <p className="err a4StartFullError" role="status"><I.warn /><span>{error}</span></p>}
     </div>
   );
 }
@@ -297,14 +298,14 @@ export function V4StartAnswersFold({ folded, onShow, catalog, children }: Readon
   return (
     <>
       {folded ? (
-        <p className="v4StartFold">
+        <p className="sm t2 a4StartFold">
           {t(catalog, "v4.start.answersFolded")}{" "}
-          <button type="button" className="v4Link v4StartFoldShow" onClick={() => { opened.current = true; onShow(); }}>
+          <button type="button" className="link ak-linkBtn a4StartFoldShow" onClick={() => { opened.current = true; onShow(); }}>
             {t(catalog, "v4.start.showQuestions")}
           </button>
         </p>
       ) : null}
-      <div ref={box} className="v4StartFoldBox" tabIndex={-1} hidden={folded}>{children}</div>
+      <div ref={box} className="ap-qs a4StartFoldBox" tabIndex={-1} hidden={folded}>{children}</div>
     </>
   );
 }
@@ -395,7 +396,7 @@ export function V4StartCard(props: V4StartCardProps) {
   useEffect(() => {
     if (!undoFocus.current) return;
     undoFocus.current = false;
-    if (focusIsLost()) card.current?.querySelector<HTMLElement>(".v4StartList .v4StartRowButton")?.focus();
+    if (focusIsLost()) card.current?.querySelector<HTMLElement>(".a4StartList .a4StartRowButton")?.focus();
   });
   const send = (action: PathPlanAction): PathPlanRefusal | null => {
     if (!used.current) {
@@ -524,10 +525,11 @@ export function V4StartCard(props: V4StartCardProps) {
   // Task 74: what the rows, "Another way to see it", the suggestions and "+ N more" share; their changes go through `send`.
   const parts: StartPlanProps | null = listShown ? { plan, catalog, locale, dispatch: send, onRefusal, share: null, narrow, ticks: true } : null;
   // Design Document v2 (16b): the title's hint. With one path there is no order to speak of and nothing to combine.
+  // The design writes the hint as one line of three parts joined by commas, never by middle dots.
   const hint = parts === null ? null : [
     tPlural(catalog, "v4.start.pathCount", parts.plan.paths.length, locale),
     ...(parts.plan.paths.length > 1 ? [t(catalog, "v4.start.hint.order"), t(catalog, "v4.start.hint.tick")] : [])
-  ].join(" · ");
+  ].join(", ");
   const fullChoice = (request: StartFullRequest): ReactNode => parts === null ? null : (
     <V4StartFullChoice plan={parts.plan} widths={widths} catalog={catalog} wider={share.wider} send={send} request={request} />
   );
@@ -540,44 +542,71 @@ export function V4StartCard(props: V4StartCardProps) {
     else if (refusal !== "PATHS_FULL") onRefusal(refusal, action);
     return refusal;
   };
+  // The redesign (10-ask.js, AskPaths and AskPathsWaiting): the panel this step is about carries the crest and the two lights.
+  // While the AIs read, it says one thing: the round mark with its ring turning, the dots of the AIs that answered, the words,
+  // and the places the paths will take. Then the head (a map tile, the title, the hint), the paths as living cards, "more to
+  // explore" and Undo, "Another way to see it", and "Add your own path". The v4Start* classes are hooks, styled by nothing.
+  const reloadLine = start.menu !== null && props.hideReloadLine !== true
+    ? <p className="sm mut a4StartCardLine">{t(catalog, "v4.start.reloadLine")}</p> : null;
+  if (waiting) {
+    return (
+      <section ref={card} className="panel lit crest stack g24 a4StartCard" aria-labelledby={titleId}>
+        <V4StartBand start={start} freePlan={freePlan} narrow={narrow} catalog={catalog} titleId={titleId} />
+        {freePlan && !props.questionsShown
+          ? <p className="sm mut a4StartCardLine">{tPlural(catalog, "v4.start.freeLine", PATH_PLAN_LIMITS.freePathsMax, locale)}</p>
+          : null}
+        {reloadLine}
+        <p className="sr a4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
+      </section>
+    );
+  }
+  const moreRow = parts !== null && (parts.plan.more.length > 0 || undoCount > 0);
   return (
-    <section ref={card} className="v4StartCard" aria-labelledby={titleId}>
-      <div className="v4StartCardHead">
-        <h2 id={titleId} className="v4AskSubTitle v4StartCardTitle">{t(catalog, "v4.start.title")}</h2>
-        {hint === null ? null : <p className="v4StartCardHint">{hint}</p>}
+    <section ref={card} className="panel lit crest stack g12 a4StartCard" aria-labelledby={titleId}>
+      <div className="ap-head a4StartCardHead" style={{ marginBottom: 8 }}>
+        <Tile icon="map" kind="pair" />
+        <div>
+          <h2 id={titleId} className="h-sec a4StartCardTitle">{t(catalog, "v4.start.title")}</h2>
+          {hint === null ? null : <p className="sm mut a4StartCardHint">{hint}</p>}
+        </div>
       </div>
       {freePlan && !props.questionsShown
-        ? <p className="v4StartCardLine">{tPlural(catalog, "v4.start.freeLine", PATH_PLAN_LIMITS.freePathsMax, locale)}</p>
+        ? <p className="sm mut a4StartCardLine">{tPlural(catalog, "v4.start.freeLine", PATH_PLAN_LIMITS.freePathsMax, locale)}</p>
         : null}
-      {start.menu !== null && props.hideReloadLine !== true ? <p className="v4StartCardLine">{t(catalog, "v4.start.reloadLine")}</p> : null}
-      {waiting ? <V4StartBand start={start} freePlan={freePlan} narrow={narrow} catalog={catalog} /> : null}
-      {missing === null ? null : <p className="v4StartMissing" role="status">{missing}</p>}
+      {missing === null ? null : <p className="sm t2 a4StartMissing" role="status">{missing}</p>}
       {listShown && start.narrowedTo !== null
-        ? <p className="v4StartNarrowed">{tPlural(catalog, "v4.start.narrowed", start.narrowedTo, locale)}</p>
+        ? <p className="sm b a4StartNarrowed">{tPlural(catalog, "v4.start.narrowed", start.narrowedTo, locale)}</p>
         : null}
       {listShown && notice !== null ? (
-        <div className="v4StartNotice">
-          <p><LineText line={notice.text} /></p>
-          {notice.undoAt !== null && notice.undoAt === undoCount ? (
-            <button type="button" className="v4Btn v4StartNoticeUndo" onClick={() => { send({ type: "UNDO" }); }}>
-              {t(catalog, "v4.start.undo")}
-            </button>
-          ) : null}
+        <div className="note tell a4StartNotice">
+          <I.info />
+          <div className="row between g8">
+            <p className="t2"><LineText line={notice.text} /></p>
+            {notice.undoAt !== null && notice.undoAt === undoCount ? (
+              <button type="button" className="btn quiet sm a4StartNoticeUndo" onClick={() => { send({ type: "UNDO" }); }}>
+                {t(catalog, "v4.start.undo")}
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {parts !== null ? (
-        <div className={sawBand.current ? "v4StartRows v4StartRows--clear" : "v4StartRows"}>
-          {/* Row D §4: "Another way to see it" between the questions and the paths, then the suggestions (§5). */}
-          <V4StartWays {...parts} onMakeMyQuestion={makeMyQuestion} fullChoice={fullChoice} />
+        <div className={sawBand.current ? "stack g12 a4StartRows a4StartRows--clear" : "stack g12 a4StartRows"}>
+          {/* The suggestions (§5) above the paths they name; the paths; then, after "more to explore", another way to see it. */}
           <V4StartSuggest {...parts} />
           <V4StartList {...parts} />
-        </div>
-      ) : null}
-      {listShown && start.lateIdeas > 0 ? <p className="v4StartLate">{t(catalog, "v4.start.lateIdeas")}</p> : null}
-      {parts !== null ? <V4StartMore {...parts} angles={start.menu?.menu.angles ?? []} fullChoice={fullChoice} /> : null}
-      {listShown && undoCount > 0 ? (
-        <div className="v4StartTools">
-          <button type="button" className="v4Btn v4StartUndo" onClick={() => { send({ type: "UNDO" }); }}>{t(catalog, "v4.start.undo")}</button>
+          {listShown && start.lateIdeas > 0 ? <p className="sm b a4StartLate">{t(catalog, "v4.start.lateIdeas")}</p> : null}
+          {moreRow ? (
+            <div className="row between a4StartTools">
+              <V4StartMore {...parts} angles={start.menu?.menu.angles ?? []} fullChoice={fullChoice} />
+              {undoCount > 0 ? (
+                <button type="button" className="btn quiet sm a4StartUndo" style={{ marginInlineStart: "auto" }} onClick={() => { send({ type: "UNDO" }); }}>
+                  {t(catalog, "v4.start.undo")}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <V4StartWays {...parts} onMakeMyQuestion={makeMyQuestion} fullChoice={fullChoice} />
         </div>
       ) : null}
       {phase === "READY" && plan !== null ? (
@@ -591,7 +620,8 @@ export function V4StartCard(props: V4StartCardProps) {
           offerIfCrisis={props.offerIfCrisis}
         />
       ) : null}
-      <p className="v4SrOnly v4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
+      {reloadLine}
+      <p className="sr a4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
     </section>
   );
 }
@@ -607,12 +637,16 @@ function missingLine(start: V4StartCardState, catalog: MessageCatalog, quotaLine
   return t(catalog, startNoneLineKey(start.noneLine));
 }
 
-/** The waiting band: the question's dot, one dot per AI (lit as each answers), the words, and the dashed places. */
-function V4StartBand({ start, freePlan, narrow, catalog }: Readonly<{
+/**
+ * The waiting band (10-ask.js AskPathsWaiting): the round mark with its ring turning beside the title, a dot for the question
+ * and one per AI (lit as each answers), the words and the count; then a still outline of each path that will rise in its place.
+ */
+function V4StartBand({ start, freePlan, narrow, catalog, titleId }: Readonly<{
   start: V4StartCardState;
   freePlan: boolean;
   narrow: boolean;
   catalog: MessageCatalog;
+  titleId: string;
 }>) {
   const phase = start.phase as WaitingPhase;
   const progress = start.progress;
@@ -620,32 +654,45 @@ function V4StartBand({ start, freePlan, narrow, catalog }: Readonly<{
   const answered = progress === null ? 0 : Math.min(of, Math.max(0, Math.trunc(progress.answered)));
   const width = freePlan ? Math.min(start.width, PATH_PLAN_LIMITS.freePathsMax) : start.width;
   const shown = narrow ? Math.min(NARROW_PLACES, width) : width;
+  const counted = phase === "READING" && progress !== null;
   return (
-    <div className="v4StartBand">
-      <div className="v4StartBandTrack" aria-hidden="true">
-        <span className="v4StartBandQuestion" />
-        {of > 0 ? (
-          <span className="v4StartDots">
-            {Array.from({ length: of }, (_, at) => <span key={at} className={at < answered ? "v4StartDot v4StartDot--lit" : "v4StartDot"} />)}
-          </span>
-        ) : null}
+    <>
+      <div className="ap-wait a4StartBand">
+        <Spot icon="search" kind="pair" run />
+        <div>
+          <h2 id={titleId} className="h-sec a4StartCardTitle">{t(catalog, "v4.start.title")}</h2>
+          <div className="ap-band a4StartBandTrack" aria-hidden="true">
+            <i className="on a4StartBandQuestion" />
+            {Array.from({ length: of }, (_, at) => <i key={at} className={at < answered ? "on a4StartDot a4StartDot--lit" : "a4StartDot"} />)}
+          </div>
+          <div className="a4StartBandStatus" role="status">
+            <p className="b a4StartBandWords">{t(catalog, PHASE_KEYS[phase])}</p>
+            {counted ? <>{" "}<p className="sm mut a4StartBandCount">{t(catalog, "v4.start.answered", { answered, of })}</p></> : null}
+          </div>
+        </div>
       </div>
-      <p className="v4StartBandStatus" role="status">
-        <span className="v4StartBandWords">{t(catalog, PHASE_KEYS[phase])}</span>
-        {phase === "READING" && progress !== null ? (
-          <>
-            {" "}
-            <span className="v4StartBandCount">{t(catalog, "v4.start.answered", { answered, of })}</span>
-          </>
-        ) : null}
-      </p>
-      <ul className="v4StartPlaces" aria-hidden="true">
-        {Array.from({ length: shown }, (_, at) => <li key={at} className="v4StartPlace v4StartPlace--dashed" />)}
+      <ul className="ap-ghosts a4StartPlaces" aria-hidden="true">
+        {Array.from({ length: shown }, (_, at) => (
+          <li key={at} className="ap-ghost a4StartPlace a4StartPlace--dashed">
+            <i className="sk" style={{ width: 22, height: 22, borderRadius: 6 }} />
+            <span>
+              <i className="sk" style={{ height: 14, width: `${GHOST_WIDTHS[at % GHOST_WIDTHS.length]!.top}%` }} />
+              <i className="sk" style={{ height: 12, width: `${GHOST_WIDTHS[at % GHOST_WIDTHS.length]!.under}%` }} />
+              <i className="sk" style={{ height: 22, width: 128, borderRadius: 6 }} />
+            </span>
+            <i className="sk" style={{ width: 84, height: 36, borderRadius: 999 }} />
+          </li>
+        ))}
       </ul>
-      {width > shown ? <p className="v4StartPlacesMore">{t(catalog, "v4.start.morePlaces", { count: width - shown })}</p> : null}
-    </div>
+      {width > shown ? <p className="sm mut a4StartPlacesMore">{t(catalog, "v4.start.morePlaces", { count: width - shown })}</p> : null}
+    </>
   );
 }
+
+/** The outlines' grey lines (10-ask.js): each place's title and question at its own length, so they read as rows to come. */
+const GHOST_WIDTHS: readonly Readonly<{ top: number; under: number }>[] = [
+  { top: 38, under: 62 }, { top: 46, under: 70 }, { top: 52, under: 58 }, { top: 41, under: 66 }, { top: 34, under: 54 }
+];
 
 /** Where the own-path box is: typing, asking where it fits, offering the fit, or the full-list choice. */
 type OwnStep =
@@ -761,8 +808,8 @@ function V4StartOwnPath(props: Readonly<{
     message = titledLine(catalog, "v4.start.own.fits", fits);
     choice = (
       <>
-        <button type="button" className="v4Btn" onClick={() => into(fits.key)}>{t(catalog, "v4.start.own.addThere")}</button>
-        <button type="button" className="v4Btn" onClick={() => asPath(words)}>{t(catalog, "v4.start.own.ownPath")}</button>
+        <button type="button" className="btn out sm" onClick={() => into(fits.key)}>{t(catalog, "v4.start.own.addThere")}</button>
+        <button type="button" className="btn out sm" onClick={() => asPath(words)}>{t(catalog, "v4.start.own.ownPath")}</button>
       </>
     );
   } else if (step.kind === "FULL") {
@@ -780,30 +827,42 @@ function V4StartOwnPath(props: Readonly<{
       />
     );
   }
+  // The design's own-path field (10-ask.js AskPaths): after a dashed hairline, the label, the field and its help, with Add
+  // beside the field; what the fit says and its choice under them. The field takes several lines' worth of words, as before,
+  // drawn as the design's one-line field.
   return (
-    <form className="v4StartOwn" onSubmit={onSubmit}>
-      <label className="v4StartOwnLabel" htmlFor={fieldId}>{t(catalog, "v4.start.own.label")}</label>
-      <p id={hintId} className="v4StartOwnHint">{t(catalog, "v4.start.own.hint")}</p>
-      <div className="v4StartOwnRow">
-        <textarea
-          ref={field}
-          id={fieldId}
-          className="v4StartOwnField"
-          dir="auto"
-          rows={2}
-          value={text}
-          aria-describedby={message === null ? hintId : `${hintId} ${messageId}`}
-          onChange={(event) => {
-            asking.current += 1;
-            setText(event.target.value);
-            if (step.kind !== "EDIT") setStep(EDITING);
-            setError(null);
-          }}
-        />
-        <button type="submit" className="v4Btn v4StartOwnAdd" disabled={step.kind === "FINDING"}>{t(catalog, "v4.start.own.add")}</button>
-      </div>
-      {message === null ? null : <p id={messageId} className="v4StartOwnMessage" role="status"><LineText line={message} /></p>}
-      {choice === null ? null : <div ref={choiceBox} className="v4StartOwnChoice">{choice}</div>}
-    </form>
+    <>
+      <hr className="hr dash" />
+      <form className="stack g8 ap-own a4StartOwn" onSubmit={onSubmit}>
+        <div className="row g12 nowrap" style={{ alignItems: "flex-end" }}>
+          <div className="grow">
+            <div className="field">
+              <label className="label a4StartOwnLabel" htmlFor={fieldId}>{t(catalog, "v4.start.own.label")}</label>
+              <textarea
+                ref={field}
+                id={fieldId}
+                className="input ap-ownField a4StartOwnField"
+                dir="auto"
+                rows={1}
+                value={text}
+                aria-describedby={message === null ? hintId : `${hintId} ${messageId}`}
+                onChange={(event) => {
+                  asking.current += 1;
+                  setText(event.target.value);
+                  if (step.kind !== "EDIT") setStep(EDITING);
+                  setError(null);
+                }}
+              />
+              <p id={hintId} className="help a4StartOwnHint">{t(catalog, "v4.start.own.hint")}</p>
+            </div>
+          </div>
+          <div style={{ paddingBottom: 26 }}>
+            <button type="submit" className="btn out a4StartOwnAdd" disabled={step.kind === "FINDING"}>{t(catalog, "v4.start.own.add")}</button>
+          </div>
+        </div>
+        {message === null ? null : <p id={messageId} className="sm t2 a4StartOwnMessage" role="status"><LineText line={message} /></p>}
+        {choice === null ? null : <div ref={choiceBox} className="row g8 a4StartOwnChoice">{choice}</div>}
+      </form>
+    </>
   );
 }

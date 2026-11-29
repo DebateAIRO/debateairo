@@ -166,9 +166,6 @@ function key(target: Element, init: KeyboardEventInit): void {
   });
 }
 
-const inline = (page: HTMLElement) => page.querySelector<HTMLElement>(".debateUtilityActions")!;
-const overflow = (page: HTMLElement) => page.querySelector<HTMLDetailsElement>("details.debateUtilityOverflow")!;
-const summary = (page: HTMLElement) => overflow(page).querySelector<HTMLElement>("summary")!;
 const action = (scope: HTMLElement, label: string) => scope.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
 
 beforeEach(() => {
@@ -242,16 +239,18 @@ async function waitPastSelectionTimer(): Promise<void> {
 }
 
 async function openThread(page: HTMLElement): Promise<void> {
-  await click([...page.querySelectorAll<HTMLElement>('.segment[aria-label="View"] button')].find((b) => b.textContent === "Thread")!);
+  await click([...page.querySelectorAll<HTMLElement>('.cl-bar [role="group"][aria-label="View"] button')].find((b) => b.textContent === "Thread")!);
+  // Thread shows each argument's words once its "Read" is pressed (build/app/screens/15-classic.js `ClassicThread`).
+  for (const read of [...page.querySelectorAll<HTMLElement>('.cl-th button.cl-a[aria-expanded="false"]')]) await click(read);
 }
 
 const proses = (page: HTMLElement) => [...page.querySelectorAll<HTMLElement>("[data-challenge-prose]")];
 const challengeOf = (prose: HTMLElement) => document.getElementById(`thread-challenge-${prose.getAttribute("data-challenge-prose")}`);
-const partBox = () => document.querySelector<HTMLInputElement>(".popCard input");
+const partBox = () => document.querySelector<HTMLInputElement>("[data-challenge-popover] input");
 const firstWords = (prose: HTMLElement) => (prose.textContent ?? "").trim().split(/\s+/).slice(0, 4).join(" ");
 
 async function chooseFirstAction(): Promise<void> {
-  const choice = document.querySelector<HTMLElement>(".popCard .popAction")!;
+  const choice = document.querySelector<HTMLElement>("[data-challenge-popover] [data-challenge-action]")!;
   choice.focus();
   await click(choice);
 }
@@ -279,7 +278,7 @@ describe("DEB1-9 (a): the Challenge button asks which part, pre-filled from a se
     expect(box!.labels?.[0]?.textContent).toContain("Which part?");
     await chooseFirstAction();
     const investigation = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Investigation"]')!;
-    expect(investigation.querySelector(".invFlaggedSpan")?.textContent).toContain(words);
+    expect(investigation.querySelector("[data-flagged-span]")?.textContent).toContain(words);
   });
 
   it("leaves the box empty when the selection is in another argument, and then flags the whole claim", async () => {
@@ -294,7 +293,7 @@ describe("DEB1-9 (a): the Challenge button asks which part, pre-filled from a se
     expect(partBox()!.value).toBe("");
     await chooseFirstAction();
     const investigation = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Investigation"]')!;
-    expect(investigation.querySelector(".invFlaggedSpan")).toBeNull();
+    expect(investigation.querySelector("[data-flagged-span]")).toBeNull();
   });
 
   it("flags the words a person types or pastes into the box (no selection needed: Safari)", async () => {
@@ -312,7 +311,7 @@ describe("DEB1-9 (a): the Challenge button asks which part, pre-filled from a se
     });
     await chooseFirstAction();
     const investigation = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Investigation"]')!;
-    expect(investigation.querySelector(".invFlaggedSpan")?.textContent).toContain("“the exact words”");
+    expect(investigation.querySelector("[data-flagged-span]")?.textContent).toContain("“the exact words”");
   });
 
   it("shows no box for a pointer selection: the quote is the part, as before", async () => {
@@ -325,9 +324,9 @@ describe("DEB1-9 (a): the Challenge button asks which part, pre-filled from a se
       prose.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     await settle();
-    expect(document.querySelector(".popCard")).not.toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).not.toBeNull();
     expect(partBox()).toBeNull();
-    expect(document.querySelector(".popQuote")?.textContent).toContain(words);
+    expect(document.querySelector("[data-challenge-quote]")?.textContent).toContain(words);
   });
 });
 
@@ -343,7 +342,7 @@ describe("DEB1-9 (b): a keyboard selection never opens the popover by itself", (
     key(prose, { key: "ArrowRight", shiftKey: true });
     selectWords(prose, firstWords(prose));
     await waitPastSelectionTimer();
-    expect(document.querySelector(".popCard")).toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
     expect(document.activeElement).toBe(challenge);
   });
 
@@ -358,7 +357,7 @@ describe("DEB1-9 (b): a keyboard selection never opens the popover by itself", (
     });
     selectWords(prose, firstWords(prose));
     await waitPastSelectionTimer();
-    expect(document.querySelector(".popCard")).not.toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).not.toBeNull();
   });
 });
 
@@ -375,7 +374,7 @@ describe("DEB1-9 (b), fix round B2/B4: the mouse", () => {
     });
     selectWords(prose, firstWords(prose));
     await waitPastSelectionTimer();
-    expect(document.querySelector(".popCard")).toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
   });
 
   it("a mouse selection's popover, closed, then a click elsewhere: the Challenge box later starts empty", async () => {
@@ -391,10 +390,10 @@ describe("DEB1-9 (b), fix round B2/B4: the mouse", () => {
       prose.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     await settle();
-    expect(document.querySelector(".popCard")).not.toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).not.toBeNull();
     key(document.activeElement ?? document.body, { key: "Escape" });
     await settle();
-    expect(document.querySelector(".popCard")).toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
     await act(async () => {
       document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
     });
@@ -421,7 +420,7 @@ describe("DEB1-9 (c): closing the popover never leaves focus on nothing after a 
     await click(challenge);
     key(document.activeElement ?? document.body, { key: "Escape" });
     await settle();
-    expect(document.querySelector(".popCard")).toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
     expect(document.activeElement).toBe(challenge);
   });
 
@@ -436,10 +435,10 @@ describe("DEB1-9 (c): closing the popover never leaves focus on nothing after a 
       prose.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     await settle();
-    expect(document.querySelector(".popCard")).not.toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).not.toBeNull();
     key(document.activeElement ?? document.body, { key: "Escape" });
     await settle();
-    expect(document.querySelector(".popCard")).toBeNull();
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
     expect(document.activeElement).toBe(document.getElementById(`thread-details-${nodeId}`));
   });
 
@@ -453,8 +452,8 @@ describe("DEB1-9 (c): closing the popover never leaves focus on nothing after a 
       prose.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     await settle();
-    await click(document.querySelector<HTMLElement>(".popScrim")!);
-    expect(document.querySelector(".popCard")).toBeNull();
+    await click(document.querySelector<HTMLElement>("[data-challenge-scrim]")!);
+    expect(document.querySelector("[data-challenge-popover]")).toBeNull();
     expect(document.activeElement).toBe(document.body);
   });
 });
@@ -464,13 +463,13 @@ describe("DEB1-9 (d): Split's side cards have the Challenge button too", () => {
 
   it("each side card offers Challenge, which asks which part", async () => {
     const page = await mountSettled();
-    await click([...page.querySelectorAll<HTMLElement>('.segment[aria-label="View"] button')].find((b) => b.textContent === "Split")!);
-    const cards = [...page.querySelectorAll<HTMLElement>(".splitCard")].filter((card) => card.querySelector(".splitCardClaim"));
+    await click([...page.querySelectorAll<HTMLElement>('.cl-bar [role="group"][aria-label="View"] button')].find((b) => b.textContent === "Split")!);
+    const cards = [...page.querySelectorAll<HTMLElement>("article.cl-pt")].filter((card) => card.querySelector(".cl-claim"));
     expect(cards.length).toBeGreaterThan(0);
-    for (const card of cards) expect(card.querySelector("button.nodeCtrl.challenge")).not.toBeNull();
-    const challenge = cards[0]!.querySelector<HTMLElement>("button.nodeCtrl.challenge")!;
+    for (const card of cards) expect(card.querySelector('button[id^="split-challenge-"]')).not.toBeNull();
+    const challenge = cards[0]!.querySelector<HTMLElement>('button[id^="split-challenge-"]')!;
     // Named with its claim, as Thread's is: many cards, one word.
-    const claim = cards[0]!.querySelector<HTMLElement>(".splitCardClaim")!;
+    const claim = cards[0]!.querySelector<HTMLElement>(".cl-claim .cardLink")!;
     const names = (challenge.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id));
     expect(names).toContain(challenge);
     expect(names).toContain(claim);
@@ -481,15 +480,17 @@ describe("DEB1-9 (d): Split's side cards have the Challenge button too", () => {
 });
 
 describe("Skip-link contract: the classic debate page marks where its content starts", () => {
-  it("one #page-content, after the page's own header, focusable by script only", async () => {
+  it("one #page-content, the debate's head row under the site's top bar, focusable by script only", async () => {
     const page = await mountSettled();
     const marks = document.querySelectorAll("#page-content");
     expect(marks).toHaveLength(1);
     const mark = marks[0] as HTMLElement;
     expect(mark.getAttribute("tabindex")).toBe("-1");
-    const header = page.querySelector("header.debateTopBar")!;
-    expect(header.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(mark.previousElementSibling).toBe(header);
+    // The page draws no bar of its own now: the layout's top bar is the one header, and the content starts at the
+    // debate's head row (its title first).
+    expect(mark.matches("header.cl-head")).toBe(true);
+    expect(page.querySelector(".cl-page")?.firstElementChild).toBe(mark);
+    expect(mark.querySelector("h1")).not.toBeNull();
   });
 
   it("the loading screen marks it too", async () => {
@@ -511,7 +512,7 @@ describe("Skip-link contract: the classic debate page marks where its content st
     expect(document.querySelectorAll("#page-content")).toHaveLength(1);
   });
 
-  it("the held-for-the-check screen marks it after its header", async () => {
+  it("the held-for-the-check screen marks it on its head row", async () => {
     mocks.readRun.mockReset().mockImplementation(() => new Promise(() => {}));
     const container = document.createElement("div");
     document.body.append(container);
@@ -524,7 +525,7 @@ describe("Skip-link contract: the classic debate page marks where its content st
     expect(document.querySelector(".checkingNotice")).not.toBeNull();
     const marks = document.querySelectorAll("#page-content");
     expect(marks).toHaveLength(1);
-    expect((marks[0] as HTMLElement).previousElementSibling?.matches("header.debateTopBar")).toBe(true);
+    expect((marks[0] as HTMLElement).matches("header.cl-head")).toBe(true);
   });
 
   it("the could-not-load screen marks it too", async () => {

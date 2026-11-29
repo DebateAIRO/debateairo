@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /*
- * Design Document v2 (3a): the top bar's identity pill. It shows the account's own pseudonym when the account read
- * carries one, with its first letter on the round face; the button's name then holds the name it shows. A read
- * without a pseudonym leaves the generic word, and the face shows the first letter of the address and nothing else of it.
+ * The top bar's account button (the redesign, build/app/kit.js `top` and 25-gates AccountMenuOpen): a round face with
+ * the first letter of the account's own pseudonym, and the pseudonym itself at the head of its menu. The button's name
+ * holds the pseudonym after the generic words. A read without a pseudonym leaves the generic words, and the face shows
+ * the first letter of the address and nothing else of it. (Before the redesign this was the identity pill of Design
+ * Document v2, 3a; the behaviour it guarded is the same.)
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -30,31 +32,37 @@ async function renderBar(): Promise<HTMLElement> {
   await act(async () => { root!.render(<TopBar />); for (let turn = 0; turn < 8; turn++) await Promise.resolve(); });
   return host;
 }
-const pill = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button.topBarIdentity");
+const button = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button.av");
+async function openMenu(host: HTMLElement): Promise<HTMLElement | null> {
+  await act(async () => { button(host)?.click(); for (let turn = 0; turn < 4; turn++) await Promise.resolve(); });
+  return document.querySelector<HTMLElement>('[role="menu"]');
+}
 
-describe("the top bar's identity pill", () => {
-  it("shows the account's pseudonym, its first letter on the face, and names the button with it", async () => {
+describe("the top bar's account button", () => {
+  it("shows the account's pseudonym's first letter on the face, the pseudonym in the menu, and names the button with it", async () => {
     account.read = () => Promise.resolve({ email: "maria@example.com", recovery_email: null, pending: null, pseudonym: "CobaltFalcon4821" });
     const host = await renderBar();
-    expect(pill(host)?.querySelector(".topBarIdentityName")?.textContent).toBe("CobaltFalcon4821");
-    expect(pill(host)?.querySelector(".topBarIdentityFace")?.textContent).toBe("C");
-    expect(pill(host)?.getAttribute("aria-label")).toBe("Account: CobaltFalcon4821");
-    expect(pill(host)?.textContent).not.toContain("maria");
+    expect(button(host)?.textContent).toBe("C");
+    expect(button(host)?.getAttribute("aria-label")).toBe("Your account: CobaltFalcon4821");
+    const menu = await openMenu(host);
+    expect(menu?.querySelector(".menuWho")?.textContent).toBe("CobaltFalcon4821");
+    expect(document.body.textContent).not.toContain("maria");
   });
 
-  it("keeps the generic word when the read carries no pseudonym, and shows only the address's first letter", async () => {
+  it("keeps the generic words when the read carries no pseudonym, and shows only the address's first letter", async () => {
     account.read = () => Promise.resolve({ email: "maria@example.com", recovery_email: null, pending: null });
     const host = await renderBar();
-    expect(pill(host)?.querySelector(".topBarIdentityName")?.textContent).toBe("Account");
-    expect(pill(host)?.querySelector(".topBarIdentityFace")?.textContent).toBe("M");
-    expect(pill(host)?.getAttribute("aria-label")).toBe("Account");
+    expect(button(host)?.textContent).toBe("M");
+    expect(button(host)?.getAttribute("aria-label")).toBe("Your account");
+    const menu = await openMenu(host);
+    expect(menu?.querySelector(".menuWho")).toBeNull();
+    expect(document.body.textContent).not.toContain("maria");
   });
 
-  it("leaves a plain face and the generic word when the read fails", async () => {
+  it("leaves a plain face and the generic words when the read fails", async () => {
     account.read = () => Promise.reject(new Error("EMAIL_CHANGE_UNAVAILABLE"));
     const host = await renderBar();
-    expect(pill(host)?.querySelector(".topBarIdentityName")?.textContent).toBe("Account");
-    expect(pill(host)?.querySelector(".topBarIdentityFace")?.textContent).toBe("");
-    expect(pill(host)?.getAttribute("aria-label")).toBe("Account");
+    expect(button(host)?.textContent).toBe("");
+    expect(button(host)?.getAttribute("aria-label")).toBe("Your account");
   });
 });

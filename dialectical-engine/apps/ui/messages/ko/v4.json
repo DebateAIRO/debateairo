@@ -985,5 +985,15 @@
   "v4.digPaths.overlapCombine": "합치기",
   "v4.digPaths.keepApart": "따로 두기",
   "v4.digPaths.full": "파고들기 한 번에 경로를 최대 7개까지 살펴봅니다. 고른 항목 중 두 개를 합치거나 하나를 삭제하세요.",
-  "v4.digPaths.ownTooLong": "내 견해가 경로 하나로는 너무 깁니다. 1,000자 이내로 써 주세요."
+  "v4.digPaths.ownTooLong": "내 견해가 경로 하나로는 너무 깁니다. 1,000자 이내로 써 주세요.",
+  "v4.report.onThisPage": "이 페이지의 내용",
+  "v4.report.asideLabel": "이 보고서",
+  "v4.investigation.versionWrittenLine": "버전 {n}, {date} 작성",
+  "v4.dig.shareLine.PERSON_DAY": "오늘 할당량의 최대 {percent}%. 그래도 보고서는 마무리할 수 있습니다.",
+  "v4.dig.shareLine.PERSON_WEEK": "이번 주 할당량의 최대 {percent}%. 그래도 보고서는 마무리할 수 있습니다.",
+  "v4.dig.shareLine.PERSON_MONTH": "이번 달 할당량의 최대 {percent}%. 그래도 보고서는 마무리할 수 있습니다.",
+  "v4.public.ownKnowledge": "AI들이 원래 알고 있는 지식, 두 번째 AI가 확인함",
+  "v4.public.signedOut.logIn": "로그인",
+  "v4.public.source.opens": "새 탭에서 열림",
+  "v4.public.openQuestions": "미해결 질문"
 }

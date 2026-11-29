@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { I, Tile } from "@/components/ui/kit";
 import { digTargetQuestions } from "@/lib/v4/askText";
 import { clock24 } from "@/lib/v4/clock";
 import {
@@ -18,7 +19,8 @@ import {
 } from "@/lib/v4/digUndo";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import type { DigTarget } from "@/lib/v4/types";
-import { useRoomVariable, V4UndoNote, V4UndoNotes, type V4UndoNoteState } from "./V4UndoNote";
+import { NOTE_GAP, unDot, V4MapUndoNote, V4MapUndoNotes } from "./V4MapUndoNote";
+import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
 
 /*
  * V4 UX fixes (owner picks 3 Nov: dig-d3 B, dig-f7, dig-f8, dig-f10, journey-f21): the dig's words around the shared
@@ -88,9 +90,9 @@ function digLabel(entry: DigUndoEntry, catalog: MessageCatalog, locale: string):
     <>
       {withQuestion(t(catalog, "v4.dig.digging", { question: QUESTION_MARK }), target)}
       {more > 0 ? <>{" "}{tPlural(catalog, "v4.dig.andMore", more, locale)}</> : null}
-      {entry.showMode ? <span className="v4UndoMode">{" · "}{t(catalog, `v4.digMode.${mode}`)}</span> : null}
+      {entry.showMode ? <span className="m4UndoMode">{NOTE_GAP}{t(catalog, `v4.digMode.${mode}`)}</span> : null}
       {entry.sharePercent !== null && entry.sharePercent > 0
-        ? <>{" · "}{t(catalog, digShareKey(entry), { percent: entry.sharePercent })}</>
+        ? <>{NOTE_GAP}{t(catalog, digShareKey(entry), { percent: entry.sharePercent })}</>
         : null}
     </>
   );
@@ -147,16 +149,16 @@ export function V4DigNotes(props: V4DigNotesProps) {
         ? null
         : here && props.onSeeIt !== undefined
           ? (
-            <button type="button" className="v4UndoLink" onClick={() => props.onSeeIt?.(entry, started.childRunId)}>
+            <button type="button" className="m4UndoLink" onClick={() => props.onSeeIt?.(entry, started.childRunId)}>
               {t(catalog, "v4.dig.seeIt")}
             </button>
           )
-          : <Link className="v4UndoLink" href={mapHrefOf(entry, started.childRunId)}>{t(catalog, "v4.dig.seeIt")}</Link>;
+          : <Link className="m4UndoLink" href={mapHrefOf(entry, started.childRunId)}>{t(catalog, "v4.dig.seeIt")}</Link>;
       const doneWords = started !== null
-        ? t(catalog, "v4.dig.started", { time: clock(started.startedAt, locale) })
+        ? unDot(t(catalog, "v4.dig.started", { time: clock(started.startedAt, locale) }))
         : result?.kind === "REFUSED" ? result.message : "";
       return (
-        <V4UndoNote
+        <V4MapUndoNote
           state={noteState(entry)}
           label={digLabel(entry, catalog, locale)}
           sendsAt={entry.dig.sendsAt}
@@ -172,7 +174,7 @@ export function V4DigNotes(props: V4DigNotesProps) {
           onClose={() => {
             // V4C-4 (keyboard audit 2026-11-12): Close takes the note away with focus on it; on the map, focus goes back where
             // the note's Undo would have given it (else the site's focus guard keeps the place).
-            if ((document.activeElement?.closest(".v4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
+            if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
             dismissDig(entry.id);
           }}
           closeLabel={t(catalog, "v4.dig.close")}
@@ -187,7 +189,7 @@ export function V4DigNotes(props: V4DigNotesProps) {
     }
   }));
   return (
-    <V4UndoNotes
+    <V4MapUndoNotes
       items={items}
       max={props.narrow ? LINES_PHONE : LINES_WIDE}
       foldOlder={props.narrow}
@@ -196,19 +198,30 @@ export function V4DigNotes(props: V4DigNotesProps) {
   );
 }
 
-/** dig-f8 / dig-d3 B: the line where the dig was pressed, while it waits. Its Undo is the same as the note's. */
+/**
+ * dig-f8 / dig-d3 B: the line where the dig was pressed, while it waits (MapDigUndo: the panel's foot says it beside the clock
+ * tile of the engine, `.mp-tHead`). Its Undo is the same as the note's.
+ */
 export function V4DigStartingLine(props: Readonly<{ entry: DigUndoEntry; onUndo: (id: number) => void; catalog: MessageCatalog }>) {
   const { entry, catalog } = props;
   if (entry.phase === "SENDING") {
-    return <p className="v4PanelHint v4DigStarting" role="status">{t(catalog, entry.slow ? "v4.undo.sendingSlow" : "v4.undo.sendingDig")}</p>;
+    return (
+      <div className="mp-tHead mp-sStarting">
+        <Tile icon="clock" kind="pair" size="sm" />
+        <p className="sm b m4PanelHint m4DigStarting" role="status">{t(catalog, entry.slow ? "v4.undo.sendingSlow" : "v4.undo.sendingDig")}</p>
+      </div>
+    );
   }
   return (
-    <p className="v4PanelHint v4DigStarting">
-      {t(catalog, "v4.panel.digStarting")}{" "}
-      <button type="button" className="v4Link v4DigStartingUndo" aria-label={t(catalog, "v4.dig.undoLabel")} onClick={() => props.onUndo(entry.id)}>
-        {t(catalog, "v4.dig.undo")}
-      </button>
-    </p>
+    <div className="mp-tHead mp-sStarting">
+      <Tile icon="clock" kind="pair" size="sm" />
+      <p className="sm b m4PanelHint m4DigStarting">
+        {t(catalog, "v4.panel.digStarting")}{" "}
+        <button type="button" className="link mp-sLinkBtn m4DigStartingUndo" aria-label={t(catalog, "v4.dig.undoLabel")} onClick={() => props.onUndo(entry.id)}>
+          {t(catalog, "v4.dig.undo")}
+        </button>
+      </p>
+    </div>
   );
 }
 
@@ -238,7 +251,7 @@ export function V4DigUndoHost(props: Readonly<{ catalog: MessageCatalog; locale:
   useRoomVariable(host, "--v4-undo-room");
   if (claimed || entries.length === 0) return null;
   return (
-    <div className="v4UndoHost" ref={setHost}>
+    <div className="mp-sHost m4UndoHost" ref={setHost}>
       <V4DigNotes entries={entries} catalog={props.catalog} locale={props.locale} narrow={narrow} />
     </div>
   );
@@ -250,12 +263,15 @@ export function V4ReportDigWait(props: Readonly<{ runId: string; catalog: Messag
   const waiting = waitingDigsOf(entries, props.runId);
   if (waiting.length === 0) return null;
   return (
-    <div className="v4RepDigWait v4RepNoPrint" role="status">
+    <div className="note tell mp-sNoPrint m4RepDigWait m4RepNoPrint" role="status">
+      <I.clock />
+      <div>
       {waiting.map((entry) => (
-        <p key={entry.id} className="v4RepNote">
+        <p key={entry.id} className="m4RepNote">
           {withQuestion(t(props.catalog, "v4.report.digWait", { question: QUESTION_MARK }), entry.dig.target)}
         </p>
       ))}
+      </div>
     </div>
   );
 }

@@ -1,0 +1,568 @@
+/* The design code of build/app/screens/12-map.js, copied exactly: the classes its screens use (MapRunning, Map, MapWriteReport, MapDigUndo, MapDigRunning, MapPaused, MapFailed, MapLoading, MapNotFound). */
+.mp-stage{flex:1;display:flex;flex-direction:column}
+.mp-main{flex:1;width:min(1280px,calc(100% - var(--gut) * 2));margin-inline:auto;padding:28px 0 72px;display:flex;flex-direction:column;gap:28px}
+.mp-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 40px;align-items:end}
+.mp-qline{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px}
+/* the strip that asks for the report is what its screen is about: the crest, the two lights, an orange tile (it asks) */
+.mp-strip{display:flex;flex-direction:column;gap:12px;width:400px;max-width:100%;padding:18px 20px;border:1px solid var(--line-strong);border-radius:20px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
+.mp-tHead{display:flex;align-items:center;gap:12px;min-width:0}
+.mp-ans{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px 64px;padding:36px 40px}
+.mp-ansL{display:flex;flex-direction:column;gap:16px;min-width:0}
+.mp-ansH{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.14;font-weight:600;letter-spacing:-.01em;color:var(--slab-ink);text-wrap:balance}
+.mp-ansR{display:flex;flex-direction:column;gap:18px;min-width:0;padding-top:34px}
+.mp-ans .aiBadge{background:var(--slab-line);color:var(--slab-ink)}
+.mp-ans .key{color:var(--slab-2)}
+.mp-ans .sk{background:var(--slab-line)}
+/* a fold drawn as a line of words (k.fold inside .mp-inl): underlined words and a chevron that open what is under
+   them. Under the pointer the line thickens and the chevron steps the way the fold will go. */
+.mp-inl > .fold{border:0}
+.mp-inl > .fold > .foldH{display:inline-flex;justify-content:flex-start;gap:6px;width:auto;padding:0;color:inherit}
+.mp-inl > .fold > .foldH > span{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;transition:text-decoration-thickness .2s var(--ease),text-underline-offset .2s var(--ease)}
+.mp-inl > .fold > .foldH > svg{width:14px;height:14px;color:inherit}
+.mp-inl > .fold > .foldH:is(:hover,.is-hot) > span{text-decoration-thickness:2px;text-underline-offset:4px}
+.mp-inl > .fold > .foldH:is(:hover,.is-hot) > svg{transform:translateY(2px)}
+.mp-inl > .fold.open > .foldH:is(:hover,.is-hot) > svg{transform:rotate(180deg) translateY(2px)}
+.mp-inl > .fold.open > .foldB > *{padding-bottom:0}
+/* a sources line left open inside a group that is then closed must not stay reachable by keyboard */
+.fold:not(.open) .mp-inl .foldB > *{visibility:hidden}
+.mp-inB{display:flex;flex-direction:column;gap:10px;padding-top:14px}
+.mp-arrive{display:flex;flex-direction:column;gap:28px}
+.mp-arrive.rise > :nth-child(2){animation-delay:.14s}
+.mp-cols{display:grid;grid-template-columns:minmax(0,1fr) 392px;gap:32px;align-items:start}
+.mp-map{display:flex;flex-direction:column;gap:18px;min-width:0;--c1:228px;--gap:40px;--mp-ln:color-mix(in srgb,var(--ink) 30%,transparent)}
+/* around the tree, two soft surfaces hold it: the round and status line above, what the marks mean below. Their tiles
+   are the pair (the engine) and plain grey, and nothing on the map is blue alone: here blue is For. The two blocks that
+   ask for a decision (the dig block, the report strip) carry the orange tile, as the orange button and the star do. */
+.mp-rail{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 28px;padding:10px 18px 10px 10px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--depth)}
+.mp-rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px 24px}
+.mp-heads{display:grid;grid-template-columns:var(--c1) minmax(0,1fr) minmax(0,1fr);gap:0 var(--gap)}
+.mp-tree{display:grid;grid-template-columns:var(--c1) minmax(0,1fr);gap:0 var(--gap);align-items:start}
+.mp-qcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.mp-paths{position:relative;display:flex;flex-direction:column;gap:22px;min-width:0}
+.mp-paths::before{content:"";position:absolute;left:calc(var(--gap) * -1);top:27px;width:calc(var(--gap) / 2);border-top:1.5px solid var(--mp-ln)}
+.mp-br{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--gap);align-items:start}
+.mp-br::before,.mp-leaf::before{content:"";position:absolute;left:calc(var(--gap) / -2);top:27px;width:calc(var(--gap) / 2);border-top:1.5px solid var(--mp-ln)}
+.mp-br:not(:last-child)::after{content:"";position:absolute;left:calc(var(--gap) / -2);top:27px;height:calc(100% + 22px);border-left:1.5px solid var(--mp-ln)}
+.mp-leaves{position:relative;display:flex;flex-direction:column;gap:10px;min-width:0}
+.mp-leaves::before{content:"";position:absolute;left:calc(var(--gap) * -1);top:27px;width:calc(var(--gap) / 2);border-top:1.5px solid var(--mp-ln)}
+.mp-leaf{position:relative}
+.mp-leaf:not(:last-child)::after{content:"";position:absolute;left:calc(var(--gap) / -2);top:27px;height:calc(100% + 10px);border-left:1.5px solid var(--mp-ln)}
+/* the hairline from the question to the card under the pointer, and to the card that is open beside the map, turns ink */
+.mp-paths::before,.mp-br::before,.mp-br::after,.mp-leaves::before,.mp-leaf::before,.mp-leaf::after{transition:border-color .25s var(--ease)}
+.mp-paths:has(.card:is(:hover,:focus-visible,:focus-within,.is-hot,[aria-current]))::before,
+.mp-br:has(.card:is(:hover,:focus-visible,:focus-within,.is-hot,[aria-current]))::before,
+.mp-br:has(~ .mp-br .card:is(:hover,:focus-visible,:focus-within,.is-hot,[aria-current]))::after,
+.mp-leaves:has(.card:is(:hover,:focus-visible,:focus-within,.is-hot,[aria-current]))::before,
+.mp-leaf:has(.card:is(:hover,:focus-visible,:focus-within,.is-hot,[aria-current]))::before,
+.mp-leaf:has(~ .mp-leaf .card:is(:hover,:focus-visible,:focus-within,.is-hot,[aria-current]))::after{border-color:var(--ink)}
+/* the cards on the map are the shared living cards; these lines only fit them to the tree */
+/* on a phone the tree is a list of the same path cards (.mp-phList) */
+:is(.mp-map,.mp-phList) .card{gap:8px}
+:is(.mp-map,.mp-phList) .cardGo{width:28px;height:28px;margin-left:auto}
+:is(.mp-map,.mp-phList) .cardGo svg{width:14px;height:14px}
+.mp-phList{gap:8px}
+.mp-map .card.on .cardGo{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.mp-cTop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:20px}
+.mp-cFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.mp-cWords{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+/* an open question is open ground (.card.dash): under the hand it fills, and once picked it is solid */
+.card.mp-open{transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease),background-color .25s var(--ease)}
+.card.mp-open:is(:hover,:focus-within,.is-hot),.card.mp-open.on{background-color:var(--surface)}
+.card.mp-open.on{border-style:solid;border-color:var(--ink)}
+.mp-oq{color:var(--ink);font-weight:500;line-height:1.45}
+.mp-seed{animation:rise .55s var(--ease) .15s backwards}
+.mp-ghost{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--depth)}
+.mp-star{color:var(--cta)}
+.mp-digT{font-weight:600;line-height:1.45;color:var(--ink)}
+.mp-more{align-self:flex-start;margin-left:2px}
+.mp-legend{display:flex;flex-direction:column;gap:10px;padding:12px 18px 16px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--depth)}
+.mp-legend > :not(.mp-tHead){padding-left:44px}
+.key i.mp-kOpen{border:1.5px dashed var(--muted);border-radius:3px}
+.mp-panel{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:20px;background:var(--surface);box-shadow:var(--depth);overflow:hidden}
+.mp-pBody{display:flex;flex-direction:column;gap:22px;padding:24px 26px 26px}
+.mp-crumb{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;color:var(--text-2)}
+.mp-crumb a{color:inherit}
+.mp-crumb svg{width:12px;height:12px;color:var(--muted)}
+.mp-sec{display:flex;flex-direction:column;gap:10px}
+.mp-pt{display:flex;flex-direction:column;gap:6px}
+.mp-pFoot{display:flex;flex-direction:column;gap:12px;padding:20px 26px 24px;border-top:1px solid var(--line);background:var(--raised)}
+.mp-pFoot .tabs{align-self:flex-start;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.mp-pFoot .tab.on{background:var(--ink);color:var(--surface);box-shadow:none}
+.mp-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.mp-run{--c1:380px}
+.mp-run .mp-tree{grid-template-columns:var(--c1) minmax(0,440px)}
+.mp-run .mp-heads{grid-template-columns:var(--c1) minmax(0,440px)}
+.mp-run .mp-br{grid-template-columns:minmax(0,1fr)}
+/* the one thing that is really running on this screen: the two lights, the engine's tile and a thread travelling its edge (k.beam) */
+.mp-wait{position:relative;display:flex;flex-direction:column;gap:12px;padding:18px 20px;border:1px solid var(--line-strong);border-radius:16px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
+/* A path that is being looked into is alive by what is really running, and by nothing else: its running mark (the
+   shared pulse), its step line, which slides in when the step changes, and its point dots, which arrive one by one,
+   close as a point is checked and fill when it is. Nothing here loops. */
+.mp-run .mp-paths.rise > :nth-child(2){animation-delay:.09s}.mp-run .mp-paths.rise > :nth-child(3){animation-delay:.18s}.mp-run .mp-paths.rise > :nth-child(4){animation-delay:.27s}
+.mp-step{animation:mp-step .45s var(--ease) .4s backwards}
+.mp-pts{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:6px 8px;border:0;border-radius:999px;background:var(--raised);transition:transform .4s var(--spring)}
+.mp-pts:active{transform:scale(.94);transition-duration:.1s}
+.mp-pts i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);transition:transform .45s var(--spring),background-color .3s var(--ease);animation:mp-dot .5s var(--spring) .5s backwards}
+.mp-pts i:nth-child(2){animation-delay:.58s;transition-delay:.04s}.mp-pts i:nth-child(3){animation-delay:.66s;transition-delay:.08s}.mp-pts i:nth-child(4){animation-delay:.74s;transition-delay:.12s}
+.mp-pts i.half{box-shadow:none;background:conic-gradient(var(--ink) 0 58%,color-mix(in srgb,var(--muted) 45%,transparent) 0);-webkit-mask:radial-gradient(circle,transparent 2.6px,#000 3px);mask:radial-gradient(circle,transparent 2.6px,#000 3px)}
+.mp-pts i.on{background:var(--ink);box-shadow:none}
+.mp-pts:is(:hover,:focus-visible,.is-hot) i{transform:scale(1.2)}
+@keyframes mp-dot{from{opacity:0;transform:scale(0)}}
+@keyframes mp-step{from{opacity:0;transform:translateX(-8px)}}
+.mp-flowSteps{display:flex;flex-direction:column;gap:0}
+.mp-flowSteps li{position:relative;display:flex;align-items:center;gap:12px;padding:5px 0;color:var(--muted);transition:color .3s var(--ease)}
+.mp-flowSteps li::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line-strong);transition:background-color .3s var(--ease),box-shadow .3s var(--ease)}
+.mp-flowSteps li.done{color:var(--text-2)}
+.mp-flowSteps li.done::before{background:var(--ink);box-shadow:none}
+.mp-flowSteps li.on{color:var(--ink);font-weight:600}
+.mp-flowSteps li.on::before{background:var(--ink);box-shadow:0 0 0 4px var(--raised)}
+/* a page that says one thing (paused, didn't finish, not found): the question it is about, then the statement card (k.says) */
+.mp-one{flex:1;width:min(760px,calc(100% - var(--gut) * 2));margin-inline:auto;padding:56px 0 96px;display:flex;flex-direction:column;gap:28px}
+.mp-one.mp-mid{justify-content:center}
+.mp-undo{position:absolute;left:max(var(--gut), calc((100% - 1280px) / 2));bottom:76px;z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:10px;width:min(460px,calc(100% - var(--gut) * 2))}
+.mp-undo > .row{align-items:flex-start}
+.mp-undo > .row > span{flex:1;min-width:0;white-space:normal}
+.mp-undo button{padding:0;border:0;background:none;color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.mp-undoLine{display:block;height:2px;border-radius:2px;background:currentColor;opacity:.5;width:62%}
+.mp-ph{display:none}
+@media (max-width:1179px){.mp-cols{grid-template-columns:minmax(0,1fr)}.mp-ans{grid-template-columns:minmax(0,1fr)}.mp-ansR{padding-top:0}}
+@media (max-width:759px){
+  .mp-main{padding:20px 0 0;gap:22px}
+  .mp-arrive{gap:22px}
+  .mp-head{grid-template-columns:minmax(0,1fr)}
+  .mp-desk{display:none}
+  .mp-ph{display:flex}
+  .mp-ans{padding:22px 18px 24px;gap:22px}
+  .mp-ansH{line-height:1.12}
+  .mp-bar{position:sticky;bottom:0;z-index:5;gap:8px;margin-inline:calc(var(--gut) * -1);padding:10px var(--gut) 12px;border-top:1px solid var(--line);background:var(--bg)}
+  .mp-one{padding:32px 0 56px}
+  .mp-run .mp-tree,.mp-run .mp-heads{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion: reduce){
+  .card.mp-open,.mp-pts,.mp-pts i,.mp-inl > .fold > .foldH > span,.mp-inl > .fold > .foldH > svg,.mp-flowSteps li,.mp-flowSteps li::before{transition:none}
+  .mp-pts i,.mp-step,.mp-seed{animation:none}
+}
+
+/* ============ What the app needs that the design does not draw ============
+   Everything above is the design's css, copied exactly. Below: the app's own states and extra rows, drawn with the same
+   parts. Classes named m4* in the components are hooks only (tests and scripts find parts by them); they carry no style. */
+
+/* ---------- the page, the map and its cards ---------- */
+/* The steps the person can go to are links (the report's, from the map): drawn as the design's plain step names. */
+.mp-stage .steps a.stepT{color:inherit;text-decoration:none}
+.mp-stage .steps a.stepT:hover{text-decoration:underline;text-underline-offset:3px}
+/* A card on the map is one button that holds all its words (a screen reader hears the card as one button, as before),
+   with what has its own control beside it (a pick box, a path's dots) laid over the card's foot. The card is the surface
+   (the shared living card); the button fills it and carries the card's padding, so its focus ring is the card's edge. */
+.card.mp-cb{padding:0;gap:0}
+.mp-cbMain{display:flex;flex-direction:column;gap:8px;width:100%;min-width:0;min-height:44px;padding:16px 18px;border:0;border-radius:inherit;background:none;color:inherit;font:inherit;line-height:inherit;text-align:inherit;cursor:pointer}
+.mp-cbMain:focus-visible{outline-offset:2px;border-radius:16px}
+.card.mp-cb > label.mp-cbPick,.card.mp-cb > .mp-cbSide{position:absolute;right:18px;bottom:16px;z-index:2}
+/* the room the laid-over control takes in the card's last line, so the words never run under it */
+.mp-cbRoom{flex:none;display:inline-block}
+/* a real checkbox kept for the behaviour, visually hidden, drawn by .chkBox (k.chk) */
+.chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+.chk:has(> input:disabled){cursor:not-allowed}
+.chk:has(> input:disabled) .chkBox{opacity:.45}
+/* the four shades (V4TrustBar): a word with no point keeps its slot in the markup and takes no room; a bar with no
+   checked point yet is an empty outline */
+.mix > .m4BarSlot{display:none}
+.mp-shades{display:block;min-width:0}
+.mix.mp-mixEmpty{border-radius:2px;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.slab .mix.mp-mixEmpty{box-shadow:inset 0 0 0 1px var(--slab-line)}
+span.howSure{min-width:0}
+span.howSure > .sm{display:block}
+
+/* the tree (V4MapTree): the design's heads, tree and legend in one column; a box that scrolls sideways only if a long word
+   ever makes the tree wider than its column (the hint then says so), with room kept for the cards' lift and shadow */
+.mp-mapIn,.mp-canvas{display:flex;flex-direction:column;gap:18px;min-width:0}
+.mp-scroll{min-width:0;overflow-x:auto;padding:6px 10px 26px;margin:-6px -10px -26px;scroll-padding-inline:12px}
+.mp-tree > ul.mp-paths{margin:0;padding:0}
+button.card{width:100%;font:inherit;line-height:inherit;cursor:pointer}
+/* the question's own open questions and digs hang under its card, with no hairline to a column on their left */
+.mp-qcol .mp-leaves::before,.mp-qcol .mp-leaf::before,.mp-qcol .mp-leaf::after{content:none}
+.mp-rootLeaves:empty,.mp-rootExtra:empty{display:none}
+/* the hairline to the open card turns ink as to the card under the pointer (the design's rule, for the .on card) */
+.mp-paths:has(.card.on)::before,.mp-br:has(.card.on)::before,.mp-br:has(~ .mp-br .card.on)::after,
+.mp-leaves:has(.card.on)::before,.mp-leaf:has(.card.on)::before,.mp-leaf:has(~ .mp-leaf .card.on)::after{border-color:var(--ink)}
+/* an open question's last line keeps the pick box's height; a path being looked into keeps its dots' height on its state line,
+   where the dots are laid (16px padding + the 28px foot + the 8px gap above it) */
+.mp-openFoot{min-height:23px}
+.mp-stateRow{min-height:22px}
+.mp-ptsRoom{width:0;height:22px}
+.card.mp-cb > .mp-cbSide.mp-ptsSide{bottom:52px}
+.mp-ptsNote{position:absolute;right:0;top:calc(100% + 8px);width:min(260px,70vw);padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);color:var(--text-2)}
+.mp-cFoot > .mp-cWords:only-child{flex:1}
+/* a folded path (a laptop) says its leaves wait behind the open-ground mark */
+.mp-groundLeft{display:inline-flex;align-items:center;gap:8px}
+i.mp-kOpen{display:inline-block;width:10px;height:10px;border:1.5px dashed var(--muted);border-radius:3px}
+.key i.mp-kNew{background:var(--pro-bg);box-shadow:inset 0 0 0 1.5px var(--pro)}
+ul.mp-keyList{margin:0;padding:0}
+.mp-keyBreak{flex-basis:100%;height:0}
+/* the paths a finished dig opened, under its card: dashed while new */
+.mp-sprouts{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.mp-leafMore::before{top:18px}
+li.mp-reason{padding:2px}
+.mp-moreRow{padding-left:0}
+
+/* the page (V4DebateClient): the head row's end holds the one report button (or the strip that asks for it), with the line
+   that says when a waiting report can start; the button keeps the room of the wider of its two names, and before the first
+   check answers its place is held, empty */
+.mp-headEnd{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
+.mp-headEnd:empty{display:none}
+.mp-headEnd > *{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
+.mp-head.mp-headStrip{align-items:start}
+.mp-reportLabel{display:inline-grid}
+.mp-reportLabel > span,.mp-reportLabel::before,.mp-reportLabel::after{grid-area:1/1}
+.mp-reportLabel::before{content:attr(data-size-write);visibility:hidden}
+.mp-reportLabel::after{content:attr(data-size-see);visibility:hidden}
+.btn.mp-reportHold{display:inline-grid;place-items:center;visibility:hidden}
+.mp-reportHold::before{content:attr(data-hold-label);grid-area:1/1}
+.mp-reportHold::after{content:attr(data-hold-other);grid-area:1/1}
+.mp-reportWaits{max-width:32ch;text-align:end}
+/* a greyed button keeps its focus and its press (the press shows again why it waits) */
+.btn.off.mp-offKeep{pointer-events:auto;cursor:not-allowed}
+.mp-runQ{max-width:30ch}
+.mp-back{display:inline-flex;align-items:center;gap:6px;align-self:flex-start}
+.mp-back svg{width:14px;height:14px}
+.mp-trail{align-items:center}
+.mp-cols.mp-colsOne{grid-template-columns:minmax(0,1fr)}
+.mp-panelCol{display:flex;flex-direction:column;gap:12px;min-width:0}
+/* "Skip to the answer": out of sight until it has the keyboard */
+.mp-skip:not(:focus){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.mp-skip:focus{align-self:flex-start}
+
+/* the answer folded to its one line (map-d1): the slab as a line that opens it again */
+.tray.mp-folded > .mp-ansBody{display:none}
+/* The answer's words are marked as AI text by one wrapper; the design spaces the headline and the short answer as two
+   rows of the column, so the wrapper lends its children to the column's gap. */
+.mp-ansL > [data-ai-generated]{display:contents}
+/* A card's top line with nothing in it (no label, no news) takes no row. */
+.mp-cTop:empty{display:none}
+/* V4B-V2: the keyboard's ring on the map's and the outline's rows: 3 px of ink with a surface gap, unlike the selected
+   card's ink border (app.css .card.on), and at 3:1 or better on every surface the map draws, in both themes */
+.m4MapCanvas [data-rove]:focus-visible,.m4OutTree [data-rove]:focus-visible{outline:3px solid var(--ink);outline-offset:2px;box-shadow:0 0 0 2px var(--surface)}
+/* CSS-5: inside a note (the design's toast, ink ground) the ring is the surface colour: the design's blue ring is under 3:1
+   on the ink in both themes */
+.mp-sToast :focus-visible{outline-color:var(--surface)}
+.mp-ansLine{display:flex;align-items:center;gap:10px;width:100%;padding:16px 22px;border:0;font:inherit;text-align:left;color:var(--slab-ink);cursor:pointer}
+.mp-ansLine[hidden]{display:none}
+.mp-ansLineWords{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--f-head);font-weight:600}
+.mp-ansLine svg{width:16px;height:16px;color:var(--slab-3)}
+.mp-ans .row.between{flex-wrap:nowrap}
+.mp-ans .stack{min-width:0}
+
+/* the phone's place line under the bar (map-f7): where you are, the paths' small bars that open the map, the level */
+.mp-where{position:sticky;top:0;z-index:6;display:flex;flex-direction:column;gap:8px;margin:-8px calc(var(--gut) * -1) 0;padding:10px var(--gut);border-bottom:1px solid var(--line);background:var(--bg)}
+.mp-where ol{flex-wrap:wrap;gap:2px 6px;margin:0;padding:0}
+.mp-whereLink{padding:0;border:0;background:none;font-weight:500;color:var(--text-2)}
+.mp-mini{display:inline-flex;align-items:center;gap:10px;height:36px;padding:0 12px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;color:var(--ink)}
+.mp-mini > svg{width:16px;height:16px}
+.mp-miniBars{display:inline-flex;align-items:center;gap:4px}
+.mp-miniBar{display:block;width:22px}
+.mp-miniBar .mix{height:6px}
+.mp-miniBar.on{outline:2px solid var(--ink);outline-offset:2px;border-radius:2px}
+.mp-whereDots i{width:16px}
+
+/* the indented list of the map (a tablet, and the phone's map sheet): the same cards, a hairline for each level */
+.mp-outTree,.mp-outGroup{display:flex;flex-direction:column;gap:8px;margin:0;padding:0}
+.mp-outTree > li,.mp-outGroup > li{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mp-outGroup{margin-left:10px;padding-left:16px;border-left:1.5px solid color-mix(in srgb,var(--ink) 30%,transparent)}
+.mp-outLine{align-items:flex-start}
+.mp-outLine > .card{flex:1}
+.mp-outFold svg{transition:transform .25s var(--ease)}
+.mp-outFold[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.mp-outMore{padding-top:2px}
+
+/* the phone's map sheet (D7): the whole screen, its head and its foot held in view */
+.mp-sheet{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;overflow:auto;background:var(--bg)}
+.mp-sheetHead{position:sticky;top:0;z-index:2;padding:12px var(--gut);border-bottom:1px solid var(--line);background:var(--bg)}
+.mp-sheetBody{flex:1;padding:16px var(--gut) 24px}
+.mp-sheetFoot{position:sticky;bottom:0;padding:12px var(--gut) 16px;border-top:1px solid var(--line);background:var(--bg)}
+.mp-sheetFoot:empty{display:none}
+@media (max-width:767px){
+  .mp-atBottom{display:none}
+}
+@media (prefers-reduced-motion: reduce){
+  .mp-outFold svg{transition:none}
+}
+
+/* ---------- end of the page, the map and its cards ---------- */
+
+/* ---------- the panel beside the map ---------- */
+/* The design's panel (.mp-panel > .mp-pBody, its .mp-sec sections, .mp-pt points and the .mp-pFoot dig block) is above.
+   Below: the parts the app's panel holds that the design does not draw, made of the same kit parts. */
+/* The dig block is the body's last part in the app: it reaches the panel's edges as the design's foot does. On a computer
+   it stays pinned to the foot of the view while the panel is longer than the view (map-d4 A), right above the docked tray
+   (--v4-dock-room, V4DigTray.tsx). clip, not hidden: hidden would make the panel a scroller and the pin would not hold. */
+.mp-panel.m4Panel{overflow:clip;min-width:0}
+.mp-pBody > .mp-pFoot:last-child{margin:4px -26px -26px}
+:is(.m4DebLayout-desktop,.m4DebLayout-laptop,.m4DebLayout-mid) .mp-pBody > .mp-pFoot.m4PanelDig{position:sticky;bottom:var(--v4-dock-room,0px);z-index:2}
+/* ACCESS-2: a control the keyboard reaches is scrolled clear of the pinned block and the docked tray (--v4-pin-room is the
+   block's measured height, V4Panel.tsx); inside them, no padding, as they are in view already */
+:is(.m4DebLayout-desktop,.m4DebLayout-laptop,.m4DebLayout-mid) .m4DebPanelCol{scroll-padding-block-end:calc(var(--v4-pin-room,0px) + var(--v4-dock-room,0px) + 8px)}
+:is(.m4DebLayout-desktop,.m4DebLayout-laptop,.m4DebLayout-mid) .m4DebPanelCol:has(.mp-pFoot :focus,> .mp-pTray :focus){scroll-padding-block-end:0}
+/* journey-d3: while the site's cookie bar shows (fixed at the window's foot), the block and the tray sit in the panel's flow,
+   and the column keeps room at its end so both scroll clear of the bar, keyboard focus included */
+.appShell:has(.consentBar) :is(.mp-pBody > .mp-pFoot,.m4DebPanelCol > .mp-pTray){position:static}
+.appShell:has(.consentBar) :is(.m4DebLayout-desktop,.m4DebLayout-laptop,.m4DebLayout-mid) .m4DebPanelCol{padding-bottom:calc(180px + var(--v4-stack-room,0px));scroll-padding-block-end:188px}
+/* on a phone the panel is the Map sheet's page: no card around it, and the dig block is the page's own notice */
+.mp-panel.mp-pPhone{border:0;border-radius:0;background:none;box-shadow:none}
+.mp-pPhone > .mp-pBody{padding:4px 0 16px}
+.mp-pPhone > .mp-pBody > .mp-pFoot:last-child{margin:4px 0 0;border:1px solid var(--line);border-radius:16px}
+/* map-f18: there the pinned bar carries the dig of the question, a path or an open question (its button and its share), so
+   the panel's own button row is hidden */
+.mp-pBarDigs .mp-pFoot .mp-go{display:none}
+.mp-panel :is(h2,h3)[tabindex="-1"]:focus:not(:focus-visible){outline:none}
+
+/* the line of parents (.mp-crumb): real buttons drawn as the design's links, each followed by its chevron */
+.mp-pCrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
+.mp-pCrumbs > li{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.mp-pCrumb{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;transition:color .2s var(--ease),text-decoration-thickness .2s var(--ease)}
+.mp-pCrumb:hover{color:var(--ink);text-decoration-thickness:2px}
+[dir="rtl"] .mp-pCrumbs svg{transform:scaleX(-1)}
+
+/* lists: points, a dig's findings, sentences with a dot, plain rows */
+.mp-pPts{display:flex;flex-direction:column;gap:18px;min-width:0}
+.mp-pPts > li{min-width:0}
+.mp-pPts > li > .mp-pt > p:first-child{line-height:1.5}
+.mp-pChip{display:flex}
+.mp-pChip + p{line-height:1.5}
+@keyframes mp-pNew{from{opacity:0;transform:translateY(8px)}}
+.mp-pNew{animation:mp-pNew .5s var(--ease) backwards}
+.mp-pList{display:flex;flex-direction:column;gap:6px;padding-inline-start:18px;list-style:disc}
+.mp-pList > li{padding-inline-start:2px}
+.mp-pList > li::marker{color:var(--muted)}
+.mp-pQuotes{padding-inline-start:0;list-style:none}
+.mp-pQuotes > li{padding-inline-start:12px;border-inline-start:2px solid var(--line-strong)}
+.mp-sec > .btn,.mp-pSug > .btn{align-self:flex-start}
+.mp-pRows{display:flex;flex-direction:column;gap:14px;min-width:0}
+.mp-pRows > li{min-width:0}
+.mp-pMore{gap:20px}
+.mp-pPre{white-space:pre-wrap;overflow-wrap:anywhere}
+.mp-pTagLine{display:flex;flex-wrap:wrap;gap:6px}
+.mp-pChips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.mp-pChips > .tag{height:auto;min-height:26px;padding-block:3px;white-space:normal;overflow-wrap:anywhere}
+
+/* a row that opens a dig (.rowLink): its title and state line, then the chevron */
+.mp-pRow{padding-block:10px}
+.mp-pRowB{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:1;min-width:0}
+.mp-pRow > svg{flex:none;width:16px;height:16px;color:var(--muted);transition:transform .4s var(--spring)}
+.mp-pRow:is(:hover,:focus-visible) > svg{transform:translateX(2px);color:var(--ink)}
+[dir="rtl"] .mp-pRow > svg{transform:scaleX(-1)}
+[dir="rtl"] .mp-pRow:is(:hover,:focus-visible) > svg{transform:scaleX(-1) translateX(2px)}
+[dir="rtl"] .rowLink.mp-pRow:is(:hover,:focus-visible){transform:translateX(-4px)}
+
+/* an open question or a suggestion to pick (k.chk): the drawn box, then words that open it or say it */
+.mp-pOpen{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.mp-pOpen > .chk{flex:none}
+.mp-pOpenB{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:1;min-width:0;line-height:1.45}
+p.mp-pOpenB{display:block}
+button.mp-pOpenB{padding:0;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+button.mp-pOpenB:hover > [data-ai-generated]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+button.mp-pOpenB:focus-visible{outline-offset:4px}
+/* a line said before the row it is about (why a box cannot be ticked), and actions across the row: under the words */
+.mp-pRowWide{padding-inline-start:34px}
+.mp-pSug{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
+.mp-pUnder{margin-inline-start:34px}
+.mp-pLinkBtn{align-self:flex-start;padding:0;border:0;background:none;cursor:pointer}
+.mp-pEditor{gap:8px}
+.mp-pEditor .textarea{min-height:88px}
+.mp-pPick{display:flex;align-items:flex-start;justify-content:space-between;gap:6px 12px;min-width:0}
+.mp-pPick > p{flex:1;min-width:0;overflow-wrap:anywhere}
+.mp-pPick > .mp-pLinkBtn{flex:none;margin-top:2px}
+/* the room a pick box and its word take in a map card's last line, so the words never run under them (.mp-cbRoom) */
+.mp-pRoom{display:inline-flex;align-items:center;gap:12px;visibility:hidden}
+
+/* the dig block's own lines: the clock while a dig is about to start, a greyed button that still answers a press */
+.mp-pStarting{align-items:flex-start}
+.mp-pStarting > .tile{margin-top:-4px}
+.mp-pStartingLine{flex:1;min-width:0}
+.btn.mp-pOff{opacity:.42;cursor:not-allowed}
+.btn.mp-pOff:hover{transform:none;box-shadow:none}
+.btn.mp-pOff:active{transform:none}
+/* "Skip to the dig button": seen only while it has the keyboard */
+.mp-pSkip{align-self:flex-start;min-height:44px}
+.mp-pSkip:not(:focus){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.mp-pSelf{align-self:flex-start}
+[dir="rtl"] .mp-pSelf svg{transform:scaleX(-1)}
+
+/* a dig that runs (digPanel): its state lines, the steps, "Checked so far", the fold "This path says now" */
+.mp-pLive{display:flex;flex-direction:column;gap:22px;min-width:0}
+.mp-pLive > div > .fold:only-child{border-bottom:1px solid var(--line)}
+
+/* what a dig changed on a path: the result notice, the toggles drawn as a line of words with a chevron */
+.mp-pRewrite{overflow-wrap:anywhere}
+.mp-pToggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font-weight:600;cursor:pointer}
+.mp-pToggle > span{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;transition:text-decoration-thickness .2s var(--ease),text-underline-offset .2s var(--ease)}
+.mp-pToggle:hover > span{text-decoration-thickness:2px;text-underline-offset:4px}
+.mp-pToggle > svg{width:14px;height:14px;transition:transform .35s var(--ease)}
+.mp-pToggle.open > svg{transform:rotate(180deg)}
+.mp-pCardNote{display:flex;flex-direction:column;gap:2px;min-width:0}
+
+/* a source under a point: the page and its site, then the quoted words */
+.mp-pSrcs{display:flex;flex-direction:column;gap:14px;min-width:0}
+.mp-pSrc{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
+.mp-pMeta{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.mp-pQuote{margin:0;padding-inline-start:12px;border-inline-start:1px solid var(--line-strong);color:var(--text-2)}
+
+/* the tray of picks (dig-f4): a raised surface docked at the foot of the panel column on a computer */
+.mp-pTray{display:flex;flex-direction:column;gap:10px;min-width:0;padding:16px 20px 18px;border:1px solid var(--line-strong);border-radius:16px;background:var(--raised);box-shadow:var(--depth)}
+.mp-pTray .mp-go{gap:8px 12px}
+.m4DebPanelCol > .mp-pTray{margin-top:12px}
+:is(.m4DebLayout-desktop,.m4DebLayout-laptop,.m4DebLayout-mid) .m4DebPanelCol > .mp-pTray.m4DebTrayDock{position:sticky;bottom:0;z-index:3;box-shadow:var(--depth),var(--shadow)}
+.mp-pTray .tag{background:var(--surface)}
+.mp-pTrayList{background:var(--surface)}
+.mp-pTrayList .tag{background:var(--raised)}
+/* a phone: the panel's small buttons and its wording links keep a 44px touch height */
+@media (max-width:759px){.mp-panel .btn.sm{min-height:44px}}
+@media (max-width:759px){.mp-pLinkBtn{min-height:44px}}
+@media (prefers-reduced-motion: reduce){
+  .mp-pNew{animation:none}
+  .mp-pCrumb,.mp-pRow > svg,.mp-pToggle > span,.mp-pToggle > svg{transition:none}
+}
+@media print{.mp-pSkip,.mp-pTray{display:none}}
+/* ---------- end of the panel beside the map ---------- */
+
+/* ---------- waits, states and notes ---------- */
+/* a link drawn as words (.link) on a real button */
+.mp-sLinkBtn{display:inline;padding:0;border:0;background:none;font:inherit;font-weight:600;cursor:pointer}
+/* a greyed button that keeps its focus and still answers a press (it shows why): the design's .btn.off without its
+   pointer-events, so the press reaches it */
+.btn.off.mp-sPress{pointer-events:auto;cursor:not-allowed}
+.btn.off.mp-sPress:hover{transform:none}
+
+/* the waiting card (MapRunning's .mp-wait): its other lines, the link back above it */
+.mp-sWait > .stack .q{font-size:1.125rem}
+.mp-sReconnect{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.mp-sBack{display:inline-flex;align-items:center;gap:6px;align-self:flex-start}
+.mp-sBack svg{width:14px;height:14px}
+.mp-sChoosing{align-self:flex-start}
+/* the waiting card's own place in the map's question column, and on its own (an old debate with no paths) */
+.mp-sRunRoot{min-width:0}
+
+/* a page that only says one thing (paused, didn't finish, sign in again): the statement card, as k.says */
+.mp-sFailed{display:contents}
+.mp-sFound{padding-top:8px}
+.mp-sQuote{margin:0;padding-left:12px;border-left:1px solid var(--line-strong)}
+[dir="rtl"] .mp-sQuote{padding-left:0;padding-right:12px;border-left:0;border-right:1px solid var(--line-strong)}
+/* the pause as a notice in the panel (a paused dig) */
+.mp-sPause .btn{align-self:flex-start}
+
+/* the page's outline while it loads (MapLoading): its parts are the column's own rows */
+.mp-sLoad{display:contents}
+
+/* the dig that is about to start, grown on the map (MapDigUndo: the design's dig card .mp-seed); Undo pulls it back */
+.mp-sSeed{gap:8px}
+@keyframes mp-sSeedOut{to{opacity:0;transform:scale(.9)}}
+.mp-sSeed.mp-sSeedLeaving{animation:mp-sSeedOut .3s var(--ease) forwards}
+
+/* ---------- the toasts: a dig's Undo, picks cleared, a ready moment (MapDigUndo's .toast.mp-undo) ---------- */
+/* the design draws the toast in place in its frame; in the app the bottom stack (or the page) places it */
+.toast.mp-sToast{position:relative;left:auto;bottom:auto;z-index:auto;width:min(460px,100%);min-width:0}
+.mp-sToast :focus-visible{outline-color:var(--surface)}
+.mp-sToast a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+/* the words take the row and wrap within it; the action and the close mark stay beside them, on the same row */
+.mp-sToast .row > .mp-sToastText{flex:1 1 0;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.mp-sToast .row > :is(button,a){flex:none}
+/* a toast's Undo (or Close) keeps the app's 44px touch height; the margins take it back out, so the toast is as tall as its words */
+.mp-undo .row > button:not(.mp-sClose){min-height:44px;margin-block:-12px}
+.mp-sToast button.mp-sClose{display:inline-grid;place-items:center;width:28px;height:28px;margin:-4px -6px -4px 0;border-radius:50%;text-decoration:none}
+.mp-sToast button.mp-sClose svg{width:16px;height:16px}
+/* the quiet line under the words shrinks over the Undo window; with reduced motion it stands still and words say it */
+.mp-undo > .mp-sLine{width:100%;transform-origin:left center;animation-name:mp-sShrink;animation-timing-function:linear;animation-fill-mode:forwards}
+[dir="rtl"] .mp-undo > .mp-sLine{transform-origin:right center}
+@keyframes mp-sShrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.mp-sStill{display:none}
+/* an older toast on a phone: one line, its words and its Undo */
+.mp-sFolded .mp-sToastText{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
+.mp-sNotes{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;max-width:100%}
+.mp-sNotesItem{display:flex;flex-direction:column;min-width:0;max-width:100%}
+.mp-sMore{border:0;font-size:.875rem;font-weight:600;cursor:pointer}
+.mp-sPicksCleared{display:flex;min-width:0;max-width:100%}
+/* a ready moment: its one action and the close mark beside the words */
+.mp-sReady{width:auto;max-width:min(460px,100%)}
+/* the panel's foot while a dig is about to start: the engine's clock and the sentence (MapDigUndo) */
+.mp-sStarting{align-items:flex-start}
+.mp-sStarting > .tile{margin-top:-4px}
+
+/* the site's dig notes on a page that does not draw them itself (the report, the ask page): bottom left, in view */
+.mp-sHost{position:fixed;left:max(var(--gut), calc((100vw - 1280px) / 2));bottom:24px;z-index:60;max-width:calc(100vw - var(--gut) * 2)}
+/* V4C-12: the notes' measured height (--v4-undo-room, V4DigUndoHost), their 24 px lift and an 8 px gap stay free at the
+   window's foot, so Tab never leaves a control under them. The room is published as --v4-note-foot for every other rule
+   that sets the window's foot (the map page, the ask page's start bar, the cookie bar, the Help button). */
+html:has(.mp-sHost){--v4-note-foot:calc(var(--v4-undo-room, 72px) + 32px + var(--safe-b, 0px));scroll-padding-block-end:max(var(--consent-bar-room, 0px),var(--v4-note-foot))}
+@media print{.mp-sHost,.mp-sStack,.mp-sNoPrint{display:none}}
+
+/* ---------- the bottom stack of the map page ---------- */
+/* a computer: the toasts at the page column's left edge, a little above the window's foot, never over the panel */
+.mp-sStackWide{position:fixed;left:max(var(--gut), calc((100vw - 1280px) / 2));bottom:24px;z-index:50;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:min(460px,calc(100vw - var(--gut) * 2));pointer-events:none}
+.mp-sStackWide > *{pointer-events:auto}
+.mp-sStackWide:empty{display:none}
+/* the window keeps the toasts' measured height free at its foot, so Tab never leaves a control under them, and the page's
+   end (its footer line) can scroll clear of them */
+/* V4B-V1 / CSS-2: the map page's window keeps the bottom stack's measured height (--v4-stack-room, V4BottomStack) free at
+   its foot and the phone's pinned where-bar's (--v4-where-room, V4WhereBar) at its top; the notes' room still counts */
+html:has(.m4DebPage){scroll-padding-block-start:calc(var(--v4-where-room, 0px) + 8px);scroll-padding-block-end:max(calc(var(--v4-stack-room, 0px) + 8px),var(--v4-note-foot, 0px))}
+/* while the cookie bar shows: never less than the 188 px checked in a browser (4 Nov), its measured height where that is
+   more (a phone) */
+html:has(.appShell .consentBar):has(.m4DebPage){scroll-padding-block-end:max(188px,var(--consent-bar-room, 0px),calc(var(--v4-stack-room, 0px) + 8px),var(--v4-note-foot, 0px))}
+/* E2 (round 4): where the site's closed Help button shows too (its own rule, app/design/base.css, outranks the rules
+   above), the window keeps the larger of the rooms; each of these outranks both single rules */
+html:has(.supportWidget[data-widget-state="collapsed"]):has(.mp-sHost){scroll-padding-block-end:max(calc(var(--consent-bar-room, 0px) + 90px),var(--v4-note-foot, 0px))}
+html:has(.supportWidget[data-widget-state="collapsed"]):has(.m4DebPage){scroll-padding-block-end:max(calc(var(--consent-bar-room, 0px) + 90px),calc(var(--v4-stack-room, 0px) + 8px),var(--v4-note-foot, 0px))}
+html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBar):has(.m4DebPage){scroll-padding-block-end:max(188px,calc(var(--consent-bar-room, 0px) + 90px),calc(var(--v4-stack-room, 0px) + 8px),var(--v4-note-foot, 0px))}
+.appShell:has(.mp-sStackWide:not(:empty)){padding-bottom:max(var(--consent-bar-room, 0px),calc(var(--v4-stack-room, 0px) + 24px))}
+/* a phone (MapPhone): one surface pinned at the window's foot, in the page where the page ends (the design's sticky .mp-bar);
+   what is above the bar scrolls inside it, never more than about a quarter of the window */
+.mp-sStackPhone{position:sticky;bottom:0;z-index:20;display:flex;flex-direction:column;min-width:0;border-top:1px solid var(--line);background:var(--bg);max-height:max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px)));overflow-y:auto;overscroll-behavior:contain}
+/* the report's strip opened in the bar shows whole */
+.mp-sStackPhone:has(.m4RepStrip-bottom){max-height:85vh;max-height:85dvh}
+.mp-sStackTop{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px var(--gut) 0;overflow-y:auto;overscroll-behavior:contain}
+.mp-sStackTop:empty{display:none}
+.mp-sStackPhone > .mp-sStackTop:not(:empty){min-height:56px}
+.mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
+.mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}
+.mp-sBar > .btn.out:first-child{flex:none}
+.mp-sBar > .btn.grow{flex:1 1 0;min-width:0;white-space:normal;text-align:center}
+.mp-sBarStatus{min-width:0}
+.mp-sPausedJob{flex:1 1 auto;min-width:0}
+.mp-sPausedJob > .btn{flex:1 1 auto;min-width:0}
+.mp-sWhy{padding:6px var(--gut) 0;overflow-wrap:anywhere}
+/* dig-f17: "Good time to write your report." with its × on the first row, the button on the next */
+.note.mp-sGood{grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:8px 8px 10px 14px}
+.mp-sGood > .mp-sGoodReport{grid-column:2 / -1;justify-self:start}
+.mp-sGoodClose{width:36px;height:36px}
+/* the picks folded to one line, "Your picks", which opens them in the Map sheet */
+.mp-sPicks{max-width:100%}
+.mp-sPicks > .mp-sPicksPath{min-width:0;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[dir="rtl"] .mp-sPicks .m4StackPicksArrow{transform:scaleX(-1)}
+/* dig-f16: while a text box has the keyboard, the stack steps aside */
+.mp-sAside{visibility:hidden;pointer-events:none;transform:translateY(100%)}
+.mp-sAside *{pointer-events:none}
+/* journey-d3: while the cookie bar shows, the stack sits in the page (at its end) instead of over it */
+.appShell:has(.consentBar) .mp-sStackPhone{position:static;max-height:none}
+/* the tour's two buttons (under the panel's crumbs on a computer, above the bar on a phone) */
+.mp-sTour{flex-wrap:wrap}
+.mp-sStackPhone > .mp-sTour{padding:8px var(--gut) 0}
+
+/* ---------- "What your digs did": a soft surface with a head, as the map's legend ---------- */
+.mp-sNews{display:flex;flex-direction:column;gap:10px;padding:12px 18px 16px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--depth)}
+.mp-sNews > :not(.mp-tHead){padding-left:44px}
+[dir="rtl"] .mp-sNews{padding:12px 12px 16px 18px}
+[dir="rtl"] .mp-sNews > :not(.mp-tHead){padding-left:0;padding-right:44px}
+.mp-sNewsRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
+.mp-sNewsRow > p{flex:1 1 280px;min-width:0}
+@media (max-width:759px){
+  .mp-sNews{padding:12px 14px 14px}
+  .mp-sNews > :not(.mp-tHead){padding-left:0}
+  .mp-sHost{left:var(--gut);bottom:16px}
+}
+@media (prefers-reduced-motion: reduce){
+  .mp-undo > .mp-sLine{animation:none}
+  .mp-sStill{display:inline}
+  .mp-sSeed.mp-sSeedLeaving{animation:none}
+  .m4MapLeafSeedLeaving{display:none}
+}
+
+/* ---------- end of waits, states and notes ---------- */

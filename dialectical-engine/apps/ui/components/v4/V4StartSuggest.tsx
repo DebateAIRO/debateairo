@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import type { StartSuggestion } from "@debateai/contract";
+import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog, type TranslationVariables } from "@/lib/i18n/translate";
 import { pathPlanSuggestions, type PathPlan, type PathPlanAction, type PlanPath } from "@/lib/v4/pathPlan";
 import type { StartPlanProps } from "./V4StartRow";
@@ -11,13 +12,13 @@ import type { StartPlanProps } from "./V4StartRow";
  * two at a time and only those that would still change the list (pathPlanSuggestions):
  *  - "“{first}” and “{second}”: {reason} Combine them? It frees a path." [Combine] [Keep apart];
  *  - "“{title}” fits path {n}. Add it there, no extra path." [Add to path {n}] [Not now].
- * Hovering or focusing a suggestion outlines the paths it names on the list (.v4StartRow--named on their rows; choose-f6),
+ * Hovering or focusing a suggestion outlines the paths it names on the list (.a4StartRow--named on their rows; choose-f6),
  * taken away on leave and blur. A press keeps the focus among the suggestions (on the first path when none is left).
  * Every change goes through `dispatch`; a refusal goes to `onRefusal`. Nothing here fetches, stores or keeps anything.
  */
 
 /** The class that outlines a path a suggestion names (on the path rows, which carry data-path-key). */
-const NAMED = "v4StartRow--named";
+const NAMED = "a4StartRow--named";
 /** A placeholder's stand-in while a line is cut into its words (never in a catalogue line). */
 const MARK = "\u0000";
 
@@ -87,9 +88,9 @@ export function V4StartSuggest(props: StartPlanProps) {
   useEffect(() => {
     const ids = new Set([hovered, focused]);
     const names = shown.filter((suggestion) => ids.has(suggestion.suggestion_id)).flatMap(namedKeys);
-    const within = box.current?.closest(".v4StartRows") ?? box.current?.ownerDocument ?? null;
+    const within = box.current?.closest(".a4StartRows") ?? box.current?.ownerDocument ?? null;
     if (names.length === 0 || within === null) return undefined;
-    const rows = [...within.querySelectorAll<HTMLElement>(".v4StartRow[data-path-key]")]
+    const rows = [...within.querySelectorAll<HTMLElement>(".a4StartRow[data-path-key]")]
       .filter((row) => names.includes(row.dataset.pathKey ?? ""));
     for (const row of rows) row.classList.add(NAMED);
     return () => { for (const row of rows) row.classList.remove(NAMED); };
@@ -98,13 +99,13 @@ export function V4StartSuggest(props: StartPlanProps) {
   useEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    if (box.current === null) (scope.current ?? document).querySelector<HTMLElement>(".v4StartList .v4StartRowButton")?.focus();
+    if (box.current === null) (scope.current ?? document).querySelector<HTMLElement>(".a4StartList .a4StartRowButton")?.focus();
   });
 
   if (shown.length === 0) return null;
 
   const press = (action: PathPlanAction): void => {
-    scope.current = box.current?.closest(".v4StartRows") ?? null;
+    scope.current = box.current?.closest(".a4StartRows") ?? null;
     setHovered(null);
     setFocused(null);
     // The pressed suggestion goes: the focus stays among the suggestions (the list itself), so it never falls to the page.
@@ -118,29 +119,28 @@ export function V4StartSuggest(props: StartPlanProps) {
     setFocused((now) => now === id ? null : now);
   };
   return (
-    <ul ref={box} className="v4StartSuggest" aria-label={t(catalog, "v4.start.suggest.label")} tabIndex={-1}>
+    <ul ref={box} className="stack g8 ap-suggest a4StartSuggest" aria-label={t(catalog, "v4.start.suggest.label")} tabIndex={-1}>
       {shown.map((suggestion) => {
         const id = suggestion.suggestion_id;
         const { line, yes, no } = suggestionParts(plan, suggestion, catalog);
         return (
           <li
             key={id}
-            className="v4StartSuggestion"
+            className="note tell a4StartSuggestion"
             data-suggestion-id={id}
             onMouseEnter={() => setHovered(id)}
             onMouseLeave={() => setHovered((now) => now === id ? null : now)}
             onFocus={() => setFocused(id)}
             onBlur={(event) => onBlur(event, id)}
           >
-            {/* Design Document v2 (16b): a small lamp marks an offer. */}
-            <svg className="v4StartSuggestionIcon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 18h6M10 21h4" />
-              <path d="M12 3a6 6 0 0 0-4 10.5c.8.8 1.3 1.7 1.5 2.5h5c.2-.8.7-1.7 1.5-2.5A6 6 0 0 0 12 3z" />
-            </svg>
-            <p className="v4StartSuggestionLine">{line}</p>
-            <div className="v4StartSuggestionActions">
-              <button type="button" className="v4Btn" onClick={() => press(yes.action)}>{yes.label}</button>
-              <button type="button" className="v4Btn" onClick={() => press(no.action)}>{no.label}</button>
+            {/* An offer the AIs make: the design's blue notice (we tell you), its sentence, and its two answers. */}
+            <I.info />
+            <div className="stack g8">
+              <p className="t2 a4StartSuggestionLine">{line}</p>
+              <div className="row g8 a4StartSuggestionActions">
+                <button type="button" className="btn out sm" onClick={() => press(yes.action)}>{yes.label}</button>
+                <button type="button" className="btn quiet sm" onClick={() => press(no.action)}>{no.label}</button>
+              </div>
             </div>
           </li>
         );

@@ -6,6 +6,7 @@ import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { I, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 
 /**
@@ -15,8 +16,8 @@ import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
  * watches the check; a box left too short says so under it; focus goes into the form when it opens and back to the link when it closes. The session is the
  * page's one read (public-f13).
  * public-f4 (owner review, 3 Nov): the link sits in the page's top bar and at the foot of each question, where the form already knows which question is
- * meant (`where`). The form opens as a small window under the link on a computer and as a sheet from the bottom on a phone (public-lane.css), never as
- * loose lines above the page.
+ * meant (`where`). The redesign (18-public-help.js, 28 Nov): the form is the design's dialog over the page, its own good-faith sentence on the orange
+ * tint; the thank-you and the check's answer stay in the quiet line by the link (public-f5).
  * ACCESS-12 (the wave-2 checks, 4 Nov): the form is a real dialog, through the site's one dialog helper (components/dialogSurface.ts: the shared modal
  * semantics): named "Report a problem", focus goes into it and Tab and Shift+Tab stay inside it, the page behind is hidden from screen readers and covered,
  * so a tap or click beside it closes it (on a phone the sheet's page cannot be reached), and Escape, Cancel or that tap give focus back to the link.
@@ -26,24 +27,33 @@ import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 
 /**
  * The open form's dialog: the site's shared modal helpers (useHideOutside and useModalSurface, as useDialogSurface combines
- * them), and the cover beside it that closes it (it holds the page behind). Focus goes into the form's first box when the
- * form is there (public-f5), else onto the dialog itself, which says its name.
+ * them), and the cover around it that closes it (it holds the page behind). Focus goes into the form's first box when the
+ * form is there (public-f5), else onto the dialog itself, which says its name. The redesign: the dialog is around the debate,
+ * not in it, so it carries the crest and the two lights (the engine itself), and an orange mark while it asks.
  */
-function FlagDialog({ id, label, onClose, toggle, initialFocus, children }: Readonly<{
-  id: string; label: string; onClose: () => void; toggle: RefObject<HTMLButtonElement | null>;
+function FlagDialog({ id, label, closeLabel, asks, onClose, toggle, initialFocus, children }: Readonly<{
+  id: string; label: string; closeLabel: string; asks: boolean; onClose: () => void; toggle: RefObject<HTMLButtonElement | null>;
   initialFocus: RefObject<HTMLElement | null> | null; children: ReactNode;
 }>) {
   const dialog = useRef<HTMLDivElement | null>(null);
+  const titleId = `${id}-title`;
   useHideOutside(dialog);
   useModalSurface(true, { containerRef: dialog, initialFocusRef: initialFocus ?? dialog, onClose, returnFocusRef: toggle });
   return (
-    <>
-      {/* A press on the cover keeps focus where it is until the click closes the form (the page's <main> would take it). */}
-      <div className="v4PubFlagScrim" data-public-flag-scrim="" onMouseDown={(event) => event.preventDefault()} onClick={onClose} />
-      <div ref={dialog} className="v4PubFlagPanel" id={id} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+    // A press on the cover keeps focus where it is until the click closes the form (the page's <main> would take it); a press inside the dialog
+    // is the dialog's own.
+    <div className="scrim pd-scrim" data-public-flag-scrim=""
+      onMouseDown={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialog} className="dlg stack pd-flag crest lit" id={id} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+        <div className="pd-flagH">
+          {asks ? <Tile icon="warn" kind="ask" /> : null}
+          <h2 className="h-sec" id={titleId}>{label}</h2>
+          <button type="button" className="ibtn bare" aria-label={closeLabel} onClick={onClose}><I.x /></button>
+        </div>
         {children}
       </div>
-    </>
+    </div>
   );
 }
 export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement = "top", send = (ref, body) => contractClient.flagPublicDebate(ref, body),
@@ -51,7 +61,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   publicRef: string; catalog: MessageCatalog;
   /** At the foot of a question: that question, already written in "Where is the problem?" (the person can still change it). */
   where?: string;
-  /** "top": in the page's top bar; "foot": at the foot of a question. */
+  /** "top": in the page's head, beside "Copy link"; "foot": at the foot of a question. */
   placement?: "top" | "foot";
   send?: (publicRef: string, body: Readonly<{ where: string; claim: string; good_faith: true }>) => Promise<PublicFlagAnswer>;
   readSession?: () => Promise<unknown>;
@@ -77,7 +87,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
     setTooShort({ where: false, claim: false, goodFaith: false });
     toggle.current?.focus();
   }
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape" || !open) return;
     event.preventDefault();
     close();
@@ -117,55 +127,69 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   const whereHint = `${ids}-where-more`;
   const claimHint = `${ids}-claim-more`;
   const goodFaithHint = `${ids}-good-faith-more`;
+  const more = (id: string, key: string) => (
+    <p id={id} className="err" data-public-flag-more><I.warn /><span>{t(catalog, key)}</span></p>
+  );
+  // In the page's head the link is the quiet button beside "Copy link"; at the foot of a question it is one underlined line. Its quiet line follows it.
+  const Place = placement === "top" ? "span" : "div";
   return (
-    <div className={`v4PubFlag v4PubFlag-${placement}`} data-public-flag data-placement={placement} onKeyDown={onKeyDown}>
-      <button ref={toggle} className="v4Link v4PubFlagToggle" type="button" data-public-report aria-expanded={open} aria-controls={`${ids}-panel`}
-        onClick={() => (open ? close() : setOpen(true))}>
+    <Place className={placement === "top" ? "pd-flagAt" : "sm pd-flagAt pd-flagFoot"} data-public-flag data-placement={placement} onKeyDown={onKeyDown}>
+      <button ref={toggle} className={placement === "top" ? "btn quiet sm" : "pd-plain link"} type="button" data-public-report aria-expanded={open}
+        aria-controls={`${ids}-panel`} onClick={() => (open ? close() : setOpen(true))}>
         {t(catalog, "v4.public.report")}
       </button>
-      {" "}
-      <span className="v4PubFlagLine" role="status" data-public-flag-line>{line ?? ""}</span>
+      <span className="sm t2 pd-flagLine" role="status" data-public-flag-line>{line ?? ""}</span>
       {!open ? null : (
-        <FlagDialog id={`${ids}-panel`} label={t(catalog, "v4.public.report")} onClose={close} toggle={toggle}
-          initialFocus={signedIn === true ? whereField : null}>
+        <FlagDialog id={`${ids}-panel`} label={t(catalog, "v4.public.report")} closeLabel={t(catalog, "v4.dig.close")} asks={signedIn === true}
+          onClose={close} toggle={toggle} initialFocus={signedIn === true ? whereField : null}>
           {signedIn === false ? (
-            <p data-public-flag-signed-out>{t(catalog, "v4.public.flag.signedOut")} <Link className="v4Link" href={signIn}>{t(catalog, "v4.public.flag.signIn")}</Link></p>
+            <div className="stack g16" data-public-flag-signed-out>
+              <p className="t2">{t(catalog, "v4.public.flag.signedOut")}</p>
+              <div className="row g8"><Link className="btn" href={signIn}>{t(catalog, "v4.public.flag.signIn")}</Link></div>
+            </div>
           ) : signedIn === null ? (
-            <p className="v4PubFlagLine" data-public-flag-waiting>{t(catalog, "v4.public.oneMoment")}</p>
+            <p className="t2" data-public-flag-waiting>{t(catalog, "v4.public.oneMoment")}</p>
           ) : (
-            <form className="v4PubFlagForm" noValidate onSubmit={(event) => { void submit(event); }}>
-              <label className="v4PubLabel" htmlFor={`${ids}-where`}>{t(catalog, "v4.public.flag.where")}</label>
-              <input
-                ref={whereField} id={`${ids}-where`} className="v4PubText" name="where" dir="auto" required maxLength={300} autoComplete="off" value={where}
-                aria-invalid={tooShort.where || undefined} aria-describedby={tooShort.where ? whereHint : undefined}
-                onChange={(event) => setWhere(event.target.value)}
-              />
-              {tooShort.where ? <p id={whereHint} className="v4PubFlagMore" data-public-flag-more>{t(catalog, "v4.public.flag.whereMore")}</p> : null}
-              <label className="v4PubLabel" htmlFor={`${ids}-claim`}>{t(catalog, "v4.public.flag.claim")}</label>
-              <textarea
-                ref={claimField} id={`${ids}-claim`} className="v4PubText" name="claim" dir="auto" required maxLength={2000} rows={4} value={claim}
-                aria-invalid={tooShort.claim || undefined} aria-describedby={tooShort.claim ? claimHint : undefined}
-                onChange={(event) => setClaim(event.target.value)}
-              />
-              {tooShort.claim ? <p id={claimHint} className="v4PubFlagMore" data-public-flag-more>{t(catalog, "v4.public.flag.claimMore")}</p> : null}
-              <p className="v4PubFlagGoodFaith">
+            <form className="stack" noValidate onSubmit={(event) => { void submit(event); }} data-public-flag-form>
+              <div className={`field${tooShort.where ? " bad" : ""}`}>
+                <label className="label" htmlFor={`${ids}-where`}>{t(catalog, "v4.public.flag.where")}</label>
                 <input
-                  ref={goodFaithField} id={`${ids}-good-faith`} type="checkbox" name="goodFaith" required checked={goodFaith}
-                  aria-invalid={tooShort.goodFaith || undefined} aria-describedby={tooShort.goodFaith ? goodFaithHint : undefined}
-                  onChange={(event) => setGoodFaith(event.target.checked)}
+                  ref={whereField} id={`${ids}-where`} className="input" name="where" dir="auto" required maxLength={300} autoComplete="off" value={where}
+                  aria-invalid={tooShort.where || undefined} aria-describedby={tooShort.where ? whereHint : undefined}
+                  onChange={(event) => setWhere(event.target.value)}
                 />
-                {" "}
-                <label htmlFor={`${ids}-good-faith`}>{t(catalog, "v4.public.flag.goodFaith")}</label>
-              </p>
-              {tooShort.goodFaith ? <p id={goodFaithHint} className="v4PubFlagMore" data-public-flag-more>{t(catalog, "v4.public.flag.goodFaithMore")}</p> : null}
-              <div className="v4PubDigActions">
-                <button className="v4Btn v4BtnPrimary" type="submit" disabled={sending}>{t(catalog, "v4.public.flag.send")}</button>
-                <button className="v4Link" type="button" onClick={close}>{t(catalog, "v4.public.flag.cancel")}</button>
+                {tooShort.where ? more(whereHint, "v4.public.flag.whereMore") : null}
+              </div>
+              <div className={`field${tooShort.claim ? " bad" : ""}`}>
+                <label className="label" htmlFor={`${ids}-claim`}>{t(catalog, "v4.public.flag.claim")}</label>
+                <textarea
+                  ref={claimField} id={`${ids}-claim`} className="textarea" name="claim" dir="auto" required maxLength={2000} rows={4} value={claim}
+                  aria-invalid={tooShort.claim || undefined} aria-describedby={tooShort.claim ? claimHint : undefined}
+                  onChange={(event) => setClaim(event.target.value)}
+                />
+                {tooShort.claim ? more(claimHint, "v4.public.flag.claimMore") : null}
+              </div>
+              {/* The one sentence being vouched for sits on the orange tint; the box is a real checkbox, drawn as the design's. */}
+              <div className="say">
+                <label className={`chk${goodFaith ? " on" : ""}`} htmlFor={`${ids}-good-faith`}>
+                  <input
+                    ref={goodFaithField} id={`${ids}-good-faith`} className="sr" type="checkbox" name="goodFaith" required checked={goodFaith}
+                    aria-invalid={tooShort.goodFaith || undefined} aria-describedby={tooShort.goodFaith ? goodFaithHint : undefined}
+                    onChange={(event) => setGoodFaith(event.target.checked)}
+                  />
+                  <span className="chkBox" aria-hidden="true"><I.tick /></span>
+                  <span>{t(catalog, "v4.public.flag.goodFaith")}</span>
+                </label>
+              </div>
+              {tooShort.goodFaith ? more(goodFaithHint, "v4.public.flag.goodFaithMore") : null}
+              <div className="row g8">
+                <button className="btn" type="submit" disabled={sending}>{t(catalog, "v4.public.flag.send")}</button>
+                <button className="btn out" type="button" onClick={close}>{t(catalog, "v4.public.flag.cancel")}</button>
               </div>
             </form>
           )}
         </FlagDialog>
       )}
-    </div>
+    </Place>
   );
 }

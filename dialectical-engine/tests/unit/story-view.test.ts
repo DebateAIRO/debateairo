@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AnswerSchema, AnswerStorySchema, type Answer, type AnswerStory } from "@debateai/contract";
@@ -216,43 +216,50 @@ describe("toStoryView (spec §10)", () => {
   });
 });
 
-describe("story strip layout contract (globals.css)", () => {
-  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-  const open = css.indexOf("/* === verdict-story === */");
-  const close = css.indexOf("/* === end verdict-story === */");
-  const block = css.slice(open, close);
+describe("story layout contract (the design's slab)", () => {
+  // The redesign (28 Nov 2026, build/app/screens/15-classic.js `answer`): the story is no longer a strip with a bounded,
+  // scrolling body and a Hide/Show toggle in app/globals.css (gone with its delimited block); it is the kit's dark slab
+  // (app/design/app.css .slab) in the page's flow, at its natural height. What the old contract guarded is pinned on
+  // the rules that draw it now: nothing hides or clips it at any width, its words can be selected, it mirrors in a
+  // right-to-left story, and its colours are the design's tokens.
+  const design = resolve(process.cwd(), "apps/ui/app/design");
+  const css = [...readdirSync(design).filter((name) => name.endsWith(".css")),
+    ...readdirSync(resolve(design, "screens")).filter((name) => name.endsWith(".css")).map((name) => `screens/${name}`)]
+    .map((name) => readFileSync(resolve(design, name), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+  const panel = readFileSync(resolve(process.cwd(), "apps/ui/components/StoryPanel.tsx"), "utf8");
+  const storyRules = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+    .map((match) => ({ selector: match[1]!.trim(), body: match[2]! }))
+    .filter((rule) => /\.(?:slab|cl-ans|cl-know)\b|data-story/.test(rule.selector));
 
-  it("sits in one delimited block before the consent blocks", () => {
-    expect(open).toBeGreaterThan(-1);
-    expect(close).toBeGreaterThan(open);
-    expect(close).toBeLessThan(css.indexOf("/* === consent-ui S01 === */"));
+  it("is the kit's slab, drawn by the classic page's story panel", () => {
+    expect(panel).toMatch(/<div className="slab cl-ans">/);
+    expect(storyRules.some((rule) => /^\.slab$/.test(rule.selector))).toBe(true);
   });
 
-  it("keeps the strip at its natural height with a bounded, scrolling body", () => {
-    expect(block).toMatch(/\.storyPanel \{[^}]*flex: 0 0 auto;/);
-    expect(block).toMatch(/\.storyPanelBody \{[^}]*max-height:[^;]+;[^}]*overflow-y: auto;/);
+  it("keeps its natural height: no rule bounds, scrolls or clips it", () => {
+    for (const rule of storyRules) expect(rule.body, rule.selector).not.toMatch(/(?:max-)?height\s*:|overflow(?:-[xy])?\s*:/);
   });
 
   it("is never hidden at the tablet or phone breakpoints", () => {
-    expect(block).not.toMatch(/\.storyPanel(?:Body|Details)?\s*\{[^}]*display:\s*none/);
-    expect(css).not.toMatch(/section\.storyPanel\s*\{[^}]*display:\s*none/);
+    for (const rule of storyRules) expect(rule.body, rule.selector).not.toMatch(/display:\s*none|visibility:\s*hidden/);
   });
 
-  it("lets the reader select the summary text, and keeps Hide/Show out of its accessible name", () => {
-    expect(block).not.toMatch(/user-select:\s*none/u);
-    // R2: the two words come from the catalogue, through the summary's data attributes.
-    expect(block).toMatch(/\.storyPanelSummary::after \{[^}]*content: attr\(data-hide-words\) \/ "";/u);
-    expect(block).toMatch(/\.storyPanelDetails:not\(\[open\]\) \.storyPanelSummary::after \{[^}]*content: attr\(data-show-words\) \/ "";/u);
-    expect(block).not.toMatch(/content: "(?:Hide|Show)"/u);
+  it("lets the reader select its words, and draws no Hide/Show words of its own", () => {
+    for (const rule of storyRules) expect(rule.body, rule.selector).not.toMatch(/user-select:\s*none/u);
+    expect(css).not.toMatch(/content: ?"(?:Hide|Show)"/u);
+    expect(panel).not.toMatch(/<summary\b/);
   });
 
-  it("uses logical properties only, so a right-to-left story mirrors (R2)", () => {
-    expect(block).not.toMatch(/(?:margin|padding|border)-(?:left|right)\b|\b(?:left|right):|text-align:\s*(?:left|right)/u);
-    expect(block).toMatch(/margin-inline-start: auto;/u);
-    expect(block).toMatch(/border-inline-start:/u);
+  it("uses no physical sides, so a right-to-left story mirrors (R2)", () => {
+    for (const rule of storyRules) {
+      expect(rule.body, rule.selector).not.toMatch(/(?:margin|padding|border)-(?:left|right)\b|(?:^|;)\s*(?:left|right):|text-align:\s*(?:left|right)/u);
+    }
   });
 
-  it("uses only design tokens for colour", () => {
-    expect(block).not.toMatch(/oklch\(|#[0-9a-f]{3,8}\b|\brgba?\(/i);
+  it("uses only design tokens for colour (the kit's lift shadow, a tint of the ink, aside)", () => {
+    for (const rule of storyRules) {
+      const colours = rule.body.replace(/(?:^|;)\s*box-shadow:[^;]*/g, "");
+      expect(colours, rule.selector).not.toMatch(/oklch\(|#[0-9a-f]{3,8}\b|\brgba?\(/i);
+    }
   });
 });

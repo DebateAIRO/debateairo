@@ -320,5 +320,6 @@
   "runFailure.SET_ASIDE": "Te razprave ni bilo mogoče dokončati zaradi posodobitve spletnega mesta na naši strani. Ni se štela v vašo kvoto. Prosimo, znova zastavite svoje vprašanje.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Ta razprava bi stala več, kot to spletno mesto dovoli za eno razpravo.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinator je zahtevo zavrnil: za eno od nalog razprave trenutno ni dosegljiv noben model UI. Poskusite pozneje.",
-  "debateChrome.condition.backupModelUsed": "Kjer načrtovanega modela UI ni bilo mogoče uporabiti, ga je nadomestil drug"
+  "debateChrome.condition.backupModelUsed": "Kjer načrtovanega modela UI ni bilo mogoče uporabiti, ga je nadomestil drug",
+  "debateChrome.aiNoticeLine": "Vse v tej razpravi, argumente, preglede, ocene in razsodbo, ustvarjajo modeli UI; vsebina je strojno berljivo označena in je lahko netočna. Ne pomeni zdravstvenega, psihološkega, pravnega, finančnega ali drugega strokovnega nasveta."
 }

@@ -148,54 +148,55 @@ describe("question 26 A: 'Your question' offers Go to them · Clear them when th
     await mountMap();
     await openPath(PATHS.renew);
     const pathHeading = panel().querySelector("h2")!.textContent;
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
     await click(buttonNamed(CATALOG["v4.panel.crumbRoot"]!, panel()));
-    expect(panel().classList.contains("v4Panel-root")).toBe(true);
-    const line = panel().querySelector<HTMLElement>(".v4PanelReasonRow .v4PickReason")!;
+    expect(panel().classList.contains("m4Panel-root")).toBe(true);
+    const line = panel().querySelector<HTMLElement>(".m4PanelReasonRow .m4PickReason")!;
     expect(line).not.toBeNull();
     const go = buttonsNamed(CATALOG["v4.suggest.goToPicks"]!, panel());
     const clear = buttonsNamed(CATALOG["v4.suggest.clearPicks"]!, panel());
     expect(go).toHaveLength(1);
     expect(clear).toHaveLength(1);
     // Right after the line and before the first greyed box, as on every path (the same words and buttons).
-    const firstGreyed = [...panel().querySelectorAll<HTMLInputElement>(".v4PanelOpenRow input[type=checkbox]")].find((box) => box.disabled)!;
+    const firstGreyed = [...panel().querySelectorAll<HTMLInputElement>(".m4PanelOpenRow input[type=checkbox]")].find((box) => box.disabled)!;
     expect(firstGreyed).toBeDefined();
     expect(before(line, go[0]!)).toBe(true);
     expect(before(go[0]!, clear[0]!)).toBe(true);
     expect(before(clear[0]!, firstGreyed)).toBe(true);
-    expect(go[0]!.className).toBe("v4Btn");
+    // The redesign: an outline button (the kit's .btn.out), as every quiet action of the panel.
+    expect(go[0]!.classList.contains("btn") && go[0]!.classList.contains("out")).toBe(true);
     await click(go[0]!);
-    expect(panel().classList.contains("v4Panel-path")).toBe(true);
+    expect(panel().classList.contains("m4Panel-path")).toBe(true);
     expect(panel().querySelector("h2")!.textContent).toBe(pathHeading);
-    expect(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!.checked).toBe(true);
+    expect(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!.checked).toBe(true);
   });
 
   it("on the map page: 'Clear them' clears the picks, so the boxes open again and the line and buttons go", async () => {
     await mountMap();
     await openPath(PATHS.renew);
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
     await click(buttonNamed(CATALOG["v4.panel.crumbRoot"]!, panel()));
     await click(buttonNamed(CATALOG["v4.suggest.clearPicks"]!, panel()));
-    expect(panel().classList.contains("v4Panel-root")).toBe(true);
-    expect(panel().querySelector(".v4PickReason")).toBeNull();
+    expect(panel().classList.contains("m4Panel-root")).toBe(true);
+    expect(panel().querySelector(".m4PickReason")).toBeNull();
     expect(buttonsNamed(CATALOG["v4.suggest.goToPicks"]!, panel())).toHaveLength(0);
     expect(buttonsNamed(CATALOG["v4.suggest.clearPicks"]!, panel())).toHaveLength(0);
-    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".v4PanelOpenRow input[type=checkbox]")];
+    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".m4PanelOpenRow input[type=checkbox]")];
     expect(boxes.length).toBeGreaterThan(0);
     expect(boxes.filter((box) => box.disabled)).toEqual([]);
     await openPath(PATHS.renew);
-    expect(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!.checked).toBe(false);
+    expect(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!.checked).toBe(false);
   });
 
   it("a path keeps its one 'Go to them', in 'Choose what to dig' (none is added beside its own greyed boxes)", async () => {
     await mountMap();
     await openPath(PATHS.renew);
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
     await openPath(PATHS.nuclear);
-    expect(panel().classList.contains("v4Panel-path")).toBe(true);
+    expect(panel().classList.contains("m4Panel-path")).toBe(true);
     expect(buttonsNamed(CATALOG["v4.suggest.goToPicks"]!, panel())).toHaveLength(1);
     expect(buttonsNamed(CATALOG["v4.suggest.clearPicks"]!, panel())).toHaveLength(1);
-    expect(panel().querySelector(".v4PanelReasonRow button")).toBeNull();
+    expect(panel().querySelector(".m4PanelReasonRow button")).toBeNull();
   });
 
   it("calls the page's own Go and Clear, and offers neither when the picks are on 'Your question' itself", async () => {
@@ -208,7 +209,7 @@ describe("question 26 A: 'Your question' offers Go to them · Clear them when th
     const host = await mountPanel(map, "root", "plain", choiceFor(onB2, {
       onClear, picksPlace: { title: { text: "Mostly renewables, path b2", ai: true }, onGo }
     }));
-    expect(host.querySelector(".v4PanelReasonRow .v4PickReason")!.textContent)
+    expect(host.querySelector(".m4PanelReasonRow .m4PickReason")!.textContent)
       .toBe(t(catalog, "v4.suggest.picksOn", { path: "Mostly renewables, path b2" }));
     await act(async () => buttonNamed(CATALOG["v4.suggest.goToPicks"]!, host).click());
     expect(onGo).toHaveBeenCalledTimes(1);
@@ -219,7 +220,7 @@ describe("question 26 A: 'Your question' offers Go to them · Clear them when th
     const here = render(map, "root", "plain", choiceFor(onRoot, {
       picksPlace: { title: { text: t(catalog, "v4.nest.trailRoot"), ai: false }, onGo }
     }));
-    expect(here.querySelector(".v4PanelReasonRow .v4PickReason")).not.toBeNull();
+    expect(here.querySelector(".m4PanelReasonRow .m4PickReason")).not.toBeNull();
     expect(buttonsNamed(CATALOG["v4.suggest.goToPicks"]!, here)).toHaveLength(0);
     expect(buttonsNamed(CATALOG["v4.suggest.clearPicks"]!, here)).toHaveLength(0);
   });
@@ -240,13 +241,13 @@ describe("question 26 A: 'Your question' offers Go to them · Clear them when th
         mainQuestionPicks: [MORE("kp06"), MORE("kp07")], onToggleMainPick: noop,
         picksPlace: { title: { text: "Mostly renewables, path b2", ai: true }, onGo }
       }));
-      const lines = [...host.querySelectorAll(".v4PickReason")];
+      const lines = [...host.querySelectorAll(".m4PickReason")];
       expect(lines).toHaveLength(1);
       const go = buttonsNamed(CATALOG["v4.suggest.goToPicks"]!, host);
       const clear = buttonsNamed(CATALOG["v4.suggest.clearPicks"]!, host);
       expect(go).toHaveLength(1);
       expect(clear).toHaveLength(1);
-      const firstGreyed = host.querySelector<HTMLInputElement>(".v4MorePick input[type=checkbox]")!;
+      const firstGreyed = host.querySelector<HTMLInputElement>(".m4MorePick input[type=checkbox]")!;
       expect(firstGreyed.disabled).toBe(true);
       expect(before(lines[0]!, go[0]!)).toBe(true);
       expect(before(clear[0]!, firstGreyed)).toBe(true);
@@ -258,6 +259,8 @@ describe("question 26 A: 'Your question' offers Go to them · Clear them when th
 
 describe("question 27 A: at Plain words, a point a second AI checked with no sources gets the own-knowledge line", () => {
   const OWN = (): string => t(catalog, "v4.web.ownKnowledge");
+  // The redesign splits the " · " line into its parts: the fold's line of words reads them with a comma.
+  const OWN_LINE = (): string => OWN().split(" · ").join(", ");
 
   it("is drafted in the catalogue with the drawn words (the ▸ is the fold's own mark)", () => {
     expect(catalog["v4.web.ownKnowledge"]).toBe("From the AIs' own knowledge · checked by a second AI");
@@ -266,22 +269,26 @@ describe("question 27 A: at Plain words, a point a second AI checked with no sou
   it("folds the check line under the point, closed, where the other levels show it open", async () => {
     const argued = point("n1", "ARGUED_AND_AGREED");
     const host = await mountPanel(mapWith([argued]), "root", "plain");
-    const item = host.querySelector<HTMLElement>(".v4PanelPoint")!;
-    const fold = item.querySelector<HTMLDetailsElement>("details.v4SourcesFold")!;
+    const item = host.querySelector<HTMLElement>(".m4PanelPoint")!;
+    const fold = item.querySelector<HTMLElement>(".fold.m4SourcesFold")!;
     expect(fold).not.toBeNull();
-    expect(fold.open).toBe(false);
-    expect(fold.querySelector("summary.v4SourcesFoldLine")!.textContent).toBe(OWN());
+    expect(fold.classList.contains("open")).toBe(false);
+    const opener = fold.querySelector<HTMLButtonElement>(":scope > button.foldH.m4SourcesFoldLine")!;
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(opener.textContent).toBe(OWN_LINE());
     // Nothing of the check line outside the fold at Plain words.
-    expect([...item.querySelectorAll(".v4PanelBasis")].filter((line) => fold.contains(line) === false)).toEqual([]);
+    expect([...item.querySelectorAll(".m4PanelBasis")].filter((line) => fold.contains(line) === false)).toEqual([]);
     await act(async () => {
-      fold.open = true;
+      opener.click();
     });
-    expect(fold.querySelector(".v4PanelBasis")!.textContent).toBe(t(catalog, "v4.basis.ARGUED_AND_AGREED"));
+    expect(fold.classList.contains("open")).toBe(true);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(fold.querySelector(".m4PanelBasis")!.textContent).toBe(t(catalog, "v4.basis.ARGUED_AND_AGREED"));
     // Some background and Expert keep the check line as it is, with no fold.
     for (const level of ["background", "expert"] as const) {
       const other = render(mapWith([argued]), "root", level);
-      expect(other.querySelector(".v4PanelPoint .v4PanelBasis")!.textContent, level).toBe(t(catalog, "v4.basis.ARGUED_AND_AGREED"));
-      expect(other.textContent, level).not.toContain(OWN());
+      expect(other.querySelector(".m4PanelPoint .m4PanelBasis")!.textContent, level).toBe(t(catalog, "v4.basis.ARGUED_AND_AGREED"));
+      expect(other.textContent, level).not.toContain(OWN_LINE());
     }
   });
 
@@ -291,21 +298,21 @@ describe("question 27 A: at Plain words, a point a second AI checked with no sou
     const sourced = [point("h", "WEB_CHECKED_AND_AGREED", { sources: [source("S1")] }), point("i", "ARGUED_AND_AGREED", { sources: [source("S2")] })];
     const root = render(mapWith([...checked, ...unchecked, ...sourced], { counts: counts(1, 4, 2, 2) }), "root", "plain");
     const own = (id: string): HTMLElement | null => {
-      const item = [...root.querySelectorAll<HTMLElement>(".v4PanelPoint")].find((li) => li.querySelector(".v4PanelPointText")?.textContent === `Claim ${id}`);
+      const item = [...root.querySelectorAll<HTMLElement>(".m4PanelPoint")].find((li) => li.querySelector(".m4PanelPointText")?.textContent === `Claim ${id}`);
       if (item === undefined) throw new Error(`no point ${id}`);
-      return [...item.querySelectorAll<HTMLElement>("summary")].find((summary) => summary.textContent === OWN()) ?? null;
+      return [...item.querySelectorAll<HTMLElement>(".foldH")].find((opener) => opener.textContent === OWN_LINE()) ?? null;
     };
     for (const each of checked) expect(own(each.id), each.id).not.toBeNull();
     for (const each of [...unchecked, ...sourced]) expect(own(each.id), each.id).toBeNull();
     // A point with sources keeps its one sources line at Plain words, and no check line.
-    const withSources = [...root.querySelectorAll<HTMLElement>(".v4PanelPoint")].find((li) => li.textContent?.includes("Claim i"))!;
-    expect([...withSources.querySelectorAll("summary")].map((summary) => summary.textContent)).toEqual([
+    const withSources = [...root.querySelectorAll<HTMLElement>(".m4PanelPoint")].find((li) => li.textContent?.includes("Claim i"))!;
+    expect([...withSources.querySelectorAll(".foldH")].map((opener) => opener.textContent)).toEqual([
       t(catalog, "v4.web.sourcesFrom", { sites: "grid-costs.example" })
     ]);
-    expect(withSources.querySelector(".v4PanelBasis")).toBeNull();
+    expect(withSources.querySelector(".m4PanelBasis")).toBeNull();
     // The disputed point's fold opens on what the second AI said.
-    const disputed = own("d")!.closest("details")!;
-    expect(disputed.querySelector(".v4PanelBasis")!.textContent).toBe(t(catalog, "v4.basis.DISPUTED"));
+    const disputed = own("d")!.closest(".fold")!;
+    expect(disputed.querySelector(".m4PanelBasis")!.textContent).toBe(t(catalog, "v4.basis.DISPUTED"));
   });
 });
 
@@ -316,12 +323,12 @@ describe("questions 4 A and 5 B: the dates under a point are long, with the year
     expect(long).toBe("28 October 2026");
     const expected = t(catalog, "v4.basis.AGREED_BUT_DATED", { date: long });
     const background = render(mapWith([dated]), "root", "background");
-    expect(background.querySelector(".v4PanelPoint .v4PanelBasis")!.textContent).toBe(expected);
+    expect(background.querySelector(".m4PanelPoint .m4PanelBasis")!.textContent).toBe(expected);
     const plain = render(mapWith([dated]), "root", "plain");
-    expect(plain.querySelector(".v4PanelPoint details .v4PanelBasis")!.textContent).toBe(expected);
+    expect(plain.querySelector(".m4PanelPoint .fold .m4PanelBasis")!.textContent).toBe(expected);
     // Another language writes its own long form.
     const german = render(mapWith([dated]), "root", "background", undefined, "de");
-    expect(german.querySelector(".v4PanelPoint .v4PanelBasis")!.textContent)
+    expect(german.querySelector(".m4PanelPoint .m4PanelBasis")!.textContent)
       .toBe(t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate("de", dated.asOf!, { dateStyle: "long" }) }));
   });
 
@@ -349,9 +356,9 @@ describe("Task 79: the '+ N more' rows of a dig at its most paths say why they a
       refusalFor: (group, makesPath) => pickRefusal(draft, group, "premium") ?? (makesPath === true ? "PATHS_FULL" : null),
       mainQuestionPicks: [MORE("kp06"), MORE("kp07")], onToggleMainPick: noop, pathsParent: true
     }));
-    const greyed = [...host.querySelectorAll<HTMLInputElement>(".v4MorePick input[type=checkbox]")].filter((box) => box.disabled);
+    const greyed = [...host.querySelectorAll<HTMLInputElement>(".m4MorePick input[type=checkbox]")].filter((box) => box.disabled);
     expect(greyed).toHaveLength(1);
-    const lines = [...host.querySelectorAll<HTMLElement>(".v4PanelReasonRow .v4PickReason")].map((line) => line.textContent);
+    const lines = [...host.querySelectorAll<HTMLElement>(".m4PanelReasonRow .m4PickReason")].map((line) => line.textContent);
     expect(lines).toEqual([t(catalog, "v4.digPaths.full")]);
   });
 });

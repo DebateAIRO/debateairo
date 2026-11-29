@@ -64,11 +64,16 @@ async function typeCode(value: string) {
   });
   await settled();
 }
-const panel = () => document.querySelector<HTMLElement>(".authPanelCore")!;
+// 2026-11-28 redesign: the card is the design's flow under the headline (.au-flow, the shell's and AuthScreen's), which
+// took the place of .authPanelCore.
+const panel = () => document.querySelector<HTMLElement>(".au-flow")!;
+// Its first thing after the screen's head (the tile, the headline and the lede).
+const firstThing = () => [...panel().children].find((child) => !child.matches(".au-head"));
 /** The first control after `from` in page order: where the next Tab goes. */
 function nextTabStop(from: Element): Element | undefined {
   const all = [...document.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])")];
-  return all.find((node) => from.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING && !from.contains(node)) ?? all.find((node) => from.contains(node));
+  // The card now holds the whole step, its controls included (as on /enroll-mfa): the next Tab is its first control.
+  return all.find((node) => (from.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
 }
 
 const status = (available_methods: string[], expires_at = later()) => ({ expires_at, available_methods, authorization: { action: "CHANGE_EMAIL" } });
@@ -94,7 +99,8 @@ it("AUTH-4: a confirmed step-up code parks focus on the card, whose first thing 
   expect(document.body.textContent).toContain(auth["auth.security.complete"]);
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(panel());
-  expect(nextTabStop(panel())).toBe(button(auth["auth.security.return"]));
+  // The way back wears the design's arrow icon; the catalogue's ‹ is left off its words.
+  expect(nextTabStop(panel())).toBe(button(auth["auth.security.return"].replace(/^‹\s*/u, "")));
 });
 
 it("AUTH-4: the flow's time running out under the code field parks focus on the card, whose first thing is the alert", async () => {
@@ -107,8 +113,8 @@ it("AUTH-4: the flow's time running out under the code field parks focus on the 
   expect(document.querySelector("[name=code]")).toBeNull();
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(panel());
-  expect(panel().firstElementChild?.getAttribute("role")).toBe("alert");
-  expect(panel().firstElementChild?.textContent).toBe(auth["auth.enroll.invalidLink"]);
+  expect(firstThing()?.getAttribute("role")).toBe("alert");
+  expect(firstThing()?.textContent).toBe(auth["auth.enroll.invalidLink"]);
 });
 
 const signupClient = (completeSocialSignup: ReturnType<typeof vi.fn>) => ({

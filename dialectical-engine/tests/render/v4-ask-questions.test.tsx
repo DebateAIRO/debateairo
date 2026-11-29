@@ -75,7 +75,7 @@ const messages = (name: string) =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const CATALOG = messages("v4");
 const NEW_DEBATE = messages("newDebate");
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 
 const Q = START_FIXTURE_QUESTION;
 const ANALYZING = "Analyzing your question…";
@@ -147,8 +147,8 @@ async function toStepTwo(): Promise<HTMLDivElement> {
       crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" />
   ));
   await settle();
-  await click(host.querySelector(".v4AskActions .v4BtnPrimary")!);
-  expect(host.querySelector(".v4AskReadTitle")).not.toBeNull();
+  await click(host.querySelector(".a4AskActions .a4StartBarNext")!);
+  expect(host.querySelector(".a4AskReadTitle")).not.toBeNull();
   return host;
 }
 
@@ -164,10 +164,10 @@ async function advance(ms: number): Promise<void> {
 
 /** Back by the page's own button, then the browser's history move it starts lands. */
 async function backThenNext(): Promise<void> {
-  await click(host!.querySelector(".v4AskBack")!);
+  await click(host!.querySelector(".a4AskBack")!);
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   await settle();
-  await click(host!.querySelector(".v4AskActions .v4BtnPrimary")!);
+  await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
 }
 
 function reduceMotion(): void {
@@ -177,29 +177,31 @@ function reduceMotion(): void {
   });
 }
 
-const region = (): HTMLElement => host!.querySelector<HTMLElement>('.v4AskCard [role="status"]')!;
-const heldRows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4AskHeldRow")];
-const blocks = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>('.v4AskBlock[role="group"]')];
+const region = (): HTMLElement => host!.querySelector<HTMLElement>('.a4AskCard [role="status"]')!;
+const heldRows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4AskHeldRow")];
+const blocks = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>('.a4AskBlock[role="group"]')];
 const buttonNamed = (name: string, within: ParentNode = host!): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const capLine = (): HTMLElement | undefined => [...host!.querySelectorAll<HTMLElement>("p")].find((one) => one.textContent === CAP);
 
 describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d3, read-f23)", () => {
-  it("after Next and a yes: the line reads 'Analyzing your question…' over a moving line nobody hears, with two held rows and no Free line", async () => {
+  it("after Next and a yes: the line reads 'Analyzing your question…' (the design's running state in the card's head, which nobody hears twice), with two held rows and no Free line", async () => {
     vi.useFakeTimers();
     server.roomAnswer = () => Promise.resolve(FREE_ROOM);
     await toStepTwo();
     expect(region().textContent).toBe(ANALYZING);
-    expect(host!.querySelectorAll('.v4AskCard [role="status"]')).toHaveLength(1);
-    const line = host!.querySelector(".v4AskWaitLine")!;
+    expect(host!.querySelectorAll('.a4AskCard [role="status"]')).toHaveLength(1);
+    // The redesign (10-ask.js AskPathsWaiting): the moving line is the head's running state; the spoken line is the status.
+    const line = host!.querySelector(".a4ReadHead .state.run")!;
     expect(line.getAttribute("aria-hidden")).toBe("true");
-    expect(region().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.textContent).toBe(ANALYZING);
+    expect(region().classList.contains("sr")).toBe(true);
     expect(heldRows()).toHaveLength(2);
     for (const row of heldRows()) expect(row.closest('[aria-hidden="true"]')).not.toBeNull();
     // The held rows come before the Free line and the card would (read-f8: no Free line while they show).
-    expect(heldRows()[1]!.compareDocumentPosition(host!.querySelector(".v4StartCard")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heldRows()[1]!.compareDocumentPosition(host!.querySelector(".a4StartCard")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host!.textContent).not.toContain("Free: up to");
     expect(blocks()).toHaveLength(0);
   });
@@ -266,7 +268,7 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     expect(region()).toBe(status);
     expect(status.textContent).toBe(NO_QUESTIONS);
     expect(heldRows()).toHaveLength(0);
-    expect(host!.querySelector(".v4AskWaitLine")).toBeNull();
+    expect(host!.querySelector(".a4ReadHead .state.run")).toBeNull();
   });
 
   it("NONE: the same line says there are none, with no heading, no Free line, no honest note and no held row", async () => {
@@ -276,8 +278,9 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     await answer({ source: "NONE" });
     expect(region()).toBe(status);
     expect(status.textContent).toBe(NO_QUESTIONS);
-    expect(status.classList.contains("v4SrOnly")).toBe(false);
-    expect(host!.querySelector(".v4AskCard h2")).toBeNull();
+    expect(status.classList.contains("sr")).toBe(false);
+    // The card's own title ("How we read your question") stays; the optional questions' heading does not show.
+    expect(host!.querySelector(".a4AskSubTitle")).toBeNull();
     expect(host!.textContent).not.toContain(FREE_JOINED);
     expect(host!.textContent).not.toContain(HONEST);
     expect(heldRows()).toHaveLength(0);
@@ -292,18 +295,18 @@ describe("the arrival (read-f23, ask-d3: the owner's 'Add these as extra moves')
     expect(region()).toBe(status);
     expect(status.textContent).toBe(TITLE);
     // Visually hidden: the heading shows the same words.
-    expect(status.classList.contains("v4SrOnly")).toBe(true);
-    expect(host!.querySelector(".v4AskCard h2")!.textContent).toContain(TITLE);
+    expect(status.classList.contains("sr")).toBe(true);
+    expect(host!.querySelector(".a4AskSubTitle")!.textContent).toContain(TITLE);
     const [first, second, third] = blocks();
-    expect(first!.classList.contains("v4AskReveal")).toBe(true);
+    expect(first!.classList.contains("a4AskReveal")).toBe(true);
     expect(first!.style.animationDelay).toBe("0ms");
-    expect(second!.classList.contains("v4AskReveal")).toBe(true);
+    expect(second!.classList.contains("a4AskReveal")).toBe(true);
     expect(second!.style.animationDelay).toBe("150ms");
-    expect(third!.classList.contains("v4AskArrive")).toBe(true);
-    expect(third!.classList.contains("v4AskReveal")).toBe(false);
+    expect(third!.classList.contains("a4AskArrive")).toBe(true);
+    expect(third!.classList.contains("a4AskReveal")).toBe(false);
     expect(third!.style.animationDelay).toBe("270ms");
     expect(heldRows()).toHaveLength(0);
-    expect(host!.querySelector(".v4AskWaitLine")).toBeNull();
+    expect(host!.querySelector(".a4ReadHead .state.run")).toBeNull();
     // A later change leaves the line as it is: no count, no second sentence.
     await click(buttonNamed("The north.")!);
     expect(region()).toBe(status);
@@ -314,30 +317,27 @@ describe("the arrival (read-f23, ask-d3: the owner's 'Add these as extra moves')
     await toStepTwo();
     await answer(ONE);
     expect(blocks()).toHaveLength(1);
-    expect(blocks()[0]!.classList.contains("v4AskReveal")).toBe(true);
+    expect(blocks()[0]!.classList.contains("a4AskReveal")).toBe(true);
     const rows = heldRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.classList.contains("v4AskHeldFold")).toBe(true);
+    expect(rows[0]!.classList.contains("a4AskHeldFold")).toBe(true);
     await act(async () => { rows[0]!.dispatchEvent(new Event("transitionend", { bubbles: true })); });
     await settle();
     expect(heldRows()).toHaveLength(0);
   });
 
-  it("with less motion: changing dots instead of the moving line, then the questions at once with the 1-second highlight", async () => {
+  it("with less motion: the same still state line (app.css stills its dot), then the questions at once with the 1-second highlight", async () => {
     vi.useFakeTimers();
     reduceMotion();
     await toStepTwo();
-    expect(host!.querySelector(".v4AskWaitLine")).toBeNull();
-    const dots = host!.querySelector(".v4AskWaitDots")!;
-    expect(dots.getAttribute("aria-hidden")).toBe("true");
-    expect(dots.querySelectorAll(".v4AskWaitDot")).toHaveLength(3);
+    expect(host!.querySelector(".a4ReadHead .state.run")!.getAttribute("aria-hidden")).toBe("true");
     await answer(THREE);
     for (const block of blocks()) {
       expect(block.style.animationDelay).toBe("");
-      expect(block.classList.contains("v4AskReveal") || block.classList.contains("v4AskArrive")).toBe(false);
+      expect(block.classList.contains("a4AskReveal") || block.classList.contains("a4AskArrive")).toBe(false);
     }
     expect(heldRows()).toHaveLength(0);
-    const questions = host!.querySelector(".v4AskQuestions")!;
+    const questions = host!.querySelector(".a4AskQuestions")!;
     expect(questions.classList.contains("v4Highlight")).toBe(true);
     await advance(999);
     expect(questions.classList.contains("v4Highlight")).toBe(true);
@@ -349,13 +349,13 @@ describe("the arrival (read-f23, ask-d3: the owner's 'Add these as extra moves')
     await toStepTwo();
     await answer(THREE);
     await backThenNext();
-    expect(host!.querySelector(".v4AskReadTitle")).not.toBeNull();
+    expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
     expect(server.asked).toEqual([Q]);
     expect(blocks()).toHaveLength(3);
     expect(heldRows()).toHaveLength(0);
     expect(region().textContent).toBe(TITLE);
     expect(host!.textContent).not.toContain(ANALYZING);
-    expect(host!.querySelector(".v4AskReveal, .v4AskArrive, .v4AskWaitLine")).toBeNull();
+    expect(host!.querySelector(".a4AskReveal, .a4AskArrive, .a4ReadHead .state.run")).toBeNull();
   });
 
   it("seeded (Task 76e's and 76f's restore): drawn at once, even right after a wait, with no held row and no move", async () => {
@@ -364,7 +364,7 @@ describe("the arrival (read-f23, ask-d3: the owner's 'Add these as extra moves')
     root = createRoot(host);
     const draw = async (reply: AskClarifyResponse | null, waiting: boolean, seeded: boolean): Promise<void> => {
       await act(async () => root!.render(
-        <div className="v4AskCard">
+        <div className="a4AskCard">
           <V4AskQuestions clarify={{ reply, waiting, startedAt: waiting ? Date.now() : null, retry: () => undefined }}
             questions={reply === null ? [] : clarifyingQuestions(reply)} goal={EMPTY_GOAL} planIsFree={false} seeded={seeded}
             onAnswer={() => undefined} catalog={CATALOG} newDebateCatalog={NEW_DEBATE} locale="en" />
@@ -377,7 +377,7 @@ describe("the arrival (read-f23, ask-d3: the owner's 'Add these as extra moves')
     expect(blocks()).toHaveLength(3);
     expect(heldRows()).toHaveLength(0);
     expect(region().textContent).toBe(TITLE);
-    expect(host.querySelector(".v4AskReveal, .v4AskArrive")).toBeNull();
+    expect(host.querySelector(".a4AskReveal, .a4AskArrive")).toBeNull();
     // Seeded from the first frame: no wait words at all.
     await act(async () => root!.unmount());
     root = createRoot(host);
@@ -393,14 +393,14 @@ describe("'Other…' puts the cursor in its line (read-f15)", () => {
     await answer(THREE);
     for (const block of blocks()) {
       await click(buttonNamed("Other…", block)!);
-      const input = block.querySelector<HTMLInputElement>(".v4AskInline input")!;
+      const input = block.querySelector<HTMLInputElement>(".a4AskInline input")!;
       expect(document.activeElement).toBe(input);
       expect(block.querySelector(`label[for="${input.id}"]`)?.textContent).toBe(OTHER_LABEL);
     }
     // Back and Next with the same words: the lines come back open, and the focus goes to step 2's heading, not into them.
     await backThenNext();
-    expect(blocks()[0]!.querySelector(".v4AskInline input")).not.toBeNull();
-    expect(document.activeElement).toBe(host!.querySelector(".v4AskReadTitle"));
+    expect(blocks()[0]!.querySelector(".a4AskInline input")).not.toBeNull();
+    expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
   });
 });
 
@@ -415,7 +415,7 @@ describe("Free's cap (read-f8)", () => {
     expect(cap).toBeDefined();
     expect(textCount(CAP)).toBe(1);
     expect(cap.getAttribute("role")).toBeNull();
-    const heading = host!.querySelector(".v4AskCard h2")!;
+    const heading = host!.querySelector(".a4AskCard .a4AskSubTitle")!;
     expect(heading.compareDocumentPosition(cap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(cap.compareDocumentPosition(blocks()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The purpose question is the one left: all of its buttons wait, still in the keyboard's order.
@@ -426,7 +426,7 @@ describe("Free's cap (read-f8)", () => {
       expect(button.getAttribute("aria-disabled")).toBe("true");
       expect(button.disabled).toBe(false);
       expect(button.tabIndex).toBe(0);
-      expect(button.classList.contains("v4ChipMuted")).toBe(true);
+      expect(button.classList.contains("a4ChipMuted")).toBe(true);
       expect(button.getAttribute("aria-describedby")).toBe(cap.id);
     }
     // The answered questions can still move or be cleared.
@@ -435,7 +435,7 @@ describe("Free's cap (read-f8)", () => {
     await click(buttonNamed("To vote.")!);
     await click(buttonNamed("Other…", purpose)!);
     expect(buttonNamed("To vote.")!.getAttribute("aria-pressed")).toBe("false");
-    expect(purpose.querySelector(".v4AskInline")).toBeNull();
+    expect(purpose.querySelector(".a4AskInline")).toBeNull();
     expect(box().value).toBe(before);
     // No dots and no counter: the still line is all.
     expect(host!.textContent).not.toMatch(/3\s*\/\s*3|\d of 3/u);
@@ -457,7 +457,7 @@ describe("Free's cap (read-f8)", () => {
     await click(buttonNamed("To vote.")!);
     const cap = capLine()!;
     expect(cap).toBeDefined();
-    const empty = money.querySelector<HTMLInputElement>(".v4AskInline input")!;
+    const empty = money.querySelector<HTMLInputElement>(".a4AskInline input")!;
     expect(empty.readOnly).toBe(true);
     expect(empty.getAttribute("aria-describedby")).toBe(cap.id);
     await act(async () => {
@@ -465,7 +465,7 @@ describe("Free's cap (read-f8)", () => {
       empty.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await settle();
-    expect(money.querySelector<HTMLInputElement>(".v4AskInline input")!.value).toBe("");
+    expect(money.querySelector<HTMLInputElement>(".a4AskInline input")!.value).toBe("");
     expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(3);
     // Its question's answers would be a fourth: they wait too.
     expect(buttonNamed("Public.")!.getAttribute("aria-disabled")).toBe("true");
@@ -476,40 +476,48 @@ describe("Free's cap (read-f8)", () => {
     await answer(FOUR);
     for (const name of ["The north.", "Soon.", "Public."]) await click(buttonNamed(name)!);
     expect(capLine()).toBeUndefined();
-    expect(host!.querySelector(".v4ChipMuted, [aria-disabled='true'].v4Chip")).toBeNull();
+    expect(host!.querySelector(".a4ChipMuted, [aria-disabled='true'].ap-pill")).toBeNull();
   });
 });
 
 describe("the CSS (read as text)", () => {
-  const at = CSS.indexOf("/* ---- V4 start step — Task 76h");
-  const end = CSS.indexOf("/* ---- ", at + 10);
-  const block = at < 0 ? "" : CSS.slice(at, end < 0 ? undefined : end);
-  const own = block.replace(/\/\*[\s\S]*?\*\//gu, "");
+  // The redesign (2026-11-28): the ask page is drawn by app/design/screens/10-ask.css; the moves keep Task 76h's timings.
+  const own = CSS.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const seconds = (rule: string): number => {
+    const match = /animation:[^;}]*?(\d*\.?\d+)(m?s)/u.exec(rule) ?? /transition:[^;}]*?(\d*\.?\d+)(m?s)/u.exec(rule);
+    expect(match, rule).not.toBeNull();
+    return Number(match![1]) / (match![2] === "ms" ? 1000 : 1);
+  };
+  const rule = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const match = new RegExp(`(?:^|[}\\n])\\s*${escaped}\\s*\\{([^}]*)\\}`, "mu").exec(own);
+    expect(match, `${selector} has a rule`).not.toBeNull();
+    return match![1]!;
+  };
 
-  it("the two moves' tokens, each under 0.5 s, and both 0.01ms with the wait line still under reduced motion", () => {
-    expect(own).toMatch(/--v4-move-reveal:\s*200ms;/u);
-    expect(own).toMatch(/--v4-move-arrive:\s*250ms;/u);
-    const reduced = own.slice(own.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(own).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(reduced).toMatch(/--v4-move-reveal:\s*0\.01ms;/u);
-    expect(reduced).toMatch(/--v4-move-arrive:\s*0\.01ms;/u);
-    expect(reduced).toMatch(/\.v4AskWaitLine\s*\{\s*animation:\s*none;\s*\}/u);
+  it("the two moves and the fold, each under 0.5 s, and all still under reduced motion", () => {
+    expect(seconds(rule(".ap-reveal"))).toBeLessThan(0.5);
+    expect(seconds(rule(".ap-arrive"))).toBeLessThan(0.5);
+    expect(seconds(rule(".a4AskHeldRow"))).toBeLessThan(0.5);
+    const reduced = [...own.matchAll(/@media \(prefers-reduced-motion: reduce\)\{([^@]*)\}/gu)].map((match) => match[1]!).join("\n");
+    expect(reduced).toMatch(/\.ap-arrive,\.ap-reveal[^{]*\{animation:none\}/u);
+    expect(reduced).toMatch(/\.a4AskHeldRow\{transition:none\}/u);
   });
 
-  it("the reveal, the slide and the fold each run on their own token, from where they wait", () => {
-    expect(own).toMatch(/\.v4AskReveal\s*\{[^}]*animation:[^;}]*var\(--v4-move-reveal\)/u);
-    expect(own).toMatch(/\.v4AskArrive\s*\{[^}]*animation:[^;}]*var\(--v4-move-arrive\)/u);
-    expect(own).toMatch(/@keyframes v4AskArrive\s*\{[^}]*translateY\(8px\)/u);
-    expect(own).toMatch(/\.v4AskHeldRow\s*\{[^}]*transition:[^;}]*var\(--v4-move-reveal\)/u);
-    // No shimmer on the held rows.
+  it("the reveal fades in place, the slide rises 8px, the fold fades: no shimmer on the held rows", () => {
+    expect(rule(".ap-reveal")).toMatch(/animation:ap-reveal /u);
+    expect(rule(".ap-arrive")).toMatch(/animation:ap-arrive /u);
+    expect(own).toMatch(/@keyframes ap-arrive\{from\{[^}]*translateY\(8px\)/u);
+    expect(rule(".a4AskHeldFold")).toContain("opacity:0");
     expect(own).not.toMatch(/shimmer/iu);
   });
 
-  it("logical properties only and no px value above 44 (Task 77's rules, ahead of time)", () => {
-    expect(block.length).toBeGreaterThan(100);
-    expect(own).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
-    expect(own).not.toMatch(/text-align:\s*(?:left|right)/u);
-    const px = [...own.matchAll(/(\d+(?:\.\d+)?)px/gu)].map((match) => Number(match[1]));
-    expect(px.filter((value) => value > 44)).toEqual([]);
+  it("what the app adds uses logical properties only, and turns the design's one right margin into the meter's end", () => {
+    const added = CSS.slice(CSS.indexOf("/* ---- what the app needs")).replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(added).toContain(".ap-meter{margin-right:0;margin-inline-end:10px}");
+    const rest = added.replace(".ap-meter{margin-right:0;margin-inline-end:10px}", "");
+    expect(rest).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
+    expect(rest).not.toMatch(/text-align:\s*(?:left|right)/u);
   });
 });
+

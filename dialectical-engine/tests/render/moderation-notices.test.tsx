@@ -66,7 +66,7 @@ describe("the moderation notices page", () => {
       statement({ statement_id: "57a7e000-0000-4000-8000-000000000004", facts_deleted: true }),
       statement({ statement_id: "57a7e000-0000-4000-8000-000000000005", ground: { recorded: false, interim: false, grounds: [], suspected: [], sources: [], automated_detection: false, automated_decision: false, law: null } })
     ]);
-    const [removed, corrected, deleted, none] = [...page.querySelectorAll<HTMLElement>("section")];
+    const [removed, corrected, deleted, none] = [...page.querySelectorAll<HTMLElement>(".st-nt")];
     expect(removed!.textContent).toContain("It names a private person's address.");
     expect(removed!.textContent).toContain(pub["public.moderation.noAutomation"]);
     expect(removed!.textContent).toContain(pub["public.moderation.source.OWN_INITIATIVE"]);
@@ -128,7 +128,7 @@ describe("the moderation notices page", () => {
         ground: { recorded: true, interim: false, grounds: ["ILLEGAL"], suspected: [], sources: ["AUTHORITY_ORDER"], automated_detection: false, automated_decision: false, law: LAW } }),
       statement({ statement_id: "57a7e000-0000-4000-8000-000000000007" })
     ]);
-    const [removed, hidden] = [...page.querySelectorAll<HTMLElement>("section")];
+    const [removed, hidden] = [...page.querySelectorAll<HTMLElement>(".st-nt")];
     expect(pub["public.moderation.law"]).toBe("The law we relied on: {law}");
     const line = removed!.querySelector<HTMLElement>("[data-statement-law]")!;
     expect(line.textContent).toBe(`The law we relied on: ${LAW}`);
@@ -136,17 +136,47 @@ describe("the moderation notices page", () => {
     expect(hidden!.querySelector("[data-statement-law]")).toBeNull();
     // Final review: the ILLEGAL line names no facts (the law has its own line, and some readers see no facts at all).
     expect(pub["public.moderation.ground.ILLEGAL"]).toBe("The law: the content is illegal.");
-    expect([...removed!.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["The law: the content is illegal."]);
+    expect([...removed!.querySelectorAll(".st-list li")].map((item) => item.textContent)).toEqual(["The law: the content is illegal."]);
   });
 
   it("final review: a hide that names ILLEGAL as suspected lists it under what the review is about, with no law and no facts promised", async () => {
     const page = await mount([statement({ ground: { recorded: true, interim: true, grounds: ["REVIEW_HOLD"], suspected: ["ILLEGAL"], sources: ["EMAIL_NOTICE"], automated_detection: false, automated_decision: false, law: null } })]);
-    const card = page.querySelector("section")!;
-    const lists = [...card.querySelectorAll("ul")].map((list) => [...list.querySelectorAll("li")].map((item) => item.textContent));
+    const card = page.querySelector(".st-nt")!;
+    const lists = [...card.querySelectorAll("ul.st-list")].map((list) => [...list.querySelectorAll("li")].map((item) => item.textContent));
     expect(lists).toEqual([[pub["public.moderation.ground.REVIEW_HOLD"]], ["The law: the content is illegal."]]);
     expect(card.textContent).toContain(pub["public.moderation.suspectedIntro"]);
     expect(card.querySelector("[data-statement-law]")).toBeNull();
     expect(card.textContent).not.toContain("facts below");
+  });
+
+  it("the design's folds: the first statement is open, the others closed, and each row says so and opens on a press", async () => {
+    const page = await mount([statement(), statement({ statement_id: "57a7e000-0000-4000-8000-00000000000c", kind: "CORRECTED", hidden_now: false })]);
+    const rows = [...page.querySelectorAll<HTMLButtonElement>(".st-nt .foldH")];
+    expect(rows.map((row) => row.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+    // A real heading holds each row, so the statements can be found by heading.
+    expect(rows.map((row) => row.parentElement!.tagName)).toEqual(["H2", "H2"]);
+    expect(rows[1]!.getAttribute("aria-controls")).toBe("57a7e000-0000-4000-8000-00000000000c-body");
+    await act(async () => { rows[1]!.click(); });
+    expect(rows[1]!.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById("57a7e000-0000-4000-8000-00000000000c")!.querySelector(":scope > .fold")!.classList.contains("open")).toBe(true);
+    await act(async () => { rows[0]!.click(); });
+    expect(rows[0]!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("the statement an email links to (#id) is the one open, and it is brought into view", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled(this.id); };
+    window.history.replaceState(null, "", "#57a7e000-0000-4000-8000-00000000000d");
+    try {
+      const page = await mount([statement(), statement({ statement_id: "57a7e000-0000-4000-8000-00000000000d", kind: "CONTRIBUTION_REMOVED", piece_kind: "DIG" })]);
+      const rows = [...page.querySelectorAll<HTMLButtonElement>(".st-nt .foldH")];
+      expect(rows.map((row) => row.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+      expect(scrolled).toHaveBeenCalledWith("57a7e000-0000-4000-8000-00000000000d");
+    } finally {
+      window.history.replaceState(null, "", window.location.pathname);
+      Element.prototype.scrollIntoView = before;
+    }
   });
 
   it("says when there are none, and when they could not be read", async () => {

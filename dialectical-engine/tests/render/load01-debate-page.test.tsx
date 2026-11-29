@@ -98,7 +98,8 @@ describe("LOAD-01 real debate-page render", () => {
 
     const bundle = await getDebateBundle("run:transport", "token:test", client);
     expect(bundle.kind).toBe("loading");
-    expect(renderClient(bundle.detail)).toContain("progressFillIndeterminate");
+    // The redesign's running state line beats with no number (design 15-classic ClassicRunning): progress, not a bar.
+    expect(renderClient(bundle.detail)).toContain('data-progress="indeterminate"');
     expect(renderClient(bundle.detail)).not.toContain("Claimed");
     expect(calls).toEqual([]); // MUT-BUG02-RENDER-404-LOOP: probe either absent answer while the run is live -> RED.
   });
@@ -121,7 +122,7 @@ describe("LOAD-01 real debate-page render", () => {
     if (bundle.kind !== "served") throw new Error("expected served debate");
     const html = renderClient(bundle.detail, null, bundle.answer);
     expect(html).toContain("Should the test question stand?");
-    expect(html).not.toContain("progressFillIndeterminate"); // MUT-BUG02-RENDER-SERVE-FLIP: keep loading after SETTLED -> RED.
+    expect(html).not.toContain('data-progress="indeterminate"'); // MUT-BUG02-RENDER-SERVE-FLIP: keep loading after SETTLED -> RED.
   });
 
   it.each([
@@ -134,7 +135,7 @@ describe("LOAD-01 real debate-page render", () => {
     expect(html).toContain(label);
     expect(html).not.toContain("Claimed"); // MUT-BUG02-CLAIMED-LABEL: expose internal CLAIMED to the user -> RED.
     expect(html).not.toContain("Models arguing");
-    expect(html).toContain("progressTrack"); // MUT-BUG02-LOADING-BAR: remove the indeterminate loading bar -> RED.
+    expect(html).toContain('data-progress="indeterminate"'); // MUT-BUG02-LOADING-BAR: remove the indeterminate running mark -> RED.
     expect(html).toContain('aria-busy="true"');
     expect(html).not.toContain("40%");
   });
@@ -188,7 +189,7 @@ describe("LOAD-01 real debate-page render", () => {
     expect(html).not.toContain("RUN_CEILING_BELOW_FIRST_CALL");
     expect(html).not.toContain("RUNNER_EXECUTION_FAILED");
     expect(html).not.toContain("Generating");
-    expect(html).not.toContain("progressStrip");
+    expect(html).not.toContain("data-progress=");
   });
 
   it("opens a failed debate on its plain sentence, never its code", async () => {
@@ -203,7 +204,9 @@ describe("LOAD-01 real debate-page render", () => {
     });
     const { default: DebatePage } = await import("../../apps/ui/app/debate/[id]/page.js");
     const html = renderToStaticMarkup(await DebatePage({ params: Promise.resolve({ id: "run:setup-failed" }) }));
-    expect(html).toContain("Something went wrong on our side before this debate began. Please ask again.");
+    // The failed page leads with what happened and says what to do under it (design 15-classic ClassicFailed).
+    expect(html).toContain("Something went wrong on our side before this debate began.");
+    expect(html).toContain("Please ask again.");
     expect(html).not.toContain("RUN_SETUP_FAILED");
     expect(html).not.toContain("DISPATCH");
   });

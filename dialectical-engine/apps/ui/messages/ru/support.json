@@ -71,5 +71,12 @@
   "support.aiBanner": "Ответы создаются ИИ, имеют машиночитаемую маркировку и могут быть ошибочными.",
   "support.cookiePreferences": "Файлы cookie, которые мы храним",
   "support.recoverAccount": "Восстановить аккаунт",
-  "support.countryUnavailable": "Dialectical Engine пока недоступен в вашей стране."
+  "support.countryUnavailable": "Dialectical Engine пока недоступен в вашей стране.",
+  "support.docsGuide": "Документация, руководство по продукту",
+  "support.youAsked": "Вы спросили:",
+  "support.viewSourceNamed": "Открыть источник: {source}",
+  "support.helpUnavailableTitle": "Справку не удалось загрузить.",
+  "support.helpUnavailableText": "Перезагрузите страницу, чтобы повторить попытку.",
+  "support.writing": "Пишется ответ",
+  "support.replyWaiting": "Вас ждёт ответ"
 }

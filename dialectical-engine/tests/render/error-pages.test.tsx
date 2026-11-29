@@ -76,8 +76,9 @@ describe("the page shown when the layout itself fails (app/global-error.tsx)", (
   it("draws its own document, in English on the server, where no cookie is read", () => {
     const html = renderToStaticMarkup(<GlobalError error={FAILURE} reset={() => undefined} />);
     expect(html.startsWith('<html lang="en">')).toBe(true);
-    expect(html).toContain(`<h1>${EN["chrome.error.title"]}</h1>`);
-    expect(html).toContain('<a href="/">');
+    // The design's statement card (25-gates ErrorPage) gives the heading and the link their classes.
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${EN["chrome.error.title"]}</h1>`, "u"));
+    expect(html).toMatch(/<a [^>]*href="\/"/u);
     expect(html).not.toContain("secret server detail");
   });
 

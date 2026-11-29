@@ -2,31 +2,41 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { SavedQuestionSummary } from "@debateai/contract";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
-import { V4Header } from "@/components/v4/V4Header";
-import { MapList, useMapShelf } from "@/components/v4/V4MapShelf";
-import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
+import { Beam, CardGo, Mix, Says, State, Tile, cx } from "@/components/ui/kit";
+import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
+import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
+import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { contractClient } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import type { ShelfDig, ShelfMap, ShelfPause, ShelfState } from "@/lib/v4/mapShelf";
 import { pickUpHref } from "@/lib/v4/savedQuestion";
-import type { ReadingLevel } from "@/lib/v4/types";
+import { whenText } from "@/lib/v4/stateWords";
+import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
 import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
 
 /*
  * "My questions" (owner pick ask-d5 B, 3 Nov 2026, then named "All my maps"): the person's maps further back than the
- * ask page's shelf, the same cards, 20 more with each "Show more". It is a view of the ask page's address
- * (`/v4?maps=all`), so the site's list of pages stays as it is; the account menu's "My questions" links here. Signed-in
- * only, as every V4 page but the ask page.
+ * ask page's shelf, 20 more with each "Show more". It is a view of the ask page's address (`/v4?maps=all`), so the
+ * site's list of pages stays as it is; the account menu's "My questions" links here. Signed-in only, as every V4 page
+ * but the ask page.
  * The owner's third round (5 Nov afternoon): the page is called "My questions" too (its heading, so its tab title), and
  * the first screen's link to it reads "All my questions".
  * The reading-level ruling (owner, 5 Nov): no level menu here, the account's level is not read, and no link carries one.
- * Design Document v2 (18b): "Not started yet" closes the page, under the list and its "Show more": the questions the account
- * keeps (read once as the page opens; a failed read shows nothing), each with Pick up and Delete. Pick up goes to the ask
- * page, which opens the question (`/v4?pickup=<id>`); Delete is the ask page's own (useSavedDeletes: the shared Undo note,
- * then one DELETE), its note right after the block, as there.
+ * Design Document v2 (18b): "Not started yet" closes the page, after the list and its "Show more": the questions the
+ * account keeps (read once as the page opens; a failed read shows nothing), each with Pick up and Delete. Pick up goes to
+ * the ask page, which opens the question (`/v4?pickup=<id>`); Delete is the ask page's own (useSavedDeletes: the shared
+ * Undo note, then one DELETE), its note right after the block, as there.
+ *
+ * The redesign (build/app/screens/20-lists-report.js, MyQuestions and MyQuestionsEmpty; 28 Nov 2026): every question is a
+ * living card (the question, its four-shade bar once known, its state, the round mark that says it opens, its digs hanging
+ * from it on one thread), the first card leads, a question being looked into has a thread travelling its edge, and the
+ * questions not started yet sit in a tray of their own beside the list, under an orange tile. An empty list is a
+ * statement with the round mark and "Ask a question". The top bar's "Ask a question" is the way to a new question (the
+ * design has no "New" beside the title).
  */
 
 /** This many more maps per "Show more". */
@@ -34,11 +44,151 @@ const ALL_MAPS_STEP = 20;
 /** Digs shown under each card here (the newest); the rest are on the map itself. */
 const ALL_MAPS_DIGS_MAX = 5;
 
+function mapHref(runId: string): string {
+  return `/v4/debate/${encodeURIComponent(runId)}`;
+}
+
+/** The state line's look (kit.state): working, waiting or paused, ready, didn't finish. */
+const STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "bad">> = {
+  WORKING: "run", WAITING: "wait", PAUSED: "wait", READY: "done", FAILED: "bad"
+};
+
+/**
+ * The one state word (lib/v4/stateWords.ts, as the shelf says it) and, while it is looked into, "Started 14:00" as the
+ * state line's quiet second part (the shelf's one line is split where the design shows two parts).
+ */
+function StateLine({ state, startedAt, pause, catalog, locale }: Readonly<{
+  state: ShelfState; startedAt: string | null; pause: ShelfPause | null; catalog: MessageCatalog; locale: string;
+}>) {
+  const since = state === "WORKING" && startedAt !== null ? whenText(startedAt, locale) ?? "" : "";
+  return (
+    <State kind={STATE_KIND[state]} data-state={state} extra={since === "" ? undefined : t(catalog, "v4.wait.started", { time: since })}>
+      {shelfStateText(state, null, catalog, locale, pause)}
+    </State>
+  );
+}
+
+function DigLine({ dig, catalog, locale }: Readonly<{ dig: ShelfDig; catalog: MessageCatalog; locale: string }>) {
+  return (
+    <li>
+      <Link className="mq-dig" href={mapHref(dig.runId)}>
+        <span className="mq-digT" dir="auto" data-ai-generated="true">
+          {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
+        </span>
+        <StateLine state={dig.state} startedAt={null} pause={dig.pause} catalog={catalog} locale={locale} />
+      </Link>
+    </li>
+  );
+}
+
+/** The bar's words for a screen reader (the bar itself is drawn, never counted). */
+function barWords(bar: TrustCounts, catalog: MessageCatalog): string {
+  return t(catalog, "v4.bar.label", { counts: howSureSentence(bar, catalog) });
+}
+
+function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; lead: boolean; catalog: MessageCatalog; locale: string }>) {
+  const working = map.state === "WORKING";
+  return (
+    <li className={cx("card", lead && "lead", "mq-card")} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
+      {working ? <Beam /> : null}
+      <div className="mq-head">
+        {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
+            card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
+        <h2 className="q" dir="auto">
+          <Link className="cardLink" href={mapHref(map.runId)} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}</Link>
+        </h2>
+        {map.changed ? <span className="tag ink mq-new">{t(catalog, "v4.maps.new")}</span> : null}
+        <CardGo />
+      </div>
+      {map.bar === null ? null : <><Mix sure={map.bar.SURE} cased={map.bar.SURE_FOR_CASE} argued={map.bar.STILL_ARGUED} fell={map.bar.DIDNT_HOLD} /><span className="sr">{barWords(map.bar, catalog)}</span></>}
+      {working ? <p className="sm t2">{t(catalog, "v4.wait.leave")}</p> : null}
+      <div className="mq-end">
+        <StateLine state={map.state} startedAt={map.startedAt} pause={map.pause} catalog={catalog} locale={locale} />
+        <span className="mq-when"><span className="cardMore sm b">{t(catalog, "v4.phone.openMap")}</span></span>
+      </div>
+      {map.digs.length === 0 ? null : (
+        <ul className="mq-digs">
+          {map.digs.slice(0, ALL_MAPS_DIGS_MAX).map((dig) => <DigLine key={dig.runId} dig={dig} catalog={catalog} locale={locale} />)}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The day a question was last saved, in the page's language ("22 Oct"); nothing for a date the page cannot read (as the ask
+ * page's "Not started yet" writes it).
+ */
+function dayOf(iso: string, locale: string): string {
+  const when = new Date(iso);
+  if (Number.isNaN(when.valueOf())) return "";
+  return formatDate(locale, when, { day: "numeric", month: "short" });
+}
+
+/**
+ * "Not started yet" (V4 start step, Task 76f; Design Document v2, 18b), in the design's tray: each kept question with the day
+ * it was last saved, Pick up and Delete; the newest 5, then "Show all (n)" shows the rest in the same place (focus goes to the
+ * first question it showed). Pick up and Delete stay buttons: Pick up goes to the ask page, Delete waits out its Undo note.
+ */
+function NotStarted({ items, locale, catalog, onPickUp, onDelete }: Readonly<{
+  items: readonly SavedQuestionSummary[];
+  locale: string;
+  catalog: MessageCatalog;
+  onPickUp(id: string): void;
+  onDelete(item: SavedQuestionSummary): void;
+}>) {
+  const ids = useId();
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const showedAll = useRef(false);
+  useEffect(() => {
+    if (!all || !showedAll.current) return;
+    showedAll.current = false;
+    list.current?.querySelectorAll<HTMLElement>("[data-saved-pick-up]")[SAVED_QUESTION_LIMITS.shown]?.focus();
+  }, [all]);
+  if (items.length === 0) return null;
+  const shown = all ? items : items.slice(0, SAVED_QUESTION_LIMITS.shown);
+  return (
+    <aside className="mq-side tray" aria-labelledby={`${ids}-title`} data-not-started="">
+      <div className="trayTop">
+        <h2 className="h-sec row nowrap" id={`${ids}-title`}><Tile icon="pencil" kind="ask" size="sm" /><span>{t(catalog, "v4.saved.title")}</span></h2>
+      </div>
+      <ul ref={list} className="cards mq-drafts">
+        {shown.map((item, at) => (
+          <li key={item.id} className="card tight mq-draft" data-saved-line="" data-saved-id={item.id}>
+            <h3 className="q" id={`${ids}-q${at}`} dir="auto" title={item.question}>{item.question}</h3>
+            <div className="mq-acts">
+              <span className="sm mut">{dayOf(item.saved_at, locale)}</span>
+              <span className="row g8 nowrap">
+                <button type="button" className="btn out sm" data-saved-pick-up="" aria-describedby={`${ids}-q${at}`} onClick={() => onPickUp(item.id)}>
+                  {t(catalog, "v4.saved.pickUp")}
+                </button>
+                <button type="button" className="btn quiet sm" data-saved-delete="" aria-describedby={`${ids}-q${at}`} onClick={() => onDelete(item)}>
+                  {t(catalog, "v4.saved.delete")}
+                </button>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {all || items.length <= SAVED_QUESTION_LIMITS.shown ? null : (
+        <button type="button" className="btn quiet sm mq-all" onClick={() => {
+          showedAll.current = true;
+          setAll(true);
+        }}>
+          {t(catalog, "v4.saved.showAll", { count: items.length })}
+        </button>
+      )}
+    </aside>
+  );
+}
+
 function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; locale: string }>) {
   const [want, setWant] = useState(ALL_MAPS_STEP);
   const { load, busy, retry } = useMapShelf({ enabled: true, want, catalog });
   const router = useRouter();
   const main = useRef<HTMLDivElement>(null);
+  const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>(".mq-card .cardLink") ?? [])];
   // Keyboard audit 2026-11-12 (V4A-12): "Show more" is off while it reads (and goes when nothing more is left); once the
   // cards come, focus goes to the first new one, the thing asked for, unless the person has moved on meanwhile.
   const moreFrom = useRef<number | null>(null);
@@ -47,7 +197,7 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
     const from = moreFrom.current;
     if (from === null || shownCount <= from) return;
     moreFrom.current = null;
-    if (focusIsLost()) main.current?.querySelectorAll<HTMLElement>(".v4ShelfCard")[from]?.focus();
+    if (focusIsLost()) cardLinks()[from]?.focus();
   }, [shownCount]);
   const [saved, setSaved] = useState<readonly SavedQuestionSummary[]>([]);
   useEffect(() => {
@@ -66,58 +216,55 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
     client: contractClient,
     onGone: (id) => setSaved((now) => now.filter((one) => one.id !== id)),
     lines: main,
-    // The last kept question went with focus on its note: the control just above where the block was ("Show more", else
-    // the last map), or "New" on a page with no map.
-    whenEmpty: () => {
-      const cards = main.current?.querySelectorAll<HTMLElement>(".v4ShelfCard");
-      return main.current?.querySelector<HTMLElement>(".v4MapsMore:not(:disabled)") ?? cards?.[cards.length - 1]
-        ?? main.current?.querySelector<HTMLElement>(".v4MapsNew") ?? null;
-    }
+    // The last kept question went with focus on its note: the control just before where the block was ("Show more", else
+    // the last map), or the page's own content on a page with no map.
+    whenEmpty: () => main.current?.querySelector<HTMLElement>("[data-maps-more]:not(:disabled)") ?? cardLinks().at(-1) ?? main.current
   });
   // A question waiting out its Delete is not listed (Undo brings it back).
   const notStarted = useMemo(() => saved.filter((one) => !waiting.some((held) => held.item.id === one.id)), [saved, waiting]);
-  return (
-    <>
-      {/* journey-f19: the quota share shows only on the ask, choosing and map pages; My questions is none of them. */}
-      <V4Header catalog={catalog} place="questions" />
-      {/* UI-4: the site layout already holds the page's one <main>. Keyboard audit 2026-11-12 (CHR1-4): the skip link comes here. */}
-      <div ref={main} className="v4AskMain v4MapsMain" id="page-content" tabIndex={-1}>
-        {/* Design Document v2 (18b): the title, with "New" (a new question) at the end of its row. */}
-        <div className="v4MapsHead">
-          <h1 className="v4AskTitle v4Serif">{t(catalog, "v4.maps.title")}</h1>
-          <Link className="v4Btn v4BtnPrimary v4MapsNew" href="/v4">{t(catalog, "v4.maps.newQuestion")}</Link>
+  const maps = load.status === "READ" ? load.read.maps : [];
+  const tray = (
+    <NotStarted items={notStarted} locale={locale} catalog={catalog} onPickUp={(id) => router.push(pickUpHref(id))} onDelete={deleteSaved} />
+  );
+  const list = (
+    <div className="stack g24">
+      {load.status === "LOADING" ? <p className="t2" role="status">{t(catalog, "v4.common.loading")}</p> : null}
+      {load.status === "FAILED" ? (
+        <p className="t2" role="status">
+          {t(catalog, "v4.maps.failed")}{" "}
+          <button type="button" className="link" onClick={retry}>{t(catalog, "v4.common.retry")}</button>
+        </p>
+      ) : null}
+      {load.status === "READ" && maps.length === 0 ? (
+        <div className="rise">
+          <Says icon="chat" kind="ask" h="h-sec" title={t(catalog, "v4.maps.empty")}
+            acts={<Link className="btn cta" href="/v4">{t(catalog, "v4.maps.ask")}</Link>} />
         </div>
-        {load.status === "LOADING" ? <p className="v4AskHint v4Muted" role="status">{t(catalog, "v4.common.loading")}</p> : null}
-        {load.status === "FAILED" ? (
-          <p className="v4AskHint" role="status">
-            {t(catalog, "v4.maps.failed")}{" "}
-            <button type="button" className="v4Link" onClick={retry}>{t(catalog, "v4.common.retry")}</button>
-          </p>
-        ) : null}
-        {load.status === "READ" && load.read.maps.length === 0 ? (
-          <p className="v4AskHint v4Muted">
-            {t(catalog, "v4.maps.empty")}{" "}
-            <Link className="v4Link" href="/v4">{t(catalog, "v4.maps.ask")}</Link>
-          </p>
-        ) : null}
-        {load.status === "READ" && load.read.maps.length > 0 ? (
-          <MapList maps={load.read.maps} catalog={catalog} locale={locale} digsMax={ALL_MAPS_DIGS_MAX} />
-        ) : null}
-        {load.status === "READ" && load.read.more ? (
-          <div>
-            <button type="button" className="v4Link v4MapsMore" disabled={busy} aria-busy={busy} onClick={() => {
-              moreFrom.current = shownCount;
-              setWant((value) => value + ALL_MAPS_STEP);
-            }}>
-              {t(catalog, "v4.maps.more")}
-            </button>
-          </div>
-        ) : null}
-        {/* Design Document v2 (18b): the questions not started yet, then any Delete's shared Undo note (as on the ask page). */}
-        <V4NotStarted items={notStarted} locale={locale} catalog={catalog} onPickUp={(id) => router.push(pickUpHref(id))} onDelete={deleteSaved} />
-        <V4SavedDeleteNotes waiting={waiting} catalog={catalog} onUndo={undoDelete} onHold={holdDelete} />
-      </div>
-    </>
+      ) : null}
+      {maps.length > 0 ? (
+        <ul className="cards rise">
+          {maps.map((map, at) => <QuestionCard key={map.runId} map={map} lead={at === 0} catalog={catalog} locale={locale} />)}
+        </ul>
+      ) : null}
+      {load.status === "READ" && load.read.more ? (
+        <button type="button" className="btn out" data-maps-more="" disabled={busy} aria-busy={busy} onClick={() => {
+          moreFrom.current = shownCount;
+          setWant((value) => value + ALL_MAPS_STEP);
+        }}>
+          {t(catalog, "v4.maps.more")}
+        </button>
+      ) : null}
+    </div>
+  );
+  return (
+    // UI-4: the site layout already holds the page's one <main>. Keyboard audit 2026-11-12 (CHR1-4): the skip link comes here.
+    // journey-f19: the quota share shows only on the ask, choosing and map pages; My questions is none of them (data-no-quota).
+    <div ref={main} className="main mq-page" id="page-content" tabIndex={-1} data-no-quota="" data-rl-page="">
+      <div className="pageHead"><h1 className="h-page">{t(catalog, "v4.maps.title")}</h1></div>
+      {notStarted.length > 0 ? <div className="split mq-split">{list}{tray}</div> : list}
+      {/* Design Document v2 (18b): any Delete's shared Undo note (as on the ask page), after the block. */}
+      <V4SavedDeleteNotes waiting={waiting} catalog={catalog} onUndo={undoDelete} onHold={holdDelete} />
+    </div>
   );
 }
 

@@ -313,5 +313,6 @@
   "runFailure.SET_ASIDE": "Non siamo riusciti a concludere questo dibattito a causa di un aggiornamento da parte nostra. Per questo dibattito non è stato usato nulla della Sua quota. La preghiamo di porre di nuovo la Sua domanda.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Questo dibattito costerebbe più di quanto questo sito consenta per un singolo dibattito.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Il coordinatore ha rifiutato la richiesta: per uno dei compiti del dibattito non è raggiungibile al momento alcun modello di IA. Riprova più tardi.",
-  "debateChrome.condition.backupModelUsed": "Dove non è stato possibile usare un modello di IA previsto, ne è subentrato un altro"
+  "debateChrome.condition.backupModelUsed": "Dove non è stato possibile usare un modello di IA previsto, ne è subentrato un altro",
+  "debateChrome.aiNoticeLine": "Tutto ciò che compare in questo dibattito, argomentazioni, revisioni, punteggi e verdetto, è generato da modelli di IA, contrassegnato in un formato leggibile dalle macchine e può contenere inesattezze. Non costituisce consulenza medica, psicologica, legale, finanziaria o altra consulenza professionale."
 }

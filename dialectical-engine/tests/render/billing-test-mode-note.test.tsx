@@ -114,8 +114,9 @@ describe("/pricing", () => {
       const document = documentOf(await PricingPage({}));
       expect(notes(document)).toEqual(shown ? [NOTE] : []);
       if (shown) {
-        const note = document.querySelector('p.pricingNote[role="note"]');
-        expect(note?.previousElementSibling?.className).toBe("setLede");
+        // The design's notice (.note), right under the lede.
+        const note = document.querySelector('.note[role="note"]');
+        expect(note?.previousElementSibling?.className).toBe("lead read");
       }
     });
   }
@@ -173,9 +174,10 @@ describe("the flows that leave for NETOPIA's page", () => {
 
   it("checkout: shows the note between the card sentence and 'Subscribe and pay' in test mode", async () => {
     await renderCheckout(true);
-    const note = container.querySelector<HTMLElement>('p.billingNote[role="note"]');
+    // The design's notice (.note), between the Payment head (with the card sentence) and the button.
+    const note = container.querySelector<HTMLElement>('.note[role="note"]');
     expect(note?.textContent).toBe(NOTE);
-    expect(note?.previousElementSibling?.textContent).toBe(EN["billing.checkout.cardNote"]);
+    expect(note?.previousElementSibling?.textContent).toContain(EN["billing.checkout.cardNote"]);
     expect(note?.nextElementSibling?.querySelector("button")?.textContent).toBe(EN["billing.checkout.continueToCard"]);
   });
 
@@ -208,7 +210,8 @@ describe("the flows that leave for NETOPIA's page", () => {
 
   it("card change: shows the note under the 'nothing is charged' sentence in test mode, before the check", async () => {
     await renderCardChange(true);
-    const note = container.querySelector<HTMLElement>('p.billingNote[role="note"]');
+    // The design's note (a blue .note with its mark), right after the 'nothing is charged' note.
+    const note = container.querySelector<HTMLElement>('.note[role="note"]');
     expect(note?.textContent).toBe(NOTE);
     expect(note?.previousElementSibling?.textContent).toBe(EN["billing.card.noHoldNote"]);
     expect(container.textContent).toContain(EN["billing.card.checkCard"]);
@@ -233,12 +236,16 @@ describe("the landing's price line", () => {
   it("carries the note the page hands it while billing is on", () => {
     const pricing = section(<LandingPricing catalog={catalog} lowestPaidPrice="$20.00" tax="NONE" billingOn testModeNote={NOTE} />);
     expect(notes(pricing)).toEqual([NOTE]);
-    expect(pricing.querySelector('p.lpPricing[role="note"]')?.previousElementSibling?.id).toBe("pricing");
+    // The landing of 2026-11-27 (build/landing): the note is the plans' last line, right under the currency line.
+    const note = pricing.querySelector('p.curNote[role="note"]');
+    expect(note?.previousElementSibling?.querySelector('a[href="/pricing"]')).not.toBeNull();
+    expect(note?.nextElementSibling).toBeNull();
   });
 
   it("carries none without a note, and none while billing is off", () => {
     expect(notes(section(<LandingPricing catalog={catalog} lowestPaidPrice="$20.00" tax="NONE" billingOn />))).toEqual([]);
-    expect(notes(section(<LandingPricing catalog={catalog} lowestPaidPrice={null} billingOn={false} testModeNote={NOTE} />)))
-      .toEqual([]);
+    // With billing off there are no plans to show, so there is no plans section to carry it.
+    expect(documentOf(<LandingPricing catalog={catalog} lowestPaidPrice={null} billingOn={false} testModeNote={NOTE} />)
+      .querySelector('[data-landing-section="pricing"]')).toBeNull();
   });
 });

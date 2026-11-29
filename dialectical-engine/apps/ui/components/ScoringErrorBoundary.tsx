@@ -29,7 +29,7 @@ export class ScoringErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         this.props.fallback ?? (
-          <span className="scoreBadge unavailable" role="status" aria-live="polite">
+          <span className="tag" role="status" aria-live="polite">
             {t(this.props.catalog ?? miscEnglish, "misc.scoring.unavailable")}
           </span>
         )

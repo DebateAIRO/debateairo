@@ -17,6 +17,7 @@ import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { focusInPlace } from "@/lib/v4/useFocusHandOff";
 import type { ReadingLevel } from "@/lib/v4/types";
 import { useReportWatch, type ReportAnswer } from "@/lib/v4/useReportVersions";
+import { unDot } from "./V4MapUndoNote";
 import type { V4RailReport } from "./V4Rail";
 import { reportWaitStateOf, useQuestionPublic, useReportStart, V4ReportStrip, V4ReportWait, type ReportStripPlace } from "./V4ReportStrip";
 
@@ -39,7 +40,7 @@ import { reportWaitStateOf, useQuestionPublic, useReportStart, V4ReportStrip, V4
  *    report check answers, the button's place is held with no words, as wide as "Write my report" (what most first checks
  *    give), so nothing moves when it comes (ask-f16); when that first check fails, today's "Write my report" link stays.
  *  - question 18 A: on a phone the top bar shows its report button only while the bottom bar does not show "Write my
- *    report" (`bottomShowsReport`, from V4BottomStack's `onReportShown`); a computer always keeps it (v4-debate.css). When
+ *    report" (`bottomShowsReport`, from V4BottomStack's `onReportShown`); a computer always keeps it (app/design/screens/12-map.css). When
  *    the top button steps aside while it has focus, focus goes on to the pinned bar's job, without scrolling.
  *  - question 23 A: the waiting card names the one dig the report waits for (`waitingDigQuestion`, report-f7's rule in
  *    lib/v4/reportWriting.ts waitingDigQuestionOf), its words marked in the debate's language when known
@@ -90,7 +91,7 @@ export type MapReportInput = Readonly<{
   /**
    * Question 18 A (5 Nov): the phone's bottom bar shows "Write my report" now (its own button, the slim line, or the strip
    * grown from the bar: V4BottomStack's `onReportShown`). True: the header's report button steps aside on a phone (below
-   * 768 px; v4-debate.css), so one is on screen. Absent or false: it shows, as before.
+   * 768 px; app/design/screens/12-map.css), so one is on screen. Absent or false: it shows, as before.
    */
   bottomShowsReport?: boolean;
   /** Task 56c: the person's room read (the map's dig room, read again after each quota moment); absent or null: nothing waits. */
@@ -126,7 +127,7 @@ export type MapReport = Readonly<{
   /** Phone (B4): the slim "Good time" line's "Write my report", for focus coming back after "Not yet" when it opened the strip. */
   goodTimeRef: RefObject<HTMLElement | null>;
   /** Phone: the pinned bar's line while the report waits or is written (null otherwise). */
-  barStatus: V4RailReport | null;
+  barStatus: Readonly<{ text: string; working: boolean }> | null;
   /** The waiting card, or null when nothing waits. */
   waitCard: ReactNode;
   /** The rail's "Your report" step line, or undefined when nothing waits. */
@@ -156,8 +157,12 @@ function railOf(stage: ReportStage, writingSince: number | null, catalog: Messag
   if (state === null) return undefined;
   const word = stateWordText(state, catalog, locale);
   const since = writingSince === null ? null : whenText(writingSince, locale);
+  const started = since === null ? null : t(catalog, "v4.wait.started", { time: since });
   return {
-    text: since === null ? word : `${word} · ${t(catalog, "v4.wait.started", { time: since })}`,
+    text: started === null ? word : `${word} · ${started}`,
+    // The design's state (kit.state): the word, then the start time muted beside it, never joined by a dot.
+    word,
+    since: started,
     working: state.kind === "BEING_WRITTEN"
   };
 }
@@ -241,7 +246,7 @@ export function useMapReport(input: MapReportInput): MapReport {
   // Question 2 A: the first report check has answered (a read, or a check that failed) once any of these is known.
   const firstCheckAnswered = watch.read !== null || watch.checkedAt !== null || watch.reconnecting;
   // Question 18 A: on a phone the header's report button steps aside while the bottom bar shows "Write my report".
-  const atBottom = input.bottomShowsReport === true ? " v4DebReportAtBottom" : "";
+  const atBottom = input.bottomShowsReport === true ? " mp-atBottom m4DebReportAtBottom" : "";
   // ...and, before the browser paints, focus held by it goes on to the pinned bar's job (it is hidden only on a phone, where
   // the bar is), without scrolling, never to the page's body.
   const bottomShows = input.bottomShowsReport === true;
@@ -257,26 +262,28 @@ export function useMapReport(input: MapReportInput): MapReport {
     // Task 56c: no "Good time to write your report" on a button that waits for the reset.
     const good = goodTime && waitLine === null;
     // Question 2 A: before the first check answers, the place is held with no words (ask-f16: nothing moves when it comes).
-    // The CSS draws "Write my report" and "See my report" from the attributes in one cell, hidden (v4-debate.css), so the
+    // The CSS draws "Write my report" and "See my report" from the attributes in one cell, hidden (app/design/screens/12-map.css), so the
     // place is as wide as the wider of the two and nothing is read out or found as text. The button that comes draws both
     // too, behind its own words (the w6 browser check: "See my report" was narrower, and the quota circle moved).
     if (stage.kind === "UNKNOWN" && !firstCheckAnswered) {
       return (
-        <span className={`v4Btn v4DebReportHold${atBottom}`} aria-hidden="true" data-report-hold=""
+        <span className={`btn out mp-reportHold m4Btn m4DebReportHold${atBottom}`} aria-hidden="true" data-report-hold=""
           data-hold-label={t(catalog, "v4.rail.writeReport")} data-hold-other={t(catalog, "v4.rail.seeReport")} />
       );
     }
-    // The button's words, with the two labels it can show drawn invisibly behind them (v4-debate.css .v4DebReportLabel).
+    // The button's words, with the two labels it can show drawn invisibly behind them (app/design/screens/12-map.css .mp-reportLabel).
     const sized = (words: string): ReactNode => (
-      <span className="v4DebReportLabel" data-size-write={t(catalog, "v4.rail.writeReport")} data-size-see={t(catalog, "v4.rail.seeReport")}>
+      <span className="mp-reportLabel m4DebReportLabel" data-size-write={t(catalog, "v4.rail.writeReport")} data-size-see={t(catalog, "v4.rail.seeReport")}>
         <span>{words}</span>
       </span>
     );
-    const mark = good ? <span className="v4DebReportMark" aria-hidden="true" /> : null;
-    const goodWords = good ? <span className="v4SrOnly">{` · ${t(catalog, "v4.rail.goodTimeTitle")}`}</span> : null;
+    const mark = good ? <span className="m4DebReportMark" aria-hidden="true" /> : null;
+    const goodWords = good ? <span className="sr">{` · ${t(catalog, "v4.rail.goodTimeTitle")}`}</span> : null;
     // Design Document v2: "Write my report" is a plain outlined button; at a good time for the report it is filled with
     // the brand colour (with its mark and its spoken words).
-    const className = `v4Btn${good ? " v4BtnPrimary" : ""} v4DebReportLink${good ? " v4DebReportGood" : ""}${atBottom}`;
+    // The redesign (12-map.js reportBtn): an outlined button; at a good time for the report it is the filled ink button (the
+    // orange one only asks a question), with the spoken words.
+    const className = `btn${good ? "" : " out"} mp-reportBtn m4Btn${good ? " m4BtnPrimary" : ""} m4DebReportLink${good ? " m4DebReportGood" : ""}${atBottom}`;
     if (canAsk) {
       // Task 56c: while the report waits for the reset, the button stays here, greyed, with the line beside it (journey-f14). On a
       // phone whose bottom bar carries "Write my report" (question 18 A) this button is hidden, and the bar says the line instead.
@@ -287,7 +294,7 @@ export function useMapReport(input: MapReportInput): MapReport {
           <button
             ref={headerRef as RefObject<HTMLButtonElement | null>}
             type="button"
-            className={`${className}${waiting ? " v4DigWaiting" : ""}`}
+            className={`${className}${waiting ? " off mp-offKeep m4DigWaiting" : ""}`}
             // The wave-2 checks (ACCESS-6's rule on this button): with the start step's carry-on box a press sends at once and
             // may wait for a dig's Undo window; the button keeps its focus (aria-disabled, never native) and ignores presses.
             aria-disabled={start.busy || waiting ? "true" : undefined}
@@ -305,7 +312,7 @@ export function useMapReport(input: MapReportInput): MapReport {
             {sized(label)}
             {goodWords}
           </button>
-          {lineShown ? <span id={REPORT_WAITS_TOP} className="v4DigWaitLine v4DebReportWaits" data-report-waits="">{waitLine}</span> : null}
+          {lineShown ? <span id={REPORT_WAITS_TOP} className="sm t2 mp-reportWaits m4DigWaitLine m4DebReportWaits" data-report-waits="">{waitLine}</span> : null}
         </>
       );
     }
@@ -328,10 +335,11 @@ export function useMapReport(input: MapReportInput): MapReport {
   };
   const rail = railOf(stage, watch.writingSince, catalog, locale);
   const barStatus = digsRestFor(stage) && rail !== undefined
-    ? { text: `${t(catalog, "v4.rail.stepReport")} · ${rail.text}`, working: rail.working }
+    // One line, its parts as sentences (the design writes no " · " between words).
+    ? { text: unDot(`${t(catalog, "v4.rail.stepReport")} · ${rail.text}`), working: rail.working }
     : null;
   // Task 56c: while the report waits for the reset, the rail's report step says when it can start.
-  const railReport: V4RailReport | undefined = waitLine !== null ? { text: waitLine, working: false } : rail;
+  const railReport: V4RailReport | undefined = waitLine !== null ? { text: waitLine, word: waitLine, since: null, working: false } : rail;
   return {
     answer: watch.answer,
     href,

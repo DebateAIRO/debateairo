@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Un'altra risposta…",
   "newDebate.askText.otherLabel": "Il Suo chiarimento aggiuntivo",
   "newDebate.askText.matters": "Se le risposte vanno in direzioni diverse, per me conta soprattutto: {matters}",
-  "newDebate.freePublicNotice": "Con il piano Gratuito la tua domanda e il relativo dibattito sono pubblici. Non includere dati personali."
+  "newDebate.freePublicNotice": "Con il piano Gratuito la tua domanda e il relativo dibattito sono pubblici. Non includere dati personali.",
+  "newDebate.redirectingToLogIn": "Reindirizzamento all’accesso…",
+  "newDebate.continueToLogIn": "Continua per accedere"
 }

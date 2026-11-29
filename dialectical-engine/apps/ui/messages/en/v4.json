@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Combine",
   "v4.digPaths.keepApart": "Keep apart",
   "v4.digPaths.full": "A dig looks into up to 7 paths. Combine two of your picks, or remove one.",
-  "v4.digPaths.ownTooLong": "Your view is too long for a path. Keep it under 1,000 characters."
+  "v4.digPaths.ownTooLong": "Your view is too long for a path. Keep it under 1,000 characters.",
+  "v4.report.onThisPage": "On this page",
+  "v4.report.asideLabel": "This report",
+  "v4.investigation.versionWrittenLine": "Version {n}, written {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Up to {percent}% of today. You can still finish your report.",
+  "v4.dig.shareLine.PERSON_WEEK": "Up to {percent}% of this week. You can still finish your report.",
+  "v4.dig.shareLine.PERSON_MONTH": "Up to {percent}% of this month. You can still finish your report.",
+  "v4.public.ownKnowledge": "From the AIs' own knowledge, checked by a second AI",
+  "v4.public.signedOut.logIn": "Log in",
+  "v4.public.source.opens": "Opens in a new tab",
+  "v4.public.openQuestions": "Open questions"
 }

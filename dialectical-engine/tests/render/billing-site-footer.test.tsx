@@ -50,17 +50,23 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     }
   });
 
-  it("with billing on: links pricing, delivery, cancel and withdraw, and keeps the company block and every legal link", () => {
+  // The redesign (build/app/kit.js fullFoot, footLine): both footers reach the seven legal pages through one "Legal" link to
+  // /legal, the first of them, whose own menu lists all seven (legal-pages.test.tsx).
+  it("with billing on: links pricing, delivery, cancel and withdraw, and keeps the company block and the legal pages' link", () => {
+    expect(LEGAL_PAGES[0]!.href).toBe("/legal");
     const root = full(on(false, false));
-    expect(hrefs(root)).toEqual(expect.arrayContaining([...BILLING_LINKS, ...LEGAL_PAGES.map(({ href }) => href)]));
+    expect(hrefs(root)).toEqual(expect.arrayContaining([...BILLING_LINKS, "/legal"]));
     expect(root.querySelector('a[href="/pricing"]')?.textContent).toBe("Pricing");
     expect(root.querySelector('a[href="/terms#legal-section-12"]')?.textContent).toBe("Delivery");
     expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
     expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
     expect(root.textContent).toContain(COMPANY.legalName);
-    // Delivery, cancel and withdraw are consumer information: the LEGAL column, after the legal pages, in that order.
-    const legal = [...root.querySelectorAll(".siteFooterLegalGrid a")].map((link) => link.getAttribute("href"));
-    expect(legal).toEqual([...LEGAL_PAGES.map(({ href }) => href), "/terms#legal-section-12", "/cancel", "/withdraw"]);
+    // Delivery, cancel and withdraw are consumer information: the LEGAL column, after the legal pages' link, in that order,
+    // and cookie preferences closes it.
+    const legalColumn = root.querySelectorAll(".fNav > .fList")[1]!;
+    const legal = [...legalColumn.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(legal).toEqual(["/legal", "/terms#legal-section-12", "/cancel", "/withdraw"]);
+    expect(legalColumn.querySelector("li:last-child > button")?.textContent).toBe("Cookies we store");
   });
 
   it("gives the withdrawal page one name: the footer link, the page title and the Terms' name for it", () => {
@@ -79,16 +85,19 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
   it("with billing off, or with no billing facts at all (local mode alike): no pricing, delivery, cancel or withdraw link and no card mark", () => {
     for (const root of [fullWithoutProp(), full(null), full(OFF_WITH_MARKS)]) {
       for (const href of BILLING_LINKS) expect(root.querySelector(`a[href="${href}"]`), href).toBeNull();
-      expect(root.querySelectorAll(".siteFooterMarks img")).toHaveLength(0);
-      expect(hrefs(root)).toEqual(expect.arrayContaining(LEGAL_PAGES.map(({ href }) => href)));
+      expect(root.querySelectorAll(".marks img")).toHaveLength(0);
+      expect(hrefs(root)).toContain("/legal");
     }
   });
 
   it("shows exactly the card marks that the setting names", () => {
-    expect(full(on(false, false)).querySelectorAll(".siteFooterMarks img")).toHaveLength(0);
-    expect([...full(on(true, false)).querySelectorAll(".siteFooterMarks img")].map((image) => image.getAttribute("src"))).toEqual(["/payment-marks/visa.svg"]);
+    expect(full(on(false, false)).querySelectorAll(".marks img")).toHaveLength(0);
+    expect([...full(on(true, false)).querySelectorAll(".marks img")].map((image) => image.getAttribute("src"))).toEqual(["/payment-marks/visa.svg"]);
     const both = full(on(true, true));
-    expect([...both.querySelectorAll(".siteFooterMarks img")].map((image) => image.getAttribute("alt"))).toEqual(["Visa", "Mastercard"]);
+    expect([...both.querySelectorAll(".marks img")].map((image) => image.getAttribute("alt"))).toEqual(["Visa", "Mastercard"]);
+    // Each mark file in the design's placeholder box, under the group's head (kit.fullFoot: "Cards we accept").
+    expect([...both.querySelectorAll(".marks > .ph > img")]).toHaveLength(2);
+    expect(both.querySelector(".fTrust .fGroup .fLbl")?.textContent).toBe("Cards we accept");
     expect(both.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Cards we accept");
   });
 
@@ -112,23 +121,25 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     }
   });
 
-  it("leaves the one-line footer to the seven legal links, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
+  it("leaves the one-line footer to the legal pages' link, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
     for (const root of [line(), line(null), line({ billingOn: false })]) {
-      expect(pageHrefs(root)).toEqual([...LEGAL_PAGES.map(({ href }) => href), "https://reclamatiisal.anpc.ro/"]);
+      expect(pageHrefs(root)).toEqual(["/legal", "https://reclamatiisal.anpc.ro/"]);
       expect(reportHrefs(root)).toHaveLength(1);
     }
   });
 
   it("adds cancel and withdraw to the one-line footer while billing is on, after the legal links; never delivery, a mark or the logo", () => {
     const root = line({ billingOn: true });
-    expect(pageHrefs(root)).toEqual([...LEGAL_PAGES.map(({ href }) => href), "/cancel", "/withdraw", "https://reclamatiisal.anpc.ro/"]);
+    expect(pageHrefs(root)).toEqual(["/legal", "/cancel", "/withdraw", "https://reclamatiisal.anpc.ro/"]);
     // The report link (a mail to the support address) follows the page links.
     expect(reportHrefs(root)).toHaveLength(1);
     expect(hrefs(root).indexOf(reportHrefs(root)[0]!)).toBe(hrefs(root).indexOf("/withdraw") + 1);
     expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
     expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
-    // The cookie preferences button still closes the list.
-    expect(root.querySelector(".siteFooterLineLinks > li:last-child button")).not.toBeNull();
+    // The cookie preferences button still closes the list of links (the language and ANPC's badge sit at its end).
+    const report = root.querySelector("a[data-report-problem]")!;
+    expect(report.nextElementSibling?.matches("button")).toBe(true);
+    expect(report.nextElementSibling?.nextElementSibling?.className).toBe("footlEnd");
     expect(root.querySelector('[role="group"]')).toBeNull();
   });
 
@@ -166,7 +177,7 @@ describe("NETOPIA's hosted logo in the full footer", () => {
     const groups = root.querySelectorAll('[role="group"]');
     expect(groups).toHaveLength(1);
     expect(groups[0]!.getAttribute("aria-label")).toBe("Cards we accept");
-    expect(groups[0]!.className).toBe("siteFooterMarks");
+    expect(groups[0]!.className).toBe("marks");
     const links = groups[0]!.querySelectorAll("a");
     expect(links).toHaveLength(1);
     expect(links[0]!.getAttribute("href")).toBe("https://netopia-payments.com/");
@@ -174,7 +185,7 @@ describe("NETOPIA's hosted logo in the full footer", () => {
     expect(links[0]!.getAttribute("rel")).toBe("noopener noreferrer");
     expect(links[0]!.getAttribute("title")).toBe("NETOPIA Payments");
     // Two versions of the one picture, both inside the link: the style sheet shows the one for the theme.
-    const images = [...root.querySelectorAll("img")].filter((image) => image.closest(".siteFooterAnpc") === null);
+    const images = [...root.querySelectorAll("img")].filter((image) => image.closest(".anpc") === null);
     expect(images.map((image) => [image.className, image.getAttribute("src")])).toEqual([
       ["siteFooterNetopiaOnLight", LOGO],
       ["siteFooterNetopiaOnDark", LOGO_ON_DARK]
@@ -197,47 +208,55 @@ describe("NETOPIA's hosted logo in the full footer", () => {
     }
   });
 
+  /** The design's shell glue (app/design/shell.css) and the design's own stylesheet, comments taken out. */
+  const sheet = (name: string): string => readFileSync(resolve("apps/ui/app/design", name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  /** The body of the rule whose selector list is exactly `selector`, inside `at` when given (an at-rule's head). */
+  const ruleOf = (css: string, selector: string, at?: string): string => {
+    const scope = at === undefined ? css : css.slice(css.indexOf(at));
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const found = new RegExp(`(?:^|[{}\\s])${escaped}\\{([^}]*)\\}`).exec(scope);
+    expect(found, `${at ?? ""} ${selector}`).not.toBeNull();
+    return found![1]!;
+  };
+
   it("sits on a white chip in the light theme, inside NETOPIA's 250 x 50 box; each mark file has its own white chip in both themes", () => {
-    const css = readFileSync(resolve("apps/ui/app/legal.css"), "utf8");
-    const rule = (selector: string): string => {
-      const at = css.indexOf(`\n${selector} {`);
-      expect(at, selector).toBeGreaterThan(-1);
-      return css.slice(at, css.indexOf("}", at));
-    };
-    expect(rule(".siteFooterMarks > img")).toContain("background: #fff;");
-    expect(rule(".siteFooterMarks > img")).toContain("height: 24px;");
-    // The page sets border-box on every element; the mark's chip padding and border must not eat into its 24px artwork.
-    expect(readFileSync(resolve("apps/ui/app/globals.css"), "utf8")).toMatch(/\n\* \{\s*box-sizing: border-box;/);
-    expect(rule(".siteFooterMarks > img")).toContain("box-sizing: content-box;");
-    const chip = rule(".siteFooterNetopia");
-    for (const part of ["background: #fff;", "border: 1px solid var(--line);", "forced-color-adjust: none;", "max-width: 100%;"]) expect(chip).toContain(part);
-    // 245 x 44 (418 x 75 scaled), 223 x 40 on a phone: both inside 250 x 50.
-    const image = rule(".siteFooterNetopia img");
-    for (const part of ["width: 245px;", "height: auto;", "aspect-ratio: 418 / 75;", "object-fit: contain;"]) expect(image).toContain(part);
-    expect(245 * 75 / 418).toBeLessThanOrEqual(50);
-    expect(css).toMatch(/@media \(max-width: 760px\) \{\s*\.siteFooterNetopia img \{ width: 223px; \}\s*\}/);
-    // The phone width comes after the base rule, so it wins.
-    expect(css.indexOf(".siteFooterNetopia img { width: 223px; }")).toBeGreaterThan(css.indexOf("\n.siteFooterNetopia img {"));
+    const shell = sheet("shell.css");
+    // The design's placeholder box (.ph) is the chip: the surface colour, white in the light theme.
+    expect(sheet("tokens.css")).toMatch(/:root\{[^}]*--surface:#FFFFFF;/);
+    expect(ruleOf(sheet("app.css"), ".ph")).toContain("background:var(--surface)");
+    // 24px tall at NETOPIA's 418 x 75: 134 x 24, inside 250 x 50.
+    const image = ruleOf(shell, ".markNetopia img");
+    for (const part of ["height:24px", "aspect-ratio:418 / 75", "object-fit:contain"]) expect(image).toContain(part);
+    expect(418 * 24 / 75).toBeLessThanOrEqual(250);
+    // A mark file is drawn for a white ground: a white chip in both themes, kept white in a high-contrast mode too.
+    const chip = ruleOf(shell, ".marks > .ph:not(.markNetopia)");
+    expect(chip).toContain("background:#fff");
+    expect(chip).toContain("forced-color-adjust:none");
     // An image that did not load shows its alt text on the chip, never a broken-image icon.
-    expect(rule(".siteFooterNetopia img::after")).toContain("content: attr(alt);");
+    expect(ruleOf(shell, ".markNetopia img::after")).toContain("content:attr(alt)");
   });
 
-  it("shows the white version with no chip in the dark theme, and the blue one on its chip everywhere else", () => {
-    const css = readFileSync(resolve("apps/ui/app/legal.css"), "utf8");
+  it("shows the white version in the dark theme, and the blue one on its chip everywhere else", () => {
+    const shell = sheet("shell.css");
     // Outside the dark theme's rules the white version is never displayed.
-    expect(css).toContain("\n.siteFooterNetopia .siteFooterNetopiaOnDark { display: none; }\n");
-    // The dark theme's rules hold only on a screen that is not in a high-contrast mode: paper and such a mode keep the chip.
-    const start = css.indexOf("\n@media screen and (forced-colors: none) {\n  html[data-mode=\"chamber\"] .siteFooterNetopia ");
-    expect(start).toBeGreaterThan(css.indexOf("\n.siteFooterNetopia .siteFooterNetopiaOnDark { display: none; }\n"));
-    const dark = css.slice(start, css.indexOf("\n}", start));
-    expect(dark).toContain('html[data-mode="chamber"] .siteFooterNetopia { padding: 5px 0; border: 0; background: transparent; }');
-    expect(dark).toContain('html[data-mode="chamber"] .siteFooterNetopia .siteFooterNetopiaOnLight { display: none; }');
-    expect(dark).toContain('html[data-mode="chamber"] .siteFooterNetopia .siteFooterNetopiaOnDark { display: block; }');
-    // The logo keeps its height when the theme changes: 4px padding and a 1px border, or 5px padding and no border.
-    expect(css).toMatch(/\n\.siteFooterNetopia \{[^}]*padding: 4px 6px;[^}]*border: 1px solid var\(--line\);/);
-    // No other rule names the dark theme for the logo, and the light theme has no rule of its own.
-    expect(css.split('html[data-mode="chamber"] .siteFooterNetopia').length - 1).toBe(3);
-    expect(css).not.toMatch(/data-mode="terracotta"\][^{]*siteFooterNetopia/);
+    expect(ruleOf(shell, ".markNetopia .siteFooterNetopiaOnDark")).toBe("display:none");
+    // The dark theme (chosen, or the system's with no choice kept) shows the white version, only on a screen in normal
+    // colours: paper and a high-contrast mode keep the blue version, on a white chip.
+    const chosen = "@media screen and (forced-colors: none){";
+    const system = "@media screen and (forced-colors: none) and (prefers-color-scheme: dark){";
+    expect(ruleOf(shell, ':root[data-mode="chamber"] .markNetopia .siteFooterNetopiaOnLight', chosen)).toBe("display:none");
+    expect(ruleOf(shell, ':root[data-mode="chamber"] .markNetopia .siteFooterNetopiaOnDark', chosen)).toBe("display:block");
+    expect(ruleOf(shell, ':root:not([data-mode="terracotta"]) .markNetopia .siteFooterNetopiaOnLight', system)).toBe("display:none");
+    expect(ruleOf(shell, ':root:not([data-mode="terracotta"]) .markNetopia .siteFooterNetopiaOnDark', system)).toBe("display:block");
+    const keep = ruleOf(shell, ".markNetopia", "@media print, (forced-colors: active){");
+    expect(keep).toContain("background:#fff");
+    expect(keep).toContain("forced-color-adjust:none");
+    // No other rule names a theme for the logo: four rules, each inside one of the two screen-only blocks.
+    expect(shell.split(".markNetopia .siteFooterNetopiaOn").length - 1).toBe(5);
+    for (const match of shell.matchAll(/data-mode="(?:chamber|terracotta)"\][^{]*markNetopia/g)) {
+      const before = shell.slice(0, match.index);
+      expect(before.lastIndexOf("@media screen and (forced-colors: none)")).toBeGreaterThan(before.lastIndexOf("}}"));
+    }
   });
 
   it("builds its alt text from the brand keys, the same in every locale", () => {

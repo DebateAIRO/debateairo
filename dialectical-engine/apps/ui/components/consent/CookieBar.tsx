@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 10a — the first-visit cookie notice.
+ * 10a — the first-visit cookie notice (build/app/screens/70-consent.js, CookieBar).
  *
  * Presentational and prop-driven: it is handed its two callbacks and reaches no storage of
  * its own, so `CookieConsent` (the ONE state machine) stays the only reader and writer of
@@ -12,11 +12,14 @@
  * card, and an acknowledgement — in that DOM order, the tab order DONE.md draws.
  *
  * It is a labelled REGION, not a dialog: it never pulls focus and never traps it (R20), so the
- * page behind it stays operable. Copy comes from the consent catalogue; its look lives in the
- * ONE delimited `consent-ui S01` block of `apps/ui/app/globals.css`, every colour a token.
+ * page behind it stays operable. Copy comes from the consent catalogue; its look is the design's
+ * (`.cc-bar` in app/design/screens/70-consent.css): a surface over the foot of the window with the
+ * crest, the two lights and a blue tile with a cookie. It keeps the `consentBar` class: the shell
+ * keeps room for it at the page's end (`.appShell:has(> .consentBar)`, app/design/base.css).
  */
 import type { RefObject } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { CookieTile } from "./CookieTile";
 
 export type CookieBarProps = {
   catalog: MessageCatalog;
@@ -39,38 +42,30 @@ export type CookieBarProps = {
    * Attached to the bar itself, so the caller can measure how much of the window's foot it covers and keep focused
    * controls clear of it (`useConsentBarRoom`, keyboard audit 12 Nov 2026). Lent, like the button: the bar measures nothing.
    */
-  barRef?: RefObject<HTMLDivElement | null>;
+  barRef?: RefObject<HTMLElement | null>;
 };
 
 export function CookieBar({ catalog, onAcknowledge, onOpenCard, cardButtonRef, barRef }: CookieBarProps) {
   return (
-    <div className="consentBar" role="region" aria-label={t(catalog, "consent.bar.label")} ref={barRef}>
-      <div className="consentBarBezel">
-        <div className="consentBarCore">
-          <span className="consentTab" aria-hidden="true" />
-          <div className="consentCopy">
-            <div className="consentEyebrow">{t(catalog, "consent.bar.eyebrow")}</div>
-            <div className="consentTitle">{t(catalog, "consent.bar.title")}</div>
-            <p className="consentBody">{t(catalog, "consent.bar.body")}</p>
-          </div>
-          <div className="consentActions">
-            <a className="consentLink" href="/cookies">
-              {t(catalog, "consent.link.cookiePolicy")}
-            </a>
-            <button
-              type="button"
-              className="consentGhost consentGhostStrong"
-              ref={cardButtonRef}
-              onClick={(event) => onOpenCard(event.currentTarget)}
-            >
-              {t(catalog, "consent.bar.whatWeStore")}
-            </button>
-            <button type="button" className="consentPrimary" onClick={onAcknowledge}>
-              {t(catalog, "consent.bar.acknowledge")}
-            </button>
-          </div>
+    <section className="consentBar cc-bar crest lit" role="region" aria-label={t(catalog, "consent.bar.label")} ref={barRef}>
+      <div className="cc-barSay">
+        <CookieTile />
+        <div className="cc-barText">
+          <p className="b">{t(catalog, "consent.bar.title")}</p>
+          <p className="sm t2">{t(catalog, "consent.bar.body")}</p>
         </div>
       </div>
-    </div>
+      <div className="cc-barActs">
+        <a className="link" href="/cookies">
+          {t(catalog, "consent.link.cookiePolicy")}
+        </a>
+        <button type="button" className="btn out" ref={cardButtonRef} onClick={(event) => onOpenCard(event.currentTarget)}>
+          {t(catalog, "consent.bar.whatWeStore")}
+        </button>
+        <button type="button" className="btn" onClick={onAcknowledge}>
+          {t(catalog, "consent.bar.acknowledge")}
+        </button>
+      </div>
+    </section>
   );
 }

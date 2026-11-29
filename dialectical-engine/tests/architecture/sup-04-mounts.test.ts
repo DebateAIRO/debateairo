@@ -29,7 +29,7 @@ function importedSpecifiers(file: string,source: string): readonly string[] {
 }
 
 describe("SUP-04 widget mount boundary", () => {
-  it("admits exactly the five product-route importers", async () => {
+  it("admits exactly the product-route importers, never a zone route", async () => {
     const files = await sourceFiles("apps/ui");
     const importers = (await Promise.all(files.map(async (file) => ({
       file,imports: importedSpecifiers(file,await readFile(file,"utf8"))
@@ -41,7 +41,12 @@ describe("SUP-04 widget mount boundary", () => {
       "apps/ui/app/debate/[id]/not-found.tsx",
       "apps/ui/app/new/NewDebatePageClient.tsx",
       "apps/ui/app/page.tsx",
-      "apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx"
+      "apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx",
+      // The redesign (owner, 28 Nov 2026: "the support agent widget is missing"): the new product pages, the ask page and
+      // "My questions", the map and the report, carry it too. Still per page, never in the root layout or a zone route.
+      "apps/ui/app/v4/debate/[id]/page.tsx",
+      "apps/ui/app/v4/debate/[id]/report/page.tsx",
+      "apps/ui/app/v4/page.tsx"
     ]);
   });
 

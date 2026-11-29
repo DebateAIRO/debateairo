@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "मिलाएँ",
   "v4.digPaths.keepApart": "अलग रखें",
   "v4.digPaths.full": "एक गहरी खोज अधिकतम 7 राहों की पड़ताल करती है। अपने दो चयनों को मिलाएँ, या एक हटाएँ।",
-  "v4.digPaths.ownTooLong": "आपकी राय एक राह के लिए बहुत लंबी है। इसे 1,000 वर्णों से कम रखें।"
+  "v4.digPaths.ownTooLong": "आपकी राय एक राह के लिए बहुत लंबी है। इसे 1,000 वर्णों से कम रखें।",
+  "v4.report.onThisPage": "इस पृष्ठ पर",
+  "v4.report.asideLabel": "यह रिपोर्ट",
+  "v4.investigation.versionWrittenLine": "संस्करण {n}, {date} को लिखा गया",
+  "v4.dig.shareLine.PERSON_DAY": "आज के कोटे का अधिकतम {percent}%। आप फिर भी अपनी रिपोर्ट पूरी कर सकते हैं।",
+  "v4.dig.shareLine.PERSON_WEEK": "इस सप्ताह के कोटे का अधिकतम {percent}%। आप फिर भी अपनी रिपोर्ट पूरी कर सकते हैं।",
+  "v4.dig.shareLine.PERSON_MONTH": "इस महीने के कोटे का अधिकतम {percent}%। आप फिर भी अपनी रिपोर्ट पूरी कर सकते हैं।",
+  "v4.public.ownKnowledge": "AI के अपने ज्ञान से, एक दूसरे AI ने जाँचा",
+  "v4.public.signedOut.logIn": "लॉग इन करें",
+  "v4.public.source.opens": "नए टैब में खुलता है",
+  "v4.public.openQuestions": "खुले प्रश्न"
 }

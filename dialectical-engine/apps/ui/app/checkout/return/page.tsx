@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { ChargeStatusPoller } from "@/components/billing/ChargeStatusPoller";
+import { CheckoutReturnStatus } from "@/components/billing/ChargeOutcome";
+import { Says } from "@/components/ui/kit";
 import { SiteFooter } from "@/components/SiteFooter";
 import { billingPageFooter } from "@/lib/billing/footerBilling";
 import { billingIsOn, sessionConfirmed } from "@/lib/billing/serverBilling";
@@ -30,24 +31,22 @@ export default async function CheckoutReturnPage({
   // Spec §2.10: an expired or revoked session is no sign-in either (only the API's 401 says so).
   if (!(await sessionConfirmed(sessionToken))) redirect(signIn);
   const billingCatalog = await loadNamespace(locale, "billing");
+  // The design (45-plans.js ReturnWaiting, ReturnPaid, ReturnDeclined, ReturnRefund, ReturnLater): one statement card,
+  // "Payment status" as its small line, the outcome as the sentence, "Go to Settings" as the way on.
   return (
-    <div className="screen scroll billingPage">
-      <div className="billingInner narrow">
-        <h1 className="setTitle">{t(billingCatalog, "billing.checkout.returnTitle")}</h1>
+    <>
+      <div className="main narrow">
         {chargeRef === null
-          ? <p className="billingError" role="alert">{t(billingCatalog, "billing.checkout.genericError")}</p>
-          : (
-            <ChargeStatusPoller
-              chargeRef={chargeRef}
-              catalog={billingCatalog}
-              successText={t(billingCatalog, "billing.checkout.returnSucceeded")}
-              upgradeSuccessText={t(billingCatalog, "billing.checkout.upgradeSucceeded")}
-              failureText={t(billingCatalog, "billing.checkout.failed")}
-            />
-          )}
-        <p className="billingActions"><a className="btn" href="/settings">{t(billingCatalog, "billing.checkout.goToSettings")}</a></p>
+          ? (
+            <div className="rise" role="alert">
+              <Says icon="warn" kind="bad" label={t(billingCatalog, "billing.checkout.returnTitle")} tag="h1"
+                title={t(billingCatalog, "billing.checkout.genericError")}
+                acts={<a className="btn" href="/settings">{t(billingCatalog, "billing.checkout.goToSettings")}</a>} />
+            </div>
+          )
+          : <CheckoutReturnStatus chargeRef={chargeRef} catalog={billingCatalog} />}
       </div>
       <SiteFooter variant="full" billing={billingPageFooter()} />
-    </div>
+    </>
   );
 }

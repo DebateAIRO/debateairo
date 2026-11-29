@@ -88,23 +88,26 @@ async function mountReport(versions: InvestigationReportVersion[]): Promise<HTML
   root = createRoot(host);
   await act(async () => root?.render(<V4ReportClient id={runId} locale="en" initialLevel="background" catalog={CATALOG} newDebateCatalog={{}} />));
   await settle();
-  return host.querySelector<HTMLElement>(".v4RepInvestigation")!;
+  // The redesign (build/app/screens/22-report.js): the versions in the side column, the version shown in the document.
+  return host.querySelector<HTMLElement>(".rp-wrap")!;
 }
 async function press(button: HTMLElement): Promise<void> {
   await act(async () => button.click());
   await settle();
 }
-async function openFold(fold: HTMLDetailsElement): Promise<void> {
-  await act(async () => { fold.open = true; });
+/** The redesign's fold (kit Fold): its head is a button that opens it. */
+async function openFold(fold: HTMLElement): Promise<void> {
+  await act(async () => fold.querySelector<HTMLButtonElement>(":scope > .foldH")!.click());
 }
+const isOpen = (fold: HTMLElement): boolean => fold.classList.contains("open");
 const flat = (node: Element | null): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
 const word = (key: string, values: Record<string, string> = {}): string =>
   Object.entries(values).reduce((line, [name, value]) => line.replaceAll(`{${name}}`, value), CATALOG[key]!);
 /** The first-level rows of the shown version: each group's own row (the paths dug later sit in the group's fold). */
-const groups = (node: ParentNode) => [...node.querySelectorAll<HTMLElement>(".v4RepVersionBody .v4RepPathGroup")];
+const groups = (node: ParentNode) => [...node.querySelectorAll<HTMLElement>("[data-report-version-body] [data-report-path-group]")];
 const groupOf = (node: ParentNode, line: string) =>
-  groups(node).find((group) => flat(group.querySelector(":scope > .v4RepPath > .v4RepPathLine")) === line)!;
-const rowOf = (group: HTMLElement) => group.querySelector<HTMLElement>(":scope > .v4RepPath")!;
+  groups(node).find((group) => flat(group.querySelector(":scope > [data-report-path] [data-report-path-line]")) === line)!;
+const rowOf = (group: HTMLElement) => group.querySelector<HTMLElement>(":scope > [data-report-path]")!;
 const viewLines = (view: Element) => [...view.children].map((child) => flat(child));
 
 beforeEach(() => {
@@ -125,22 +128,23 @@ describe("report-f4: your point of view on your own path", () => {
     const node = await mountReport([finished(1, "2026-11-05T10:00:00.000Z",
       v2Paths({ outcome: "DID_NOT_HELP", scope: "PATH", reason: B2_REASON }))]);
     // One row per first-level path, each with its one trust word (r2-20).
-    expect(groups(node).map((group) => flat(rowOf(group).querySelector(".v4RepPathLine")))).toEqual([
+    expect(groups(node).map((group) => flat(rowOf(group).querySelector("[data-report-path-line]")))).toEqual([
       "A made-up first path.", B2_LINE, "A made-up third path."
     ]);
-    expect(groups(node).map((group) => flat(rowOf(group).querySelector(".v4RepPathWord")))).toEqual(["Sure", "Still argued", "Didn't hold"]);
+    expect(groups(node).map((group) => flat(rowOf(group).querySelector("[data-report-word-chip]")))).toEqual(["Sure", "Still argued", "Didn't hold"]);
     const b2 = groupOf(node, B2_LINE);
-    const view = b2.querySelector<HTMLElement>(".v4RepView")!;
+    const view = b2.querySelector<HTMLElement>("[data-report-view]")!;
     expect(view).not.toBeNull();
+    // The design's order: the heading, the words, the verdict, that they stayed yours, then the AI's reason.
     expect(viewLines(view)).toEqual([
       "Your point of view",
       "Cernavodă jobs matter",
       "Your point of view did not help this path.",
-      `Why: ${B2_REASON}`,
-      "The AIs weighed your point of view as yours. They did not take it as a finding."
+      "The AIs weighed your point of view as yours. They did not take it as a finding.",
+      `Why: ${B2_REASON}`
     ]);
     // The person's words are theirs, never marked as AI text; the reason is the AI's.
-    const words = [...view.querySelectorAll<HTMLElement>(".v4RepViewWords li")];
+    const words = [...view.querySelectorAll<HTMLElement>(".rp-ownList li")];
     expect(words.map((item) => flat(item))).toEqual(["Cernavodă jobs matter"]);
     for (const item of words) {
       expect(item.closest("[data-ai-generated]")).toBeNull();
@@ -148,9 +152,9 @@ describe("report-f4: your point of view on your own path", () => {
     }
     expect([...view.querySelectorAll("[data-ai-generated]")].map((marked) => marked.textContent)).toEqual([B2_REASON]);
     // Under b2's row, before its fold; no other path shows a point of view.
-    expect(rowOf(b2).querySelector(".v4RepPathLine")!.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(view.compareDocumentPosition(b2.querySelector("details")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(node.querySelectorAll(".v4RepView")).toHaveLength(1);
+    expect(rowOf(b2).querySelector("[data-report-path-line]")!.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(view.compareDocumentPosition(b2.querySelector(".fold")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(node.querySelectorAll("[data-report-view]")).toHaveLength(1);
   });
 
   it("an earlier version shows it too, with the same look whether it helped or not", async () => {
@@ -158,29 +162,29 @@ describe("report-f4: your point of view on your own path", () => {
       finished(1, "2026-11-04T10:00:00.000Z", earlier(v2Paths({ outcome: "HELPED", scope: "MAIN_QUESTION", reason: "A made-up reason it helped." }))),
       finished(2, "2026-11-05T10:00:00.000Z", v2Paths({ outcome: "DID_NOT_HELP", scope: "PATH", reason: B2_REASON }))
     ]);
-    const notHelped = groupOf(node, B2_LINE).querySelector<HTMLElement>(".v4RepView")!;
+    const notHelped = groupOf(node, B2_LINE).querySelector<HTMLElement>("[data-report-view]")!;
     const notHelpedClass = notHelped.className;
     const notHelpedTags = [...notHelped.querySelectorAll("*")].map((element) => `${element.tagName}.${element.className}`);
-    await press([...node.querySelectorAll<HTMLButtonElement>(".v4RepVersion")][1]!);
-    expect(flat(node.querySelector(".v4RepVersionLine"))).toContain("Version 1");
-    const helped = groupOf(node, B2_LINE).querySelector<HTMLElement>(".v4RepView")!;
+    await press([...node.querySelectorAll<HTMLButtonElement>("[data-report-version]")][1]!);
+    expect(flat(node.querySelector("[data-report-version-line]"))).toContain("Version 1");
+    const helped = groupOf(node, B2_LINE).querySelector<HTMLElement>("[data-report-view]")!;
     expect(viewLines(helped)).toEqual([
       "Your point of view",
       "Cernavodă jobs matter",
       "Your point of view helped this path and the main question.",
-      "Why: A made-up reason it helped.",
-      "The AIs weighed your point of view as yours. They did not take it as a finding."
+      "The AIs weighed your point of view as yours. They did not take it as a finding.",
+      "Why: A made-up reason it helped."
     ]);
     // "The same care": one look, whatever the verdict.
     expect(helped.className).toBe(notHelpedClass);
     expect([...helped.querySelectorAll("*")].map((element) => `${element.tagName}.${element.className}`)).toEqual(notHelpedTags);
     // An earlier path debate's version keeps its first-level paths' words (no points, so the word is the stored one).
-    expect(groups(node).map((group) => flat(rowOf(group).querySelector(".v4RepPathWord")))).toEqual(["Sure", "Still argued", "Didn't hold"]);
+    expect(groups(node).map((group) => flat(rowOf(group).querySelector("[data-report-word-chip]")))).toEqual(["Sure", "Still argued", "Didn't hold"]);
   });
 
   it("with no verdict stored yet, shows your words and that they were weighed as yours, nothing guessed", async () => {
     const node = await mountReport([finished(1, "2026-11-05T10:00:00.000Z", v2Paths(null))]);
-    const view = groupOf(node, B2_LINE).querySelector<HTMLElement>(".v4RepView")!;
+    const view = groupOf(node, B2_LINE).querySelector<HTMLElement>("[data-report-view]")!;
     expect(viewLines(view)).toEqual([
       "Your point of view",
       "Cernavodă jobs matter",
@@ -195,68 +199,70 @@ describe("report-f4: the paths dug later, folded under theirs, and what each dig
     const node = await mountReport([finished(1, "2026-11-05T10:00:00.000Z",
       v2Paths({ outcome: "DID_NOT_HELP", scope: "PATH", reason: B2_REASON }))]);
     const b2 = groupOf(node, B2_LINE);
-    const folds = [...node.querySelectorAll<HTMLDetailsElement>(".v4RepVersionBody details")];
+    const folds = [...node.querySelectorAll<HTMLElement>("[data-report-version-body] .fold")];
     expect(folds).toHaveLength(1);
-    const fold = b2.querySelector<HTMLDetailsElement>(":scope > details")!;
+    const fold = b2.querySelector<HTMLElement>(":scope > .fold")!;
     expect(folds[0]).toBe(fold);
-    expect(fold.open).toBe(false);
-    expect(flat(fold.querySelector("summary"))).toBe("Updated by your dig");
+    expect(isOpen(fold)).toBe(false);
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(flat(fold.querySelector(".foldH"))).toBe("Updated by your dig");
     // The other first-level rows have nothing folded under them.
-    expect(groupOf(node, "A made-up first path.").querySelector("details")).toBeNull();
+    expect(groupOf(node, "A made-up first path.").querySelector(".fold")).toBeNull();
     await openFold(fold);
-    const dug = [...fold.querySelectorAll<HTMLElement>(".v4RepPath")];
-    expect(dug.map((row) => flat(row.querySelector(".v4RepPathLine")))).toEqual([DUG_LINE, "A made-up deeper path."]);
+    expect(isOpen(fold)).toBe(true);
+    const dug = [...fold.querySelectorAll<HTMLElement>("[data-report-path]")];
+    expect(dug.map((row) => flat(row.querySelector("[data-report-path-line]")))).toEqual([DUG_LINE, "A made-up deeper path."]);
     // Today's level indent.
     expect(dug.map((row) => row.dataset.level)).toEqual(["1", "2"]);
     const dig = dug[0]!;
-    expect(flat(dig.querySelector(".v4RepPathWord"))).toBe("Sure, for the case named");
-    expect(flat(dig.querySelector(".v4RepPathSummary"))).toBe("Its made-up summary of 3 findings.");
-    expect(dig.querySelectorAll(".v4Bar")).toHaveLength(1);
-    const changed = dig.querySelector<HTMLElement>(".v4RepChanged")!;
+    expect(flat(dig.querySelector("[data-report-word-chip]"))).toBe("Sure, for the case named");
+    expect(flat(dig.querySelector("[data-report-path-summary]"))).toBe("Its made-up summary of 3 findings.");
+    expect(dig.querySelectorAll(".mix")).toHaveLength(1);
+    const changed = dig.querySelector<HTMLElement>("[data-report-changed]")!;
     expect(flat(changed.querySelector("h4"))).toBe(word("v4.paths.whatChanged"));
     const items = [...changed.querySelectorAll<HTMLElement>("li")];
     expect(items.map((item) => flat(item))).toEqual([CHANGED]);
     for (const item of items) expect(item.getAttribute("data-ai-generated")).toBe("true");
     // The deeper path keeps no dig of its own: no word (nothing checked), no bar, no change list.
-    expect(dug[1]!.querySelector(".v4RepPathWord, .v4Bar, .v4RepChanged, .v4RepView")).toBeNull();
+    expect(dug[1]!.querySelector("[data-report-word-chip], .mix, [data-report-changed], [data-report-view]")).toBeNull();
     // A dig with no words of the person's shows no point of view.
-    expect(dig.querySelector(".v4RepView")).toBeNull();
+    expect(dig.querySelector("[data-report-view]")).toBeNull();
   });
 
   it("an R22 version shows a dig's own words under its first path, from the dig's verdict, after what it changed", async () => {
     const node = await mountReport([finished(1, "2026-11-05T10:00:00.000Z", R22_PATHS)]);
-    expect(groups(node).map((group) => flat(rowOf(group).querySelector(".v4RepPathLine")))).toEqual(["A made-up first R22 path.", "A made-up second R22 path."]);
-    const fold = groupOf(node, "A made-up first R22 path.").querySelector<HTMLDetailsElement>(":scope > details")!;
-    expect(fold.open).toBe(false);
+    expect(groups(node).map((group) => flat(rowOf(group).querySelector("[data-report-path-line]")))).toEqual(["A made-up first R22 path.", "A made-up second R22 path."]);
+    const fold = groupOf(node, "A made-up first R22 path.").querySelector<HTMLElement>(":scope > .fold")!;
+    expect(isOpen(fold)).toBe(false);
     await openFold(fold);
-    const dig = fold.querySelector<HTMLElement>(".v4RepPath")!;
-    expect(flat(dig.querySelector(".v4RepPathLine"))).toBe("A made-up R22 dig.");
-    const view = dig.querySelector<HTMLElement>(".v4RepView")!;
+    const dig = fold.querySelector<HTMLElement>("[data-report-path]")!;
+    expect(flat(dig.querySelector("[data-report-path-line]"))).toBe("A made-up R22 dig.");
+    const view = dig.querySelector<HTMLElement>("[data-report-view]")!;
     expect(viewLines(view)).toEqual([
       "Your point of view",
       "Nuclear keeps the lights on",
       "Your point of view helped this path.",
-      `Why: ${R22_REASON}`,
-      "The AIs weighed your point of view as yours. They did not take it as a finding."
+      "The AIs weighed your point of view as yours. They did not take it as a finding.",
+      `Why: ${R22_REASON}`
     ]);
-    expect(dig.querySelector(".v4RepChanged")!.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dig.querySelector("[data-report-changed]")!.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // No first-level R22 path holds the person's words.
-    expect(node.querySelectorAll(".v4RepView")).toHaveLength(1);
+    expect(node.querySelectorAll("[data-report-view]")).toHaveLength(1);
   });
 
   it("a fold opened on one version is closed again on the next version pressed (the review's key reset)", async () => {
     const node = await mountReport([finished(1, "2026-11-04T10:00:00.000Z", R22_PATHS), finished(2, "2026-11-05T10:00:00.000Z", R22_PATHS)]);
-    const foldNow = () => groupOf(node, "A made-up first R22 path.").querySelector<HTMLDetailsElement>(":scope > details")!;
+    const foldNow = () => groupOf(node, "A made-up first R22 path.").querySelector<HTMLElement>(":scope > .fold")!;
     await openFold(foldNow());
-    expect(foldNow().open).toBe(true);
-    await press([...node.querySelectorAll<HTMLButtonElement>(".v4RepVersion")][1]!);
-    expect(flat(node.querySelector(".v4RepVersionLine"))).toContain("Version 1");
-    expect(foldNow().open).toBe(false);
+    expect(isOpen(foldNow())).toBe(true);
+    await press([...node.querySelectorAll<HTMLButtonElement>("[data-report-version]")][1]!);
+    expect(flat(node.querySelector("[data-report-version-line]"))).toContain("Version 1");
+    expect(isOpen(foldNow())).toBe(false);
   });
 
   it("a version written before R22 keeps only its written answer", async () => {
     const node = await mountReport([finished(1, "2026-10-28T10:00:00.000Z"), finished(2, "2026-11-05T10:00:00.000Z", R22_PATHS)]);
-    await press([...node.querySelectorAll<HTMLButtonElement>(".v4RepVersion")][1]!);
+    await press([...node.querySelectorAll<HTMLButtonElement>("[data-report-version]")][1]!);
     expect(groups(node)).toEqual([]);
     expect(flat(node)).toContain(word("v4.investigation.onlyAnswer"));
   });
@@ -264,14 +270,15 @@ describe("report-f4: the paths dug later, folded under theirs, and what each dig
   it("counts nothing: no digit outside the paths' own text, on screen or in a label", async () => {
     const node = await mountReport([finished(1, "2026-11-05T10:00:00.000Z",
       v2Paths({ outcome: "HELPED", scope: "PATH", reason: "A made-up reason with 4 jobs." }))]);
-    for (const fold of node.querySelectorAll<HTMLDetailsElement>(".v4RepVersionBody details")) await openFold(fold);
-    const paths = node.querySelector<HTMLElement>(".v4RepVersionBody .v4RepPaths")!;
+    for (const fold of node.querySelectorAll<HTMLElement>("[data-report-version-body] .fold")) await openFold(fold);
+    const paths = node.querySelector<HTMLElement>("[data-report-version-body] [data-report-paths]")!;
     // The fixture's own texts hold digits, so the check below is not empty.
     expect(flat(paths)).toMatch(/\d/u);
     const bare = paths.cloneNode(true) as HTMLElement;
-    for (const own of bare.querySelectorAll("[data-ai-generated], .v4RepViewWords")) own.remove();
+    for (const own of bare.querySelectorAll("[data-ai-generated], .rp-ownList")) own.remove();
     expect(flat(bare)).not.toMatch(/\d/u);
-    const labels = [...paths.querySelectorAll("[aria-label]")].map((labelled) => labelled.getAttribute("aria-label") ?? "");
+    // What a screen reader hears beyond the text: labels, and each bar's words.
+    const labels = [...paths.querySelectorAll("[aria-label], [data-report-bar]")].map((labelled) => labelled.getAttribute("aria-label") ?? labelled.textContent ?? "");
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.filter((label) => /\d/u.test(label))).toEqual([]);
   });
@@ -292,7 +299,7 @@ const R22_ON_QUESTION: Array<Record<string, unknown>> = [
   { line: "A made-up path dug from it.", summary: null, fate: null, level: 2, under: "QUESTION" },
   { line: "A made-up second path of that dig.", summary: null, fate: null, level: 1, under: "QUESTION" }
 ];
-const lineOf = (row: Element) => flat(row.querySelector(".v4RepPathLine"));
+const lineOf = (row: Element) => flat(row.querySelector("[data-report-path-line]"));
 
 describe("Task 55f: a dig on the main question folds under its own place, not under the last path", () => {
   it("folds after the paths in its own closed \"Dug from your question\"; the last path keeps only its own dig", async () => {
@@ -300,42 +307,42 @@ describe("Task 55f: a dig on the main question folds under its own place, not un
     const all = groups(node);
     expect(all).toHaveLength(3);
     expect(all.slice(0, 2).map((group) => lineOf(rowOf(group)))).toEqual(["A made-up first R22 path.", "A made-up second R22 path."]);
-    expect(groupOf(node, "A made-up second R22 path.").querySelector("details")).toBeNull();
+    expect(groupOf(node, "A made-up second R22 path.").querySelector(".fold")).toBeNull();
     const own = all[2]!;
     // No row of its own: the question is the page's title.
-    expect(own.querySelector(":scope > .v4RepPath")).toBeNull();
-    const fold = own.querySelector<HTMLDetailsElement>(":scope > details")!;
-    expect(fold.open).toBe(false);
-    expect(flat(fold.querySelector("summary"))).toBe("Dug from your question");
-    expect(flat(fold.querySelector("summary"))).toBe(word("v4.investigation.updatedByQuestionDig"));
+    expect(own.querySelector(":scope > [data-report-path]")).toBeNull();
+    const fold = own.querySelector<HTMLElement>(":scope > .fold")!;
+    expect(isOpen(fold)).toBe(false);
+    expect(flat(fold.querySelector(".foldH"))).toBe("Dug from your question");
+    expect(flat(fold.querySelector(".foldH"))).toBe(word("v4.investigation.updatedByQuestionDig"));
     await openFold(fold);
-    const dug = [...fold.querySelectorAll<HTMLElement>(".v4RepPath")];
+    const dug = [...fold.querySelectorAll<HTMLElement>("[data-report-path]")];
     expect(dug.map(lineOf)).toEqual([ON_QUESTION_LINE, "A made-up path dug from it.", "A made-up second path of that dig."]);
     expect(dug.map((row) => row.dataset.level)).toEqual(["1", "2", "1"]);
-    expect(flat(dug[0]!.querySelector(".v4RepChanged li"))).toBe("A made-up change to the main answer.");
+    expect(flat(dug[0]!.querySelector("[data-report-changed] li"))).toBe("A made-up change to the main answer.");
     // Two folds in all: the first path's dig, and the question's.
-    const folds = [...node.querySelectorAll<HTMLDetailsElement>(".v4RepVersionBody details")];
-    expect(folds.map((each) => flat(each.querySelector("summary")))).toEqual(["Updated by your dig", "Dug from your question"]);
+    const folds = [...node.querySelectorAll<HTMLElement>("[data-report-version-body] .fold")];
+    expect(folds.map((each) => flat(each.querySelector(".foldH")))).toEqual(["Updated by your dig", "Dug from your question"]);
   });
 
   it("an earlier version keeps the mark, so it folds the same way", async () => {
     const node = await mountReport([finished(1, "2026-11-06T10:00:00.000Z", earlier(R22_ON_QUESTION)),
       finished(2, "2026-11-07T10:00:00.000Z", R22_PATHS)]);
-    await press([...node.querySelectorAll<HTMLButtonElement>(".v4RepVersion")][1]!);
-    expect(flat(node.querySelector(".v4RepVersionLine"))).toContain("Version 1");
+    await press([...node.querySelectorAll<HTMLButtonElement>("[data-report-version]")][1]!);
+    expect(flat(node.querySelector("[data-report-version-line]"))).toContain("Version 1");
     const own = groups(node).at(-1)!;
-    expect(own.querySelector(":scope > .v4RepPath")).toBeNull();
-    expect(flat(own.querySelector(":scope > details > summary"))).toBe("Dug from your question");
-    expect([...own.querySelectorAll(".v4RepPath")].map(lineOf)).toEqual([ON_QUESTION_LINE, "A made-up path dug from it.", "A made-up second path of that dig."]);
+    expect(own.querySelector(":scope > [data-report-path]")).toBeNull();
+    expect(flat(own.querySelector(":scope > .fold > .foldH"))).toBe("Dug from your question");
+    expect([...own.querySelectorAll("[data-report-path]")].map(lineOf)).toEqual([ON_QUESTION_LINE, "A made-up path dug from it.", "A made-up second path of that dig."]);
   });
 
   it("a version written before the mark reads as it always did: the dig on the question folds under the last path", async () => {
     const unmarked = R22_ON_QUESTION.map(({ under: _under, ...rest }) => rest);
     const node = await mountReport([finished(1, "2026-11-05T10:00:00.000Z", unmarked)]);
     expect(groups(node)).toHaveLength(2);
-    const fold = groupOf(node, "A made-up second R22 path.").querySelector<HTMLDetailsElement>(":scope > details")!;
-    expect(flat(fold.querySelector("summary"))).toBe("Updated by your dig");
-    expect([...fold.querySelectorAll(".v4RepPath")].map(lineOf)).toEqual([ON_QUESTION_LINE, "A made-up path dug from it.", "A made-up second path of that dig."]);
+    const fold = groupOf(node, "A made-up second R22 path.").querySelector<HTMLElement>(":scope > .fold")!;
+    expect(flat(fold.querySelector(".foldH"))).toBe("Updated by your dig");
+    expect([...fold.querySelectorAll("[data-report-path]")].map(lineOf)).toEqual([ON_QUESTION_LINE, "A made-up path dug from it.", "A made-up second path of that dig."]);
     expect(flat(node)).not.toContain("Dug from your question");
   });
 });

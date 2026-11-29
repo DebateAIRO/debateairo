@@ -48,9 +48,9 @@ async function mount(): Promise<Readonly<{ card: HTMLButtonElement; heading: HTM
   root = createRoot(page);
   await act(async () => root!.render(
     <>
-      <section className="v4DebMapCol"><button type="button" className="v4PathCardMain">A path</button></section>
-      <section className="v4DebPanelCol">
-        <h2 className="v4PanelH2" tabIndex={-1}>The path</h2>
+      <section className="m4DebMapCol"><button type="button" className="m4PathCardMain">A path</button></section>
+      <section className="m4DebPanelCol">
+        <h2 className="m4PanelH2" tabIndex={-1}>The path</h2>
         <textarea aria-label="Your own view" />
         <V4DigPaths plan={plan} overlap={null} writing={new Set()} onAction={(action) => {
           actions.push(action);
@@ -60,10 +60,10 @@ async function mount(): Promise<Readonly<{ card: HTMLButtonElement; heading: HTM
     </>
   ));
   return {
-    card: page.querySelector<HTMLButtonElement>(".v4DebMapCol button")!,
-    heading: page.querySelector<HTMLElement>(".v4PanelH2")!,
+    card: page.querySelector<HTMLButtonElement>(".m4DebMapCol button")!,
+    heading: page.querySelector<HTMLElement>(".m4PanelH2")!,
     box: page.querySelector<HTMLTextAreaElement>("textarea")!,
-    rows: page.querySelector<HTMLElement>(".v4DigPaths")!
+    rows: page.querySelector<HTMLElement>(".m4DigPaths")!
   };
 }
 

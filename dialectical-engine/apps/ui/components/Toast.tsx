@@ -1,5 +1,6 @@
 "use client";
 
+import { I } from "@/components/ui/kit";
 import * as React from "react";
 
 /** The id of the one polite live region the layout keeps mounted on every page. */
@@ -24,8 +25,9 @@ export function Toast({ message }: { message: string }) {
     announce(message);
   }, [message]);
   return (
-    <div className="toast" aria-hidden="true">
-      <span className="toastDot" />
+    // The design's toast (app.css .toast): ink, a tick, the words.
+    <div className="toast toastShown" aria-hidden="true">
+      <I.tick />
       {message}
     </div>
   );

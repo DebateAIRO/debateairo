@@ -34,7 +34,7 @@ async function signInLinkAt(address: string): Promise<string> {
   root = createRoot(host);
   await act(async () => { root!.render(<AuthGate catalog={newDebateEnglish}>{() => <p>inside</p>}</AuthGate>); });
   await act(async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
-  const link = [...host.querySelectorAll("a")].find((one) => one.textContent === newDebateEnglish["newDebate.continueToSignIn"])!;
+  const link = [...host.querySelectorAll("a")].find((one) => one.textContent === newDebateEnglish["newDebate.continueToLogIn"])!;
   return link.getAttribute("href")!;
 }
 

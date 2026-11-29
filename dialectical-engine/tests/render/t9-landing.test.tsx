@@ -57,7 +57,9 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./stubs/next-navigation.js")>()),
-  useRouter: () => ({ push: vi.fn() })
+  useRouter: () => ({ push: vi.fn() }),
+  // The app's top bar reads the query (components/TopBar.tsx); the shared stub has no useSearchParams yet.
+  useSearchParams: () => new URLSearchParams()
 }));
 
 async function renderRoute(
@@ -98,8 +100,9 @@ describe("T9-C1 route split & chrome", () => {
     const document = await renderRoute(null);
     const hero = document.querySelector('[data-landing-section="hero"]');
 
-    expect(hero?.textContent).toContain("See what holds up.");
-    expect(document.querySelector('.sectionHead[aria-label="Debate library"]')).toBeNull();
+    // build/landing (2026-11-27): the hero's headline is the line the closing used to carry.
+    expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Good questions deserve more than one answer.");
+    expect(document.querySelector('.lb-page .tabs[aria-label="Debate library"]')).toBeNull();
   });
 
   it("keeps the library document for a request carrying the session cookie", async () => {
@@ -108,10 +111,10 @@ describe("T9-C1 route split & chrome", () => {
     const document = await renderRoute("t".repeat(43));
 
     expect(
-      document.querySelector('.sectionHead[aria-label="Debate library"]'),
+      document.querySelector('.lb-page .tabs[aria-label="Debate library"]'),
       "signed-in library discriminator"
     ).not.toBeNull();
-    expect(document.body.textContent).not.toContain("See what holds up.");
+    expect(document.body.textContent).not.toContain("Good questions deserve more than one answer.");
   });
 
   it("renders an accessibly named mode control on the anonymous document", async () => {
@@ -125,16 +128,19 @@ describe("T9-C1 route split & chrome", () => {
     expect(accessibleName).toMatch(/Switch to (dark|light) mode/);
   });
 
-  it("composes the four landing sections in contract order", async () => {
-    // PROPERTY: the landing's structural sections stay in Chrome → Hero →
-    // Method → Pricing document order. The sample exchange is not shown: it
+  it("composes the landing sections in contract order", async () => {
+    // PROPERTY: the landing's structural sections stay in Chrome → Hero → Method → Pricing → Closing document order,
+    // the plans (Pricing) only while billing is on (build/landing, 2026-11-27). The sample exchange is not shown: it
     // showed an older kind of debate, with scores and model codes.
-    const document = await renderRoute(null);
-    const order = [...document.querySelectorAll("[data-landing-section]")].map(
-      (section) => section.getAttribute("data-landing-section")
-    );
+    const order = async (): Promise<(string | null)[]> => [...(await renderRoute(null)).querySelectorAll("[data-landing-section]")]
+      .map((section) => section.getAttribute("data-landing-section"));
 
-    expect(order).toEqual(["chrome", "hero", "method", "pricing"]);
+    expect(await order()).toEqual(["chrome", "hero", "method", "closing"]);
+    routeMocks.getBillingPlans.mockResolvedValueOnce({
+      currency: "USD",
+      plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
+    });
+    expect(await order()).toEqual(["chrome", "hero", "method", "pricing", "closing"]);
   });
 
   it("keeps the route branch immediate and the landing a server component", () => {
@@ -149,16 +155,15 @@ describe("T9-C1 route split & chrome", () => {
     // ahead of any library work — so the shape admits exactly that fragment and
     // nothing looser: an arbitrary body here would let real work sneak in front
     // of the landing and the ordering assertions below would stop meaning it.
-    // Paid plans (P18, spec 2026-09-29 §2.10): the branch now awaits exactly ONE
-    // price read, the landing's lowest paid price, and nothing else, so no
-    // library work can slip in front of the landing.
-    // P21: that one read now answers the price line AND the footer's billing facts.
-    // Terms §12: the same read says whether that price already holds the visitor's tax.
-    // The same read also says whether card payments are test-only (the price line's test-mode note).
-    // The same read also fills the plan cards above the closing CTA, for the place the visitor chose in
-    // their place form (the search parameters) or, with none chosen, for the connection's country.
+    // Paid plans (P18, spec 2026-09-29 §2.10): the branch awaits the landing's own reads and nothing else, so no
+    // library work can slip in front of the landing. P21: the plans read answers the price line AND the footer's billing
+    // facts. Terms §12: the same read says whether that price already holds the visitor's tax. The same read also says
+    // whether card payments are test-only (the price line's test-mode note), and fills the plan cards for the place the
+    // visitor chose in their place form (the search parameters) or, with none chosen, for the connection's country.
+    // The landing of 2026-11-27 (build/landing) also reads, beside it: the public list for the five most upvoted
+    // debates, and the map's (v4) and the plans' (billing) words its hero and plans print.
     const landingBranch =
-      /if\s*\(\s*token\s*===\s*null\s*\)\s*\{\s*const\s+plans\s*=\s*await\s+landingPlans\(\s*locale\s*,\s*await\s+headers\(\)\s*,\s*await\s+searchParams\s*\)\s*;\s*return\s*<>\s*<LandingPage\s+catalog=\{catalog\}\s+lowestPaidPrice=\{plans\.lowestPaidPrice\}\s+tax=\{plans\.tax\}\s+footerBilling=\{plans\.footer\}\s+testModeNote=\{plans\.testModeNote\}\s+plans=\{plans\.cards\}\s*\/>\s*<SupportWidget\s*\/>\s*<\/>\s*;\s*\}/.exec(
+      /if\s*\(\s*token\s*===\s*null\s*\)\s*\{\s*const\s*\[\s*plans\s*,\s*top\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\]\s*=\s*await\s+Promise\.all\(\s*\[\s*landingPlans\(\s*locale\s*,\s*await\s+headers\(\)\s*,\s*await\s+searchParams\s*\)\s*,\s*landingTop\(\s*await\s+headers\(\)\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"v4"\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"billing"\s*\)\s*\]\s*\)\s*;\s*return\s*<>\s*<LandingPage\s+catalog=\{landingCatalog\(\s*catalog\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\)\}\s+locale=\{locale\}\s+lowestPaidPrice=\{plans\.lowestPaidPrice\}\s+tax=\{plans\.tax\}\s+footerBilling=\{plans\.footer\}\s+testModeNote=\{plans\.testModeNote\}\s+plans=\{plans\.cards\}\s+top=\{top\}\s*\/>\s*<SupportWidget\s*\/>\s*<\/>\s*;\s*\}/.exec(
         pageSource
       );
     const landingReturnIndex = landingBranch?.index ?? -1;
@@ -237,31 +242,34 @@ describe("T9-C2 chrome labels & CTAs", () => {
     expect(chrome!.querySelector('a[href="#transcripts"]')).toBeNull();
     expect(chrome!.textContent).not.toContain("Transcripts");
 
-    const wordmark = [...chrome!.querySelectorAll<HTMLAnchorElement>("a")]
-      .find((candidate) => candidate.textContent?.trim() === "Dialectical Engine");
-    expect(wordmark).toBeDefined();
-    // Design Document v2: the wordmark is the public top bar's, drawn by a class, with "Engine" in its own span.
-    expect(wordmark?.classList.contains("lpWordmark")).toBe(true);
-    expect(wordmark?.querySelector(".lpWordmarkAccent")?.textContent).toBe("Engine");
-    // A visitor learns before signing up that the site is in Beta: the mark sits beside the wordmark, not in it.
-    expect(wordmark?.nextElementSibling?.classList.contains("betaBadge")).toBe(true);
-    expect(wordmark?.nextElementSibling?.textContent).toBe("Beta");
-    expect(chrome!.querySelectorAll(".betaBadge")).toHaveLength(1);
+    // build/landing: the wordmark is the landing's own, drawn by a class, and leads to the top of the page.
+    const wordmark = chrome!.querySelector<HTMLAnchorElement>("a.brand");
+    expect(wordmark?.querySelector(".wm")?.textContent).toBe("Dialectical Engine");
+    expect(wordmark?.getAttribute("href")).toBe("#top");
+    // A visitor learns before signing up that the site is in Beta: the mark sits right after the name, once.
+    expect(wordmark?.querySelector(".wm + .beta")?.textContent).toBe("Beta");
+    expect(chrome!.querySelectorAll(".beta")).toHaveLength(1);
   });
 
-  it("with billing on, the chrome's Pricing link leads to the pricing page, not to the landing's own pricing line", async () => {
-    // PROPERTY: /pricing is "not found" while billing is off (the test above keeps the in-page anchor there), so the
-    // link leads to it exactly while billing is on; the header stays pinned to the viewport either way.
+  it("the chrome's Pricing link leads to the plans on the landing, or with billing off to its price line", async () => {
+    // PROPERTY: build/landing (2026-11-27) draws the plans on the landing itself, so "Pricing" leads to them while
+    // billing is on; while billing is off (the pricing page is "not found") it leads to the closing's "Start free"
+    // line, which then carries the id. Either way the link's target is on the page.
     routeMocks.getBillingPlans.mockResolvedValueOnce({
       currency: "USD",
       plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
     });
-    const chrome = (await renderRoute(null)).querySelector<HTMLElement>('[data-landing-section="chrome"]');
-    const pricing = [...chrome!.querySelectorAll("a")].find((candidate) => candidate.textContent?.trim() === "Pricing");
-
-    expect(pricing?.getAttribute("href")).toBe("/pricing");
-    expect(chrome!.querySelector('a[href="#pricing"]')).toBeNull();
-    expect(chrome!.style.position).toBe("fixed");
+    const pricingLink = (document: Document): HTMLAnchorElement | undefined =>
+      [...document.querySelectorAll<HTMLAnchorElement>('[data-landing-section="chrome"] a')]
+        .find((candidate) => candidate.textContent?.trim() === "Pricing");
+    const on = await renderRoute(null);
+    expect(pricingLink(on)?.getAttribute("href")).toBe("#pricing");
+    expect(on.querySelector("#pricing")?.getAttribute("data-landing-section")).toBe("pricing");
+    expect(on.querySelectorAll("#pricing")).toHaveLength(1);
+    const off = await renderRoute(null);
+    expect(pricingLink(off)?.getAttribute("href")).toBe("#pricing");
+    expect(off.querySelector("#pricing")?.closest("[data-landing-section]")?.getAttribute("data-landing-section")).toBe("closing");
+    expect(off.querySelector("#pricing")?.textContent).toBe("Start free. No card needed.");
   });
 
   it("renders the chrome primary CTA with the exact safe return target", async () => {
@@ -269,8 +277,10 @@ describe("T9-C2 chrome labels & CTAs", () => {
     // CTAs remain T9-C4's contract.
     const document = await renderRoute(null);
     const chrome = document.querySelector('[data-landing-section="chrome"]');
+    // Owner, 28 Nov 2026: the button holds two whole phrases, "Ask a question" and on a phone "Ask" (as the app's top
+    // bar does); the wide one is its words on a computer.
     const primary = [...chrome!.querySelectorAll("a")]
-      .find((candidate) => (candidate.textContent ?? "").replace("→", "").trim() === "Ask a question");
+      .find((candidate) => (candidate.querySelector(".hideS")?.textContent ?? candidate.textContent ?? "").replace("→", "").trim() === "Ask a question");
 
     expect(primary).toBeDefined();
     expect(primary?.getAttribute("href")).toBe("/login?next=%2Fv4");
@@ -370,7 +380,7 @@ describe("T9-C4 landing content", () => {
     // order a question takes, so matching copy elsewhere cannot satisfy it.
     const document = await renderRoute(null);
     const method = document.querySelector('[data-landing-section="method"]');
-    const steps = [...(method?.querySelectorAll("ol.lpSteps > li") ?? [])];
+    const steps = [...(method?.querySelectorAll("ol.mSteps > li") ?? [])];
     // The four steps are the V4 ask page's own four steps, in its words. The report step says what the
     // product does: the report is read on the site and can be downloaded as a PDF (it is not sent by e-mail).
     const expectedSteps = [
@@ -387,25 +397,26 @@ describe("T9-C4 landing content", () => {
   });
 
   it("shows one example of an answer in the hero, labelled as an example, with the map's trust words", async () => {
-    // PROPERTY: the hero's example is marked "Example", shows a question, the answer and three points, and
-    // each point carries one of the map's own trust words; it shows no scores, turns or model codes.
+    // PROPERTY: the hero's example (build/landing: the map that builds itself) is marked "Example", shows a question,
+    // its paths and the answer, and each path carries one of the map's own trust words; it shows no scores, turns or
+    // model codes.
     const document = await renderRoute(null);
-    const examples = document.querySelectorAll('[data-landing-section="hero"] figure[data-landing-example]');
+    const examples = document.querySelectorAll('[data-landing-section="hero"] [data-landing-example]');
     expect(examples).toHaveLength(1);
     const example = examples[0]!;
-    expect(example.querySelector("figcaption")?.textContent).toBe("Example");
-    expect(example.querySelector(".lpExampleQuestion")?.textContent)
-      .toBe("Should remote-first companies pay engineers the same salary regardless of where they live?");
-    expect(example.querySelector(".lpExampleAnswerLabel")?.textContent).toBe("The answer");
-    expect(example.querySelector(".lpExampleAnswerText")?.textContent).toMatch(/^Mostly yes\./u);
-    const points = [...example.querySelectorAll(".lpExamplePoints > li")];
-    expect(points.map((point) => [point.getAttribute("data-trust"), point.querySelector(".lpExampleWord")?.textContent]))
-      .toEqual([["SURE", "Sure"], ["SURE", "Sure"], ["STILL_ARGUED", "Still argued"]]);
+    expect(example.querySelector(".ex")?.textContent).toBe("Example");
+    expect(example.querySelector(".qCard .q")?.textContent)
+      .toBe("Should my city build a new metro line, or spend the money on buses?");
+    expect(example.querySelector(".ans .aLbl")?.textContent).toBe("The answer");
+    expect(example.querySelector("#ansText")?.textContent).toMatch(/^Start with bus lanes now/u);
+    const paths = [...example.querySelectorAll(".paths > li")];
+    expect(paths.map((path) => [path.getAttribute("data-trust"), path.querySelector(".trustBox .tw:not(.t-check)")?.textContent]))
+      .toEqual([["argued", "Still argued"], ["sure", "Sure"], ["case", "Sure, for the case named"], ["failed", "Didn't hold"]]);
     expect(example.textContent).not.toMatch(/%|BASE|FINAL|claude|gpt|gemini/iu);
   });
 
   it("the example's trust words and answer heading are the map's and the report's own, in every language", () => {
-    // PROPERTY: the landing reads only the home and chrome catalogues, so home repeats three of v4's words;
+    // PROPERTY: home repeats three of v4's words (the landing now also reads the map's own trust words, v4.trust.*);
     // they stay the same words in each language.
     const messages = resolve(process.cwd(), "apps/ui/messages");
     const read = (locale: string, namespace: string): Record<string, string> =>
@@ -425,7 +436,7 @@ describe("T9-C4 landing content", () => {
     // PROPERTY: the hand-made sample of an older debate (BASE/FINAL scores, Pro/Con turns,
     // model codes) is not on the page, and no link points at where it was.
     const document = await renderRoute(null);
-    const landing = document.querySelector(".lpRoot");
+    const landing = document.querySelector(".de");
 
     expect(landing).not.toBeNull();
     expect(document.querySelector('[data-landing-section="sample"]')).toBeNull();
@@ -446,16 +457,16 @@ describe("T9-C4 landing content", () => {
     // nothing about paid plans.
     const document = await renderRoute(null);
     const hero = document.querySelector('[data-landing-section="hero"]');
-    const pricing = document.querySelector('[data-landing-section="pricing"]');
     expect(hero?.textContent).not.toContain("[PLACEHOLDER]");
     expect(hero?.textContent).not.toContain("rounds argued this week");
-    expect(hero?.querySelector(".lpStatBar")).toBeNull();
-    expect(pricing?.textContent).toContain("Start free. No card needed.");
+    // With billing off there are no plans to show: the closing's price line says it plainly.
+    expect(document.querySelector('[data-landing-section="pricing"]')).toBeNull();
+    const closing = document.querySelector('[data-landing-section="closing"]');
+    expect(closing?.querySelector(".cFree")?.textContent).toBe("Start free. No card needed.");
     // While billing is off no question is published, so nothing on the landing says questions are public.
-    expect(document.querySelector(".lpRoot")?.textContent).not.toContain("questions are public");
-    expect(pricing?.querySelector(".lpPublicNote")).toBeNull();
-    expect(pricing?.textContent).not.toContain("[PLACEHOLDER]");
-    expect(pricing?.querySelector('a[href="/pricing"]')).toBeNull();
+    expect(document.querySelector(".de")?.textContent).not.toContain("are public");
+    expect(closing?.textContent).not.toContain("[PLACEHOLDER]");
+    expect(document.querySelector('.de a[href="/pricing"]')).toBeNull();
   });
 
   it("names the lowest paid price, with the visitor's country's tax in it, and links to the pricing page (Terms §12)", async () => {
@@ -473,8 +484,8 @@ describe("T9-C4 landing content", () => {
     // Spec 2026-10-05 §2.16.1: in the currency the visitor's connection pays in.
     expect(pricing?.textContent).toContain("Start free. Paid plans start at €23.80 a month, tax included. Cancel whenever.");
     expect(pricing?.querySelector('a[href="/pricing"]')?.textContent).toBe("See the plans");
-    // The sentence names the total alone: never the price before tax, and no split (the cards above show that).
-    const sentence = pricing?.querySelector("#pricing");
+    // The sentence names the total alone: never the price before tax, and no split (the plans under it show that).
+    const sentence = pricing?.querySelector(".plansLede");
     expect(sentence?.textContent).toContain("€23.80 a month");
     expect(sentence?.textContent).not.toMatch(/plus tax|€20\.00|\+|MwSt\./u);
   });
@@ -538,64 +549,72 @@ describe("T9-C4 landing content", () => {
     first != null && second != null
     && (first.compareDocumentPosition(second) & 4 /* DOCUMENT_POSITION_FOLLOWING */) !== 0;
 
-  it("shows every plan's price, tax included, with the split under it, between the closing title and its CTA (Terms §12)", async () => {
-    // PROPERTY: a visitor sees the prices on the landing itself: the pricing page's own cards, one per plan,
-    // each paid price first as the total with the visitor's country's tax in it, then under it, smaller, our price
-    // and that tax apart, placed after the closing title and lede and before the "Ask a question" button.
+  it("shows every plan's price, tax included, with the split under it, in the plans after the method (Terms §12)", async () => {
+    // PROPERTY: a visitor sees the prices on the landing itself (build/landing, Plans): the paid plan's three sizes
+    // on the dark slab and Free under it, each paid price first as the total with the visitor's country's tax in it,
+    // then under it, smaller, our price and that tax apart, in the plans between the method and the closing.
     routeMocks.getBillingPlans.mockClear();
     routeMocks.client.mockClear();
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
-    const pricing = (await renderRoute(null)).querySelector('[data-landing-section="pricing"]');
-    // The landing's plans request sends no session.
+    const document = await renderRoute(null);
+    const pricing = document.querySelector('[data-landing-section="pricing"]');
+    // The landing's reads send no session.
     expect(routeMocks.client.mock.calls.length).toBeGreaterThan(0);
     for (const call of routeMocks.client.mock.calls) expect(call[1]).toBeUndefined();
     const plans = pricing?.querySelector("[data-landing-plans]");
-    const cards = [...(plans?.querySelectorAll("[data-pricing-cards] > article") ?? [])];
-    expect(cards.map((card) => card.getAttribute("data-plan"))).toEqual(["FREE", "PLUS", "PRO", "MAX"]);
-    // The large price line is the total a month, the price the buyer pays.
-    expect(cards.map((card) => card.querySelector(".pricingPrice")?.textContent)).toEqual([
-      "€0.00 a month", "€23.80 a month", "€59.50 a month", "€238.00 a month"
+    const sizes = [...(plans?.querySelectorAll("[data-pricing-cards] .tile[data-plan]") ?? [])];
+    expect(sizes.map((size) => size.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX"]);
+    // The large figure is the total a month, the price the buyer pays.
+    expect(sizes.map((size) => [size.querySelector(".tAmt")?.textContent, size.querySelector(".tPer")?.textContent])).toEqual([
+      ["€23.80", "a month"], ["€59.50", "a month"], ["€238.00", "a month"]
     ]);
-    // Right under it, in the small note style: our price and the tax apart, with the rate and the country.
-    expect(cards.map((card) => card.querySelector(".pricingPrice + .pricingNote")?.textContent ?? null)).toEqual([
-      null, "€20.00 + €3.80 MwSt. (19%, Germany)", "€50.00 + €9.50 MwSt. (19%, Germany)",
-      "€200.00 + €38.00 MwSt. (19%, Germany)"
+    expect(plans?.querySelector('[data-plan="FREE"] .frAmt')?.textContent).toBe("€0.00 a month");
+    // Under it, in the small note style: our price and the tax apart, with the rate and the country.
+    expect(["plus", "pro", "max"].map((id) => plans?.querySelector(`.pv-${id}.pNote`)?.textContent)).toEqual([
+      "€20.00 + €3.80 MwSt. (19%, Germany)", "€50.00 + €9.50 MwSt. (19%, Germany)", "€200.00 + €38.00 MwSt. (19%, Germany)"
     ]);
     expect(plans?.textContent).not.toMatch(/plus tax/u);
-    // The plan names are level 3 under the closing's level 2 title.
-    expect(cards.map((card) => card.querySelector("h3")?.textContent)).toEqual(["Free", "Plus", "Pro", "Max"]);
+    // Each size is a choice named by its plan, and each leads to its own checkout.
+    expect(sizes.map((size) => [size.querySelector('input[type="radio"]') !== null, size.querySelector(".tName")?.textContent]))
+      .toEqual([[true, "Plus"], [true, "Pro"], [true, "Max"]]);
+    expect([...(plans?.querySelectorAll("a.go") ?? [])].map((link) => link.getAttribute("href")))
+      .toEqual(["/checkout?plan=PLUS", "/checkout?plan=PRO", "/checkout?plan=MAX"]);
+    // Free is level 3 under the plans' level 2 title.
+    expect(plans?.querySelector('article[data-plan="FREE"] h3')?.textContent).toBe("Free");
     expect(plans?.querySelector("h2")).toBeNull();
-    // The title, then the plans, then the CTA.
-    expect(precedes(pricing?.querySelector("#landing-pricing-title"), plans)).toBe(true);
-    expect(pricing?.querySelector(".lpClosingLede")).toBeNull();
-    expect(precedes(plans, pricing?.querySelector("a.lpCtaClosing"))).toBe(true);
-    // With plans on sale, free questions are published: the closing says so, once, under the price line.
-    const publicNotes = [...(pricing?.querySelectorAll(".lpPublicNote") ?? [])];
-    expect(publicNotes.map((note) => note.textContent)).toEqual(["Free questions are public"]);
-    expect(precedes(pricing?.querySelector("#pricing"), publicNotes[0])).toBe(true);
-    expect(plans?.textContent).toContain(billingEnglish["billing.pricing.currencyNote"]);
-    // A visitor priced by their connection is asked for no place here, and the read names none.
-    expect(plans?.querySelector("[data-pricing-place]")).toBeNull();
+    expect(precedes(pricing?.querySelector("#plans-title"), plans)).toBe(true);
+    // The method, then the plans, then the closing and its CTA.
+    expect(precedes(document.querySelector('[data-landing-section="method"]'), pricing)).toBe(true);
+    expect(precedes(plans, document.querySelector('[data-landing-section="closing"] a#cta2'))).toBe(true);
+    // With plans on sale, free questions are published: Free says so.
+    expect(plans?.querySelector('article[data-plan="FREE"]')?.textContent).toContain("Free questions and their debates are public.");
+    expect(pricing?.textContent).toContain(billingEnglish["billing.pricing.currencyNote"]);
+    // A visitor priced by their connection finds that country chosen in the place form above the plans (build/landing
+    // keeps the form, to change the place), and the read names none.
+    const form = plans?.querySelector("form[data-pricing-place]");
+    expect(precedes(form, plans?.querySelector("[data-pricing-cards]"))).toBe(true);
+    expect(form?.querySelector<HTMLSelectElement>('select[name="country"]')?.value).toBe("DE");
     expect(routeMocks.getBillingPlans).toHaveBeenCalledWith();
   });
 
   it("asks for the place above the cards while they cannot be priced, and prices them here once it is chosen", async () => {
-    // PROPERTY: with no priced place the paid cards name no price and say what they need; the pricing page's
-    // place form stands above them and sends the place back to the landing's own cards, never to another page.
+    // PROPERTY: with no priced place the paid sizes name no price and say what they need; the pricing page's
+    // place form stands above them and sends the place back to the landing's own plans, never to another page.
     routeMocks.getBillingPlans.mockResolvedValueOnce({
       currency: "USD", place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, tax: null,
       plans: GERMANY_PLANS.plans.map((plan) => ({ ...plan, total_price: null }))
     });
     const unpriced = (await renderRoute(null)).querySelector("[data-landing-plans]");
     const form = unpriced?.querySelector("form[data-pricing-place]");
-    expect(form?.getAttribute("action")).toBe("/#plans");
+    expect(form?.getAttribute("action")).toBe("/#pricing");
     expect(form?.getAttribute("method")).toBe("get");
-    expect(unpriced?.getAttribute("id")).toBe("plans");
+    expect(unpriced?.closest("section")?.getAttribute("id")).toBe("pricing");
     expect(precedes(form, unpriced?.querySelector("[data-pricing-cards]"))).toBe(true);
-    const paid = [...(unpriced?.querySelectorAll('article:not([data-plan="FREE"])') ?? [])];
+    const paid = [...(unpriced?.querySelectorAll("[data-pricing-cards] .tile[data-plan]") ?? [])];
     expect(paid.length).toBe(3);
-    for (const card of paid) {
-      expect(card.querySelector(".pricingPrice")?.textContent).toBe(billingEnglish["billing.pricing.chooseCountry"]);
+    for (const size of paid) expect(size.querySelector(".tAmt")).toBeNull();
+    for (const id of ["plus", "pro", "max"]) {
+      expect(unpriced?.querySelector(`.pv-${id}.pNote`)?.textContent).toBe(billingEnglish["billing.pricing.chooseCountry"]);
     }
     expect(unpriced?.querySelector("[data-pricing-cards]")?.textContent).not.toMatch(/\$20\.00|\$50\.00|\$200\.00/u);
 
@@ -604,10 +623,9 @@ describe("T9-C4 landing content", () => {
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
     const chosen = (await renderRoute(null, { country: "DE" })).querySelector("[data-landing-plans]");
     expect(routeMocks.getBillingPlans).toHaveBeenCalledWith({ country: "DE" });
-    expect(chosen?.querySelector('article[data-plan="PLUS"] .pricingPrice')?.textContent).toBe("€23.80 a month");
-    expect(chosen?.querySelector('article[data-plan="PLUS"] .pricingPrice + .pricingNote')?.textContent)
-      .toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
-    expect(chosen?.querySelector("form[data-pricing-place]")?.getAttribute("action")).toBe("/#plans");
+    expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€23.80");
+    expect(chosen?.querySelector(".pv-plus.pNote")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(chosen?.querySelector("form[data-pricing-place]")?.getAttribute("action")).toBe("/#pricing");
     routeMocks.getBillingPlans.mockClear();
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
     await renderRoute(null, { country: "US", postal_code: "75201" });
@@ -615,11 +633,11 @@ describe("T9-C4 landing content", () => {
   });
 
   it("shows no plan cards while billing is off or the plans cannot be read", async () => {
-    // PROPERTY: with nothing to sell (the route's 404) or no answer, the closing keeps its title, CTA
-    // and price line, and invents no plan.
-    const off = (await renderRoute(null)).querySelector('[data-landing-section="pricing"]');
-    expect(off?.querySelector("[data-landing-plans]")).toBeNull();
-    expect(off?.querySelector("a.lpCtaClosing")).not.toBeNull();
+    // PROPERTY: with nothing to sell (the route's 404) or no answer, the page keeps its closing, CTA and price line,
+    // and invents no plan.
+    const off = await renderRoute(null);
+    expect(off.querySelector("[data-landing-plans]")).toBeNull();
+    expect(off.querySelector('[data-landing-section="closing"] a#cta2')).not.toBeNull();
     routeMocks.getBillingPlans.mockRejectedValueOnce(new Error("upstream down"));
     const failed = (await renderRoute(null)).querySelector('[data-landing-section="pricing"]');
     expect(failed?.querySelector("[data-landing-plans]")).toBeNull();
@@ -633,29 +651,33 @@ describe("T9-C4 landing content", () => {
     const document = await renderRoute(null);
     const hero = document.querySelector('[data-landing-section="hero"]');
     const method = document.querySelector('[data-landing-section="method"]');
-    const pricing = document.querySelector('[data-landing-section="pricing"]');
+    const closing = document.querySelector('[data-landing-section="closing"]');
 
     // The hero lede is the first two sentences of the V4 ask page's promise (v4.ask.promise) with
     // "Ask a question." in front, and what the visitor gets. It is the hero's only paragraph beside the example.
-    expect(hero?.querySelector(".lpLede")?.textContent).toBe(
+    expect(hero?.querySelector(".row > .lede")?.textContent).toBe(
       "Ask a question. Several AIs from different companies argue it from all sides. You get a plain answer."
     );
-    expect(hero?.querySelector("h1")?.textContent).toBe("See what holds up.");
-    // The simpler landing (2026-11-25): no eyebrow, no facts bar, no method lede, no closing lede.
+    // The headline is read once: its letters are drawn for sight only.
+    expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Good questions deserve more than one answer.");
+    for (const drawn of hero?.querySelectorAll("h1 > :not(.sr)") ?? []) expect(drawn.getAttribute("aria-hidden")).toBe("true");
     for (const gone of ["Several AIs, one plain answer", "Each point shows whether a second AI agreed"]) {
       expect(hero?.textContent, gone).not.toContain(gone);
     }
     expect(method?.querySelector("h2")?.textContent).toBe("Four steps, from your question to your report.");
-    expect(method?.textContent).not.toContain("You choose what the AIs look into, and you can dig into any point.");
-    expect(pricing?.querySelector("h2")?.textContent).toBe("Good questions deserve more than one answer.");
-    expect(pricing?.textContent).not.toContain("Ask one question.");
-    expect(pricing?.textContent).not.toMatch(/minute/iu);
-    // The closing keeps the short AI notice and its link to the full text.
-    const aiNotice = pricing?.querySelector("#ai-transparency");
+    // build/landing (2026-11-27) gives the method its lede back.
+    expect(method?.querySelector(".secLede")?.textContent).toBe("You choose what the AIs look into, and you can dig into any point.");
+    expect(closing?.querySelector("h2")?.textContent).toBe("Why Dialectical Engine and not a single model subscription?");
+    expect(closing?.textContent).not.toContain("Ask one question.");
+    expect(closing?.textContent).not.toMatch(/minute/iu);
+    // The page keeps the short AI notice and its link to the full text, after the closing and before the footer.
+    const aiNotice = document.querySelector("#ai-transparency");
     expect(aiNotice?.textContent).toContain("Dialectical Engine is an AI system.");
     expect(aiNotice?.querySelector('a[href="/ai-transparency"]')?.textContent).toBe("How we label AI content");
+    expect(precedes(closing, aiNotice)).toBe(true);
+    expect(precedes(aiNotice, document.querySelector("footer.siteFooterFull"))).toBe(true);
     // None of the older product's promises is left on the landing.
-    const landing = document.querySelector(".lpRoot")?.textContent ?? "";
+    const landing = document.querySelector(".de")?.textContent ?? "";
     for (const retired of ["You argue", "Four turns", "turn is scored", "Five frontier models", "Verdict with receipts",
       "No audience", "weakest joint", "Take one round", "Start a round"]) {
       expect(landing, retired).not.toContain(retired);
@@ -669,14 +691,14 @@ describe("T9-C4 landing content", () => {
     const document = await renderRoute(null);
     const hero = document.querySelector('[data-landing-section="hero"]');
     const links = [...(hero?.querySelectorAll("a") ?? [])];
-    // The CTA carries a trailing arrow glyph, so compare the label itself.
+    // The CTA carries its three states' labels (build/landing ctaHtml), so compare the one it shows at rest.
     const label = (link: Element): string =>
-      (link.textContent ?? "").replace("→", "").trim();
+      (link.querySelector('.lbl[data-s="idle"]')?.textContent ?? link.textContent ?? "").replace("→", "").trim();
     const primary = links.find((link) => label(link) === "Ask a question");
 
     expect(primary).toBeDefined();
     expect(primary?.getAttribute("href")).toBe("/login?next=%2Fv4");
-    expect(hero?.querySelector(".lpCtaGhost")).toBeNull();
+    expect(hero?.querySelectorAll("a.cta")).toHaveLength(1);
     expect(links.find((link) => label(link) === "Read a scored transcript")).toBeUndefined();
   });
 
@@ -685,9 +707,9 @@ describe("T9-C4 landing content", () => {
     // document moved it out of the method split) and uses the same encoded
     // /v4 auth-entry contract as the other primaries.
     const document = await renderRoute(null);
-    const closing = document.querySelector('[data-landing-section="pricing"]');
+    const closing = document.querySelector('[data-landing-section="closing"]');
     const primary = [...(closing?.querySelectorAll("a") ?? [])]
-      .find((link) => (link.textContent ?? "").replace("→", "").trim() === "Ask a question");
+      .find((link) => (link.querySelector('.lbl[data-s="idle"]')?.textContent ?? "").trim() === "Ask a question");
 
     expect(primary).toBeDefined();
     expect(primary?.getAttribute("href")).toBe("/login?next=%2Fv4");

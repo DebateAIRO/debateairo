@@ -1,7 +1,8 @@
 import { AuthCatalogProvider } from '@/components/AuthShell';
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
+import { Fira_Sans, Piazzolla } from "next/font/google";
+import { Suspense } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
 import { TopBar } from "@/components/TopBar";
 import { NewVersionNote } from "@/components/NewVersionNote";
@@ -11,6 +12,7 @@ import { SupportConversationGuard } from "@/components/support/SupportConversati
 import { ConsentCatalogProvider } from "@/components/consent/useConsentCatalog";
 import { cookies } from "next/headers";
 import { lineFooterBilling } from "@/lib/billing/footerBilling";
+import { readSessionCookie } from "@/lib/serverApi";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { getLocale, isLocale, LOCALE_COOKIE, type LocaleCode } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
@@ -18,54 +20,59 @@ import { t } from "@/lib/i18n/translate";
 import { inventoryCopy } from "@/lib/legal/pages";
 import { loadLegalDocument } from "@/lib/legal/server";
 import { NONCE_REQUEST_HEADER } from "../content-security-policy.mjs";
-import "./globals.css";
-import "./language-switcher.css";
-import "./legal.css";
-import "./billing.css";
-import "./security-confirmation.css";
-import "./data-export.css";
+import "./design/tokens.css";
+import "./design/app.css";
+import "./design/base.css";
+import "./design/shell.css";
+/* each group of screens' own classes, copied from its design module (build/app/screens/*.js) */
+import "./design/screens/10-ask.css";
+import "./design/screens/12-map.css";
+import "./design/screens/15-classic.css";
+import "./design/screens/18-public-help.css";
+import "./design/screens/20-lists-report.css";
+import "./design/screens/22-report.css";
+import "./design/screens/25-gates.css";
+import "./design/screens/30-auth.css";
+import "./design/screens/40-settings.css";
+import "./design/screens/45-plans.css";
+import "./design/screens/50-legal.css";
+import "./design/screens/60-staff.css";
+import "./design/screens/70-consent.css";
+import "./design/screens/95-help-widget.css";
+import { LiveCards } from "@/components/ui/live";
 import { DocumentTitle } from "@/components/DocumentTitle";
 import { FocusGuard } from "@/components/FocusGuard";
 import { SkipLink } from "@/components/SkipLink";
 
 /*
- * Design Document v2: Bricolage Grotesque is the display face (headings, the wordmark, the question and answer text) and
- * Instrument Sans is the text face; the labels that used to be mono (eyebrows, counts, codes) are set in the text face
- * too, so there is no third family. Bricolage keeps its optical-size axis, as the design does.
- *
- * V4 review ask-f21: only the faces a first screen paints with are preloaded, so the browser stops warning "preloaded but
- * not used" on every load: the upright display and body faces. The italic body face still loads when a page first uses
- * it (display: swap). It is its own loader so it can skip the preload: next/font keeps the family's real name in its
- * @font-face rules (it hashes only class names), so the italic rules join the same "Instrument Sans" family the variable
- * names, and italic text keeps its true italic. Bricolage Grotesque has no italic.
- *
- * The two preloaded faces preload their Latin Extended part too: Romanian's ă, ș and ț are there, not in the basic Latin
- * part, so a Romanian page would otherwise draw them late, in the fallback face, on a first visit. next/font serves every
- * part either way (`subsets` only chooses which files are preloaded), so the italic face, which preloads nothing, is left as
- * it is.
+ * The redesign's two faces (build/app/app.css): Piazzolla for what is said (page titles, questions, answers) and Fira Sans
+ * for the interface. Only the faces a first screen paints with are preloaded, Latin Extended included, so Romanian's
+ * ă, ș and ț are drawn in the right face on a first visit. app/design/tokens.css names them --f-head and --f-ui, with the
+ * Noto faces after them for the scripts these two do not cover.
  */
-const display = Bricolage_Grotesque({
+const display = Piazzolla({
   subsets: ["latin", "latin-ext"],
   axes: ["opsz"],
   style: ["normal"],
-  variable: "--font-bricolage",
+  variable: "--font-piazzolla",
   display: "swap"
 });
 
-const sans = Instrument_Sans({
+const sans = Fira_Sans({
   subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600", "700"],
   style: ["normal"],
-  variable: "--font-instrument",
+  variable: "--font-fira",
   display: "swap"
 });
 
-const sansItalic = Instrument_Sans({
-  subsets: ["latin"],
-  style: ["italic"],
-  variable: "--font-instrument-italic",
-  display: "swap",
-  preload: false
-});
+/**
+ * What the server sees of the session: a session cookie of the right shape, or none. The top bar draws the signed-in or
+ * the signed-out bar from it on the first paint (no empty bar that fills in), and its own read confirms it.
+ */
+async function requestSession(): Promise<"IN" | "OUT"> {
+  return readSessionCookie(await cookies()) === null ? "OUT" : "IN";
+}
 
 async function requestLocale(): Promise<LocaleCode> {
   const cookieLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
@@ -84,6 +91,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await requestLocale();
+  const session = await requestSession();
   const localeDefinition = getLocale(locale);
   // Started first, so the one-line footer's plans read (at most one a minute) runs beside the catalogue loads.
   const lineBilling = lineFooterBilling();
@@ -112,7 +120,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html
       lang={locale}
       dir={localeDefinition.dir}
-      className={`${display.variable} ${sans.variable} ${sansItalic.variable}`}
+      className={`${display.variable} ${sans.variable}`}
       suppressHydrationWarning
     >
       <head>
@@ -129,21 +137,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           }}
         />
       </head>
-      <body
-        suppressHydrationWarning
-        style={{
-          fontFamily:
-            'var(--font-sans), "Noto Sans", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans Devanagari", "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", sans-serif'
-        }}
-      >
+      <body suppressHydrationWarning>
         <I18nProvider locale={locale} catalog={sharedCatalog}>
           <ConsentCatalogProvider catalog={consent}>
             <LegalDocumentsProvider locale={locale} privacy={privacy} terms={terms}>
-              <div className="appShell">
+              {/* The design's page root (kit.root): the two faint lights of the ground are drawn on it (app/design/app.css). */}
+              <div className="appShell page" data-app-root="1">
                 {/* First in the Tab order: lets a keyboard or screen-reader user pass the bar, and on a page that draws its
                     own header, that header too (components/SkipLink.tsx). */}
                 <SkipLink>{t(chrome, "chrome.skipToContent")}</SkipLink>
-                <TopBar />
+                <Suspense fallback={null}>
+                  <TopBar sessionHint={session} pricing={(await lineBilling).billingOn} />
+                </Suspense>
                 {/* Side-by-side C13: an old open page learns a newer version is out; one quiet line, never a block. */}
                 <NewVersionNote />
                 {/* The one main landmark for every page; pages render divs inside it. */}
@@ -156,6 +161,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <DocumentTitle brand="Dialectical Engine" />
                 {/* Keyboard audit, 12 Nov: a control switched off or removed under focus never drops focus to the page. */}
                 <FocusGuard />
+                {/* Cards learn where the pointer is, so their threads meet there (build/app/gen.js liveJs). */}
+                <LiveCards />
                 {/* The one polite live region every page shares (see components/Toast.tsx). */}
                 <div id="app-announcer" className="srOnly" role="status" aria-live="polite" />
               </div>

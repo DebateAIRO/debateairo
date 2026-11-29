@@ -71,5 +71,12 @@
   "support.aiBanner": "Відповіді створює ШІ; вони мають машинозчитуване маркування й можуть бути помилковими.",
   "support.cookiePreferences": "Файли cookie, які ми зберігаємо",
   "support.recoverAccount": "Відновити обліковий запис",
-  "support.countryUnavailable": "Dialectical Engine поки що недоступний у вашій країні."
+  "support.countryUnavailable": "Dialectical Engine поки що недоступний у вашій країні.",
+  "support.docsGuide": "Документація, посібник із продукту",
+  "support.youAsked": "Ви запитали:",
+  "support.viewSourceNamed": "Переглянути джерело: {source}",
+  "support.helpUnavailableTitle": "Довідку не вдалося завантажити.",
+  "support.helpUnavailableText": "Перезавантажте сторінку, щоб спробувати ще раз.",
+  "support.writing": "Пишеться відповідь",
+  "support.replyWaiting": "На вас чекає відповідь"
 }

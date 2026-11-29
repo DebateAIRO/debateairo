@@ -71,5 +71,12 @@
   "support.aiBanner": "Vastused on tehisintellekti loodud, masinloetavalt märgistatud ja võivad olla valed.",
   "support.cookiePreferences": "Küpsised, mida salvestame",
   "support.recoverAccount": "Taasta konto",
-  "support.countryUnavailable": "Dialectical Engine ei ole teie riigis veel saadaval."
+  "support.countryUnavailable": "Dialectical Engine ei ole teie riigis veel saadaval.",
+  "support.docsGuide": "Dokumentatsioon, tootejuhend",
+  "support.youAsked": "Te küsisite:",
+  "support.viewSourceNamed": "Kuva allikas: {source}",
+  "support.helpUnavailableTitle": "Abisisu laadimine ebaõnnestus.",
+  "support.helpUnavailableText": "Laadige leht uuesti ja proovige veel kord.",
+  "support.writing": "Vastust kirjutatakse",
+  "support.replyWaiting": "Vastus ootab"
 }

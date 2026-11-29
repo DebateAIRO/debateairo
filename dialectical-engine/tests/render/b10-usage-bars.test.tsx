@@ -52,11 +52,12 @@ describe("UsageBars", () => {
         { scope: "PERSON_MONTH", percent: 15, resets_at: RESET }
       ]
     }) });
-    expect(container.querySelector(".usageLine")?.textContent).toBe("Today 40% · This week 22% · This month 15%");
+    // The one sentence a screen reader hears for the whole state (the design writes its parts with commas).
+    expect(container.querySelector(".st-usage > p.sr")?.textContent).toBe("Today 40%, This week 22%, This month 15%");
     const meters = [...container.querySelectorAll('[role="meter"]')];
     expect(meters.map((meter) => [meter.getAttribute("aria-label"), meter.getAttribute("aria-valuenow")]))
       .toEqual([["Today", "40"], ["This week", "22"], ["This month", "15"]]);
-    expect([...container.querySelectorAll(".usageReset")].map((line) => line.textContent))
+    expect([...container.querySelectorAll(".st-use > p.sm.mut")].map((line) => line.textContent))
       .toEqual([`Resets ${resets}`, `Resets ${resets}`, `Resets ${resets}`]);
     expect(container.textContent).not.toMatch(/\$|USD/u);
   });
@@ -65,7 +66,7 @@ describe("UsageBars", () => {
     const container = await mount({ getBillingUsage: async () => ({
       plan_id: "FREE", windows: [{ scope: "PERSON_MONTH", percent: 55, resets_at: RESET }]
     }) });
-    expect(container.querySelector(".usageLine")?.textContent).toBe("This month 55%");
+    expect(container.querySelector(".st-usage > p.sr")?.textContent).toBe("This month 55%");
     expect(container.querySelectorAll('[role="meter"]')).toHaveLength(1);
   });
 
@@ -74,7 +75,7 @@ describe("UsageBars", () => {
       plan_id: "FREE", windows: [{ scope: "PERSON_MONTH", percent: 110, resets_at: RESET }]
     }) });
     expect(container.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("110");
-    expect((container.querySelector(".usageFill") as HTMLElement).style.width).toBe("100%");
+    expect((container.querySelector(".st-bar > i") as HTMLElement).style.width).toBe("100%");
   });
 
   it("shows nothing when billing is off (404) or the read fails", async () => {
@@ -83,7 +84,7 @@ describe("UsageBars", () => {
       {}
     ]) {
       const container = await mount(client);
-      expect(container.querySelector(".usageBars")).toBeNull();
+      expect(container.querySelector("[data-usage-bars]")).toBeNull();
       await act(async () => root!.unmount());
       root = null;
       document.body.replaceChildren();
@@ -94,7 +95,7 @@ describe("UsageBars", () => {
     const container = await mount({ getBillingUsage: async () => ({
       plan_id: "FREE", windows: [{ scope: "PERSON_MONTH", percent: 5, resets_at: RESET }]
     }) }, "ro");
-    expect(container.querySelector(".usageLine")?.textContent).toBe(billing("ro")["billing.usage.lineFree"]!.replace("{monthPct}", "5"));
+    expect(container.querySelector(".st-usage > p.sr")?.textContent).toBe(billing("ro")["billing.usage.lineFree"]!.replace("{monthPct}", "5"));
   });
 
   it("tells its page the plan it read (the second source of /new's decided plan), and nothing when the read fails", async () => {

@@ -71,5 +71,12 @@
   "support.aiBanner": "답변은 AI가 생성하고 기계 판독 가능 표시가 있으며 틀릴 수 있습니다.",
   "support.cookiePreferences": "저장하는 쿠키",
   "support.recoverAccount": "계정 복구",
-  "support.countryUnavailable": "Dialectical Engine는 아직 해당 국가에서 이용할 수 없습니다."
+  "support.countryUnavailable": "Dialectical Engine는 아직 해당 국가에서 이용할 수 없습니다.",
+  "support.docsGuide": "문서, 제품 가이드",
+  "support.youAsked": "질문:",
+  "support.viewSourceNamed": "출처 보기: {source}",
+  "support.helpUnavailableTitle": "도움말을 불러오지 못했습니다.",
+  "support.helpUnavailableText": "페이지를 새로고침하여 다시 시도하세요.",
+  "support.writing": "답변 작성 중",
+  "support.replyWaiting": "답변이 도착했습니다"
 }

@@ -14,6 +14,10 @@ import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer,
   settle, unmountMap
 } from "./v4-debate-harness.js";
+import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
+
+/** The redesign draws the leaf's arrow as an icon: its words are the catalogue's without the "›". */
+const CHOOSE_WHAT = arrowless(CATALOG["v4.dig.chooseWhat"]!);
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -44,8 +48,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const heading = (): HTMLElement | null => panel()?.querySelector<HTMLElement>(".v4PanelH2") ?? null;
-const notes = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".v4Undo")];
+const heading = (): HTMLElement | null => panel()?.querySelector<HTMLElement>(".m4PanelH2") ?? null;
+const notes = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4Undo")];
 
 /** Presses a button the way a keyboard does: it has focus, then the click (no pointer detail). */
 async function press(button: HTMLElement): Promise<void> {
@@ -79,11 +83,11 @@ describe("V4B-F5: the run's \"Your question\" crumb takes the panel away", () =>
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(1600, runId);
-    await press(page().querySelector<HTMLElement>("[data-path-card='b1'] .v4PathCardMain")!);
+    await press(page().querySelector<HTMLElement>("[data-path-card='b1'] .m4PathCardMain")!);
     expect(document.activeElement).toBe(heading());
     await press(buttonNamed(CATALOG["v4.panel.crumbRoot"]!, panel()));
-    expect(page().querySelector(".v4DebPanelCol")).toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4DebMapCol .v4MapRoot"));
+    expect(page().querySelector(".m4DebPanelCol")).toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4DebMapCol .m4MapRoot"));
   });
 });
 
@@ -138,16 +142,16 @@ describe("V4B-F2: a \"Show me\" with several stops", () => {
 
   it("from the ready note: the note goes and focus is on the tour's Next", async () => {
     await twoDigsFinish();
-    const note = page().querySelector<HTMLElement>(".v4ReadyNote")!;
+    const note = page().querySelector<HTMLElement>(".m4ReadyNote")!;
     await press(buttonNamed(CATALOG["v4.ready.showMe"]!, note));
-    expect(page().querySelector(".v4ReadyNote")).toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4TourBar .v4TourNext"));
+    expect(page().querySelector(".m4ReadyNote")).toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4TourBar .m4TourNext"));
   });
 
   it("from the changes bar: focus is on the tour's Next", async () => {
     await twoDigsFinish();
-    await press(buttonNamed(CATALOG["v4.ready.showMe"]!, page().querySelector<HTMLElement>(".v4DigsDidNews")!));
-    expect(document.activeElement).toBe(page().querySelector(".v4TourBar .v4TourNext"));
+    await press(buttonNamed(CATALOG["v4.ready.showMe"]!, page().querySelector<HTMLElement>(".m4DigsDidNews")!));
+    expect(document.activeElement).toBe(page().querySelector(".m4TourBar .m4TourNext"));
   });
 });
 
@@ -169,7 +173,7 @@ describe("the map's dig note", () => {
   it("V4C-5: \"See it\" opens the dig with focus on the panel heading", async () => {
     await startedDig();
     await press(buttonNamed(CATALOG["v4.dig.seeIt"]!, notes()[0]!));
-    expect(panel().classList.contains("v4Panel-dig")).toBe(true);
+    expect(panel().classList.contains("m4Panel-dig")).toBe(true);
     expect(document.activeElement).toBe(heading());
   });
 
@@ -206,19 +210,19 @@ describe("V4B-M2: \"Choose what to dig ›\" on the map", () => {
       children: [{ parent_run_id: runId, child_run_id: crypto.randomUUID(), places: ["path:n-mix"], mode: "quick", created_at: "2026-10-30T10:00:00.000Z" }]
     };
     await mountMap(1600, runId);
-    const more = branch(PATHS.mix).querySelector<HTMLButtonElement>(":scope > .v4MapLeaves > .v4MapLeafMore > .v4MapMore[aria-expanded=\"false\"]");
+    const more = branch(PATHS.mix).querySelector<HTMLButtonElement>(":scope > .m4MapLeaves > .m4MapLeafMore > .m4MapMore[aria-expanded=\"false\"]");
     if (more !== null) await click(more);
-    expect(buttonsNamed(CATALOG["v4.dig.chooseWhat"]!, branch(PATHS.mix))).toHaveLength(1);
-    await press(buttonNamed(CATALOG["v4.dig.chooseWhat"]!, branch(PATHS.mix)));
-    expect(panel().classList.contains("v4Panel-path")).toBe(true);
-    expect(document.activeElement).toBe(panel().querySelector(".v4Sugs"));
+    expect(buttonsNamed(CHOOSE_WHAT, branch(PATHS.mix))).toHaveLength(1);
+    await press(buttonNamed(CHOOSE_WHAT, branch(PATHS.mix)));
+    expect(panel().classList.contains("m4Panel-path")).toBe(true);
+    expect(document.activeElement).toBe(panel().querySelector(".m4Sugs"));
   });
 });
 
 describe("V4B-V1: the phone's pinned where-bar says its height to the window's scroll padding", () => {
   it("sets --v4-where-room on the page root while it is drawn, and takes it away after", async () => {
     const measured = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return { height: this.classList.contains("v4WhereBar") ? 71.2 : 0, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      return { height: this.classList.contains("m4WhereBar") ? 71.2 : 0, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
     });
     await mountMap(375, crypto.randomUUID(), "n-smr");
     expect(document.documentElement.style.getPropertyValue("--v4-where-room")).toBe("72px");

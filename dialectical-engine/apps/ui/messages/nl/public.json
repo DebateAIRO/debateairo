@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Openbaar debat · door {author} · gepubliceerd op {date}",
   "public.badges.heading": "Labels",
   "public.residualObjections.heading": "Resterende bezwaren",
   "public.overview.verdictUnavailable": "OORDEEL NIET BESCHIKBAAR",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "In het debat zelf, bij {pointer}",
   "public.moderation.place.UPDATE": "In een bijdrage, bij {pointer}",
   "public.moderation.place.REPORT": "In een verslag, bij {pointer}",
-  "public.moderation.routes": "Om deze beslissing aan te vechten, beantwoordt u onze e-mail of schrijft u binnen zes maanden naar office@dezbatere.ro: een persoon die er niet bij betrokken was, zal haar beoordelen. U kunt zich ook wenden tot een gecertificeerd orgaan voor buitengerechtelijke geschillenbeslechting of tot de rechter."
+  "public.moderation.routes": "Om deze beslissing aan te vechten, beantwoordt u onze e-mail of schrijft u binnen zes maanden naar office@dezbatere.ro: een persoon die er niet bij betrokken was, zal haar beoordelen. U kunt zich ook wenden tot een gecertificeerd orgaan voor buitengerechtelijke geschillenbeslechting of tot de rechter.",
+  "public.header.byline": "Openbaar debat, door {author}, gepubliceerd op {date}"
 }

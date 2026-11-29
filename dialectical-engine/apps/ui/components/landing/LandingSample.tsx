@@ -1,113 +1,84 @@
-import type { CSSProperties, JSX } from "react";
-import { exchangeCards, resolution } from "./cards";
+import type { JSX } from "react";
+import type { PublicDebateSummary } from "@debateai/contract";
+import { VoteArrow } from "@/components/ui/kit";
+import { shortVoteCount } from "@/lib/upvoteWords";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { LandingCta } from "./LandingCta";
+import { VERDICT_CHIP } from "./cards";
 
-/* The document's Z-axis cascade: four turns overlapping up the page, each
-   rotated and nudged sideways, alternating transform-origin. */
-function roleKey(role: "REASONING" | "PRO" | "CON"): "home.reasoning" | "home.pro" | "home.con" {
-  return role === "PRO" ? "home.pro" : role === "CON" ? "home.con" : "home.reasoning";
+/*
+ * The closing section (build/landing/gen.js): why this and not one model; the five public debates readers upvoted
+ * most; and the two colours meeting once more at "Ask a question" (motion.mjs startClosing). The five are real: the
+ * public list the library shows, ranked by their upvotes (cards.ts topDebates), each linking to its public page with the
+ * list's own verdict word and its count. The list carries no answer, so no card quotes one. With fewer than five public
+ * debates there is no list, as before.
+ */
+export function LandingSample({ catalog, locale = "en", top = [], priceLineId }: {
+  catalog: MessageCatalog; locale?: string;
+  /** "pricing" while the page shows no plans: the nav's "Pricing" then leads to this line. */
+  priceLineId?: string;
+  /** The five public debates with the most upvotes, most first; none while there are fewer than five. */
+  top?: readonly (PublicDebateSummary & { vote_count: number })[];
+}): JSX.Element {
+  return (
+    <section className="closing" id="start" data-landing-section="closing" aria-labelledby="closing-title">
+      <canvas id="flow2" aria-hidden="true" />
+      <div className="inr closingIn">
+        <h2 className="cTitle" id="closing-title">{t(catalog, "home.landing.closingTitle")}</h2>
+        <p className="lede cLede">{t(catalog, "home.landing.closingLede")}</p>
+        {top.length === 0 ? null : (
+          <div className="top5" data-rv="1" data-landing-top>
+            <div className="topHead">
+              <h3 className="topT" id="top-title">{t(catalog, "home.landing.topTitle")}</h3>
+              <p className="topBy"><span>{t(catalog, "home.landing.topBy")}</span></p>
+            </div>
+            <ol className="topList" aria-labelledby="top-title">
+              {top.map((debate, i) => {
+                const label = debate.verdict ?? debate.floor_verdict ?? null;
+                const chip = label === null ? null : VERDICT_CHIP[label];
+                return (
+                  <li key={debate.public_ref} className={`topItem${i === 0 ? " topLead" : ""}`}>
+                    <span className="topN" aria-hidden="true">{i + 1}</span>
+                    <div className="topBody">
+                      <a className="topQ" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}</a>
+                      <p className="topMeta">
+                        {chip === null
+                          ? <span className="tw t-check">{t(catalog, "home.verdictUnavailable")}</span>
+                          : <span className={`tw ${chip.cls}`}>{t(catalog, chip.key)}</span>}
+                        <span className="voteMark">
+                          <VoteArrow />
+                          <b aria-hidden="true">{shortVoteCount(locale, debate.vote_count)}</b>
+                          <span className="sr">{t(catalog, "home.landing.topVotes", { count: debate.vote_count })}</span>
+                        </span>
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+        <div className="actions cActions">
+          <LandingCta id="cta2" catalog={catalog} />
+        </div>
+        <p className="cFree" id={priceLineId}>{t(catalog, "home.pricingCopyFree")}</p>
+      </div>
+    </section>
+  );
 }
 
-export function LandingSample({ catalog }: { catalog: MessageCatalog }): JSX.Element {
-  const cards = exchangeCards(catalog);
+/** The AI disclosure before the footer: the service is an AI system, with the link to how its content is labelled. */
+export function LandingAiNote({ catalog }: { catalog: MessageCatalog }): JSX.Element {
   return (
-    <section
-      id="transcripts"
-      data-landing-section="sample"
-      aria-labelledby="landing-sample-title"
-      className="lpSection lpExchange"
-    >
-      <div className="lpExchangeHead">
-        <div>
-          <p className="lpEyebrow">{t(catalog, "home.oneRound")}</p>
-          <h2 id="landing-sample-title" className="lpDisplay lpExchangeTitle">
-            {t(catalog, "home.sampleTitle")}
-          </h2>
-        </div>
-        <div className="lpResolution">
-          <p className="lpEyebrow lpEyebrowTight">{t(catalog, "home.resolutionLabel")}</p>
-          <p className="lpResolutionClaim">{resolution(catalog)}</p>
-          <div className="lpLegend">
-            <span>
-              <span className="lpSwatch" data-stance="pro" aria-hidden="true" />
-              {t(catalog, "home.pro")}
-            </span>
-            <span>
-              <span className="lpSwatch" data-stance="con" aria-hidden="true" />
-              {t(catalog, "home.con")}
-            </span>
-            <span>
-              <span className="lpSwatch" data-stance="reasoning" aria-hidden="true" />
-              {t(catalog, "home.reasoning")}
-            </span>
-          </div>
-        </div>
+    <aside className="notice" id="ai-transparency" aria-label={t(catalog, "home.aiDisclosure")}>
+      <div className="inr">
+        <p>
+          {t(catalog, "home.landing.aiNote")}{" "}
+          <a href="/ai-transparency" target="_blank" rel="noopener noreferrer" aria-label={t(catalog, "home.aiLinkLabel")}>
+            {t(catalog, "home.aiLink")}
+          </a>
+        </p>
       </div>
-
-      <div className="lpCascade">
-        {cards.map((card, index) => (
-          <div
-            key={card.turn}
-            className="lpCard"
-            data-stance={card.stance}
-            style={
-              {
-                zIndex: index + 1,
-                marginTop: `${card.mt}px`,
-                transformOrigin: index % 2 === 0 ? "left center" : "right center",
-                "--lp-tf": `rotate(${card.rot}deg) translateX(${card.dx}px)`
-              } as CSSProperties
-            }
-          >
-            {/* outer shell */}
-            <div className="lpCardShell" data-bezel="shell" data-stance={card.stance}>
-              {/* inner core */}
-              <article
-                className="lpCardCore"
-                data-ai-generated="true"
-                data-bezel="core"
-                data-stance={card.stance}
-                aria-label={t(catalog, "home.turnLabel", { turn: card.turn, role: t(catalog, roleKey(card.role)) })}
-              >
-                <span className="lpCardAccent" data-stance={card.stance} aria-hidden="true" />
-                <div className="lpCardHead">
-                  <span className="lpChip lpChipStance" data-stance={card.stance}>
-                    {card.arrow} {t(catalog, roleKey(card.role))}
-                  </span>
-                  <span className="lpChip lpChipBase">{t(catalog, "home.baseScore", { score: card.base })}</span>
-                  <span className="lpChip lpChipStance" data-stance={card.stance}>
-                    {t(catalog, "home.finalScore", { score: card.final })}
-                  </span>
-                  <span className="lpSpacer" />
-                  <span className="lpChip lpChipModel" data-model={card.authorKey}>
-                    <span className="lpDot" data-model={card.authorKey} aria-hidden="true" />
-                    {card.author}
-                  </span>
-                </div>
-                <p className="lpCardClaim">{card.text}</p>
-                <div className="lpCardFoot">
-                  <span
-                    className="lpChip lpChipReview"
-                    data-review={card.review === "DISPUTED" ? "dispute" : "agree"}
-                  >
-                    {t(catalog, card.review === "DISPUTED" ? "home.reviewDisputedBy" : "home.reviewAgreedBy")}
-                  </span>
-                  <span className="lpChip lpChipReviewer">
-                    <span className="lpDot lpDotHalo" data-model={card.reviewerKey} aria-hidden="true" />
-                    {card.reviewer}
-                  </span>
-                  <span className="lpSpacer" />
-                  <span className="lpTurn">{t(catalog, "home.turn", { turn: card.turn })}</span>
-                </div>
-              </article>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <p className="lpExchangeCoda">
-        {t(catalog, "home.sampleCoda")}
-      </p>
-    </section>
+    </aside>
   );
 }

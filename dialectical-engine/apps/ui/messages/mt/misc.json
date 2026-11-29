@@ -118,5 +118,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "X’jista’ jaqleb dan",
   "misc.model.houseUnavailable": "Żviluppatur tal-mudell mhux irreġistrat",
   "misc.model.noRecordedHouse": "Ma huwa rreġistrat ebda żviluppatur tal-mudell għal dan l-argument.",
-  "misc.scoring.unavailable": "L-interfaċċa tal-punteġġi mhijiex disponibbli."
+  "misc.scoring.unavailable": "L-interfaċċa tal-punteġġi mhijiex disponibbli.",
+  "misc.staff.onThisPage": "F'din il-paġna",
+  "misc.staff.yourAccess": "L-aċċess tiegħek",
+  "misc.staff.whoMayBuy": "Min jista' jixtri",
+  "misc.staff.openBelow": "Miftuħ hawn taħt",
+  "misc.staff.queue": "Talbiet jistennew, l-eqdem l-ewwel",
+  "misc.staff.auditEvent": "Avveniment",
+  "misc.staff.auditWhen": "Meta",
+  "misc.staff.auditNotification": "Notifika"
 }

@@ -70,7 +70,7 @@ describe("NETOPIA's check: billing on with every country closed for payment, on 
       const document = await page(render);
       const footer = document.querySelector("footer.siteFooterFull");
       expect(footer, path).not.toBeNull();
-      const marks = [...footer!.querySelectorAll('.siteFooterMarks[role="group"] img')];
+      const marks = [...footer!.querySelectorAll('.marks[role="group"] img')];
       expect(marks.map((image) => [image.getAttribute("src"), image.getAttribute("alt")]), path).toEqual([
         ["/payment-marks/visa.svg", "Visa"], ["/payment-marks/mastercard.svg", "Mastercard"]
       ]);
@@ -80,13 +80,16 @@ describe("NETOPIA's check: billing on with every country closed for payment, on 
 
   it("billing on with every country closed: /pricing shows the four plans with their prices and the way to each", async () => {
     const document = await page(() => PricingPage({}));
-    expect([...document.querySelectorAll("[data-plan]")].map((card) => card.getAttribute("data-plan"))).toEqual(["FREE", "PLUS", "PRO", "MAX"]);
-    const plus = document.querySelector('[data-plan="PLUS"]')!;
-    expect(plus.querySelector(".pricingPrice")?.textContent).toBe("$23.80 a month");
-    expect(plus.querySelector(".pricingPrice + .pricingNote")?.textContent).toBe("$20.00 + $3.80 MwSt. (19%, Germany)");
-    expect(plus.querySelector("a")?.getAttribute("href")).toBe("/checkout?plan=PLUS");
-    expect(document.querySelector('[data-plan="PRO"]')?.textContent).toContain("$59.50 a month");
-    expect(document.querySelector('[data-plan="MAX"]')?.textContent).toContain("$238.00 a month");
+    // The design (45-plans.js Pricing): the three paid sizes on one slab, each with its own quota line, split and
+    // button, then Free under it.
+    expect([...document.querySelectorAll("[data-plan]")].map((card) => card.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX", "FREE"]);
+    const amount = (id: string) => document.querySelector(`.pl-tile[data-plan="${id}"] .pl-tAmt`)?.textContent;
+    expect(amount("PLUS")).toBe("$23.80");
+    expect(document.querySelector('.pl-tile[data-plan="PLUS"] .pl-tPer')?.textContent).toBe("a month");
+    expect(document.querySelector(".pl-v-PLUS .pl-split")?.textContent).toBe("$20.00 + $3.80 MwSt. (19%, Germany)");
+    expect(document.querySelector(".pl-v-PLUS a.pl-go")?.getAttribute("href")).toBe("/checkout?plan=PLUS");
+    expect(amount("PRO")).toBe("$59.50");
+    expect(amount("MAX")).toBe("$238.00");
     expect(document.body.textContent).not.toContain("The plans can't be shown right now.");
     // Where the withdrawal function is, and the page that explains it, also while no country can pay.
     expect(document.querySelector(".pricingFaq")?.textContent).toContain("Can I withdraw after I subscribe?");
@@ -100,14 +103,14 @@ describe("NETOPIA's check: billing on with every country closed for payment, on 
     try {
       for (const [path, render] of PAGES) {
         const footer = (await page(render)).querySelector("footer.siteFooterFull")!;
-        const images = [...footer.querySelectorAll('.siteFooterMarks[role="group"] img')];
+        const images = [...footer.querySelectorAll('.marks[role="group"] img')];
         expect(images.map((image) => [image.getAttribute("src"), image.getAttribute("alt")]), path)
           .toEqual([
             ["https://mny.ro/np-black-0.svg?id=123456", "NETOPIA Payments, Visa, Mastercard"],
             ["https://mny.ro/np-white-0.svg?id=123456", "NETOPIA Payments, Visa, Mastercard"]
           ]);
-        expect(footer.querySelectorAll("a.siteFooterNetopia"), path).toHaveLength(1);
-        expect(footer.querySelector('a.siteFooterNetopia[href="https://netopia-payments.com/"]'), path).not.toBeNull();
+        expect(footer.querySelectorAll("a.markNetopia"), path).toHaveLength(1);
+        expect(footer.querySelector('a.markNetopia[href="https://netopia-payments.com/"]'), path).not.toBeNull();
         expect(footer.querySelector('img[src^="/payment-marks/"]'), path).toBeNull();
       }
     } finally {

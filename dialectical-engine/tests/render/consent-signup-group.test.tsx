@@ -143,8 +143,10 @@ describe("sign-up consent checkbox group", () => {
     await mount();
 
     const consentRows = rows();
-    expect(consentRows[0].textContent?.trim()).toBe(PRIVACY_ROW_TEXT);
-    expect(consentRows[1].textContent?.trim()).toBe(TERMS_ROW_TEXT);
+    // 2026-11-28 redesign: the row also holds the design's line on how to tick the box (auth.signUp.privacyHow and
+    // termsHow), so the sentence is read from its own paragraph, the box's name (aria-labelledby).
+    expect(consentRows[0].querySelector(".consentText")!.textContent?.trim()).toBe(PRIVACY_ROW_TEXT);
+    expect(consentRows[1].querySelector(".consentText")!.textContent?.trim()).toBe(TERMS_ROW_TEXT);
 
     const termsControl = consentRows[1].querySelector(".consentPolicyLink");
     expect(termsControl, "missing the Terms of Service control").not.toBeNull();

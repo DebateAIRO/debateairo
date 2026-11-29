@@ -259,6 +259,14 @@ export function savedQuestionGone(error: unknown): boolean {
 export type WaitingDelete = Readonly<{ item: SavedQuestionSummary; sendsAt: number; sent: boolean }>;
 
 /**
+ * How the page's "Not started yet" lines are found: by their data hooks, on the ask page and in My questions' tray alike
+ * (V4NotStarted, V4AllMaps). Each line carries `data-saved-id`.
+ */
+const SAVED_LINE = "[data-saved-line]";
+const SAVED_PICK_UP = "[data-saved-pick-up]";
+const SAVED_DELETE = "[data-saved-delete]";
+
+/**
  * Task 76f (spec §3.6): Delete under "Not started yet", for the ask page and "My questions" alike. The line leaves the list at
  * once (the page leaves out every `waiting` item) and the shared Undo note shows for DIG_UNDO_MS; then one DELETE. Undo before it
  * brings the line back and sends nothing; leaving the page meanwhile sends nothing. A DELETE that fails brings the line back
@@ -306,7 +314,7 @@ export function useSavedDeletes(input: Readonly<{
   const deletedAt = useRef(new Map<string, number>());
   const heldNote = useRef<string | null>(null);
   const owed = useRef<Readonly<{ id: string; at: number }> | null>(null);
-  const shownLines = (): HTMLElement[] => [...(latest.current.lines.current?.querySelectorAll<HTMLElement>(".v4NotStartedItem") ?? [])];
+  const shownLines = (): HTMLElement[] => [...(latest.current.lines.current?.querySelectorAll<HTMLElement>(SAVED_LINE) ?? [])];
   const lineAt = (id: string): number => shownLines().findIndex((one) => one.dataset.savedId === id);
 
   function deleteSaved(item: SavedQuestionSummary): void {
@@ -369,7 +377,7 @@ export function useSavedDeletes(input: Readonly<{
     owed.current = null;
     const lines = shownLines();
     const line = lines[Math.min(wish.at, lines.length - 1)];
-    (line?.querySelector<HTMLElement>(".v4NotStartedPickUp") ?? latest.current.whenEmpty())?.focus();
+    (line?.querySelector<HTMLElement>(SAVED_PICK_UP) ?? latest.current.whenEmpty())?.focus();
   });
 
   // After Undo the line is back; focus goes to its Delete, where it was before the note took it.
@@ -377,8 +385,8 @@ export function useSavedDeletes(input: Readonly<{
     const id = focusAfterUndo.current;
     if (id === null) return;
     focusAfterUndo.current = null;
-    const line = [...(latest.current.lines.current?.querySelectorAll<HTMLElement>(".v4NotStartedItem") ?? [])].find((one) => one.dataset.savedId === id);
-    line?.querySelector<HTMLElement>(".v4NotStartedDelete")?.focus();
+    const line = [...(latest.current.lines.current?.querySelectorAll<HTMLElement>(SAVED_LINE) ?? [])].find((one) => one.dataset.savedId === id);
+    line?.querySelector<HTMLElement>(SAVED_DELETE)?.focus();
   }, [waiting]);
 
   return { waiting, deleteSaved, undoDelete, holdDelete, lineGoing };

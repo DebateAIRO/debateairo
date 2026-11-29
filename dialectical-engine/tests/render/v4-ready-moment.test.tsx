@@ -2,7 +2,11 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noArrow } from "../../apps/ui/components/v4/V4MapUndoNote.js";
+import { V4ReadyNote } from "../../apps/ui/components/v4/V4ReadyNote.js";
 import { shortText } from "../../apps/ui/components/v4/V4MapTree.js";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import { snapshotItems } from "../../apps/ui/lib/v4/changes.js";
@@ -91,14 +95,14 @@ function readyBy(digRunId: string, id: string, line: string, fate: "PARTLY_HELD"
 
 const RENEW_LINE = "Renewables and storage alone: partly held; batteries cover hours.";
 
-const tabPrefix = (): string | null => page().querySelector(".v4DebPage")!.getAttribute("data-tab-prefix");
-const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4ReadyNote");
-const notice = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4DigsDid");
-const noticeNews = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4DigsDidNews");
-const announced = (): string => page().querySelector("p.v4SrOnly[aria-atomic='true']")?.textContent ?? "";
-const tourBar = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4TourBar");
+const tabPrefix = (): string | null => page().querySelector(".m4DebPage")!.getAttribute("data-tab-prefix");
+const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4ReadyNote");
+const notice = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4DigsDid");
+const noticeNews = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4DigsDidNews");
+const announced = (): string => page().querySelector("p.sr[aria-atomic='true']")?.textContent ?? "";
+const tourBar = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4TourBar");
 /** map-d1 (the map track): the answer card above the map. */
-const card = (): HTMLElement => page().querySelector<HTMLElement>(".v4AnswerCard")!;
+const card = (): HTMLElement => page().querySelector<HTMLElement>(".m4AnswerCard")!;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -125,7 +129,7 @@ describe("the answer's ready moment (journey-f17, wait-f4)", () => {
     harness.run = null;
     await advance(5_100);
     await settle(200);
-    expect(page().querySelector(".v4MapTree, .v4MapBranch")).not.toBeNull();
+    expect(page().querySelector(".v4MapTree, .m4MapBranch")).not.toBeNull();
     expect(note()!.textContent).toContain(CATALOG["v4.ready.answer"]);
     expect(tabPrefix()).toBe(CATALOG["v4.ready.tab.ready"]);
     expect(announced()).toBe(CATALOG["v4.ready.answer"]);
@@ -136,7 +140,7 @@ describe("the answer's ready moment (journey-f17, wait-f4)", () => {
     await click(buttonNamed(CATALOG["v4.ready.seeIt"]!, note()!));
     expect(note()).toBeNull();
     expect(tabPrefix()).toBeNull();
-    expect(document.activeElement).toBe(panel().querySelector(".v4PanelH2"));
+    expect(document.activeElement).toBe(panel().querySelector(".m4PanelH2"));
   });
 
   it("a page opened on a finished answer has no ready note and no state word", async () => {
@@ -154,10 +158,11 @@ describe("the first arrival is not news (wait-f15, map-f21)", () => {
     await mountMap(1600, runId);
     // map-d1 (the map track): the answer stands in its card above the map, so the line and the fold are there.
     expect(card().textContent).toContain(CATALOG["v4.panel.fallbackWriting"]);
-    const fold = card().querySelector<HTMLDetailsElement>("details.v4PanelFullAnswer")!;
-    expect(fold.querySelector("summary")!.textContent).toBe(CATALOG["v4.panel.readFullAnswer"]);
-    expect(fold.open).toBe(false);
-    fold.open = true;
+    // The design's inline fold (kit Fold): its head button names it and opens it.
+    const fold = card().querySelector<HTMLElement>(".m4PanelFullAnswer")!;
+    expect(fold.querySelector(".foldH")!.textContent).toBe(CATALOG["v4.panel.readFullAnswer"]);
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => fold.querySelector<HTMLButtonElement>(".foldH")!.click());
     // The short answer is said once, at the question: not again above the map.
     // The old line above the map (its key went with the unused keys), in its words.
     expect(page().textContent).not.toContain("The short answer is still being written. This page updates by itself.");
@@ -165,14 +170,14 @@ describe("the first arrival is not news (wait-f15, map-f21)", () => {
     harness.story = seededStory();
     await advance(10_100);
     await settle();
-    expect(card().querySelector(".v4AnswerHeadline")).not.toBeNull();
-    const kept = card().querySelector<HTMLDetailsElement>("details.v4PanelFullAnswer")!;
+    expect(card().querySelector(".m4AnswerHeadline")).not.toBeNull();
+    const kept = card().querySelector<HTMLElement>(".m4PanelFullAnswer")!;
     expect(kept).toBe(fold);
-    expect(kept.open).toBe(true);
+    expect(kept.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("true");
     expect(card().textContent).not.toContain(CATALOG["v4.panel.fallbackWriting"]);
     expect(notice()).toBeNull();
     expect(note()).toBeNull();
-    expect(page().querySelector(".v4MapNew")).toBeNull();
+    expect(page().querySelector(".m4MapNew")).toBeNull();
     expect(tabPrefix()).toBeNull();
   });
 });
@@ -202,21 +207,21 @@ describe("a dig finishing while the person is here (dig-f3, journey-f10, journey
     expect(announced()).toBe(sentence);
     expect(tabPrefix()).toBe(word("v4.ready.tab.changed.one", { count: 1 }));
     // map-d5 (the map track): a path's news mark is its result tag ("Added to"); the New dot only when it has none.
-    expect(branch(PATHS.renew).querySelector(".v4MapNew, .v4ResultTag")).not.toBeNull();
+    expect(branch(PATHS.renew).querySelector(".m4MapNew, .m4ResultTag")).not.toBeNull();
     // journey-f10: the list says what the dig made of the path.
-    expect([...notice()!.querySelectorAll(".v4DigsDidList li")].map((item) => item.textContent))
+    expect([...notice()!.querySelectorAll(".m4DigsDidList li")].map((item) => item.textContent))
       .toEqual([word("v4.digsDid.line.ADDED_TO", { line: RENEW_LINE })]);
     expect(document.activeElement === document.body || document.activeElement === null).toBe(true);
 
     await click(buttonNamed(CATALOG["v4.ready.seeIt"]!, noticeNews()!));
-    expect(panel().querySelector(".v4RewriteREWRITTEN")).not.toBeNull();
-    expect(document.activeElement).toBe(panel().querySelector(".v4PanelH2"));
+    expect(panel().querySelector(".m4RewriteREWRITTEN")).not.toBeNull();
+    expect(document.activeElement).toBe(panel().querySelector(".m4PanelH2"));
     // The last stop puts the news away; the list of what the digs did stays.
     expect(noticeNews()).toBeNull();
-    expect(notice()!.querySelector(".v4DigsDidList")).not.toBeNull();
+    expect(notice()!.querySelector(".m4DigsDidList")).not.toBeNull();
     expect(note()).toBeNull();
     expect(tabPrefix()).toBeNull();
-    expect(branch(PATHS.renew).querySelector(".v4MapNew, .v4ResultTag")).toBeNull();
+    expect(branch(PATHS.renew).querySelector(".m4MapNew, .m4ResultTag")).toBeNull();
   });
 
   it("two digs finishing together are one note, which opens the tour with its pinned \"Next change › · Done\"", async () => {
@@ -254,13 +259,13 @@ describe("a dig finishing while the person is here (dig-f3, journey-f10, journey
     // On a computer the bar sits under the where-you-are line, in the panel; no "1 of 2".
     expect(panel().contains(bar)).toBe(true);
     expect(bar.textContent).not.toMatch(/\d/u);
-    expect(panel().querySelector(".v4RewriteREWRITTEN")).not.toBeNull();
+    expect(panel().querySelector(".m4RewriteREWRITTEN")).not.toBeNull();
     expect(noticeNews()).not.toBeNull();
 
-    await click(buttonNamed(CATALOG["v4.tour.next"]!, bar));
-    expect(panel().querySelector(".v4RewriteNO_CHANGE")).not.toBeNull();
+    await click(buttonNamed(noArrow(CATALOG["v4.tour.next"]!), bar));
+    expect(panel().querySelector(".m4RewriteNO_CHANGE")).not.toBeNull();
     // The last stop: only "Done" is left, and the news is put away.
-    expect(() => buttonNamed(CATALOG["v4.tour.next"]!, tourBar()!)).toThrow();
+    expect(() => buttonNamed(noArrow(CATALOG["v4.tour.next"]!), tourBar()!)).toThrow();
     expect(noticeNews()).toBeNull();
     // The win sentence is not claimed while one path changed.
     expect(notice()!.textContent).not.toContain(CATALOG["v4.digsDid.holds"]);
@@ -294,13 +299,13 @@ describe("a dig finishing while the person is here (dig-f3, journey-f10, journey
     await advance(15_100);
     await settle(200);
     // The note sits in the phone's one bottom stack (the undo-bottom track's V4BottomStack), above the pinned bar.
-    const dock = page().querySelector<HTMLElement>(".v4StackPhone")!;
+    const dock = page().querySelector<HTMLElement>(".m4StackPhone")!;
     expect(dock.contains(note())).toBe(true);
-    expect(note()!.closest(".v4StackTop")).not.toBeNull();
+    expect(note()!.closest(".m4StackTop")).not.toBeNull();
     await click(buttonNamed(CATALOG["v4.ready.showMe"]!, noticeNews()!));
     const bar = tourBar()!;
     expect(dock.contains(bar)).toBe(true);
-    expect(bar.nextElementSibling?.classList.contains("v4DebPhoneBar")).toBe(true);
+    expect(bar.nextElementSibling?.classList.contains("m4DebPhoneBar")).toBe(true);
   });
 });
 
@@ -327,7 +332,7 @@ describe("the main answer rewritten after a dig (dig-f1)", () => {
     expect(harness.loadAnswer.mock.calls.length).toBe(reads);
     await openPath(PATHS.mix);
     await click(buttonNamed(CATALOG["v4.ready.seeIt"]!, noticeNews()!));
-    expect(panel().classList.contains("v4Panel-root")).toBe(true);
+    expect(panel().classList.contains("m4Panel-root")).toBe(true);
     expect(noticeNews()).toBeNull();
   });
 });
@@ -346,7 +351,7 @@ describe("since the last visit (journey-f17, map-f19)", () => {
     expect(noticeNews()!.textContent).toContain(word("v4.digsDid.news.HOLDS", { line: shortText(cardLabel(STORY_LINES["n-smr"]!), 80) }));
     expect(noticeNews()!.textContent).not.toMatch(/set aside/iu);
     // Every dig confirmed its path: the win sentence.
-    expect(notice()!.querySelector(".v4DigsDidHolds")!.textContent).toBe(CATALOG["v4.digsDid.holds"]);
+    expect(notice()!.querySelector(".m4DigsDidHolds")!.textContent).toBe(CATALOG["v4.digsDid.holds"]);
     expect(tabPrefix()).toBe(word("v4.ready.tab.changed.one", { count: 1 }));
     // No note for news the person comes back to: the notice tells it.
     expect(note()).toBeNull();
@@ -354,14 +359,14 @@ describe("since the last visit (journey-f17, map-f19)", () => {
     expect(saved.visits[0]![`dig:${DIG_A}`]).toBe("REWRITING");
 
     await openPath(PATHS.smr);
-    const since = panel().querySelector(".v4PanelSince")!;
+    const since = panel().querySelector(".m4PanelSince")!;
     expect(since.textContent).toBe(word("v4.panel.sinceLastLooked", { result: CATALOG["v4.digsDid.result.CONFIRMED"]! }));
     // It sits right under the where-you-are line.
-    expect(since.previousElementSibling?.classList.contains("v4PanelCrumbs")).toBe(true);
+    expect(since.previousElementSibling?.classList.contains("m4PanelCrumbs")).toBe(true);
     await advance(10_100);
     expect(saved.visits.at(-1)![`dig:${DIG_A}`]).toBe("NO_CHANGE");
     await openPath(PATHS.mix);
-    expect(panel().querySelector(".v4PanelSince")).toBeNull();
+    expect(panel().querySelector(".m4PanelSince")).toBeNull();
   });
 });
 
@@ -387,7 +392,8 @@ describe("the report's ready moment (journey-f17)", () => {
     // Task 76l (owner, 5 Nov: no level from the address on V4 pages): the report page reads the debate's level itself.
     expect(link.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
     expect(tabPrefix()).toBe(CATALOG["v4.ready.tab.ready"]);
-    expect(page().querySelector(".v4DebRail .v4MapNew")).not.toBeNull();
+    // The report's step carries the dot, in the design's steps at the top of the page.
+    expect(page().querySelector(".mp-head .a4Steps .m4MapNew")).not.toBeNull();
     // The answer above the map is the report's now (map-d1, map-f2: the newest version is the current one).
     expect(card().textContent).toContain("The report's answer.");
   });
@@ -395,11 +401,21 @@ describe("the report's ready moment (journey-f17)", () => {
 
 describe("the phone's ready note (the second browser check; RC-3, the checks of the last fixes)", () => {
   it("keeps its words, 'See it' and ✕ on one row in the phone's bottom stack, the words wrapping within it", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-debate.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-    // The note's own rule lets its parts wrap (a computer's note); in the phone's stack they share one row, so ✕ never sits
-    // alone on a second row of a mostly empty box that the stack's short top could cut.
-    expect(css).toMatch(/\.v4ReadyNote \{[^}]*flex-wrap: wrap;/u);
-    expect(css).toMatch(/\.v4StackPhone \.v4ReadyNote \{[^}]*flex-wrap: nowrap;[^}]*\}/u);
-    expect(css).toMatch(/\.v4StackPhone \.v4ReadyNoteText \{ flex: 1 1 0; \}/u);
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    // The design's toast row never wraps (.row.nowrap): the words take the row and wrap within it, so ✕ never sits alone
+    // on a second row of a mostly empty box that the stack's short top could cut.
+    expect(css).toMatch(/\.mp-sToast \.row > \.mp-sToastText\{flex:1 1 0;min-width:0;white-space:normal;/u);
+    expect(css).toMatch(/\.mp-sToast \.row > :is\(button,a\)\{flex:none\}/u);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(
+      <V4ReadyNote text={{ before: CATALOG["v4.ready.answer"]!, ai: null, after: "" }} action={{ label: CATALOG["v4.ready.seeIt"]!, onAct: () => undefined }} onClose={() => undefined} catalog={CATALOG} />
+    ));
+    const row = host.querySelector(".toast.mp-undo.m4ReadyNote > .row")!;
+    expect(row.classList.contains("nowrap")).toBe(true);
+    expect([...row.children].map((child) => child.className)).toEqual(["mp-sToastText m4ReadyNoteText", "m4ReadyNoteAct", "mp-sClose m4ReadyNoteClose"]);
+    act(() => root.unmount());
+    host.remove();
   });
 });

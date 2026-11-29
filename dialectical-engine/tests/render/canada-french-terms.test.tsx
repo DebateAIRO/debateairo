@@ -125,8 +125,8 @@ async function click(element: HTMLElement): Promise<void> {
 }
 
 const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="dialog"]');
-const dialogTitle = (): string | null => dialog()?.querySelector(".policyTitle")?.textContent ?? null;
-const switchButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .policyLanguage button')];
+const dialogTitle = (): string | null => dialog()?.querySelector(".lm-head h2")?.textContent ?? null;
+const switchButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .lm-lang button')];
 const switchButton = (): HTMLButtonElement => {
   expect(switchButtons(), "exactly one language switch").toHaveLength(1);
   return switchButtons()[0]!;
@@ -141,9 +141,9 @@ function expectSwitchAtTop(name: string, lang: "en" | "fr"): HTMLButtonElement {
   expect(button.type).toBe("button");
   expect(button.textContent).toBe(name);
   expect(button.getAttribute("lang")).toBe(lang);
-  const body = dialog()!.querySelector<HTMLElement>(".policyBody")!;
+  const body = dialog()!.querySelector<HTMLElement>(".lm-body")!;
   expect(body.firstElementChild!.contains(button), "the first thing in the document text").toBe(true);
-  const jumps = body.querySelector(".policyJumps")!;
+  const jumps = body.querySelector(".lm-jumps")!;
   expect(button.compareDocumentPosition(jumps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   return button;
 }
@@ -157,7 +157,7 @@ async function readAndAccept(): Promise<void> {
 }
 
 async function closeDocument(): Promise<void> {
-  await click(dialog()!.querySelector<HTMLButtonElement>(".policyClose")!);
+  await click(dialog()!.querySelector<HTMLButtonElement>(".lm-head .ibtn")!);
   expect(dialog()).toBeNull();
 }
 
@@ -254,7 +254,7 @@ describe.each([emailFlow, socialFlow])("Canada at sign-up: Terms and Privacy in 
 
     await openDocument("privacy", PRIVACY_FR.title);
     expectSwitchAtTop(CONTINUE_IN_ENGLISH, "en");
-    expect(dialog()!.querySelector(".policyBody")!.getAttribute("lang")).toBe("fr");
+    expect(dialog()!.querySelector(".lm-body")!.getAttribute("lang")).toBe("fr");
     await readAndAccept();
     await openDocument("terms", TERMS_FR.title);
     expectSwitchAtTop(CONTINUE_IN_ENGLISH, "en");
@@ -281,7 +281,7 @@ describe.each([emailFlow, socialFlow])("Canada at sign-up: Terms and Privacy in 
     await until(() => dialogTitle() === TERMS_OF_SERVICE.title, "the Terms in English");
     expect(expectSwitchAtTop(LIRE_EN_FRANCAIS, "fr")).toBe(button);
     expect(document.activeElement).toBe(button);
-    expect(dialog()!.querySelector(".policyBody")!.getAttribute("lang")).toBe("en");
+    expect(dialog()!.querySelector(".lm-body")!.getAttribute("lang")).toBe("en");
     await readAndAccept();
 
     await openDocument("privacy", PRIVACY_POLICY.title);
@@ -317,8 +317,8 @@ describe.each([emailFlow, socialFlow])("Canada at sign-up: Terms and Privacy in 
 
     await openDocument("privacy", PRIVACY_POLICY.title);
     expect(namedSwitches()).toHaveLength(0);
-    expect(document.querySelector(".policyLanguage")).toBeNull();
-    expect(dialog()!.querySelector(".policyBody")!.hasAttribute("lang")).toBe(false);
+    expect(document.querySelector(".lm-lang")).toBeNull();
+    expect(dialog()!.querySelector(".lm-body")!.hasAttribute("lang")).toBe(false);
     await readAndAccept();
     await openDocument("terms", TERMS_OF_SERVICE.title);
     expect(namedSwitches()).toHaveLength(0);

@@ -19,6 +19,7 @@ export default async function PrivacyVersionTextPage({ params }: Readonly<{ para
   return (
     <LegalPageLayout
       current="privacy"
+      icon="clock"
       chromeCatalog={chromeCatalog}
       legalCatalog={legalCatalog}
       eyebrow={t(chromeCatalog, "chrome.legal.privacy")}

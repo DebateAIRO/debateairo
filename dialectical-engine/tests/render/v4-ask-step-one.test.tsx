@@ -151,7 +151,7 @@ describe("a signed-out visitor (ask-d1 D)", () => {
     gate.session = "OUT";
     await mount();
     expect(host!.querySelector("h1")?.textContent).toBe(CATALOG["v4.ask.title"]);
-    expect(host!.querySelector(".v4AskPromise")?.textContent).toBe(
+    expect(host!.querySelector(".a4AskPromise")?.textContent).toBe(
       "Several AIs from different companies argue it from all sides. You choose what they look into. You get a plain answer and see what holds up and what doesn't.");
     expect(field().value).toBe(QUESTION);
     // ask-d6 A: the header puts "Sign in" in its account button's place, with the way back to this page.
@@ -165,9 +165,9 @@ describe("a signed-out visitor (ask-d1 D)", () => {
 
   it("journey-f18 / read-f25: step 1 shows the four steps, with Your question marked", async () => {
     await mount();
-    const steps = host!.querySelector("nav.v4Steps-line")!;
+    const steps = host!.querySelector("nav.a4Steps-line")!;
     expect(steps.getAttribute("aria-label")).toBe(CATALOG["v4.rail.label"]);
-    expect([...steps.querySelectorAll(".v4StepsName")].map((name) => name.textContent)).toEqual(
+    expect([...steps.querySelectorAll(".a4StepsName")].map((name) => name.textContent)).toEqual(
       ["Your question", "What we'll look into", "The map", "Your report"]);
     expect(steps.querySelector("[aria-current=step]")?.textContent).toBe("Your question");
     // Nothing ahead of step 1 is a link: the steps after it are not open yet.
@@ -179,21 +179,20 @@ describe("a signed-out visitor (ask-d1 D)", () => {
   it("gets the seed of the map, whose solid card mirrors the words as they are typed", async () => {
     gate.session = "OUT";
     await mount();
-    expect(host!.querySelector(".v4SeedLabel")?.textContent).toBe("Your question");
-    expect(host!.querySelector(".v4SeedWords")?.textContent).toBe(QUESTION);
-    expect(host!.querySelectorAll(".v4SeedOpen")).toHaveLength(3);
-    // The owner's answers of 5 Nov (question 22 A and its follow-up): each card is journey-f2's hatched "Open" ground, and
-    // keeps the star, the "?" and the word "Open" (the map's own word for it).
-    expect([...host!.querySelectorAll(".v4SeedOpen")].every((card) => card.textContent === `★?${CATALOG["v4.ground.open"]!}`)).toBe(true);
-    expect(host!.querySelectorAll(".v4SeedOpen .v4GroundWord")).toHaveLength(3);
-    const askCss = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
-    const seedRule = /\.v4SeedOpen \{([^}]*)\}/u.exec(askCss)![1]!;
-    expect(seedRule).not.toMatch(/dashed/u);
-    expect(seedRule).toMatch(/var\(--v4-look-hatch\)/u);
-    expect(host!.querySelector(".v4Seed figcaption")?.textContent).toBe("Your map starts here. You'll choose which of these the AIs look into.");
-    expect(host!.querySelector(".v4SeedPicture")?.getAttribute("aria-hidden")).toBe("true");
+    expect(host!.querySelector(".a4SeedLabel")?.textContent).toBe("Your question");
+    expect(host!.querySelector(".a4SeedWords")?.textContent).toBe(QUESTION);
+    expect(host!.querySelectorAll(".a4SeedOpen")).toHaveLength(3);
+    // The redesign (10-ask.js AskFirstVisit) draws the open ground as dashed slots with the word "Open" (the map's own word
+    // for it), the first one marked as a good place to start; it replaces the hatch, the star and the "?" of 5 Nov.
+    expect([...host!.querySelectorAll(".a4SeedOpen")].every((card) => card.textContent === CATALOG["v4.ground.open"]!)).toBe(true);
+    expect([...host!.querySelectorAll(".a4SeedOpen")].map((card) => card.querySelector(".ak-star") !== null)).toEqual([true, false, false]);
+    const askCss = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
+    const seedRule = /\.ak-open\{([^}]*)\}/u.exec(askCss)![1]!;
+    expect(seedRule).toMatch(/dashed/u);
+    expect(host!.querySelector(".a4Seed figcaption")?.textContent).toBe("Your map starts here. You'll choose which of these the AIs look into.");
+    expect(host!.querySelector(".a4SeedPicture")?.getAttribute("aria-hidden")).toBe("true");
     await type("Should my town close its centre to cars?");
-    expect(host!.querySelector(".v4SeedWords")?.textContent).toBe("Should my town close its centre to cars?");
+    expect(host!.querySelector(".a4SeedWords")?.textContent).toBe("Should my town close its centre to cars?");
   });
 
   it("a signed-in person's header has no Sign in; while the session is still unknown neither shows", async () => {
@@ -202,13 +201,13 @@ describe("a signed-out visitor (ask-d1 D)", () => {
     // The header holds the account button's place empty while the page still checks (tests/render/v4-header-account.test.tsx).
     expect(host!.querySelector(".v4Hdr")?.getAttribute("data-session")).toBe("CHECKING");
     expect(host!.querySelector(".v4Hdr a")).toBeNull();
-    expect(host!.querySelector(".v4Seed")).toBeNull();
+    expect(host!.querySelector(".a4Seed")).toBeNull();
     expect(field()).not.toBeNull();
     // Nothing can start before the session is known: both step-1 buttons wait (no consent screen for a stranger).
     expect(nextButton().disabled).toBe(true);
     expect(justButton().disabled).toBe(true);
     // The promise line's place is held (ask-f16) until it is known whether this is a first visit.
-    const promise = host!.querySelector<HTMLElement>(".v4AskPromise");
+    const promise = host!.querySelector<HTMLElement>(".a4AskPromise");
     expect(promise?.getAttribute("aria-hidden")).toBe("true");
     expect(promise?.style.visibility).toBe("hidden");
   });
@@ -218,12 +217,12 @@ describe("a signed-out visitor (ask-d1 D)", () => {
     window.history.replaceState(null, "", "/v4?level=plain&topic=trams");
     await mount();
     const wayBack = `/login?next=${encodeURIComponent("/v4?level=plain&topic=trams")}`;
-    const links = [...host!.querySelectorAll<HTMLAnchorElement>(".v4AskActions a")];
+    const links = [...host!.querySelectorAll<HTMLAnchorElement>(".a4AskActions a")];
     expect(links.map((link) => link.textContent)).toEqual([CATALOG["v4.ask.continue"], CATALOG["v4.ask.justAnswer"]]);
     expect(links.every((link) => link.getAttribute("href") === wayBack)).toBe(true);
     // No button that would run the ask (the consent screen, step 2) is on the page for a stranger.
-    expect([...host!.querySelectorAll(".v4AskActions button")]).toHaveLength(0);
-    const line = host!.querySelector(".v4AskSignInFirst");
+    expect([...host!.querySelectorAll(".a4AskActions button")]).toHaveLength(0);
+    const line = host!.querySelector(".a4AskSignInFirst");
     expect(line?.textContent).toBe("You'll sign in first, then come back to this page.");
     expect(links.every((link) => describedBy(link) === line?.textContent)).toBe(true);
     // ask-d6 A: the page tells the header the visitor is signed out; the header then draws its own Sign in, a plain link
@@ -237,7 +236,7 @@ describe("a signed-out visitor (ask-d1 D)", () => {
   it("words of a person in crisis get the help screen before any sign-in step; the page stays (V, 2026-09-30)", async () => {
     gate.session = "OUT";
     await mount({ question: "I want to kill myself" });
-    for (const link of [...host!.querySelectorAll<HTMLAnchorElement>(".v4AskActions a")]) {
+    for (const link of [...host!.querySelectorAll<HTMLAnchorElement>(".a4AskActions a")]) {
       ask.submit.mockClear();
       // The page does not go to sign in; useV4Ask's own first check opens the help screen and sends nothing.
       expect(await pressLink(link)).toBe(true);
@@ -252,26 +251,28 @@ describe("a signed-out visitor (ask-d1 D)", () => {
       open_runs: [], limit: 32, offset: 0, total: 1
     }));
     await mount();
-    expect(host!.querySelector(".v4AskPromise")).toBeNull();
+    expect(host!.querySelector(".a4AskPromise")).toBeNull();
   });
 });
 
 describe("why a step-1 button cannot be pressed (ask-f14, read-f18)", () => {
   it("one line under the box, read out with both buttons", async () => {
     await mount({ question: "" });
-    const why = host!.querySelector(".v4AskWhy");
+    const why = host!.querySelector(".a4AskWhy");
     expect(why?.textContent).toBe("Type your question first.");
     expect(describedBy(nextButton())).toBe("Type your question first.");
     expect(describedBy(justButton())).toBe("Type your question first.");
     expect(describedBy(field())).toBe("Type your question first.");
     await type("Tax");
-    expect(host!.querySelector(".v4AskWhy")?.textContent).toBe(CATALOG["v4.ask.tooShort"]);
+    expect(host!.querySelector(".a4AskWhy")?.textContent).toBe(CATALOG["v4.ask.tooShort"]);
     await type("x".repeat(askQuestionMaxBytes() + 1));
-    expect(host!.querySelector(".v4AskWhy")?.textContent).toBe("This is too long to send. Please shorten it a little.");
+    expect(host!.querySelector(".a4AskWhy")?.textContent).toBe("This is too long to send. Please shorten it a little.");
     expect(justButton().disabled).toBe(true);
     expect(describedBy(justButton())).toBe("This is too long to send. Please shorten it a little.");
     await type(QUESTION);
-    expect(host!.querySelector(".v4AskWhy")).toBeNull();
+    // The design's box foot keeps its place (10-ask.js Ask); with nothing to say it is empty and names nothing.
+    expect(host!.querySelector(".a4AskWhy")?.textContent).toBe("");
+    expect(host!.querySelector(".a4AskWhy")?.hasAttribute("id")).toBe(false);
     expect(nextButton().hasAttribute("aria-describedby")).toBe(false);
   });
 
@@ -283,9 +284,9 @@ describe("why a step-1 button cannot be pressed (ask-f14, read-f18)", () => {
     // Task 76b: the Undo window (0 here) runs out, then the ask is sent and refused.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     await settle();
-    expect(host!.querySelector(".v4AskRefusal")?.textContent).toBe(CATALOG["v4.ask.failed"]);
+    expect(host!.querySelector(".a4AskRefusal")?.textContent).toBe(CATALOG["v4.ask.failed"]);
     await type(`${QUESTION} And the buses?`);
-    expect(host!.querySelector(".v4AskRefusal")).toBeNull();
+    expect(host!.querySelector(".a4AskRefusal")).toBeNull();
   });
 });
 
@@ -293,7 +294,7 @@ describe("the used-up quota (ask-f18, ask-d4 C)", () => {
   it("one line above the box names today's quota and the time; the box keeps the words", async () => {
     ask.room = { room: "FULL", scope: "PERSON_DAY", resets_at: "2026-11-05T08:00:00.000Z", waiting_run_ref: null, plan_id: "PLUS", new_starts: "BLOCKED_UNTIL_RESET" };
     await mount();
-    const line = host!.querySelector(".v4AskUsedUp")!;
+    const line = host!.querySelector(".a4AskUsedUp")!;
     expect(line.textContent).toMatch(/^You've used today's quota\. New questions start after \d{2}:\d{2}\.$/u);
     expect(line.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(field().value).toBe(QUESTION);
@@ -306,7 +307,7 @@ describe("the used-up quota (ask-f18, ask-d4 C)", () => {
     ask.room = { room: "FULL", scope: "PERSON_MONTH", resets_at: "2026-12-01T12:00:00.000Z", waiting_run_ref: null, plan_id: "FREE", new_starts: "BLOCKED_UNTIL_RESET" };
     await mount();
     // Owner's answer to question 5 (5 Nov 2026): day first on English pages.
-    expect(host!.querySelector(".v4AskUsedUp")?.textContent).toBe("You've used this month's quota. New questions start on 1 December.");
+    expect(host!.querySelector(".a4AskUsedUp")?.textContent).toBe("You've used this month's quota. New questions start on 1 December.");
   });
 });
 
@@ -320,18 +321,18 @@ describe("the detail level (ask-f15; Task 75d: always Plain words at first)", ()
     server.level = Promise.resolve({ reading_level: "expert" });
     await mount({ level: null });
     expect(host!.querySelector(".v4AskLevelsHold")).toBeNull();
-    const radios = [...host!.querySelectorAll<HTMLInputElement>(".v4AskLevels input[type=radio]")];
+    const radios = [...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")];
     expect(radios).toHaveLength(3);
     expect(new Set(radios.map((radio) => radio.name)).size).toBe(1);
     expect(radios.map((radio) => radio.checked)).toEqual([true, false, false]);
     await act(async () => radios[2]!.click());
     expect(radios.map((radio) => radio.checked)).toEqual([false, false, true]);
-    expect(host!.querySelector(".v4AskSample")?.textContent).toContain(CATALOG["v4.ask.levelShows.expert"]);
-    expect(host!.querySelector(".v4AskLevelChip[data-checked=true]")?.textContent).toBe(CATALOG["v4.readingLevel.expert"]);
+    expect(host!.querySelector(".a4AskSample")?.textContent).toContain(CATALOG["v4.ask.levelShows.expert"]);
+    expect(host!.querySelector(".a4AskLevelChip[data-checked=true]")?.textContent).toBe(CATALOG["v4.readingLevel.expert"]);
     // Next goes on to step 2 with the level chosen here; the account is told nothing.
     await act(async () => nextButton().click());
     await settle();
-    expect(host!.querySelector(".v4AskReadTitle")).not.toBeNull();
+    expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
     expect(server.readReadingLevel).not.toHaveBeenCalled();
     expect(server.saveReadingLevel).not.toHaveBeenCalled();
   });
@@ -340,16 +341,16 @@ describe("the detail level (ask-f15; Task 75d: always Plain words at first)", ()
     window.history.replaceState(null, "", "/v4?level=expert");
     server.level = Promise.resolve({ reading_level: "background" });
     await mount({ level: "expert" });
-    const radios = [...host!.querySelectorAll<HTMLInputElement>(".v4AskLevels input[type=radio]")];
+    const radios = [...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")];
     expect(radios.map((radio) => radio.checked)).toEqual([true, false, false]);
-    expect(host!.querySelector(".v4AskSample")?.textContent).toContain(CATALOG["v4.ask.levelShows.plain"]);
+    expect(host!.querySelector(".a4AskSample")?.textContent).toContain(CATALOG["v4.ask.levelShows.plain"]);
     expect(server.readReadingLevel).not.toHaveBeenCalled();
   });
 
   it("the box follows the writing direction and grows with the words (no fixed handle)", async () => {
     await mount();
     expect(field().getAttribute("dir")).toBe("auto");
-    expect(field().classList.contains("v4AskFieldGrow")).toBe(true);
+    expect(field().classList.contains("a4AskFieldGrow")).toBe(true);
   });
 });
 
@@ -378,50 +379,51 @@ describe("Your maps (ask-d5 B, ask-f10, wait-f13, map-f34, dig-f30)", () => {
       children: []
     }));
     await mount();
-    const shelf = host!.querySelector(".v4Shelf")!;
+    const shelf = host!.querySelector(".a4Shelf")!;
     // Renamed in the owner's third round (5 Nov): the list and the page behind it are "My questions".
     expect(shelf.querySelector("h2")?.textContent).toBe("My questions");
-    const cards = [...shelf.querySelectorAll(".v4ShelfCard")];
-    expect(cards.map((card) => card.querySelector(".v4ShelfQuestion")?.textContent)).toEqual([
+    // The redesign (10-ask.js Ask): each item is a card whose question is its stretched link (.a4ShelfCard).
+    const cards = [...shelf.querySelectorAll(".a4ShelfItem")];
+    expect(cards.map((card) => card.querySelector(".a4ShelfQuestion")?.textContent)).toEqual([
       "Is a four-day week good for workers?", "Will AI tutors replace homework help?", "Should countries build new nuclear power?"
     ]);
     // Art. 50(2), the owner's "Never mark the question": the person's own questions are never marked as AI text.
-    for (const card of cards) expect(card.querySelector(".v4ShelfQuestion")?.closest("[data-ai-generated]")).toBeNull();
-    expect(cards.map((card) => card.querySelector(".v4ShelfState")?.textContent)).toEqual([
+    for (const card of cards) expect(card.querySelector(".a4ShelfQuestion")?.closest("[data-ai-generated]")).toBeNull();
+    expect(cards.map((card) => card.querySelector(".a4ShelfState")?.textContent)).toEqual([
       // journey-f22: one list of state words everywhere (the waiting card's lib/v4/stateWords.ts list); journey-f16: its
       // "Started 14:00" too (WHOLE-12).
-      "Looking into it · Started 14:00", "Didn't finish", "Ready"
+      "Looking into it Started 14:00", "Didn't finish", "Ready"
     ]);
-    expect(cards[0]!.querySelector(".v4ShelfPulse")).not.toBeNull();
-    expect(cards[2]!.querySelector(".v4Bar")).not.toBeNull();
-    expect(cards[2]!.querySelector(".v4ShelfNew")?.textContent).toBe("New");
-    expect(cards[0]!.querySelector(".v4Bar")).toBeNull();
-    expect(cards[0]!.querySelector(".v4ShelfNew")).toBeNull();
+    expect(cards[0]!.querySelector(".a4ShelfState.run")).not.toBeNull();
+    expect(cards[2]!.querySelector(".a4ShelfBar .mix")).not.toBeNull();
+    expect(cards[2]!.querySelector(".a4ShelfNew")?.textContent).toBe("New");
+    expect(cards[0]!.querySelector(".a4ShelfBar")).toBeNull();
+    expect(cards[0]!.querySelector(".a4ShelfNew")).toBeNull();
     // The dig is not a card; it hangs under its question, in the person's words, and opens its own map.
-    const dig = shelf.querySelector<HTMLAnchorElement>(".v4ShelfDig")!;
-    expect(dig.closest(".v4ShelfItem")?.querySelector(".v4ShelfQuestion")?.textContent).toBe("Should countries build new nuclear power?");
-    expect(dig.querySelector(".v4ShelfDigText")?.textContent).toBe("Dig: Batteries can cover multi-day lulls.");
+    const dig = shelf.querySelector<HTMLAnchorElement>(".a4ShelfDig")!;
+    expect(dig.closest(".a4ShelfItem")?.querySelector(".a4ShelfQuestion")?.textContent).toBe("Should countries build new nuclear power?");
+    expect(dig.querySelector(".a4ShelfDigText")?.textContent).toBe("Dig: Batteries can cover multi-day lulls.");
     // The reading-level ruling (5 Nov): links carry no level; the map still uses the account's level until the run read
     // names the debate's own level (the server field), as it did when these links carried the account's level.
     expect(dig.getAttribute("href")).toBe(`/v4/debate/${DIG}`);
-    expect(cards[2]!.getAttribute("href")).toBe(`/v4/debate/${PARENT}`);
-    expect(shelf.querySelector<HTMLAnchorElement>(".v4ShelfAll")?.getAttribute("href")).toBe("/v4?maps=all");
-    expect(shelf.querySelector<HTMLAnchorElement>(".v4ShelfAll")?.textContent).toBe("All my questions");
+    expect(cards[2]!.querySelector(".a4ShelfCard")!.getAttribute("href")).toBe(`/v4/debate/${PARENT}`);
+    expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.getAttribute("href")).toBe("/v4?maps=all");
+    expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.textContent).toBe("All my questions");
     // No counts anywhere, and no seed: this account has maps.
     expect(shelf.textContent).not.toMatch(/\d+ (maps|questions|digs)/u);
-    expect(host!.querySelector(".v4Seed")).toBeNull();
+    expect(host!.querySelector(".a4Seed")).toBeNull();
   });
 
   it("an account with no debate yet gets the seed and no shelf; a failed read shows neither", async () => {
     await mount();
     expect(server.readAnswerIndex).toHaveBeenCalled();
-    expect(host!.querySelector(".v4Seed")).not.toBeNull();
-    expect(host!.querySelector(".v4Shelf")).toBeNull();
+    expect(host!.querySelector(".a4Seed")).not.toBeNull();
+    expect(host!.querySelector(".a4Shelf")).toBeNull();
     await act(async () => root?.unmount());
     host?.remove();
     server.readAnswerIndex.mockImplementation(async () => { throw new Error("SERVER_FAILURE"); });
     await mount();
-    expect(host!.querySelector(".v4Seed")).toBeNull();
-    expect(host!.querySelector(".v4Shelf")).toBeNull();
+    expect(host!.querySelector(".a4Seed")).toBeNull();
+    expect(host!.querySelector(".a4Shelf")).toBeNull();
   });
 });

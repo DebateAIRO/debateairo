@@ -71,5 +71,12 @@
   "support.aiBanner": "उत्तर AI द्वारा जनरेट किए गए हैं, मशीन-पठनीय रूप में चिह्नित हैं और गलत हो सकते हैं।",
   "support.cookiePreferences": "हमारे द्वारा संग्रहीत कुकी",
   "support.recoverAccount": "अपना खाता पुनः प्राप्त करें",
-  "support.countryUnavailable": "Dialectical Engine अभी आपके देश में उपलब्ध नहीं है।"
+  "support.countryUnavailable": "Dialectical Engine अभी आपके देश में उपलब्ध नहीं है।",
+  "support.docsGuide": "दस्तावेज़, उत्पाद मार्गदर्शिका",
+  "support.youAsked": "आपने पूछा:",
+  "support.viewSourceNamed": "स्रोत देखें: {source}",
+  "support.helpUnavailableTitle": "सहायता सामग्री लोड नहीं हो सकी।",
+  "support.helpUnavailableText": "फिर से प्रयास करने के लिए पृष्ठ को रीलोड करें।",
+  "support.writing": "जवाब लिखा जा रहा है",
+  "support.replyWaiting": "एक जवाब आपका इंतज़ार कर रहा है"
 }

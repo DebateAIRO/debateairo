@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { contractClient, holdsNoSession } from "@/lib/api";
 import { clearPendingExport, readExportLinkOutcome, readPendingExport, rememberExportLinkOutcome, stashPendingExport } from "@/lib/dataExportPending";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { I, Says, type IconName } from "@/components/ui/kit";
 
 type Download = { bytes: ArrayBuffer; filename: string };
 type View = "checking" | "starting" | "noLink" | "incomplete" | "reopenFromEmail" | "invalid" | "wrongAccount" | "held" | "unavailable";
@@ -84,21 +85,29 @@ export function ExportDownloadClient({ catalog, client = contractClient }: { cat
     return () => { active = false; window.removeEventListener("hashchange", onHashChange); };
   }, [client]);
 
-  const message = view === "starting" ? t(catalog, "settings.export.download.starting")
-    : view === "noLink" ? t(catalog, "settings.export.download.noLink")
-    : view === "incomplete" ? t(catalog, "settings.export.download.incomplete")
-    : view === "reopenFromEmail" ? t(catalog, "settings.export.download.reopenFromEmail")
-    : view === "invalid" ? t(catalog, "settings.export.download.invalid")
-    : view === "wrongAccount" ? t(catalog, "settings.export.download.wrongAccount")
-    : view === "held" ? t(catalog, "settings.export.held")
-    : view === "unavailable" ? t(catalog, "settings.export.unavailable") : null;
-  return <div className="setBody"><div className="setInner">
-    <h1 className="setTitle exportPageTitle">{t(catalog, "settings.export.download.title")}</h1>
-    <section className="setCard">
-      {message ? <p className="setCardHint exportMessage" role="status">{message}</p> : null}
-      {view === "starting" && file ? <div className="setCardRow"><button type="button" className="setBtn setBtnPrimary" onClick={() => startDownload(file)}>{t(catalog, "settings.export.download.button")}</button></div> : null}
-      {view === "invalid" ? <form action="/settings" method="get" className="setCardRow"><button type="submit" className="setBtn" name="request-export" value="1">{t(catalog, "settings.export.requestAgain")}</button></form> : null}
-      {(view === "noLink" || view === "incomplete" || view === "reopenFromEmail" || view === "held" || view === "unavailable") ? <div className="setCardRow"><a className="setBtn" href="/settings">{t(catalog, "settings.export.download.backToSettings")}</a></div> : null}
-    </section>
-  </div></div>;
+  // The redesign (build/app/screens/18-public-help.js, exp): one statement card (Says) under the page's label, its mark
+  // saying what kind of message it is (blue: we tell; orange: you are asked to do something; red: something is wrong),
+  // the sentence the page's title, at most one control. Only a download that is really starting has the turning ring.
+  // While the link is checked nothing shows but the page's name, for a screen reader.
+  const back = <a className="btn out" href="/settings">{t(catalog, "settings.export.download.backToSettings")}</a>;
+  const card: { icon: IconName; kind: "tell" | "ask" | "bad"; title: string; text?: string; run?: boolean; acts?: ReactNode } | null =
+    view === "starting" ? { icon: "download", kind: "tell", run: true, title: t(catalog, "settings.export.download.startingTitle"), text: t(catalog, "settings.export.download.startingText"),
+      acts: file ? <button type="button" className="btn" onClick={() => startDownload(file)}><I.download />{t(catalog, "settings.export.download.button")}</button> : undefined }
+    : view === "noLink" ? { icon: "mail", kind: "ask", title: t(catalog, "settings.export.download.noLink"), acts: back }
+    : view === "invalid" ? { icon: "clock", kind: "tell", title: t(catalog, "settings.export.download.invalid"),
+      acts: <form action="/settings" method="get"><button type="submit" className="btn" name="request-export" value="1">{t(catalog, "settings.export.requestAgain")}</button></form> }
+    : view === "wrongAccount" ? { icon: "user", kind: "ask", title: t(catalog, "settings.export.download.wrongAccountTitle"), text: t(catalog, "settings.export.download.wrongAccountText") }
+    : view === "incomplete" ? { icon: "link", kind: "bad", title: t(catalog, "settings.export.download.incompleteTitle"), text: t(catalog, "settings.export.download.incompleteText"), acts: back }
+    : view === "reopenFromEmail" ? { icon: "mail", kind: "ask", title: t(catalog, "settings.export.download.reopenTitle"), text: t(catalog, "settings.export.download.reopenText"), acts: back }
+    : view === "held" ? { icon: "lock", kind: "tell", title: t(catalog, "settings.export.held"), acts: back }
+    : view === "unavailable" ? { icon: "warn", kind: "bad", title: t(catalog, "settings.export.download.unavailableTitle"), text: t(catalog, "settings.export.download.unavailableText"), acts: back }
+    : null;
+  return <div className="main narrow">
+    {card === null
+      ? <div className="pd-msg" aria-busy="true"><h1 className="sr">{t(catalog, "settings.export.download.title")}</h1></div>
+      : <div className="pd-msg rise" data-export-view={view}>
+        <Says role="status" tag="h1" label={t(catalog, "settings.export.download.title")} icon={card.icon} kind={card.kind} run={card.run === true}
+          title={card.title} text={card.text} acts={card.acts} />
+      </div>}
+  </div>;
 }

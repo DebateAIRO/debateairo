@@ -112,5 +112,13 @@
   "misc.scoring.unavailable": "Interface de notation indisponible.",
   "misc.answerHonesty.allGraphItems.many": "Nombre total d’éléments du graphe : {count} — {state}",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} entrées de registre exécutées.",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "{count} tentatives de modèle consommées"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "{count} tentatives de modèle consommées",
+  "misc.staff.onThisPage": "Sur cette page",
+  "misc.staff.yourAccess": "Votre accès",
+  "misc.staff.whoMayBuy": "Qui peut acheter",
+  "misc.staff.openBelow": "Ouvert ci-dessous",
+  "misc.staff.queue": "Demandes en attente, les plus anciennes d'abord",
+  "misc.staff.auditEvent": "Événement",
+  "misc.staff.auditWhen": "Quand",
+  "misc.staff.auditNotification": "Notification"
 }

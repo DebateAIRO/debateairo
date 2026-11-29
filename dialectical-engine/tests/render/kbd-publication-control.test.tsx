@@ -45,8 +45,21 @@ async function type(selector: string, value: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
   await settle();
 }
+/** The security check's password-and-code way: the catalogue says "Password · 6-digit authentication code"; the
+ *  redesign draws the two parts with a comma. Publishing offers it as a button; deleting, in the classic page's delete
+ *  dialog (15-classic ClassicDelete), as a radio. */
+const passwordWay = (): HTMLElement => {
+  const words = /^Password[ ,·]+6-digit authentication code$/u;
+  const found = [...document.querySelectorAll("button")].find((candidate) => words.test(candidate.textContent?.trim() ?? ""))
+    ?? [...document.querySelectorAll("label.rad")].find((candidate) => words.test(candidate.textContent?.trim() ?? ""))?.querySelector<HTMLInputElement>('input[type="radio"]')
+    ?? undefined;
+  expect(found, "missing the password and code way").toBeDefined();
+  return found as HTMLElement;
+};
+/** The card's status line (design 15-classic): the catalogue's "Private — …" is drawn as a bold "Private:" and the rest. */
+const statusParts = (line: string): string[] => line.split(/\s[\u2014\u2013]\s/u);
 async function prove() {
-  await press(button("Password · 6-digit authentication code"));
+  await press(passwordWay());
   await type('[name="security-password"]', "correct horse");
   await type('[name="security-code"]', "123456");
 }
@@ -91,7 +104,7 @@ describe("publishing", () => {
 
   it("a published debate says it is public and offers no way to take it back (owner decision 13)", async () => {
     await mount(client({ readRunVisibility: vi.fn(async () => ({ state: "PUBLISHED" as const, public_ref: "22222222-2222-4222-8222-222222222222" })) }));
-    expect(document.body.textContent).toContain(pub["public.publication.publishedStatus"]);
+    for (const part of statusParts(pub["public.publication.publishedStatus"])) expect(document.body.textContent).toContain(part);
     expect(document.querySelector('a[href="/public/debate/22222222-2222-4222-8222-222222222222"]')).not.toBeNull();
     expect([...document.querySelectorAll("section button")]).toEqual([]);
   });
@@ -102,7 +115,7 @@ describe("publishing", () => {
       readPublicationReview: vi.fn(async () => ({ flagged: true, state: "NONE", categories: ["HATE_SPEECH"], asks_used: 0, may_ask: true, refusal: null }))
     });
     await mount(api);
-    expect(document.body.textContent).toContain(pub["public.publication.privateStatus"]);
+    for (const part of statusParts(pub["public.publication.privateStatus"])) expect(document.body.textContent).toContain(part);
     expect(document.body.textContent).not.toContain(pub["public.publicationReview.askButton"]);
     expect([...document.querySelectorAll("section button")].map((node) => node.textContent?.trim()))
       .toEqual([pub["public.publication.deletePrivateEllipsis"]]);

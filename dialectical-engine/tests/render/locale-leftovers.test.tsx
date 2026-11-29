@@ -145,18 +145,23 @@ describe("public library rows carry the vote box in the reader's language", () =
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
       "Votați. 0 voturi", "Votați. 1 vot", "Votați. 2 voturi", "Votați. 20 de voturi", "Votați. 1234 de voturi"
     ]);
-    expect(buttons.map((button) => button.querySelector(".libVoteCount")?.textContent)).toEqual(["0", "1", "2", "20", "1,2k"]);
+    // The redesign (20-lists-report.js, LibraryPublic): the ink box holds the count before and after a vote; the one shown is
+    // the count as it stands (the second while pressed).
+    const shownCount = (button: Element) =>
+      button.querySelector(`.voteN > span:${button.getAttribute("aria-pressed") === "true" ? "last" : "first"}-child`)?.textContent;
+    expect(buttons.map(shownCount)).toEqual(["0", "1", "2", "20", "1,2k"]);
     expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "true", "false", "false"]);
     expect(buttons.map((button) => button.getAttribute("aria-describedby"))).toEqual(counted.map((row) => `lib-claim-${row.public_ref}`));
     expect(list.querySelector("a button")).toBeNull();
-    expect(list.querySelectorAll(".libVoteRow > a.libRow[data-library-row]")).toHaveLength(5);
+    // Each box sits at the start of its card, beside the card's words (the card's link is its question), never inside a link.
+    expect(list.querySelectorAll("li > article.card.lb-pub[data-library-row] > button[data-library-vote]")).toHaveLength(5);
     // MUT: hand the box the English catalogue, or "en" as its locale -> RED.
     expect(list.innerHTML).not.toContain("Upvote");
   });
 
   it("draws a box only for a row with a count, in a list that was given the votes", async () => {
     const before = (await library(plain)).innerHTML;
-    expect(before).not.toMatch(/libVote|lib-claim-|<button/);
+    expect(before).not.toMatch(/data-library-vote|lib-claim-|<button/);
     // A count without the votes (every caller but the home page), and the votes without a count (an older API): the old row.
     expect((await library(counted)).innerHTML).toBe(before);
     expect((await library(plain, noneVoted)).innerHTML).toBe(before);

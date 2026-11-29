@@ -82,7 +82,7 @@ async function pressStart(release: () => void): Promise<{ claim: HTMLTextAreaEle
   ));
   await settle();
   const claim = container.querySelector<HTMLTextAreaElement>("#library-claim")!;
-  const start = container.querySelector<HTMLButtonElement>(".libStart")!;
+  const start = container.querySelector<HTMLButtonElement>("[data-library-start]")!;
   await type(claim, "Cities should ban cars downtown");
 
   await act(async () => start.focus());
@@ -136,7 +136,7 @@ describe("keyboard: the home composer's Start", () => {
 
     const { claim, start } = await pressStart(release);
 
-    expect(document.querySelector(".libComposer .error")?.textContent).toContain("today's limit");
+    expect(document.querySelector("[data-library-error]")?.textContent).toContain("today's limit");
     expect(start.disabled).toBe(false);
     expect(mocks.push).not.toHaveBeenCalled();
     expect(document.activeElement, "focus is not left on the page").not.toBe(document.body);

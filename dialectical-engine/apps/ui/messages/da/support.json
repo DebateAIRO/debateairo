@@ -71,5 +71,12 @@
   "support.aiBanner": "Svar er AI-genereret, maskinlæsbart markeret og kan være forkerte.",
   "support.cookiePreferences": "Cookies, vi gemmer",
   "support.recoverAccount": "Gendan din konto",
-  "support.countryUnavailable": "Dialectical Engine er endnu ikke tilgængelig i dit land."
+  "support.countryUnavailable": "Dialectical Engine er endnu ikke tilgængelig i dit land.",
+  "support.docsGuide": "Dokumentation, produktvejledning",
+  "support.youAsked": "Du spurgte:",
+  "support.viewSourceNamed": "Se kilde: {source}",
+  "support.helpUnavailableTitle": "Hjælpeindholdet kunne ikke indlæses.",
+  "support.helpUnavailableText": "Genindlæs siden for at prøve igen.",
+  "support.writing": "Skriver et svar",
+  "support.replyWaiting": "Der venter et svar"
 }

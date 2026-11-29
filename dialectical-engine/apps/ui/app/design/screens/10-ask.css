@@ -1,0 +1,229 @@
+/* The design code of build/app/screens/10-ask.js, copied exactly: the classes its screens use (Ask, AskFirstVisit, AskPaths, AskPathsWaiting). */
+/* ---- part 1 ---- */
+.ak-stage{flex:1;border-bottom:1px solid var(--line)}
+.ak-in{width:min(1200px,calc(100% - var(--gut) * 2));margin-inline:auto;padding:36px 0 64px;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:40px 72px;align-items:start}
+.ak-form{display:flex;flex-direction:column;gap:22px;min-width:0}
+.ak-title{margin-top:18px;max-width:14ch}
+/* the question box is what this screen is about: it carries the crest and the two lights (.crest .lit in app.css) */
+.ak-box{border:1px solid var(--line-strong);border-radius:20px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
+.ak-ta{display:block;width:100%;min-height:132px;padding:22px 24px 8px;border:0;border-radius:20px 20px 0 0;background:transparent;resize:none}
+.ak-ta::placeholder{color:var(--muted);opacity:1;font-weight:400}
+.ak-ta:focus-visible{outline:2px solid var(--pro);outline-offset:-2px;border-radius:20px}
+.ak-boxFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px 14px 24px}
+.ak-level{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.ak-level legend{padding:0;margin-bottom:10px}
+.ak-level .tabs{align-self:flex-start}
+.ak-head{display:flex;align-items:center;gap:12px}
+/* a question that was typed but never started is an open slot (.card.dash): the card picks it up, Delete stays its own button */
+.ak-ns .cardLink{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.card.ak-ns{transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease),background-color .25s var(--ease)}
+.card.ak-ns:is(:hover,:focus-within,.is-hot){background-color:var(--surface)}
+.ak-del{padding:0;border:0;background:none}
+.ak-go{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px}
+.ak-side{display:flex;flex-direction:column;gap:28px;min-width:0;padding-top:58px}
+/* the dig that is running on a question of the shelf: a small fact with the blue tile (we are telling you) */
+.ak-dig{padding:10px 12px}
+.ak-seed{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:20px;background:var(--well);box-shadow:var(--depth)}
+.ak-open{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px dashed var(--line-strong);border-radius:14px;color:var(--muted)}
+.ak-star{color:var(--cta)}
+.ak-rowL{display:flex;align-items:baseline;gap:16px}
+@media (max-width:999px){.ak-in{grid-template-columns:minmax(0,1fr)}.ak-side{padding-top:0}.ak-title{max-width:none}}
+@media (max-width:759px){.ak-in{padding:24px 0 40px}.ak-ta{min-height:120px;padding:18px 18px 6px}.ak-boxFoot{padding:8px 12px 12px 18px}.ak-go .btn{width:100%}}
+@media (prefers-reduced-motion: reduce){.card.ak-ns{transition:none}}
+/* ---- part 2 ---- */
+.ap-wrap{flex:1;width:min(1280px,calc(100% - var(--gut) * 2));margin-inline:auto;padding:28px 0 0;display:flex;flex-direction:column;gap:28px}
+.ap-grid{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:8px;align-items:stretch}
+/* a panel's head: a tile that says what kind of block this is (blue: we tell you; orange: you are asked), then its words */
+.ap-head{display:flex;align-items:flex-start;gap:14px;min-width:0}
+.ap-head > div{display:flex;flex-direction:column;gap:4px;min-width:0;padding-top:1px}
+.ap-head:has(> .tile.sm){gap:12px}
+.ap-read{font-family:var(--f-head);font-optical-sizing:auto;font-weight:500;font-size:1.125rem;line-height:1.6;color:var(--ink)}
+/* on the blue tint a link's hover wash is the surface, so it still shows */
+.say a.ap-as:hover,.say a.ap-ch:hover{background-color:color-mix(in srgb,var(--surface) 55%,transparent)}
+.ap-as{text-decoration:underline dotted;text-underline-offset:5px;text-decoration-thickness:2px}
+.ap-ch{font-weight:700;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
+a.ap-as,a.ap-ch{border-radius:4px;transition:background-color .2s var(--ease)}
+a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
+.ap-pill{display:inline-flex;align-items:center;height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);font-size:.875rem;font-weight:500;color:var(--ink);white-space:nowrap;transition:transform .4s var(--spring),border-color .2s var(--ease),background-color .2s var(--ease),color .2s var(--ease)}
+.ap-pill:hover{transform:translateY(-1px);border-color:var(--ink)}
+.ap-pill:active{transform:scale(.96);transition-duration:.1s}
+.ap-pill.on{border-color:var(--ink);background:var(--ink);color:var(--surface);font-weight:600}
+.ap-pill.as{border-style:dashed;border-color:var(--ink)}
+.ap-qs{display:flex;flex-direction:column;gap:18px}
+/* A path is a living card (.card.tight in app.css): it is the same thing a person meets again on the map. A press
+   anywhere on it ticks it (the tick box is the card's one stretched control); a ticked path reads as the chosen one. */
+.ap-list{gap:8px}
+.ap-path{display:grid;grid-template-columns:22px 18px 22px minmax(0,1fr) auto;gap:4px 12px;align-items:start}
+.ap-tick .chkBox{transition:background-color .2s var(--ease),border-color .2s var(--ease),transform .4s var(--spring)}
+.ap-tick .chkBox svg{transform:scale(.4);transition:transform .45s var(--spring)}
+.ap-tick:active .chkBox{transform:scale(.9)}
+.ap-tick[aria-pressed="true"] .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}
+.ap-tick[aria-pressed="true"] .chkBox svg{transform:none}
+.ap-path:is(:hover,:focus-within,.is-hot) .ap-tick .chkBox{border-color:var(--ink)}
+.ap-path:has(> .ap-tick[aria-pressed="true"]){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.ap-path:has(> .ap-tick[aria-pressed="true"]):is(:hover,:focus-within,.is-hot){box-shadow:inset 0 0 0 1px var(--ink),var(--shadow-lift)}
+.ap-grip{padding-top:3px;color:var(--muted);letter-spacing:-2px;font-weight:700;line-height:1;transition:color .2s var(--ease)}
+.ap-path:is(:hover,:focus-within,.is-hot) .ap-grip{color:var(--ink)}
+.ap-n{font-variant-numeric:tabular-nums;font-weight:600;color:var(--muted)}
+.ap-alt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+/* another way to see it: two small facts (.fact in app.css) with a blue tile each, and the one thing each offers */
+.ap-altC{padding:14px 16px 16px;border-radius:16px}
+.ap-altC > div{display:flex;flex-direction:column;align-items:flex-start;gap:8px;align-self:flex-start}
+.ap-altC p{color:var(--ink)}
+.ap-start{position:sticky;bottom:0;z-index:5;margin:8px 0 0;padding-bottom:20px;background:linear-gradient(to bottom,transparent,var(--bg) 28px)}
+.ap-startIn{display:grid;grid-template-columns:minmax(0,1.1fr) auto auto auto;gap:16px 36px;align-items:center}
+.ap-meter{display:inline-block;width:72px;height:6px;margin-right:10px;border-radius:3px;background:var(--slab-tile);vertical-align:2px;overflow:hidden}
+.ap-meter i{display:block;width:11%;height:100%;background:var(--slab-ink)}
+.ap-opt{display:flex;flex-direction:column;gap:6px}
+.ap-seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--slab-tile)}
+.ap-seg button{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:0;border-radius:999px;background:transparent;font-size:.875rem;font-weight:500;color:var(--slab-2);white-space:nowrap;transition:background-color .25s var(--ease),color .2s var(--ease)}
+.ap-seg button:not(.on):hover{color:var(--slab-ink)}
+.ap-seg button.on{background:var(--slab-ink);color:var(--slab);font-weight:600}
+.ap-band{display:flex;align-items:center;gap:10px;padding:14px 0}
+.ap-band i{width:10px;height:10px;border-radius:50%;background:var(--line-strong);transition:background-color .3s var(--ease)}
+.ap-band i.on{background:var(--ink)}
+.ap-band::before{content:"";order:0}
+/* a placeholder holds the room of the path card that will rise in its place: a still outline of it, no shimmer */
+.ap-ghost{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:start;height:114px;padding:16px 18px;border:1px dashed var(--line-strong);border-radius:16px}
+.ap-ghost > span{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ap-ghost i{display:block}
+/* while the AIs read the question the right panel says one thing: the round mark (k.spot) with its ring turning */
+.ap-wait{display:flex;align-items:center;gap:22px;min-width:0}
+.ap-wait > div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ap-wait .ap-band{padding:6px 0 4px}
+.ap-wait .ap-band::before{display:none}
+.slab .chkBox{border-color:var(--slab-line);background:transparent}
+.slab .chk.on .chkBox{border-color:var(--slab-ink);background:var(--slab-ink);color:var(--slab)}
+@media (max-width:999px){.ap-grid{grid-template-columns:minmax(0,1fr)}.ap-startIn{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (max-width:759px){.ap-alt{grid-template-columns:minmax(0,1fr)}.ap-path{grid-template-columns:22px 22px minmax(0,1fr);gap:4px 10px}.card.ap-path{padding:14px}.ap-grip{display:none}.ap-path .ap-acts{grid-column:3}.ap-startIn{grid-template-columns:minmax(0,1fr)}.ap-startIn .btn{width:100%}.ap-wait{flex-direction:column;align-items:flex-start;gap:16px}.ap-ghost{grid-template-columns:22px minmax(0,1fr)}.ap-ghost > i:last-child{display:none}}
+@media (prefers-reduced-motion: reduce){.ap-pill,.ap-tick .chkBox,.ap-tick .chkBox svg{transition:none}.ap-pill:hover{transform:none}}
+/* ---- what the app needs that the design does not draw (hidden states, extra rows, real controls) ---- */
+/* The page also reads right to left: the meter's gap sits at its end in either direction. */
+.ap-meter{margin-right:0;margin-inline-end:10px}
+/* The V4 layout's root (.v4Root, app/v4/layout.tsx; its sheet is retired) mapped the orange family and the focus ring to tokens that no longer exist,
+   and holds the page at 100vh: on the ask page the design's own tokens hold, and the page fills the column to the footer. */
+.v4Root:has(> .ak-gate){display:flex;flex-direction:column;flex:1;min-height:0;--con:inherit;--con-text:inherit;--con-bg:inherit;--focus:var(--pro)}
+.ak-gate{flex:1;display:flex;flex-direction:column;min-width:0}
+.ak-gate[hidden]{display:none}
+.ak-in:focus,.ap-wrap:focus{outline:none}
+/* a button that reads as a link (the design's links that do something on the page) */
+/* A button drawn as the design's link takes the page's type at no weight of its own, so .sm and .link still set its size. */
+:where(.ak-linkBtn){font:inherit;font-weight:600}
+.ak-linkBtn{padding:0;border:0;background:none;text-align:start;cursor:pointer}
+.link[aria-disabled="true"]{opacity:.42;cursor:default;text-decoration-thickness:1px}
+/* a real disabled button keeps the design's off look */
+.ak-go .btn:disabled,.ap-startIn .btn:disabled,.ap-own .btn:disabled{opacity:.42;cursor:default;transform:none}
+/* the level choice: real radio buttons inside the drawn tabs, the ring on the tab that holds the focus */
+.ak-level .tab{cursor:pointer}
+.ak-level .tab:has(input:focus-visible){outline:2px solid var(--pro);outline-offset:2px}
+.ak-fig{margin:0}
+.ak-seed .q:empty{display:none}
+/* the lines a press adds (a refusal, a declined consent, the used-up line, the site updated) */
+.ak-lines{display:flex;flex-direction:column;gap:10px}
+.ak-lines:empty{display:none}
+/* the shelf: a card's dig is a link of its own above the card's stretched one */
+.ak-digs{display:flex;flex-direction:column;gap:8px}
+.ak-dig{text-decoration:none;color:inherit}
+.ak-dig:hover .sm.t2{color:var(--ink)}
+.ak-ns button.cardLink{display:inline;width:auto;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.ak-del{font-weight:600}
+/* step 2: the head's question, a reading panel alone when the room has no step to choose paths */
+.ap-grid > :only-child{grid-column:1 / -1}
+.ap-read a{color:inherit}
+.ap-pill[aria-disabled="true"]{opacity:.5;cursor:default}
+.ap-pill[aria-disabled="true"]:hover{transform:none;border-color:var(--line-strong)}
+.ap-other{max-width:420px}
+/* The questions' arrival keeps the app's measured moves (Task 76h: each under half a second): the held rows' questions
+   fade in where they waited, a question with no held row slides up 8px, and an unused held row fades before it goes. */
+@keyframes ap-arrive{from{opacity:0;transform:translateY(8px)}}
+.ap-arrive{animation:ap-arrive .25s var(--ease) backwards}
+@keyframes ap-reveal{from{opacity:0}}
+.ap-reveal{animation:ap-reveal .2s var(--ease) backwards}
+.a4AskHeldRow{transition:opacity .2s var(--ease)}
+.a4AskHeldFold{opacity:0}
+/* a path's title is the row's own button (Enter opens its menu): it reads as the design's bold title */
+.ap-title{display:block;padding:0;border:0;background:none;text-align:start;font:inherit;font-weight:600;color:var(--ink)}
+/* the tick is a real check box, hidden, with the design's drawn box */
+.ap-tick{display:block;cursor:pointer}
+.ap-tick:has(input:checked) .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}
+.ap-tick:has(input:checked) .chkBox svg{transform:none}
+.ap-tick:has(input:focus-visible) .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+.ap-tick:has(input:disabled){cursor:default;opacity:.5}
+.ap-path:has(> .ap-tick input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.ap-path:has(> .ap-tick input:checked):is(:hover,:focus-within,.is-hot){box-shadow:inset 0 0 0 1px var(--ink),var(--shadow-lift)}
+.ap-path > .stack{min-width:0}
+.ap-acts{position:relative;flex-wrap:nowrap}
+.ap-path:has(.ap-menu){z-index:6}
+.ap-menu{top:calc(100% + 6px);inset-inline-end:0;min-width:220px}
+.ap-chips{position:relative}
+.ap-chips .ap-menu{inset-inline-start:0;inset-inline-end:auto}
+.ap-chip{border:0;cursor:pointer;font:inherit;font-size:.875rem}
+.ap-chip:hover{color:var(--ink)}
+/* V4A-18 (wave-3 fix A4 ii): the chips' "how to reach them" line shows only for the row whose title or chip has the
+   keyboard's ring; while the ring is anywhere in the list every row keeps the line's place, so the list changes height once. */
+.ap-chipsHint{display:none}
+.ap-list:has(:focus-visible) .ap-chipsHint{display:block;visibility:hidden}
+.ap-list .ap-path:has(.ap-title:focus-visible, .ap-chip:focus-visible) .ap-chipsHint{visibility:visible}
+/* combine with: the other rows are pressable; a row a hovered suggestion names is outlined */
+.ap-path.a4StartRow--pickable{cursor:pointer}
+.ap-path.a4StartRow--named{border-color:var(--ink)}
+/* drag (a mouse's): the row lifted away, where it would land, and what a drop there does */
+.ap-path.a4StartRow--dragged{opacity:.45}
+.ap-path.a4StartRow--drop{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.ap-gap{position:absolute;inset-inline:0;top:-6px;height:8px;border-radius:4px}
+.ap-gap.a4StartGap--after{top:auto;bottom:-6px}
+.ap-gap.a4StartGap--over{background:var(--ink);height:3px}
+.ap-drop{position:absolute;top:8px;inset-inline-end:12px;z-index:2;pointer-events:none}
+.ap-grip{cursor:grab}
+.ap-list.a4StartList--dragging{user-select:none}
+.ap-snap{animation:ap-snap .26s var(--ease)}
+@keyframes ap-snap{from{transform:scale(.97);opacity:.6}}
+/* the waiting places: as many as How wide, then "and 2 more" on a phone */
+.ap-ghosts{display:flex;flex-direction:column;gap:8px}
+/* the start bar: it steps into the page while a text box has focus, so the keyboard never covers the words */
+.ap-start[data-aside]{position:static}
+.ap-startAbove{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+.ap-startAbove:empty{display:none}
+.ap-meter i{transition:width .3s var(--ease)}
+.ap-seg button:focus-visible{outline:2px solid var(--pro);outline-offset:1px}
+.slab .chk{cursor:pointer}
+.slab .chk:has(input:focus-visible) .chkBox{outline:2px solid var(--slab-ink);outline-offset:2px}
+.slab .link{color:var(--slab-ink)}
+/* "Just answer it" under Start: the slab's last line, across its columns, at the end (under Start). */
+.ap-startIn > .ap-just{grid-column:1 / -1;justify-self:end;margin-top:-6px}
+@media (max-width:759px){.ap-startIn > .ap-just{justify-self:center;margin-top:0}}
+.slab .err{color:var(--slab-ink)}
+.ap-roll{display:inline-block;animation:ap-roll .28s var(--ease)}
+@keyframes ap-roll{from{transform:translateY(60%);opacity:0}}
+.ap-delta{margin-inline-start:6px;color:var(--slab-3)}
+/* the keyboard keeps the window's foot free of the pinned bar (V4StartBar publishes its height) */
+html:has(.ap-start:not([data-aside])):not(:has(.appShell .consentBar)){scroll-padding-block-end:max(calc(var(--v4-start-bar-room,0px) + 8px),var(--v4-note-foot,0px))}
+/* the drawer of more ideas, its sections and ideas */
+.ap-drawer{position:fixed;z-index:60;display:flex;flex-direction:column;gap:18px;overflow-y:auto}
+.ap-drawer:focus{outline:none}
+.ap-drawer.ap-sheet{inset:0;width:100%;border-inline-start:0}
+.ap-idea{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px 0;border-top:1px solid var(--line)}
+/* the fold of answered questions, a set-aside answer, and the question box of step 2 */
+.ap-box .textarea{min-height:88px;resize:none}
+.v4FoldMoving{transition:transform var(--v4-move-fold,420ms) var(--v4-ease-move,var(--ease));transform-origin:0 0}
+/* the page's own question before leaving */
+.ak-leave{position:fixed;z-index:70}
+/* A phone's presses on a row keep the app's 44px (Task 77, Task 79: the dig's rows share these rows): Rewrite and the row's ⋯
+   grow from the design's 36px and 40px; the title's press reaches 44px without moving its words. */
+@media (max-width:759px){.ap-drawer{padding:20px 18px}.ap-acts .btn,.ap-acts .ibtn{min-height:44px;min-width:44px}.ap-title{padding-block:10px;margin-block:-10px}}
+@media (prefers-reduced-motion: reduce){.ap-arrive,.ap-reveal,.ap-snap,.ap-roll{animation:none}.ap-meter i,.a4AskHeldRow{transition:none}.v4FoldMoving{transition:none}}
+.ap-qs[hidden]{display:none}
+.ap-ownField{resize:none;overflow:hidden;white-space:nowrap}
+/* the cookie bar sits over the window's foot: the start bar then stays in the page, so it is never covered */
+.appShell:has(.consentBar) .ap-start{position:static}
+/* a question on the shelf or not started yet is cut cleanly after two lines (its whole words stay in its title) */
+.ak-q2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* read-f16: a long word (a 40-letter German title, say) wraps on a 320px phone instead of running past the card. The answer
+   pills and the viewpoint chips keep their one-line height for short words and grow only for a word that cannot fit. */
+.ap-title,.ap-qs .b,.ap-other .label,.ap-path .t2,.ap-drop,.ak-q2,.ap-wrap .h-page{min-width:0;overflow-wrap:anywhere}
+.ap-pill{white-space:normal;height:auto;min-height:36px;max-width:100%;min-width:0;padding-block:6px;overflow-wrap:anywhere}
+.ap-chip{white-space:normal;height:auto;min-height:26px;padding-block:4px;max-width:100%;min-width:0;overflow-wrap:anywhere}
+/* CSS-7: while the keyboard's ring is anywhere in the "Not started yet" list, every question there shows whole. */
+.a4NotStartedList:has(:focus-visible) .ak-q2{-webkit-line-clamp:unset;overflow:visible}
+/* the suggestions' list takes the focus after a press: no ring for a pointer, the ring for a keyboard */
+.ap-suggest:focus:not(:focus-visible){outline:none}

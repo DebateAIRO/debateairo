@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Public debate · by {author} · published {date}",
   "public.badges.heading": "Badges",
   "public.residualObjections.heading": "Residual objections",
   "public.overview.verdictUnavailable": "VERDICT UNAVAILABLE",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "In the debate itself, at {pointer}",
   "public.moderation.place.UPDATE": "In a contribution, at {pointer}",
   "public.moderation.place.REPORT": "In a report, at {pointer}",
-  "public.moderation.routes": "To challenge this decision, reply to our email or write to office@dezbatere.ro within six months: a person who was not involved will review it. You can also take it to a certified out-of-court dispute settlement body, or to court."
+  "public.moderation.routes": "To challenge this decision, reply to our email or write to office@dezbatere.ro within six months: a person who was not involved will review it. You can also take it to a certified out-of-court dispute settlement body, or to court.",
+  "public.header.byline": "Public debate, by {author}, published {date}"
 }

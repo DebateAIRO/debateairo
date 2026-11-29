@@ -43,16 +43,16 @@ describe("S01 owner library card", () => {
   it("marks a flagged row inside the card above the claim without a category", () => {
     const html = ownerMarkup({ ...row, synthesis_flag: { verdict: "FLAGGED" } });
     expect(html).toContain('data-flagged="true"');
-    expect(html).toContain('class="libFlagMark"');
-    expect(html).toMatch(/class="libFlagLabel">FLAGGED<\/span><\/div><div class="libRowClaim">/);
+    // The redesign (20-lists-report.js, Library): the flag is the card's quiet tag, right above the question.
+    expect(html).toMatch(/<span class="tag line" data-library-flag="">Flagged<\/span><h2 class="q"/);
     expect(html).not.toContain("SUICIDE_OR_HARM_TO_OTHERS");
   });
 
   it("keeps the exact unflagged markup for CLEAR, null and absent fields", () => {
     const original = ownerMarkup(row);
     expect(original).not.toContain('data-flagged="true"');
-    expect(original).not.toContain('class="libFlagMark"');
-    expect(original).not.toContain('>FLAGGED<');
+    expect(original).not.toContain("data-library-flag");
+    expect(original).not.toContain(">Flagged<");
     expect(ownerMarkup({ ...row, synthesis_flag: { verdict: "CLEAR" } as never })).toBe(original);
     expect(ownerMarkup({ ...row, synthesis_flag: null })).toBe(original);
   });
@@ -66,7 +66,7 @@ describe("S01 owner library card", () => {
     expect(html).toContain('href="/v4/debate/run-1"');
     expect(html).toContain('data-state="generating"');
     expect(html).not.toContain('data-flagged="true"');
-    expect(html).not.toContain('class="libFlagMark"');
+    expect(html).not.toContain("data-library-flag");
   });
 
   it("refreshes every five seconds while held and clears the timer when inactive", () => {
@@ -87,20 +87,16 @@ describe("S01 owner library card", () => {
       debates={[{ public_ref: "ref-1", question: "A question", author_pseudonym: "A", published_at: "2026-10-20T12:00:00.000Z", models: [], verdict: "SUPPORTED", synthesis_flag: { verdict: "FLAGGED" } } as never]}
       catalog={home} timeCatalog={time} locale="en" />);
     expect(html).not.toContain("data-flagged");
-    expect(html).not.toContain("libFlagMark");
+    expect(html).not.toContain("data-library-flag");
   });
 
-  it("uses dispute and font tokens for the flag rules before the consent fence", () => {
-    const css = readFileSync(`${process.cwd()}/apps/ui/app/globals.css`, "utf8");
-    const start = css.indexOf('.libRow[data-flagged="true"] .libRowCore');
-    const end = css.indexOf(".removalNoticeReasons", start);
-    const rules = css.slice(start, end);
-    expect(start).toBeGreaterThan(0);
-    expect(rules).toContain("border-color: var(--dispute)");
-    expect(rules).toContain("box-shadow: 0 0 0 1px var(--dispute)");
-    expect(rules).toContain("font-family: var(--font-mono)");
-    expect(rules).not.toMatch(/#[\da-f]{3,8}\b|\brgba?\(/i);
-    expect(start).toBeLessThan(css.indexOf("/* === consent-ui S01 === */"));
+  it("draws the flag as the design's quiet tag, in the words of the review it is under, with no colour of its own", () => {
+    // The redesign (build/app/screens/20-lists-report.js, Library): the flag is kit's `tag line` above the question (the old
+    // card's dispute border and mono label went with app/globals.css), so the screen's sheet holds no rule of its own for it.
+    const css = readFileSync(`${process.cwd()}/apps/ui/app/design/screens/20-lists-report.css`, "utf8");
+    expect(css).not.toMatch(/data-flagged|data-library-flag/u);
+    const underReview = ownerMarkup({ ...row, synthesis_flag: { verdict: "FLAGGED" }, publication_review: { review_state: "UNDER_REVIEW" } } as never);
+    expect(underReview).toContain('<span class="tag line" data-library-flag="">Flagged, under review</span>');
   });
 
   it("keeps the real owner debate page free of the library flag before Publish", async () => {
@@ -111,7 +107,7 @@ describe("S01 owner library card", () => {
       answer: null, floor: null, mapView: null });
     const html = renderToStaticMarkup(await DebatePage({ params: Promise.resolve({ id: "run-1" }) }));
     expect(html).not.toContain("data-flagged");
-    expect(html).not.toContain("libFlagMark");
+    expect(html).not.toContain("data-library-flag");
     expect(html).not.toContain(">FLAGGED<");
   });
 });

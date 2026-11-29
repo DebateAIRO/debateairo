@@ -1,16 +1,14 @@
 "use client";
 
-import { AccountMenu } from "@/components/AccountMenu";
-import { useEffect,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode } from "react";
+import { useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { redactSupportText } from "@debateai/kernel";
 import type { SupportAction } from "@debateai/support-kb/catalog";
 import { resolveSupportActions } from "@debateai/support-kb/navigation";
 import { forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/api.js";
 import { requestPreferences } from "../../lib/consent.js";
-import { BrandMark } from "../TopBar.js";
-import { ModeToggle } from "../ModeToggle.js";
-import { LanguageSwitcher } from "../LanguageSwitcher";
+import { Beam,CardGo,I,State,Tile,type IconName,type TileKind } from "../ui/kit";
+import { ThreadsHost } from "../ui/ThreadsCanvas";
 import { useChromeI18n } from "../../lib/i18n/I18nProvider";
 import { catalogLocale, type LocaleCode } from "../../lib/i18n/locales";
 import { t } from "../../lib/i18n/translate";
@@ -86,31 +84,21 @@ export type SupportAssistantClient = Readonly<{
   sendMessage(text: string,language: SupportAssistantLanguage): Promise<SupportReply>;
 }>;
 
-// Points inward, back toward the dock corner the panel folds into.
-const CLOSE_ARROW = <svg
-  width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-  strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-><path d="M3 8h10" /><path d="M9 4l4 4-4 4" /></svg>;
-
-const PERSON_MARK = <svg
-  width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-  strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-><circle cx="8" cy="5.4" r="2.6" /><path d="M3 13.6c.6-2.6 2.6-4.1 5-4.1s4.4 1.5 5 4.1" /></svg>;
-
+// The design's topics (helpBody TOPICS): each a living row under its own blue tile.
 const HELP_TOPICS = Object.freeze([
-  Object.freeze({ key: "getting-started",labelKey: "support.topic.gettingStarted",count: 6,
-    tone: "gold",promptKey: "support.topic.gettingStarted.prompt" }),
-  Object.freeze({ key: "reading",labelKey: "support.topic.reading",count: 9,
-    tone: "reasoning",promptKey: "support.topic.reading.prompt" }),
-  Object.freeze({ key: "scores",labelKey: "support.topic.scores",count: 11,
-    tone: "pro",promptKey: "support.topic.scores.prompt" }),
-  Object.freeze({ key: "publishing",labelKey: "support.topic.publishing",count: 5,
-    tone: "con",promptKey: "support.topic.publishing.prompt" }),
-  Object.freeze({ key: "account",labelKey: "support.topic.account",count: 8,
-    tone: "muted",promptKey: "support.topic.account.prompt" }),
-  Object.freeze({ key: "privacy",labelKey: "support.topic.privacy",count: 7,
-    tone: "agree",promptKey: "support.topic.privacy.prompt" })
-]);
+  Object.freeze({ key: "getting-started",labelKey: "support.topic.gettingStarted",icon: "send",
+    promptKey: "support.topic.gettingStarted.prompt" }),
+  Object.freeze({ key: "reading",labelKey: "support.topic.reading",icon: "map",
+    promptKey: "support.topic.reading.prompt" }),
+  Object.freeze({ key: "scores",labelKey: "support.topic.scores",icon: "tick",
+    promptKey: "support.topic.scores.prompt" }),
+  Object.freeze({ key: "publishing",labelKey: "support.topic.publishing",icon: "globe",
+    promptKey: "support.topic.publishing.prompt" }),
+  Object.freeze({ key: "account",labelKey: "support.topic.account",icon: "key",
+    promptKey: "support.topic.account.prompt" }),
+  Object.freeze({ key: "privacy",labelKey: "support.topic.privacy",icon: "lock",
+    promptKey: "support.topic.privacy.prompt" })
+] as const satisfies readonly Readonly<{ key: string; labelKey: string; icon: IconName; promptKey: string }>[]);
 
 const HELP_SUGGESTIONS = Object.freeze([
   "support.suggestion.bug",
@@ -246,7 +234,7 @@ const NO_MESSAGES: readonly ConversationMessage[] = Object.freeze([]);
 
 export function Assistant({
   client = supportAssistantClient,signedIn,
-  fullPage = false,auxiliaryContent,onClose,crisisCountryHint = null
+  fullPage = false,auxiliaryContent,onClose,crisisCountryHint = null,fullPageLink,onBusyChange,onReply
 }: Readonly<{
   client?: SupportAssistantClient;
   signedIn?: boolean;
@@ -254,7 +242,14 @@ export function Assistant({
   auxiliaryContent?: ReactNode;
   onClose?: () => void;
   crisisCountryHint?: string | null;
+  /** The widget's way to the full page, drawn in the widget's last row beside "Talk to a human". */
+  fullPageLink?: ReactNode;
+  /** The widget's mark turns fast while a reply is being written, also with the panel shut. */
+  onBusyChange?: (busy: boolean) => void;
+  /** A reply came (the widget marks it with an orange dot when the panel is shut). */
+  onReply?: () => void;
 }>) {
+  const ids = useId();
   const { catalog: chromeCatalog,locale: uiLocale } = useChromeI18n();
   const language = catalogLocale(uiLocale);
   const persistent = client === supportAssistantClient;
@@ -291,7 +286,11 @@ export function Assistant({
   const [pageStatus,setPageStatus] = useState<SupportPageStatus | null>(null);
   const [statusUnavailable,setStatusUnavailable] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const conversationPaneRef = useRef<HTMLDivElement>(null);
+  /**
+   * The element whose scroll is the reading position: on the page the page itself (the design scrolls the page, not a
+   * pane), in the widget its panel.
+   */
+  const conversationPaneRef = useRef<HTMLElement | null>(null);
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const followLatestRef = useRef(true);
   /**
@@ -346,6 +345,11 @@ export function Assistant({
   const writeBlockedRef = useRef(false);
   const restorePhaseRef = useRef<RestorePhase>("pending");
   const mountedRef = useRef(false);
+  /** The widget's listeners, read when they are called (they are new functions on every render of the widget). */
+  const listenersRef = useRef({ onBusyChange,onReply });
+  listenersRef.current = { onBusyChange,onReply };
+
+  useEffect(() => { listenersRef.current.onBusyChange?.(busy); },[busy]);
 
   function enterPhase(phase: RestorePhase): void {
     restorePhaseRef.current = phase;
@@ -437,6 +441,20 @@ export function Assistant({
       setIdentityEpoch((epoch) => epoch + 1);
     },recheckAttemptRef.current);
   },[restorePhase]);
+
+  // The redesign scrolls the page, not a pane: on the page the reading position is the page's, and a new reply is
+  // followed only while the conversation's end is in view or nearly (a reader who scrolled up to older turns stays there).
+  useLayoutEffect(() => {
+    if (!fullPage) return;
+    conversationPaneRef.current = document.documentElement;
+    const onScroll = (): void => {
+      const end = conversationEndRef.current;
+      if (end === null) return;
+      followLatestRef.current = end.getBoundingClientRect().top - window.innerHeight <= 48;
+    };
+    window.addEventListener("scroll",onScroll,{ passive: true });
+    return () => window.removeEventListener("scroll",onScroll);
+  },[fullPage]);
 
   // PT2-N4: a kept conversation comes back at the reading position it had at the sleep.
   useLayoutEffect(() => {
@@ -645,6 +663,7 @@ export function Assistant({
 
   function appendReply(response: SupportReply): void {
     rememberServerTime(response.serverTime);
+    listenersRef.current.onReply?.();
     setMessages((current) => [
       ...current,
       {
@@ -695,131 +714,251 @@ export function Assistant({
   const inert = busy || concealed;
   const shownMessages = concealed ? NO_MESSAGES : messages;
 
-  function humanAddress(): ReactNode {
+  function humanAddress(className = "sm t2"): ReactNode {
     const sentence = t(chromeCatalog,"support.humanAddress");
     const [before,after] = sentence.split("{address}",2);
-    return <p className="supportHumanAddress">{before}<a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>{after}</p>;
+    return <p className={className} data-support-human-address="">{before}<a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>{after}</p>;
   }
 
-  const conversation = <div className="supportConversation"
-    aria-label={t(chromeCatalog,"support.conversation")} aria-live="polite">
-    <p className="supportNotice">{t(chromeCatalog,"support.notice")}</p>
-    {shownMessages.map((message) => {
-      const text = message.text;
-      const link = safeFirstPartyLink(message.link);
-      const sources = message.sources ?? Object.freeze([]);
-      const actions = message.actions ?? Object.freeze([]);
-      const hasFooter = link !== null || sources.length > 0 || actions.length > 0;
-      const generated = message.role === "assistant" && message.outcome === "ANSWER_GROUNDED";
-      return <article className={`supportMessage supportMessage--${message.role}`} key={message.id} data-role={message.role}
-        data-ai-generated={generated ? "true" : undefined}
-        data-content-origin={message.role === "user" ? "user" : generated ? "ai" : "automated"}>
-        {message.role === "assistant" ? <div className="supportMessageShell">
-          <div className="supportMessageTab" aria-hidden />
-          <div className="supportMessageCore">
-            <p>{text}</p>
-            {message.outcome === "CRISIS" ? <>
-              <div className="supportHelpNumbers">
-                <CrisisHelpNumbers catalog={chromeCatalog} locale={uiLocale} countryHint={crisisCountryHint} />
-              </div>
-              <button className="supportHelpHuman" type="button" aria-expanded={humanOpen === "crisis"}
-                onClick={() => setHumanOpen(humanOpen === "crisis" ? null : "crisis")}>{t(chromeCatalog,"support.talkToHuman")}</button>
-              {humanOpen === "crisis" ? humanAddress() : null}
-            </> : null}
-            {message.outcome === "THREAT" ? <div className="supportHelpNumbers">
-              <HarmHelpLine catalog={chromeCatalog} locale={uiLocale} country={resolveCrisisCountry({
-                hint: crisisCountryHint,browserLanguages: browserLanguages(),locale: uiLocale
-              })} />
-            </div> : null}
-            {!hasFooter ? null : <footer className="supportCitation">
-              {sources.length === 0 ? null : <div role="list" aria-label={t(chromeCatalog,"support.sources")}>
-                {sources.map((source) => <span role="listitem" key={source.id}>{source.label}</span>)}
-              </div>}
-              {actions.length === 0 ? null : <nav aria-label={t(chromeCatalog,"support.actions")}>
-                {actions.map((action) => <a href={action.href} key={action.id}>{action.label}</a>)}
-              </nav>}
-              {link === null ? null : <>
-                {link === "/recover" ? null : <span>{generated ? "AI · " : ""}{t(chromeCatalog,"support.docsProductGuide")}</span>}
-                <a href={link}>{t(chromeCatalog,link === "/recover" ? "support.recoverAccount" : "support.viewSource")} →</a>
-              </>}
-            </footer>}
-          </div>
-        </div> : <p>{text}</p>}
-      </article>;
-    })}
-  </div>;
+  /*
+   * The redesign (build/app/screens/18-public-help.js, helpBody and the widget): a column of turns. The person's words
+   * are theirs (a question in the head type, "You asked:" for a screen reader); every reply sits under the engine's own
+   * pair and the AI mark. A reply is a panel in the conversation's well and the newest one carries the crest and the two
+   * lights: on the page in a tray, in the widget (95-help-widget.js) in the well of its panel, where the person's own
+   * words sit on the right and a reply support could not give is the red notice. What a reply looked up lies under it as
+   * small living cards on the blue tint (we tell), each one link to the guide page.
+   */
+  const who = <p className="hp-who"><Tile icon="chat" kind="pair" size="sm" /><span className="aiBadge">AI</span>
+    <span className="mut">{t(chromeCatalog,"support.assistantLabel")}</span></p>;
+  const lastAssistant = shownMessages.reduce((last,message,index) => message.role === "assistant" ? index : last,-1);
+  const turn = (message: ConversationMessage,index: number): ReactNode => {
+    const text = message.text;
+    const generated = message.role === "assistant" && message.outcome === "ANSWER_GROUNDED";
+    const marks = {
+      "data-role": message.role,
+      "data-ai-generated": generated ? "true" : undefined,
+      "data-content-origin": message.role === "user" ? "user" : generated ? "ai" : "automated"
+    } as const;
+    if (message.role !== "assistant") return <li className={fullPage ? "hp-me" : "hp-me sw-me"} key={message.id} {...marks}>
+      <span className="sr">{t(chromeCatalog,"support.youAsked")} </span><p className="q">{text}</p>
+    </li>;
+    const link = safeFirstPartyLink(message.link);
+    const sources = message.sources ?? Object.freeze([]);
+    const actions = message.actions ?? Object.freeze([]);
+    const hasFooter = link !== null || sources.length > 0 || actions.length > 0;
+    const guideLink = link === null || link === "/recover" ? null : link;
+    if (!fullPage && message.outcome === "DEGRADED") return <li className="hp-ai sw-ai" key={message.id} {...marks}>
+      <div className="note bad" data-support-reply=""><I.warn /><div><p className="t2" data-support-text="">{text}</p></div></div>
+    </li>;
+    const body = <>
+      {who}
+      <p data-support-text="">{text}</p>
+      {message.outcome === "CRISIS" ? <>
+        <div className="stack g12 cn-nums" data-support-help-numbers="">
+          <CrisisHelpNumbers catalog={chromeCatalog} locale={uiLocale} countryHint={crisisCountryHint} />
+        </div>
+        <p><button className="btn out sm" type="button" data-support-help-human="" aria-expanded={humanOpen === "crisis"}
+          onClick={() => setHumanOpen(humanOpen === "crisis" ? null : "crisis")}>{t(chromeCatalog,"support.talkToHuman")}</button></p>
+        {humanOpen === "crisis" ? humanAddress() : null}
+      </> : null}
+      {message.outcome === "THREAT" ? <div className="stack g12 cn-nums" data-support-help-numbers="">
+        <HarmHelpLine catalog={chromeCatalog} locale={uiLocale} country={resolveCrisisCountry({
+          hint: crisisCountryHint,browserLanguages: browserLanguages(),locale: uiLocale
+        })} />
+      </div> : null}
+    </>;
+    const sourceCard = (key: string,label: string,sub: string | null,href: string | null): ReactNode =>
+      <div className={fullPage ? "card tight hp-src" : "card tight hp-src sw-src"} key={key}>
+        <Tile icon="book" kind="tell" size="sm" />
+        <span className="grow stack g4"><span className={fullPage ? "b" : "sm b"}>{label}</span>{sub === null ? null : <span className="sm mut">{sub}</span>}</span>
+        {href === null ? null : <><a className="cardLink" href={href}
+          aria-label={sub === null ? undefined : t(chromeCatalog,"support.viewSourceNamed",{ source: label })}>{t(chromeCatalog,"support.viewSource")}</a><CardGo /></>}
+      </div>;
+    return <li className={fullPage ? "hp-ai" : "hp-ai sw-ai"} key={message.id} {...marks}>
+      <div className={`panel ${fullPage ? "hp-ans" : "sw-ans"}${index === lastAssistant ? " lit crest" : ""}`} data-support-reply="">{body}</div>
+      {!hasFooter ? null : <div className={fullPage ? "hp-foot" : "hp-foot sw-srcs"} data-support-citation="">
+        {sources.length === 0 && guideLink === null ? null : <p className="sm mut">{t(chromeCatalog,"support.sources")}</p>}
+        {sources.length === 0 ? null : <div className="stack g8" role="list" aria-label={t(chromeCatalog,"support.sources")}>
+          {sources.map((source,at) => <div role="listitem" key={source.id}>
+            {sourceCard(source.id,source.label,t(chromeCatalog,"support.docsGuide"),at === 0 ? guideLink : null)}
+          </div>)}
+        </div>}
+        {sources.length === 0 && guideLink !== null ? sourceCard("guide",t(chromeCatalog,"support.docsGuide"),null,guideLink) : null}
+        {link === "/recover" ? <p className="sm"><a className="link" href="/recover">{t(chromeCatalog,"support.recoverAccount")}</a></p> : null}
+        {actions.length === 0 ? null : <nav className="row g8" aria-label={t(chromeCatalog,"support.actions")}>
+          {actions.map((action) => <a className="btn out sm" href={action.href} key={action.id}>{action.label}</a>)}
+        </nav>}
+      </div>}
+    </li>;
+  };
 
-  const composer = <form className="supportComposer" onSubmit={(event) => void submit(event)}>
-    <label className="supportComposerLabel" htmlFor="support-message">{t(chromeCatalog,"support.message")}</label>
+  const turns = (className: string) => <ol className={className}
+    aria-label={t(chromeCatalog,"support.conversation")} aria-live="polite" data-support-conversation="">
+    {shownMessages.map(turn)}
+    {/* The widget shows a reply being written where it will be: the beam travels the edge of its panel. */}
+    {!fullPage && busy && !concealed ? <li className="hp-ai sw-ai" key="writing" data-support-writing="">
+      <div className="panel sw-ans sw-wr"><Beam />{who}<p><State kind="run">{t(chromeCatalog,"support.writing")}</State></p></div>
+    </li> : null}
+  </ol>;
+
+  /** A suggested question is asked at once (the page and the widget). */
+  function askSuggestion(suggestionKey: string): void {
+    // Sending disables every suggestion until the answer arrives, which would drop the
+    // pressed one's keyboard focus to the page. The conversation goes on in the composer,
+    // where a topic already puts focus; the disabled suggestions and Send still say it is busy.
+    inputRef.current?.focus();
+    void sendRequest(t(chromeCatalog,suggestionKey));
+  }
+
+  // The message box stays a plain field (a one-line input: Enter sends), with Send beside it. In the widget the field is
+  // one rounded line with Send inside it as a round mark (its words are its name); the label is for a screen reader.
+  const composer = !fullPage ? <form className="sw-send" data-support-composer="" onSubmit={(event) => void submit(event)}>
+    <label className="sr" htmlFor="support-message">{t(chromeCatalog,"support.message")}</label>
     <input
       ref={inputRef}
+      className="sw-input"
       id="support-message"
       name="support-message"
       autoComplete="off"
       placeholder={t(chromeCatalog,"support.placeholder")}
     />
-    {fullPage ? <div className="supportComposerBar">
-      <button className="supportSend" type="submit" disabled={inert}>{t(chromeCatalog,"support.send")}</button>
-    </div> : <div className="supportComposerBar supportComposerBar--compact">
-      <button className="supportSend" type="submit" disabled={inert}>{t(chromeCatalog,"support.send")}</button>
-    </div>}
+    <button className="sw-go" type="submit" data-support-send="" disabled={inert} aria-label={t(chromeCatalog,"support.send")}><I.send /></button>
+  </form> : <form className="hp-send" data-support-composer="" onSubmit={(event) => void submit(event)}>
+    <div className="field">
+      <label className="label" htmlFor="support-message">{t(chromeCatalog,"support.message")}</label>
+      <input
+        ref={inputRef}
+        className="textarea"
+        id="support-message"
+        name="support-message"
+        autoComplete="off"
+        placeholder={t(chromeCatalog,"support.placeholder")}
+      />
+    </div>
+    <button className="btn" type="submit" data-support-send="" disabled={inert}>{t(chromeCatalog,"support.send")}</button>
   </form>;
 
-  if (!fullPage) return (
-    <section className="supportAssistantCompact" aria-label={t(chromeCatalog,"support.assistantLabel")}>
-      <div className="supportCompactHeader">
-        {onClose === undefined ? null : <button
-          type="button"
-          className="supportCompactClose"
-          aria-label={t(chromeCatalog,"support.close")}
-          onClick={onClose}
-        >{CLOSE_ARROW}</button>}
-      </div>
-      <AiBanner catalog={chromeCatalog} />
-      {conversation}
-      <button
-        type="button"
-        className="supportEscalateCompact"
-        disabled={inert}
-        aria-expanded={humanOpen === "standing"}
-        onClick={() => setHumanOpen(humanOpen === "standing" ? null : "standing")}
-      >{PERSON_MARK}<span>{t(chromeCatalog,"support.talkToHuman")}</span></button>
-      {humanOpen === "standing" ? humanAddress() : null}
-      {composer}
-    </section>
-  );
+  /** What the law makes us say first (an AI, not a person; where the words go), on the blue tint, in ink. */
+  const tell = (lead: string,className = "") => <div className={`say tell hp-tell${className === "" ? "" : ` ${className}`}`} data-support-notice="">
+    <p className={lead}>{t(chromeCatalog,"support.aiLead")}</p>
+    <AiBanner catalog={chromeCatalog} />
+    <p className="sm t2">{t(chromeCatalog,"support.notice")}</p>
+  </div>;
 
-  // The modifier class keys on the untranslated state, so dev's
-  // `.supportOnline--unavailable` styling applies in every locale.
+  /*
+   * The widget (95-help-widget.js): a head with threads running through it to the engine's mark, the conversation in a
+   * well that opens at its newest line (the first time: what this is and three questions to start from), and the foot
+   * with the message field, the way to a person and the way to the full page.
+   */
+  if (!fullPage) return <>
+    <ThreadsHost as="header" className="sw-head lit" density={0.42}>
+      <span className={`sw-orb lg${busy && !concealed ? " run" : ""}`} aria-hidden="true" data-flow-focus="">
+        <span className="sw-core"><span className="sw-mark"><I.chat /></span></span>
+      </span>
+      <div className="sw-id" data-quiet="">
+        <div className="sw-name"><h2 className="h-sec">{t(chromeCatalog,"chrome.help")}</h2><span className="aiBadge">AI</span></div>
+        <p className="sw-sub">{t(chromeCatalog,"support.assistantLabel")}</p>
+      </div>
+      {onClose === undefined ? null : <button type="button" className="ibtn bare" aria-label={t(chromeCatalog,"support.close")}
+        onClick={onClose}><I.x /></button>}
+    </ThreadsHost>
+    <div className="sw-body" ref={(node) => { conversationPaneRef.current = node; }}>
+      <div className="sw-flow">
+        {tell("b","sw-tell")}
+        {shownMessages.length === 0 && !(busy && !concealed) ? <div className="stack g8">
+          <p className="sm mut sw-lbl" id={`${ids}-sug`}>{t(chromeCatalog,"support.suggestions")}</p>
+          <div className="sw-sugs" role="group" aria-labelledby={`${ids}-sug`} data-support-suggestions="">
+            {HELP_SUGGESTIONS.map((suggestionKey) => <button
+              type="button" className="card tight sw-sug" key={suggestionKey} disabled={inert}
+              onClick={() => askSuggestion(suggestionKey)}
+            ><Tile icon="help" kind="ask" size="sm" /><span className="grow sm b">{t(chromeCatalog,suggestionKey)}</span><CardGo /></button>)}
+          </div>
+        </div> : null}
+        {turns("hp-turns sw-turns")}
+      </div>
+    </div>
+    <div className="sw-foot">
+      {composer}
+      <div className="sw-ways">
+        <button
+          type="button"
+          className="btn out sm sw-human"
+          data-support-escalate=""
+          disabled={inert}
+          aria-expanded={humanOpen === "standing"}
+          onClick={() => setHumanOpen(humanOpen === "standing" ? null : "standing")}
+        ><I.mail />{t(chromeCatalog,"support.talkToHuman")}</button>
+        {fullPageLink}
+      </div>
+      {humanOpen === "standing" ? humanAddress("say tell sw-addr") : null}
+    </div>
+  </>;
+
   const statusState = statusUnavailable || pageStatus?.available === false
     ? "UNAVAILABLE" : pageStatus === null ? "CHECKING" : "ONLINE";
   const statusLabel = t(chromeCatalog,SUPPORT_STATUS_LABEL_KEYS[statusState]);
   const privacyShortcut = resolveSupportActions(["privacy-preferences"],{
     signedIn: identityAvailable,language
   }).at(0);
+  const relayOk = pageStatus?.relayState === "AVAILABLE";
+  const statusRows: readonly Readonly<{ key: string; icon: IconName; kind: TileKind; label: string; value: string }>[] = [
+    { key: "agent",icon: "chat",kind: statusState === "ONLINE" ? "done" : statusState === "CHECKING" ? "" : "bad",
+      label: t(chromeCatalog,"support.agentTitle"),value: statusLabel },
+    { key: "engine",icon: statusUnavailable ? "warn" : "tick",kind: statusUnavailable ? "bad" : "done",
+      label: t(chromeCatalog,"support.debateEngine"),value: t(chromeCatalog,statusUnavailable ? "support.status.check" : "support.status.normal") },
+    { key: "queue",icon: "clock",kind: "ask",label: t(chromeCatalog,"support.scoringQueue"),value: t(chromeCatalog,"support.status.inApp") },
+    { key: "fleet",icon: relayOk ? "tick" : "clock",kind: relayOk ? "done" : "ask",
+      label: t(chromeCatalog,"support.modelFleet"),value: relayStateLabel(chromeCatalog,pageStatus?.relayState) }
+  ];
 
-  return <div className="supportDesk" data-support-desk>
-    <header className="supportHeader" data-support-header>
-      <BrandMark />
-      <span className="supportHeaderDivider" aria-hidden />
-      <span className="supportHeaderTitle">{t(chromeCatalog, "chrome.help")}</span>
-      <div className="supportHeaderActions">
-        <AccountMenu authenticated={identityAvailable} catalog={chromeCatalog} />
-        <LanguageSwitcher />
-        <ModeToggle compact />
-
+  return <div className="hp-grid" data-support-desk="" id="page-content" tabIndex={-1}>
+    <section className="hp-chat" aria-label={t(chromeCatalog,"support.agentConversation")}>
+      <div className="stack g16">
+        <div className="row between" data-support-header="">
+          <div className="hp-h"><Tile icon="chat" kind="pair" size="lg" /><h1 className="h-page">{t(chromeCatalog,"chrome.help")}</h1></div>
+          <button className="btn out sm" type="button" data-support-new="" disabled={concealed} onClick={beginNewConversation}>
+            {t(chromeCatalog,"support.newConversation")}
+          </button>
+        </div>
+        {tell("lead")}
       </div>
-    </header>
+      {turns("tray hp-turns rise")}
+      <div ref={conversationEndRef} data-support-conversation-end aria-hidden />
+      <div className="stack g8">
+        <p className="sm mut" id={`${ids}-sug`}>{t(chromeCatalog,"support.suggestions")}</p>
+        <div className="cards three hp-sugs" role="group" aria-labelledby={`${ids}-sug`} data-support-suggestions="">
+          {HELP_SUGGESTIONS.map((suggestionKey) => <button
+            type="button" className="card tight" key={suggestionKey} disabled={inert}
+            onClick={() => askSuggestion(suggestionKey)}
+          ><Tile icon="help" kind="ask" size="sm" /><span className="grow sm b">{t(chromeCatalog,suggestionKey)}</span></button>)}
+        </div>
+      </div>
+      {composer}
+    </section>
 
-    {/* Keyboard audit 2026-11-12 (CHR1-4): /help's content starts here, after its own header; the skip link comes here. */}
-    <div className="supportDeskBody" id="page-content" tabIndex={-1}>
-      <nav className="supportRail supportTopicRail" aria-label={t(chromeCatalog,"support.browseByTopic")}>
-        <p className="supportEyebrow">{t(chromeCatalog,"support.browseByTopic")}</p>
-        <div className="supportTopicList">
-          {HELP_TOPICS.map((topic) => <button
+    <aside className="hp-side" aria-label={t(chromeCatalog,"support.conversationDetails")}>
+      <section className="panel hp-person" data-support-escalation="">
+        <div className="row g12 nowrap"><Tile icon="mail" kind="tell" /><h2 className="h-sec">{t(chromeCatalog,"support.needPerson")}</h2></div>
+        <p className="t2">{t(chromeCatalog,"support.escalateBody")}</p>
+        <p><a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
+      </section>
+
+      <section className="stack g12">
+        <h2 className="h-sec">{t(chromeCatalog,"support.thisConversation")}</h2>
+        <p className="sm t2">{t(chromeCatalog,"support.agentLead")}</p>
+        <dl className="facts hp-kv" data-support-metadata="">
+          <div className="fact"><Tile icon="clock" size="sm" /><div><dt>{t(chromeCatalog,"support.opened")}</dt><dd>{t(chromeCatalog,"support.thisVisit")}</dd></div></div>
+          <div className="fact"><Tile icon="book" size="sm" /><div><dt>{t(chromeCatalog,"support.data")}</dt><dd>{t(chromeCatalog,"support.publicGuidance")}</dd></div></div>
+        </dl>
+      </section>
+
+      <section className="stack g4">
+        <h2 className="h-sec" id={`${ids}-top`}>{t(chromeCatalog,"support.browseByTopic")}</h2>
+        <ul className="rows" aria-labelledby={`${ids}-top`} data-support-topics="">
+          {HELP_TOPICS.map((topic) => <li key={topic.key}><button
             type="button"
-            key={topic.key}
-            className="supportTopic"
+            className="rowLink hp-topic"
+            data-support-topic={topic.key}
             disabled={concealed}
             data-active={activeTopic === topic.key}
             aria-pressed={activeTopic === topic.key}
@@ -827,114 +966,42 @@ export function Assistant({
               setActiveTopic(topic.key);
               primeComposer(t(chromeCatalog,topic.promptKey));
             }}
-          >
-            <span className={`supportTopicDiamond supportTone--${topic.tone}`} aria-hidden />
-            <span>{t(chromeCatalog,topic.labelKey)}</span>
-            <span className="supportTopicCount">{topic.count}</span>
-          </button>)}
-        </div>
-
-        <section className="supportService" id="service-status"
-          aria-label={t(chromeCatalog,"support.serviceStatus")}>
-          <p className="supportEyebrow">{t(chromeCatalog,"support.serviceStatus")}</p>
-          <div className="supportServiceRow">
-            <span><i className={`supportStatusDot ${statusUnavailable ? "is-down" : "is-ok"}`} />
-              {t(chromeCatalog,"support.debateEngine")}</span>
-            <strong>{t(chromeCatalog,statusUnavailable ? "support.status.check" : "support.status.normal")}</strong>
-          </div>
-          <div className="supportServiceRow">
-            <span><i className="supportStatusDot is-warn" />{t(chromeCatalog,"support.scoringQueue")}</span>
-            <strong>{t(chromeCatalog,"support.status.inApp")}</strong>
-          </div>
-          <div className="supportServiceRow">
-            <span><i className={`supportStatusDot ${pageStatus?.relayState === "AVAILABLE" ? "is-ok" : "is-warn"}`} />
-              {t(chromeCatalog,"support.modelFleet")}</span>
-            <strong>{relayStateLabel(chromeCatalog,pageStatus?.relayState)}</strong>
-          </div>
-        </section>
-      </nav>
-
-      <section className="supportAgent" aria-label={t(chromeCatalog,"support.agentConversation")}>
-        <header className="supportAgentHeader">
-            <div className="supportAgentAvatar" aria-hidden>◆</div>
-            <div className="supportAgentIdentity">
-              <div><h1>{t(chromeCatalog,"support.agentTitle")}</h1>
-                <span className={`supportOnline supportOnline--${statusState.toLowerCase()}`}>{statusLabel}</span></div>
-            <p><strong>{t(chromeCatalog,"support.aiLead")}</strong>{" "}
-              {t(chromeCatalog,"support.agentLead")}</p>
-          </div>
-          <button className="supportNewConversation" type="button" disabled={concealed} onClick={beginNewConversation}>
-            {t(chromeCatalog,"support.newConversation")}
-          </button>
-        </header>
-
-        <div
-          className="supportChatScroll"
-          ref={conversationPaneRef}
-          onScroll={() => {
-            const pane = conversationPaneRef.current;
-            if (pane === null) return;
-            followLatestRef.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 48;
-          }}
-        >
-          <AiBanner catalog={chromeCatalog} />
-          <p className="supportTimestamp">{t(chromeCatalog,"support.timestamp")} · {t(chromeCatalog,"support.conversation")}</p>
-          {conversation}
-          <div ref={conversationEndRef} data-support-conversation-end aria-hidden />
-          <div className="supportSuggestions" aria-label={t(chromeCatalog,"support.suggestions")}>
-            {HELP_SUGGESTIONS.map((suggestionKey) => <button
-              type="button" key={suggestionKey} disabled={inert}
-              onClick={() => {
-                // Sending disables every suggestion until the answer arrives, which would drop the
-                // pressed one's keyboard focus to the page. The conversation goes on in the composer,
-                // where a topic already puts focus; the disabled suggestions and Send still say it is busy.
-                inputRef.current?.focus();
-                void sendRequest(t(chromeCatalog,suggestionKey));
-              }}
-            >{t(chromeCatalog,suggestionKey)}</button>)}
-          </div>
-        </div>
-
-        <div className="supportComposerDock">
-          {composer}
-        </div>
+          ><Tile icon={topic.icon} kind="tell" size="sm" /><span className="grow">{t(chromeCatalog,topic.labelKey)}</span><CardGo /></button></li>)}
+        </ul>
       </section>
 
-      <aside className="supportRail supportRightRail" aria-label={t(chromeCatalog,"support.conversationDetails")}>
-        <section className="supportSideCard">
-          <p className="supportEyebrow">{t(chromeCatalog,"support.thisConversation")}</p>
-          <dl className="supportMetadata">
-            <div><dt>{t(chromeCatalog,"support.opened")}</dt><dd>{t(chromeCatalog,"support.thisVisit")}</dd></div>
-            <div><dt>{t(chromeCatalog,"support.data")}</dt><dd>{t(chromeCatalog,"support.publicGuidance")}</dd></div>
-          </dl>
-        </section>
+      {/* Not drawn by the design, kept from the page: the service's state (the shortcut below points here) and the shortcuts. */}
+      <section className="stack g12" id="service-status" aria-label={t(chromeCatalog,"support.serviceStatus")}>
+        <h2 className="h-sec">{t(chromeCatalog,"support.serviceStatus")}</h2>
+        <dl className="facts hp-kv">
+          {statusRows.map((row) => <div className="fact" key={row.key} data-support-status={row.key}
+            data-state={row.key === "agent" ? statusState.toLowerCase() : undefined}>
+            <Tile icon={row.icon} kind={row.kind} size="sm" /><div><dt>{row.label}</dt><dd>{row.value}</dd></div>
+          </div>)}
+        </dl>
+      </section>
 
-        <section className="supportSideCard supportEscalation">
-          <span className="supportEscalationTab" aria-hidden />
-          <h2>{t(chromeCatalog,"support.needPerson")}</h2>
-          <p>{t(chromeCatalog,"support.escalateBody")}</p>
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
-        </section>
+      <section className="stack g4" aria-label={t(chromeCatalog,"support.shortcutsLabel")}>
+        <h2 className="h-sec">{t(chromeCatalog,"support.shortcuts")}</h2>
+        <ul className="rows">
+          {privacyShortcut === undefined ? null : <li>
+            <a className="rowLink hp-topic" href={privacyShortcut.href}><Tile icon="lock" kind="tell" size="sm" />
+              <span className="grow">{t(chromeCatalog,"support.privacyPreferences")}</span><CardGo /></a>
+          </li>}
+          <li><button type="button" className="rowLink hp-topic" onClick={(event) => requestPreferences(event.currentTarget)}>
+            <Tile icon="gear" kind="tell" size="sm" /><span className="grow">{t(chromeCatalog,"support.cookiePreferences")}</span><CardGo />
+          </button></li>
+          <li><a className="rowLink hp-topic" href="#service-status"><Tile icon="eye" kind="tell" size="sm" />
+            <span className="grow">{t(chromeCatalog,"support.modelFleetStatus")}</span><CardGo /></a></li>
+          <li><button type="button" className="rowLink hp-topic" disabled={concealed}
+            onClick={() => primeComposer(t(chromeCatalog,"support.suggestion.bug"))}>
+            <Tile icon="warn" kind="ask" size="sm" /><span className="grow">{t(chromeCatalog,"support.reportBug")}</span><CardGo />
+          </button></li>
+        </ul>
+        <p className="sm mut">{t(chromeCatalog,"support.shortcutNote")}</p>
+      </section>
 
-        <section className="supportSideCard" aria-label={t(chromeCatalog,"support.shortcutsLabel")}>
-          <p className="supportEyebrow">{t(chromeCatalog,"support.shortcuts")}</p>
-          <ul className="supportShortcuts">
-            {privacyShortcut === undefined ? null : <li>
-              <a href={privacyShortcut.href}>{t(chromeCatalog,"support.privacyPreferences")} <span>↗</span></a>
-            </li>}
-            <li><button type="button" onClick={(event) => requestPreferences(event.currentTarget)}>
-              {t(chromeCatalog,"support.cookiePreferences")} <span>↗</span>
-            </button></li>
-            <li><a href="#service-status">{t(chromeCatalog,"support.modelFleetStatus")} <span>↗</span></a></li>
-            <li><button type="button" disabled={concealed} onClick={() => primeComposer(t(chromeCatalog,"support.suggestion.bug"))}>
-              {t(chromeCatalog,"support.reportBug")} <span>→</span>
-            </button></li>
-          </ul>
-          <p className="supportShortcutNote">{t(chromeCatalog,"support.shortcutNote")}</p>
-        </section>
-
-        {auxiliaryContent === undefined ? null : <div className="supportAuxiliary">{auxiliaryContent}</div>}
-      </aside>
-    </div>
+      {auxiliaryContent === undefined ? null : <div className="stack g16">{auxiliaryContent}</div>}
+    </aside>
   </div>;
 }

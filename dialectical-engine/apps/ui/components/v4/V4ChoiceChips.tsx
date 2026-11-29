@@ -31,9 +31,9 @@ export function V4ChoiceChips(props: Readonly<{
     .filter((choice) => choice.text.length > 0);
   if (shown.length === 0) return null;
   return (
-    <ul className="v4ChoiceChips" aria-label={props.label}>
+    <ul className="mp-pChips m4ChoiceChips" aria-label={props.label}>
       {shown.map((choice, at) => (
-        <li key={`${String(at)}:${choice.text}`} className="v4ChoiceChip" dir="auto" data-ai-generated={choice.ai ? "true" : undefined}>
+        <li key={`${String(at)}:${choice.text}`} className="tag m4ChoiceChip" dir="auto" data-ai-generated={choice.ai ? "true" : undefined}>
           {choice.text}
         </li>
       ))}

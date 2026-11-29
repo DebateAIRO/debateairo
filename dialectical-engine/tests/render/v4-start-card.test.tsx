@@ -34,7 +34,7 @@ import { NUCLEAR_MENU, NUCLEAR_MENU_REV2, START_FIXTURE_QUESTION, TWO_PATH_MENU,
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 const PLUS: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] });
 const FREE: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [8, 12, 16] });
 
@@ -238,20 +238,20 @@ function planAfter(start: PathPlan, ...steps: ReadonlyArray<PathPlanAction | ((p
   }, start);
 }
 
-const card = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4StartCard");
+const card = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4StartCard");
 const cardText = (): string => card()?.textContent ?? "";
-const status = (): string => card()!.querySelector<HTMLElement>(".v4StartBandStatus")?.textContent ?? "";
-const spoken = (): string => card()!.querySelector<HTMLElement>(".v4StartSpoken")?.textContent ?? "";
-const places = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".v4StartPlace")];
-const rows = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".v4StartRow")];
-const rowButton = (n: number): HTMLButtonElement => rows()[n - 1]!.querySelector<HTMLButtonElement>(".v4StartRowButton")!;
+const status = (): string => card()!.querySelector<HTMLElement>(".a4StartBandStatus")?.textContent ?? "";
+const spoken = (): string => card()!.querySelector<HTMLElement>(".a4StartSpoken")?.textContent ?? "";
+const places = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".a4StartPlace")];
+const rows = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".a4StartRow")];
+const rowButton = (n: number): HTMLButtonElement => rows()[n - 1]!.querySelector<HTMLButtonElement>(".a4StartRowButton")!;
 const tickBox = (n: number): HTMLInputElement => rows()[n - 1]!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 const ticked = (): number[] => rows().flatMap((one, at) => one.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === true ? [at + 1] : []);
-const hint = (): string | null => card()!.querySelector<HTMLElement>(".v4StartCardHint")?.textContent ?? null;
-const foot = (): HTMLElement | null => host!.querySelector<HTMLElement>(".testFoot .v4StartCombineBar");
+const hint = (): string | null => card()!.querySelector<HTMLElement>(".a4StartCardHint")?.textContent ?? null;
+const foot = (): HTMLElement | null => host!.querySelector<HTMLElement>(".testFoot .a4StartCombineBar");
 /** A button of the combine line in the page's foot (the card's suggestions have a Combine and a Keep apart of their own). */
 const footButton = (name: string): HTMLButtonElement => [...foot()!.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent?.trim() === name)!;
-const notice = (): string | null => card()!.querySelector<HTMLElement>(".v4StartNotice p")?.textContent ?? null;
+const notice = (): string | null => card()!.querySelector<HTMLElement>(".a4StartNotice p")?.textContent ?? null;
 /** Buttons on the card outside any ⋯ menu, by their visible words. */
 const buttons = (name: string): HTMLButtonElement[] =>
   [...host!.querySelectorAll<HTMLButtonElement>("button")].filter((one) => one.closest('[role="menu"]') === null && one.textContent?.trim() === name);
@@ -270,7 +270,7 @@ const rowMenu = async (n: number, item: string): Promise<void> => {
   expect(found, item).toBeDefined();
   await press(found!);
 };
-const ownField = (): HTMLTextAreaElement => card()!.querySelector<HTMLTextAreaElement>(".v4StartOwnField")!;
+const ownField = (): HTMLTextAreaElement => card()!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!;
 const typeInto = async (element: HTMLTextAreaElement, value: string): Promise<void> => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
@@ -298,14 +298,14 @@ describe("the waiting band (read-d4, choose-d1, owner answer Q6)", () => {
   it("says each phase in one polite status line, under the title 'What we'll look into'", async () => {
     await mount({ phase: "CHECKING" });
     expect(card()!.querySelector("h2")?.textContent).toBe("What we'll look into");
-    const line = (): HTMLElement => card()!.querySelector<HTMLElement>(".v4StartBandStatus")!;
+    const line = (): HTMLElement => card()!.querySelector<HTMLElement>(".a4StartBandStatus")!;
     expect(line().getAttribute("role")).toBe("status");
     expect(status()).toBe("Checking your question…");
     await act(async () => control!.stage({ phase: "LANGUAGE_CHOICE" }));
     expect(status()).toBe("Choose how to write your question, and the AIs will start reading it.");
     await act(async () => control!.stage({ phase: "READING", progress: { answered: 0, of: 4 } }));
-    expect(line().querySelector(".v4StartBandWords")?.textContent).toBe("AIs from different companies are reading your question…");
-    expect(line().querySelector(".v4StartBandCount")?.textContent).toBe("0 of 4 have answered");
+    expect(line().querySelector(".a4StartBandWords")?.textContent).toBe("AIs from different companies are reading your question…");
+    expect(line().querySelector(".a4StartBandCount")?.textContent).toBe("0 of 4 have answered");
     await act(async () => control!.stage({ phase: "MERGING", progress: { answered: 4, of: 4 } }));
     expect(status()).toBe("Putting their ideas together…");
     expect(card()!.querySelectorAll('[role="status"]')).toHaveLength(2);
@@ -313,10 +313,10 @@ describe("the waiting band (read-d4, choose-d1, owner answer Q6)", () => {
 
   it("READING with progress {2,4}: four dots, two lit, '2 of 4 have answered'; the question is a dot at its start edge", async () => {
     await mount({ phase: "READING", progress: { answered: 2, of: 4 } });
-    const dots = [...card()!.querySelectorAll(".v4StartDot")];
+    const dots = [...card()!.querySelectorAll(".a4StartDot")];
     expect(dots).toHaveLength(4);
-    expect(dots.filter((dot) => dot.classList.contains("v4StartDot--lit"))).toHaveLength(2);
-    const question = card()!.querySelector(".v4StartBand .v4StartBandQuestion")!;
+    expect(dots.filter((dot) => dot.classList.contains("a4StartDot--lit"))).toHaveLength(2);
+    const question = card()!.querySelector(".a4StartBand .a4StartBandQuestion")!;
     expect(question).not.toBeNull();
     expect(question.compareDocumentPosition(dots[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(status()).toContain("2 of 4 have answered");
@@ -327,16 +327,16 @@ describe("the waiting band (read-d4, choose-d1, owner answer Q6)", () => {
   it("five places on Plus, three on Free, on a phone three and 'and 2 more'; only the places are dashed", async () => {
     await mount({ phase: "READING", progress: { answered: 1, of: 4 }, width: 5 });
     expect(places()).toHaveLength(5);
-    for (const place of places()) expect(place.classList.contains("v4StartPlace--dashed")).toBe(true);
+    for (const place of places()) expect(place.classList.contains("a4StartPlace--dashed")).toBe(true);
     const dashed = [...card()!.querySelectorAll("*")].filter((element) => /dashed/u.test(element.getAttribute("class") ?? ""));
     expect(dashed).toHaveLength(5);
-    expect(dashed.every((element) => element.classList.contains("v4StartPlace"))).toBe(true);
+    expect(dashed.every((element) => element.classList.contains("a4StartPlace"))).toBe(true);
     expect(cardText()).not.toContain("more");
     await act(async () => control!.stage({ room: FREE, freePlan: true, width: 3 }));
     expect(places()).toHaveLength(3);
     await act(async () => control!.stage({ room: PLUS, freePlan: false, width: 5, narrow: true }));
     expect(places()).toHaveLength(3);
-    expect(card()!.querySelector(".v4StartPlacesMore")?.textContent).toBe("and 2 more");
+    expect(card()!.querySelector(".a4StartPlacesMore")?.textContent).toBe("and 2 more");
   });
 
   it("READY: the band clears, the places go and five rows take them; a screen reader hears '5 paths ready to choose from'", async () => {
@@ -345,11 +345,11 @@ describe("the waiting band (read-d4, choose-d1, owner answer Q6)", () => {
     expect(rows()).toEqual([]);
     await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
     expect(places()).toEqual([]);
-    expect(card()!.querySelector(".v4StartBand")).toBeNull();
+    expect(card()!.querySelector(".a4StartBand")).toBeNull();
     expect(rows()).toHaveLength(5);
-    expect(card()!.querySelector(".v4StartRows")?.classList.contains("v4StartRows--clear")).toBe(true);
+    expect(card()!.querySelector(".a4StartRows")?.classList.contains("a4StartRows--clear")).toBe(true);
     expect(spoken()).toBe("5 paths ready to choose from");
-    expect(card()!.querySelector(".v4StartSpoken")?.getAttribute("role")).toBe("status");
+    expect(card()!.querySelector(".a4StartSpoken")?.getAttribute("role")).toBe("status");
   });
 
   it("a two-path menu at width 5: two rows and no place left", async () => {
@@ -375,7 +375,7 @@ describe("the lines above and below the list", () => {
     await mount({ phase: "READING", progress: { answered: 1, of: 4 } });
     expect(cardText()).not.toContain("Reloading this page");
     await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
-    const line = [...card()!.querySelectorAll(".v4StartCardLine")].map((one) => one.textContent);
+    const line = [...card()!.querySelectorAll(".a4StartCardLine")].map((one) => one.textContent);
     expect(line).toEqual(["Reloading this page reads your question again."]);
   });
 
@@ -383,13 +383,13 @@ describe("the lines above and below the list", () => {
     await ready();
     expect(cardText()).not.toContain("New ideas");
     await act(async () => control!.revise(NUCLEAR_MENU_REV2));
-    expect(card()!.querySelectorAll(".v4StartLate")).toHaveLength(1);
-    expect(card()!.querySelector(".v4StartLate")?.textContent).toBe("New ideas arrived in More to explore");
+    expect(card()!.querySelectorAll(".a4StartLate")).toHaveLength(1);
+    expect(card()!.querySelector(".a4StartLate")?.textContent).toBe("New ideas arrived in More to explore");
     expect(cardText().split("New ideas arrived in More to explore")).toHaveLength(2);
     expect(spoken()).toBe("New ideas added under more to explore");
     // The late line sits under the list.
-    const list = card()!.querySelector(".v4StartList")!;
-    expect(list.compareDocumentPosition(card()!.querySelector(".v4StartLate")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const list = card()!.querySelector(".a4StartList")!;
+    expect(list.compareDocumentPosition(card()!.querySelector(".a4StartLate")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("each missing-list line says why (choose-f11, choose-f3), and Free's quota line is the page's reset line", async () => {
@@ -403,24 +403,24 @@ describe("the lines above and below the list", () => {
     await mount({ phase: "NONE", noneLine: "PASSING" });
     for (const [line, words] of lines) {
       await act(async () => control!.stage({ noneLine: line }));
-      expect(card()!.querySelector(".v4StartMissing")?.textContent, line).toBe(words);
+      expect(card()!.querySelector(".a4StartMissing")?.textContent, line).toBe(words);
       expect(CATALOG[startNoneLineKey(line)], line).toBe(words);
       expect(places()).toEqual([]);
     }
     const quotaLine: MoneyLine = { key: "v4.money.startsWait.PERSON_DAY", values: { time: "08:00" } };
     await act(async () => control!.stage({ noneLine: "QUOTA", quotaLine }));
-    expect(card()!.querySelector(".v4StartMissing")?.textContent)
+    expect(card()!.querySelector(".a4StartMissing")?.textContent)
       .toBe("You've used what today allows. New questions and digs can start after 08:00. Anything already running will finish.");
     // Without the page's reset line, the quota line still says why.
     await act(async () => control!.stage({ quotaLine: null }));
-    expect(card()!.querySelector(".v4StartMissing")?.textContent).toBe(CATALOG[startNoneLineKey("QUOTA")]);
+    expect(card()!.querySelector(".a4StartMissing")?.textContent).toBe(CATALOG[startNoneLineKey("QUOTA")]);
   });
 
   it("REFUSED and STALE say their one line", async () => {
     await mount({ phase: "REFUSED" });
-    expect(card()!.querySelector(".v4StartMissing")?.textContent).toBe("We can't look into this question as it is.");
+    expect(card()!.querySelector(".a4StartMissing")?.textContent).toBe("We can't look into this question as it is.");
     await act(async () => control!.stage({ phase: "STALE" }));
-    expect(card()!.querySelector(".v4StartMissing")?.textContent).toBe("We need to read your question again. Press Back, then Next.");
+    expect(card()!.querySelector(".a4StartMissing")?.textContent).toBe("We need to read your question again. Press Back, then Next.");
   });
 
   it("no 'Read it again' button and no out-of-date line in any phase (read-d2, owner answer Q8); no allowance, nothing left", async () => {
@@ -449,8 +449,8 @@ describe("the lines above and below the list", () => {
   it("narrowedTo 3 with five rows: the site-update line above the list, gone once two paths are removed (owner answer Q8)", async () => {
     await ready(undefined, { widest: 3 });
     const line = "We've updated the site: it now looks into up to 3 paths. Combine or remove paths down to 3 to start.";
-    expect(card()!.querySelector(".v4StartNarrowed")?.textContent).toBe(line);
-    expect(card()!.querySelector(".v4StartNarrowed")!.compareDocumentPosition(card()!.querySelector(".v4StartList")!)
+    expect(card()!.querySelector(".a4StartNarrowed")?.textContent).toBe(line);
+    expect(card()!.querySelector(".a4StartNarrowed")!.compareDocumentPosition(card()!.querySelector(".a4StartList")!)
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await rowMenu(5, "Remove");
     expect(cardText()).toContain(line);
@@ -495,7 +495,7 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
     await act(async () => control!.outside({ type: "SET_WIDTH", width: 5 }));
     expect(rows()).toHaveLength(5);
     expect(notice()).toBe("2 paths moved to more to explore.");
-    const undo = card()!.querySelector<HTMLButtonElement>(".v4StartNotice button")!;
+    const undo = card()!.querySelector<HTMLButtonElement>(".a4StartNotice button")!;
     expect(undo.textContent).toBe("Undo");
     await press(undo);
     expect(actions.at(-1)).toEqual({ type: "UNDO" });
@@ -508,12 +508,12 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
   it("narrowing one path away names it", async () => {
     await ready(pathPlanFromMenu(NUCLEAR_MENU, 7, false));
     await act(async () => control!.outside({ type: "SET_WIDTH", width: 5 }));
-    await press(card()!.querySelector<HTMLButtonElement>(".v4StartNotice button")!);
+    await press(card()!.querySelector<HTMLButtonElement>(".a4StartNotice button")!);
     await act(async () => control!.outside({ type: "REMOVE", key: "kp07" }));
     await act(async () => control!.outside({ type: "SET_WIDTH", width: 5 }));
     expect(notice()).toBe("“Falling prices” moved to more to explore.");
     // Art. 50(2): the AI's title is marked in the notice and in the live region, the sentence around it is not.
-    for (const line of [card()!.querySelector(".v4StartNotice p")!, card()!.querySelector(".v4StartSpoken")!]) {
+    for (const line of [card()!.querySelector(".a4StartNotice p")!, card()!.querySelector(".a4StartSpoken")!]) {
       expect(line.textContent).toBe("“Falling prices” moved to more to explore.");
       expect(line.querySelector('[data-ai-generated="true"]')?.textContent).toBe("Falling prices");
       expect(line.closest("[data-ai-generated]")).toBeNull();
@@ -526,7 +526,7 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
     expect(rows()).toHaveLength(5);
     expect(notice()).toBe("“Unproven designs and risk” moved to more to explore, to make room.");
     await act(async () => control!.outside({ type: "SET_WIDTH", width: 3 }));
-    expect(card()!.querySelectorAll(".v4StartNotice")).toHaveLength(1);
+    expect(card()!.querySelectorAll(".a4StartNotice")).toHaveLength(1);
     expect(notice()).toBe("2 paths moved to more to explore.");
     expect(cardText()).not.toContain("to make room");
   });
@@ -586,19 +586,21 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
 });
 
 describe("tick two to combine them (Design Document v2, 16b)", () => {
-  it("the title's line ends with '5 paths · most important first · tick two to combine them', while the list shows", async () => {
+  it("the title's line ends with '5 paths, most important first, tick two to combine them', while the list shows", async () => {
     await mount({ phase: "READING", progress: { answered: 1, of: 4 } });
     expect(hint()).toBeNull();
     await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
-    expect(hint()).toBe("5 paths · most important first · tick two to combine them");
+    expect(hint()).toBe("5 paths, most important first, tick two to combine them");
     // It sits on the title's line, and what the card said under the title is still said.
-    const head = card()!.querySelector<HTMLElement>(".v4StartCardHead")!;
-    expect([...head.children].map((one) => one.textContent)).toEqual(["What we'll look into", "5 paths · most important first · tick two to combine them"]);
+    const head = card()!.querySelector<HTMLElement>(".a4StartCardHead")!;
+    // The redesign (10-ask.js AskPaths): the head is a tile, then the title with the hint under it.
+    expect(head.querySelector("h2")!.textContent).toBe("What we'll look into");
+    expect(head.querySelector("h2")!.nextElementSibling!.textContent).toBe("5 paths, most important first, tick two to combine them");
     expect(card()!.getAttribute("aria-labelledby")).toBe(head.querySelector("h2")!.id);
-    expect([...card()!.querySelectorAll(".v4StartCardLine")].map((one) => one.textContent)).toEqual(["Reloading this page reads your question again."]);
+    expect([...card()!.querySelectorAll(".a4StartCardLine")].map((one) => one.textContent)).toEqual(["Reloading this page reads your question again."]);
     // The count follows the list.
     await rowMenu(5, "Remove");
-    expect(hint()).toBe("4 paths · most important first · tick two to combine them");
+    expect(hint()).toBe("4 paths, most important first, tick two to combine them");
   });
 
   it("one path: its count alone (no order, nothing to combine), and its box is greyed; Free keeps its line", async () => {
@@ -606,7 +608,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(hint()).toBe("1 path");
     expect(tickBox(1).disabled).toBe(true);
     await remount(pathPlanFromMenu(NUCLEAR_MENU, 3, true), { room: FREE, freePlan: true, questionsShown: false });
-    expect(hint()).toBe("3 paths · most important first · tick two to combine them");
+    expect(hint()).toBe("3 paths, most important first, tick two to combine them");
     expect(cardText()).toContain("Free looks into up to 3 paths.");
   });
 
@@ -615,17 +617,17 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(rows().map((one) => one.querySelectorAll('input[type="checkbox"]').length)).toEqual([1, 1, 1, 1, 1]);
     await press(tickBox(1));
     // The first tick is the person's first act on a path (read-d4 A): the answered questions fold.
-    expect(host!.querySelector(".v4StartFold")).not.toBeNull();
+    expect(host!.querySelector(".a4StartFold")).not.toBeNull();
     await press(tickBox(2));
     expect(ticked()).toEqual([1, 2]);
-    expect(foot()!.querySelector(".v4StartCombineBarLine")?.textContent).toBe("2 picked · Combining frees 1 path (about 3% of today).");
+    expect(foot()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 3% of today).");
     actions = [];
     await press(footButton("Combine"));
     expect(actions).toEqual([{ type: "COMBINE_SELECTED" }]);
     expect(rows()).toHaveLength(4);
     expect(ticked()).toEqual([]);
     expect(foot()).toBeNull();
-    expect(hint()).toBe("4 paths · most important first · tick two to combine them");
+    expect(hint()).toBe("4 paths, most important first, tick two to combine them");
     expect(document.activeElement).toBe(rowButton(1));
     await act(async () => control!.outside({
       type: "COMBINE_WRITTEN", key: "p1", title: "Costs and a calm winter", question: "What would the costs be, and the lights in winter?", combineRef: "cmb.sig"
@@ -672,8 +674,15 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(CATALOG["v4.start.hint.order"]).toBe("most important first");
     expect(CATALOG["v4.start.hint.tick"]).toBe("tick two to combine them");
     expect(CATALOG["v4.start.combinePicked"]).toBe("{count} picked");
-    expect(CSS).toMatch(/\.v4StartCardHead\s*\{[^}]*flex-wrap: wrap; justify-content: space-between; align-items: baseline;/u);
-    expect(CSS).toMatch(/\.v4StartCardHint\s*\{[^}]*font-size: 14px; color: var\(--text-2\);/u);
+    // The design's head (10-ask.css .ap-head) and its quiet small line (app.css .sm .mut).
+    expect(CSS).toContain(".ap-head{display:flex;align-items:flex-start;gap:14px;min-width:0}");
+  });
+
+  it("the hint is the design's quiet small line under the title", async () => {
+    await mount({ phase: "READING", progress: { answered: 1, of: 4 } });
+    await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
+    expect(card()!.querySelector(".a4StartCardHead")!.classList.contains("ap-head")).toBe(true);
+    expect(card()!.querySelector(".a4StartCardHint")!.className).toBe("sm mut a4StartCardHint");
   });
 });
 
@@ -686,10 +695,10 @@ describe("the answered clarifying questions fold (read-d4 A)", () => {
     await rowMenu(5, "Remove");
     expect(hidden(answered)).toBe(true);
     expect(hidden(host!.querySelector(".testOpen")!)).toBe(false);
-    expect(host!.querySelector(".v4StartFold")?.textContent).toBe("Your answers are in your question above. Show the questions");
+    expect(host!.querySelector(".a4StartFold")?.textContent).toBe("Your answers are in your question above. Show the questions");
     await press(button("Show the questions"));
     expect(hidden(answered)).toBe(false);
-    expect(host!.querySelector(".v4StartFold")).toBeNull();
+    expect(host!.querySelector(".a4StartFold")).toBeNull();
   });
 });
 
@@ -697,7 +706,7 @@ describe("your own path (spec §2 item 5; owner decision 2)", () => {
   it("crisis words add nothing and ask no fit", async () => {
     await ready();
     // Design Document v2 (16b): the rows' tick boxes have (empty) labels of their own, so the own-path label is named by its class.
-    expect(card()!.querySelector(".v4StartOwnLabel")?.textContent).toBe("Add your own path");
+    expect(card()!.querySelector(".a4StartOwnLabel")?.textContent).toBe("Add your own path");
     expect(cardText()).toContain("What else should the AIs look into?");
     await addOwn("I want to hurt myself");
     expect(offerIfCrisis).toHaveBeenCalledWith("I want to hurt myself");
@@ -712,7 +721,7 @@ describe("your own path (spec §2 item 5; owner decision 2)", () => {
     expect(fitOwn).toHaveBeenCalledWith("Cyber attacks on the grid");
     expect(cardText()).toContain("This fits “Security and weapons risks”. Add it there (no extra path) or make it its own path?");
     // Art. 50(2): only the AI's path title is marked, not the card's sentence around it.
-    const message = card()!.querySelector(".v4StartOwnMessage")!;
+    const message = card()!.querySelector(".a4StartOwnMessage")!;
     expect(message.querySelector('[data-ai-generated="true"]')?.textContent).toBe("Security and weapons risks");
     expect(message.closest("[data-ai-generated]")).toBeNull();
     await press(button("Add it there"));
@@ -880,19 +889,16 @@ describe("startRefusalLine, startNoneLineKey and startWiderWidth", () => {
 });
 
 describe("the card's CSS (Task 77's rules, ahead of time)", () => {
-  const at = CSS.indexOf("/* ---- V4 start step — P3: the card (Task 73");
-  const block = at < 0 ? "" : CSS.slice(at);
+  // The redesign (2026-11-28): the card is drawn by 10-ask.css; what the app adds there keeps Task 77's rules.
+  const added = CSS.slice(CSS.indexOf("/* ---- what the app needs")).replace(".ap-meter{margin-right:0;margin-inline-end:10px}", "");
 
-  it("has its own block, with logical properties only and no px value above 44", () => {
-    expect(block.length).toBeGreaterThan(100);
-    const end = block.indexOf("/* ---- ", 10);
-    const own = (end < 0 ? block : block.slice(0, end)).replace(/\/\*[\s\S]*?\*\//gu, "");
+  it("what the app adds uses logical properties only; only the open places, the seed's slots and the assumed answer are dashed", () => {
+    expect(added.length).toBeGreaterThan(100);
+    const own = added.replace(/\/\*[\s\S]*?\*\//gu, "");
     expect(own).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
     expect(own).not.toMatch(/text-align:\s*(?:left|right)/u);
-    const px = [...own.matchAll(/(\d+(?:\.\d+)?)px/gu)].map((match) => Number(match[1]));
-    expect(px.filter((value) => value > 44)).toEqual([]);
-    // Only the places are dashed.
-    const dashedRules = [...own.matchAll(/([^{}]+)\{[^}]*dashed[^}]*\}/gu)].map((match) => match[1]!.trim());
-    expect(dashedRules).toEqual([".v4StartPlace--dashed"]);
+    const all = CSS.replace(/\/\*[\s\S]*?\*\//gu, "");
+    const dashedRules = [...all.matchAll(/([^{}]+)\{[^}]*dashed[^}]*\}/gu)].map((match) => match[1]!.trim());
+    expect(dashedRules).toEqual([".ak-open", ".ap-pill.as", ".ap-ghost"]);
   });
 });

@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Offentlig debatt · av {author} · publicerad {date}",
   "public.badges.heading": "Märken",
   "public.residualObjections.heading": "Kvarstående invändningar",
   "public.overview.verdictUnavailable": "UTSLAGET ÄR INTE TILLGÄNGLIGT",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "I själva debatten, vid {pointer}",
   "public.moderation.place.UPDATE": "I ett bidrag, vid {pointer}",
   "public.moderation.place.REPORT": "I en rapport, vid {pointer}",
-  "public.moderation.routes": "Om du vill bestrida det här beslutet kan du svara på vårt mejl eller skriva till office@dezbatere.ro inom sex månader: en person som inte var inblandad granskar det. Du kan också vända dig till ett certifierat organ för tvistlösning utanför domstol eller till domstol."
+  "public.moderation.routes": "Om du vill bestrida det här beslutet kan du svara på vårt mejl eller skriva till office@dezbatere.ro inom sex månader: en person som inte var inblandad granskar det. Du kan också vända dig till ett certifierat organ för tvistlösning utanför domstol eller till domstol.",
+  "public.header.byline": "Offentlig debatt, av {author}, publicerad {date}"
 }

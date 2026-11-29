@@ -1,32 +1,18 @@
 "use client";
 
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { CookiePreferencesButton } from "@/components/legal/CookiePreferencesButton";
 import type { LineFooterBilling, SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { netopiaLogoOnDark, type PaymentMarks } from "@/lib/billing/paymentMarks";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { ADR_URL, COMPANY, isUnverified, LEGAL_PAGES } from "@/lib/legal/pages";
+import { t } from "@/lib/i18n/translate";
+import { ADR_URL, COMPANY, isUnverified } from "@/lib/legal/pages";
 import { useSupportOffered } from "@/components/support/availability";
 import { ReportProblemLink } from "@/components/BetaNotice";
+import { Heart, RomanianFlag } from "@/components/ui/kit";
 
 const PRODUCT_NAME = "Dialectical Engine";
 
-type FooterLink = Readonly<{ href: string; labelKey: string }>;
 
-const PRODUCT_LINKS = [
-  { href: "/", labelKey: "chrome.footer.home" },
-  { href: "/help", labelKey: "chrome.help" },
-  { href: "/settings", labelKey: "chrome.settings" }
-] as const;
-
-/**
- * Shown only while billing is on: the pricing, cancel and withdraw pages are "not found" otherwise, and the delivery
- * rules in Terms section 12 concern only a buyer. Pricing joins the PRODUCT column; delivery, cancel and withdraw are
- * consumer information, so they join the LEGAL column. The one-line footer shows cancel and withdraw too, so a buyer
- * finds both from every page; the delivery rules stay with the full footer.
- */
-const BILLING_PRODUCT_LINKS = [{ href: "/pricing", labelKey: "chrome.footer.pricing" }] as const;
 const CANCEL_LINK = { href: "/cancel", labelKey: "chrome.footer.cancel" } as const;
 const WITHDRAW_LINK = { href: "/withdraw", labelKey: "chrome.footer.withdraw" } as const;
 const BILLING_LEGAL_LINKS = [
@@ -40,21 +26,12 @@ const LINE_BILLING_LINKS = [CANCEL_LINK, WITHDRAW_LINK] as const;
 function FooterEmail({ address }: { address: string }) {
   return (
     <bdi>
-      {isUnverified(address) ? address : <a className="siteFooterLink" href={`mailto:${address}`}>{address}</a>}
+      {isUnverified(address) ? address : <a href={`mailto:${address}`}>{address}</a>}
     </bdi>
   );
 }
 
 /** One list item per link, in the footer's link style. */
-function linkItems(links: ReadonlyArray<FooterLink>, catalog: MessageCatalog) {
-  return links.map(({ href, labelKey }) => (
-    <li key={href}>
-      <a className="siteFooterLink" href={href}>
-        {t(catalog, labelKey)}
-      </a>
-    </li>
-  ));
-}
 
 /** DB-IP Lite's CC BY 4.0 licence asks for this credit link on the site (spec §1.5, §2.10); A14 keeps it billing-free. */
 const DBIP_URL = "https://db-ip.com";
@@ -73,12 +50,14 @@ const ANPC_SAL_ALT = `${ANPC_SAL_TITLE}. Detalii`;
 const ANPC_SAL_SRC = "/consumer-protection/anpc-sal.png";
 
 /**
- * Both footer shapes show it, billing on or off. legal.css sizes it per shape: a 250 × 50 box in the full footer at
- * every width, the size ANPC's order sets for the home page; 22px high on the one line.
+ * Both footer shapes show it, billing on or off. The design sizes it per shape (app/design/app.css `.ph.anpc`,
+ * app/design/shell.css `.anpcSm`): a 250 × 50 box in the full footer at every width, the size ANPC's order sets for the
+ * home page; 22px high on the one line.
  */
-function AnpcSalBadge() {
+function AnpcSalBadge({ size = "lg" }: { size?: "sm" | "lg" }) {
+  // The design's placeholder box (.ph) holds ANPC's own pictogram: small in the one-line footer, full in the full one.
   return (
-    <a className="siteFooterAnpc" href={ADR_URL} target="_blank" rel="noopener noreferrer" title={ANPC_SAL_TITLE} lang="ro">
+    <a className={size === "sm" ? "anpcSm" : "ph anpc anpcLg"} href={ADR_URL} target="_blank" rel="noopener noreferrer" title={ANPC_SAL_TITLE} lang="ro">
       <img src={ANPC_SAL_SRC} alt={ANPC_SAL_ALT} width={337} height={88} />
     </a>
   );
@@ -97,32 +76,14 @@ function MadeInRomania() {
   const { catalog } = useChromeI18n();
   const parts = t(catalog, "chrome.footer.madeIn").split(MADE_IN_MARKS);
   return (
-    <span className="siteFooterMadeIn">
-      <span aria-hidden>
-        {parts.map((part, index) => {
-          if (part === MADE_IN_HEART) {
-            return (
-              <svg key={index} className="siteFooterMadeInHeart" viewBox="0 0 24 24" focusable="false">
-                <path
-                  fill="currentColor"
-                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-                />
-              </svg>
-            );
-          }
-          if (part === MADE_IN_FLAG) {
-            return (
-              <svg key={index} className="siteFooterMadeInFlag" viewBox="0 0 18 12" focusable="false">
-                <rect width="6" height="12" fill="#002B7F" />
-                <rect x="6" width="6" height="12" fill="#FCD116" />
-                <rect x="12" width="6" height="12" fill="#CE1126" />
-              </svg>
-            );
-          }
-          return part;
-        })}
-      </span>
-      <span className="srOnly">{t(catalog, "chrome.footer.madeInSpoken")}</span>
+    <span className="madeIn">
+      {parts.map((part, index) => {
+        if (part === MADE_IN_HEART) return <Heart key={index} />;
+        if (part === MADE_IN_FLAG) return <RomanianFlag key={index} />;
+        const words = part.trim();
+        return words === "" ? null : <span key={index} aria-hidden="true">{words}</span>;
+      })}
+      <span className="sr">{t(catalog, "chrome.footer.madeInSpoken")}</span>
     </span>
   );
 }
@@ -143,8 +104,8 @@ const MARK_IMAGES = [
  * (`availablePaymentMarks()`) are not drawn beside it. Nothing at all when neither setting names any.
  *
  * The logo comes in two versions, as NETOPIA's own logo script draws it: blue wordmarks for a light background, white
- * ones for a dark background. Both are in the page and legal.css shows the one for the theme, so a theme switch needs
- * no script here.
+ * ones for a dark background. Both are in the page and app/design/shell.css shows the one for the theme, so a theme
+ * switch needs no script here.
  */
 export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: PaymentMarks; netopiaLogo?: string | null }) {
   const { catalog } = useChromeI18n();
@@ -153,8 +114,8 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
     // The picture shows the three brands, whose names are the same in every locale.
     const alt = [netopia, t(catalog, "chrome.footer.visa"), t(catalog, "chrome.footer.mastercard")].join(", ");
     return (
-      <div className="siteFooterMarks" role="group" aria-label={t(catalog, "chrome.footer.paymentMarks")}>
-        <a className="siteFooterNetopia" href={NETOPIA_URL} target="_blank" rel="noopener noreferrer" title={netopia}>
+      <div className="marks" role="group" aria-label={t(catalog, "chrome.footer.paymentMarks")}>
+        <a className="ph markNetopia" href={NETOPIA_URL} target="_blank" rel="noopener noreferrer" title={netopia}>
           {/* Lazy: the browser asks NETOPIA's server only when the footer comes near the screen, and the server render
               adds no preload for it; a lazy image that is not displayed is not asked for at all, so only the theme's
               version loads. No referrer: NETOPIA's server is not told which page the visitor is on. No crossOrigin:
@@ -168,8 +129,8 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
   const shown = MARK_IMAGES.filter(({ mark }) => marks[mark]);
   if (shown.length === 0) return null;
   return (
-    <div className="siteFooterMarks" role="group" aria-label={t(catalog, "chrome.footer.paymentMarks")}>
-      {shown.map(({ src, altKey }) => <img key={src} src={src} alt={t(catalog, altKey)} />)}
+    <div className="marks" role="group" aria-label={t(catalog, "chrome.footer.paymentMarks")}>
+      {shown.map(({ src, altKey }) => <span className="ph" key={src}><img src={src} alt={t(catalog, altKey)} /></span>)}
     </div>
   );
 }
@@ -187,9 +148,14 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
  * person can report from the page the problem showed on: the `line` shape after its page links and before cookie
  * preferences, which still closes the list; the `full` shape at the end of the PRODUCT column.
  *
- * The root layout renders the `line` footer after every page; a page that renders the `full`
- * footer hides it through `.appShell:has(.siteFooterFull) > .siteFooterLine` in `app/legal.css`,
- * so no page has to know which footer the layout drew.
+ * The `full` shape's PRODUCT column is the design's (kit.fullFoot, build/landing/gen.js): Help (while support is
+ * offered), Pricing (while billing is on, since the pricing page is "not found" otherwise) and Report a problem. Owner,
+ * 28 Nov 2026: neither shape holds the language or the theme switch, which are the sticky top bar's at every width.
+ *
+ * The root layout renders the `line` footer after every page; a page that renders the `full` footer hides it through
+ * `.appShell:has(.foot) > .footl` in `app/design/shell.css` (a page that draws its own chrome, `data-own-chrome`, hides
+ * it too), so no page has to know which footer the layout drew. While the Help button shows, both footers keep its
+ * corner of the window clear (shell.css).
  *
  * Paid plans extend the `full` shape through the optional `billing` facts a server page hands over
  * (`siteFooterBilling()`, `billingPageFooter()`, the landing's `landingPlans`): the DB-IP credit always, and while billing
@@ -200,37 +166,35 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
  * Without the prop (local mode alike) nothing about paying shows in either shape.
  */
 export function SiteFooter(
-  props: Readonly<{ variant: "full"; billing?: SiteFooterBilling | null }> | Readonly<{ variant: "line"; billing?: LineFooterBilling | null }>
+  props:
+    | Readonly<{
+        variant: "full";
+        billing?: SiteFooterBilling | null;
+      }>
+    | Readonly<{ variant: "line"; billing?: LineFooterBilling | null }>
 ) {
   const { catalog } = useChromeI18n();
   const offered = useSupportOffered();
   const copyright = `© ${new Date().getFullYear()} ${COMPANY.legalName}`;
   const cookiePreferences = t(catalog, "chrome.footer.cookiePreferences");
-  const legalLinks = linkItems(LEGAL_PAGES, catalog);
 
   if (props.variant === "line") {
+    // The one-line footer under every screen that is not a marketing or legal page (kit.footLine): one "Legal" link to
+    // the page that lists all seven legal pages; cancel and withdraw stay one click from every screen while billing is on.
     return (
-      <footer className="siteFooterLine" aria-label={t(catalog, "chrome.footer.label")}>
-        <span className="siteFooterCopyright">{copyright}</span>
-        <MadeInRomania />
-        <nav aria-label={t(catalog, "chrome.legalPages")}>
-          <ul className="siteFooterLineLinks">
-            {legalLinks}
-            {props.billing?.billingOn === true ? linkItems(LINE_BILLING_LINKS, catalog) : null}
-            <li>
-              <ReportProblemLink className="siteFooterLink" />
-            </li>
-            <li>
-              <CookiePreferencesButton className="siteFooterLink" label={cookiePreferences} />
-            </li>
-          </ul>
-        </nav>
-        {/* Design Document v2 (3a, 8h): the top bars draw no language switcher, so every page's footer line has it,
-            before the badge the line ends with (15b). */}
-        <span className="siteFooterLang">
-          <LanguageSwitcher />
-        </span>
-        <AnpcSalBadge />
+      <footer className="footl siteFooterLine" aria-label={t(catalog, "chrome.footer.label")}>
+        <div className="footlIn">
+          <span>{copyright}</span>
+          <MadeInRomania />
+          <a href="/legal">{t(catalog, "chrome.legalPages")}</a>
+          {props.billing?.billingOn === true ? LINE_BILLING_LINKS.map(({ href, labelKey }) => <a key={href} href={href}>{t(catalog, labelKey)}</a>) : null}
+          <ReportProblemLink />
+          <CookiePreferencesButton className="" label={cookiePreferences} />
+          {/* Owner, 28 Nov 2026: the language and the theme are the sticky top bar's; the line ends with ANPC's badge. */}
+          <span className="footlEnd">
+            <AnpcSalBadge size="sm" />
+          </span>
+        </div>
       </footer>
     );
   }
@@ -241,80 +205,66 @@ export function SiteFooter(
   // The same gate as the marks: NETOPIA's logo shows only while billing is on. `?? null` covers billing facts built
   // without the field.
   const netopiaLogo = billing !== null && billing.billingOn ? billing.netopiaLogo ?? null : null;
-  const visibleProductLinks = PRODUCT_LINKS.filter(({ href }) => href !== "/help" || offered === "offered");
-  const productLinks: ReadonlyArray<FooterLink> = billingOn
-    ? [...visibleProductLinks, ...BILLING_PRODUCT_LINKS]
-    : visibleProductLinks;
-  const billingLegalLinks = billingOn ? linkItems(BILLING_LEGAL_LINKS, catalog) : null;
+  const helpShown = offered === "offered";
+  const [cui, register] = t(catalog, "chrome.footer.codes", { cui: COMPANY.cui, register: COMPANY.tradeRegisterNo }).split(" · ");
+  const paymentMarks = <PaymentMarksGroup marks={marks} netopiaLogo={netopiaLogo} />;
 
+  // The full footer, the landing page's own (kit.fullFoot), under the legal pages and the plans pages.
   return (
-    <footer className="siteFooterFull" aria-label={t(catalog, "chrome.footer.label")}>
-      <div className="siteFooterColumns">
-        <div className="siteFooterCompany">
-          <span className="siteFooterBrand">
-            <span className="brandDiamond" aria-hidden>
-              <span className="brandDiamondCore" />
-            </span>
-            <span className="siteFooterBrandName">{PRODUCT_NAME}</span>
-          </span>
-          {/* The seller's facts, all from COMPANY, as the /legal page states them: who sells, where its registered
-              office is, its tax and trade-register codes, and how to reach it (support, and privacy for the GDPR). */}
-          <span>{COMPANY.legalName}</span>
-          <span>{t(catalog, "chrome.footer.office", { office: COMPANY.registeredOffice })}</span>
-          <span>{t(catalog, "chrome.footer.codes", { cui: COMPANY.cui, register: COMPANY.tradeRegisterNo })}</span>
-          <span>
-            {t(catalog, "chrome.footer.phone")}{" "}
-            <bdi>
-              {isUnverified(COMPANY.phone)
-                ? COMPANY.phone
-                : <a className="siteFooterLink" href={`tel:${COMPANY.phone.replace(/\s/g, "")}`}>{COMPANY.phone}</a>}
-            </bdi>
-          </span>
-          <span>
-            {t(catalog, "chrome.footer.email")}{" "}
-            <FooterEmail address={COMPANY.emails.general} />
-            {" · "}
-            <FooterEmail address={COMPANY.emails.privacy} />
-          </span>
+    <footer className="foot siteFooterFull" aria-label={t(catalog, "chrome.footer.label")}>
+      <div className="footIn">
+        <div className="fTop">
+          <div className="fBrand">
+            <a className="fWord" href="/">{PRODUCT_NAME}</a>
+            {/* The seller's facts, all from COMPANY, as the /legal page states them: who sells, where its registered
+                office is, its tax and trade-register codes, and how to reach it (support, and privacy for the GDPR). */}
+            <address className="fCo">
+              <p className="fName">{COMPANY.legalName}</p>
+              <p>{t(catalog, "chrome.footer.office", { office: COMPANY.registeredOffice })}</p>
+              <p className="fPair"><span>{cui}</span>{register === undefined ? null : <span>{register}</span>}</p>
+              <p className="fPair">
+                <span>
+                  {t(catalog, "chrome.footer.phone")}{" "}
+                  <bdi>
+                    {isUnverified(COMPANY.phone)
+                      ? COMPANY.phone
+                      : <a href={`tel:${COMPANY.phone.replace(/\s/g, "")}`}>{COMPANY.phone}</a>}
+                  </bdi>
+                </span>
+                <span>
+                  {t(catalog, "chrome.footer.email")}{" "}
+                  <FooterEmail address={COMPANY.emails.general} />
+                </span>
+                <span><FooterEmail address={COMPANY.emails.privacy} /></span>
+              </p>
+            </address>
+          </div>
+          <nav className="fNav" aria-label={t(catalog, "chrome.footer.product")}>
+            <ul className="fList">
+              {helpShown ? <li><a href="/help">{t(catalog, "chrome.help")}</a></li> : null}
+              {billingOn ? <li><a href="/pricing">{t(catalog, "chrome.footer.pricing")}</a></li> : null}
+              <li><ReportProblemLink /></li>
+            </ul>
+            <ul className="fList">
+              <li><a href="/legal">{t(catalog, "chrome.legalPages")}</a></li>
+              {billingOn ? BILLING_LEGAL_LINKS.map(({ href, labelKey }) => <li key={href}><a href={href}>{t(catalog, labelKey)}</a></li>) : null}
+              <li><CookiePreferencesButton className="fLink" label={cookiePreferences} /></li>
+            </ul>
+          </nav>
         </div>
-        <nav className="siteFooterColumn" aria-label={t(catalog, "chrome.footer.product")}>
-          <span className="siteFooterHead" aria-hidden>
-            {t(catalog, "chrome.footer.product")}
-          </span>
-          <ul>
-            {linkItems(productLinks, catalog)}
-            <li>
-              <ReportProblemLink className="siteFooterLink" />
-            </li>
-          </ul>
-        </nav>
-        <nav className="siteFooterColumn" aria-label={t(catalog, "chrome.legalPages")}>
-          <span className="siteFooterHead" aria-hidden>
-            {t(catalog, "chrome.legalPages")}
-          </span>
-          <ul className="siteFooterLegalGrid">
-            {legalLinks}
-            {billingLegalLinks}
-            <li>
-              <CookiePreferencesButton className="siteFooterLink" label={cookiePreferences} />
-            </li>
-          </ul>
-        </nav>
-      </div>
-      <div className="siteFooterConsumer">
-        <span className="siteFooterHead">{t(catalog, "chrome.footer.consumerProtection")}</span>
-        <AnpcSalBadge />
-      </div>
-      <PaymentMarksGroup marks={marks} netopiaLogo={netopiaLogo} />
-      <div className="siteFooterBase">
-        <span className="siteFooterCopyright">{copyright}</span>
-        <MadeInRomania />
-        <a className="siteFooterLink siteFooterCredit" href={DBIP_URL}>
-          {t(catalog, "chrome.footer.dbipCredit")}
-        </a>
-        <span className="siteFooterLang">
-          <LanguageSwitcher />
-        </span>
+        <div className="fTrust">
+          {billingOn ? (
+            <div className="fGroup"><span className="fLbl">{t(catalog, "chrome.footer.paymentMarks")}</span>{paymentMarks}</div>
+          ) : null}
+          <div className="fGroup"><span className="fLbl">{t(catalog, "chrome.footer.consumerProtection")}</span><AnpcSalBadge /></div>
+        </div>
+        <div className="footLine">
+          <div className="footMeta">
+            <span>{copyright}</span>
+            <MadeInRomania />
+            <a href={DBIP_URL}>{t(catalog, "chrome.footer.dbipCredit")}</a>
+          </div>
+        </div>
       </div>
     </footer>
   );

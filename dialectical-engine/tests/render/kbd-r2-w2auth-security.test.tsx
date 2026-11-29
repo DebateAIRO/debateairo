@@ -49,7 +49,8 @@ it("AUTH-2: a cancelled passkey set-up gives focus back to Create a passkey", as
   pressByKeyboard(button(auth["auth.passkey.create"]));
   await settled();
   expect(browser.register).toHaveBeenCalledOnce();
-  expect(document.querySelector(".authEnrollment [role=alert].authFieldError:not(:empty)")?.textContent).toBe(auth["auth.passkey.cancelled"]);
+  // 2026-11-28 redesign: the refusal is the design's `note bad` above the choices.
+  expect(document.querySelector(".authEnrollment .note.bad[role=alert]")?.textContent).toBe(auth["auth.passkey.cancelled"]);
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(button(auth["auth.passkey.create"]));
 });
@@ -74,7 +75,7 @@ it("AUTH-2: the warning's Start again, when the new set-up fails, parks focus on
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(section);
   // What the person reads first in it is why, then the two ways on.
-  expect(section.querySelector("[role=alert].authFieldError:not(.srOnly):not(:empty)")?.textContent).toBe(auth["auth.enroll.totpUnavailable"]);
+  expect(section.querySelector(".note.bad[role=alert]")?.textContent).toBe(auth["auth.enroll.totpUnavailable"]);
 });
 
 const methods = (available: string[]) => ({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: available, step_up_providers: ["google", "apple"] });

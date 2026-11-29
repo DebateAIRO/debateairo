@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} vykonané položky evidencie.",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} vykonanej položky evidencie.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "Použité {count} pokusy modelu",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "Použilo sa {count} pokusu modelu"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "Použilo sa {count} pokusu modelu",
+  "misc.staff.onThisPage": "Na tejto stránke",
+  "misc.staff.yourAccess": "Váš prístup",
+  "misc.staff.whoMayBuy": "Kto smie nakupovať",
+  "misc.staff.openBelow": "Otvorené nižšie",
+  "misc.staff.queue": "Čakajúce žiadosti, najstaršie prvé",
+  "misc.staff.auditEvent": "Udalosť",
+  "misc.staff.auditWhen": "Kedy",
+  "misc.staff.auditNotification": "Upozornenie"
 }

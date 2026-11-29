@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { V4WaitCard, type V4WaitCardProps } from "../../apps/ui/components/v4/V4WaitCard.js";
+import { unDot } from "../../apps/ui/components/v4/V4MapUndoNote.js";
 import type { WaitState } from "../../apps/ui/lib/v4/stateWords.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -84,7 +85,7 @@ describe("the one waiting card", () => {
     expect(stateLine().getAttribute("role")).toBe("status");
     expect(stateLine().textContent).toBe("Looking into it");
     const order = [
-      "h1", "[data-wait-word]", "[data-wait-started]", ".v4ChoiceChips", "[data-page-part]", "[data-wait-leave]"
+      "h1", "[data-wait-word]", "[data-wait-started]", ".m4ChoiceChips", "[data-page-part]", "[data-wait-leave]"
     ].map((selector) => section.querySelector(selector)!);
     for (let at = 1; at < order.length; at += 1) {
       expect(order[at - 1]!.compareDocumentPosition(order[at]!) & Node.DOCUMENT_POSITION_FOLLOWING, `${String(at)}`).toBeTruthy();
@@ -117,12 +118,12 @@ describe("the one waiting card", () => {
 
   it("shows the person's choices as chips, never as a count", async () => {
     await mount({ choices: ["Romania", " ", "Up to 2050"] });
-    const chips = host!.querySelector<HTMLElement>(".v4ChoiceChips")!;
+    const chips = host!.querySelector<HTMLElement>(".m4ChoiceChips")!;
     expect(chips.getAttribute("aria-label")).toBe(V4["v4.wait.choices"]);
     expect([...chips.querySelectorAll("li")].map((chip) => chip.textContent)).toEqual(["Romania", "Up to 2050"]);
     expect(host!.textContent).not.toMatch(/\bpicked\b|\d+ (?:of|chosen|choices)/iu);
     await mount({ choices: [] });
-    expect(host!.querySelector(".v4ChoiceChips")).toBeNull();
+    expect(host!.querySelector(".m4ChoiceChips")).toBeNull();
   });
 
   it("every state reads its shared word, and the leave line shows only while it goes on", async () => {
@@ -138,21 +139,22 @@ describe("the one waiting card", () => {
     ];
     for (const [state, text, leave] of cases) {
       await mount({ state });
-      expect(stateLine().textContent, state.kind).toBe(text);
+      // The redesign writes no middle dot in visible words: " · " reads as a comma (V4MapUndoNote.tsx unDot).
+      expect(stateLine().textContent, state.kind).toBe(unDot(text));
       expect(host!.querySelector("[data-wait-leave]") !== null, state.kind).toBe(leave);
     }
   });
 
   it("the dot pulses only while working; it is hollow while paused and gone when it didn't finish", async () => {
     await mount();
-    expect(host!.querySelector(".v4WaitDot")!.getAttribute("data-dot")).toBe("PULSE");
+    expect(host!.querySelector(".m4WaitDot")!.getAttribute("data-dot")).toBe("PULSE");
     await mount({ state: { kind: "PAUSED", until: "2026-12-01T00:00:00.000Z", canContinue: false } });
-    expect(host!.querySelector(".v4WaitDot")!.getAttribute("data-dot")).toBe("HOLLOW");
+    expect(host!.querySelector(".m4WaitDot")!.getAttribute("data-dot")).toBe("HOLLOW");
     await mount({ state: { kind: "DIDNT_FINISH" } });
-    expect(host!.querySelector(".v4WaitDot")).toBeNull();
+    expect(host!.querySelector(".m4WaitDot")).toBeNull();
   });
 
-  it("a changed state line gets the shared 1-second highlight (v4-base.css .v4Highlight), and the first one does not", async () => {
+  it("a changed state line gets the shared 1-second highlight (app/design/base.css .v4Highlight), and the first one does not", async () => {
     await mount({ state: { kind: "WAITING", startsAfter: null } });
     expect(stateLine().classList.contains("v4Highlight")).toBe(false);
     await mount({ state: LOOKING });
@@ -202,12 +204,12 @@ describe("reduced motion (wait-f17)", () => {
     reduced = true;
     const first = Date.parse("2026-11-04T09:39:00.000Z");
     await mount({ checkedAt: first });
-    expect(host!.querySelector(".v4WaitDot")!.getAttribute("data-dot")).toBe("STILL");
-    expect(host!.querySelector(".v4WaitDot")!.classList.contains("v4WaitDotStill")).toBe(true);
-    expect(host!.querySelector("[data-wait-checked]")!.textContent).toBe(`Still working · checked ${clock(first)}`);
+    expect(host!.querySelector(".m4WaitDot")!.getAttribute("data-dot")).toBe("STILL");
+    expect(host!.querySelector(".m4WaitDot")!.classList.contains("m4WaitDotStill")).toBe(true);
+    expect(host!.querySelector("[data-wait-checked]")!.textContent).toBe(`Still working, checked ${clock(first)}`);
     const next = first + 5 * 60_000;
     await mount({ checkedAt: next });
-    expect(host!.querySelector("[data-wait-checked]")!.textContent).toBe(`Still working · checked ${clock(next)}`);
+    expect(host!.querySelector("[data-wait-checked]")!.textContent).toBe(`Still working, checked ${clock(next)}`);
   });
 
   it("without reduced motion, no checked line; while waiting or paused, none either", async () => {
@@ -267,31 +269,32 @@ describe("lost touch and the way back", () => {
       levelTrail: { level: 2, trail: null, linkLevel: null }
     });
     const block = host!.querySelector<HTMLElement>("[data-wait-block]")!;
-    const back = block.querySelector<HTMLAnchorElement>("a.v4DebBack")!;
+    const back = block.querySelector<HTMLAnchorElement>("a.m4DebBack")!;
     expect(back.getAttribute("href")).toBe("/v4/debate/parent-1?path=n-mix");
-    expect(back.textContent).toBe(`‹ ${V4["v4.debate.backTo"]!} Should Romania build new nuclear plants?`);
-    const trail = block.querySelector("nav.v4Trail")!;
+    // The redesign draws the chevron as an icon, not a written arrow.
+    expect(back.textContent).toBe(`${V4["v4.debate.backTo"]!} Should Romania build new nuclear plants?`);
+    const trail = block.querySelector("nav.m4Trail")!;
     expect(trail.textContent).toContain(word("v4.nest.level", { n: "2" }));
     // Both sit above the card, outside it.
     expect(card().contains(back)).toBe(false);
     expect(back.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(trail.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await mount({ back: { href: "/v4/debate/parent-1", question: "" } });
-    expect(host!.querySelector("a.v4DebBack")!.textContent).toBe(`‹ ${V4["v4.debate.backToEarlier"]!}`);
+    expect(host!.querySelector("a.m4DebBack")!.textContent).toBe(V4["v4.debate.backToEarlier"]!);
   });
 
   it("inline, inside another card: no card border, no eyebrow, the heading level the page asks for", async () => {
     await mount({ variant: "inline", question: "Should Romania build new nuclear plants?", headingLevel: 3 });
-    expect(card().classList.contains("v4Card")).toBe(false);
-    expect(card().querySelector(".v4Eyebrow")).toBeNull();
+    expect(card().classList.contains("m4Card")).toBe(false);
+    expect(card().querySelector(".m4Eyebrow")).toBeNull();
     expect(card().querySelector("h3")!.textContent).toBe("Should Romania build new nuclear plants?");
     await mount({ variant: "page" });
     expect(card().querySelector("h1, h2, h3")).toBeNull();
   });
 
-  it("draws no classic-view link (question 12 B: the account menu holds it), and v4-wait.css keeps no rule for one", async () => {
+  it("draws no classic-view link (question 12 B: the account menu holds it)", async () => {
+    // The old card's sheet (app/v4/v4-wait.css, whose missing .v4WaitClassic rule was pinned here) is retired with the redesign.
     await mount({ question: "Should Romania build new nuclear plants?", startedAt: STARTED, reconnecting: true });
     expect(host!.textContent).not.toContain(V4["v4.common.classicView"]);
-    expect(readFileSync(resolve(process.cwd(), "apps/ui/app/v4/v4-wait.css"), "utf8")).not.toContain(".v4WaitClassic");
   });
 });

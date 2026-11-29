@@ -74,18 +74,18 @@ describe("A1: Space opens a ⋯ menu and chooses nothing", () => {
   for (const keyup of ["FOCUSED", "OWN"] as const) {
     it(`a path row (${keyup} key-up)`, async () => {
       await mount();
-      const row = host!.querySelector<HTMLButtonElement>(".v4StartRowButton")!;
+      const row = host!.querySelector<HTMLButtonElement>(".a4StartRowButton")!;
       await space(row, keyup);
       const menu = host!.querySelector('[role="menu"]');
       expect(menu, "the row's menu is open").not.toBeNull();
-      expect(host!.querySelector(".v4StartRewrite"), "no editor opened").toBeNull();
+      expect(host!.querySelector(".a4StartRewrite"), "no editor opened").toBeNull();
       expect(document.activeElement).toBe(menu!.querySelector('[role="menuitem"]'));
       expect(sent).toEqual([]);
     });
 
     it(`a viewpoint chip (${keyup} key-up)`, async () => {
       await mount();
-      const chip = host!.querySelector<HTMLButtonElement>(".v4StartChip")!;
+      const chip = host!.querySelector<HTMLButtonElement>(".a4StartChip")!;
       expect(chip).not.toBeNull();
       await space(chip, keyup);
       const menu = host!.querySelector('[role="menu"]');
@@ -97,12 +97,12 @@ describe("A1: Space opens a ⋯ menu and chooses nothing", () => {
 
   it("Enter is unchanged: it opens the menu once, on the row and on a chip", async () => {
     await mount();
-    await enter(host!.querySelector<HTMLButtonElement>(".v4StartRowButton")!);
+    await enter(host!.querySelector<HTMLButtonElement>(".a4StartRowButton")!);
     expect(host!.querySelector('[role="menu"]')).not.toBeNull();
-    expect(host!.querySelector(".v4StartRewrite")).toBeNull();
+    expect(host!.querySelector(".a4StartRewrite")).toBeNull();
     await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(host!.querySelector('[role="menu"]')).toBeNull();
-    await enter(host!.querySelector<HTMLButtonElement>(".v4StartChip")!);
+    await enter(host!.querySelector<HTMLButtonElement>(".a4StartChip")!);
     expect(host!.querySelector('[role="menu"]')).not.toBeNull();
     expect(sent).toEqual([]);
   });

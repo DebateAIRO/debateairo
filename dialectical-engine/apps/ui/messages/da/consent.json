@@ -3,19 +3,18 @@
   "consent.settings.hint": "Denne browser gemmer kun det, Dialectical Engine har brug for for at virke. Se hele listen her når som helst.",
   "consent.settings.button": "Det gemmer vi",
   "consent.bar.label": "Cookiemeddelelse",
-  "consent.bar.eyebrow": "DINE DATA, FØRT TIL PROTOKOLS",
   "consent.bar.title": "Vi gemmer kun det, der holder dommerpanelet i gang.",
   "consent.bar.body": "13 cookies og 8 elementer i din browsers lager, som hver især er nødvendige for, at Dialectical Engine virker. Intet valgfrit, intet delt med andre.",
   "consent.bar.acknowledge": "Forstået",
   "consent.bar.whatWeStore": "Det gemmer vi",
   "consent.link.cookiePolicy": "Cookiepolitik",
-  "consent.preferences.eyebrow": "DET GEMMER VI",
   "consent.preferences.title": "Cookies og browserlager",
   "consent.preferences.lede": "21 elementer, som hver især er nødvendige, for at tjenesten virker. Intet her er valgfrit, og intet deles med andre.",
   "consent.preferences.privacyNotice": "Privatlivsmeddelelse",
   "consent.policy.close": "Luk",
   "consent.policy.questions": "Spørgsmål:",
-  "consent.policy.gateHint": "Rul til slutningen af privatlivspolitikken for at fortsætte.",
-  "consent.policy.gateOpened": "Du er nået til slutningen. Nu kan du fortsætte.",
-  "consent.policy.acknowledge": "Jeg har læst den"
+  "consent.policy.acknowledge": "Jeg har læst den",
+  "consent.preferences.factCount": "21 elementer, som hver især er nødvendige, for at tjenesten virker.",
+  "consent.preferences.factNothing": "Intet her er valgfrit, og intet deles med andre.",
+  "consent.preferences.lasts": "Varighed"
 }

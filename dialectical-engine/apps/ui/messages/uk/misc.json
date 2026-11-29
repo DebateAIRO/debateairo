@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} виконані записи журналу.",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} виконаних записів журналу.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "Використано спроб моделі: {count}",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "Використано спроб моделі: {count}"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "Використано спроб моделі: {count}",
+  "misc.staff.onThisPage": "На цій сторінці",
+  "misc.staff.yourAccess": "Ваш доступ",
+  "misc.staff.whoMayBuy": "Хто може купувати",
+  "misc.staff.openBelow": "Відкрито нижче",
+  "misc.staff.queue": "Запити, що очікують, спочатку найстаріші",
+  "misc.staff.auditEvent": "Подія",
+  "misc.staff.auditWhen": "Коли",
+  "misc.staff.auditNotification": "Сповіщення"
 }

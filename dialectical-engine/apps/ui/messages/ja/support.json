@@ -71,5 +71,12 @@
   "support.aiBanner": "回答はAIが生成し、機械可読の印が付きますが、誤っている場合があります。",
   "support.cookiePreferences": "保存しているクッキー",
   "support.recoverAccount": "アカウントを復旧",
-  "support.countryUnavailable": "Dialectical Engineは、お住まいの国ではまだご利用いただけません。"
+  "support.countryUnavailable": "Dialectical Engineは、お住まいの国ではまだご利用いただけません。",
+  "support.docsGuide": "ドキュメント、製品ガイド",
+  "support.youAsked": "あなたの質問：",
+  "support.viewSourceNamed": "情報源を表示：{source}",
+  "support.helpUnavailableTitle": "ヘルプの内容を読み込めませんでした。",
+  "support.helpUnavailableText": "ページを再読み込みして、もう一度お試しください。",
+  "support.writing": "返信を作成中",
+  "support.replyWaiting": "返信が届いています"
 }

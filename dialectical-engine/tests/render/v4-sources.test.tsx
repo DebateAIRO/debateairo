@@ -40,7 +40,9 @@ import { V4Panel } from "../../apps/ui/components/v4/V4Panel.js";
 import { V4ReportClient } from "../../apps/ui/components/v4/V4ReportClient.js";
 
 const catalog = v4English as Readonly<Record<string, string>>;
-const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map.css"), "utf8");
+const allCss = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+/** The redesign's rules for the panel beside the map (its own section of 12-map.css). */
+const css = allCss.slice(allCss.indexOf("/* ---------- the panel beside the map ---------- */"), allCss.indexOf("/* ---------- end of the panel beside the map ---------- */"));
 
 const LONG = "This made-up page says a great many things about the costs of new power plants, and it keeps on going well past the limit we set.";
 
@@ -135,8 +137,8 @@ describe("sources under a point (V4SourceList)", () => {
   it("shows reader 1's line above the quote, the quote cut to 120 characters, then the link, site and date", () => {
     expect(Array.from(LONG).length).toBeGreaterThan(120);
     const root = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-1", { quote: LONG })]} catalog={catalog} locale="en" />));
-    const item = root.querySelector("li.v4Source")!;
-    const why = item.querySelector(".v4SourceWhy")!;
+    const item = root.querySelector("li.m4Source")!;
+    const why = item.querySelector(".m4SourceWhy")!;
     expect(why.textContent).toBe("Reader one says what page S1-1 is about and why it matters.");
     expect(why.getAttribute("data-ai-generated")).toBe("true");
     expect(why.getAttribute("lang")).toBe("en");
@@ -145,13 +147,13 @@ describe("sources under a point (V4SourceList)", () => {
     expect(quote.endsWith("…")).toBe(true);
     expect(LONG.startsWith(quote.slice(0, -1))).toBe(true);
     // The line comes first, then the quote, then where it is from.
-    expect([...item.children].map((child) => child.className)).toEqual(["v4SourceWhy", "v4SourceQuote", "v4SourceMeta"]);
+    expect([...item.children].map((child) => [...child.classList].find((name) => name.startsWith("m4")))).toEqual(["m4SourceWhy", "m4SourceQuote", "m4SourceMeta"]);
     const link = item.querySelector("a")!;
     expect(link.getAttribute("href")).toBe("https://grid-costs.example/S1-1");
     expect(link.textContent).toBe("Made-up report S1-1");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
-    expect(item.querySelector(".v4SourceSite")!.textContent).toBe("grid-costs.example");
+    expect(item.querySelector(".m4SourceSite")!.textContent).toBe("grid-costs.example");
     expect(item.querySelector("time")!.getAttribute("dateTime")).toBe("2025-06-12");
     // Day first on English pages (question 5 B), in the long form with the year (question 4 A; Task 76k, wiring item 9):
     // the calendar day the page gives, read in UTC so it never moves a day.
@@ -167,7 +169,7 @@ describe("sources under a point (V4SourceList)", () => {
         locale="en"
       />
     ));
-    const flags = [...root.querySelectorAll("li.v4Source")].map((item) => [...item.querySelectorAll(".v4SourceFlag")].map((flag) => flag.textContent));
+    const flags = [...root.querySelectorAll("li.m4Source")].map((item) => [...item.querySelectorAll(".m4SourceFlag")].map((flag) => flag.textContent));
     expect(flags).toEqual([
       [],
       [t(catalog, "v4.web.previewOnly")],
@@ -178,7 +180,7 @@ describe("sources under a point (V4SourceList)", () => {
   it("uses the site when a page has no title, and shows no line when reader 1 wrote none", () => {
     const root = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-1", { title: null, explanation: null, published_on: null })]} catalog={catalog} locale="en" />));
     expect(root.querySelector("a")!.textContent).toBe("grid-costs.example");
-    expect(root.querySelector(".v4SourceWhy")).toBeNull();
+    expect(root.querySelector(".m4SourceWhy")).toBeNull();
     expect(root.querySelector("time")).toBeNull();
   });
 
@@ -215,9 +217,9 @@ describe("other pages (V4OtherPages)", () => {
   it("lists each page with its line, never a grade; with no handler (Free, a full quota) no page offers the button", () => {
     const root = dom(renderToStaticMarkup(<V4OtherPages pages={[other("pg-1"), other("pg-2", { read_depth: "PREVIEW_ONLY" })]} catalog={catalog} locale="en" actions />));
     expect(root.querySelector("h4")!.textContent).toBe(t(catalog, "v4.web.otherPages"));
-    const items = [...root.querySelectorAll("li.v4OtherPage")];
+    const items = [...root.querySelectorAll("li.m4OtherPage")];
     expect(items.map((item) => item.querySelector("a")!.getAttribute("href"))).toEqual(["https://storage-watch.example/pg-1", "https://storage-watch.example/pg-2"]);
-    expect(items[0]!.querySelector(".v4SourceWhy")!.textContent).toBe("Why page pg-1 might matter.");
+    expect(items[0]!.querySelector(".m4SourceWhy")!.textContent).toBe("Why page pg-1 might matter.");
     expect(items[1]!.textContent).toContain(t(catalog, "v4.web.previewOnly"));
     expect(root.querySelectorAll("button")).toHaveLength(0);
     expect(root.textContent).not.toContain(t(catalog, "v4.web.addResearchedHint"));
@@ -238,8 +240,8 @@ describe("other pages (V4OtherPages)", () => {
         actions
       />
     ));
-    const items = [...root.querySelectorAll("li.v4OtherPage")];
-    expect(items.map((item) => item.querySelector(".v4OtherPageOutcome > .v4SourceFlag")!.textContent)).toEqual(
+    const items = [...root.querySelectorAll("li.m4OtherPage")];
+    expect(items.map((item) => item.querySelector(".m4OtherPageOutcome > .m4SourceFlag")!.textContent)).toEqual(
       ["READING", "ADDS", "ADDS_NOTHING", "FAILED"].map((state) => t(catalog, `v4.web.researched.${state}`))
     );
     expect(items[0]!.querySelector("[role=status]")).not.toBeNull();
@@ -297,21 +299,21 @@ describe("the panel (V4Panel) with a web part", () => {
     const answer = webAnswer(PAID_PATHS);
     expect(AnswerSchema.safeParse(answer).success).toBe(true);
     const root = dom(renderToStaticMarkup(panel(mapOf(answer), "path:n-yes")));
-    const sure = root.querySelector(".v4PanelPointSURE")!;
-    expect(sure.querySelector(".v4PanelPointText")!.textContent).toBe(STORY_FIXTURE_ANSWER.nodes.find((node) => node.node_id === "n-yes-pay")!.claim);
-    expect(sure.querySelector(".v4PanelBasis")!.textContent).toBe("A second AI agreed, and the point rests on a page we looked up.");
+    const sure = root.querySelector(".m4PanelPointSURE")!;
+    expect(sure.querySelector(".m4PanelPointText")!.textContent).toBe(STORY_FIXTURE_ANSWER.nodes.find((node) => node.node_id === "n-yes-pay")!.claim);
+    expect(sure.querySelector(".m4PanelBasis")!.textContent).toBe("A second AI agreed, and the point rests on a page we looked up.");
     expect([...sure.querySelectorAll("blockquote")].map((quote) => quote.textContent)).toEqual([
       "The offer is about a third above the current pay after tax.", "A made-up line from page S2-2."
     ]);
     // Only that point is "Sure": the remembered citation next to it is "Sure, for the case named".
-    expect(root.querySelectorAll(".v4PanelPointSURE")).toHaveLength(1);
-    expect(root.querySelector(".v4PanelPointSURE_FOR_CASE")).not.toBeNull();
+    expect(root.querySelectorAll(".m4PanelPointSURE")).toHaveLength(1);
+    expect(root.querySelector(".m4PanelPointSURE_FOR_CASE")).not.toBeNull();
   });
 
   it("shows the sources at every reading level, the plain one too", () => {
     for (const level of ["plain", "background", "expert"] as const) {
       const root = dom(renderToStaticMarkup(panel(mapOf(webAnswer(PAID_PATHS)), "path:n-yes", level)));
-      expect(root.querySelectorAll(".v4PanelPointSURE blockquote"), level).toHaveLength(2);
+      expect(root.querySelectorAll(".m4PanelPointSURE blockquote"), level).toHaveLength(2);
     }
   });
 
@@ -319,26 +321,26 @@ describe("the panel (V4Panel) with a web part", () => {
     const map = mapOf(webAnswer(PAID_PATHS));
     const yes = dom(renderToStaticMarkup(panel(map, "path:n-yes", "background", () => undefined)));
     // Free, or a quota waiting for its reset: the page hands no handler, and the pages stand without a button.
-    expect(dom(renderToStaticMarkup(panel(map, "path:n-yes"))).querySelectorAll(".v4OtherPageAdd")).toHaveLength(0);
-    expect(yes.querySelector(".v4WebNote")).toBeNull();
-    expect([...yes.querySelectorAll(".v4OtherPage a")].map((link) => link.textContent)).toEqual(["Another made-up page pg-1", "Another made-up page pg-2"]);
-    expect(yes.querySelectorAll(".v4OtherPageAdd")).toHaveLength(1);
+    expect(dom(renderToStaticMarkup(panel(map, "path:n-yes"))).querySelectorAll(".m4OtherPageAdd")).toHaveLength(0);
+    expect(yes.querySelector(".m4WebNote")).toBeNull();
+    expect([...yes.querySelectorAll(".m4OtherPage a")].map((link) => link.textContent)).toEqual(["Another made-up page pg-1", "Another made-up page pg-2"]);
+    expect(yes.querySelectorAll(".m4OtherPageAdd")).toHaveLength(1);
     expect(yes.textContent).toContain(t(catalog, "v4.web.researched.ADDS_NOTHING"));
 
     const hybrid = dom(renderToStaticMarkup(panel(map, "path:n-hybrid")));
-    const note = hybrid.querySelector(".v4WebNote")!;
+    const note = hybrid.querySelector(".m4WebNote")!;
     expect(note.textContent).toBe(t(catalog, "v4.web.noSearch", { reason: "A matter of what the family wants; no page can settle it." }));
-    expect(note.compareDocumentPosition(hybrid.querySelector(".v4PanelGroups")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(hybrid.querySelector(".v4OtherPages")).toBeNull();
+    expect(note.compareDocumentPosition(hybrid.querySelector(".m4PanelGroups")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hybrid.querySelector(".m4OtherPages")).toBeNull();
 
     const notNow = dom(renderToStaticMarkup(panel(map, "path:n-not-now")));
-    expect(notNow.querySelector(".v4WebNote")!.textContent).toBe(t(catalog, "v4.web.failed"));
+    expect(notNow.querySelector(".m4WebNote")!.textContent).toBe(t(catalog, "v4.web.failed"));
   });
 
   it("calls the handler with the path and the page once a page passes one (W4-4)", async () => {
     const added: string[][] = [];
     const node = await mount(panel(mapOf(webAnswer(PAID_PATHS)), "path:n-yes", "background", (pathId, pageRef) => added.push([pathId, pageRef])));
-    const button = node.querySelector<HTMLButtonElement>(".v4OtherPageAdd")!;
+    const button = node.querySelector<HTMLButtonElement>(".m4OtherPageAdd")!;
     await act(async () => { button.click(); });
     expect(added).toEqual([["n-yes", "pg-1"]]);
   });
@@ -347,18 +349,18 @@ describe("the panel (V4Panel) with a web part", () => {
     const map = mapOf(webAnswer(FREE_PATHS));
     expect(map.counts.SURE).toBe(0);
     const root = dom(renderToStaticMarkup(panel(map, "root")));
-    expect(root.querySelector(".v4WebNote")!.textContent).toBe("Not checked on the web; paid plans look things up.");
-    expect(root.querySelector(".v4PanelPointSURE")).toBeNull();
+    expect(root.querySelector(".m4WebNote")!.textContent).toBe("Not checked on the web; paid plans look things up.");
+    expect(root.querySelector(".m4PanelPointSURE")).toBeNull();
     const path = dom(renderToStaticMarkup(panel(map, "path:n-yes")));
-    expect(path.querySelector(".v4WebNote")!.textContent).toBe(t(catalog, "v4.web.free"));
-    expect(path.querySelector(".v4OtherPages")).toBeNull();
+    expect(path.querySelector(".m4WebNote")!.textContent).toBe(t(catalog, "v4.web.free"));
+    expect(path.querySelector(".m4OtherPages")).toBeNull();
   });
 
   it("an answer from before R22 shows no web note and no sources", () => {
     const root = dom(renderToStaticMarkup(panel(mapOf(STORY_FIXTURE_ANSWER), "root")));
-    expect(root.querySelector(".v4WebNote")).toBeNull();
-    expect(root.querySelector(".v4Sources")).toBeNull();
-    expect(root.querySelector(".v4PanelPointSURE")).toBeNull();
+    expect(root.querySelector(".m4WebNote")).toBeNull();
+    expect(root.querySelector(".m4Sources")).toBeNull();
+    expect(root.querySelector(".m4PanelPointSURE")).toBeNull();
   });
 });
 
@@ -373,13 +375,15 @@ describe("the report (V4ReportClient) shows the same", () => {
     const node = await report(webAnswer(FREE_PATHS), "background");
     expect(node.textContent).not.toContain("does not search the web");
     // Round 2 r2-13: the screen keeps the full line; paper prints only its first, honest half.
-    const notes = [...node.querySelectorAll(".v4WebNote")];
-    expect(notes.map((note) => note.querySelector(".v4RepScreenOnly")?.textContent)).toEqual(["Not checked on the web; paid plans look things up."]);
-    expect(notes.map((note) => note.querySelector(".v4RepPrintOnly")?.textContent)).toEqual(["Not checked on the web."]);
-    expect(node.querySelector(".v4RepPaths")!.previousElementSibling).toBe(notes[0]);
+    // The redesign (22-report.js): the Free line is the report's own web line, set above the paths' cards.
+    const notes = [...node.querySelectorAll("[data-report-web]")];
+    expect(notes.map((note) => note.querySelector(".rp-screenOnly")?.textContent)).toEqual(["Not checked on the web; paid plans look things up."]);
+    expect(notes.map((note) => note.querySelector(".rp-printOnly")?.textContent)).toEqual(["Not checked on the web."]);
+    expect(node.querySelectorAll(".m4WebNote")).toHaveLength(0);
+    expect(node.querySelector("ol.rp-paths")!.previousElementSibling).toBe(notes[0]);
     // report-f15 (owner's screen review, 3 Nov): on Free "How this was checked" explains only the words that can appear
     // there. Free never looks anything up, so "Sure" (a page we looked up) is not explained.
-    const words = [...node.querySelectorAll(".v4RepWord b")].map((item) => item.textContent);
+    const words = [...node.querySelectorAll("[data-report-words] [data-report-word-chip]")].map((item) => item.textContent);
     expect(words).toEqual(["SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD"].map((word) => t(catalog, `v4.trust.${word}`)));
     expect(node.textContent).toContain(t(catalog, "v4.report.checkedWordsIntroFree"));
   });
@@ -388,49 +392,58 @@ describe("the report (V4ReportClient) shows the same", () => {
     const node = await report(webAnswer(PAID_PATHS), "expert");
     expect(node.textContent).not.toContain("does not search the web");
     // "How this was checked" says what "Sure" means now, in the approved words of its basis.
-    const sure = [...node.querySelectorAll(".v4RepWord")].find((item) => item.querySelector("b")!.textContent === t(catalog, "v4.trust.SURE"))!;
-    expect(sure.querySelector("span")!.textContent).toBe("A second AI agreed, and the point rests on a page we looked up.");
-    expect([...node.querySelectorAll(".v4RepPoint blockquote")].map((quote) => quote.textContent)).toEqual([
+    const sure = node.querySelector("[data-report-words] [data-report-word=\"SURE\"]")!;
+    expect(sure.querySelector("[data-report-word-chip]")!.textContent).toBe(t(catalog, "v4.trust.SURE"));
+    expect(sure.querySelector("dd")!.textContent).toBe("A second AI agreed, and the point rests on a page we looked up.");
+    expect([...node.querySelectorAll("[data-report-point] blockquote")].map((quote) => quote.textContent)).toEqual([
       "The offer is about a third above the current pay after tax.", "A made-up line from page S2-2."
     ]);
-    const notes = [...node.querySelectorAll(".v4RepPath .v4WebNote")].map((note) => note.textContent);
+    const notes = [...node.querySelectorAll("[data-report-path] .m4WebNote")].map((note) => note.textContent);
     expect(notes).toEqual([
       t(catalog, "v4.web.noSearch", { reason: "A matter of what the family wants; no page can settle it." }),
       t(catalog, "v4.web.failed")
     ]);
-    expect([...node.querySelectorAll(".v4RepPath .v4OtherPage a")].map((link) => link.getAttribute("href")))
+    expect([...node.querySelectorAll("[data-report-path] .m4OtherPage a")].map((link) => link.getAttribute("href")))
       .toEqual(["https://storage-watch.example/pg-1", "https://storage-watch.example/pg-2"]);
-    expect(node.querySelector(".v4OtherPageAdd")).toBeNull();
+    expect(node.querySelector(".m4OtherPageAdd")).toBeNull();
   });
 
   it("an answer from before R22 has no web note on the report", async () => {
     const node = await report(STORY_FIXTURE_ANSWER, "expert");
-    expect(node.querySelector(".v4RepDoc")).not.toBeNull();
-    expect(node.querySelector(".v4WebNote")).toBeNull();
+    expect(node.querySelector(".rp-doc")).not.toBeNull();
+    expect(node.querySelector(".m4WebNote")).toBeNull();
     expect(node.textContent).not.toContain("does not search the web");
   });
 });
 
 describe("phone width (375px)", () => {
-  /** The rule block of one selector in v4-map.css. */
+  /** The redesign: the rule block of one selector in the panel's own section of 12-map.css. */
   const rule = (selector: string): string => {
-    const at = css.indexOf(`${selector} {`);
+    const at = css.indexOf(`${selector}{`);
     expect(at, selector).toBeGreaterThanOrEqual(0);
     return css.slice(at, css.indexOf("}", at));
   };
 
   it("lets long titles, quotes and addresses wrap inside the panel, with no fixed width", () => {
-    expect(rule(".v4Source")).toMatch(/min-width: 0/u);
-    expect(rule(".v4Source")).toMatch(/overflow-wrap: anywhere/u);
-    expect(rule(".v4SourceLink")).toMatch(/overflow-wrap: anywhere/u);
-    expect(rule(".v4SourceMeta")).toMatch(/flex-wrap: wrap/u);
-    const block = css.slice(css.indexOf("Perplexity plan W2-6"));
+    const item = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-1", { quote: LONG })]} catalog={catalog} locale="en" />)).querySelector("li.m4Source")!;
+    expect(item.classList.contains("mp-pSrc")).toBe(true);
+    expect(item.querySelector(".m4SourceMeta")!.classList.contains("mp-pMeta")).toBe(true);
+    expect(rule(".mp-pSrc")).toMatch(/min-width:0/u);
+    expect(rule(".mp-pSrc")).toMatch(/overflow-wrap:anywhere/u);
+    expect(rule(".mp-pMeta")).toMatch(/overflow-wrap:anywhere/u);
     // No width, and no padding or gap that alone would take a 375px screen's room (16px gutters each side).
-    expect(block).not.toMatch(/(?:^|[\s;{])(?:min-)?width:\s*[0-9]{3,}px/mu);
-    for (const match of block.matchAll(/([0-9]+)px/gu)) expect(Number(match[1]), match[0]).toBeLessThanOrEqual(44);
+    for (const selector of [".mp-pSrcs", ".mp-pSrc", ".mp-pMeta", ".mp-pQuote"]) {
+      expect(rule(selector)).not.toMatch(/(?:^|[\s;{])(?:min-)?width:\s*[0-9]+px/mu);
+      for (const match of rule(selector).matchAll(/([0-9]+)px/gu)) expect(Number(match[1]), match[0]).toBeLessThanOrEqual(44);
+    }
   });
 
   it("keeps the 'Add to researched' button at the 44px touch height", () => {
-    expect(rule(".v4OtherPageAdd")).toMatch(/min-height: 44px/u);
+    // A small button of the kit (.btn.sm) in the panel, which keeps 44px on a phone.
+    expect(css).toMatch(/@media \(max-width:759px\)\{\.mp-panel \.btn\.sm\{min-height:44px\}\}/u);
+    const map = mapOf(webAnswer(PAID_PATHS));
+    const button = dom(renderToStaticMarkup(panel(map, "path:n-yes", "background", () => undefined))).querySelector(".m4OtherPageAdd")!;
+    expect(button.closest(".mp-panel")).not.toBeNull();
+    expect(button.classList.contains("btn") && button.classList.contains("sm")).toBe(true);
   });
 });

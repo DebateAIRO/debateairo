@@ -7,7 +7,6 @@ import ts from "typescript";
 const root = process.cwd();
 const componentPaths = [
   "components/DebateCanvas.tsx",
-  "components/CanvasViewport.tsx",
   "components/DebateThread.tsx",
   "components/DebateSplit.tsx",
   "components/DebateTree.tsx",
@@ -37,7 +36,9 @@ test("every debateViews key used by the view components exists in English", () =
     assert.equal(typeof english[key], "string", `missing English message: ${key}`);
     assert.notEqual(english[key].trim(), "", `empty English message: ${key}`);
   }
-  assert.deepEqual(Object.keys(english).sort(), [...usedKeys].sort(), "catalog contains unused or unreferenced keys");
+  // The redesign (28 Nov 2026) retired the views' counts, score pills, zoom controls and Regenerate, so some keys are
+  // no longer read. Catalogues are only added to during the redesign (addkeys.mjs); the retired keys stay in the 35
+  // files until a catalogue clean-up removes them, so the catalogue is no longer pinned to exactly the keys read here.
 });
 
 const brandOrToken = new Set(["AI"]);
@@ -136,24 +137,25 @@ test("known role labels and regeneration capability copy go through debateViews"
 
 test("the reference view anatomy remains intact after copy migration", () => {
   const canvas = sources.get("components/DebateCanvas.tsx");
-  const viewport = sources.get("components/CanvasViewport.tsx");
   const thread = sources.get("components/DebateThread.tsx");
   const split = sources.get("components/DebateSplit.tsx");
   const map = sources.get("components/DebateMap.tsx");
   const meta = sources.get("components/ReferenceNodeMeta.tsx");
 
-  assert.match(canvas, /className="nodeArgHeader"/);
-  assert.match(canvas, /className="nodeScoreRow"/);
-  assert.match(canvas, /className="modelPill metaLine"/);
-  assert.match(canvas, /data-reference-tree-footer/);
-  assert.match(canvas, /initialAnchorTop=\{allCardsMeasured \? layout\.placed\[0\]\?\.y \?\? null : null\}/);
-  assert.match(viewport, /surface\.scrollTo\(\{ left: 0, top: Math\.max\(0, initialAnchorTop \* fitStateRef\.current\.zoom - 120\) \}\)/);
-  assert.match(thread, /data-reference-thread-card/);
-  assert.match(thread, /<ReferenceReviewLine review=\{v3Node\?\.review\}/);
-  assert.match(meta, /className="nodeReviewLine"/);
-  assert.match(thread, /data-reference-thread-footer/);
+  // The redesign's Tree and Thread (build/app/screens/15-classic.js `tree`, `thread`, `box`): one point card for both.
+  assert.match(canvas, /className=\{cx\("tray cl-view"/);
+  assert.match(canvas, /<div className="cl-tree"/);
+  assert.match(canvas, /<PointCard/);
+  assert.match(thread, /<section className="tray cl-view" aria-label=\{t\(catalog, "chrome\.thread"\)\}/);
+  assert.match(thread, /<div className="cl-th">/);
+  assert.match(thread, /<PointCard/);
+  assert.match(meta, /className=\{cx\("card tight cl-pt"/);
+  assert.match(meta, /<div className="cl-ptTop">/);
+  assert.match(meta, /<div className="cl-ptFoot">/);
+  assert.match(meta, /className="cl-a go"/);
+  // The redesign's Split and Map (build/app/screens/15-classic.js `split`, `map`).
   assert.match(split, /data-reference-split-focus/);
-  assert.match(split, /className="splitCardShell"/);
-  assert.match(map, /className="mapLegendItem">[\s\S]*?debateViews\.mapReasoning/);
+  assert.match(split, /<div className="grid2 cl-sides">/);
+  assert.match(map, /<span><i className="cl-sw" \/>\{t\(catalog, "debateViews\.mapReasoning"\)\}<\/span>/);
   assert.match(map, /data-reference-map-readout/);
 });

@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "What would reverse this",
   "misc.model.houseUnavailable": "House unavailable",
   "misc.model.noRecordedHouse": "No recorded house is available for this argument.",
-  "misc.scoring.unavailable": "Scoring UI unavailable."
+  "misc.scoring.unavailable": "Scoring UI unavailable.",
+  "misc.staff.onThisPage": "On this page",
+  "misc.staff.yourAccess": "Your access",
+  "misc.staff.whoMayBuy": "Who may buy",
+  "misc.staff.openBelow": "Open below",
+  "misc.staff.queue": "Requests waiting, oldest first",
+  "misc.staff.auditEvent": "Event",
+  "misc.staff.auditWhen": "When",
+  "misc.staff.auditNotification": "Notification"
 }

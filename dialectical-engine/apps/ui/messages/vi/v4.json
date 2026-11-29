@@ -985,5 +985,15 @@
   "v4.digPaths.overlapCombine": "Gộp",
   "v4.digPaths.keepApart": "Giữ riêng",
   "v4.digPaths.full": "Một lần đào sâu tìm hiểu tối đa 7 nhánh. Hãy gộp hai trong các lựa chọn của bạn, hoặc xóa một.",
-  "v4.digPaths.ownTooLong": "Quan điểm của bạn quá dài cho một nhánh. Vui lòng giữ dưới 1.000 ký tự."
+  "v4.digPaths.ownTooLong": "Quan điểm của bạn quá dài cho một nhánh. Vui lòng giữ dưới 1.000 ký tự.",
+  "v4.report.onThisPage": "Trên trang này",
+  "v4.report.asideLabel": "Báo cáo này",
+  "v4.investigation.versionWrittenLine": "Phiên bản {n}, đã viết ngày {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Tối đa {percent}% hạn mức hôm nay. Bạn vẫn có thể hoàn tất báo cáo.",
+  "v4.dig.shareLine.PERSON_WEEK": "Tối đa {percent}% hạn mức tuần này. Bạn vẫn có thể hoàn tất báo cáo.",
+  "v4.dig.shareLine.PERSON_MONTH": "Tối đa {percent}% hạn mức tháng này. Bạn vẫn có thể hoàn tất báo cáo.",
+  "v4.public.ownKnowledge": "Từ kiến thức riêng của các AI, được một AI thứ hai kiểm tra",
+  "v4.public.signedOut.logIn": "Đăng nhập",
+  "v4.public.source.opens": "Mở trong thẻ mới",
+  "v4.public.openQuestions": "Câu hỏi còn mở"
 }

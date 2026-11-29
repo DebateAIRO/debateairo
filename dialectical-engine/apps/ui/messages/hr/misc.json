@@ -112,5 +112,13 @@
   "misc.scoring.unavailable": "Sučelje za bodovanje nije dostupno.",
   "misc.answerHonesty.allGraphItems.few": "Sve {count} stavke grafa: {state}",
   "misc.answerHonesty.executedLedgerEntries.few": "{count} izvršene stavke dnevnika.",
-  "misc.answerHonesty.modelAttemptsConsumed.few": "Iskorištena su {count} pokušaja modela"
+  "misc.answerHonesty.modelAttemptsConsumed.few": "Iskorištena su {count} pokušaja modela",
+  "misc.staff.onThisPage": "Na ovoj stranici",
+  "misc.staff.yourAccess": "Vaš pristup",
+  "misc.staff.whoMayBuy": "Tko smije kupovati",
+  "misc.staff.openBelow": "Otvoreno ispod",
+  "misc.staff.queue": "Zahtjevi na čekanju, najstariji prvi",
+  "misc.staff.auditEvent": "Događaj",
+  "misc.staff.auditWhen": "Kada",
+  "misc.staff.auditNotification": "Obavijest"
 }

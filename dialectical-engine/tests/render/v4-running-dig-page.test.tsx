@@ -170,15 +170,15 @@ describe("dig-d1 B: the open dig's steps and findings on the map page", () => {
     const read = vi.fn((runId: string) => progress(runId, found));
     harness.digProgress = read;
     await mountMap(1600, root);
-    await click(branch(PATHS.mix).querySelector<HTMLButtonElement>(".v4MapDig")!);
+    await click(branch(PATHS.mix).querySelector<HTMLButtonElement>(".m4MapDig")!);
     expect(read).toHaveBeenCalledWith(one);
     expect(panel().querySelector("[data-step=CHECKING]")?.getAttribute("data-step-state")).toBe("NOW");
     expect(panel().querySelectorAll("[data-dig-found] li")).toHaveLength(1);
     found = 2;
     await advance(10_000);
     expect(panel().querySelectorAll("[data-dig-found] li")).toHaveLength(2);
-    expect(panel().querySelector(`[data-finding="${one}-2"]`)?.classList.contains("v4DigFindingNew")).toBe(true);
-    expect(panel().querySelector(`[data-finding="${one}-1"]`)?.classList.contains("v4DigFindingNew")).toBe(false);
+    expect(panel().querySelector(`[data-finding="${one}-2"]`)?.classList.contains("m4DigFindingNew")).toBe(true);
+    expect(panel().querySelector(`[data-finding="${one}-1"]`)?.classList.contains("m4DigFindingNew")).toBe(false);
   });
 
   it("with no progress read (today's API) shows the one calm line and asks no more for that dig", async () => {
@@ -189,8 +189,8 @@ describe("dig-d1 B: the open dig's steps and findings on the map page", () => {
     const read = vi.fn((): DigProgressRead => ({ kind: "ABSENT" }));
     harness.digProgress = read;
     await mountMap(1600, root);
-    await click(branch(PATHS.mix).querySelector<HTMLButtonElement>(".v4MapDig")!);
-    expect(panel().querySelector(".v4DigLive [data-wait-word]")?.textContent).toBe(CATALOG["v4.state.LOOKING"]);
+    await click(branch(PATHS.mix).querySelector<HTMLButtonElement>(".m4MapDig")!);
+    expect(panel().querySelector(".m4DigLive [data-wait-word]")?.textContent).toBe(CATALOG["v4.state.LOOKING"]);
     expect(panel().querySelector("[data-dig-steps]")).toBeNull();
     const asked = read.mock.calls.length;
     expect(asked).toBe(1);

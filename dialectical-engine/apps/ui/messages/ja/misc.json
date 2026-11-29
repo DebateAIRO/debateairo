@@ -106,5 +106,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "判断が覆る条件",
   "misc.model.houseUnavailable": "モデル開発元の記録なし",
   "misc.model.noRecordedHouse": "この論拠には、モデル開発元の記録がありません。",
-  "misc.scoring.unavailable": "採点画面を利用できません。"
+  "misc.scoring.unavailable": "採点画面を利用できません。",
+  "misc.staff.onThisPage": "このページの内容",
+  "misc.staff.yourAccess": "あなたのアクセス",
+  "misc.staff.whoMayBuy": "購入できる人",
+  "misc.staff.openBelow": "下に表示中",
+  "misc.staff.queue": "待機中のリクエスト、古い順",
+  "misc.staff.auditEvent": "イベント",
+  "misc.staff.auditWhen": "日時",
+  "misc.staff.auditNotification": "通知"
 }

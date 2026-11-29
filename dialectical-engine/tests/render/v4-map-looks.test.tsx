@@ -87,22 +87,22 @@ function dom(html: string): HTMLElement {
 describe("journey-f2: one look per state", () => {
   it("open ground is hatched with the word \"Open\" and carries the one star; a dig at work is being looked into; the rest is settled", () => {
     const root = dom(renderToStaticMarkup(<V4MapTree {...props()} />));
-    const openCards = [...root.querySelectorAll(".v4MapOpen")];
+    const openCards = [...root.querySelectorAll(".m4MapOpen")];
     expect(openCards.length).toBeGreaterThan(0);
     for (const card of openCards) {
-      expect(card.classList.contains("v4GroundOPEN")).toBe(true);
-      expect(card.querySelector(".v4GroundWord")!.textContent).toBe(t(catalog, "v4.ground.open"));
+      expect(card.classList.contains("m4GroundOPEN")).toBe(true);
+      expect(card.querySelector(".m4GroundWord")!.textContent).toBe(t(catalog, "v4.ground.open"));
     }
     // journey-f12: the star's one label, said in words beside the mark.
-    const star = root.querySelector(".v4MapOpen .v4MapStar")!.closest(".v4MapOpen")!;
+    const star = root.querySelector(".m4MapOpen .m4MapStar")!.closest(".m4MapOpen")!;
     expect(star.textContent).toContain(t(catalog, "v4.map.starHint"));
-    expect(root.querySelectorAll(".v4MapStar[aria-hidden]").length).toBeGreaterThanOrEqual(1);
-    expect(root.querySelector(".v4MapDigRUNNING")!.classList.contains("v4GroundLOOKING")).toBe(true);
-    expect(root.querySelector(".v4MapDigRUNNING .v4MapNote")!.textContent).toContain(t(catalog, "v4.rewrite.digCard.RUNNING"));
-    expect(root.querySelector(".v4MapDigDONE")!.classList.contains("v4GroundSETTLED")).toBe(true);
-    for (const card of root.querySelectorAll(".v4MapPath")) expect(card.classList.contains("v4GroundSETTLED")).toBe(true);
+    expect(root.querySelectorAll(".m4MapStar[aria-hidden]").length).toBeGreaterThanOrEqual(1);
+    expect(root.querySelector(".m4MapDigRUNNING")!.classList.contains("m4GroundLOOKING")).toBe(true);
+    expect(root.querySelector(".m4MapDigRUNNING .m4MapNote")!.textContent).toContain(t(catalog, "v4.rewrite.digCard.RUNNING"));
+    expect(root.querySelector(".m4MapDigDONE")!.classList.contains("m4GroundSETTLED")).toBe(true);
+    for (const card of root.querySelectorAll(".m4MapPath")) expect(card.classList.contains("m4GroundSETTLED")).toBe(true);
     // The legend names every look.
-    const legend = root.querySelector(".v4MapLegend")!.textContent;
+    const legend = root.querySelector(".m4MapLegend")!.textContent;
     for (const key of ["v4.map.legendOpen", "v4.map.legendLooking", "v4.map.legendNew", "v4.map.legendStar"]) expect(legend).toContain(t(catalog, key));
   });
 });
@@ -110,44 +110,47 @@ describe("journey-f2: one look per state", () => {
 describe("r2-20 A / journey-f11 / dig-d4: trust words, result tags and the seal", () => {
   it("each path shows its one trust word and no outcome tag", () => {
     const root = dom(renderToStaticMarkup(<V4MapTree {...props()} />));
-    const words = [...root.querySelectorAll(".v4MapPath .v4MapTrust")].map((tag) => tag.textContent);
+    const words = [...root.querySelectorAll(".m4MapPath .m4MapTrust")].map((tag) => tag.textContent);
     expect(words).toEqual([t(catalog, "v4.trust.SURE_FOR_CASE"), t(catalog, "v4.trust.STILL_ARGUED"), t(catalog, "v4.trust.DIDNT_HOLD")]);
     expect(root.querySelector(".v4MapFate")).toBeNull();
     // map-f25: the card titles carry the label, never the outcome clause of the line.
-    expect([...root.querySelectorAll(".v4MapPathTitle")].map((title) => title.textContent)).toEqual(["Mostly renewables", "Line b", "Line c"]);
+    expect([...root.querySelectorAll(".m4MapPathTitle")].map((title) => title.textContent)).toEqual(["Mostly renewables", "Line b", "Line c"]);
   });
 
   it("a confirmed path carries its result tag in place of the \"New\" dot while that news is unopened, and its seal", () => {
     const fresh = dom(renderToStaticMarkup(<V4MapTree {...props({ changed: new Set(["path:a"]) })} />));
-    const card = fresh.querySelectorAll(".v4MapPath")[0]!;
-    expect(card.querySelector(".v4ResultTag")!.textContent).toContain(t(catalog, "v4.result.tag.CONFIRMED"));
-    expect(card.querySelector(".v4MapNew")).toBeNull();
-    expect(card.querySelector(".v4MapSeal")!.textContent).toContain(t(catalog, "v4.result.holds"));
+    const card = fresh.querySelectorAll(".m4MapPath")[0]!;
+    expect(card.querySelector(".m4ResultTag")!.textContent).toContain(t(catalog, "v4.result.tag.CONFIRMED"));
+    expect(card.querySelector(".m4MapNew")).toBeNull();
+    expect(card.querySelector(".m4MapSeal")!.textContent).toContain(t(catalog, "v4.result.holds"));
     // Opened: the tag goes; the seal stays while the path holds.
-    const seen = dom(renderToStaticMarkup(<V4MapTree {...props()} />)).querySelectorAll(".v4MapPath")[0]!;
-    expect(seen.querySelector(".v4ResultTag")).toBeNull();
-    expect(seen.querySelector(".v4MapSeal")).not.toBeNull();
+    const seen = dom(renderToStaticMarkup(<V4MapTree {...props()} />)).querySelectorAll(".m4MapPath")[0]!;
+    expect(seen.querySelector(".m4ResultTag")).toBeNull();
+    expect(seen.querySelector(".m4MapSeal")).not.toBeNull();
     // The dig's own card says what it found.
-    expect(fresh.querySelector(".v4MapDigDONE .v4MapNote")!.textContent).toBe(t(catalog, "v4.result.card.CONFIRMED"));
+    expect(fresh.querySelector(".m4MapDigDONE .m4MapNote")!.textContent).toBe(t(catalog, "v4.result.card.CONFIRMED"));
   });
 
   it("a card with news plays its one-time reveal", () => {
     const root = dom(renderToStaticMarkup(<V4MapTree {...props({ changed: new Set(["path:a"]), reveal: new Set(["path:a"]) })} />));
-    expect(root.querySelectorAll(".v4Reveal")).toHaveLength(1);
-    expect(root.querySelectorAll(".v4MapPath")[0]!.classList.contains("v4Reveal")).toBe(true);
+    expect(root.querySelectorAll(".m4Reveal")).toHaveLength(1);
+    expect(root.querySelectorAll(".m4MapPath")[0]!.classList.contains("m4Reveal")).toBe(true);
   });
 });
 
 describe("dig-f27: the paths a dig opened", () => {
   it("sprout under the dig's card, dashed \"New\" while that news is unopened, then plain", () => {
     const fresh = dom(renderToStaticMarkup(<V4MapTree {...props({ changed: new Set(["dig:c-a"]) })} />));
-    const sprout = fresh.querySelector<HTMLElement>(".v4MapSprout")!;
-    expect(sprout.classList.contains("v4GroundNEW")).toBe(true);
-    expect(sprout.querySelector(".v4GroundNewTag")!.textContent).toBe(t(catalog, "v4.ground.new"));
+    const sprout = fresh.querySelector<HTMLElement>(".m4MapSprout")!;
+    expect(sprout.classList.contains("m4GroundNEW")).toBe(true);
+    // The design's new mark (a "tell" tag) and the rest of the words beside it, the catalogue's " · " cut into the two parts.
+    const [newWord, ...rest] = t(catalog, "v4.ground.new").split(" · ");
+    expect(sprout.querySelector(".m4GroundNewTag .tag.tell")!.textContent).toBe(newWord);
+    expect(sprout.querySelector(".m4GroundNewTag")!.textContent).toBe(`${newWord!}${rest.join(" ")}`);
     expect(sprout.querySelector("[data-ai-generated='true']")!.textContent).toBe("Storage for a week");
-    const seen = dom(renderToStaticMarkup(<V4MapTree {...props()} />)).querySelector<HTMLElement>(".v4MapSprout")!;
-    expect(seen.classList.contains("v4GroundNEW")).toBe(false);
-    expect(seen.querySelector(".v4GroundNewTag")).toBeNull();
+    const seen = dom(renderToStaticMarkup(<V4MapTree {...props()} />)).querySelector<HTMLElement>(".m4MapSprout")!;
+    expect(seen.classList.contains("m4GroundNEW")).toBe(false);
+    expect(seen.querySelector(".m4GroundNewTag")).toBeNull();
   });
 });
 
@@ -185,44 +188,44 @@ describe("dig-d4 A: the path's result box", () => {
   it("says the result first, then what was asked, in the dig's own words", () => {
     const asked: DigView = { ...doneDig, picks: [{ text: "Twice the cost of wind?", by: "AI_SUGGESTION" }] };
     const panel = pathPanel([asked]);
-    expect(panel.querySelector(".v4RewriteResult")!.textContent).toContain(t(catalog, "v4.result.box.CONFIRMED_HOLDS"));
-    const line = panel.querySelector(".v4RewriteAsked")!;
+    expect(panel.querySelector(".m4RewriteResult")!.textContent).toContain(t(catalog, "v4.result.box.CONFIRMED_HOLDS"));
+    const line = panel.querySelector(".m4RewriteAsked")!;
     expect(line.textContent).toBe(t(catalog, "v4.rewrite.youAsked", { question: "Twice the cost of wind?" }));
     expect(line.querySelector("[data-ai-generated='true']")!.textContent).toBe("Twice the cost of wind?");
-    expect(panel.querySelector(".v4RewriteResult")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.querySelector(".m4RewriteResult")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The person's own view is theirs, not AI text.
     const own = pathPanel([{ ...doneDig, picks: [{ text: "Pumped hydro could carry it.", by: "PERSON_OWN_VIEW" }] }]);
-    expect(own.querySelector(".v4RewriteAsked [data-ai-generated]")).toBeNull();
-    expect(own.querySelector(".v4RewriteAsked")!.textContent).toContain("Pumped hydro could carry it.");
+    expect(own.querySelector(".m4RewriteAsked [data-ai-generated]")).toBeNull();
+    expect(own.querySelector(".m4RewriteAsked")!.textContent).toContain("Pumped hydro could carry it.");
   });
 
   it("leaves the line out when only the site's words could say what was asked", () => {
-    expect(pathPanel([doneDig]).querySelector(".v4RewriteAsked")).toBeNull();
-    expect(pathPanel([]).querySelector(".v4RewriteAsked")).toBeNull();
+    expect(pathPanel([doneDig]).querySelector(".m4RewriteAsked")).toBeNull();
+    expect(pathPanel([]).querySelector(".m4RewriteAsked")).toBeNull();
   });
 });
 
 describe("map-d3: laptops fold every path but the opened one", () => {
   it("unfolds the opened path, gives the others the \"Open ground\" mark, and keeps the star in view", () => {
     const root = dom(renderToStaticMarkup(<V4MapTree {...props({ fold: true, selected: "path:a" })} />));
-    expect(root.querySelector(".v4Map")!.classList.contains("v4MapFold")).toBe(true);
-    const [a, b, c] = [...root.querySelectorAll(".v4MapBranch")];
-    expect(a!.querySelector(".v4MapPath")!.getAttribute("aria-expanded")).toBe("true");
-    expect(a!.querySelectorAll(".v4MapOpen").length).toBeGreaterThan(0);
+    expect(root.querySelector(".m4Map")!.classList.contains("m4MapFold")).toBe(true);
+    const [a, b, c] = [...root.querySelectorAll(".m4MapBranch")];
+    expect(a!.querySelector(".m4MapPath")!.getAttribute("aria-expanded")).toBe("true");
+    expect(a!.querySelectorAll(".m4MapOpen").length).toBeGreaterThan(0);
     // b is folded: its star (which always shows) stays in view on one line.
-    expect(b!.querySelector(".v4MapPath")!.getAttribute("aria-expanded")).toBe("false");
-    expect(b!.querySelector(".v4MapLeavesFolded .v4MapStar")).not.toBeNull();
+    expect(b!.querySelector(".m4MapPath")!.getAttribute("aria-expanded")).toBe("false");
+    expect(b!.querySelector(".m4MapLeavesFolded .m4MapStar")).not.toBeNull();
     // c has nothing open: no mark.
-    expect(c!.querySelector(".v4MapGroundMark")).toBeNull();
-    expect(root.querySelector(".v4MapHeads")!.children).toHaveLength(2);
+    expect(c!.querySelector(".m4MapGroundMark")).toBeNull();
+    expect(root.querySelector(".m4MapHeads")!.children).toHaveLength(2);
   });
 
   it("folds a path whose open questions are not the star behind the mark", () => {
     const map = buildMap();
     const root = dom(renderToStaticMarkup(<V4MapTree {...props({ fold: true, selected: "root", digs: [], map })} />));
-    const a = root.querySelectorAll(".v4MapBranch")[0]!;
-    expect(a.querySelector(".v4MapOpen")).toBeNull();
-    expect(a.querySelector(".v4MapGroundMark")!.textContent).toBe(t(catalog, "v4.map.openGround"));
+    const a = root.querySelectorAll(".m4MapBranch")[0]!;
+    expect(a.querySelector(".m4MapOpen")).toBeNull();
+    expect(a.querySelector(".m4MapGroundMark")!.textContent).toBe(t(catalog, "v4.map.openGround"));
   });
 });
 
@@ -252,17 +255,17 @@ describe("map-f10: one keyboard stop, moved with the arrow keys", () => {
   it("the drawn map has one tab stop; Down and Up move between cards; Space ticks the card's pick box", async () => {
     const toggled: string[] = [];
     const root = await mount(<V4MapTree {...props({ digs: [], onTogglePick: (id) => toggled.push(id) })} />);
-    const canvas = root.querySelector(".v4MapCanvas")!;
+    const canvas = root.querySelector(".m4MapCanvas")!;
     const stops = [...canvas.querySelectorAll<HTMLElement>("button, a, input")].filter((element) => element.tabIndex === 0);
     expect(stops).toHaveLength(1);
-    expect(stops[0]!.classList.contains("v4MapRoot")).toBe(true);
+    expect(stops[0]!.classList.contains("m4MapRoot")).toBe(true);
     // Every pick box is reached from its card, not by Tab.
     for (const box of canvas.querySelectorAll<HTMLInputElement>("input[type=checkbox]")) expect(box.tabIndex).toBe(-1);
     stops[0]!.focus();
     await key(stops[0]!, "ArrowDown");
     const next = document.activeElement as HTMLElement;
     expect(next).not.toBe(stops[0]);
-    expect(next.classList.contains("v4MapOpenMain")).toBe(true);
+    expect(next.classList.contains("m4MapOpenMain")).toBe(true);
     expect(next.tabIndex).toBe(0);
     await key(next, " ");
     expect(toggled).toEqual(["o:0"]);
@@ -274,30 +277,32 @@ describe("map-f10: one keyboard stop, moved with the arrow keys", () => {
 
   it("\"+N more\" unfolds, then reads \"Show fewer\" and says it is open", async () => {
     const root = await mount(<V4MapTree {...props({ digs: [] })} />);
-    const more = [...root.querySelectorAll<HTMLButtonElement>(".v4MapLeafMore .v4MapMore")][0]!;
+    const more = [...root.querySelectorAll<HTMLButtonElement>(".m4MapLeafMore .m4MapMore")][0]!;
     expect(more.getAttribute("aria-expanded")).toBe("false");
     await act(async () => more.click());
-    const after = [...root.querySelectorAll<HTMLButtonElement>(".v4MapLeafMore .v4MapMore")].find((button) => button.getAttribute("aria-expanded") === "true")!;
+    const after = [...root.querySelectorAll<HTMLButtonElement>(".m4MapLeafMore .m4MapMore")].find((button) => button.getAttribute("aria-expanded") === "true")!;
     expect(after.textContent).toBe(t(catalog, "v4.map.showFewer"));
   });
 
   it("the outline folds a path with Left, unfolds it with Right, and keeps \"What the shades mean\" folded at its top", async () => {
     const root = await mount(<V4Outline {...props()} />);
-    const shades = root.querySelector<HTMLDetailsElement>("details.v4OutShades")!;
-    expect(shades.open).toBe(false);
-    expect(shades.querySelector("summary")!.textContent).toBe(t(catalog, "v4.outline.shades"));
-    expect(root.querySelector(".v4Out")!.firstElementChild).toBe(shades);
-    const pathA = root.querySelector<HTMLButtonElement>(".v4OutPath")!;
+    // The design's inline fold (kit Fold): closed, its head button names it.
+    const shades = root.querySelector<HTMLElement>(".m4OutShades")!;
+    expect(shades.querySelector(".fold")!.classList.contains("open")).toBe(false);
+    expect(shades.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(shades.querySelector(".foldH")!.textContent).toBe(t(catalog, "v4.outline.shades"));
+    expect(root.querySelector(".m4Out")!.firstElementChild).toBe(shades);
+    const pathA = root.querySelector<HTMLButtonElement>(".m4OutPath")!;
     // The row opens the path in the panel; its own fold button (for a pointer or a finger) says whether it is open.
     expect(pathA.hasAttribute("aria-expanded")).toBe(false);
-    const fold = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>(".v4OutFold")!;
+    const fold = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>(".m4OutFold")!;
     expect(fold().getAttribute("aria-expanded")).toBe("true");
     expect(fold().getAttribute("aria-label")).toBe(t(catalog, "v4.outline.fold"));
     pathA.focus();
     await key(pathA, "ArrowLeft");
     expect(fold().getAttribute("aria-expanded")).toBe("false");
-    expect(root.querySelector(".v4OutFoldedMark")).not.toBeNull();
-    await key(root.querySelector(".v4OutPath")!, "ArrowRight");
+    expect(root.querySelector(".m4OutFoldedMark")).not.toBeNull();
+    await key(root.querySelector(".m4OutPath")!, "ArrowRight");
     expect(fold().getAttribute("aria-expanded")).toBe("true");
     // A tap on the fold button folds and unfolds too.
     await act(async () => fold().click());
@@ -305,18 +310,18 @@ describe("map-f10: one keyboard stop, moved with the arrow keys", () => {
     expect(fold().getAttribute("aria-label")).toBe(t(catalog, "v4.outline.unfold"));
     await act(async () => fold().click());
     expect(fold().getAttribute("aria-expanded")).toBe("true");
-    const stops = [...root.querySelectorAll<HTMLElement>(".v4OutTree button, .v4OutTree input")].filter((element) => element.tabIndex === 0);
+    const stops = [...root.querySelectorAll<HTMLElement>(".m4OutTree button, .m4OutTree input")].filter((element) => element.tabIndex === 0);
     expect(stops).toHaveLength(1);
   });
 
   it("on a right-to-left page the side keys are mirrored: Right folds a path and Left unfolds it", async () => {
     const root = await mount(<div dir="rtl"><V4Outline {...props()} /></div>);
-    const fold = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>(".v4OutFold")!;
-    const pathA = root.querySelector<HTMLButtonElement>(".v4OutPath")!;
+    const fold = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>(".m4OutFold")!;
+    const pathA = root.querySelector<HTMLButtonElement>(".m4OutPath")!;
     pathA.focus();
     await key(pathA, "ArrowRight");
     expect(fold().getAttribute("aria-expanded")).toBe("false");
-    await key(root.querySelector(".v4OutPath")!, "ArrowLeft");
+    await key(root.querySelector(".m4OutPath")!, "ArrowLeft");
     expect(fold().getAttribute("aria-expanded")).toBe("true");
   });
 });
@@ -351,7 +356,7 @@ describe("map-d1: the panel of \"Your question\" shows the evidence when the ans
     expect(render(false).textContent).toContain("Probably.");
     const evidence = render(true);
     expect(evidence.textContent).not.toContain("Probably.");
-    expect(evidence.querySelector(".v4PanelBar .v4BarCounts")).not.toBeNull();
+    expect(evidence.querySelector(".m4PanelBar .m4BarCounts")).not.toBeNull();
   });
 
   it("a path's panel says its whole line under the heading, which is its label", () => {

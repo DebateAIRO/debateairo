@@ -2,7 +2,9 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 
-const styles = ["apps/ui/app/globals.css", "apps/ui/components/StaffAccessPanel.css"]
+// The redesign (build/app/screens/60-staff.js) styles the publication reviews with the design's own sheets: app.css and
+// the staff module's. The old StaffAccessPanel.css is gone.
+const styles = ["apps/ui/app/design/app.css", "apps/ui/app/design/screens/60-staff.css"]
   .map(path => readFileSync(`${process.cwd()}/${path}`, "utf8")).join("\n");
 
 function styled<T extends HTMLElement>(tag: string, className: string, parent: HTMLElement = document.body): T {
@@ -14,23 +16,15 @@ function styled<T extends HTMLElement>(tag: string, className: string, parent: H
 
 afterEach(() => document.body.replaceChildren());
 
-it("wraps unbroken refusal reasons and review questions on a narrow screen", () => {
+it("wraps an unbroken review question and the opened details on a narrow screen", () => {
   styled<HTMLStyleElement>("style", "").textContent = styles;
-  const statement = styled<HTMLDivElement>("div", "publicationReviewStatement");
-  const reason = styled<HTMLElement>("blockquote", "", statement);
-  reason.textContent = "https://example.com/" + "x".repeat(500);
-  const review = styled<HTMLDivElement>("div", "staffAccess");
-  const question = styled<HTMLHeadingElement>("h1", "setTitle rvQuestion", review);
-  question.textContent = reason.textContent;
-  expect(getComputedStyle(reason).overflowWrap).toBe("anywhere");
+  const split = styled<HTMLDivElement>("div", "rv-split");
+  const question = styled<HTMLHeadingElement>("h2", "q", split);
+  question.textContent = "https://example.com/" + "x".repeat(500);
+  const detail = styled<HTMLElement>("section", "", split);
+  detail.setAttribute("data-review-detail", "verdict");
+  const line = styled<HTMLParagraphElement>("p", "", detail);
+  line.textContent = question.textContent;
   expect(getComputedStyle(question).overflowWrap).toBe("anywhere");
-});
-
-it("shows the queue timestamp at the artboard's 12px weight 600", () => {
-  styled<HTMLStyleElement>("style", "").textContent = styles;
-  const staff = styled<HTMLDivElement>("div", "staffAccess");
-  const head = styled<HTMLDivElement>("div", "rvRowHead", staff);
-  const time = styled<HTMLTimeElement>("time", "", head);
-  expect(getComputedStyle(time).fontSize).toBe("12px");
-  expect(getComputedStyle(time).fontWeight).toBe("600");
+  expect(getComputedStyle(line).overflowWrap).toBe("anywhere");
 });

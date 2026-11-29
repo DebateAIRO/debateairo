@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Публичен дебат · от {author} · публикуван на {date}",
   "public.badges.heading": "Значки",
   "public.residualObjections.heading": "Остатъчни възражения",
   "public.overview.verdictUnavailable": "ПРИСЪДАТА НЕ Е ДОСТЪПНА",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "В самия дебат, на {pointer}",
   "public.moderation.place.UPDATE": "В принос, на {pointer}",
   "public.moderation.place.REPORT": "В доклад, на {pointer}",
-  "public.moderation.routes": "За да оспорите това решение, отговорете на нашия имейл или пишете на office@dezbatere.ro в срок от шест месеца: човек, който не е участвал, ще го преразгледа. Можете да се обърнете и към сертифициран орган за извънсъдебно уреждане на спорове, или към съд."
+  "public.moderation.routes": "За да оспорите това решение, отговорете на нашия имейл или пишете на office@dezbatere.ro в срок от шест месеца: човек, който не е участвал, ще го преразгледа. Можете да се обърнете и към сертифициран орган за извънсъдебно уреждане на спорове, или към съд.",
+  "public.header.byline": "Публичен дебат, от {author}, публикуван на {date}"
 }

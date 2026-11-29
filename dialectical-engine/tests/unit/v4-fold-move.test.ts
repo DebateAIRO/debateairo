@@ -39,15 +39,17 @@ describe("foldTransform (choose-f19)", () => {
   });
 });
 
-describe("the fold's CSS rule (v4-ask.css)", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+// The redesign (2026-11-28): the ask page's rules are in app/design/screens/10-ask.css.
+describe("the fold's CSS rule (10-ask.css)", () => {
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
 
-  it(".v4FoldMoving moves the transform with the fold's own token and the move ease, from the top left, and names no other duration", () => {
-    const rules = [...css.matchAll(/\.v4FoldMoving\s*\{([^}]*)\}/gu)];
+  it(".v4FoldMoving moves the transform with the fold's own token and the move ease, from the top left (the token's own 420ms as its fallback)", () => {
+    // The one moving rule (the reduced-motion block's own rule only turns the move off).
+    const rules = [...css.matchAll(/(?:^|[}\n])\.v4FoldMoving\s*\{([^}]*)\}/gu)].filter((rule) => rule[1] !== "transition:none");
     expect(rules).toHaveLength(1);
     const body = rules[0]![1]!;
-    expect(body).toMatch(/transition:\s*transform var\(--v4-move-fold\) var\(--v4-ease-move\);/u);
-    expect(body).toMatch(/transform-origin:\s*0 0;/u);
-    expect(body).not.toMatch(/\d(?:\.\d+)?m?s\b/u);
+    expect(body).toMatch(/transition:\s*transform var\(--v4-move-fold,420ms\) var\(--v4-ease-move,var\(--ease\)\);/u);
+    expect(body).toMatch(/transform-origin:\s*0 0/u);
+    expect(body.replace("--v4-move-fold,420ms", "")).not.toMatch(/\d(?:\.\d+)?m?s\b/u);
   });
 });

@@ -9,6 +9,8 @@ import type { ReadingLevel } from "@/lib/v4/types";
 import { focusInPlace, useFocusHandOff } from "@/lib/v4/useFocusHandOff";
 import { V4ChoiceChips } from "./V4ChoiceChips";
 import { V4LevelTrail } from "./V4LevelTrail";
+import { unDot } from "./V4MapUndoNote";
+import { Beam, I, Tile } from "@/components/ui/kit";
 
 /*
  * Owner's screen review, 3 Nov 2026 (journey-d2 A): ONE waiting card for every wait, with the same parts in the same
@@ -25,7 +27,7 @@ import { V4LevelTrail } from "./V4LevelTrail";
  *
  * Motion (journey-d1 A and the owner's chat answer): the working dot has one slow pulse; a new state line shows at once
  * with a 1-second soft highlight; with reduced motion the dot is still, and the highlight and the written line stay.
- * The highlight is the shared one (.v4Highlight, app/v4/v4-base.css); the pulse is the map's working dot's (v4MapPulse).
+ * The highlight is the shared one (.v4Highlight, app/design/base.css); the pulse is the map's working dot's (m4MapPulse).
  */
 
 /** The 1-second soft highlight of a changed line (the owner's motion rule). */
@@ -55,8 +57,14 @@ export type V4WaitCardProps = Readonly<{
   question?: string | null;
   /** 1 on the question's own page (the tab title follows it); 2 or 3 inside another card or on the map. */
   headingLevel?: 1 | 2 | 3;
-  /** "page" (default): a card of its own. "inline": inside the question card or a place on the map, no card border. */
-  variant?: "page" | "inline";
+  /**
+   * "page" (default): a card of its own. "inline": inside the question card, the panel or a place on the map, no card of its
+   * own (the redesign's plain state line, MapDigRunning's panel). "card": the redesign's waiting card under the question on the
+   * map (MapRunning: `.mp-wait.lit`, the engine's tile, the beam while the AIs work).
+   */
+  variant?: "page" | "inline" | "card";
+  /** Under a rule at the card's foot (the carry-on line, MapRunning); absent: nothing. */
+  foot?: ReactNode;
   /** When the work started (ISO), shown as "Started 14:31" (with the day when it was not today); null: not shown. */
   startedAt?: string | null;
   /** The person's choices as chips (their answers, picks or the chosen paths); absent or empty: none. */
@@ -115,19 +123,24 @@ function useSoftHighlight(value: string): boolean {
 }
 
 function BackLink({ back, catalog }: Readonly<{ back: V4WaitCardBack; catalog: MessageCatalog }>) {
-  // The same link as on the map (V4DebateClient): "‹ Back to: <the question>".
+  // The same link as on the map (V4DebateClient): "Back to: <the question>", its chevron drawn, not written.
   return (
-    <Link className="v4DebBack v4WaitBack" href={back.href}>
-      <span aria-hidden="true">‹</span>{" "}
-      {back.question.trim().length > 0 ? (
-        <>
-          {t(catalog, "v4.debate.backTo")}{" "}
-          <span className="v4DebBackQuestion">{back.question}</span>
-        </>
-      ) : t(catalog, "v4.debate.backToEarlier")}
+    <Link className="link sm mp-sBack m4DebBack m4WaitBack" href={back.href}>
+      <I.left />
+      <span>
+        {back.question.trim().length > 0 ? (
+          <>
+            {t(catalog, "v4.debate.backTo")}{" "}
+            <span className="m4DebBackQuestion">{back.question}</span>
+          </>
+        ) : t(catalog, "v4.debate.backToEarlier")}
+      </span>
     </Link>
   );
 }
+
+/** The shared state line's kind (kit.state) for a waiting card's dot. */
+const STATE_KIND = { PULSE: "run", SOLID: "done", HOLLOW: "wait", NONE: "bad" } as const;
 
 export function V4WaitCard(props: V4WaitCardProps) {
   const { state, catalog, locale, checkedAt = null } = props;
@@ -158,8 +171,27 @@ export function V4WaitCard(props: V4WaitCardProps) {
     focusInPlace(card.current);
   });
 
+  const look = props.variant === "card" ? "card" : inline ? "inline" : "page";
+  const boxed = look !== "inline";
+  const started_ = started === null ? null : (
+    <span className="mut m4WaitStarted" data-wait-started="">{t(catalog, "v4.wait.started", { time: started })}</span>
+  );
+  // kit.state: the dot, the one true word (the live region the tests and screen readers hear), the start time beside it.
+  const stateLine = (
+    <span className={`state ${STATE_KIND[dot]} m4WaitState`}>
+      {dot === "NONE" ? null : (
+        <i
+          className={`m4WaitDot m4WaitDot-${dot}${reducedMotion ? " m4WaitDotStill" : ""}`}
+          data-dot={dot === "PULSE" && reducedMotion ? "STILL" : dot}
+          aria-hidden="true"
+        />
+      )}
+      <span className={highlighted ? "v4Highlight" : undefined} role="status" data-wait-word="">{unDot(word)}</span>
+      {started_}
+    </span>
+  );
   return (
-    <div className="v4WaitBlock" data-wait-block="">
+    <div className={boxed ? "stack g12 mp-sWaitBlock m4WaitBlock" : "stack g8 mp-sWaitBlock m4WaitBlock"} data-wait-block="">
       {props.back === null || props.back === undefined ? null : <BackLink back={props.back} catalog={catalog} />}
       {props.levelTrail === null || props.levelTrail === undefined ? null : (
         <V4LevelTrail
@@ -169,53 +201,53 @@ export function V4WaitCard(props: V4WaitCardProps) {
           catalog={catalog}
         />
       )}
-      <section ref={card} className={inline ? "v4WaitCard v4WaitCardInline" : "v4Card v4WaitCard"} data-wait-state={state.kind}>
+      <section
+        ref={card}
+        className={boxed ? `mp-wait lit mp-sWait m4WaitCard${look === "card" ? " m4WaitCardInline" : " m4Card"}` : "stack g8 mp-sWaitInline m4WaitCard m4WaitCardInline"}
+        data-wait-state={state.kind}
+      >
+        {/* The one thing on the screen that is really running: a thread travels the card's edge while the AIs work. */}
+        {boxed && working ? <Beam /> : null}
         {question.length === 0 ? null : (
-          <>
-            {inline ? null : <p className="v4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>}
+          <div className="stack g8">
+            {inline ? null : <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>}
             {/* The person's own words; on its own page the tab title follows this heading. */}
-            <Heading className="v4Serif v4WaitQuestion">{question}</Heading>
-          </>
+            <Heading className="q m4Serif m4WaitQuestion">{question}</Heading>
+          </div>
         )}
-        <p className={`v4WaitState${highlighted ? " v4Highlight" : ""}`} role="status" data-wait-word="">
-          {dot === "NONE" ? null : (
-            <span
-              className={`v4WaitDot v4WaitDot-${dot}${reducedMotion ? " v4WaitDotStill" : ""}`}
-              data-dot={dot === "PULSE" && reducedMotion ? "STILL" : dot}
-              aria-hidden="true"
-            />
-          )}
-          <span>{word}</span>
-        </p>
+        {boxed ? <div className="mp-tHead"><Tile icon="refresh" kind="pair" />{stateLine}</div> : stateLine}
         {checkedTime === null ? null : (
-          <p className="v4WaitChecked v4Muted" data-wait-checked="">{t(catalog, "v4.wait.checked", { time: checkedTime })}</p>
-        )}
-        {started === null ? null : (
-          <p className="v4WaitStarted v4Muted" data-wait-started="">{t(catalog, "v4.wait.started", { time: started })}</p>
+          <p className="sm mut m4WaitChecked m4Muted" data-wait-checked="">{unDot(t(catalog, "v4.wait.checked", { time: checkedTime }))}</p>
         )}
         <V4ChoiceChips choices={props.choices ?? []} label={t(catalog, "v4.wait.choices")} />
         {props.children}
         {keepsGoing(state) ? (
-          <div className="v4WaitLeave" data-wait-leave="">
-            <p className="v4Muted">{t(catalog, "v4.wait.leave")}</p>
+          <div className="stack g8 m4WaitLeave" data-wait-leave="">
+            <p className={boxed ? "t2 m4Muted" : "sm t2 m4Muted"}>{t(catalog, "v4.wait.leave")}</p>
             {props.notify}
           </div>
         ) : null}
         {longer ? (
-          <div className="v4WaitLonger" data-wait-longer="">
-            <p>{t(catalog, "v4.wait.longer")}</p>
+          <div className="stack g8 m4WaitLonger" data-wait-longer="">
+            <p className="sm">{t(catalog, "v4.wait.longer")}</p>
             {props.longerAction}
           </div>
         ) : null}
         {props.reconnecting === true ? (
-          <p className="v4WaitReconnect v4Muted" data-wait-reconnecting="">
+          <p className="sm t2 mp-sReconnect m4WaitReconnect m4Muted" data-wait-reconnecting="">
             <span>{t(catalog, "v4.debate.reconnecting")}</span>
             {props.onTryNow === undefined ? null : (
-              <button type="button" className="v4Link v4WaitTryNow" onClick={props.onTryNow} onFocus={tryNowHandOff.onFocus}
+              <button type="button" className="link mp-sLinkBtn m4Link m4WaitTryNow" onClick={props.onTryNow} onFocus={tryNowHandOff.onFocus}
                 onBlur={tryNowHandOff.onBlur}>{t(catalog, "v4.wait.tryNow")}</button>
             )}
           </p>
         ) : null}
+        {props.foot === undefined || props.foot === null ? null : (
+          <>
+            <hr className="hr" />
+            {props.foot}
+          </>
+        )}
       </section>
     </div>
   );

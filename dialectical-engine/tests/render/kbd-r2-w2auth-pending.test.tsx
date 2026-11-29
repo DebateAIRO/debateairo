@@ -47,7 +47,9 @@ it("AUTH-11: a resend that went out leaves Resend counting down; focus lands on 
   await settled();
   expect(resendVerification).toHaveBeenCalledOnce();
   expect(resend().disabled).toBe(true);
-  const outcome = document.querySelector<HTMLElement>(".authPanelCore [role=status].authFinePrint")!;
+  // 2026-11-28 redesign: the card is the design's flow under the headline (.au-flow, the shell's and AuthScreen's), which
+  // took the place of .authPanelCore.
+  const outcome = document.querySelector<HTMLElement>(".au-flow [role=status].authFinePrint")!;
   expect(outcome.textContent).toBe(auth["auth.signUp.registrationSent"]);
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(outcome);

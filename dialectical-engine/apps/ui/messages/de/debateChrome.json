@@ -306,5 +306,6 @@
   "runFailure.SET_ASIDE": "Wir konnten diese Debatte wegen einer Aktualisierung bei uns nicht zu Ende führen. Diese Debatte wurde nicht auf Ihr Kontingent angerechnet. Bitte stellen Sie Ihre Frage erneut.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Diese Debatte würde mehr kosten, als diese Website für eine Debatte erlaubt.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Der Koordinator hat die Anfrage abgelehnt: Für eine der Aufgaben der Debatte ist derzeit kein KI-Modell erreichbar. Versuchen Sie es später erneut.",
-  "debateChrome.condition.backupModelUsed": "Wo ein geplantes KI-Modell nicht verwendet werden konnte, ist ein anderes eingesprungen"
+  "debateChrome.condition.backupModelUsed": "Wo ein geplantes KI-Modell nicht verwendet werden konnte, ist ein anderes eingesprungen",
+  "debateChrome.aiNoticeLine": "Sämtliche Inhalte dieser Debatte, also Argumente, Prüfungen, Bewertungen und das Urteil, werden von KI-Modellen erzeugt, maschinenlesbar gekennzeichnet und können fehlerhaft sein. Sie stellen keine medizinische, psychologische, rechtliche, finanzielle oder sonstige Fachberatung dar."
 }

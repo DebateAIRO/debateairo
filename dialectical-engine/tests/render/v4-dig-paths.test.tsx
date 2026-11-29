@@ -124,7 +124,7 @@ function v2Answer(runId: string): Answer {
 /** Opens a path in the panel: a path debate's by its path card, an R22 debate's by its tree card. */
 async function openOn(paths: boolean, index: number): Promise<void> {
   if (!paths) return openPath(index);
-  await click(page().querySelector<HTMLButtonElement>(`[data-path-card="b${String(index + 1)}"] .v4PathCardMain`)!);
+  await click(page().querySelector<HTMLButtonElement>(`[data-path-card="b${String(index + 1)}"] .m4PathCardMain`)!);
 }
 
 /**
@@ -134,13 +134,13 @@ async function openOn(paths: boolean, index: number): Promise<void> {
 async function pickRenewables(paths: boolean): Promise<HTMLInputElement[]> {
   await openOn(paths, PATHS.renew);
   for (let count = 0; count < 3; count += 1) {
-    const box = panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]:not(:checked)");
+    const box = panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)");
     if (box === null) break;
     await click(box);
   }
   await openOn(paths, PATHS.smr);
   await expandBranch(PATHS.renew);
-  return [...branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]:checked")];
+  return [...branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]:checked")];
 }
 
 beforeEach(() => {
@@ -164,12 +164,12 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     const boxes = await pickRenewables(true);
     expect(boxes).toHaveLength(3);
     expect(buttonsNamed(trayButton(6), tray()!)).toHaveLength(1);
-    expect(tray()!.querySelector(".v4ShareChange")).toBeNull();
+    expect(tray()!.querySelector(".m4ShareChange")).toBeNull();
     // One path less: the share moves at once, from the same read (the stand-in room never changes here). The click alone, so the
     // fake clock stands where the change happened.
     await act(async () => boxes[2]!.click());
     expect(buttonsNamed(trayButton(5), tray()!)).toHaveLength(1);
-    const mark = tray()!.querySelector<HTMLElement>(".v4ShareChange")!;
+    const mark = tray()!.querySelector<HTMLElement>(".m4ShareChange")!;
     expect(mark.textContent).toBe("−1%");
     // Grey, never red: the one grey mark's classes, and nothing that reads as a warning.
     expect(mark.className).not.toMatch(/red|danger|error|warn/iu);
@@ -177,9 +177,9 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     // r2-2: no line says what would be left.
     expect(tray()!.textContent ?? "").not.toMatch(/\bleft\b/iu);
     await advance(1_999);
-    expect(tray()!.querySelector(".v4ShareChange")?.textContent).toBe("−1%");
+    expect(tray()!.querySelector(".m4ShareChange")?.textContent).toBe("−1%");
     await advance(1);
-    expect(tray()!.querySelector(".v4ShareChange")).toBeNull();
+    expect(tray()!.querySelector(".m4ShareChange")).toBeNull();
     expect(buttonsNamed(trayButton(5), tray()!)).toHaveLength(1);
   });
 
@@ -207,7 +207,7 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     expect(buttonsNamed(trayButton(10), tray()!)).toHaveLength(1);
     await click(boxes[2]!);
     expect(buttonsNamed(trayButton(10), tray()!)).toHaveLength(1);
-    expect(tray()!.querySelector(".v4ShareChange")).toBeNull();
+    expect(tray()!.querySelector(".m4ShareChange")).toBeNull();
   });
 
   it("a path debate's dig whose read names no share per path count keeps today's single share", async () => {
@@ -230,10 +230,10 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     harness.room = room({ dig_share_percent: 10, dig_share_by_paths: [3, 5, 6] });
     await mountMap(1600, runId);
     await openOn(true, PATHS.renew);
-    for (let count = 0; count < 2; count += 1) await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]:not(:checked)")!);
+    for (let count = 0; count < 2; count += 1) await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
     await openOn(true, PATHS.smr);
     await expandBranch(PATHS.renew);
-    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]");
+    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]");
     expect(open).not.toBeNull();
     await click(open!);
     expect(buttonsOf(tray()!), JSON.stringify(buttonsOf(tray()!))).toContain(trayButton(5));
@@ -246,7 +246,7 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     harness.room = room({ dig_share_percent: 10, dig_share_by_paths: [3, 5, 6] });
     await mountMap(1600, runId);
     await openOn(true, PATHS.renew);
-    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]");
+    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]");
     expect(open).not.toBeNull();
     await click(open!);
     const picksButton = (percent: number): string => `${CATALOG["v4.dig.yourPicks.one"]} · ${word("v4.undo.barShare", { percent })}`;
@@ -301,22 +301,22 @@ async function answerCombine(at: number, response: StartCombineResponse = AI_WOR
   await settle();
 }
 
-const digRows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".v4DigPaths .v4StartRow")];
-const rowTitles = (): string[] => digRows().map((row) => row.querySelector(".v4StartRowTitle")?.textContent ?? "");
-const overlapLines = (): string[] => [...page().querySelectorAll(".v4DigOverlap .v4StartSuggestionLine")].map((line) => line.textContent ?? "");
+const digRows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4DigPaths .a4StartRow")];
+const rowTitles = (): string[] => digRows().map((row) => row.querySelector(".a4StartRowTitle")?.textContent ?? "");
+const overlapLines = (): string[] => [...page().querySelectorAll(".m4DigOverlap .m4StartSuggestionLine")].map((line) => line.textContent ?? "");
 
 /** Ticks the next `count` unticked suggestion boxes in the open panel, in their order. */
 async function pickInPanel(count: number): Promise<void> {
-  for (let n = 0; n < count; n += 1) await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]:not(:checked)")!);
+  for (let n = 0; n < count; n += 1) await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
 }
 async function addOwnView(words: string): Promise<void> {
   await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
-  await typeInto(panel().querySelector<HTMLTextAreaElement>(".v4SugEditor textarea")!, words);
+  await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, words);
   await click(buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0]!);
 }
 /** A row's ⋯, then one of its items. */
 async function rowMenu(at: number, label: string): Promise<void> {
-  await click(digRows()[at]!.querySelector<HTMLButtonElement>(".v4StartRowMore")!);
+  await click(digRows()[at]!.querySelector<HTMLButtonElement>(".a4StartRowMore")!);
   const item = [...digRows()[at]!.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((button) => button.textContent === label);
   if (item === undefined) throw new Error(`no menu item ${label}`);
   await click(item);
@@ -324,7 +324,7 @@ async function rowMenu(at: number, label: string): Promise<void> {
 /** "Combine with…" on one row, then a press on the other, as the choosing step's rows do it. */
 async function combineRows(first: number, second: number): Promise<void> {
   await rowMenu(first, CATALOG["v4.start.menu.combineWith"]!);
-  await click(digRows()[second]!.querySelector<HTMLButtonElement>(".v4StartRowButton")!);
+  await click(digRows()[second]!.querySelector<HTMLButtonElement>(".a4StartRowButton")!);
 }
 async function mountV2(suggestions: readonly DigSuggestion[]): Promise<string> {
   const runId = crypto.randomUUID();
@@ -436,7 +436,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(buttonsOf(panel())).toContain(picksWith(6));
     await combineRows(0, 1);
     expect(buttonsOf(panel())).toContain(picksWith(5));
-    const mark = panel().querySelector<HTMLElement>(".v4PanelDig .v4ShareChange");
+    const mark = panel().querySelector<HTMLElement>(".m4PanelDig .m4ShareChange");
     expect(mark?.textContent).toBe("−1%");
     expect(mark?.className ?? "").not.toMatch(/red|danger|error|warn/iu);
     // The tray, once another path is open, digs them at the same share.
@@ -451,7 +451,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await mountMap(1600, runId);
     await openOn(false, PATHS.renew);
     await pickInPanel(2);
-    expect(page().querySelector(".v4DigPaths")).toBeNull();
+    expect(page().querySelector(".m4DigPaths")).toBeNull();
     await click(picksButton());
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);
@@ -481,10 +481,10 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await mountV2([LAND, COST]);
     await pickInPanel(1);
     await expandBranch(PATHS.renew);
-    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafOpen input[type=checkbox]");
+    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]");
     expect(open).not.toBeNull();
     await click(open!);
-    expect(page().querySelector(".v4DigPaths")).toBeNull();
+    expect(page().querySelector(".m4DigPaths")).toBeNull();
   });
 
   it("two picks resting on one point: 'Dig them as one?' once; Combine makes one row being written", async () => {
@@ -493,7 +493,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await pickInPanel(2);
     expect(overlapLines()).toEqual([word("v4.digPaths.overlap", { a: "Seasonal lulls?", b: "2030s gap?" })]);
     expect(overlapLines()[0]).toBe("“Seasonal lulls?” and “2030s gap?” overlap. Dig them as one?");
-    await click(buttonsNamed(CATALOG["v4.digPaths.overlapCombine"]!, page().querySelector(".v4DigOverlap")!)[0]!);
+    await click(buttonsNamed(CATALOG["v4.digPaths.overlapCombine"]!, page().querySelector(".m4DigOverlap")!)[0]!);
     expect(digRows()).toHaveLength(1);
     expect(digRows()[0]!.textContent).toContain(CATALOG["v4.start.writing"]!);
     expect(overlapLines()).toEqual([]);
@@ -504,11 +504,11 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await mountV2([LULLS, GAP, LAND]);
     await pickInPanel(2);
     expect(overlapLines()).toHaveLength(1);
-    await click(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, page().querySelector(".v4DigOverlap")!)[0]!);
+    await click(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, page().querySelector(".m4DigOverlap")!)[0]!);
     expect(overlapLines()).toEqual([]);
     expect(rowTitles()).toEqual(["Seasonal lulls?", "2030s gap?"]);
     await pickInPanel(1);
-    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]:checked")];
+    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]:checked")];
     await click(boxes.at(-1)!);
     expect(rowTitles()).toEqual(["Seasonal lulls?", "2030s gap?"]);
     expect(overlapLines()).toEqual([]);
@@ -518,7 +518,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await mountV2([LULLS, GAP, COST]);
     await pickInPanel(3);
     expect(overlapLines()).toEqual([word("v4.digPaths.overlap", { a: "Seasonal lulls?", b: "2030s gap?" })]);
-    await click(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, page().querySelector(".v4DigOverlap")!)[0]!);
+    await click(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, page().querySelector(".m4DigOverlap")!)[0]!);
     expect(overlapLines()).toEqual([word("v4.digPaths.overlap", { a: "2030s gap?", b: "What does storage cost?" })]);
   });
 
@@ -531,7 +531,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(panel().textContent).toContain(CATALOG["v4.digPaths.full"]!);
     expect(CATALOG["v4.digPaths.full"]).toBe("A dig looks into up to 7 paths. Combine two of your picks, or remove one.");
     // The suggestion's own box is closed for the same reason.
-    expect(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]:not(:checked)")?.disabled).toBe(true);
+    expect(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")?.disabled).toBe(true);
     expect(harness.submit).not.toHaveBeenCalled();
     await combineRows(0, 1);
     await answerCombine(0);
@@ -546,14 +546,14 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
   it("Remove takes the pick out of the dig (its box unticked); Undo brings it back in its place", async () => {
     await mountV2([LAND, COST, sug("s-batteries", "Can batteries cover a windless week?")]);
     await pickInPanel(3);
-    const ticked = (): string[] => [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")]
+    const ticked = (): string[] => [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")]
       .filter((box) => box.checked).map((box) => box.closest("label")?.textContent?.replace(/\s+/gu, " ").trim() ?? "");
     expect(ticked()).toHaveLength(3);
     await rowMenu(1, CATALOG["v4.start.menu.remove"]!);
     expect(rowTitles()).toEqual(["How much land is needed?", "Can batteries cover a windless week?"]);
     expect(ticked()).toHaveLength(2);
     expect(ticked().some((words) => words.includes("What does storage cost?"))).toBe(false);
-    await click(page().querySelector<HTMLButtonElement>(".v4DigPaths .v4StartUndo")!);
+    await click(page().querySelector<HTMLButtonElement>(".m4DigPaths .m4StartUndo")!);
     expect(rowTitles()).toEqual(["How much land is needed?", "What does storage cost?", "Can batteries cover a windless week?"]);
     expect(ticked()).toHaveLength(3);
   });
@@ -606,7 +606,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect(handOverOf(0)).toMatchObject({ startPaths: COMBINED_PATHS });
     await settle();
-    const failed = page().querySelector<HTMLElement>(".v4MapDigFAILED");
+    const failed = page().querySelector<HTMLElement>(".m4MapDigFAILED");
     expect(failed).not.toBeNull();
     await click(failed!);
     await click(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())[0]!);
@@ -644,17 +644,19 @@ describe("Task 79: the dig's rows on a 375 px phone", () => {
     await act(async () => root.render(
       <V4DigPaths plan={plan} overlap={null} writing={new Set()} onAction={() => null} onKeepApart={() => undefined} catalog={CATALOG} locale="en" />
     ));
-    const rows = [...host.querySelectorAll<HTMLElement>(".v4StartRow")];
+    const rows = [...host.querySelectorAll<HTMLElement>(".a4StartRow")];
     expect(rows).toHaveLength(2);
-    expect(rows.every((row) => row.classList.contains("v4StartRow--narrow"))).toBe(true);
-    expect(host.querySelector(".v4StartRowGrip")).toBeNull();
-    await act(async () => rows[0]!.querySelector<HTMLButtonElement>(".v4StartRowMore")!.click());
+    expect(rows.every((row) => row.classList.contains("a4StartRow--narrow"))).toBe(true);
+    expect(host.querySelector(".a4StartRowGrip")).toBeNull();
+    await act(async () => rows[0]!.querySelector<HTMLButtonElement>(".a4StartRowMore")!.click());
     const items = [...host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent);
     expect(items).toEqual(expect.arrayContaining([CATALOG["v4.start.menu.moveUp"], CATALOG["v4.start.menu.moveDown"]]));
-    // Every press on a row is at least 44 px (the choosing card's own rules, which the dig's rows share).
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
-    expect(css).toMatch(/\.v4StartRowButton\s*\{[^}]*min-height: 44px/u);
-    expect(css).toMatch(/\.v4StartRowRewrite, \.v4StartRowMore\s*\{[^}]*min-height: 44px/u);
+    // Every press on a row is at least 44 px on a phone (the choosing card's own rules in 10-ask.css, which the dig's rows
+    // share): the title, Rewrite and ⋯ grow from the design's sizes.
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
+    expect(css).toContain("@media (max-width:759px){.ap-drawer{padding:20px 18px}.ap-acts .btn,.ap-acts .ibtn{min-height:44px;min-width:44px}.ap-title{padding-block:10px;margin-block:-10px}}");
+    expect(rows[0]!.querySelector(".a4StartRowButton")!.classList.contains("ap-title")).toBe(true);
+    expect(rows[0]!.querySelector(".a4StartRowMore")!.closest(".ap-acts")).not.toBeNull();
     await act(async () => root.unmount());
     host.remove();
   });

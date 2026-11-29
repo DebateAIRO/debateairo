@@ -1,92 +1,107 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { chamberTokenNames, declaredTokenNames } from "../support/tokenContract.js";
 
-const css = readFileSync("apps/ui/app/globals.css", "utf8");
+/*
+ * The region picker's look (components/RegionField.tsx). Until the redesign it had its own delimited block in
+ * app/globals.css. Now it is the design's kit (build/app/screens/30-auth.js `region`): the trigger is the kit's select
+ * (`.select.au-sel` in a `.selWrap`), the list is the kit's popover (`.pop`), and the few rules of its own (the
+ * continents, then the countries in two columns) sit in the sign-in screens' sheet, app/design/screens/30-auth.css,
+ * where the plans page's place form (45-plans.css) restyles it in its own row. What the old contract guarded still
+ * holds and is pinned here: every colour comes from a token both themes define, no literal colour and no inline style,
+ * the list sits over the page under the trigger, a picked country is marked, a narrow screen gets one column and long
+ * names never push the field wider, and every control the keyboard reaches keeps the focus ring.
+ */
+const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
+const kit = strip(readFileSync("apps/ui/app/design/app.css", "utf8"));
+const auth = strip(readFileSync("apps/ui/app/design/screens/30-auth.css", "utf8"));
+const plans = strip(readFileSync("apps/ui/app/design/screens/45-plans.css", "utf8"));
 const component = readFileSync("apps/ui/components/RegionField.tsx", "utf8");
-const open = "/* === region-picker S01 === */";
-const close = "/* === end region-picker S01 === */";
-const block = css.slice(css.indexOf(open), css.indexOf(close) + close.length);
 
-function bodyAfter(source: string, opener: string): string {
-  const start = source.indexOf(opener);
-  expect(start, `missing ${opener}`).toBeGreaterThanOrEqual(0);
-  const brace = source.indexOf("{", start);
-  let depth = 1;
-  for (let index = brace + 1; index < source.length; index += 1) {
-    if (source[index] === "{") depth += 1;
-    if (source[index] === "}") depth -= 1;
-    if (depth === 0) return source.slice(brace + 1, index);
-  }
-  throw new Error(`Unclosed CSS rule: ${opener}`);
+/** Every rule (with its selector) in a sheet that names one of the picker's classes. */
+function pickerRules(css: string): string[] {
+  return [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)]
+    .map((match) => `${match[1]!.trim()}{${match[2]!}}`)
+    .filter((rule) => /\.(?:au-region|au-sel|au-flagE|au-state|region[A-Z])/.test(rule.slice(0, rule.indexOf("{"))));
 }
 
+/** The declarations of the rule whose selector list is exactly `selector`. */
+function body(css: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|[{}\\s])${escaped}\\{([^}]*)\\}`).exec(css);
+  expect(match, `${selector} has a rule`).not.toBeNull();
+  return match![1]!;
+}
+
+const own = [...pickerRules(auth), ...pickerRules(plans)];
+
 describe("region picker CSS contract", () => {
-  it("F1 places one delimited block before the consent fence", () => {
-    expect(css.split(open)).toHaveLength(2);
-    expect(css.split(close)).toHaveLength(2);
-    expect(css.indexOf(open)).toBeLessThan(css.indexOf(close));
-    expect(css.indexOf(close)).toBeLessThan(css.indexOf("/* === consent-ui S01 === */"));
+  it("F1 draws the picker with the design's kit, plus a short block of its own on the sign-in screens' sheet", () => {
+    expect(component).toContain('className="select au-sel regionTrigger"');
+    expect(component).toContain('<span className="selWrap regionPicker">');
+    expect(component).toContain('className="pop au-regionPop regionPopover"');
+    expect(pickerRules(auth).length).toBeGreaterThan(0);
+    // No other sheet of the design restyles the picker (the plans page's place form is the one deliberate exception).
+    expect(pickerRules(kit)).toEqual([]);
   });
 
-  it("F2 resolves every used token in both mode roots", () => {
-    const light = bodyAfter(css, ":root {");
-    const dark = bodyAfter(css, 'html[data-mode="chamber"] {');
-    const tokens = [...block.matchAll(/var\((--[\w-]+)\)/g)].map((match) => match[1]!);
+  it("F2 resolves every used token in both themes", () => {
+    const light = new Set(declaredTokenNames());
+    const dark = new Set(chamberTokenNames());
+    const everywhere = readFileSync("apps/ui/app/design/tokens.css", "utf8") + readFileSync("apps/ui/app/design/app.css", "utf8");
+    const tokens = [...new Set(own.flatMap((rule) => [...rule.matchAll(/var\((--[\w-]+)\)/g)].map((match) => match[1]!)))];
     expect(tokens.length).toBeGreaterThan(0);
     for (const token of tokens) {
-      expect(light, `light ${token}`).toContain(`${token}:`);
-      // Typography tokens are mode-independent and inherited from :root in Chamber.
-      if (token !== "--font-sans" && token !== "--font-mono") {
-        expect(dark, `chamber ${token}`).toContain(`${token}:`);
-      }
+      expect(everywhere, `${token} is declared`).toMatch(new RegExp(`${token}\\s*:`));
+      // A theme colour (one of the light palette's) is redefined for the dark theme too.
+      if (light.has(token)) expect(dark.has(token), `chamber ${token}`).toBe(true);
     }
   });
 
   it("F3 keeps colour literals and inline styles out of the field", () => {
-    for (const source of [block, component]) {
+    for (const source of [own.join("\n"), component]) {
       expect(source).not.toMatch(/#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?(?:[0-9a-fA-F]{2})?\b/);
       expect(source).not.toMatch(/rgba?\(/);
     }
     expect(component).not.toMatch(/\bstyle\s*=/);
   });
 
-  it("F4 maps the artboard selectors to the chosen tokens and geometry", () => {
-    const rules: Array<[string, string[]]> = [
-      [".regionTrigger", ["border: 1px solid var(--line-strong)", "background: var(--shell)"]],
-      ['.regionTrigger[aria-expanded="true"]', ["var(--con)"]],
-      [".regionPopover", ["background: var(--core)", "box-shadow: var(--shadow-pop)", "top: calc(100% + 8px)", "z-index: 30"]],
-      [".regionGrid", ["grid-template-columns: 1fr 1fr"]],
-      ['.regionCountry[data-picked="true"]', ["background: var(--shell)"]],
-      ['.regionCountry[data-picked="true"] .regionCellName', ["font-weight: 700"]],
-      [".regionDiamond", ["background: var(--gold)", "opacity: 0"]],
-      ['.regionCountry[data-picked="true"] .regionDiamond', ["opacity: 1"]],
-      ['.regionStateSelect[data-state="bad"]', ["var(--dispute-text)"]]
-    ];
-    for (const [selector, fragments] of rules) {
-      const body = bodyAfter(block, `${selector} {`);
-      for (const fragment of fragments) expect(body, selector).toContain(fragment);
-    }
+  it("F4 opens the list over the page under the trigger, two columns of countries, the picked one marked", () => {
+    // The trigger is the kit's select: its border, its surface, and the bad state's colour.
+    expect(body(kit, ".input,.select,.textarea")).toContain("border:1px solid var(--line-strong)");
+    expect(body(kit, ".input,.select,.textarea")).toContain("background:var(--surface)");
+    expect(body(kit, ".field.bad .input,.field.bad .select,.field.bad .textarea")).toContain("border-color:var(--bad)");
+    expect(component).toContain('className={value.usState === "" ? "field bad au-state regionState" : "field au-state regionState"}');
+    // The list: the kit's popover, raised over the page, right under the trigger and as wide as it.
+    expect(body(kit, ".pop")).toMatch(/position:absolute;z-index:45;/);
+    expect(body(kit, ".pop")).toContain("background:var(--surface)");
+    expect(body(kit, ".pop")).toContain("box-shadow:var(--shadow)");
+    expect(body(auth, ".au-regionPop")).toContain("top:calc(100% + 6px);left:0;right:0");
+    expect(body(auth, ".au-regionPop")).toContain("overflow-y:auto");
+    expect(body(auth, ".au-regionGrid")).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+    // The picked country: a raised row in bold, and the tick only on it.
+    expect(body(auth, '.au-regionPop .regionCountry[aria-selected="true"]')).toBe("background:var(--raised);font-weight:600");
+    expect(component).toContain("aria-selected={code === value.country}");
+    expect(component).toContain("{code === value.country ? <I.tick className=\"ic\" /> : null}");
   });
 
-  it("F6 gives narrow picker containers a readable one-column country list", () => {
-    expect(bodyAfter(block, ".regionPicker { ")).toContain("container-type: inline-size");
-    expect(bodyAfter(block, ".regionPicker { ")).toContain("z-index: 30");
-    expect(block).toMatch(/@container\s*\(max-width:\s*299px\)\s*\{[\s\S]*?\.regionGrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-    expect(bodyAfter(block, ".regionName { ")).toContain("text-overflow: ellipsis");
-    expect(bodyAfter(block, ".regionPath { ")).toContain("text-overflow: ellipsis");
-    expect(block).toMatch(/@container\s*\(max-width:\s*299px\)\s*\{[\s\S]*?\.regionCellName\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
-    expect(block).toMatch(/@container\s*\(max-width:\s*299px\)\s*\{[\s\S]*?\.regionTrigger:has\(\.regionFlag\)\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto;/);
-    expect(block).toContain(".regionTrigger:has(.regionFlag) .regionPath { grid-column: 2 / 4; grid-row: 2;");
+  it("F6 gives a narrow screen one column, and long names never push the field wider", () => {
+    expect(auth).toMatch(/@media \(max-width:480px\)\{\.au-regionGrid\{grid-template-columns:minmax\(0,1fr\)\}\}/);
+    expect(auth).toMatch(/(?:^|[{}\s])\.au-sel\{min-width:0\}/);
+    for (const selector of [".au-sel .regionName", ".au-regionPop .regionCountry .regionCellName"]) {
+      expect(body(auth, selector), selector).toBe("min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap");
+    }
+    expect(body(auth, ".au-regionPop .regionCountry")).toBe("min-width:0");
   });
 
-  it("F5 gives each keyboard control the shared focus token", () => {
-    for (const selector of [".regionTrigger", ".regionContinent", ".regionBack", ".regionCountry"]) {
-      const focus = `${selector}:focus-visible`;
-      const index = block.indexOf(focus);
-      expect(index, focus).toBeGreaterThanOrEqual(0);
-      const ruleStart = block.lastIndexOf("}", index) + 1;
-      const ruleEnd = block.indexOf("}", index);
-      expect(block.slice(ruleStart, ruleEnd), focus).toContain("var(--focus)");
+  it("F5 gives each keyboard control the shared focus ring", () => {
+    // The trigger is the kit's select (its own ring); the continents, Back and the countries are the popover's buttons,
+    // which keep the kit's default ring: no rule of the picker's takes it away.
+    expect(body(kit, ".input:focus-visible,.select:focus-visible,.textarea:focus-visible")).toContain("outline:2px solid var(--pro)");
+    expect(body(kit, ":focus-visible")).toContain("outline:2px solid var(--pro)");
+    for (const name of ["regionContinent", "au-regionBack", "regionCountry"]) {
+      expect(component).toMatch(new RegExp(`<button\\s+type="button"\\s+(?:role="option"\\s+aria-selected=\\{[^}]*\\}\\s+)?className="[^"]*\\b${name}\\b`));
     }
+    for (const rule of own) expect(rule, rule).not.toMatch(/outline\s*:\s*(?:none|0)\b/);
   });
 });

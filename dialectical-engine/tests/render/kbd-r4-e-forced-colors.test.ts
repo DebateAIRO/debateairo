@@ -1,68 +1,81 @@
+import { readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cssRules, stylesheet } from "./kbd-r4-e-css.js";
 
 /*
- * Keyboard audit round 4 (E6, 12 Nov 2026): no stylesheet had a forced-colors rule, and these fields and buttons show
- * focus only with `outline: none` plus a border colour and a box-shadow. Windows High Contrast drops the shadow and
- * paints every border the same, so focus could not be seen. In forced colours they now get a system-colour outline; in
- * normal mode nothing changes (the block applies only under forced colours).
- * The sweep below lists every rule under app/ that takes the outline away; each one is either a non-control (a heading,
- * a region, the main area), has a ring on a parent or on :focus-visible, or is named in the block.
+ * Keyboard audit round 4 (E6, 12 Nov 2026): fields and buttons that showed focus only with `outline: none` plus a border
+ * colour and a box-shadow lost it in forced colours: Windows High Contrast drops the shadow and paints every border the
+ * same. The redesign (build/app/app.css) draws every control's focus as an outline (`:focus-visible`, and the fields'
+ * own ring), which forced colours keep, painted in a system colour. So:
+ *  - no design rule draws a control's focus with a shadow alone;
+ *  - every rule under app/ that takes the outline away is not a control's only focus mark: a region or heading focus is
+ *    moved to, or a part ringed elsewhere (on :focus-visible, or on a drawn part);
+ *  - the old V4 stylesheets (app/v4/*.css), which could take the ring away from live markup, are gone from the tree.
  */
-const globals = stylesheet("globals.css");
-
-const COVERED = [
-  ".authField input:focus",
-  ".authField input.authRecoveryInput:focus",
-  ".authField select:focus",
-  ".dobFieldset .dobInput:focus",
-  ".dobFieldset .dobPickerToggle:focus-visible",
-  ".dobFieldset .dobDecadeButton:focus-visible",
-  ".dobFieldset .dobCell:focus-visible",
-  ".supportComposer input:focus-visible",
-  ".v4AskField:focus",
-  ".v4AskInput:focus",
-  // the fields Design Document v2 gave the same border-and-shadow focus mark
-  ".v4StartRewriteField:focus",
-  ".v4StartOwnField:focus",
-  ".v4PubText:focus",
-  ".v4PubText:focus-visible"
-];
+const APP = resolve(import.meta.dirname, "../../apps/ui/app");
+const DESIGN = ["design/tokens.css", "design/app.css", "design/base.css", "design/shell.css",
+  ...readdirSync(resolve(APP, "design/screens")).filter((name) => name.endsWith(".css")).map((name) => `design/screens/${name}`)];
+const TAKES_OUTLINE = /(?:^|;)\s*outline\s*:\s*(?:none|0)\b/;
 
 describe("a focus mark that survives forced colours", () => {
-  const block = cssRules(globals).filter((rule) => rule.at.some((head) => head === "@media (forced-colors: active)"));
-
-  it("one block, with a system-colour outline", () => {
-    expect(block).toHaveLength(1);
-    expect(block[0]!.body).toMatch(/outline:\s*2px solid Highlight/);
-    expect(block[0]!.body).toMatch(/outline-offset:\s*1px/);
+  it("the design draws focus as an outline: the default ring and the fields' own", () => {
+    const app = stylesheet("design/app.css");
+    const ring = cssRules(app).find((rule) => rule.at.length === 0 && rule.selectors.includes(":focus-visible"))!;
+    expect(ring.body).toMatch(/outline:\s*2px solid var\(--pro\)/);
+    const field = cssRules(app).find((rule) => rule.at.length === 0 && rule.selectors.includes(".input:focus-visible") && /outline:/.test(rule.body))!;
+    expect(field.body).toMatch(/outline:\s*2px solid var\(--pro\)/);
+    expect(field.selectors).toEqual([".input:focus-visible", ".select:focus-visible", ".textarea:focus-visible"]);
   });
 
-  it.each(COVERED)("covers %s, and outranks the rule that takes its outline away", (selector) => {
-    expect(block[0]!.selectors).toContain(`:root ${selector}`);
+  it("no design rule swaps a control's outline for a shadow (the pattern forced colours erase)", () => {
+    // A shadow under the pointer or on focus (a card lifting) is fine: the default ring still draws. What forced colours
+    // erase is a rule that takes the outline away and leaves a shadow as the only mark.
+    const swapped = DESIGN.flatMap((file) => cssRules(stylesheet(file))
+      .filter((rule) => TAKES_OUTLINE.test(rule.body) && /box-shadow\s*:/.test(rule.body))
+      .map((rule) => `${file}: ${rule.selectors.join(",")}`));
+    expect(swapped).toEqual([]);
   });
 
-  it("every other rule under app/ that takes the outline away is not a control's only focus mark", () => {
-    const files = ["globals.css", "legal.css", "language-switcher.css", "billing.css", "data-export.css", "security-confirmation.css",
-      "public/debate/[id]/public-lane.css", "v4/v4-ask.css", "v4/v4-base.css", "v4/v4-debate.css", "v4/v4-map-looks.css", "v4/v4-map.css",
-      "v4/v4-public.css", "v4/v4-quota.css", "v4/v4-report-map.css", "v4/v4-report.css", "v4/v4-undo.css", "v4/v4-wait.css"];
-    // Not controls (the whole page, a region focus is parked on, headings focus is moved to), or a ring elsewhere.
+  it("every design rule that takes the outline away is not a control's only focus mark", () => {
+    // Not controls (the whole page, a region focus is moved to, headings focus is moved to), or a ring elsewhere.
     const known = new Set([
-      ".appMain:focus", "#page-content:focus:not([data-focus-parked])", ".policyBody .policySection:focus",
-      ".crisisSupport .policyTitle:focus", ".questionRefusal .policyTitle:focus", ".splitFocusClaim:focus", ".splitFocusRootClaim:focus",
-      ".v4AskReadTitle:focus", ".v4ReadAskedTitle:focus", ".v4StartWayAdded:focus", '.authAlert[tabindex="-1"]:focus:not([data-focus-parked])', ".v4StartSheet:focus", ".v4StartMore:focus", ".v4PanelH2:focus",
-      ".v4StartSuggest:focus:not(:focus-visible)", ".v4RepCard:focus:not(:focus-visible)", ".v4RepStatusBox:focus:not(:focus-visible)",
-      // ringed on the parent (.ndTopicBezel:has(...), .libComposer:has(...)) or on :focus-visible
-      ".ndTopic:focus", ".libComposerInput:focus", ".languageSwitcherSearch input",
-      // an SVG map segment: its focus mark is a 4px stroke, which keeps its width in forced colours
-      '.mapStage [role="button"]:focus',
-      // the base rules the covered :focus rules sit on
-      ".supportComposer input", ".authField input", ".authField input.authRecoveryInput", ".dobFieldset .dobInput",
-      ...COVERED
+      // the main area and the skip link's mark (app/design/base.css)
+      ".appMain:focus", "#page-content:focus:not([data-focus-parked])",
+      // the ask page's columns and its drawer, regions focus is parked on; its suggestion keeps the ring for the keyboard
+      ".ak-in:focus", ".ap-wrap:focus", ".ap-drawer:focus", ".ap-suggest:focus:not(:focus-visible)",
+      // the map panel's headings focus is moved to (the keyboard still sees the ring)
+      // (the sweep splits the selector list at its commas, :is() too)
+      ".mp-panel :is(h2", 'h3)[tabindex="-1"]:focus:not(:focus-visible)',
+      // the classic page's head, its delete dialog and its security step, regions focus is moved to
+      ".cl-head:focus", ".cl-delDlg:focus", ".cl-step .authSecurityConfirmation:focus",
+      // a public path's heading button: its ring is drawn round the whole card (.pd-pathH:focus-visible::after)
+      ".pd-pathH:focus-visible",
+      // the report's status line and cover, regions focus is moved to
+      ".rp-status:focus", ".rp-cov:focus",
+      // a gate dialog's heading
+      ".gt-dlg .h-sec:focus",
+      // the sign-in pages' alert and the parts focus is moved to (the keyboard still sees the ring)
+      '.au-flow .note.bad[tabindex="-1"]:focus:not([data-focus-parked])', '.au-flow [tabindex="-1"]:focus:not(:focus-visible)',
+      // the staff ask line: ringed on :focus-visible
+      ".sf-askLine:focus",
+      // the help widget's message field: ringed on its rounded line round it and Send (.sw-send:focus-within)
+      ".sw-input:focus-visible"
     ]);
-    const unknown = files.flatMap((file) => cssRules(stylesheet(file))
-      .filter((rule) => /(?:^|;)\s*outline\s*:\s*(?:none|0)\b/.test(rule.body))
+    const unknown = DESIGN.flatMap((file) => cssRules(stylesheet(file))
+      .filter((rule) => TAKES_OUTLINE.test(rule.body))
       .flatMap((rule) => rule.selectors.filter((selector) => !known.has(selector)).map((selector) => `${file}: ${selector}`)));
     expect(unknown).toEqual([]);
+    // The ones ringed elsewhere are: on :focus-visible, or on the drawn part.
+    const all = DESIGN.map((file) => stylesheet(file)).join("\n");
+    expect(all).toMatch(/\.sf-askLine:focus-visible\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.pd-pathH:focus-visible::after\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.sw-send:focus-within\{[^}]*outline:2px solid var\(--pro\)/);
+  });
+
+  it("the old V4 stylesheets are gone, so none of their rules can take the ring away from live markup", () => {
+    // app/v4/*.css: the V4 pages' stylesheets from before the redesign, retired on 28 Nov 2026 (the V4 pages draw the
+    // design's parts, styled by app/design alone). A sheet that came back there would sit outside the checks above.
+    expect(readdirSync(resolve(APP, "v4"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".css"))).toEqual([]);
   });
 });

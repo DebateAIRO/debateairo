@@ -1,6 +1,5 @@
 {
   "public.export.filename": "oeffentliche-debatte-{publicRef}.json",
-  "public.header.summary": "Öffentliche Debatte · von {author} · veröffentlicht am {date}",
   "public.badges.heading": "Abzeichen",
   "public.residualObjections.heading": "Verbleibende Einwände",
   "public.overview.verdictUnavailable": "URTEIL NICHT VERFÜGBAR",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "In der Debatte selbst, bei {pointer}",
   "public.moderation.place.UPDATE": "In einem Beitrag, bei {pointer}",
   "public.moderation.place.REPORT": "In einem Bericht, bei {pointer}",
-  "public.moderation.routes": "Um diese Entscheidung anzufechten, antworten Sie auf unsere E-Mail oder schreiben Sie innerhalb von sechs Monaten an office@dezbatere.ro: Eine Person, die nicht beteiligt war, prüft sie. Sie können sich auch an eine zertifizierte außergerichtliche Streitbeilegungsstelle wenden oder ein Gericht anrufen."
+  "public.moderation.routes": "Um diese Entscheidung anzufechten, antworten Sie auf unsere E-Mail oder schreiben Sie innerhalb von sechs Monaten an office@dezbatere.ro: Eine Person, die nicht beteiligt war, prüft sie. Sie können sich auch an eine zertifizierte außergerichtliche Streitbeilegungsstelle wenden oder ein Gericht anrufen.",
+  "public.header.byline": "Öffentliche Debatte, von {author}, veröffentlicht am {date}"
 }

@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { StaffApiClient } from "../lib/staffApi.js";
 import { t, type MessageCatalog } from "../lib/i18n/translate.js";
+import { Btn, Done, Failed, Field, Hd } from "./staff/StaffParts";
 export type OwnerPossessionReceipt = Awaited<ReturnType<StaffApiClient["possess"]>>;
 /** Receipts and status the parent keeps, so collapsing the disclosure that holds this panel never loses a receipt the owner still has to pass on. */
 export interface OwnerPossessionRecord {
@@ -63,24 +64,31 @@ export function OwnerPossessionPanel({ client, catalog, disabled, onAuthorityEnd
             onBusyChange(false);
         }
     }
-    return <section className="staffSetup">
-    <h2 className="setCardTitle">{t(catalog, "staff.possession")}</h2>
-    <p className="setCardHint">{t(catalog, "staff.possessionHint")}</p>
-    <form className="staffMutation" data-owner-possession onSubmit={submit}>
-      <fieldset disabled={disabled || busy}>
-        {([["command_id", "staff.command"], ["command_nonce", "staff.nonce"], ["credential_one", "staff.keyOne"], ["credential_two", "staff.keyTwo"], ["password", "staff.password"], ["totp_code", "staff.code"]] as const).map(([name, key]) => <div className="staffField" key={name}>
-          <label htmlFor={`owner-${name}`}>{t(catalog, key)}</label>
-          <input id={`owner-${name}`} name={name} type={name === "password" || name === "command_nonce" ? "password" : "text"} autoComplete={name === "password" ? "current-password" : name === "totp_code" ? "one-time-code" : "off"} maxLength={name === "command_nonce" ? 43 : 1024} required={name !== "credential_two"} aria-invalid="false"/>
-        </div>)}
-        <button className="setBtn setBtnPrimary" type="submit">{t(catalog, "staff.possess")}</button>
+    /* "Receipt: {id} · Expires: {expires}" is one catalogue line; the design shows its two parts on two lines. */
+    const receiptLine = (receipt: OwnerPossessionReceipt, number: number) => {
+        const [first = "", second = ""] = t(catalog, "staff.possessionReceipt", { id: SLOT, expires: receipt.expires_at }).split(/\s+·\s+/u);
+        const [before = "", after = ""] = first.split(SLOT);
+        return <><p><span className="mut num" aria-hidden="true">{number}</span>{before}<span className="sf-id">{receipt.receipt_id}</span>{after}</p>{second !== "" ? <p className="sm t2 num">{second}</p> : null}</>;
+    };
+    return <>
+    <form data-owner-possession onSubmit={submit}>
+      <fieldset className="sf-fs sf-form" disabled={disabled || busy}>
+        <Hd icon="shield"><div className="stack g4"><h3 className="sf-h">{t(catalog, "staff.possession")}</h3><p className="sm t2">{t(catalog, "staff.possessionHint")}</p></div></Hd>
+        {([["command_id", "staff.command"], ["command_nonce", "staff.nonce"], ["credential_one", "staff.keyOne"], ["credential_two", "staff.keyTwo"], ["password", "staff.password"], ["totp_code", "staff.code"]] as const).map(([name, key]) =>
+          <Field key={name} id={`owner-${name}`} name={name} label={t(catalog, key)} type={name === "password" || name === "command_nonce" ? "password" : "text"}
+            autoComplete={name === "password" ? "current-password" : name === "totp_code" ? "one-time-code" : "off"} maxLength={name === "command_nonce" ? 43 : 1024} required={name !== "credential_two"} aria-invalid="false"
+            {...(name === "totp_code" ? { className: "code", inputMode: "numeric" as const, style: { maxWidth: 220 } } : {})}/>)}
+        <Btn type="submit" cls="out">{t(catalog, "staff.possess")}</Btn>
       </fieldset>
     </form>
-    {receipts.length > 0 ? <div data-owner-receipts>
-      <p className="setCardHint">{t(catalog, "staff.receiptsHint")}</p>
-      <ol>{receipts.map((receipt) => <li key={receipt.receipt_id}>
-        <p>{t(catalog, "staff.possessionReceipt", { id: receipt.receipt_id, expires: receipt.expires_at })}</p>
-      </li>)}</ol>
+    {status !== null || receipts.length > 0 ? <div className="stack g12" role="status">
+      {status === "staff.possessed" ? <Done title={t(catalog, status)} text={receipts.length > 0 ? t(catalog, "staff.receiptsHint") : undefined}/> : null}
+      {status !== null && status !== "staff.possessed" ? <Failed>{t(catalog, status)}</Failed> : null}
+      {receipts.length > 0 ? <div className="stack g12" data-owner-receipts>
+        {status !== "staff.possessed" ? <p className="sm t2">{t(catalog, "staff.receiptsHint")}</p> : null}
+        <ol className="rows sf-receipts">{receipts.map((receipt, index) => <li className="sf-line" key={receipt.receipt_id}>{receiptLine(receipt, index + 1)}</li>)}</ol>
+      </div> : null}
     </div> : null}
-    {status !== null ? <p role="status">{t(catalog, status)}</p> : null}
-  </section>;
+  </>;
 }
+const SLOT = "\u2063\u2063";

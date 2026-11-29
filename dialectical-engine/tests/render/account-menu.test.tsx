@@ -10,8 +10,12 @@ afterEach(async()=>{await act(async()=>root.unmount()); vi.unstubAllGlobals();})
 async function mount(client: any) { const { AccountMenu }=await import(/* @vite-ignore */ '../../apps/ui/components/' + 'AccountMenu.tsx'); await act(async()=>root.render(<AccountMenu authenticated catalog={chrome} client={client} redirectTo={null}/>)); }
 async function click(selector:string) { await act(async()=> (document.querySelector(selector) as HTMLElement).click()); }
 it('every normal, landing, Help and debate header uses the shared menu, without the synthetic role',()=>{
- for(const file of ['TopBar.tsx','landing/LandingChrome.tsx','support/Assistant.tsx','../app/debate/[id]/DebatePageClient.tsx']) expect(readFileSync(`apps/ui/components/${file}`,'utf8')).toContain('<AccountMenu');
- expect(readFileSync('apps/ui/components/TopBar.tsx','utf8')).not.toContain('chrome.askerRolePlaceholder');
+ // The redesign has one top bar for every page (the layout's TopBar), and the landing page draws its own: both use the shared menu.
+ for(const file of ['TopBar.tsx','landing/LandingChrome.tsx']) expect(readFileSync(`apps/ui/components/${file}`,'utf8')).toContain('<AccountMenu');
+ // Help (the support desk) and the debate page sit under the layout's TopBar and draw no header of their own, so no second menu.
+ expect(readFileSync('apps/ui/components/support/Assistant.tsx','utf8')).not.toContain('<AccountMenu');
+ expect(readFileSync('apps/ui/app/debate/[id]/DebatePageClient.tsx','utf8')).not.toContain('<AccountMenu');
+ for(const file of ['TopBar.tsx','landing/LandingChrome.tsx','support/Assistant.tsx']) expect(readFileSync(`apps/ui/components/${file}`,'utf8')).not.toContain('chrome.askerRolePlaceholder');
 });
 it('keyboard opens and moves through items; Escape restores focus and outside keeps the destination',async()=>{
  expect(existsSync('apps/ui/components/AccountMenu.tsx')).toBe(true);

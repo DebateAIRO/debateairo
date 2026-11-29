@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
 import { makerIdentityLabel } from "@/lib/makerIdentity";
-import { modelDot } from "@/lib/models";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import miscEnglish from "@/messages/en/misc.json";
 import composeEnglish from "@/messages/en/compose.json";
@@ -36,6 +35,16 @@ type ModelIdentityProps = {
   composeCatalog?: MessageCatalog;
 };
 
+/**
+ * Who wrote a point, as the redesign names it (build/app/screens/15-classic.js): the house and the exact recorded model
+ * id, "<maker> <model id>" (the ids live only in packages/contract/src/plan-tiers.ts). No friendly family between them, no middle dot and no coloured dot: in a debate blue and
+ * orange mean For and Against and nothing else, so a model has no colour of its own. With no recorded house the line
+ * says so, and says why to a screen reader.
+ */
+export function modelIdentityText(maker: string | null | undefined, modelId: string | null): string {
+  return [maker ?? null, modelId].filter((part): part is string => part !== null && part.trim() !== "").join(" ");
+}
+
 export function ModelMetaLine({
   modelId,
   maker,
@@ -44,20 +53,17 @@ export function ModelMetaLine({
   composeCatalog = composeEnglish
 }: ModelIdentityProps) {
   const label = makerIdentityLabel({ maker, modelId, catalog: composeCatalog });
-  const visibleLabel = label.absence ? t(catalog, "misc.model.houseUnavailable") : label.text;
+  const visibleLabel = label.absence ? t(catalog, "misc.model.houseUnavailable") : modelIdentityText(maker, modelId);
   const absenceExplanation = t(catalog, "misc.model.noRecordedHouse");
-  const identity = maker ?? modelId ?? "maker-absent";
-  const dot = maker === undefined && modelId !== null ? modelDot(modelId) : modelColor(identity);
   return (
     <span
       className={className}
-      style={label.absence ? undefined : ({ "--model-color": dot } as CSSProperties)}
       data-maker={maker ?? undefined}
+      data-model-id={label.absence ? undefined : modelId ?? undefined}
       data-maker-absence={label.absence ? "true" : undefined}
       title={label.absence ? absenceExplanation : undefined}
       aria-label={label.absence ? absenceExplanation : undefined}
     >
-      {label.absence ? null : <span className="modelDot" style={{ ["--dot" as string]: dot }} />}
       {visibleLabel}
     </span>
   );
@@ -65,7 +71,7 @@ export function ModelMetaLine({
 
 export function ModelBadge({ modelId, maker, catalog = miscEnglish, composeCatalog = composeEnglish }: ModelIdentityProps) {
   const label = makerIdentityLabel({ maker, modelId, catalog: composeCatalog });
-  const visibleLabel = label.absence ? t(catalog, "misc.model.houseUnavailable") : label.text;
+  const visibleLabel = label.absence ? t(catalog, "misc.model.houseUnavailable") : modelIdentityText(maker, modelId);
   const absenceExplanation = t(catalog, "misc.model.noRecordedHouse");
   const identity = maker ?? modelId ?? "maker-absent";
   const color = modelColor(identity);

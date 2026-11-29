@@ -7,7 +7,7 @@ import { SHARE_DELTA_SHOW_MS } from "@/lib/v4/money";
 /*
  * journey-f8 (owner's screen review, 3 Nov 2026): when the share on a button changes (another mode, more picks), its
  * change shows beside it in grey for 2 seconds, "+4%" or "−2%", never in red. It appears and goes at once, with the
- * shared 1-second soft highlight (app/v4/v4-base.css .v4Highlight); under reduced motion the highlight is colour only and
+ * shared 1-second soft highlight (app/design/base.css .v4Highlight); under reduced motion the highlight is colour only and
  * the words stay the same 2 seconds. The button itself already says the new share, so screen readers hear it there.
  * A share that appears or goes (none known before or after) shows no change.
  */
@@ -39,5 +39,5 @@ export function V4ShareChange({ share, subject = null }: Readonly<{ share: numbe
   }, [share, subject]);
   if (mark === null) return null;
   // ACCESS-14: "+4%" keeps its sign before the number on right-to-left pages too.
-  return <span key={mark.serial} className="v4ShareChange v4Highlight" aria-hidden="true" dir="ltr">{mark.text}</span>;
+  return <span key={mark.serial} className="sm mut m4ShareChange v4Highlight" aria-hidden="true" dir="ltr">{mark.text}</span>;
 }

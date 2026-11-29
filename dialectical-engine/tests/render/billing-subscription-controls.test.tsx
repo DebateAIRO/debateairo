@@ -79,7 +79,18 @@ async function render(): Promise<void> {
   });
   await settle();
 }
-const text = (): string => container.textContent ?? "";
+// The design draws a question as its heading and the line under it (40-settings `askPanel`): read as one sentence.
+const text = (): string => {
+  const copy = container.cloneNode(true) as HTMLElement;
+  for (const heading of copy.querySelectorAll(".st-head h3")) if (heading.nextElementSibling?.matches("p") === true) heading.append(" ");
+  return copy.textContent ?? "";
+};
+/** The design's invoice row (40-settings `invRow`): the number, the date and the total as three cells. */
+const invoiceRow = (number: string): string[] | null => {
+  const row = [...container.querySelectorAll(".st-inv")].find((candidate) => candidate.querySelector(".st-invNo")?.textContent === number);
+  return row === undefined ? null
+    : [".st-invNo", ".st-invDate", ".st-invTot > span"].map((cell) => row.querySelector(cell)?.textContent ?? "");
+};
 const button = (label: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === label);
 async function click(label: string): Promise<void> {
@@ -118,8 +129,11 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(text()).toContain("Renews on 29 October 2026 for $24.20");
     for (const label of ["Change plan", "Cancel", "Withdraw from contract here"]) expect(button(label), label).toBeDefined();
     expect(container.querySelector('a[href="/settings/card"]')?.textContent).toBe("Update card");
-    expect(text()).toContain("DBAI 0042 · 1 October 2026 · $24.20");
-    expect(container.querySelector('a[href="https://quadernoapp.com/i/abc"]')?.textContent).toBe("Open");
+    expect(invoiceRow("DBAI 0042")).toEqual(["DBAI 0042", "1 October 2026", "$24.20"]);
+    // The whole row is the one link that opens the document, in a new tab; "Open" is what it says it does.
+    const opens = container.querySelector<HTMLAnchorElement>('a[href="https://quadernoapp.com/i/abc"]')!;
+    expect(opens.querySelector(".cardMore")?.textContent).toBe("Open");
+    expect(opens.getAttribute("target")).toBe("_blank");
     expect(text()).toContain("Credit note");
   });
 
@@ -298,7 +312,7 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(text()).not.toContain(note);
     await click("Change plan");
     await click("Upgrade to Pro");
-    expect(container.querySelector('p.billingNote[role="note"]')?.textContent).toBe(note);
+    expect(container.querySelector('.note[role="note"]')?.textContent).toBe(note);
     act(() => root.unmount());
     root = createRoot(container);
     await render();
@@ -377,7 +391,7 @@ describe("P20 SubscriptionControls (S1)", () => {
     client.getBillingPlans.mockResolvedValue({ ...PLANS, currency: "EUR" });
     await render();
     expect(text()).toContain(`Renews on 29 October 2026 for ${formatMoney("en", "1210.00", "RON")}`);
-    expect(text()).toContain(`DBAI 0044 · 1 October 2026 · ${formatMoney("en", "1210.00", "RON")}`);
+    expect(invoiceRow("DBAI 0044")).toEqual(["DBAI 0044", "1 October 2026", formatMoney("en", "1210.00", "RON")]);
     await click("Change plan");
     await click("Move to Pro at renewal");
     expect(text()).toContain(`Move to Pro at your next renewal? From 29 October 2026, it costs ${formatMoney("en", "250.00", "RON")} a month`
@@ -485,7 +499,7 @@ describe("P20 SubscriptionControls (S1)", () => {
       + "You can withdraw now by email: send the model form, or any clear statement that you withdraw, to support@dezbatere.ro. "
       + "It counts from the moment it reaches us, and we confirm it by email.");
     // The model form the sentence names is on /withdraw.
-    expect(container.querySelector('[data-subscription-withdraw] a[href="/withdraw"]')?.textContent)
+    expect(container.querySelector('[data-withdraw-while-paused] a[href="/withdraw"]')?.textContent)
       .toBe("How to withdraw, and the model withdrawal form");
     expect(button("Confirm withdrawal")).toBeUndefined();
     expect(container.querySelector("[data-withdraw-statement]")).toBeNull();
@@ -690,7 +704,7 @@ describe("P20 SubscriptionControls (S1)", () => {
     const refusal = () => new ContractHttpError("FORBIDDEN", 403, "x", "LEGAL_REACCEPTANCE_REQUIRED");
     // W10 (P2-M20): the sentence is a plain link to the signed-in home page, whose accept screen L4 shows.
     const expectReacceptLink = (): void => {
-      const link = container.querySelector<HTMLAnchorElement>('.setStatus[role="status"] a');
+      const link = container.querySelector<HTMLAnchorElement>('.note[role="status"] a');
       expect(link?.textContent).toBe(reaccept);
       expect(link?.getAttribute("href")).toBe("/");
     };
@@ -754,7 +768,7 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(text()).toContain(limited);
     expect(text()).not.toContain("That didn't work.");
     // Only the updated-Terms sentence is a link; every other sentence stays plain text.
-    expect(container.querySelector('.setStatus[role="status"] a')).toBeNull();
+    expect(container.querySelector('.note[role="status"] a')).toBeNull();
     act(() => root.unmount());
     root = createRoot(container);
     client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ plan_id: "MAX" }) });
@@ -860,7 +874,7 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(client.cancelSubscription).toHaveBeenCalledTimes(1);
     expect(text()).toContain("Plan: Plus");
     expect(text()).toContain("That didn't work. Please try again.");
-    expect(text()).toContain("DBAI 0042 · 1 October 2026 · $24.20");
+    expect(invoiceRow("DBAI 0042")).toEqual(["DBAI 0042", "1 October 2026", "$24.20"]);
     expect(text()).not.toContain("You're on the Free plan.");
   });
 });

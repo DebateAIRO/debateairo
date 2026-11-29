@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "Regrouper",
   "v4.digPaths.keepApart": "Garder séparées",
   "v4.digPaths.full": "Un approfondissement examine jusqu’à 7 pistes. Regroupez deux de vos choix, ou retirez-en un.",
-  "v4.digPaths.ownTooLong": "Votre point de vue est trop long pour une piste. Ne dépassez pas 1 000 caractères."
+  "v4.digPaths.ownTooLong": "Votre point de vue est trop long pour une piste. Ne dépassez pas 1 000 caractères.",
+  "v4.report.onThisPage": "Sur cette page",
+  "v4.report.asideLabel": "Ce rapport",
+  "v4.investigation.versionWrittenLine": "Version {n}, rédigée le {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Jusqu’à {percent} % du quota du jour. Vous pouvez encore terminer votre rapport.",
+  "v4.dig.shareLine.PERSON_WEEK": "Jusqu’à {percent} % du quota de la semaine. Vous pouvez encore terminer votre rapport.",
+  "v4.dig.shareLine.PERSON_MONTH": "Jusqu’à {percent} % du quota du mois. Vous pouvez encore terminer votre rapport.",
+  "v4.public.ownKnowledge": "D’après les connaissances propres aux modèles d’IA, vérifié par un second modèle d’IA",
+  "v4.public.signedOut.logIn": "Se connecter",
+  "v4.public.source.opens": "S’ouvre dans un nouvel onglet",
+  "v4.public.openQuestions": "Questions ouvertes"
 }

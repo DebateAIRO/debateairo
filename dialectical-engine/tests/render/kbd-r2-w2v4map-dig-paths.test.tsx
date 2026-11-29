@@ -97,14 +97,14 @@ async function mountV2(suggestions: readonly DigSuggestion[]): Promise<void> {
   });
   await mountMap(1600, runId);
   page().id = "main-content";
-  await click(page().querySelector<HTMLButtonElement>(`[data-path-card="b${String(PATHS.renew + 1)}"] .v4PathCardMain`)!);
+  await click(page().querySelector<HTMLButtonElement>(`[data-path-card="b${String(PATHS.renew + 1)}"] .m4PathCardMain`)!);
 }
 async function pickInPanel(count: number): Promise<void> {
-  for (let n = 0; n < count; n += 1) await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]:not(:checked)")!);
+  for (let n = 0; n < count; n += 1) await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
 }
-const block = (): HTMLElement => page().querySelector<HTMLElement>(".v4DigPaths")!;
-const digRows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".v4DigPaths .v4StartRow")];
-const firstRowButton = (): HTMLElement => block().querySelector<HTMLElement>(".v4StartList .v4StartRowButton")!;
+const block = (): HTMLElement => page().querySelector<HTMLElement>(".m4DigPaths")!;
+const digRows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4DigPaths .a4StartRow")];
+const firstRowButton = (): HTMLElement => block().querySelector<HTMLElement>(".a4StartList .a4StartRowButton")!;
 
 /** Tab (or Shift+Tab) pressed where focus is; the guard carries on from where the lost control was. */
 function tab(shift = false): Element | null {
@@ -116,10 +116,10 @@ describe("V4C-2: the rows' Undo after the last undo", () => {
   it("Undo goes; focus is held on the rows' block, and Shift+Tab goes back into the last row", async () => {
     await mountV2([LAND, COST, sug("s-batteries", "Can batteries cover a windless week?")]);
     await pickInPanel(3);
-    await click(digRows()[1]!.querySelector<HTMLButtonElement>(".v4StartRowMore")!);
+    await click(digRows()[1]!.querySelector<HTMLButtonElement>(".a4StartRowMore")!);
     await click([...digRows()[1]!.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === CATALOG["v4.start.menu.remove"])!);
-    await press(block().querySelector<HTMLElement>(".v4StartUndo")!);
-    expect(block().querySelector(".v4StartUndo")).toBeNull();
+    await press(block().querySelector<HTMLElement>(".m4StartUndo")!);
+    expect(block().querySelector(".m4StartUndo")).toBeNull();
     expect(digRows()).toHaveLength(3);
     expect(document.activeElement).toBe(block());
     // Shift+Tab goes back from where Undo was: into the last row.
@@ -131,8 +131,8 @@ describe("V4C-3: the overlap suggestion's Combine and Keep apart", () => {
   it("Keep apart: the suggestion goes; focus is held on the rows' block, and Tab goes on to the first row", async () => {
     await mountV2([LULLS, GAP, LAND]);
     await pickInPanel(2);
-    await press(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, block().querySelector(".v4DigOverlap")!)[0]!);
-    expect(block().querySelector(".v4DigOverlap")).toBeNull();
+    await press(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, block().querySelector(".m4DigOverlap")!)[0]!);
+    expect(block().querySelector(".m4DigOverlap")).toBeNull();
     expect(document.activeElement).toBe(block());
     // Tab goes on from where the suggestion was, at the top of the rows: to the first row.
     expect(tab()).toBe(firstRowButton());
@@ -141,8 +141,8 @@ describe("V4C-3: the overlap suggestion's Combine and Keep apart", () => {
   it("Combine: the suggestion goes and the two rows become one; focus is held on the rows' block", async () => {
     await mountV2([LULLS, GAP]);
     await pickInPanel(2);
-    await press(buttonsNamed(CATALOG["v4.digPaths.overlapCombine"]!, block().querySelector(".v4DigOverlap")!)[0]!);
-    expect(block().querySelector(".v4DigOverlap")).toBeNull();
+    await press(buttonsNamed(CATALOG["v4.digPaths.overlapCombine"]!, block().querySelector(".m4DigOverlap")!)[0]!);
+    expect(block().querySelector(".m4DigOverlap")).toBeNull();
     expect(digRows()).toHaveLength(1);
     expect(document.activeElement).toBe(block());
     expect(tab()).toBe(firstRowButton());

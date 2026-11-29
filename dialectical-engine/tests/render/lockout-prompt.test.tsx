@@ -38,10 +38,13 @@ async function mount(c: ReturnType<typeof client>, onDone = vi.fn()) {
   await act(async () => root.render(<LockoutPrompt catalog={auth} client={c as never} onDone={onDone}/>));
   return onDone;
 }
-const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(x => x.textContent?.trim() === text);
+// 2026-11-28: Security confirmation (the settings group's) names its password method without the middle dot
+// ("Password, 6-digit authentication code"); a label is matched either way.
+const plain = (text: string) => text.replace(/ · /gu, ', ');
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(x => plain(x.textContent?.trim() ?? '') === plain(text));
 async function click(text: string) { const found = button(text); expect(found, text).toBeDefined(); await act(async () => found!.click()); }
 async function input(selector: string, value: string) { await act(async () => { const field = document.querySelector<HTMLInputElement>(selector)!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); }); }
-async function confirmWithPassword() { await click('Password · 6-digit authentication code'); await input('input[type=password]', 'long password'); await input('input[autocomplete=one-time-code]', '123456'); }
+async function confirmWithPassword() { await click('Password, 6-digit authentication code'); await input('input[type=password]', 'long password'); await input('input[autocomplete=one-time-code]', '123456'); }
 
 it('is shown when the account has neither recovery codes nor a passkey', async () => {
   const onDone = await mount(client());
@@ -274,7 +277,8 @@ it('passkey only: Continue stays locked until "I saved these codes" is ticked, a
   expect(onDone).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(savedBox());
   expect(savedBox()?.getAttribute('aria-invalid')).toBe('true');
-  expect(hint?.className).toBe('authFieldError');
+  // 2026-11-28 redesign: the hint turns into the design's error line (.err, with its warning icon).
+  expect(hint?.className).toBe('err');
   await settle();
   expect(spoken()).toBe(SAVED_HINT);
   await act(async () => savedBox()!.click());

@@ -71,5 +71,12 @@
   "support.aiBanner": "Atsakymus generuoja DI, jie pažymėti kompiuterio skaitoma žyma ir gali būti klaidingi.",
   "support.cookiePreferences": "Mūsų saugomi slapukai",
   "support.recoverAccount": "Atkurti paskyrą",
-  "support.countryUnavailable": "Dialectical Engine jūsų šalyje dar nepasiekiama."
+  "support.countryUnavailable": "Dialectical Engine jūsų šalyje dar nepasiekiama.",
+  "support.docsGuide": "Dokumentacija, produkto vadovas",
+  "support.youAsked": "Jūs paklausėte:",
+  "support.viewSourceNamed": "Peržiūrėti šaltinį: {source}",
+  "support.helpUnavailableTitle": "Pagalbos turinio nepavyko įkelti.",
+  "support.helpUnavailableText": "Norėdami bandyti dar kartą, įkelkite puslapį iš naujo.",
+  "support.writing": "Rašomas atsakymas",
+  "support.replyWaiting": "Jūsų laukia atsakymas"
 }

@@ -3,19 +3,18 @@
   "consent.settings.hint": "Ta brskalnik hrani le tisto, kar Dialectical Engine potrebuje za delovanje. Celoten seznam si lahko tukaj ogledate kadar koli.",
   "consent.settings.button": "Kaj shranjujemo",
   "consent.bar.label": "Obvestilo o piškotkih",
-  "consent.bar.eyebrow": "VAŠI PODATKI — BREZ SKRIVANJA",
   "consent.bar.title": "Shranjujemo le tisto, kar omogoča delovanje razsodniškega senata.",
   "consent.bar.body": "13 piškotkov in 8 elementov v shrambi vašega brskalnika, vsak potreben za delovanje Dialectical Engine. Nič neobveznega, nič deljenega z nikomer drugim.",
   "consent.bar.acknowledge": "Razumem",
   "consent.bar.whatWeStore": "Kaj shranjujemo",
   "consent.link.cookiePolicy": "Pravilnik o piškotkih",
-  "consent.preferences.eyebrow": "KAJ SHRANJUJEMO",
   "consent.preferences.title": "Piškotki in shramba brskalnika",
   "consent.preferences.lede": "21 elementov, vsak potreben za delovanje storitve. Nič tukaj ni neobvezno in nič se ne deli z nikomer drugim.",
   "consent.preferences.privacyNotice": "Obvestilo o zasebnosti",
   "consent.policy.close": "Zapri",
   "consent.policy.questions": "Vprašanja:",
-  "consent.policy.gateHint": "Za nadaljevanje se pomaknite do konca pravilnika.",
-  "consent.policy.gateOpened": "Prišli ste do konca. Zdaj lahko nadaljujete.",
-  "consent.policy.acknowledge": "Prebral/-a sem ga"
+  "consent.policy.acknowledge": "Prebral/-a sem ga",
+  "consent.preferences.factCount": "21 elementov, vsak potreben za delovanje storitve.",
+  "consent.preferences.factNothing": "Nič tukaj ni neobvezno in nič se ne deli z nikomer drugim.",
+  "consent.preferences.lasts": "Trajanje"
 }

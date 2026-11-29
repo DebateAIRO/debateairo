@@ -3,6 +3,7 @@
 import {
   useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode
 } from "react";
+import { I, State } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import {
   cutText, isPicking, PATH_PLAN_LIMITS, pathPlanReduce, type PathPlan, type PathPlanAction, type PathPlanRefusal, type PlanPath, type PlanViewpoint
@@ -123,7 +124,7 @@ export function dropTargetOf(element: Element | null): StartDropTarget | null {
     const index = Number(gap.dataset.dropGap);
     return Number.isSafeInteger(index) && index >= 0 ? { kind: "GAP", index } : null;
   }
-  const row = element.closest<HTMLElement>(".v4StartRow[data-path-key]");
+  const row = element.closest<HTMLElement>("li[data-path-key]");
   const pathKey = row?.dataset.pathKey;
   if (row === null || pathKey === undefined) return null;
   const chipKey = element.closest<HTMLElement>("[data-chip-key]")?.dataset.chipKey;
@@ -218,14 +219,14 @@ export function V4StartMenu({ label, items, onClose, opener }: Readonly<{
     }
   };
   return (
-    <div ref={box} className="v4StartMenu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
+    <div ref={box} className="pop ap-menu a4StartMenu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
       {items.map((item) => (
         <button
           key={item.id}
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className="v4StartMenuItem"
+          className="a4StartMenuItem"
           aria-disabled={item.disabled === true ? "true" : undefined}
           onClick={() => { if (item.disabled !== true) item.onChoose(); }}
         >
@@ -257,12 +258,12 @@ export function V4StartChip({ viewpoint, n, count, path, picked, catalog, open, 
 }>) {
   const words = chipText(viewpoint);
   return (
-    <li className="v4StartChipItem">
+    <li className="a4StartChipItem">
       <button
         ref={buttonRef}
         type="button"
         tabIndex={-1}
-        className={dragged ? "v4Chip v4StartChip v4StartChip--dragged" : "v4Chip v4StartChip"}
+        className={dragged ? "tag ap-chip a4StartChip a4StartChip--dragged" : "tag ap-chip a4StartChip"}
         onPointerDown={onPointerDown}
         dir="auto"
         data-chip-key={viewpoint.key}
@@ -306,21 +307,25 @@ function V4StartRewrite({ path, n, catalog, onSave, onCancel }: Readonly<{
     onCancel();
   };
   return (
-    <form className="v4StartRewrite" onSubmit={submit} onKeyDown={onKeyDown}>
-      <label className="v4StartRewriteLabel" htmlFor={titleId}>{t(catalog, "v4.start.rewrite.title")}</label>
-      <input ref={titleRef} id={titleId} className="v4StartRewriteField" dir="auto" value={title} onChange={(event) => setTitle(event.target.value)} />
-      <label className="v4StartRewriteLabel" htmlFor={questionId}>{t(catalog, "v4.start.rewrite.wording", { n })}</label>
-      <textarea
-        id={questionId}
-        className="v4StartRewriteField v4StartRewriteWording"
-        dir="auto"
-        rows={3}
-        value={question}
-        onChange={(event) => setQuestion(event.target.value)}
-      />
-      <div className="v4StartRewriteActions">
-        <button type="submit" className="v4Btn v4BtnPrimary">{t(catalog, "v4.start.rewrite.save")}</button>
-        <button type="button" className="v4Btn" onClick={onCancel}>{t(catalog, "v4.start.rewrite.cancel")}</button>
+    <form className="stack g12 a4StartRewrite" onSubmit={submit} onKeyDown={onKeyDown}>
+      <div className="field">
+        <label className="label a4StartRewriteLabel" htmlFor={titleId}>{t(catalog, "v4.start.rewrite.title")}</label>
+        <input ref={titleRef} id={titleId} className="input a4StartRewriteField" dir="auto" value={title} onChange={(event) => setTitle(event.target.value)} />
+      </div>
+      <div className="field">
+        <label className="label a4StartRewriteLabel" htmlFor={questionId}>{t(catalog, "v4.start.rewrite.wording", { n })}</label>
+        <textarea
+          id={questionId}
+          className="textarea a4StartRewriteField a4StartRewriteWording"
+          dir="auto"
+          rows={3}
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+        />
+      </div>
+      <div className="row g8 a4StartRewriteActions">
+        <button type="submit" className="btn sm">{t(catalog, "v4.start.rewrite.save")}</button>
+        <button type="button" className="btn quiet sm" onClick={onCancel}>{t(catalog, "v4.start.rewrite.cancel")}</button>
       </div>
     </form>
   );
@@ -388,26 +393,26 @@ type RowDrag = Readonly<{
 
 /** Task 77: the gap before a row (or after the last): where a drag lands between paths. Never read out: drag is a mouse's. */
 function DropGap({ index, over, after }: Readonly<{ index: number; over: string | null; after: boolean }>) {
-  const classes = ["v4StartGap"];
-  if (after) classes.push("v4StartGap--after");
-  if (over !== null) classes.push("v4StartGap--over");
+  const classes = ["ap-gap", "a4StartGap"];
+  if (after) classes.push("a4StartGap--after");
+  if (over !== null) classes.push("a4StartGap--over");
   return (
     <div className={classes.join(" ")} data-drop-gap={index} aria-hidden="true">
-      {over === null || over === "" ? null : <span className="v4StartDropLabel">{over}</span>}
+      {over === null || over === "" ? null : <span className="tag ink ap-drop a4StartDropLabel">{over}</span>}
     </div>
   );
 }
 
-/** The tag line: the tag's words, "· Split" on a path put together, and "new" on a late idea; null when none of them. */
+/** The tag line (10-ask.js): the tag's words as a chip, "Split" on a path put together, and "new" on a late idea; null when none. */
 function tagLine(path: PlanPath, catalog: MessageCatalog, onSplit: () => void): ReactNode {
   const parts: ReactNode[] = [];
-  if (path.tag !== null) parts.push(<span key="tag" className="v4StartRowTagWord">{t(catalog, `v4.start.tag.${path.tag}`)}</span>);
+  if (path.tag !== null) parts.push(<span key="tag" className="tag a4StartRowTagWord">{t(catalog, `v4.start.tag.${path.tag}`)}</span>);
   if ((path.tag === "PUT_TOGETHER_BY_US" || path.tag === "COMBINED_BY_YOU") && path.viewpoints.length > 1) {
-    parts.push(<button key="split" type="button" tabIndex={-1} className="v4Link v4StartRowSplit" onClick={onSplit}>{t(catalog, "v4.start.tag.split")}</button>);
+    parts.push(<button key="split" type="button" tabIndex={-1} className="link sm ak-linkBtn a4StartRowSplit" onClick={onSplit}>{t(catalog, "v4.start.tag.split")}</button>);
   }
-  if (path.isNew) parts.push(<span key="new" className="v4StartRowNew">{t(catalog, "v4.start.tag.new")}</span>);
+  if (path.isNew) parts.push(<span key="new" className="tag tell a4StartRowNew">{t(catalog, "v4.start.tag.new")}</span>);
   if (parts.length === 0) return null;
-  return <p className="v4StartRowTag">{parts.flatMap((part, index) => index === 0 ? [part] : [" · ", part])}</p>;
+  return <span className="row g8 a4StartRowTag">{parts}</span>;
 }
 
 /** One path row. */
@@ -421,12 +426,12 @@ export function V4StartRow(props: RowProps) {
     n, count, title: path.title, viewpoints, state
   });
   const together = path.viewpoints.length > 1;
-  // Keyboard audit 2026-11-12 (V4A-18): the chips are reached with ArrowRight from the row; a line says so (v4-ask.css).
+  // Keyboard audit 2026-11-12 (V4A-18): the chips are reached with ArrowRight from the row; a line says so (app/design/screens/10-ask.css).
   // On a right-to-left page the key is ArrowLeft (rightToLeft above), so the line names that one. The direction is the
   // page's, read once the line is on the page (the server draws the left-to-right words; the line is hidden until a key
   // puts the ring on its row, long after this has run).
   const chipsHintId = useId();
-  const chipsHintRef = useRef<HTMLParagraphElement | null>(null);
+  const chipsHintRef = useRef<HTMLSpanElement | null>(null);
   const [mirrored, setMirrored] = useState(false);
   useEffect(() => {
     if (chipsHintRef.current !== null) setMirrored(rightToLeft(chipsHintRef.current));
@@ -439,95 +444,75 @@ export function V4StartRow(props: RowProps) {
     }
     : undefined;
   const drag = props.drag ?? null;
-  const classes = ["v4StartRow"];
-  if (narrow) classes.push("v4StartRow--narrow");
-  if (picked) classes.push("v4StartRow--picked");
-  else if (combining) classes.push("v4StartRow--pickable");
+  // The redesign (10-ask.js AskPaths): a path is a living card. The tick box is the card's one stretched control (a press
+  // anywhere on it ticks it; while "Combine with…" picks, a press on another row combines instead); then the grip, the
+  // number, the title (the row's own button: Enter opens its menu), its question and its tag, and Rewrite with ⋯ at the end.
+  // The a4StartRow* classes are hooks (the page's focus moves, the drag, tests), styled by nothing.
+  const classes = ["card", "tight", "ap-path", "a4StartRow"];
+  if (narrow) classes.push("a4StartRow--narrow");
+  if (picked) classes.push("on", "a4StartRow--picked");
+  else if (combining) classes.push("a4StartRow--pickable");
   if (props.snapClass !== null) classes.push(props.snapClass);
-  if (drag?.dragged === true) classes.push("v4StartRow--dragged");
-  if (drag !== null && drag.over !== null) classes.push("v4StartRow--drop");
+  if (drag?.dragged === true) classes.push("a4StartRow--dragged");
+  if (drag !== null && drag.over !== null) classes.push("a4StartRow--drop");
   const gapBefore = drag?.gaps.find((gap) => gap.index === at);
   const gapAfter = drag?.gaps.find((gap) => gap.index === at + 1);
   return (
     <li className={classes.join(" ")} data-path-key={path.key} onClick={onRowClick}>
       {gapBefore === undefined ? null : <DropGap index={gapBefore.index} over={gapBefore.over} after={false} />}
-      {drag === null || drag.over === null || drag.over === "" ? null : <span className="v4StartDropLabel" aria-hidden="true">{drag.over}</span>}
-      {props.tick === undefined ? null : (
-        // Design Document v2 (16b): the 22px box; its label is only the press area around it (the box says its own name).
-        <label className="v4StartRowTick">
+      {drag === null || drag.over === null || drag.over === "" ? null : <span className="tag ink ap-drop a4StartDropLabel" aria-hidden="true">{drag.over}</span>}
+      {props.tick === undefined ? <span aria-hidden="true" /> : (
+        // Design Document v2 (16b): the 22px box, a real check box (hidden) with the design's drawn box; it names itself.
+        <label className={combining && !picked ? "ap-tick a4StartRowTick" : "ap-tick cardLink a4StartRowTick"}>
           <input
             type="checkbox"
+            className="sr"
             checked={picked}
             disabled={props.tick.disabled}
             aria-label={t(catalog, "v4.start.row.tick", { n, title: path.title })}
             onChange={(event) => props.tick?.onChange(event.target.checked)}
             onKeyDown={props.tick.onKeyDown}
           />
+          <span className="chkBox" aria-hidden="true"><I.tick /></span>
         </label>
       )}
-      <div className="v4StartRowBody">
-        <div className="v4StartRowHead">
-          {narrow || props.onGripDown === undefined ? null : (
-            <span className="v4StartRowGrip" aria-hidden="true" onPointerDown={props.onGripDown}>⋮⋮</span>
-          )}
-          <button
-            ref={props.rowRef}
-            type="button"
-            className="v4StartRowButton"
-            aria-label={label}
-            aria-describedby={together ? chipsHintId : undefined}
-            aria-haspopup={combining ? undefined : "menu"}
-            aria-expanded={combining ? undefined : props.menuOpen}
-            onClick={props.onPress}
-            onKeyDown={props.onRowKey}
-          >
-            <span className="v4StartRowNumber" aria-hidden="true">{n}</span>
-            <span className={narrow ? "v4StartRowTitle v4StartRowTitle--full" : "v4StartRowTitle"} dir="auto" data-ai-generated={aiMark(ai)}>
-              {path.title}
-            </span>
-          </button>
-          <div className="v4StartRowControls">
-            {narrow ? null : (
-              <button type="button" tabIndex={-1} className="v4Btn v4StartRowRewrite" onClick={props.onRewrite}>
-                {/* Design Document v2 (16b): the small pencil before the word. */}
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 20h4L19 9l-4-4L4 16v4z" />
-                  <path d="M13.5 6.5l4 4" />
-                </svg>
-                {t(catalog, "v4.start.rewrite.open")}
-              </button>
-            )}
-            <button
-              type="button"
-              tabIndex={-1}
-              className="v4Btn v4StartRowMore"
-              aria-label={t(catalog, "v4.start.row.more", { n })}
-              aria-haspopup="menu"
-              aria-expanded={props.menuOpen}
-              onClick={props.onMore}
-            >
-              <span aria-hidden="true">⋯</span>
-            </button>
-          </div>
-          {props.menu}
-        </div>
+      {narrow ? null : props.onGripDown === undefined ? <span className="ap-grip" aria-hidden="true" /> : (
+        <span className="ap-grip a4StartRowGrip" aria-hidden="true" onPointerDown={props.onGripDown}>⋮⋮</span>
+      )}
+      <span className="ap-n a4StartRowNumber" aria-hidden="true">{n}</span>
+      <span className="stack g4 a4StartRowBody">
+        <button
+          ref={props.rowRef}
+          type="button"
+          className="ap-title a4StartRowButton"
+          aria-label={label}
+          aria-describedby={together ? chipsHintId : undefined}
+          aria-haspopup={combining ? undefined : "menu"}
+          aria-expanded={combining ? undefined : props.menuOpen}
+          onClick={props.onPress}
+          onKeyDown={props.onRowKey}
+        >
+          <span className={narrow ? "a4StartRowTitle a4StartRowTitle--full" : "a4StartRowTitle"} dir="auto" data-ai-generated={aiMark(ai)}>
+            {path.title}
+          </span>
+        </button>
         {props.editing
           ? <V4StartRewrite path={path} n={n} catalog={catalog} onSave={props.onSave} onCancel={props.onCancelEdit} />
-          : <p className="v4StartRowQuestion" dir="auto" data-ai-generated={aiMark(ai)}>{path.question}</p>}
-        {path.wording === "WRITING" ? <p className="v4StartRowWriting">{t(catalog, "v4.start.writing")}</p> : null}
+          : <span className="t2 a4StartRowQuestion" dir="auto" data-ai-generated={aiMark(ai)}>{path.question}</span>}
+        {path.wording === "WRITING" ? <State kind="run" className="state run a4StartRowWriting">{t(catalog, "v4.start.writing")}</State> : null}
         {path.askReword ? (
-          <div className="v4StartReword">
-            <p className="v4StartRewordLine">{t(catalog, "v4.start.reword.changed")}</p>
-            <div className="v4StartRewordActions">
-              <button type="button" className="v4Btn" onClick={() => props.onReword(false)}>{t(catalog, "v4.start.reword.rewrite")}</button>
-              <button type="button" className="v4Btn" onClick={() => props.onReword(true)}>{t(catalog, "v4.start.reword.keep")}</button>
-            </div>
-          </div>
+          <span className="stack g8 a4StartReword">
+            <span className="sm t2 a4StartRewordLine">{t(catalog, "v4.start.reword.changed")}</span>
+            <span className="row g8 a4StartRewordActions">
+              <button type="button" className="btn out sm" onClick={() => props.onReword(false)}>{t(catalog, "v4.start.reword.rewrite")}</button>
+              <button type="button" className="btn quiet sm" onClick={() => props.onReword(true)}>{t(catalog, "v4.start.reword.keep")}</button>
+            </span>
+          </span>
         ) : null}
         {together ? (
-          <div className="v4StartRowTogether">
-            <p className="v4StartRowTogetherLine">{tPlural(catalog, "v4.start.row.together", path.viewpoints.length, locale)}</p>
-            <ul className="v4StartChips">
+          <span className="stack g8 ap-chips a4StartRowTogether">
+            <span className="sm mut a4StartRowTogetherLine">{tPlural(catalog, "v4.start.row.together", path.viewpoints.length, locale)}</span>
+            <ul className="row g8 a4StartChips">
               {path.viewpoints.map((viewpoint, chip) => (
                 <V4StartChip
                   key={viewpoint.key}
@@ -546,14 +531,31 @@ export function V4StartRow(props: RowProps) {
                 />
               ))}
             </ul>
-            <p id={chipsHintId} ref={chipsHintRef} className="v4StartChipsHint">
+            <span id={chipsHintId} ref={chipsHintRef} className="sm mut ap-chipsHint a4StartChipsHint">
               {t(catalog, mirrored ? "v4.start.chip.keysHintRtl" : "v4.start.chip.keysHint")}
-            </p>
+            </span>
             {chipMenu?.node ?? null}
-          </div>
+          </span>
         ) : null}
         {tagLine(path, catalog, props.onSplit)}
-      </div>
+      </span>
+      <span className="row g8 ap-acts a4StartRowControls">
+        <button type="button" tabIndex={-1} className="btn out sm a4StartRowRewrite" onClick={props.onRewrite}>
+          {t(catalog, "v4.start.rewrite.open")}
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          className="ibtn a4StartRowMore"
+          aria-label={t(catalog, "v4.start.row.more", { n })}
+          aria-haspopup="menu"
+          aria-expanded={props.menuOpen}
+          onClick={props.onMore}
+        >
+          <I.more />
+        </button>
+        {props.menu}
+      </span>
       {gapAfter === undefined || at + 1 !== count ? null : <DropGap index={gapAfter.index} over={gapAfter.over} after />}
     </li>
   );
@@ -908,7 +910,8 @@ export function V4StartList(props: StartPlanProps) {
       }
     );
     // The row's line (its button and ⋯) opens and shuts the menu itself, so a press there is not "outside".
-    const opener = rowButtons.current.get(path.key)?.parentElement ?? null;
+    // The row's title (its button) and its ⋯ open and shut the menu themselves, so a press anywhere on the row is not "outside".
+    const opener = rowButtons.current.get(path.key)?.closest<HTMLElement>("li[data-path-key]") ?? null;
     return <V4StartMenu label={t(catalog, "v4.start.row.more", { n })} items={items} onClose={closeMenu} opener={opener} />;
   };
 
@@ -941,9 +944,9 @@ export function V4StartList(props: StartPlanProps) {
     };
   };
 
-  const snapClass = reduced ? "v4Highlight" : "v4StartRow--snap";
+  const snapClass = reduced ? "v4Highlight" : "ap-snap a4StartRow--snap";
   return (
-    <ol className={drag === null ? "v4StartList" : "v4StartList v4StartList--dragging"}>
+    <ol className={drag === null ? "cards ap-list rise a4StartList" : "cards ap-list rise a4StartList a4StartList--dragging"}>
       {plan.paths.map((path, at) => (
         <V4StartRow
           key={path.key}

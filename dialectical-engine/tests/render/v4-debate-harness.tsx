@@ -358,7 +358,7 @@ export async function typeInto(area: HTMLTextAreaElement, value: string): Promis
 
 /** The tree's branch of a path (desktop), by the path's position in the answer: n-mix, n-renew, n-nuclear, n-smr. */
 export function branch(index: number): HTMLElement {
-  const found = page().querySelectorAll<HTMLElement>(".v4MapBranch")[index];
+  const found = page().querySelectorAll<HTMLElement>(".m4MapBranch")[index];
   if (found === undefined) throw new Error(`no branch ${index}`);
   return found;
 }
@@ -368,21 +368,21 @@ export function branch(index: number): HTMLElement {
  * path's leaves (its open questions, digs and suggestions), as the person would. Nothing happens when nothing is folded.
  */
 export async function expandBranch(index: number): Promise<void> {
-  const more = branch(index).querySelector<HTMLButtonElement>(":scope > .v4MapLeaves > .v4MapLeafMore > .v4MapMore[aria-expanded=\"false\"]");
+  const more = branch(index).querySelector<HTMLButtonElement>(":scope > .m4MapLeaves > .m4MapLeafMore > .m4MapMore[aria-expanded=\"false\"]");
   if (more !== null) await click(more);
 }
 
 /** Opens a path in the panel by its tree card. */
 export async function openPath(index: number): Promise<void> {
-  await click(branch(index).querySelector<HTMLButtonElement>(".v4MapPath")!);
+  await click(branch(index).querySelector<HTMLButtonElement>(".m4MapPath")!);
 }
 
 export function panel(): HTMLElement {
-  return page().querySelector<HTMLElement>(".v4Panel")!;
+  return page().querySelector<HTMLElement>(".m4Panel")!;
 }
 
 export function tray(): HTMLElement | null {
-  return page().querySelector<HTMLElement>(".v4DebTray");
+  return page().querySelector<HTMLElement>(".m4DebTray");
 }
 
 export const PATHS = Object.freeze({ mix: 0, renew: 1, nuclear: 2, smr: 3 });

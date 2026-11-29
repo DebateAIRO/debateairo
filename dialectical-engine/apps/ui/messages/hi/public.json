@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "सार्वजनिक वाद-विवाद · {author} द्वारा · {date} को प्रकाशित",
   "public.badges.heading": "बैज",
   "public.residualObjections.heading": "शेष आपत्तियाँ",
   "public.overview.verdictUnavailable": "निर्णय उपलब्ध नहीं",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "स्वयं वाद-विवाद में, {pointer} पर",
   "public.moderation.place.UPDATE": "एक योगदान में, {pointer} पर",
   "public.moderation.place.REPORT": "एक रिपोर्ट में, {pointer} पर",
-  "public.moderation.routes": "इस निर्णय को चुनौती देने के लिए हमारे ईमेल का उत्तर दें या छह महीने के भीतर office@dezbatere.ro पर लिखें: कोई ऐसा व्यक्ति इसकी समीक्षा करेगा जो इसमें शामिल नहीं था। आप इसे किसी प्रमाणित न्यायेतर विवाद निपटान निकाय या न्यायालय के पास भी ले जा सकते हैं।"
+  "public.moderation.routes": "इस निर्णय को चुनौती देने के लिए हमारे ईमेल का उत्तर दें या छह महीने के भीतर office@dezbatere.ro पर लिखें: कोई ऐसा व्यक्ति इसकी समीक्षा करेगा जो इसमें शामिल नहीं था। आप इसे किसी प्रमाणित न्यायेतर विवाद निपटान निकाय या न्यायालय के पास भी ले जा सकते हैं।",
+  "public.header.byline": "सार्वजनिक वाद-विवाद, {author} द्वारा, {date} को प्रकाशित"
 }

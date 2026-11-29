@@ -118,7 +118,8 @@ describe("on the Settings page", () => {
     await mount(<SettingsPageClient/>);
     await press(settings["settings.email.change"]);
     expect(document.activeElement?.textContent).toBe(settings["settings.emailChange.title"]);
-    await press(settings["settings.emailChange.back"]);
+    // The design's Back: a left-pointing icon and the word, the ‹ dropped from the words.
+    await press(settings["settings.emailChange.back"]!.replace(/^‹\s*/u, ""));
     expect(document.querySelector("#account-email-heading")).not.toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(button(settings["settings.email.change"]));
@@ -131,7 +132,7 @@ describe("on the Settings page", () => {
     await type("#email-change-new", "ana.popescu@icub.ro");
     await type("#email-change-confirm", "ana.popescu@icub.ro");
     await press(settings["settings.emailChange.submit"]);
-    await press("Password · 6-digit authentication code");
+    await press("Password, 6-digit authentication code");
     await type('[name="security-password"]', "correct horse");
     await type('[name="security-code"]', "123456");
     expect(api.client.requestEmailChange).toHaveBeenCalledWith("ana.popescu@icub.ro", GRANT);
@@ -153,8 +154,9 @@ describe("the mailed link's screen", () => {
     expect(api.client.confirmEmailChange).toHaveBeenCalledTimes(1);
     expect(document.querySelector("h1")?.textContent).toBe(settings["settings.emailLink.confirmedTitle"]);
     await press(settings["settings.emailLink.continue"]);
-    const title = document.querySelector<HTMLHeadingElement>("h1.setTitle")!;
-    expect(title.textContent).toBe(settings["settings.account.title"]);
+    const title = document.querySelector<HTMLHeadingElement>("h1.h-page")!;
+    // The design's title: "Settings", the page's own name in the account menu.
+    expect(title.textContent).toBe(settings["settings.operator.title"]);
     expect(title.getAttribute("tabindex")).toBe("-1");
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(title);
@@ -162,8 +164,9 @@ describe("the mailed link's screen", () => {
 
   it("Settings opened without a link keeps the browser's own starting point", async () => {
     await mount(<SettingsPageClient/>);
-    const title = document.querySelector<HTMLHeadingElement>("h1.setTitle")!;
-    expect(title.textContent).toBe(settings["settings.account.title"]);
+    const title = document.querySelector<HTMLHeadingElement>("h1.h-page")!;
+    // The design's title: "Settings", the page's own name in the account menu.
+    expect(title.textContent).toBe(settings["settings.operator.title"]);
     expect(title.hasAttribute("tabindex")).toBe(false);
     expect(document.activeElement).toBe(document.body);
   });

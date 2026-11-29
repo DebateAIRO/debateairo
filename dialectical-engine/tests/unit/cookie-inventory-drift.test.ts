@@ -17,6 +17,9 @@ const ROOTS = ["apps/ui", "apps/api/src", "packages"] as const;
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"]);
 const SKIPPED_DIRECTORIES = new Set(["node_modules", ".next", "dist", "coverage"]);
 const TEST_DIRECTORIES = new Set(["tests", "test", "__tests__", "fixtures"]);
+// Any Next.js build folder (".next", or a dev server's NEXT_DIST_DIR such as ".next-redesign") is generated, not
+// shipped source (as s1-1-depth-contract and tiers-s02-rosters skip it).
+const skippedDirectory = (name: string): boolean => SKIPPED_DIRECTORIES.has(name) || name.startsWith(".next");
 const TEST_NAME_PARTS = [".test.", ".spec.", "source-test"] as const;
 
 /** R17's scanned-file rule, over a path relative to the repository root (`/`-separated). */
@@ -24,7 +27,7 @@ function isScannedPath(path: string): boolean {
   const parts = path.split("/");
   const name = parts.at(-1) ?? "";
   if (!EXTENSIONS.has(extname(name))) return false;
-  if (parts.slice(0, -1).some((part) => SKIPPED_DIRECTORIES.has(part) || TEST_DIRECTORIES.has(part))) return false;
+  if (parts.slice(0, -1).some((part) => skippedDirectory(part) || TEST_DIRECTORIES.has(part))) return false;
   return !TEST_NAME_PARTS.some((part) => name.includes(part));
 }
 
@@ -38,7 +41,7 @@ function walk(root: string, directory: string, out: Map<string, string>): void {
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIPPED_DIRECTORIES.has(entry.name)) walk(root, path, out);
+      if (!skippedDirectory(entry.name)) walk(root, path, out);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -171,6 +174,7 @@ describe("the storage inventory of record equals what the product writes (SPEC-v
     expect(isScannedPath("packages/support-kb/fixtures/cookie.ts")).toBe(false);
     expect(isScannedPath("apps/ui/node_modules/pkg/index.js")).toBe(false);
     expect(isScannedPath("apps/ui/.next/server/page.js")).toBe(false);
+    expect(isScannedPath("apps/ui/.next-redesign/server/page.js")).toBe(false);
     expect(isScannedPath("packages/contract/dist/index.js")).toBe(false);
     expect(isScannedPath("apps/ui/coverage/serve/a.ts")).toBe(false);
     expect(isScannedPath("apps/ui/lib/consent.md")).toBe(false);
@@ -247,9 +251,12 @@ describe("the counts the copy states equal the inventory of record, in every loc
     );
   });
 
+  // The card states the total in its first fact (the design's CookieCard draws the lede's two sentences as two facts),
+  // and its second fact states no number.
   it.each(locales)("%s: the What-we-store card states the total", (locale) => {
-    expect(numbersIn(catalog(locale, "consent.json")["consent.preferences.lede"]!)).toEqual([
+    expect(numbersIn(catalog(locale, "consent.json")["consent.preferences.factCount"]!)).toEqual([
       LEGAL_COOKIES.length + LEGAL_BROWSER_STORAGE.length
     ]);
+    expect(numbersIn(catalog(locale, "consent.json")["consent.preferences.factNothing"]!)).toEqual([]);
   });
 });

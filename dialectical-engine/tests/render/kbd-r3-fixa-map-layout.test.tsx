@@ -98,20 +98,23 @@ afterEach(async () => {
 });
 
 describe("the layout-change rule acts only for the parts the other layout has too (A6)", () => {
-  it("mid width, focus on the rail strip's link; to the laptop's width the strip goes: focus is not sent to the map's card", async () => {
+  it("mid width, focus on the steps' report link; to the laptop's width focus is not sent to the map's card", async () => {
+    // The redesign (12-map.js) has no strip that only one layout draws: the steps sit at the top of the page at every width,
+    // so the rule is pinned on their link, a part both layouts have that is not a row of the map.
     const stopGuard = startFocusGuard();
     try {
       const page = await mountAt(800);
-      const link = page.querySelector<HTMLElement>(".v4DebBehind .v4DebRail-strip a[href]")!;
-      expect(link, "the mid layout's strip draws a link").not.toBeNull();
+      const link = page.querySelector<HTMLElement>(".m4DebBehind .mp-head .a4Steps a[href]")!;
+      expect(link, "the steps draw the report's link").not.toBeNull();
       focusByKeyboard(link);
       await resize(1280);
-      expect(page.querySelector(".v4DebRail-strip"), "the strip is gone").toBeNull();
+      expect(page.querySelector(".m4DebLayout-laptop"), "the laptop's layout").not.toBeNull();
       await advance(FOCUS_GUARD_SETTLE_MS + 20);
       await settle();
-      // The person was in the strip, not on a card: the site's focus guard keeps the place, the map rule does not jump.
-      expect(document.activeElement?.closest(".v4DebMapCol"), "focus was not sent into the map").toBeNull();
-      expect(document.activeElement).not.toBe(page.querySelector(".v4DebMapCol [aria-current='true']"));
+      // The person was on the steps, not on a card: the map rule does not jump.
+      expect(document.activeElement, "focus stays on the steps' link").toBe(page.querySelector(".m4DebBehind .mp-head .a4Steps a[href]"));
+      expect(document.activeElement?.closest(".m4DebMapCol"), "focus was not sent into the map").toBeNull();
+      expect(document.activeElement).not.toBe(page.querySelector(".m4DebMapCol [aria-current='true']"));
     } finally {
       stopGuard();
     }
@@ -119,10 +122,10 @@ describe("the layout-change rule acts only for the parts the other layout has to
 
   it("a card focused on the wide map still goes to the same item at the tablet's width (the rule still acts for rows)", async () => {
     const page = await mountAt(1600);
-    const card = page.querySelector<HTMLElement>(".v4DebMapCol [data-row^='path:']")!;
+    const card = page.querySelector<HTMLElement>(".m4DebMapCol [data-row^='path:']")!;
     focusByKeyboard(card);
     await resize(800);
-    expect(document.activeElement?.closest(".v4DebMapCol .v4Out")).not.toBeNull();
+    expect(document.activeElement?.closest(".m4DebMapCol .m4Out")).not.toBeNull();
   });
 });
 
@@ -132,8 +135,8 @@ describe("the map page marks where its content starts, once, in every layout (A1
     const marks = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("#page-content")];
     expect(marks(), "one #page-content in the rendered page").toHaveLength(1);
     expect(marks()[0]!.getAttribute("tabindex")).toBe("-1");
-    expect(marks()[0]!.classList.contains("v4DebMain")).toBe(true);
-    expect(page.querySelector(".v4DebMapCol, .v4DebPanelCol"), "the map screen is drawn").not.toBeNull();
+    expect(marks()[0]!.classList.contains("m4DebMain")).toBe(true);
+    expect(page.querySelector(".m4DebMapCol, .m4DebPanelCol"), "the map screen is drawn").not.toBeNull();
     await resize(at === 1600 ? 800 : 1600);
     expect(marks()).toHaveLength(1);
     expect(marks()[0]!.getAttribute("tabindex")).toBe("-1");

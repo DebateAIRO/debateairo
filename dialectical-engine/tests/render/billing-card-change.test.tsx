@@ -80,8 +80,12 @@ describe("P20 the card change page (A11, A12)", () => {
     });
     await settle();
     expect(container.querySelector<HTMLInputElement>("#card-firstName")!.value).toBe("Ana");
-    expect(container.querySelector<HTMLInputElement>("#card-country")!.readOnly).toBe(true);
-    expect(container.querySelector<HTMLInputElement>("#card-region")!.value).toBe("Cluj");
+    // The country and region are facts on the page (the design's place facts), never fields a person could change.
+    expect(container.querySelector("#card-country")!.tagName).toBe("DD");
+    expect(container.querySelector("#card-country")!.textContent).toBe("Romania");
+    expect(container.querySelector("#card-region")!.tagName).toBe("DD");
+    expect(container.querySelector("#card-region")!.textContent).toBe("Cluj");
+    expect(container.querySelector("input#card-country, input#card-region, select#card-region")).toBeNull();
     expect(container.textContent).toContain(EN["billing.card.noHoldNote"]);
     expect(container.textContent).toContain(EN["billing.card.taxPlaceNote"]);
     // Spec §2.18: the card-saving agreement with the plan's monthly total, before the button.
@@ -98,6 +102,58 @@ describe("P20 the card change page (A11, A12)", () => {
       street: "Strada Memorandumului 1", city: "Cluj-Napoca", postal_code: "400001"
     });
     expect(goToPayment.mock.calls).toEqual([[PAGE]]);
+  });
+
+  it("the design's Update your card (40-settings.js): one crest panel with the place facts, the fields, the note, a real agreement box and the button beside Back", async () => {
+    const client = {
+      getBillingCardDetails: vi.fn(async () => DETAILS), getBillingSubscription: vi.fn(async () => SUBSCRIBED),
+      startCardChange: vi.fn(), getBillingCharge: vi.fn()
+    };
+    await act(async () => {
+      root.render(<CardChangeFlow catalog={billingEnglish} locale="en" renewalConsent={CONSENT}
+        client={client as unknown as CardChangeClient} />);
+    });
+    await settle();
+    expect(container.querySelector("h1.h-page")!.textContent).toBe(EN["billing.card.title"]);
+    const form = container.querySelector<HTMLElement>(".panel.lg.crest.st-form")!;
+    expect(form).not.toBeNull();
+    expect(form.querySelectorAll("dl.facts .fact")).toHaveLength(2);
+    // Each field is the design's k.field: a label tied to its input, in the page's order.
+    expect([...form.querySelectorAll<HTMLInputElement>(".field > input.input")].map((input) => input.id))
+      .toEqual(["card-firstName", "card-lastName", "card-phone", "card-street", "card-city", "card-postalCode"]);
+    for (const input of form.querySelectorAll<HTMLInputElement>(".field > input.input")) {
+      expect(form.querySelector(`label.label[for="${input.id}"]`)).not.toBeNull();
+    }
+    expect(form.querySelector(".note.tell")!.textContent).toBe(EN["billing.card.noHoldNote"]);
+    // The agreement: a real checkbox (hidden from sight, never from a screen reader or the keyboard) and the drawn box.
+    const box = form.querySelector<HTMLInputElement>(".say.st-agree label.chk > input#card-agreement")!;
+    expect(box.type).toBe("checkbox");
+    expect(box.className).toBe("sr");
+    expect(box.nextElementSibling!.className).toBe("chkBox");
+    expect(box.nextElementSibling!.getAttribute("aria-hidden")).toBe("true");
+    await act(async () => { box.click(); });
+    expect(box.closest("label")!.classList.contains("on")).toBe(true);
+    const row = form.querySelector<HTMLElement>(".row.g24")!;
+    expect(row.querySelector("button.btn")!.textContent).toBe(EN["billing.card.checkCard"]);
+    expect(row.querySelector<HTMLAnchorElement>("a.link")!.getAttribute("href")).toBe("/settings");
+  });
+
+  it("the design's waiting card: back from the card check, a Says card inside a status, with the run ring while it waits", async () => {
+    const client = {
+      getBillingCardDetails: vi.fn(), getBillingSubscription: vi.fn(), startCardChange: vi.fn(),
+      getBillingCharge: vi.fn(async () => ({ state: "PENDING" as const, reason_code: null }))
+    };
+    await act(async () => {
+      root.render(<CardChangeFlow catalog={billingEnglish} locale="en" renewalConsent={CONSENT}
+        returnedChargeRef="fedcba9876543210fedcba9876543210" client={client as unknown as CardChangeClient} />);
+    });
+    await settle();
+    const status = container.querySelector<HTMLElement>('.rise > [role="status"][data-charge-state="PENDING"]')!;
+    expect(status).not.toBeNull();
+    expect(status.querySelector(".says.st-one")).not.toBeNull();
+    expect(status.querySelector(".says .spot.run")).not.toBeNull();
+    expect(status.querySelector("a.link")!.getAttribute("href")).toBe("/settings");
+    expect(container.querySelector(".st-form")).toBeNull();
   });
 
   it("CF1 (ui-1, tests-2): a RON subscription's agreement names its monthly total in RON, never in dollars", async () => {

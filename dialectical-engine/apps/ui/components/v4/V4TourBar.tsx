@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { I } from "@/components/ui/kit";
+import { noArrow } from "./V4MapUndoNote";
 
 /*
  * V4 screen review (owner picks 3 Nov 2026), dig-f18: while the changes tour runs, a small bar stays pinned (above the
@@ -28,22 +30,23 @@ export function V4TourBar(props: Readonly<{
     nextHadFocus.current = false;
     doneRef.current?.focus({ preventScroll: true });
   }, [hasNext]);
+  // The redesign: the tour's two buttons on one quiet row, "Next change" with its chevron drawn and "Done" outlined.
   return (
-    <div className="v4TourBar" role="group" aria-label={t(catalog, "v4.tour.label")}>
+    <div className="row g8 mp-sTour m4TourBar" role="group" aria-label={t(catalog, "v4.tour.label")}>
       {hasNext ? (
         <button
           ref={nextRef}
           type="button"
-          className="v4Btn v4BtnPrimary v4TourNext"
+          className="btn sm m4Btn m4BtnPrimary m4TourNext"
           onClick={() => {
             nextHadFocus.current = document.activeElement === nextRef.current;
             onNext();
           }}
         >
-          {t(catalog, "v4.tour.next")}
+          <span>{noArrow(t(catalog, "v4.tour.next"))}</span><I.right />
         </button>
       ) : null}
-      <button ref={doneRef} type="button" className="v4Btn v4TourDone" onClick={onDone}>{t(catalog, "v4.tour.done")}</button>
+      <button ref={doneRef} type="button" className="btn out sm m4Btn m4TourDone" onClick={onDone}>{t(catalog, "v4.tour.done")}</button>
     </div>
   );
 }

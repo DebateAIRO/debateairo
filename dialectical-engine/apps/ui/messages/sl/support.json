@@ -71,5 +71,12 @@
   "support.aiBanner": "Odgovori so ustvarjeni z UI, strojno berljivo označeni in so lahko napačni.",
   "support.cookiePreferences": "Piškotki, ki jih shranjujemo",
   "support.recoverAccount": "Obnovi račun",
-  "support.countryUnavailable": "Dialectical Engine v vaši državi še ni na voljo."
+  "support.countryUnavailable": "Dialectical Engine v vaši državi še ni na voljo.",
+  "support.docsGuide": "Dokumentacija, vodnik po izdelku",
+  "support.youAsked": "Vprašali ste:",
+  "support.viewSourceNamed": "Prikaži vir: {source}",
+  "support.helpUnavailableTitle": "Pomoči ni bilo mogoče naložiti.",
+  "support.helpUnavailableText": "Znova naložite stran in poskusite še enkrat.",
+  "support.writing": "Odgovor se piše",
+  "support.replyWaiting": "Čaka vas odgovor"
 }

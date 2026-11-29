@@ -1,21 +1,24 @@
 "use client";
 
-import Link from "next/link";
 import type { MouseEvent, ReactNode } from "react";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useTopBarLeaveGuard } from "@/components/TopBar";
+import type { MessageCatalog } from "@/lib/i18n/translate";
 import type { ReadingLevel } from "@/lib/v4/types";
-import { V4QuotaPill } from "./V4QuotaPill";
-import { V4AccountMenu, type V4HeaderSession } from "./V4AccountMenu";
-import { allMapsHref } from "./V4MapShelf";
-import { BetaBadge } from "@/components/BetaNotice";
+
+/** The page's own knowledge of the session, when it has one (the ask page learns it beside the page). */
+export type V4HeaderSession = "CHECKING" | "IN" | "OUT";
 
 /** Which of the header's pages the person is on: the ask page (and every page of a question), or "My questions". */
 export type V4HeaderPlace = "ask" | "questions";
 
 /*
+ * Since the redesign (28 Nov 2026) the header row below is the app's one top bar (components/TopBar.tsx); this component
+ * only draws a page's own extras and hands the page's brand handler to the bar (see its body). The notes that follow are
+ * the old header's history, kept for the rulings they record; the classes and sheets they name are gone.
+ *
  * V4 initial (spec "/v4", header everywhere): brand + badge to /v4 and the page's own extras.
  * V4 screen review (3 Nov 2026), ask-d6 A / ask-f5 / journey-f19: this is the V4 pages' one header row (the site's old top
- * bar steps back on them). It ends in the round account button (V4AccountMenu), whose menu also holds the classic-view
+ * bar steps back on them). It ended in the round account button (the old V4AccountMenu), whose menu also held the classic-view
  * link, once; the header itself shows no classic link any more.
  * The owner's answers of 5 Nov 2026:
  *  - The reading level is chosen only when asking and is kept for that debate, its digs and its report, so no header has a
@@ -27,7 +30,7 @@ export type V4HeaderPlace = "ask" | "questions";
  *  - Questions 14 B and 15: the quota shows as one round circle that fills as quota is used (V4QuotaPill.tsx), the
  *    fullest period the plan counts, at every screen size.
  *  - Question 15: on a phone the header is one row, the brand's mark (its name stays its accessible name), the circle and
- *    the round account button (app/v4/v4-base.css). Question 18 A (no "Write my report" in the top bar while the bottom
+ *    the round account button (the old app/v4/v4-base.css, retired with the redesign). Question 18 A (no "Write my report" in the top bar while the bottom
  *    bar shows it) is built in the map's own report item (useMapReport's `bottomShowsReport`, V4BottomStack's
  *    `onReportShown`); only the map page's wiring of the two remains (V4DebateClient, the start-step session's).
  * Design Document v2 (16 Nov 2026):
@@ -52,7 +55,7 @@ export function V4Header({
   linkLevel?: ReadingLevel | null;
   /** Accepted and unused (the 5 Nov reading-level ruling: the level is chosen only when asking). */
   onReadingLevel?: (level: ReadingLevel) => void;
-  /** journey-f19 / ask-f6: this page's classic view, offered once, in the account menu (null: none). */
+  /** Accepted and unused: the app's one account menu (TopBar) offers no classic view, and no page passes one. */
   classicHref?: string | null;
   /**
    * journey-f19: the quota share shows only on the ask, choosing and map pages. False on any other page (a public page's
@@ -77,40 +80,12 @@ export function V4Header({
    */
   onBrandClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }>) {
-  // ask-f16 with the wave-2 checks (4 Nov): the usage is read only for a signed-in person, and a page that knows the person
-  // is signed out reads nothing and holds nothing (they never get a circle). While the page is still checking, the circle's
-  // place is held from the first frame without reading, so a person who turns out signed in sees nothing jump; it closes
-  // at once if they are signed out (ask-f16: "close it quickly if that part does not come").
-  const quotaWanted = showQuota && (session === undefined || session === "IN");
-  const quotaHeld = showQuota && session === "CHECKING";
-  return (
-    <header className="v4Hdr">
-      <div className="v4HdrLead">
-        <Link href="/v4" className="v4HdrBrand" onClick={onBrandClick}>
-          {/* On a phone the wordmark is hidden on screen (v4-base.css) and stays the link's name; the mark shows there. */}
-          <span className="v4HdrMark" aria-hidden="true" />
-          <span className="v4HdrName">Dialectical <span className="v4HdrNameAccent">Engine</span></span>{" "}
-          <BetaBadge className="v4HdrBeta" />
-        </Link>
-        <nav className="v4HdrNav" aria-label={t(catalog, "v4.header.nav.label")}>
-          <Link href="/v4" className="v4HdrNavLink" aria-current={place === "ask" ? "page" : undefined} onClick={onBrandClick}>
-            {t(catalog, "v4.header.nav.ask")}
-          </Link>
-          {session === "OUT" || session === "CHECKING" ? null : (
-            <a href={allMapsHref()} className="v4HdrNavLink" aria-current={place === "questions" ? "page" : undefined}>
-              {t(catalog, "v4.maps.menu")}
-            </a>
-          )}
-          <a href="/help" className="v4HdrNavLink">{t(catalog, "v4.header.nav.how")}</a>
-        </nav>
-      </div>
-      <div className="v4HdrRight">
-        <V4QuotaPill catalog={catalog} wanted={quotaWanted} hold={quotaHeld} />
-        {children}
-        {/* ask-d6 A: the round account button ends the row. */}
-        <V4AccountMenu catalog={catalog} classicHref={classicHref} {...(session === undefined ? {} : { session })} />
-      </div>
-      {after}
-    </header>
-  );
+  // The redesign has one top bar for the whole app (components/TopBar.tsx): the wordmark, My questions, Library, Help, the
+  // quota ring, the Ask button and the account menu are all there now. What a V4 page still hands its header (a Report
+  // button, the report strip) is the page's own: it is drawn here, in the page, where the page's design puts it.
+  // The page's handler for the bar's links to it (the wordmark, Ask): the ask page asks before something is lost (Task 76c).
+  useTopBarLeaveGuard(onBrandClick);
+  void catalog; void classicHref; void showQuota; void session; void place;
+  if (children === undefined && after === undefined) return null;
+  return <div className="v4Extras">{children}{after}</div>;
 }

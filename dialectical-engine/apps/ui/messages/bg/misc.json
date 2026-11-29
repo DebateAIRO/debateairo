@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Какво би обърнало това",
   "misc.model.houseUnavailable": "Създателят не е посочен",
   "misc.model.noRecordedHouse": "За този аргумент няма данни за създателя на модела.",
-  "misc.scoring.unavailable": "Интерфейсът за оценяване не е достъпен."
+  "misc.scoring.unavailable": "Интерфейсът за оценяване не е достъпен.",
+  "misc.staff.onThisPage": "На тази страница",
+  "misc.staff.yourAccess": "Вашият достъп",
+  "misc.staff.whoMayBuy": "Кой може да купува",
+  "misc.staff.openBelow": "Отворено по-долу",
+  "misc.staff.queue": "Чакащи заявки, първо най-старите",
+  "misc.staff.auditEvent": "Събитие",
+  "misc.staff.auditWhen": "Кога",
+  "misc.staff.auditNotification": "Известие"
 }

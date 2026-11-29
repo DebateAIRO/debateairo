@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import owner from "../../packages/mail-templates/messages/en/owner.json";
@@ -9,12 +9,16 @@ describe("S04 review pass 1 contracts", () => {
     expect(Object.keys(owner).filter(key => key.startsWith("owner.threatReport."))).toEqual([]);
   });
 
-  it("has no S04 console CSS, and S02's closed block remains the stylesheet's end marker", () => {
-    const css = readFileSync(join(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-    expect(css).not.toMatch(/threatReports|S04 threat reports staff console/u);
-    const s02End = css.indexOf("/* === end consent-ui S02 === */");
-    expect(s02End).toBeGreaterThan(0);
-    expect(css.slice(s02End + "/* === end consent-ui S02 === */".length).trim()).toBe("");
+  it("has no S04 console CSS in any of the design's stylesheets", () => {
+    // The redesign (28 Nov 2026): app/globals.css and its delimited slice blocks are gone; the styles are the design's
+    // (app/design/*.css and every screen's sheet), and none of them styles the removed console.
+    const root = join(process.cwd(), "apps/ui/app/design");
+    const sheets = [...readdirSync(root).filter((name) => name.endsWith(".css")),
+      ...readdirSync(join(root, "screens")).filter((name) => name.endsWith(".css")).map((name) => `screens/${name}`)];
+    expect(sheets.length).toBeGreaterThan(10);
+    for (const name of sheets) {
+      expect(readFileSync(join(root, name), "utf8"), name).not.toMatch(/threatReports?|threat-report|S04 threat reports staff console/iu);
+    }
   });
 
   it("arms the S04 ask ceiling while ordinary proxy calls retain 30 seconds", async () => {

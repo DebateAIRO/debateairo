@@ -104,21 +104,23 @@ describe("debate text the first pass missed", () => {
       <SynthesisPanel {...view} proClaim="Aer mai curat." conClaim="Comerț mai slab." verdict="Interdicția parțială câștigă."
         sections={[{ title: "Key takeaways", items: ["Excepțiile contează."] }]} />
     );
-    expect([...page.querySelectorAll(".synthCardClaim")].map((e) => e.getAttribute("lang"))).toEqual(["ro", "ro"]);
-    expect(page.querySelector(".synthVerdictBody")?.getAttribute("lang")).toBe("ro");
-    expect(page.querySelector(".synthSectionList li")?.getAttribute("lang")).toBe("ro");
-    expect(page.querySelector(".synthSectionTitle")?.hasAttribute("lang")).toBe(false);
+    // The redesign (15-classic `answerRunning`) draws the verdict and the lists on the answer's slab; the empty
+    // "strongest pro / con" cards of the older two-sided format are gone, so their claims are not drawn.
+    expect(page.querySelector("[data-synthesis-verdict]")?.getAttribute("lang")).toBe("ro");
+    expect(page.querySelector("[data-verdict-body] + .stack li")?.getAttribute("lang")).toBe("ro");
+    expect(page.querySelector("[data-verdict-body] + .stack h3")?.hasAttribute("lang")).toBe(false);
+    expect(page.body.textContent).not.toContain("Aer mai curat.");
 
     const waiting = inRomanian(<SynthesisPanel {...view} proClaim="" conClaim="" verdict="" />);
-    expect(waiting.querySelector(".synthVerdictBody")?.hasAttribute("lang")).toBe(false);
-    expect(waiting.querySelector(".synthCardClaim")?.hasAttribute("lang")).toBe(false);
+    expect(waiting.querySelector("[data-verdict-body]")?.hasAttribute("lang")).toBe(false);
+    expect(waiting.querySelector("[data-verdict-body] [lang]")).toBeNull();
   });
 
   it("tags Split's rebuttal lines and reads a claim not yet arrived as loading", () => {
     const page = inRomanian(
       <DebateSplit root={ROOT} focusNodeId={ROOT.id} expanded={new Set()} onFocus={noop} onOpenNode={noop} onChallengeNode={noop} onToggleExpand={noop} />
     );
-    const [said, pending] = [...page.querySelectorAll(".splitRebuttalClaim")];
+    const [said, pending] = [...page.querySelectorAll(".cl-sp-subClaim")];
     expect(said?.textContent?.trim()).toBe("Comercianții pierd clienți.");
     expect(said?.getAttribute("lang")).toBe("ro");
     expect(pending?.textContent?.trim()).toBe(LOADING);
@@ -129,7 +131,7 @@ describe("debate text the first pass missed", () => {
     const page = inRomanian(
       <DebateSplit root={ROOT} focusNodeId="node:pending" expanded={new Set()} onFocus={noop} onOpenNode={noop} onChallengeNode={noop} onToggleExpand={noop} />
     );
-    const heading = page.querySelector(".splitFocusClaim");
+    const heading = page.querySelector(".cl-focus [data-split-focus-heading]");
     expect(heading?.textContent).toBe(LOADING);
     expect(heading?.getAttribute("aria-label")).toMatch(new RegExp(`: ${LOADING}$`, "u"));
     expect(heading?.hasAttribute("lang")).toBe(false);
@@ -137,7 +139,7 @@ describe("debate text the first pass missed", () => {
 
   it("tags the Map's readout", () => {
     const page = inRomanian(<DebateMap root={ROOT} onOpenSplit={noop} />);
-    expect(page.querySelector(".mapReadoutClaim")?.getAttribute("lang")).toBe("ro");
+    expect(page.querySelector("[data-reference-map-readout] h3")?.getAttribute("lang")).toBe("ro");
   });
 
   it("tags the drawers' model sentences", () => {
@@ -149,7 +151,7 @@ describe("debate text the first pass missed", () => {
       <NodeDetailDrawer node={node} v3={reviewed} token={null} onClose={noop} onFocusRecommendationNode={() => false}
         canFocusRecommendationNode={() => false} onQueued={noop} onError={noop} onAuthRejected={noop} debateChromeCatalog={debateChromeEnglish} />
     );
-    const reasons = [...nodeDrawer.querySelectorAll(".drawerFindingText")].find((e) => e.textContent === reviewed.review!.reasons.join(" "));
+    const reasons = [...nodeDrawer.querySelectorAll("[data-review-reasons]")].find((e) => e.textContent === reviewed.review!.reasons.join(" "));
     expect(reasons?.getAttribute("lang")).toBe("ro");
 
     const answerDrawer = inRomanian(
@@ -159,7 +161,7 @@ describe("debate text the first pass missed", () => {
         answerExport={{ available: false, reason: "LEDGER_DIGEST_PENDING", message: "Pending." }}
         catalog={miscEnglish} debateChromeCatalog={debateChromeEnglish} />
     );
-    const said = (text: string) => [...answerDrawer.querySelectorAll(".drawerFindingText")].find((e) => e.textContent === text);
+    const said = (text: string) => [...answerDrawer.querySelectorAll('[data-ai-generated="true"]')].find((e) => e.textContent === text);
     expect(said(answer.residual_objections[0]!)?.getAttribute("lang")).toBe("ro");
     expect(said(answer.reversal_point!)?.getAttribute("lang")).toBe("ro");
   });

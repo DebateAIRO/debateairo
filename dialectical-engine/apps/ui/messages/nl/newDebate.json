@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Een ander antwoord…",
   "newDebate.askText.otherLabel": "Uw eigen aanvullende toelichting",
   "newDebate.askText.matters": "Als de antwoorden in verschillende richtingen wijzen, vind ik het belangrijkst: {matters}",
-  "newDebate.freePublicNotice": "Met het gratis abonnement zijn uw vraag en het bijbehorende debat openbaar. Neem geen persoonsgegevens op."
+  "newDebate.freePublicNotice": "Met het gratis abonnement zijn uw vraag en het bijbehorende debat openbaar. Neem geen persoonsgegevens op.",
+  "newDebate.redirectingToLogIn": "U wordt naar de aanmeldpagina gebracht…",
+  "newDebate.continueToLogIn": "Doorgaan naar aanmelden"
 }

@@ -985,5 +985,15 @@
   "v4.digPaths.overlapCombine": "Gabungkan",
   "v4.digPaths.keepApart": "Biarkan terpisah",
   "v4.digPaths.full": "Satu penelusuran menelusuri hingga 7 jalur. Gabungkan dua pilihan Anda, atau hapus satu.",
-  "v4.digPaths.ownTooLong": "Pandangan Anda terlalu panjang untuk satu jalur. Tulis kurang dari 1.000 karakter."
+  "v4.digPaths.ownTooLong": "Pandangan Anda terlalu panjang untuk satu jalur. Tulis kurang dari 1.000 karakter.",
+  "v4.report.onThisPage": "Di halaman ini",
+  "v4.report.asideLabel": "Laporan ini",
+  "v4.investigation.versionWrittenLine": "Versi {n}, ditulis {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Hingga {percent}% dari kuota hari ini. Anda masih dapat menyelesaikan laporan Anda.",
+  "v4.dig.shareLine.PERSON_WEEK": "Hingga {percent}% dari kuota minggu ini. Anda masih dapat menyelesaikan laporan Anda.",
+  "v4.dig.shareLine.PERSON_MONTH": "Hingga {percent}% dari kuota bulan ini. Anda masih dapat menyelesaikan laporan Anda.",
+  "v4.public.ownKnowledge": "Dari pengetahuan AI sendiri, diperiksa oleh AI kedua",
+  "v4.public.signedOut.logIn": "Masuk",
+  "v4.public.source.opens": "Dibuka di tab baru",
+  "v4.public.openQuestions": "Pertanyaan terbuka"
 }

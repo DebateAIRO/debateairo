@@ -2,6 +2,7 @@
 
 import type { CarryOnPart, RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { pauseOfRun } from "@/lib/v4/monthPause";
 import { waitStateOfRun } from "@/lib/v4/stateWords";
 import type { V4Map, V4Selection } from "@/lib/v4/types";
@@ -50,15 +51,21 @@ export function V4RunRoot(props: Readonly<{
   pauseFocusAfter?: () => HTMLElement | null;
 }>) {
   const { map, run, catalog, locale } = props;
-  const carryOn = map === null ? null : <V4MapCarryOnLine map={map} part={props.carryOn} free={props.free} catalog={catalog} />;
-  if (run === null) return carryOn === null ? null : <div className="v4RunRoot" data-run-root="">{carryOn}</div>;
+  // Task 61's rule (V4MapCarryOnLine): the line shows only once built, on a map whose box was ticked, with the running part.
+  const showsCarryOn = map !== null && CARRY_ON_BUILT && map.carryOnToReport === true && props.carryOn !== null;
+  const carryOn = !showsCarryOn ? null : <V4MapCarryOnLine map={map} part={props.carryOn} free={props.free} catalog={catalog} />;
+  if (run === null) return carryOn === null ? null : <div className="stack g8 mp-sRunRoot m4RunRoot" data-run-root="">{carryOn}</div>;
   const pause = pauseOfRun(run);
   const pending = map?.pending === true;
   const running = runIsRunning(run);
   const paths = props.layout === "phone" && map !== null ? map.paths : [];
   return (
-    <div className="v4RunRoot" data-run-root="">
-      {pending ? <p className="v4RunChoosing" role="status">{t(catalog, "v4.paths.choosing")}</p> : null}
+    <div className="stack g12 mp-sRunRoot m4RunRoot" data-run-root="">
+      {pending ? (
+        <p className="state run mp-sChoosing m4RunChoosing" role="status">
+          <i aria-hidden="true" /><span>{t(catalog, "v4.paths.choosing")}</span>
+        </p>
+      ) : null}
       {pending ? carryOn : null}
       {pause !== null ? (
         <>
@@ -67,30 +74,32 @@ export function V4RunRoot(props: Readonly<{
             pause={pause}
             catalog={catalog}
             locale={locale}
+            look="page"
             {...(props.pauseFocusAfter === undefined ? {} : { focusAfter: props.pauseFocusAfter })}
           />
           {/* Review of Tasks 60-62: what the waiting card carries at its foot stays with the block that stands in its place, as on
               the paused screen it replaced: the lost-touch line (wait-f19). Task 76j (the owner's answer 12 B, 5 Nov): "Open in
               the classic view" is in the header's account menu only, so neither this block nor the waiting card draws it. */}
-          {props.reconnecting ? <p className="v4WaitReconnect v4Muted" data-wait-reconnecting="">{t(catalog, "v4.debate.reconnecting")}</p> : null}
+          {props.reconnecting ? <p className="sm t2 m4WaitReconnect m4Muted" data-wait-reconnecting="">{t(catalog, "v4.debate.reconnecting")}</p> : null}
         </>
       ) : (
         <V4WaitCard
           state={waitStateOfRun(run)}
-          variant="inline"
+          variant="card"
           startedAt={props.startedAt}
           reconnecting={props.reconnecting}
+          // MapRunning: the carry-on line sits at the waiting card's foot, under a rule.
+          foot={pending ? null : carryOn}
           catalog={catalog}
           locale={locale}
         />
       )}
-      {pending ? null : carryOn}
       {paths.length === 0 ? null : (
-        <section className="v4RunPhonePaths" aria-labelledby="v4-run-your-paths">
-          <h3 className="v4PanelH3" id="v4-run-your-paths">{t(catalog, "v4.paths.yourPaths")}</h3>
-          <ul className="v4RunPhoneRows">
+        <section className="stack g12 m4RunPhonePaths" aria-labelledby="v4-run-your-paths">
+          <h3 className="h-sec m4PanelH3" id="v4-run-your-paths">{t(catalog, "v4.paths.yourPaths")}</h3>
+          <ul className="cards mp-phList m4RunPhoneRows">
             {paths.map((path) => (
-              <li key={path.id} className="v4RunPhoneRow">
+              <li key={path.id} className="m4RunPhoneRow">
                 <V4PathCard
                   path={path}
                   selected={props.selected === `path:${path.id}`}

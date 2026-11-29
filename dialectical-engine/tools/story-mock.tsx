@@ -37,7 +37,7 @@ import publicRomanian from "../apps/ui/messages/ro/public.json" with { type: "js
  * argued in Romanian: the page around the panel in English, the panel, its
  * labels and buttons included, in Romanian (spec §14.3), and the REAL offer to
  * show the page in Romanian. Each preview is an iframe holding the whole of the
- * site's stylesheet (app/globals.css) and the panel inside the real
+ * site's stylesheets (app/design/, as the root layout loads them) and the panel inside the real
  * .debateView column, under a stand-in header and the real AI notice, so what
  * the owner sees is what the page will show, and the phone previews get the
  * phone breakpoints. The vendored fonts are inlined when they are present. The
@@ -76,7 +76,15 @@ const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../apps/ui");
 const uiRequire = createRequire(resolve(appRoot, "package.json"));
 const { createElement } = uiRequire("react") as typeof import("react");
 const { renderToStaticMarkup } = uiRequire("react-dom/server") as typeof import("react-dom/server");
-const siteCss = readFileSync(resolve(appRoot, "app/globals.css"), "utf8");
+// The redesign (28 Nov 2026) replaced app/globals.css with the design's stylesheets: the previews carry them in the order
+// the root layout loads them (app/layout.tsx), so the panel is drawn by the site's own rules.
+const SITE_STYLESHEETS = [
+  "tokens.css", "app.css", "base.css", "shell.css",
+  "screens/10-ask.css", "screens/12-map.css", "screens/15-classic.css", "screens/18-public-help.css",
+  "screens/20-lists-report.css", "screens/22-report.css", "screens/25-gates.css", "screens/30-auth.css",
+  "screens/40-settings.css", "screens/45-plans.css", "screens/50-legal.css", "screens/60-staff.css", "screens/70-consent.css"
+] as const;
+const siteCss = SITE_STYLESHEETS.map((name) => readFileSync(resolve(appRoot, "app/design", name), "utf8")).join("\n");
 
 function tokenBlock(selector: RegExp): string {
   const lines = siteCss.split("\n");
@@ -86,9 +94,9 @@ function tokenBlock(selector: RegExp): string {
   return lines.slice(start, end + 1).join("\n");
 }
 
-// The panel's own styles must be in the stylesheet the previews carry.
-if (!siteCss.includes("/* === verdict-story === */") || !siteCss.includes("/* === end verdict-story === */")) {
-  throw new Error("STORY_MOCK_CSS_MISSING: the verdict-story block is not in app/globals.css");
+// The panel's own styles must be in the stylesheet the previews carry: the design's answer slab (15-classic.css .cl-ans).
+if (!/\.cl-ans\b[^{]*\{/u.test(siteCss)) {
+  throw new Error("STORY_MOCK_CSS_MISSING: the story panel's rules (.cl-ans) are not in app/design/screens/15-classic.css");
 }
 
 // Only the faces the panel uses: the sans at 400 and 700 (the browser draws the panel's 600 with the

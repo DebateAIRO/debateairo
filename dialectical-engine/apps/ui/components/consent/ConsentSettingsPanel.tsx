@@ -3,6 +3,7 @@
 import { requestPreferences } from "../../lib/consent";
 import { t } from "@/lib/i18n/translate";
 import { useConsentCatalog } from "./useConsentCatalog";
+import { Sec } from "@/components/settings/SettingsFrame";
 
 /**
  * Settings → Privacy (S01-R21): one panel, one button, and the promise the 10b
@@ -34,28 +35,20 @@ import { useConsentCatalog } from "./useConsentCatalog";
  */
 export function ConsentSettingsPanel() {
   const catalog = useConsentCatalog();
+  // The design's Privacy (40-settings `privacy`): a section with a blue tile (we are telling), one sentence, one button.
   return (
-    <section aria-labelledby="consent-privacy-heading">
-      <div className="setSectionHead">
-        <h2 className="setSectionTitle" id="consent-privacy-heading">
-          {t(catalog, "consent.settings.title")}
-        </h2>
-        <p className="setSectionHint">
-          {t(catalog, "consent.settings.hint")}
-        </p>
-      </div>
-      <div className="setList">
-        <button
-          type="button"
-          className="setBtn"
-          // The opener travels with the request so the shared modal helper can
-          // return focus to this button when the card closes (S01-R18). It is
-          // carried, never consulted: it is not a discriminator of behaviour.
-          onClick={(event) => requestPreferences(event.currentTarget)}
-        >
-          {t(catalog, "consent.settings.button")}
-        </button>
-      </div>
-    </section>
+    <Sec id="privacy" title={t(catalog, "consent.settings.title")} icon="eye" kind="tell" headingId="consent-privacy-heading">
+      <p className="t2 read">{t(catalog, "consent.settings.hint")}</p>
+      <button
+        type="button"
+        className="btn out"
+        // The opener travels with the request so the shared modal helper can
+        // return focus to this button when the card closes (S01-R18). It is
+        // carried, never consulted: it is not a discriminator of behaviour.
+        onClick={(event) => requestPreferences(event.currentTarget)}
+      >
+        {t(catalog, "consent.settings.button")}
+      </button>
+    </Sec>
   );
 }

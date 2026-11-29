@@ -74,8 +74,8 @@ describe.each([1600, 800] as const)("B3 at %ipx: a path fills in while its dots 
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(width, runId);
-    const card = (): HTMLElement => page().querySelector<HTMLElement>(".v4DebMapCol [data-path-card='b2']")!;
-    const dots = card().querySelector<HTMLElement>(".v4PathDotsBtn");
+    const card = (): HTMLElement => page().querySelector<HTMLElement>(".m4DebMapCol [data-path-card='b2']")!;
+    const dots = card().querySelector<HTMLElement>(".m4PathDotsBtn");
     expect(dots, "the path's dots are a button beside its card").not.toBeNull();
     act(() => dots!.focus());
     harness.run = runRead(runId, [2]);
@@ -83,9 +83,9 @@ describe.each([1600, 800] as const)("B3 at %ipx: a path fills in while its dots 
     await settle();
     await advance(FOCUS_GUARD_SETTLE_MS + 20);
     await settle();
-    expect(card().querySelector(".v4PathDotsBtn")).toBeNull();
+    expect(card().querySelector(".m4PathDotsBtn")).toBeNull();
     const now = document.activeElement as HTMLElement | null;
-    expect(now?.className, `focus is on ${now?.getAttribute("data-row") ?? "?"}`).toContain("v4PathCardMain");
-    expect(now).toBe(card().querySelector(".v4PathCardMain"));
+    expect(now?.className, `focus is on ${now?.getAttribute("data-row") ?? "?"}`).toContain("m4PathCardMain");
+    expect(now).toBe(card().querySelector(".m4PathCardMain"));
   });
 });

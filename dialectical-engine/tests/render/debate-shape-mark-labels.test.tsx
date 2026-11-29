@@ -101,12 +101,12 @@ describe("debate shape P2c — the shape marks in the drawers", () => {
     const drawer = honestyDrawer(SHAPED);
     const merge = words("debateChrome.condition.mapMergeFallback");
     const scrutiny = words("debateChrome.condition.scrutinyExtended");
-    const chips = [...drawer.querySelectorAll<HTMLElement>(".roleChip")].map((chip) => chip.textContent);
+    const chips = [...drawer.querySelectorAll<HTMLElement>("[data-mark-chip]")].map((chip) => chip.textContent);
     expect(chips).toContain(merge);
     expect(chips).toContain(scrutiny);
     expect(chips).toContain(words("debateChrome.condition.answersFilled"));
     // Each shape record's line is its label and nothing else: no scope, subject, reason or lift path.
-    const items = [...drawer.querySelectorAll<HTMLElement>("li.drawerFindingItem")];
+    const items = [...drawer.querySelectorAll<HTMLElement>("li[data-honesty-item]")];
     for (const label of [merge, scrutiny]) {
       const item = items.find((candidate) => (candidate.textContent ?? "").includes(label));
       expect(item?.textContent?.trim(), label).toBe(label);
@@ -134,7 +134,7 @@ describe("debate shape P2c — the shape marks in the drawers", () => {
     });
     const list = honestyDrawer(many).querySelector(`ul[aria-label="${miscEn["misc.answerHonesty.namedConditionMarks"]!}"]`);
     expect(list).not.toBeNull();
-    const items = [...list!.querySelectorAll<HTMLElement>("li.drawerFindingItem")].map((item) => item.textContent?.trim() ?? "");
+    const items = [...list!.querySelectorAll<HTMLElement>("li[data-honesty-item]")].map((item) => item.textContent?.trim() ?? "");
     const scrutiny = words("debateChrome.condition.scrutinyExtended");
     const merge = words("debateChrome.condition.mapMergeFallback");
     expect(items.filter((text) => text === scrutiny)).toHaveLength(1);
@@ -164,7 +164,6 @@ describe("debate shape P2c — the shape marks in the drawers", () => {
     expect(pills).toHaveLength(DEBATE_SHAPE_MARKS.length + 1);
     for (const pill of pills.slice(0, DEBATE_SHAPE_MARKS.length)) {
       expect(pill.getAttribute("data-mark")).toBe("neutral");
-      expect(pill.classList.contains("neutral")).toBe(true);
       expect(pill.hasAttribute("title")).toBe(false);
     }
     expect(pills.map((pill) => pill.textContent)).toContain(words("debateChrome.condition.scrutinyExtended"));

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { V4BottomStack } from "../../apps/ui/components/v4/V4BottomStack.js";
-import { V4UndoNotes } from "../../apps/ui/components/v4/V4UndoNote.js";
+import { V4MapUndoNotes as V4UndoNotes } from "../../apps/ui/components/v4/V4MapUndoNote.js";
 import { FOCUS_GUARD_SETTLE_MS } from "../../apps/ui/lib/focusGuard.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
@@ -49,7 +49,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const heading = (): HTMLElement | null => panel()?.querySelector<HTMLElement>(".v4PanelH2") ?? null;
+const heading = (): HTMLElement | null => panel()?.querySelector<HTMLElement>(".m4PanelH2") ?? null;
 
 /** A keyboard press, then the page's reads and the guard's wait. */
 async function press(button: HTMLElement): Promise<void> {
@@ -124,11 +124,11 @@ async function twoDigsFinish(): Promise<void> {
 describe("V4B-F1: \"Hide this\" on \"What your digs did\"", () => {
   it("the news line goes; focus is held in the section, right above its results", async () => {
     await twoDigsFinish();
-    const section = page().querySelector<HTMLElement>(".v4DigsDid")!;
+    const section = page().querySelector<HTMLElement>(".m4DigsDid")!;
     await press(buttonNamed(CATALOG["v4.changes.dismiss"]!, section));
-    expect(page().querySelector(".v4DigsDidNews")).toBeNull();
+    expect(page().querySelector(".m4DigsDidNews")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement).toBe(page().querySelector(".v4DigsDid"));
+    expect(document.activeElement).toBe(page().querySelector(".m4DigsDid"));
   });
 
   it("with no results under it the whole section goes; focus goes to the map's question card, right after it", async () => {
@@ -142,20 +142,20 @@ describe("V4B-F1: \"Hide this\" on \"What your digs did\"", () => {
     harness.digView = (link) => doneDig(link, null as unknown as PathRewrite);
     await advance(15_100);
     await settle(200);
-    const section = page().querySelector<HTMLElement>(".v4DigsDid")!;
-    expect(section.querySelector(".v4DigsDidList")).toBeNull();
+    const section = page().querySelector<HTMLElement>(".m4DigsDid")!;
+    expect(section.querySelector(".m4DigsDidList")).toBeNull();
     await press(buttonNamed(CATALOG["v4.changes.dismiss"]!, section));
-    expect(page().querySelector(".v4DigsDid")).toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4DebMapCol .v4MapRoot"));
+    expect(page().querySelector(".m4DigsDid")).toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4DebMapCol .m4MapRoot"));
   });
 });
 
 describe("V4B-F2 / V4A-13: the ready note's ✕", () => {
   it("the note goes; focus goes to the panel heading, not the empty bottom stack", async () => {
     await twoDigsFinish();
-    const note = page().querySelector<HTMLElement>(".v4ReadyNote")!;
-    await press(note.querySelector<HTMLElement>(".v4ReadyNoteClose")!);
-    expect(page().querySelector(".v4ReadyNote")).toBeNull();
+    const note = page().querySelector<HTMLElement>(".m4ReadyNote")!;
+    await press(note.querySelector<HTMLElement>(".m4ReadyNoteClose")!);
+    expect(page().querySelector(".m4ReadyNote")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(heading());
   });
@@ -171,9 +171,9 @@ describe("V4C-4: the dig note's Close", () => {
     await advance(DIG_UNDO_MS + 100);
     await act(async () => answer({ kind: "STARTED", runId: crypto.randomUUID() }));
     await settle();
-    const note = page().querySelector<HTMLElement>(".v4Undo")!;
+    const note = page().querySelector<HTMLElement>(".m4Undo")!;
     await press(buttonNamed(CATALOG["v4.dig.close"]!, note));
-    expect(page().querySelector(".v4Undo")).toBeNull();
+    expect(page().querySelector(".m4Undo")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(heading());
   });
@@ -202,11 +202,11 @@ describe("V4B-F3: the phone's \"Good time to write your report\" ×", () => {
     const view = mount(
       <V4BottomStack phone notes={null} tray={null} goodTime reportHref="/v4/debate/x/report" job={{ kind: "none" }} catalog={CATALOG} />
     );
-    await press(view.querySelector<HTMLElement>(".v4StackGoodClose")!);
-    expect(view.querySelector(".v4StackGoodTime")).toBeNull();
-    expect(document.activeElement).toBe(view.querySelector(".v4StackTop"));
+    await press(view.querySelector<HTMLElement>(".m4StackGoodClose")!);
+    expect(view.querySelector(".m4StackGoodTime")).toBeNull();
+    expect(document.activeElement).toBe(view.querySelector(".m4StackTop"));
     // Tab goes on from where × was: the bar's Map button.
-    expect(tab()).toBe(view.querySelector(".v4DebPhoneMap"));
+    expect(tab()).toBe(view.querySelector(".m4DebPhoneMap"));
   });
 });
 
@@ -216,9 +216,9 @@ describe("outside the list: \"+N more starting\" opens the older lines", () => {
       key: at, render: () => <p className="line"><button type="button">Undo {at + 1}</button></p>
     }));
     const view = mount(<V4UndoNotes items={items} max={3} moreLabel={(count) => `+${count} more`} />);
-    await press(view.querySelector<HTMLElement>(".v4UndoMore")!);
+    await press(view.querySelector<HTMLElement>(".m4UndoMore")!);
     expect(view.querySelectorAll(".line")).toHaveLength(4);
-    expect(document.activeElement).toBe(view.querySelector(".v4UndoNotes"));
+    expect(document.activeElement).toBe(view.querySelector(".m4UndoNotes"));
     // Tab goes on from where the button was: to the first of the lines it opened.
     expect(tab()!.textContent).toBe("Undo 1");
   });

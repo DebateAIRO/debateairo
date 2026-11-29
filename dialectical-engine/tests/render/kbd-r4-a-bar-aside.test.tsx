@@ -12,7 +12,7 @@ import {
 
 /*
  * Keyboard audit round 4 (2026-11-12), A6: step 2's rule "a text box has focus, so the pinned bar steps into the page"
- * (read-f9, .v4StartBar--aside) counts text entry only: a text input or a textarea, never a check box, and never anything
+ * (read-f9, .a4StartBar--aside) counts text entry only: a text input or a textarea, never a check box, and never anything
  * inside the bar itself (its carry-on box would un-pin the bar under the focused box). The harness is v4-start-undo's (the
  * real page on a computer; the session, the consent and the server stood in). Every figure and text is made up.
  */
@@ -200,16 +200,16 @@ async function key(target: EventTarget, init: KeyboardEventInit): Promise<void> 
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4AskJust")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4StartBarJust");
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4AskJust")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const noteText = (): string => note()?.querySelector(".v4UndoText")?.textContent ?? "";
 const undoButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo .v4UndoBtn");
-const firstCard = (): HTMLElement => host!.querySelector<HTMLElement>(".v4MapRoot")!;
+const firstCard = (): HTMLElement => host!.querySelector<HTMLElement>(".m4MapRoot")!;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const before = (first: Element, second: Element): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -217,7 +217,7 @@ const before = (first: Element, second: Element): boolean => (first.compareDocum
 async function toStepTwo(): Promise<HTMLDivElement> {
   const page = await mount();
   await click(nextButton());
-  expect(host!.querySelector(".v4AskReadTitle")).not.toBeNull();
+  expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
   return page;
 }
 
@@ -251,7 +251,7 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -269,14 +269,14 @@ function placeCards(): void {
   Object.defineProperty(Element.prototype, "getBoundingClientRect", {
     configurable: true, writable: true,
     value(this: Element) {
-      const rect = this.matches(".v4AskCard") ? CARD_RECT : this.matches(".v4MapRoot") ? FIRST_CARD_RECT : { left: 0, top: 0, width: 0, height: 0 };
+      const rect = this.matches(".a4AskCard") ? CARD_RECT : this.matches(".m4MapRoot") ? FIRST_CARD_RECT : { left: 0, top: 0, width: 0, height: 0 };
       return { ...rect, x: rect.left, y: rect.top, right: rect.left + rect.width, bottom: rect.top + rect.height, toJSON: () => rect };
     }
   });
 }
 
 
-const bar = (): HTMLElement => host!.querySelector<HTMLElement>(".v4StartBar")!;
+const bar = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartBar")!;
 async function focusOn(element: HTMLElement): Promise<void> {
   await act(async () => element.focus());
   await settle();
@@ -286,16 +286,16 @@ describe("A6: only text entry moves the bar into the page", () => {
   it("the question box does; the bar's carry-on box and Start do not", async () => {
     await toStepTwo();
     await toReady();
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(false);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
     await focusOn(box());
-    expect(bar().classList.contains("v4StartBar--aside"), "the question box").toBe(true);
-    const carry = host!.querySelector<HTMLInputElement>(".v4StartBarCarryOn input");
+    expect(bar().classList.contains("a4StartBar--aside"), "the question box").toBe(true);
+    const carry = host!.querySelector<HTMLInputElement>(".a4StartBarCarryOn input");
     expect(carry, "the carry-on box is offered").not.toBeNull();
     await focusOn(carry!);
     expect(document.activeElement).toBe(carry);
-    expect(bar().classList.contains("v4StartBar--aside"), "the carry-on check box").toBe(false);
+    expect(bar().classList.contains("a4StartBar--aside"), "the carry-on check box").toBe(false);
     await focusOn(startButton());
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(false);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
   });
 
   it("a check box or radio button elsewhere on step 2 does not either", async () => {
@@ -305,16 +305,16 @@ describe("A6: only text entry moves the bar into the page", () => {
       // A made-up control in the card (the rule reads the focused element's kind, wherever it is on step 2).
       const extra = document.createElement("input");
       extra.type = type;
-      host!.querySelector(".v4AskCard")!.append(extra);
+      host!.querySelector(".a4AskCard")!.append(extra);
       await focusOn(extra);
-      expect(bar().classList.contains("v4StartBar--aside"), type).toBe(false);
+      expect(bar().classList.contains("a4StartBar--aside"), type).toBe(false);
       extra.remove();
     }
     const text = document.createElement("input");
     text.type = "text";
-    host!.querySelector(".v4AskCard")!.append(text);
+    host!.querySelector(".a4AskCard")!.append(text);
     await focusOn(text);
-    expect(bar().classList.contains("v4StartBar--aside"), "a text input").toBe(true);
+    expect(bar().classList.contains("a4StartBar--aside"), "a text input").toBe(true);
     text.remove();
   });
 });

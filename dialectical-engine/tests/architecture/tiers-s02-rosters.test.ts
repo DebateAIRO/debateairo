@@ -229,14 +229,10 @@ describe("S02 tier roster architecture", () => {
     const expectedFiles: Record<string, string[]> = {
       "gpt-5.6-luna": ["packages/contract/src/plan-tiers.ts"],
       "claude-sonnet-5": ["packages/contract/src/plan-tiers.ts"],
-      "gpt-5.6-sol": [
-        "apps/ui/components/landing/cards.ts",
-        "packages/contract/src/plan-tiers.ts"
-      ],
-      "claude-opus-5": [
-        "apps/ui/components/landing/cards.ts",
-        "packages/contract/src/plan-tiers.ts"
-      ],
+      // The landing's hand-made sample exchange (components/landing/cards.ts) named two of them; the landing of
+      // 2026-11-27 (build/landing) shows no sample exchange, so only the declaration is left.
+      "gpt-5.6-sol": ["packages/contract/src/plan-tiers.ts"],
+      "claude-opus-5": ["packages/contract/src/plan-tiers.ts"],
       "grok-4.7-build": ["packages/contract/src/plan-tiers.ts"]
     };
 

@@ -25,7 +25,8 @@ describe("the owner's story mock (look first, then wire)", () => {
     // Each preview is a whole document inside its iframe's escaped srcdoc attribute; the page is the English reader's.
     expect(html.match(/srcDoc="&lt;!doctype html&gt;&lt;html lang=&quot;en&quot; data-mode=&quot;chamber&quot;&gt;/gi)).toHaveLength(4);
     expect(html.match(/srcDoc="&lt;!doctype html&gt;&lt;html lang=&quot;en&quot; data-mode=&quot;terracotta&quot;&gt;/gi)).toHaveLength(13);
-    expect(html).toContain("/* === verdict-story === */");
+    // The previews carry the design's stylesheets (app/design/), the story panel's answer slab among them.
+    expect(html).toMatch(/\.cl-ans\b[^{]*\{/u);
     expect(html).toContain("Ar trebui să ne mutăm cu familia din București la Cluj");
     // R2: the panel is Romanian (the question's language) under an English page, and says no engine words.
     expect(html).toContain("lang=&quot;ro&quot; dir=&quot;ltr&quot; data-story-status=&quot;READY&quot;");
@@ -35,7 +36,8 @@ describe("the owner's story mock (look first, then wire)", () => {
     expect(html).not.toContain("Point numbers like P5");
     expect(html).not.toContain("Rezumatul prezintă ca sigur");
     // The offer, in English, twice (desktop and phone), naming Romanian in its own words.
-    expect(html.match(/class=&quot;languageOffer&quot;/g)).toHaveLength(2);
+    // The redesign draws the offer as a notice (25-gates offer), marked data-part="language-offer".
+    expect(html.match(/data-part=&quot;language-offer&quot;/g)).toHaveLength(2);
     expect(html).toContain("This debate is in Romanian (&lt;bdi lang=&quot;ro&quot;&gt;Română&lt;/bdi&gt;).");
     expect(html).not.toMatch(/<\s*script\b|https?:\/\//iu);
     // Task M6: the floor answer, in the strip (Romanian) and in the page's own verdict card (English), never "Components-only".

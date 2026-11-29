@@ -193,12 +193,12 @@ async function press(target: Element): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4StartBarJust");
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 
@@ -240,13 +240,13 @@ async function type(field: HTMLTextAreaElement | HTMLInputElement, text: string)
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
 
 async function undo(): Promise<void> {
-  await click(host!.querySelector(".v4StartTools .v4StartUndo")!);
+  await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
 }
 
 describe("the answers live in the question box (read-d3, chat-one-place-for-answers, answer Q4)", () => {
@@ -255,7 +255,7 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
     await tap("The north.");
     expect(box().value).toBe(NORTH);
     await toReady();
-    const suggestion = [...host!.querySelectorAll(".v4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
+    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
     await click(buttonNamed("Combine", suggestion)!);
     expect(server.combines).toHaveLength(1);
     await act(async () => {
@@ -324,7 +324,7 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
     expect(page.querySelector(".v4AskSent")).toBeNull();
     expect(page.textContent).not.toMatch(/what matters most|pull in different directions/iu);
     expect(page.querySelector('[id$="-matters"]')).toBeNull();
-    const heading = page.querySelector(".v4AskCard h2")!;
+    const heading = page.querySelector(".a4AskCard .a4AskSubTitle")!;
     expect(heading.textContent).toContain(CATALOG["v4.read.optionalTitle"]);
     expect(heading.nextElementSibling?.textContent).toBe(HONEST);
     await tap("The north.");
@@ -358,9 +358,9 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
   it("the title's hint; two ticked put '2 picked' with Combine and Keep apart in the foot, above Start; Combine asks for one question", async () => {
     await toStepTwo();
     await toReady();
-    expect(host!.querySelector(".v4StartCardHint")?.textContent).toBe("5 paths · most important first · tick two to combine them");
+    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("5 paths, most important first, tick two to combine them");
     const tick = (n: number): HTMLInputElement => rows()[n - 1]!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    const line = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4StartBar .v4StartCombineBar");
+    const line = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4StartBar .a4StartCombineBar");
     expect(rows().every((row) => row.querySelector('input[type="checkbox"]') !== null)).toBe(true);
     expect(line()).toBeNull();
     // One ticked is only a tick, as the design draws it: no line until a second is ticked.
@@ -368,7 +368,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(line()).toBeNull();
     await click(tick(2));
     // This room's made-up shares: five paths about 12%, four about 10%.
-    expect(line()!.querySelector(".v4StartCombineBarLine")?.textContent).toBe("2 picked · Combining frees 1 path (about 2% of today).");
+    expect(line()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 2% of today).");
     expect(line()!.compareDocumentPosition(startButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Keep apart: nothing asked, nothing ticked, five rows.
     await click(buttonNamed("Keep apart", line()!)!);
@@ -384,8 +384,8 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(server.combines).toHaveLength(1);
     expect(line()).toBeNull();
     expect(rows().filter((row) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked)).toEqual([]);
-    expect(host!.querySelector(".v4StartCardHint")?.textContent).toBe("4 paths · most important first · tick two to combine them");
-    expect(document.activeElement).toBe(rows()[0]!.querySelector(".v4StartRowButton"));
+    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("4 paths, most important first, tick two to combine them");
+    expect(document.activeElement).toBe(rows()[0]!.querySelector(".a4StartRowButton"));
   });
 });
 
@@ -396,7 +396,7 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
     const page = await toStepTwo();
     const status = [...page.querySelectorAll('[role="status"]')].filter((one) => one.textContent === NO_QUESTIONS);
     expect(status).toHaveLength(1);
-    expect(page.querySelector(".v4AskCard h2")).toBeNull();
+    expect(page.querySelector(".a4AskCard .a4AskSubTitle")).toBeNull();
     expect(page.textContent).not.toContain(FREE_JOINED);
     expect(page.textContent).not.toContain(HONEST);
   });
@@ -406,11 +406,11 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
     const page = await toStepTwo();
     const line = [...page.querySelectorAll("p")].find((one) => one.textContent === FREE_JOINED)!;
     expect(line).toBeDefined();
-    const lastQuestion = [...page.querySelectorAll('.v4AskBlock[role="group"]')].at(-1)!;
+    const lastQuestion = [...page.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
     expect(lastQuestion.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(page.querySelector(".v4StartCard")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(page.querySelector(".a4StartCard")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The card says no Free line of its own while the questions show (choose-f15).
-    expect(page.querySelector(".v4StartCard")!.textContent).not.toContain("Free looks into");
+    expect(page.querySelector(".a4StartCard")!.textContent).not.toContain("Free looks into");
   });
 
   it("read-f8: no Free line while the questions are still being read", async () => {
@@ -429,7 +429,7 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
       purpose: { text: "What do you want it for?", answers: ["To vote", "To teach"] } });
     const page = await toStepTwo();
     expect(page.textContent).not.toContain("Free:");
-    expect(page.querySelector(".v4StartBar .v4AskMode")).not.toBeNull();
+    expect(page.querySelector(".a4StartBar .a4AskMode")).not.toBeNull();
     for (const name of ["North", "Soon", "Public", "Large", "To vote"]) await tap(name);
     for (const name of ["North", "Soon", "Public", "Large", "To vote"]) expect(buttonNamed(name, page)!.getAttribute("aria-pressed")).toBe("true");
     expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(5);
@@ -477,7 +477,7 @@ describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and 
     const page = await toStepTwo();
     expect(page.textContent).not.toContain("This question uses about");
     expect([...page.querySelectorAll("p")].filter((one) => /about \d+% of (today|this month)/u.test(one.textContent ?? ""))).toHaveLength(1);
-    expect(page.querySelector(".v4StartBarShare")?.textContent).toContain("about 12% of today");
+    expect(page.querySelector(".a4StartBarShare")?.textContent).toContain("about 12% of today");
   });
 
   it("step 1 says the share of the room's default width", async () => {
@@ -493,7 +493,7 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
     await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     const dialogs = document.querySelectorAll('[data-dialog="question-language"]');
     expect(dialogs).toHaveLength(1);
-    expect(dialogs[0]!.querySelector(".questionLanguageEdit")?.textContent).toBe("Edit my question");
+    expect(dialogs[0]!.querySelector('[data-part="edit"]')?.textContent).toBe("Edit my question");
     await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
     expect(document.querySelector('[data-dialog="question-language"]')).toBeNull();
     expect(box().value).toBe(REWRITE);
@@ -534,7 +534,7 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
     await press(startButton());
     const help = document.querySelector('[data-dialog="crisis-support"]')!;
     expect(help).not.toBeNull();
-    expect(help.querySelector(".crisisSupportBack")?.textContent).toBe(HOME["home.crisisSupport.back"]);
+    expect(help.querySelector('[data-part="back"]')?.textContent).toBe(HOME["home.crisisSupport.back"]);
     expect(HOME["home.crisisSupport.back"]).toBe("Back to my question");
     expect(server.createDebate).not.toHaveBeenCalled();
   });
@@ -556,7 +556,7 @@ describe("\"Use my words instead\" (ask-f13)", () => {
     expect(server.lists.at(-1)!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain",
       question_language_choice: { check_ref: "offer.sig", choice: "KEEP_MINE" } });
     expect(server.asked.filter((line) => line === Q)).toHaveLength(1);
-    expect(host!.querySelector(".v4StartBand")).not.toBeNull();
+    expect(host!.querySelector(".a4StartBand")).not.toBeNull();
     expect(document.querySelector('[data-dialog="question-language"]')).toBeNull();
     expect(buttonNamed("Use my words instead", host!)).toBeUndefined();
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("false");
@@ -603,10 +603,10 @@ describe("refusals at Start (read-d2, answer Q8, read-f17)", () => {
     await press(startButton());
     const notice = host!.querySelector('.roomNotice[data-room="ALREADY_WAITING"]')!;
     expect(notice).not.toBeNull();
-    expect(notice.compareDocumentPosition(host!.querySelector(".v4StartBar")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice.compareDocumentPosition(host!.querySelector(".a4StartBar")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(startButton().disabled).toBe(true);
     expect(host!.textContent).not.toContain(CATALOG["v4.askError.alreadyWaiting"]);
-    expect(host!.querySelector(".v4AskRefusal")).toBeNull();
+    expect(host!.querySelector(".a4AskRefusal")).toBeNull();
   });
 });
 
@@ -630,7 +630,7 @@ describe("the switch, the language, the plan and the carry-on box", () => {
   it("the start step off: no card, Start works at once, the R22 line and no lane", async () => {
     server.roomAnswer = () => Promise.resolve(room({ start_step: undefined }));
     const page = await toStepTwo();
-    expect(page.querySelector(".v4StartCard")).toBeNull();
+    expect(page.querySelector(".a4StartCard")).toBeNull();
     expect(server.lists).toHaveLength(0);
     await tap("The north.");
     expect(startButton().disabled).toBe(false);
@@ -648,10 +648,12 @@ describe("the switch, the language, the plan and the carry-on box", () => {
   it("Free: the notice directly above Start, and three paths", async () => {
     server.roomAnswer = () => Promise.resolve(FREE_ROOM);
     const page = await toStepTwo();
-    const notice = page.querySelector(".v4StartBar .v4AskPublicNotice")!;
+    const notice = page.querySelector(".a4StartBar .a4AskPublicNotice")!;
     expect(notice.textContent).toBe(NOTICE);
-    expect(notice.nextElementSibling?.contains(startButton())).toBe(true);
-    expect(page.querySelector(".v4StartBarGet")?.textContent).toBe("You'll get: a plain answer from 3 paths.");
+    // The redesign (10-ask.js AskPaths): the notice is the last line right above the start bar's slab, which holds Start.
+    expect(notice.parentElement!.lastElementChild).toBe(notice);
+    expect(notice.parentElement!.nextElementSibling?.contains(startButton())).toBe(true);
+    expect(page.querySelector(".a4StartBarGet")?.textContent).toBe("You'll get: a plain answer from 3 paths.");
     await toReady();
     expect(rows()).toHaveLength(3);
   });
@@ -660,7 +662,7 @@ describe("the switch, the language, the plan and the carry-on box", () => {
     carry.built = false;
     const page = await toStepTwo();
     await toReady();
-    expect(page.querySelector(".v4StartBarCarryOn")).toBeNull();
+    expect(page.querySelector(".a4StartBarCarryOn")).toBeNull();
     await press(startButton());
     expect(lane()).not.toHaveProperty("carryOnToReport");
   });
@@ -668,7 +670,7 @@ describe("the switch, the language, the plan and the carry-on box", () => {
   it("CARRY_ON_BUILT true: the box, and a ticked box goes with Start", async () => {
     const page = await toStepTwo();
     await toReady();
-    const tick = page.querySelector<HTMLInputElement>(".v4StartBarCarryOn input")!;
+    const tick = page.querySelector<HTMLInputElement>(".a4StartBarCarryOn input")!;
     await click(tick);
     await press(startButton());
     expect(lane()!.carryOnToReport).toBe(true);

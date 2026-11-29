@@ -34,7 +34,7 @@ async function open() {
   const onAgree = vi.fn(() => new Promise<void>((resolve, reject) => { succeed = resolve; fail = reject; }));
   const onDecline = vi.fn();
   await act(async () => root.render(<SensitiveDataConsentDialog catalog={catalog} onAgree={onAgree} onDecline={onDecline} />));
-  const agree = document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] .policyPrimary')!;
+  const agree = document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] [data-part="agree"]')!;
   agree.focus();
   await act(async () => agree.click());
   return { agree, onAgree, onDecline, fail: (reason: unknown) => fail(reason), succeed: () => succeed() };
@@ -68,7 +68,7 @@ it("Escape does nothing while I agree is saving, and declines again once the sav
 
 it("a click outside does nothing while I agree is saving either, and declines again once the save has failed", async () => {
   const { onDecline, fail } = await open();
-  const scrim = document.querySelector<HTMLElement>(".policyScrim")!;
+  const scrim = document.querySelector<HTMLElement>(".scrim")!;
   await act(async () => { scrim.click(); });
   expect(onDecline).not.toHaveBeenCalled();
   await act(async () => fail(new Error("offline")));

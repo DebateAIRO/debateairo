@@ -106,5 +106,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "哪些情况会推翻此结论",
   "misc.model.houseUnavailable": "未记录模型开发方",
   "misc.model.noRecordedHouse": "此论点未记录模型开发方。",
-  "misc.scoring.unavailable": "评分界面不可用。"
+  "misc.scoring.unavailable": "评分界面不可用。",
+  "misc.staff.onThisPage": "本页内容",
+  "misc.staff.yourAccess": "你的访问权限",
+  "misc.staff.whoMayBuy": "谁可以购买",
+  "misc.staff.openBelow": "已在下方打开",
+  "misc.staff.queue": "等待中的请求，最早的在前",
+  "misc.staff.auditEvent": "事件",
+  "misc.staff.auditWhen": "时间",
+  "misc.staff.auditNotification": "通知"
 }

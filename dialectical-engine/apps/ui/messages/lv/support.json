@@ -71,5 +71,12 @@
   "support.aiBanner": "Atbildes ģenerē MI, tās ir mašīnlasāmi marķētas un var būt kļūdainas.",
   "support.cookiePreferences": "Mūsu glabātās sīkdatnes",
   "support.recoverAccount": "Atgūt kontu",
-  "support.countryUnavailable": "Dialectical Engine jūsu valstī vēl nav pieejams."
+  "support.countryUnavailable": "Dialectical Engine jūsu valstī vēl nav pieejams.",
+  "support.docsGuide": "Dokumentācija, produkta ceļvedis",
+  "support.youAsked": "Jūs jautājāt:",
+  "support.viewSourceNamed": "Skatīt avotu: {source}",
+  "support.helpUnavailableTitle": "Palīdzības saturu neizdevās ielādēt.",
+  "support.helpUnavailableText": "Lai mēģinātu vēlreiz, atkārtoti ielādējiet lapu.",
+  "support.writing": "Tiek rakstīta atbilde",
+  "support.replyWaiting": "Jūs gaida atbilde"
 }

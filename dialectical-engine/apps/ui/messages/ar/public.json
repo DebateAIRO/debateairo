@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "مناظرة علنية · بقلم {author} · نُشرت في {date}",
   "public.badges.heading": "الشارات",
   "public.residualObjections.heading": "الاعتراضات المتبقية",
   "public.overview.verdictUnavailable": "الحكم غير متاح",
@@ -307,5 +306,6 @@
   "public.moderation.place.SNAPSHOT": "في المناظرة نفسها، عند {pointer}",
   "public.moderation.place.UPDATE": "في مساهمة، عند {pointer}",
   "public.moderation.place.REPORT": "في تقرير، عند {pointer}",
-  "public.moderation.routes": "للاعتراض على هذا القرار، ردّ على رسالتنا أو اكتب إلى office@dezbatere.ro خلال ستة أشهر: سيراجعه شخص لم يشارك فيه. ويمكنك أيضًا اللجوء إلى هيئة لتسوية المنازعات خارج نطاق القضاء معتمدة أو إلى القضاء."
+  "public.moderation.routes": "للاعتراض على هذا القرار، ردّ على رسالتنا أو اكتب إلى office@dezbatere.ro خلال ستة أشهر: سيراجعه شخص لم يشارك فيه. ويمكنك أيضًا اللجوء إلى هيئة لتسوية المنازعات خارج نطاق القضاء معتمدة أو إلى القضاء.",
+  "public.header.byline": "مناظرة علنية، بقلم {author}، نُشرت في {date}"
 }

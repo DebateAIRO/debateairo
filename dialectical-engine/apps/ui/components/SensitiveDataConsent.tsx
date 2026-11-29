@@ -4,6 +4,7 @@ import * as React from "react";
 import { ContractHttpError, SENSITIVE_DATA_CONSENT_REQUIRED, type ContractClient } from "@debateai/contract";
 import { backdropCloseHandler, useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
+import { Facts, I, Tile } from "@/components/ui/kit";
 import { contractClient } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
@@ -130,15 +131,17 @@ export function SensitiveDataConsentDialog({
     }
   }
 
+  // The design's ConsentSensitive (25-gates): the orange tile says "you are asked to decide", the four points are small fact
+  // cards (blue: we tell you; orange: we ask you), and the sentence being agreed to sits on the orange tint.
   return (
     <div
-      className="policyScrim"
+      className="scrim gt-scrim rise gt-in"
       ref={scrimRef}
       // A click outside while "I agree" is saving declines nothing either, for the same reason as Esc above.
       onClick={(event) => { if (!busy) backdropCloseHandler(scrimRef.current, onDecline)(event); }}
     >
       <div
-        className="policyBezel sensitiveConsent"
+        className="dlg gt-dlg gt-wc crest lit"
         role="dialog"
         aria-modal="true"
         aria-labelledby="sensitive-consent-title"
@@ -146,51 +149,44 @@ export function SensitiveDataConsentDialog({
         data-dialog="sensitive-data-consent"
         ref={(node) => { dialogRef.current = node; }}
       >
-        <div className="policyCore">
-          <span className="policyTab" aria-hidden="true" />
-          <div className="policyHead">
-            <div className="policyHeadText">
-              <div className="policyEyebrow">{t(catalog, "home.sensitiveConsent.eyebrow")}</div>
-              <h2 id="sensitive-consent-title" className="policyTitle">
-                {t(catalog, "home.sensitiveConsent.title")}
-              </h2>
-              <p id="sensitive-consent-lede" className="policyLede">
-                {t(catalog, "home.sensitiveConsent.lede")}
-              </p>
-            </div>
+        <div className="gt-head">
+          <Tile icon="shield" kind="ask" size="lg" />
+          <div className="stack g4">
+            <p className="sm mut" data-part="eyebrow">{t(catalog, "home.sensitiveConsent.eyebrow")}</p>
+            <h2 id="sensitive-consent-title" className="h-sec">{t(catalog, "home.sensitiveConsent.title")}</h2>
           </div>
-          <div className="sensitiveConsentBody">
-            <ul className="sensitiveConsentPoints">
-              <li>{t(catalog, "home.sensitiveConsent.pointPurpose")}</li>
-              <li>{t(catalog, "home.sensitiveConsent.pointModels")}</li>
-              <li>{t(catalog, "home.sensitiveConsent.pointOthers")}</li>
-              <li>{t(catalog, "home.sensitiveConsent.pointDelete")}</li>
-            </ul>
-            <p className="sensitiveConsentStatement">{t(catalog, "home.sensitiveConsent.statement")}</p>
-            <a className="sensitiveConsentLink" href="/privacy" target="_blank" rel="noopener">
-              {t(catalog, "home.sensitiveConsent.privacyLink")}
-            </a>
-            {failed ? (
-              <div className="authAlert" role="alert">{t(catalog, "home.sensitiveConsent.failed")}</div>
-            ) : null}
-          </div>
-          {/* Design Document v2 (20a): "I agree" leads, the outlined "I don't agree" follows, both at the start. */}
-          <div className="policyFoot">
-            <button
-              type="button"
-              className="policyPrimary"
-              onClick={() => { void agree(); }}
-              // aria-disabled, not disabled: a disabled button drops focus out of the open modal, and a failed save
-              // must leave the person on it, beside the alert (keyboard audit 2026-11-12).
-              aria-disabled={busy ? "true" : undefined}
-              ref={(node) => { agreeRef.current = node; }}
-            >
-              {t(catalog, "home.sensitiveConsent.agree")}
-            </button>
-            <button type="button" className="sensitiveConsentDecline" onClick={onDecline} disabled={busy}>
-              {t(catalog, "home.sensitiveConsent.decline")}
-            </button>
-          </div>
+        </div>
+        <p id="sensitive-consent-lede" className="t2">{t(catalog, "home.sensitiveConsent.lede")}</p>
+        <Facts cols="two" items={[
+          { icon: "lock", text: t(catalog, "home.sensitiveConsent.pointPurpose") },
+          { icon: "send", text: t(catalog, "home.sensitiveConsent.pointModels") },
+          { icon: "users", kind: "ask", text: t(catalog, "home.sensitiveConsent.pointOthers") },
+          { icon: "trash", text: t(catalog, "home.sensitiveConsent.pointDelete") }
+        ]} />
+        <p className="say q" data-part="statement">{t(catalog, "home.sensitiveConsent.statement")}</p>
+        <p className="sm">
+          <a className="link" href="/privacy" target="_blank" rel="noopener">{t(catalog, "home.sensitiveConsent.privacyLink")}</a>
+        </p>
+        {failed ? (
+          <p className="err" role="alert"><I.warn /><span>{t(catalog, "home.sensitiveConsent.failed")}</span></p>
+        ) : null}
+        {/* Design Document v2 (20a): "I agree" leads, the outlined "I don't agree" follows, both at the start. */}
+        <div className="gt-acts">
+          <button
+            type="button"
+            className="btn"
+            data-part="agree"
+            onClick={() => { void agree(); }}
+            // aria-disabled, not disabled: a disabled button drops focus out of the open modal, and a failed save
+            // must leave the person on it, beside the alert (keyboard audit 2026-11-12).
+            aria-disabled={busy ? "true" : undefined}
+            ref={(node) => { agreeRef.current = node; }}
+          >
+            {t(catalog, "home.sensitiveConsent.agree")}
+          </button>
+          <button type="button" className="btn out" data-part="decline" onClick={onDecline} disabled={busy}>
+            {t(catalog, "home.sensitiveConsent.decline")}
+          </button>
         </div>
       </div>
     </div>

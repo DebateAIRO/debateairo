@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Dibattito pubblico · di {author} · pubblicato il {date}",
   "public.badges.heading": "Badge",
   "public.residualObjections.heading": "Obiezioni residue",
   "public.overview.verdictUnavailable": "VERDETTO NON DISPONIBILE",
@@ -304,5 +303,6 @@
   "public.moderation.place.SNAPSHOT": "Nel dibattito stesso, in {pointer}",
   "public.moderation.place.UPDATE": "In un contributo, in {pointer}",
   "public.moderation.place.REPORT": "In un rapporto, in {pointer}",
-  "public.moderation.routes": "Per contestare questa decisione, rispondi alla nostra email o scrivi a office@dezbatere.ro entro sei mesi: la esaminerà una persona che non vi ha preso parte. Puoi anche rivolgerti a un organismo di risoluzione extragiudiziale delle controversie certificato, o ai tribunali."
+  "public.moderation.routes": "Per contestare questa decisione, rispondi alla nostra email o scrivi a office@dezbatere.ro entro sei mesi: la esaminerà una persona che non vi ha preso parte. Puoi anche rivolgerti a un organismo di risoluzione extragiudiziale delle controversie certificato, o ai tribunali.",
+  "public.header.byline": "Dibattito pubblico, di {author}, pubblicato il {date}"
 }

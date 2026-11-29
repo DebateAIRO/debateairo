@@ -95,7 +95,7 @@ describe("sign-up with the date of birth (8a)", () => {
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
     const form = host.querySelector("form")!;
     const password=field("password");
-    const fieldset = form.querySelector("fieldset.dobFieldset")!;
+    const fieldset = form.querySelector("fieldset.au-dob")!;
     const consent = form.querySelector(".consentGroup")!;
     expect(password.compareDocumentPosition(fieldset) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(fieldset.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -109,7 +109,7 @@ describe("sign-up with the date of birth (8a)", () => {
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
     await fillForm(null);
     await submit();
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("✗ Enter the day, month and year.");
+    expect(host.querySelector("#dob-msg")!.textContent).toBe("Enter the day, month and year.");
     expect(requests).toEqual([]);
   });
 
@@ -129,7 +129,7 @@ describe("sign-up with the date of birth (8a)", () => {
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
     await fillForm(["14", "03", "2012"]);
     const message = host.querySelector("#dob-msg")!;
-    expect(message.textContent).toBe("✗ You must be 18 or over in order for you to create an account.");
+    expect(message.textContent).toBe("You must be 18 or over in order for you to create an account.");
     expect(message.getAttribute("data-state")).toBe("bad");
     for (const name of ["dob-d", "dob-m", "dob-y"]) {
       expect(field(name).getAttribute("aria-invalid")).toBe("true");
@@ -147,11 +147,11 @@ describe("sign-up with the date of birth (8a)", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 8, 29, 12)) });
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
     await fillForm(["30", "09", "2008"]);
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("✗ You must be 18 or over in order for you to create an account.");
+    expect(host.querySelector("#dob-msg")!.textContent).toBe("You must be 18 or over in order for you to create an account.");
     await submit();
     expect(requests).toEqual([]);
     await setValue("dob-d", "29");
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("✓ Valid date");
+    expect(host.querySelector("#dob-msg")!.textContent).toBe("Valid date");
     await submit();
     expect(requests.map((request) => request.path)).toEqual(["/v1/auth/age-check", "/v1/auth/register"]);
     expect(requests[0]!.body).toEqual({ date_of_birth: "2008-09-29" });
@@ -159,9 +159,9 @@ describe("sign-up with the date of birth (8a)", () => {
   });
 
   it.each([
-    ["born in 1500", ["14", "03", "1500"], "✗ Enter a year from 1900 onwards."],
-    ["born in the future", ["14", "03", "2030"], "✗ That date is in the future."],
-    ["an impossible date", ["31", "02", "2001"], "✗ That date doesn't exist. Check the day and month."]
+    ["born in 1500", ["14", "03", "1500"], "Enter a year from 1900 onwards."],
+    ["born in the future", ["14", "03", "2030"], "That date is in the future."],
+    ["an impossible date", ["31", "02", "2001"], "That date doesn't exist. Check the day and month."]
   ] as const)("refuses %s on the form as soon as the date is complete, and sends nothing", async (_label, date, text) => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 8, 29, 12)) });
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
@@ -188,7 +188,7 @@ describe("sign-up with the date of birth (8a)", () => {
     await setValue("dob-m", "01");
     await setValue("dob-y", "2015");
     expect(host.querySelector("#dob-msg")!.textContent)
-      .toBe("✗ Sie müssen mindestens 18 Jahre alt sein, um ein Konto zu erstellen.");
+      .toBe("Sie müssen mindestens 18 Jahre alt sein, um ein Konto zu erstellen.");
   });
 
   it("on a server refusal (the lockout) shows only the refusal screen and never calls register", async () => {
@@ -197,9 +197,12 @@ describe("sign-up with the date of birth (8a)", () => {
     await submit();
     expect(requests.map((request) => request.path)).toEqual(["/v1/auth/age-check"]);
     expect(requests.some((request) => request.path === "/v1/auth/register")).toBe(false);
-    const heading = host.querySelector("h2")!;
+    // The redesign (AgeRefused): a bare page with the wordmark and the foot line around one statement card; the card
+    // holds the one sentence and the one way home.
+    const card = host.querySelector('[data-screen="age-refusal"]')!;
+    const heading = card.querySelector("h1")!;
     expect(heading.textContent).toBe("We can't create an account for you.");
-    const links = host.querySelectorAll("a");
+    const links = card.querySelectorAll("a");
     expect(links).toHaveLength(1);
     expect(links[0]!.textContent).toBe("Back to the home page");
     expect(links[0]!.getAttribute("href")).toBe("/");
@@ -213,20 +216,20 @@ describe("sign-up with the date of birth (8a)", () => {
     ));
     await fillForm(["01", "01", "1990"]);
     await submit();
-    expect(host.querySelector("h2")!.textContent).toBe("We can't create an account for you.");
+    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("We can't create an account for you.");
   });
 
   it("renders the refusal straight away while the lockout cookie is set (reload, back, second attempt)", async () => {
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} refused />));
     expect(host.querySelector("form")).toBeNull();
-    expect(host.querySelector("h2")!.textContent).toBe("We can't create an account for you.");
+    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("We can't create an account for you.");
     expect(requests).toEqual([]);
   });
 
   it("speaks the reader's language on the refusal (de)", async () => {
     await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} catalog={german} dobLocale={resolveDobLocale("de")} refused />));
-    expect(host.querySelector("h2")!.textContent).toBe("Wir können kein Konto für Sie erstellen.");
-    expect(host.querySelector("a")!.textContent).toBe("Zur Startseite");
+    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("Wir können kein Konto für Sie erstellen.");
+    expect(host.querySelector('[data-screen="age-refusal"] a')!.textContent).toBe("Zur Startseite");
   });
 });
 
@@ -241,14 +244,14 @@ describe("the existing-account interstitial (8k)", () => {
     };
   }
 
-  it("shows the eyebrow, heading, body, the widget and one Confirm button", async () => {
+  // The design's AgeCheck (25-gates) has no small label above the heading: the promise about the date is the blue notice.
+  it("shows the heading, the promise, the widget and one Confirm button", async () => {
     const client = fakeClient();
     await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
-    expect(host.querySelector(".authEyebrow")!.textContent).toBe("One-time check");
     expect(host.querySelector("h1")!.textContent).toBe("Confirm your date of birth to keep using Dialectical Engine");
-    expect(host.querySelector(".authLede")!.textContent).toBe("We ask once. Only the result is kept, never the date.");
-    expect(host.querySelector("fieldset.dobFieldset legend")!.textContent).toBe("Date of birth");
-    const buttons = host.querySelectorAll("button.authPrimary");
+    expect(host.querySelector(".note.tell")!.textContent).toBe("We ask once. Only the result is kept, never the date.");
+    expect(host.querySelector("fieldset.gt-dob legend")!.textContent).toBe("Date of birth");
+    const buttons = host.querySelectorAll('button[type="submit"]');
     expect(buttons).toHaveLength(1);
     expect(buttons[0]!.textContent).toBe("Confirm");
   });
@@ -274,7 +277,7 @@ describe("the existing-account interstitial (8k)", () => {
     await setValue("dob-y", "2010");
     await submit();
     expect(onConfirmed).not.toHaveBeenCalled();
-    expect(host.querySelector("h2")!.textContent).toBe("We can't create an account for you.");
+    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("We can't create an account for you.");
     expect(host.querySelector("form")).toBeNull();
   });
 
@@ -285,7 +288,7 @@ describe("the existing-account interstitial (8k)", () => {
     await setValue("dob-m", "02");
     await setValue("dob-y", "2001");
     await submit();
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("✗ That date doesn't exist. Check the day and month.");
+    expect(host.querySelector("#dob-msg")!.textContent).toBe("That date doesn't exist. Check the day and month.");
     expect(client.confirmAge).not.toHaveBeenCalled();
   });
 

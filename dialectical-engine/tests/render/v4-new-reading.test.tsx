@@ -122,7 +122,7 @@ async function back(): Promise<void> {
   const onMove = (): void => { moved = true; };
   window.addEventListener("popstate", onMove);
   try {
-    await act(async () => host!.querySelector<HTMLButtonElement>(".v4AskBack")!.click());
+    await act(async () => host!.querySelector<HTMLButtonElement>(".a4AskBack")!.click());
     await act(async () => {
       for (let turn = 0; turn < 20 && !moved; turn += 1) await vi.advanceTimersByTimeAsync(1);
     });
@@ -131,7 +131,7 @@ async function back(): Promise<void> {
   }
   expect(moved, "the tab did not move back").toBe(true);
   await settle();
-  expect(host!.querySelector(".v4AskReadTitle")).toBeNull();
+  expect(host!.querySelector(".a4AskReadTitle")).toBeNull();
 }
 
 /** Back, the words changed to Q2 (or kept), and Next. */
@@ -139,7 +139,7 @@ async function nextWith(words: string): Promise<void> {
   await back();
   await type(host!.querySelector("textarea")!, words);
   await press(CATALOG["v4.ask.continue"]!);
-  expect(host!.querySelector(".v4AskReadTitle")).not.toBeNull();
+  expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
 }
 
 async function answer(reply: unknown): Promise<void> {
@@ -157,17 +157,17 @@ async function pressStart(): Promise<readonly unknown[]> {
   return submitted.calls[0]!;
 }
 
-const boxText = (): string => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")?.value ?? "";
-const blocks = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>('.v4AskBlock[role="group"]')];
-const labels = (): readonly (string | null)[] => blocks().map((block) => block.querySelector(".v4AskLabel")!.textContent);
+const boxText = (): string => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")?.value ?? "";
+const blocks = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>('.a4AskBlock[role="group"]')];
+const labels = (): readonly (string | null)[] => blocks().map((block) => block.querySelector(".a4AskLabel")!.textContent);
 const blockOf = (question: string): HTMLElement => {
-  const found = blocks().find((block) => block.querySelector(".v4AskLabel")?.textContent === question);
+  const found = blocks().find((block) => block.querySelector(".a4AskLabel")?.textContent === question);
   if (found === undefined) throw new Error(`no block "${question}"`);
   return found;
 };
 const pressed = (question: string): readonly string[] =>
   [...blockOf(question).querySelectorAll('button[aria-pressed="true"]')].map((button) => button.textContent?.trim() ?? "");
-const setAsideLines = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4AskSetAside")];
+const setAsideLines = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4AskSetAside")];
 
 describe("a new reading keeps the person's answers (read-f1)", () => {
   it("Back, changed words, Next: the box holds the new words and the answer's sentence at once, and the call is told the earlier questions and answer", async () => {
@@ -228,7 +228,7 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     await press(PUT_BACK, setAsideLines()[0]!);
     expect(setAsideLines()).toHaveLength(0);
     expect(labels()).toEqual(["By when?", "What do you want it for?", "Over what time?"]);
-    expect(blockOf("Over what time?").querySelector(".v4AskLabel")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(blockOf("Over what time?").querySelector(".a4AskLabel")!.getAttribute("data-ai-generated")).toBe("true");
     expect(pressed("Over what time?")).toEqual(["To 2035"]);
     expect(boxText()).toBe(`${Q2}\n\nWhat do you want it for? To teach.\nOver what time? To 2035.`);
     const call = await pressStart();
@@ -238,15 +238,15 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
   it("a typed 'Other…' answer survives a reworded reading, under its own question's words", async () => {
     await atStepTwo();
     await act(async () => buttonNamed("Other…", blockOf("Over what time?")).click());
-    await type(blockOf("Over what time?").querySelector<HTMLInputElement>(".v4AskInline input")!, "2040");
+    await type(blockOf("Over what time?").querySelector<HTMLInputElement>(".a4AskInline input")!, "2040");
     expect(boxText()).toBe(`${Q1}\n\nOver what time? 2040.`);
     await nextWith(Q2);
     await answer({ source: "AI", questions: [REGION], purpose: PURPOSE });
     expect(labels()).toEqual(["Which region?", "What do you want it for?", "Over what time?"]);
     const kept = blockOf("Over what time?");
-    expect(kept.querySelector(".v4AskLabel")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(kept.querySelector(".a4AskLabel")!.getAttribute("data-ai-generated")).toBe("true");
     expect(pressed("Over what time?")).toEqual(["Other…"]);
-    expect(kept.querySelector<HTMLInputElement>(".v4AskInline input")!.value).toBe("2040");
+    expect(kept.querySelector<HTMLInputElement>(".a4AskInline input")!.value).toBe("2040");
     expect(boxText()).toBe(`${Q2}\n\nOver what time? 2040.`);
     expect(setAsideLines()).toHaveLength(0);
     const call = await pressStart();
@@ -265,7 +265,7 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     await press("To teach");
     await nextWith(Q2);
     // The one status line waits with the reading, then says nothing new.
-    const status = host!.querySelector('.v4AskCard [role="status"]')!;
+    const status = host!.querySelector('.a4AskCard [role="status"]')!;
     expect(status.textContent).toBe(CATALOG["v4.read.clarifyWaiting"]);
     await settleReading();
     expect(labels()).toEqual(["Over what time?", "Which region?", "What do you want it for?"]);
@@ -274,10 +274,10 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     expect(pressed("What do you want it for?")).toEqual(["To teach"]);
     expect(boxText()).toBe(`${Q2}\n\nOver what time? To 2035.\nWhat do you want it for? To teach.`);
     expect(host!.textContent).not.toContain(CATALOG["v4.read.noQuestions"]);
-    expect(host!.querySelectorAll('.v4AskCard [role="status"]')).toHaveLength(1);
-    expect(host!.querySelector('.v4AskCard [role="status"]')).toBe(status);
+    expect(host!.querySelectorAll('.a4AskCard [role="status"]')).toHaveLength(1);
+    expect(host!.querySelector('.a4AskCard [role="status"]')).toBe(status);
     expect(status.textContent).toBe("");
-    expect(host!.querySelectorAll(".v4AskHeldRow")).toHaveLength(0);
+    expect(host!.querySelectorAll(".a4AskHeldRow")).toHaveLength(0);
     expect(setAsideLines()).toHaveLength(0);
     const call = await pressStart();
     expect(call[4]).toEqual({ answers: [{ question: "Over what time?", answer: "To 2035" }, { question: "What do you want it for?", answer: "To teach" }] });
@@ -309,7 +309,7 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     expect(putBack.getAttribute("aria-disabled")).toBe("true");
     expect(putBack.disabled).toBe(false);
     expect(putBack.tabIndex).toBe(0);
-    const cap = host!.querySelector(".v4AskCapLine")!;
+    const cap = host!.querySelector(".a4AskCapLine")!;
     expect(putBack.getAttribute("aria-describedby")).toBe(cap.id);
     await act(async () => putBack.click());
     await settle();
@@ -341,17 +341,17 @@ describe("the most answers an ask carries holds on a paid plan too (review of Ta
   it("kept typed answers put six questions on screen: five answers mute the sixth question's, and Start sends five", async () => {
     await atStepTwo();
     await act(async () => buttonNamed("Other…", blockOf("Over what time?")).click());
-    await type(blockOf("Over what time?").querySelector<HTMLInputElement>(".v4AskInline input")!, "2040");
+    await type(blockOf("Over what time?").querySelector<HTMLInputElement>(".a4AskInline input")!, "2040");
     await act(async () => buttonNamed("Other…", blockOf("Which region?")).click());
-    await type(blockOf("Which region?").querySelector<HTMLInputElement>(".v4AskInline input")!, "Up north");
+    await type(blockOf("Which region?").querySelector<HTMLInputElement>(".a4AskInline input")!, "Up north");
     await press("To teach");
     await nextWith(Q2);
     await answer({ source: "AI", questions: [BUDGET, PAYS, SIZE], purpose: PURPOSE });
     expect(labels()).toEqual(["Which budget?", "Who pays?", "How big?", "What do you want it for?", "Over what time?", "Which region?"]);
     await press("Small");
-    expect(host!.querySelector(".v4AskCapLine")).toBeNull();
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     await press("The town");
-    const cap = host!.querySelector(".v4AskCapLine");
+    const cap = host!.querySelector(".a4AskCapLine");
     expect(cap?.textContent).toBe(FIVE_GIVEN);
     const berth = buttonNamed("One berth", blockOf("How big?"));
     expect(berth.getAttribute("aria-disabled")).toBe("true");
@@ -377,7 +377,7 @@ describe("the most answers an ask carries holds on a paid plan too (review of Ta
     await press("One berth");
     await press(PUT_BACK, setAsideLines()[0]!);
     expect(setAsideLines()).toHaveLength(1);
-    const cap = host!.querySelector(".v4AskCapLine");
+    const cap = host!.querySelector(".a4AskCapLine");
     expect(cap?.textContent).toBe(FIVE_GIVEN);
     const putBack = buttonNamed(PUT_BACK, setAsideLines()[0]!);
     expect(putBack.getAttribute("aria-disabled")).toBe("true");
@@ -393,7 +393,7 @@ describe("the most answers an ask carries holds on a paid plan too (review of Ta
     clarify.answer = () => Promise.resolve({ source: "AI", questions: [OVER, REGION, SIZE], purpose: PURPOSE, cares: CARES });
     await atStepTwo();
     for (const name of ["To 2035", "The north", "One berth", "To teach", "Lower bills"]) await press(name);
-    expect(host!.querySelector(".v4AskCapLine")).toBeNull();
-    expect(host!.querySelectorAll('.v4AskQuestions [aria-disabled="true"]')).toHaveLength(0);
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
+    expect(host!.querySelectorAll('.a4AskQuestions [aria-disabled="true"]')).toHaveLength(0);
   });
 });

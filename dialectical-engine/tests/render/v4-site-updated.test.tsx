@@ -207,7 +207,7 @@ async function mount(kept?: unknown): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   watcher?.disconnect();
-  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".v4AskHeldRow").length ?? 0; });
+  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".a4AskHeldRow").length ?? 0; });
   watcher.observe(host, { childList: true, subtree: true });
   root = createRoot(host);
   await act(async () => root!.render(
@@ -237,11 +237,11 @@ async function wait(ms: number): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>("[role='status']")]
   .find((region) => region.textContent?.includes(UPDATED)) ?? null;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
@@ -259,7 +259,7 @@ async function toReady(): Promise<void> {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -436,7 +436,7 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     expect(server.merges).toEqual([]);
     expect(server.combines).toEqual([]);
     expect(heldRowsSeen).toBe(0);
-    expect(host!.querySelector(".v4AskHeldRow")).toBeNull();
+    expect(host!.querySelector(".a4AskHeldRow")).toBeNull();
     // The room is read fresh for the restore (its widths reach the card).
     expect(server.roomReads).toBeGreaterThanOrEqual(2);
     expect(startButton().disabled).toBe(false);

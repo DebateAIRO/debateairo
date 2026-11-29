@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createContractClient } from "@debateai/contract";
 import { PublicationControl } from "../../apps/ui/components/PublicationControl.js";
 import english from "../../apps/ui/messages/en/public.json";
@@ -92,14 +92,24 @@ async function openAndSubmit(catalog: Record<string, string> = english) {
 async function submit(code='123456') {
   if(!host.querySelector('.authSecurityConfirmation')) {
     await act(async()=>host.querySelector('form')!.requestSubmit());
-    await click('Password · 6-digit authentication code');
+    // The shared security check names this way "Password · 6-digit authentication code" in the catalogue; the
+    // redesign draws the two parts with a comma, as a button when publishing and as a radio in the delete dialog
+    // (15-classic ClassicDelete).
+    const words = /^Password[ ,·]+6-digit authentication code$/u;
+    const method = [...host.querySelectorAll("button")].find((node) => words.test(node.textContent ?? ""))
+      ?? [...host.querySelectorAll("label.rad")].find((node) => words.test(node.textContent?.trim() ?? ""))?.querySelector<HTMLInputElement>('input[type="radio"]')
+      ?? undefined;
+    if (!method) throw new Error("Missing button: the password and code way");
+    await act(async () => method.click());
   }
   await fill('input[type="password"]','test-password');
   await fill('input[autocomplete="one-time-code"]','');
   await fill('input[autocomplete="one-time-code"]',code);
 }
+// The statement's lines in reading order: its heading, every sentence (some drawn as fact cards, the record ruled off)
+// and the list of parts. Redesign (15-classic): the lines are no longer all direct children of the status.
 function statementChildren() {
-  return [...(host.querySelector('[role="status"]')?.children ?? [])].map((node) =>
+  return [...(host.querySelector('[role="status"]')?.querySelectorAll("h3, p, ul:not(.facts)") ?? [])].map((node) =>
     node.tagName === "UL" ? [...node.children].map((child) => child.textContent) : node.textContent);
 }
 
@@ -122,7 +132,7 @@ describe("publication statement", () => {
   it("renders all five part labels", async () => {
     respond = async () => Response.json({ ...refusal, statement: { ...refusal.statement, parts: ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] } }, { status: 409 });
     await mount(); await openAndSubmit();
-    expect([...host.querySelectorAll('[role="status"] li')].map((node) => node.textContent)).toEqual([
+    expect([...host.querySelectorAll('[role="status"] ul:not(.facts) li')].map((node) => node.textContent)).toEqual([
       "The question", "The summary, verdict notes and remaining objections", "The arguments", "The reviewers' comments", "The verdict story"
     ]);
   });
@@ -167,15 +177,16 @@ describe("publication statement", () => {
     ]);
   });
   // Property (pt-B2): whatever the card has to say after an action (statement or one-line message) is its first content
-  // after the visibility status line — before every control — so a height-capped card shows it without scrolling.
+  // after its head (the heading and the visibility status line) — before every control. Redesign (15-classic): the card is
+  // no longer height-capped, and the delete form is a dialog, so a failed deletion's message is the dialog's first content
+  // after its title (everything outside an open dialog is hidden).
   // Break caught: the status slot rendered after the form and the delete section (the pre-fix order).
-  function statusPrecedesEveryControl() {
-    const card = host.querySelector("section.publicationControl")!;
-    const status = card.querySelector('[role="status"]')!;
-    const children = [...card.children];
+  function statusPrecedesEveryControl(scope: Element = host.querySelector("section.publicationControl")!) {
+    const status = scope.querySelector('[role="status"]')!;
+    const heading = scope.querySelector("h2")!;
     return {
-      slot: children.indexOf(status),
-      controlsBefore: [...card.querySelectorAll("button, form, input, h3")].filter((node) =>
+      afterHeading: (heading.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      controlsBefore: [...scope.querySelectorAll("button, form, input, h3")].filter((node) =>
         !status.contains(node) && (node.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).length
     };
   }
@@ -187,7 +198,7 @@ describe("publication statement", () => {
   ] as const)("puts the %s before every control", async (_name, answer) => {
     respond = answer;
     await mount(); await openAndSubmit();
-    expect(statusPrecedesEveryControl()).toEqual({ slot: 2, controlsBefore: 0 });
+    expect(statusPrecedesEveryControl()).toEqual({ afterHeading: true, controlsBefore: 0 });
   });
   it("puts a failed deletion's message before every control", async () => {
     await mount();
@@ -196,67 +207,11 @@ describe("publication statement", () => {
     respondStepUp = async () => Response.json({ error: "STEP_UP_REFUSED" }, { status: 401 });
     await submit();
     expect(host.querySelector('[role="status"]')?.textContent).toBe("Private debate deletion was not authorized. Recheck your credentials.");
-    expect(statusPrecedesEveryControl()).toEqual({ slot: 2, controlsBefore: 0 });
+    expect(statusPrecedesEveryControl(host.querySelector('[role="dialog"]')!)).toEqual({ afterHeading: true, controlsBefore: 0 });
   });
-  // Property (ui-B1): after ANY answer the answer's first line is inside the card's visible box, whatever the card's
-  // scroll position was when the owner pressed the button (first attempt, retry in place, card scrolled to its end).
-  // A layout model stands in for the browser (jsdom has none): every top-level child of the card is 100 px tall, the card
-  // box starts at y = 500 and shows 380 px. The real geometry is measured by the p2 ui-product drive harness.
-  // Break caught: submit()/deletePrivate() leaving the card's scroll where the owner left it (the pass-1 state).
-  function cardLayoutModel() {
-    const card = host.querySelector<HTMLElement>("section.publicationControl")!;
-    let scrollTop = 0;
-    Object.defineProperty(card, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = Math.max(0, value); } });
-    const CARD_TOP = 500, CARD_VISIBLE = 380, ROW = 100;
-    const rect = (top: number) => ({ top, bottom: top + ROW, left: 0, right: 390, width: 390, height: ROW, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
-    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      if (this === card) return { ...rect(CARD_TOP), bottom: CARD_TOP + CARD_VISIBLE, height: CARD_VISIBLE } as DOMRect;
-      const row = [...card.children].findIndex((child) => child === this || child.contains(this));
-      return rect(row < 0 ? 0 : CARD_TOP + row * ROW - scrollTop);
-    });
-    return {
-      scrollTo: (value: number) => { scrollTop = value; },
-      answerTopInView: () => {
-        const top = card.querySelector('[role="status"]')!.getBoundingClientRect().top;
-        return top >= CARD_TOP && top + 24 <= CARD_TOP + CARD_VISIBLE;
-      },
-      restore: () => spy.mockRestore()
-    };
-  }
-  it.each([
-    ["BLOCK statement", async () => Response.json(refusal, { status: 409 })],
-    ["check unavailable", async () => Response.json({ error: "PUBLICATION_CHECK_UNAVAILABLE" }, { status: 503 })],
-    ["other failure", async () => Response.json({ error: "STEP_UP_REQUIRED" }, { status: 401 })],
-    ["server failure", async () => Response.json({ error: "INTERNAL_ERROR" }, { status: 500 })],
-    ["success", async () => Response.json({ state: "PUBLISHED", public_ref: publicRef }, { status: 201 })]
-  ] as const)("brings the %s into the card's view from the owner's scroll position, first attempt and retry", async (_name, answer) => {
-    await mount();
-    const layout = cardLayoutModel();
-    try {
-      await click("Publish…");
-      await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
-      layout.scrollTo(600); // the owner scrolled the card down to reach "Publish publicly"
-      respond = async () => Response.json(refusal, { status: 409 });
-      await submit();
-      const first = layout.answerTopInView();
-      layout.scrollTo(900); // R11's retry in place: the owner scrolls down to the code field and the button again
-      respond = answer;
-      await submit("654321");
-      expect({ first, retry: layout.answerTopInView() }).toEqual({ first: true, retry: true });
-    } finally { layout.restore(); }
-  });
-  it("brings a failed deletion's message into the card's view", async () => {
-    await mount();
-    const layout = cardLayoutModel();
-    try {
-      await click("Delete private debate…");
-      await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
-      respondStepUp = async () => Response.json({ error: "STEP_UP_REFUSED" }, { status: 401 });
-      layout.scrollTo(700);
-      await submit();
-      expect(layout.answerTopInView()).toBe(true);
-    } finally { layout.restore(); }
-  });
+  // ui-B1 (the answer brought into the card's own scrolled box) is gone with the redesign (15-classic): the card is no
+  // longer pinned to the window's foot and height-capped, so it does not scroll inside itself; focus lands on the heading
+  // just above the answer (kbd-r2-w2deb-publication), which brings both into view.
   // Property: successful publication still reports success and exposes the actual returned public link.
   it("renders success and the public link", async () => {
     respond = async () => Response.json({ state: "PUBLISHED", public_ref: publicRef }, { status: 201 });
@@ -339,64 +294,13 @@ describe("locales", () => {
   });
 });
 
-describe("card is not clipped", () => {
-  // Property: the live controls (not only the deletion tombstone) match the targeted un-clipping selector.
+describe("the rendered visibility card", () => {
+  // Property: the live controls (not only the deletion tombstone) carry the support widget's hook. Redesign (15-classic):
+  // the card is the design's Visibility panel (`panel lg cl-vis`), and keeps `publicationControl` for the page's hooks.
+  // The three checks of the old pinned, clipped card's stylesheet (globals.css, deleted) went with it: the card is a plain
+  // panel in the page now, and its controls are the design's buttons and fields.
   it("marks the rendered visibility card", async () => {
     await mount();
-    expect(host.querySelector("section[data-support-primary-control]")?.className).toBe("card publicationControl");
-  });
-  // Property (ui-N1): inside the Visibility card, every text control (button, typed input) paints its OWN background and
-  // text from one token pair, and that pair reaches 4.5 : 1 in light (:root) and dark (html[data-mode="chamber"]); the rule
-  // is scoped to the card, never the global control rule other pages use. Break caught: controls left on the user agent's
-  // white/grey background with the dark theme's inherited near-white text (1.04–1.20 : 1). Geometry-free; the rendered
-  // colours are measured by the p2 ui-product controls-contrast harness in headless Chromium.
-  it("gives the card's controls a token pair that reaches 4.5 : 1 in both modes, scoped to the card", () => {
-    const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-    const block = css.slice(css.indexOf("/* hate-speech S02: the owner's Visibility card"), css.indexOf("/* === consent-ui S01 === */")).replace(/\/\*[\s\S]*?\*\//g, "");
-    const rules = [...block.matchAll(/([^{}]+)\{([^}]+)\}/g)].map(([, selector, body]) => ({ selector: selector!.replace(/\/\*[\s\S]*?\*\//g, "").trim(),
-      decl: Object.fromEntries(body!.split(";").filter((line) => line.includes(":")).map((line) => { const i = line.indexOf(":"); return [line.slice(0, i).trim(), line.slice(i + 1).trim()]; })) }));
-    const controls = rules.filter(({ selector }) => /button/.test(selector) && /input/.test(selector));
-    const tokens = (open: string) => { const at = css.indexOf(open); return Object.fromEntries([...css.slice(at, css.indexOf("\n}", at)).matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{6})/g)].map(([, k, v]) => [k, v])); };
-    const lum = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
-    const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05); };
-    const pair = (decl: Record<string, string>, mode: Record<string, string>) => [decl.color, decl.background].map((value) => mode[/var\((--[\w-]+)\)/.exec(value ?? "")?.[1] ?? ""] ?? "missing");
-    expect(controls.map(({ selector, decl }) => {
-      const [lightFg, lightBg] = pair(decl, tokens(":root {"));
-      const [darkFg, darkBg] = pair(decl, tokens('html[data-mode="chamber"] {'));
-      return { scoped: selector.split(",").every((part) => part.trim().startsWith(".debateView > section.card.publicationControl ")),
-        light: ratio(lightFg!, lightBg!) >= 4.5, dark: ratio(darkFg!, darkBg!) >= 4.5 };
-    })).toEqual([{ scoped: true, light: true, dark: true }]);
-  });
-  // Property: the specific card override beats every legacy clipping declaration before the consent block.
-  it("overrides the seven clipping declarations before consent", () => {
-    const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-    const beforeConsent = css.slice(0, css.indexOf("/* === consent-ui S01 === */"));
-    const body = beforeConsent.match(/\.debateView\s*>\s*section\.card\.publicationControl\s*\{([^}]+)\}/)?.[1] ?? "";
-    const declarations = Object.fromEntries(body.split(";").filter((line) => line.includes(":")).map((line) => line.split(":").map((part) => part.trim())));
-    // V-19: `position: sticky` (not static) + `bottom: 0` (the column's effective bottom padding is 0) keeps the whole card inside
-    // the 100dvh overflow:hidden column when the siblings above it (story strip, language offer) leave no room;
-    // `flex: 0 1 auto` + `min-height` lets it shrink first. The geometry is measured by the p3 reach-p3.mjs probe.
-    expect(declarations).toEqual({ position: "sticky !important", bottom: "0", "z-index": "1", width: "auto !important", height: "auto !important", overflow: "auto !important", clip: "auto !important", "clip-path": "none !important", "white-space": "normal !important", flex: "0 1 auto", "min-height": "min(6rem, 25dvh)", "max-height": "45dvh", "box-sizing": "border-box", padding: "12px 18px", "border-top": "1px solid var(--line)", background: "var(--surface-2)", color: "var(--text)" });
-  });
-  // Property (ui-p3 N1): the card's typed text fields keep a visible boundary — their border colour reaches WCAG 1.4.11's
-  // 3 : 1 against the card's background in both modes. Break caught: a border token at 1.47 / 1.63 : 1 (--line-strong).
-  it("gives the card's text fields a 3 : 1 boundary against the card in both modes", () => {
-    const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-    const block = css.slice(css.indexOf("/* hate-speech S02: the owner's Visibility card"), css.indexOf("/* === consent-ui S01 === */")).replace(/\/\*[\s\S]*?\*\//g, "");
-    const rules = [...block.matchAll(/([^{}]+)\{([^}]+)\}/g)].map(([, selector, body]) => ({ selector: selector!.replace(/\/\*[\s\S]*?\*\//g, "").trim(),
-      decl: Object.fromEntries(body!.split(";").filter((line) => line.includes(":")).map((line) => { const i = line.indexOf(":"); return [line.slice(0, i).trim(), line.slice(i + 1).trim()]; })) }));
-    // the LAST declaration of border-color (or border) that applies to the card's text inputs wins, as in the cascade
-    let border = ""; for (const { selector, decl } of rules) if (/input:not\(\[type="checkbox"\]\)/.test(selector)) border = decl["border-color"] ?? /var\(--[\w-]+\)/.exec(decl.border ?? "")?.[0] ?? border;
-    const cardBg = rules.find(({ selector }) => selector === ".debateView > section.card.publicationControl")!.decl.background!;
-    // token values: #rrggbb, or rgba(r,g,b,a) composited over the card background (the --line* tokens are translucent)
-    const tokens = (open: string) => { const at = css.indexOf(open); return Object.fromEntries([...css.slice(at, css.indexOf("\n}", at)).matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{6}|rgba\([^)]*\))/g)].map(([, k, v]) => [k, v])); };
-    const rgb = (value: string, under?: number[]): number[] => { if (value.startsWith("#")) return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
-      const [r, g, b, a] = value.slice(5, -1).split(",").map(Number); return [r!, g!, b!].map((c, i) => c * a! + under![i]! * (1 - a!)); };
-    const lum = (c: number[]) => { const [r, g, b] = c.map((x) => { const v = x / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
-    const name = (value: string) => /var\((--[\w-]+)\)/.exec(value)?.[1] ?? "";
-    const boundary = (mode: Record<string, string>) => { const bg = rgb(mode[name(cardBg)]!); const line = mode[name(border)]; if (!line) return 0;
-      const [x, y] = [lum(rgb(line, bg)), lum(bg)].sort((m, n) => n - m); return Math.round(((x! + 0.05) / (y! + 0.05)) * 100) / 100; };
-    const measured = { light: boundary(tokens(":root {")), dark: boundary(tokens('html[data-mode="chamber"] {')) };
-    expect({ light: measured.light >= 3, dark: measured.dark >= 3, measured }).toEqual({ light: true, dark: true, measured });
+    expect(host.querySelector("section[data-support-primary-control]")?.className).toBe("panel lg cl-vis publicationControl");
   });
 });

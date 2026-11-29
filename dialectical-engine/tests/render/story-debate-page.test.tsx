@@ -159,7 +159,7 @@ async function rerender(props: OwnerProps): Promise<void> {
 }
 
 function panelOf(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>("section.storyPanel");
+  return container.querySelector<HTMLElement>("section.cl-story[data-story-status]");
 }
 
 beforeEach(() => {
@@ -199,11 +199,15 @@ describe("the story strip on the owner's debate page", () => {
     const panel = panelOf(container);
     expect(panel?.getAttribute("data-story-status")).toBe("READY");
     expect(panel?.getAttribute("lang")).toBe("ro");
-    expect(panel?.querySelector(".storyPanelLabel")?.textContent).toBe(publicRomanian["public.story.label.contested"]);
+    expect(panel?.querySelector(".trayTop .tag")?.textContent).toBe(publicRomanian["public.story.label.contested"]);
     expect(panel?.textContent).toContain(READY_HEADLINE);
-    expect(panel?.querySelector("a.storyPanelDownload")?.getAttribute("href")).toBe(`/debate/${STORY_FIXTURE_DEBATE_ID}/report`);
+    expect(panel?.querySelector("a.cl-dl")?.getAttribute("href")).toBe(`/debate/${STORY_FIXTURE_DEBATE_ID}/report`);
     // Mounted right after the offer to show the page in the question's language.
-    expect(panel?.previousElementSibling?.matches("section.languageOffer")).toBe(true);
+    // The language offer sits in the notices under the head row, and the story is the first thing after them.
+    const offer = container.querySelector("[data-part='language-offer']");
+    expect(offer).not.toBeNull();
+    expect(offer!.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel?.parentElement?.firstElementChild).toBe(panel);
     expect(mocks.readAnswerStory).toHaveBeenCalledWith(STORY_FIXTURE_ANSWER.answer_id);
     expect(readRefreshes()).toEqual([]);
   });
@@ -226,7 +230,7 @@ describe("the story strip on the owner's debate page", () => {
     const panel = panelOf(container);
     expect(panel?.getAttribute("data-story-status")).toBe("UNAVAILABLE");
     expect(panel?.textContent).toContain("Chiria mai mare din Cluj rămâne principala obiecție");
-    expect(panel?.querySelector("a.storyPanelDownload")).toBeNull();
+    expect(panel?.querySelector("a.cl-dl")).toBeNull();
     expect(mocks.readAnswerStory).toHaveBeenCalledTimes(1);
   });
 
@@ -260,7 +264,7 @@ describe("the starting flow learns the question's language from its own run read
     // The server's second render hands over the question's locale and its catalogue.
     await rerender({ id: RUN_REF, answer: null, questionLocale: "ro", storyLocale: "ro", storyCatalog: publicRomanian });
     // The offer to switch the page to Romanian comes with it.
-    expect(container.querySelector("section.languageOffer")).not.toBeNull();
+    expect(container.querySelector("[data-part='language-offer']")).not.toBeNull();
 
     // The run settles and the answer arrives: the strip shows, in Romanian, with no further refresh.
     mocks.readRun.mockResolvedValue(runProjection("SETTLED", ROMANIAN));
@@ -275,7 +279,7 @@ describe("the starting flow learns the question's language from its own run read
     const panel = panelOf(container);
     expect(panel?.getAttribute("lang")).toBe("ro");
     expect(panel?.getAttribute("data-story-status")).toBe("READY");
-    expect(panel?.querySelector(".storyPanelLabel")?.textContent).toBe(publicRomanian["public.story.label.contested"]);
+    expect(panel?.querySelector(".trayTop .tag")?.textContent).toBe(publicRomanian["public.story.label.contested"]);
     expect(readRefreshes()).toHaveLength(1);
   });
 
@@ -327,7 +331,7 @@ describe("the starting flow learns the question's language from its own run read
     const container = await mount({ questionLocale: null, storyLocale: "en", storyCatalog: publicEnglish });
     const panel = panelOf(container);
     expect(panel?.getAttribute("lang")).toBe("en");
-    expect(panel?.querySelector(".storyPanelLabel")?.textContent).toBe(publicEnglish["public.story.label.contested"]);
+    expect(panel?.querySelector(".trayTop .tag")?.textContent).toBe(publicEnglish["public.story.label.contested"]);
     expect(readRefreshes()).toEqual([]);
   });
 
@@ -406,8 +410,8 @@ describe("the owner page's server render loads the question's catalogue (page.ts
     // The server reads no story, so it shows no strip: never "being written" before the first reply.
     const markup = renderToStaticMarkup(page);
     // The page body itself did render (a page that rendered nothing would pass every absence below).
-    expect(markup).toContain("debateAiDisclosure");
-    expect(markup).not.toContain("storyPanel");
+    expect(markup).toContain("ainote cl-ai");
+    expect(markup).not.toContain("cl-story");
     expect(markup).not.toContain(html(publicRomanian["public.story.writing"]));
     expect(markup).not.toContain(html(publicEnglish["public.story.writing"]));
   });
@@ -418,8 +422,8 @@ describe("the owner page's server render loads the question's catalogue (page.ts
     expect(page.props.storyCatalog).toBe(page.props.publicCatalog);
     expect(page.props.storyCatalog).toEqual(publicEnglish);
     const markup = renderToStaticMarkup(page);
-    expect(markup).toContain("debateAiDisclosure");
-    expect(markup).not.toContain("storyPanel");
+    expect(markup).toContain("ainote cl-ai");
+    expect(markup).not.toContain("cl-story");
   });
 
   it("reuses the interface's public catalogue when the question speaks the interface's language", async () => {
@@ -438,6 +442,6 @@ describe("the owner page's server render loads the question's catalogue (page.ts
     const markup = renderToStaticMarkup(page);
     // The starting render is the waiting line (nothing is read yet), and it did render.
     expect(markup).toContain('role="status"');
-    expect(markup).not.toContain("storyPanel");
+    expect(markup).not.toContain("cl-story");
   });
 });

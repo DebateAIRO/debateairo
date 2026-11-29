@@ -110,11 +110,11 @@ const write = async (field: HTMLTextAreaElement, value: string): Promise<void> =
 /** public-d1 A: a path is a row that unfolds; tests that read a path's parts open every row first. */
 const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-public-path]")];
 async function openRows(): Promise<void> {
-  for (const head of [...host!.querySelectorAll<HTMLButtonElement>(".v4PubRowHead")]) if (head.getAttribute("aria-expanded") === "false") await click(head);
+  for (const head of [...host!.querySelectorAll<HTMLButtonElement>(".pd-pathH")]) if (head.getAttribute("aria-expanded") === "false") await click(head);
 }
 /** The site's Undo window runs out (fake timers): the dig is sent, and its answer is read. */
 const undoRunsOut = async (): Promise<void> => { await act(async () => { vi.advanceTimersByTime(DIG_UNDO_MS); }); await flush(); };
-const notes = (): Element | null => host!.querySelector(".v4PubNotes .v4UndoHost");
+const notes = (): Element | null => host!.querySelector(".pd-notes .m4UndoHost");
 
 beforeEach(() => {
   resetDigUndo();
@@ -149,14 +149,15 @@ describe("what the public page shows", () => {
     await mount(debate());
     await openRows();
     const paths = rows();
-    expect(paths[0]!.querySelector(".v4PubRowHead")!.textContent).toContain("also in small towns");
+    expect(paths[0]!.querySelector(".pd-pathH")!.textContent).toContain("also in small towns");
     // r2-17, kept by the owner's answer to question 4 (5 Nov): the credit line's day has no year.
     expect(paths[0]!.textContent).toContain("Quiet Heron added to this on 28 October");
     expect(paths[0]!.textContent).not.toContain("added to this on 28 October 2026");
     expect(paths[0]!.textContent).toContain("A dig looked at small towns");
     expect(paths[1]!.textContent).not.toContain("added to this");
-    const first = host!.querySelector<HTMLDetailsElement>(".publicFirstAnswer")!;
-    expect(first.querySelector("summary")!.textContent).toBe(V4["v4.public.firstAnswer"]);
+    // The redesign: the first answer is a fold (kit.fold) under the answer.
+    const first = host!.querySelector<HTMLElement>(".publicFirstAnswer")!;
+    expect(first.querySelector(".foldH")!.textContent).toBe(V4["v4.public.firstAnswer"]);
     expect(first.textContent).toContain("Free fares for everyone: partly held. They help people with little money");
     expect(first.textContent).toContain("Our answer: cheaper fares");
     expect(first.textContent).not.toContain("added to this");
@@ -166,39 +167,41 @@ describe("what the public page shows", () => {
 
   it("an open row shows its trust bar once: the head's small bar steps aside, as its star does, for the large one in the body", async () => {
     await mount(debate());
-    const row = rows().find((one) => one.querySelector(".v4PubRowHead .v4Bar") !== null)!;
+    // The redesign: a closed path card shows its shares as the small mix; open, the body's "How sure" carries them instead.
+    const row = rows().find((one) => one.querySelector(".pd-pathM .mix") !== null)!;
     expect(row).toBeDefined();
-    const head = (): HTMLButtonElement => row.querySelector<HTMLButtonElement>(".v4PubRowHead")!;
+    const id = row.getAttribute("data-public-path")!;
+    const path = (): HTMLElement => host!.querySelector<HTMLElement>(`[data-public-path="${id}"]`)!;
+    const head = (): HTMLButtonElement => path().querySelector<HTMLButtonElement>(".pd-pathH")!;
     // Folded: the head's small bar, and nothing in the body.
-    expect(row.querySelectorAll(".v4Bar")).toHaveLength(1);
-    expect(head().querySelector(".v4BarSmall")).not.toBeNull();
+    expect(path().querySelectorAll(".mix")).toHaveLength(1);
+    expect(path().querySelector(".howSure")).toBeNull();
     // Open: only the body's large bar.
     await click(head());
     expect(head().getAttribute("aria-expanded")).toBe("true");
-    expect(row.querySelectorAll(".v4Bar")).toHaveLength(1);
-    expect(head().querySelector(".v4Bar")).toBeNull();
-    expect(row.querySelector(".v4PubFound .v4BarLarge")).not.toBeNull();
+    expect(path().querySelector(".pd-pathM .mix")).toBeNull();
+    expect(path().querySelectorAll(".pd-body .howSure")).toHaveLength(1);
     // Folded again, the head's bar is back.
     await click(head());
-    expect(row.querySelectorAll(".v4Bar")).toHaveLength(1);
-    expect(head().querySelector(".v4BarSmall")).not.toBeNull();
+    expect(path().querySelectorAll(".mix")).toHaveLength(1);
+    expect(path().querySelector(".howSure")).toBeNull();
   });
 
   it("the main answer shows its update, and the date it changed", async () => {
     await mount(debate());
-    const update = host!.querySelector(".publicMainUpdate")!.textContent!;
+    const update = host!.querySelector("[data-public-main-update]")!.textContent!;
     expect(update).toContain("Better service first, and free fares for those who need them");
     expect(update).toContain("The answer was updated on 28 October 2026.");
     // Outside the first answer, the first headline is not what is read first: the update leads the answer card.
-    const card = host!.querySelector(".v4PubAnswer")!;
-    expect(card.querySelector(".v4AnswerHeadline")!.textContent).toContain("Better service first, and free fares");
-    expect(card.querySelector(".v4AnswerHeadline")!.closest(".publicFirstAnswer")).toBeNull();
+    const card = host!.querySelector("[data-public-answer]")!;
+    expect(card.querySelector(".pd-ansH")!.textContent).toContain("Better service first, and free fares");
+    expect(card.querySelector(".pd-ansH")!.closest(".publicFirstAnswer")).toBeNull();
   });
 
   it("a page nobody changed reads as it did, with no update and no first-answer link", async () => {
     const { contributions: _c, main_answer_update: _m, reports: _r, ...plain } = debate();
     await mount(plain);
-    expect(host!.querySelector(".publicMainUpdate")).toBeNull();
+    expect(host!.querySelector("[data-public-main-update]")).toBeNull();
     expect(host!.querySelector(".publicFirstAnswer")).toBeNull();
     expect(text()).toContain("Our answer: cheaper fares");
     expect(text()).not.toContain("added to this");
@@ -217,7 +220,7 @@ describe("what the public page shows", () => {
   it("a dig's own paths show under its contribution, with their points", async () => {
     await mount(debate());
     await openRows();
-    const under = host!.querySelector(".v4PubDigPaths")!;
+    const under = host!.querySelector("[data-public-dig-paths]")!;
     expect(under.textContent).toContain(V4["v4.public.digPaths"]);
     expect(under.textContent).toContain("Small towns behave like large cities here");
     expect(under.textContent).toContain("Only a few towns were studied.");
@@ -227,13 +230,13 @@ describe("what the public page shows", () => {
     const page = debate();
     const older = page.reports![0]!;
     await mount({ ...page, reports: [older, { ...older, report_version: 2, writer: "Second Writer", answer: { segments: ["The newer one."] }, story: { ...older.story!, short_answer: "The newer short answer." } }] });
-    const section = host!.querySelector(".v4PubReports")!;
+    const section = host!.querySelector("#public-reports")!;
     expect(section.querySelector("h2")!.textContent).toBe("Reports");
     const reads = section.textContent!;
     expect(reads.indexOf("Report written by Second Writer")).toBeLessThan(reads.indexOf("Report written by Quiet Heron"));
     expect(reads).toContain("The newer short answer.");
-    const earlier = section.querySelector<HTMLDetailsElement>(".v4PubEarlier")!;
-    expect(earlier.querySelector("summary")!.textContent).toBe("Earlier version 1");
+    const earlier = section.querySelector<HTMLElement>(".pd-earlier")!;
+    expect(earlier.querySelector(".foldH")!.textContent).toBe("Earlier version 1");
     expect(earlier.textContent).toContain("Service first, and free fares for those who need them.");
     expect(earlier.textContent).toContain("Report written by Quiet Heron");
   });
@@ -255,24 +258,24 @@ describe("what the public page shows", () => {
     const deeper = "77777777-7777-4777-8777-777777777777";
     await mount(PublicDebateSchema.parse({ ...page, contributions: [...page.contributions!, contributionOf("p-towns", PUBLIC_UPDATE_REF, deeper, "2026-10-30", "Rural lines differ.")] }));
     await openRows();
-    const boxes = [...host!.querySelectorAll(".v4PubDigPaths")];
+    const boxes = [...host!.querySelectorAll("[data-public-dig-paths]")];
     expect(boxes).toHaveLength(2);
     // The first level is indented once; the deeper one carries no indent of its own, only its tag.
-    expect(boxes[0]!.classList.contains("v4PubDigPathsDeeper")).toBe(false);
-    expect(boxes[1]!.classList.contains("v4PubDigPathsDeeper")).toBe(true);
+    expect(boxes[0]!.getAttribute("data-public-dig-paths")).toBe("");
+    expect(boxes[1]!.getAttribute("data-public-dig-paths")).toBe("deeper");
     expect(boxes[0]!.contains(boxes[1]!)).toBe(true);
-    expect(boxes[1]!.querySelector(".v4PubDigFrom")!.textContent).toBe("From Mock Tester's dig");
-    expect(boxes[0]!.querySelector(":scope > .v4PubLabel")!.textContent).toBe(V4["v4.public.digPaths"]);
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/public/debate/[id]/public-lane.css"), "utf8");
-    expect(css).toMatch(/\.v4PubDigPathsDeeper \{ padding-inline-start: 0; border-inline-start: 0; \}/u);
-    expect(css).toMatch(/\.v4PubPathNote \{[^}]*overflow-wrap: anywhere;/u);
-    // No side line in the lane is fixed to the left: in Arabic it sits on the right.
-    expect(css).not.toMatch(/(?:border|padding|margin)-(?:left|right)\b/u);
+    expect(boxes[1]!.querySelector("[data-public-dig-from]")!.textContent).toBe("From Mock Tester's dig");
+    expect(boxes[0]!.querySelector(":scope > p.sm.b")!.textContent).toBe(V4["v4.public.digPaths"]);
+    // The redesign: a path's note is one quoted block (a line at its start edge); the deeper one sits inside it with no
+    // indent of its own; long words can wrap.
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/18-public-help.css"), "utf8");
+    expect(css).toMatch(/\.pd-note \[data-public-dig-paths="deeper"\] \.pd-note\{[^}]*padding-inline-start:0;[^}]*border-inline-start:0/u);
+    expect(css).toMatch(/\.pd-note\{[^}]*overflow-wrap:anywhere/u);
   });
 });
 
 describe("not signed in", () => {
-  it("each press offers \"Create a free account · Sign in\", both back to the same place, and nothing is offered to press", async () => {
+  it("each press offers \"Create a free account\" and \"Log in\", both back to the same place, and nothing is offered to press", async () => {
     lane.session = false;
     await mount(debate());
     await openRows();
@@ -280,13 +283,14 @@ describe("not signed in", () => {
     // Three paths, the dig's own path, and the report.
     expect(choices).toHaveLength(5);
     for (const choice of choices) {
-      expect([...choice.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["Create a free account", "Sign in"]);
-      expect(choice.textContent).toContain("Create a free account · Sign in");
+      // The redesign (18-public-help.js outLine): the two ways as two links, "Create a free account" and "Log in" (no middle dot).
+      expect([...choice.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["Create a free account", V4["v4.public.signedOut.logIn"]]);
     }
     expect(choices[0]!.textContent).toMatch(/^To dig into this:/u);
     const hrefs = (at: number): string[] => [...choices[at]!.querySelectorAll("a")].map((link) => link.getAttribute("href")!);
     const back = (path: string): string[] => [`/sign-up?next=${encodeURIComponent(path)}`, `/login?next=${encodeURIComponent(path)}`];
-    expect(hrefs(0)).toEqual(back(`/public/debate/${PUBLIC_REF}?dig=p-fares`));
+    // The first path's own choice sits in its right column (the redesign: where to dig from here).
+    expect(hrefs(choices.indexOf(host!.querySelector(".pd-b4 [data-public-sign-in]")!))).toEqual(back(`/public/debate/${PUBLIC_REF}?dig=p-fares`));
     // The dig's own path names the dig it hangs under, so the way back opens that box and no other.
     expect(choices.map((_, at) => hrefs(at)[1]!)).toContain(`/login?next=${encodeURIComponent(`/public/debate/${PUBLIC_REF}?dig=p-towns&under=${PUBLIC_UPDATE_REF}`)}`);
     const report = choices.find((choice) => choice.textContent!.startsWith("To write a report:"))!;
@@ -309,17 +313,19 @@ describe("not signed in", () => {
 });
 
 describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () => {
-  const firstOpen = (): HTMLButtonElement => buttons(V4["v4.public.dig.open"]!)[0]!;
+  // The redesign: an open path's own "Dig here" sits in its right column (where to dig from here), after the left column,
+  // which holds the dig's own paths with theirs; the first path's own box is the first in that column.
+  const firstOpen = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".pd-b4 [data-public-dig-open]")!;
 
   it("says what it costs and what the check does in two lines, the rest under \"How this works\"; nothing starts with an empty box", async () => {
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    const box = host!.querySelector(".v4PubDig")!;
-    expect(box.querySelector(":scope > .v4PubHint")!.textContent).toBe("This uses your own quota. An AI checks it before it can change this public page.");
-    const how = box.querySelector<HTMLDetailsElement>("details.v4PubHow")!;
-    expect(how.open).toBe(false);
-    expect(how.querySelector("summary")!.textContent).toBe("How this works");
+    const box = host!.querySelector("[data-public-dig]")!;
+    expect(box.querySelector("[data-public-dig-terms]")!.textContent).toBe("This uses your own quota. An AI checks it before it can change this public page.");
+    const how = box.querySelector<HTMLElement>(".fold.pd-how")!;
+    expect(how.classList.contains("open")).toBe(false);
+    expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
     expect(how.textContent).toContain("it stays private to you and the page is unchanged. If a later part of the update doesn't pass, the page keeps its older text and that part still counts in your quota.");
     // ACCESS-17 (journey-f14): with nothing picked, Start stays focusable and a visible line, linked to it, says why.
     const start = startButtons()[0]!;
@@ -331,7 +337,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(lane.submit).not.toHaveBeenCalled();
     expect(lane.ensureConsent).not.toHaveBeenCalled();
     // Opening the box puts focus in it; Cancel gives it back to "Dig here".
-    expect(document.activeElement).toBe(box.querySelector(".v4PubText"));
+    expect(document.activeElement).toBe(box.querySelector("[data-public-dig] .textarea"));
     await click(buttons(V4["v4.public.dig.cancel"]!)[0]!);
     expect(document.activeElement).toBe(firstOpen());
   });
@@ -341,14 +347,14 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Rural towns differ.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Rural towns differ.");
     await click(startButtons()[0]!);
     // journey-f21 / dig-f25: the site's one Undo note, with focus on Undo; the box says it is starting, with the same Undo.
     expect(lane.submit).not.toHaveBeenCalled();
     expect(notes()!.textContent).toContain("Digging into “Rural towns differ.”");
     expect(notes()!.textContent).not.toContain(V4["v4.digMode.quick"]);
     expect(document.activeElement!.textContent).toBe(V4["v4.dig.undo"]);
-    expect(host!.querySelector(".v4PubDig")!.textContent).toContain(V4["v4.panel.digStarting"]);
+    expect(host!.querySelector("[data-public-dig]")!.textContent).toContain(V4["v4.panel.digStarting"]);
     await act(async () => { vi.advanceTimersByTime(DIG_UNDO_MS - 1_000); });
     expect(lane.submit).not.toHaveBeenCalled();
     await undoRunsOut();
@@ -367,16 +373,17 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(startButtons()).toEqual([]);
     const card = host!.querySelector("[data-public-dig-card]")!;
     expect(card.textContent).toContain(`${V4["v4.seed.yourDig"]} Rural towns differ.`);
-    expect(card.classList.contains("v4GroundLOOKING")).toBe(true);
-    expect([...card.querySelectorAll(".v4PubDigStop")].map((stop) => stop.getAttribute("data-reached"))).toEqual(["false", "false"]);
+    // The redesign: only something really running moves: the beam on the card's edge.
+    expect(card.querySelector(".beam")).not.toBeNull();
+    expect([...card.querySelectorAll("[data-public-dig-stop]")].map((stop) => stop.getAttribute("data-reached"))).toEqual(["false", "false"]);
     // Question 47 A (owner, 9 Nov; journey-d2 A): while it runs, the card is the shared waiting card, keeping the two stops and
     // the promise that the result shows here: "Looking into it", "Started 14:31", the stops, that line, "You can leave this
     // page. It keeps going.", then "Open it".
     const wait = card.querySelector("[data-wait-block]")!;
     expect(wait.querySelector("[data-wait-word]")!.textContent).toBe(V4["v4.state.LOOKING"]);
     expect(wait.querySelector("[data-wait-started]")!.textContent).toMatch(/^Started \d{2}:\d{2}$/u);
-    const parts = [wait.querySelector("[data-wait-word]"), wait.querySelector("[data-wait-started]"), wait.querySelector(".v4PubDigStops"),
-      wait.querySelector("[data-public-dig-result-here]"), wait.querySelector("[data-wait-leave]"), card.querySelector(".v4PubDigOpen")];
+    const parts = [wait.querySelector("[data-wait-word]"), wait.querySelector("[data-wait-started]"), wait.querySelector("[data-public-dig-stops]"),
+      wait.querySelector("[data-public-dig-result-here]"), wait.querySelector("[data-wait-leave]"), card.querySelector("[data-public-dig-open-it]")];
     expect(parts.every((part) => part !== null)).toBe(true);
     for (const [at, part] of parts.slice(1).entries()) {
       expect(parts[at]!.compareDocumentPosition(part!) & Node.DOCUMENT_POSITION_FOLLOWING, `part ${at + 1}`).toBeTruthy();
@@ -399,7 +406,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     // Focus that was in the box goes to "Dig here"; the box can be opened again, empty.
     expect(document.activeElement).toBe(firstOpen());
     await click(firstOpen());
-    expect(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!.value).toBe("");
+    expect(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!.value).toBe("");
   });
 
   it("Undo: nothing is sent, the box keeps the words, and the note says \"Cancelled. Nothing was used.\"", async () => {
@@ -407,7 +414,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    const field = host!.querySelector<HTMLTextAreaElement>(".v4PubText")!;
+    const field = host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!;
     await write(field, "Mine.");
     await click(startButtons()[0]!);
     // While it waits the words cannot change under it.
@@ -429,7 +436,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     expect(lane.crisis).toHaveBeenCalledWith(["Mine."]);
     expect(lane.ensureConsent).not.toHaveBeenCalled();
@@ -445,7 +452,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     expect(lane.ensureConsent).toHaveBeenCalledTimes(1);
     // While the consent is open nothing waits, and a second press asks nothing more.
@@ -474,7 +481,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     expect(notes()).toBeNull();
     await undoRunsOut();
@@ -488,7 +495,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     await undoRunsOut();
     expect(lane.submit).toHaveBeenCalledTimes(1);
@@ -496,7 +503,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await act(async () => { vi.advanceTimersByTime(120_000); });
     await flush();
     expect(text()).not.toContain(V4["v4.dig.failed"]);
-    expect(host!.querySelector(".v4PubDig [role=alert]")).toBeNull();
+    expect(host!.querySelector("[data-public-dig] [role=alert]")).toBeNull();
     await act(async () => { started({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }); });
     await flush();
     expect(host!.querySelector("[data-public-dig-card]")).not.toBeNull();
@@ -509,7 +516,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     // The page goes before the Undo window ends; the site's list keeps the dig and sends it.
     await act(async () => root?.unmount());
@@ -525,9 +532,9 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     vi.useFakeTimers();
     await mount(debate());
     await openRows();
-    const under = host!.querySelector(".v4PubDigPaths")!;
+    const under = host!.querySelector("[data-public-dig-paths]")!;
     await click(under.querySelector<HTMLButtonElement>("button")!);
-    await write(under.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(under.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("button[data-public-dig-start]")!);
     await undoRunsOut();
     expect(lane.submit.mock.calls[0]![3]).toMatchObject({ dig_ref: PUBLIC_UPDATE_REF, places: ["path:p-towns"], picks: [{ place: "path:p-towns" }] });
@@ -539,7 +546,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await click(firstOpen());
     await click([...host!.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.dig.addView"])!);
     await click([...host!.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.dig.addView"])!);
-    expect(host!.querySelectorAll(".v4PubText")).toHaveLength(3);
+    expect(host!.querySelectorAll("[data-public-dig] .textarea")).toHaveLength(3);
     expect([...host!.querySelectorAll("button")].some((one) => one.textContent === V4["v4.public.dig.addView"])).toBe(false);
     expect(text()).toContain(V4["v4.public.dig.viewsFull"]);
     expect(V4["v4.public.dig.viewsFull"]).not.toMatch(/\d/u);
@@ -550,7 +557,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await openRows();
     await click(firstOpen());
     for (let at = 0; at < 3; at += 1) await click([...host!.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.dig.addView"])!);
-    expect(host!.querySelectorAll(".v4PubText")).toHaveLength(4);
+    expect(host!.querySelectorAll("[data-public-dig] .textarea")).toHaveLength(4);
   });
 
   it("a refusal reads as the hook said it, in the box, after the Undo window; the box stays, with the person's words", async () => {
@@ -559,7 +566,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    const field = host!.querySelector<HTMLTextAreaElement>(".v4PubText")!;
+    const field = host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!;
     await write(field, "Mine.");
     await click(startButtons()[0]!);
     await undoRunsOut();
@@ -576,13 +583,13 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     await undoRunsOut();
-    expect(host!.querySelector(".v4PubDig [role=alert]")).toBeNull();
+    expect(host!.querySelector("[data-public-dig] [role=alert]")).toBeNull();
     const note = host!.querySelector("[data-public-dig-private]")!;
     expect(note.getAttribute("role")).toBe("status");
-    expect(note.className).toBe("v4PubNote");
+    expect(note.className).toBe("note tell");
     expect(note.textContent).toBe(`${V4["v4.public.dig.notJoined"]} Open it`);
     expect(note.querySelector("a")!.getAttribute("href")).toBe("/v4/debate/99999999-9999-4999-8999-999999999999");
     // It started: the box is gone, so it cannot be started twice; its own run is not read for a page it never joined.
@@ -598,9 +605,9 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     const addView = (): HTMLButtonElement => [...host!.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.dig.addView"])!;
     await click(addView());
     await click(addView());
-    const labels = (): string[] => [...host!.querySelectorAll(".v4PubDig label")].map((label) => label.textContent!);
+    const labels = (): string[] => [...host!.querySelectorAll("[data-public-dig] label")].map((label) => label.textContent!);
     expect(labels()).toEqual(["Your own view", "Your view 2", "Your view 3"]);
-    const fields = (): HTMLTextAreaElement[] => [...host!.querySelectorAll<HTMLTextAreaElement>(".v4PubText")];
+    const fields = (): HTMLTextAreaElement[] => [...host!.querySelectorAll<HTMLTextAreaElement>("[data-public-dig] .textarea")];
     // A new box takes focus.
     expect(document.activeElement).toBe(fields()[2]);
     await write(fields()[0]!, "First.");
@@ -619,29 +626,31 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
   it("back from signing in, the page opens the same path's dig box from its address alone, and puts focus in it", async () => {
     window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}?dig=p-service`);
     await mount(debate());
-    const boxes = [...host!.querySelectorAll(".v4PubDig")];
+    const boxes = [...host!.querySelectorAll("[data-public-dig]")];
     expect(boxes).toHaveLength(1);
     // The address opens that path's row (and no other), so its box can open.
     const path = boxes[0]!.closest<HTMLElement>("[data-public-path]")!;
     expect(path.dataset.publicPath).toBe("p-service");
-    expect(path.querySelector(".v4PubRowTitle")!.textContent).toContain("Better service first");
-    expect(rows().filter((row) => row.querySelector(".v4PubRowHead")!.getAttribute("aria-expanded") === "true")).toEqual([path]);
-    expect(document.activeElement).toBe(boxes[0]!.querySelector(".v4PubText"));
+    expect(path.querySelector(".pd-pathH .q")!.textContent).toContain("Better service first");
+    expect(rows().filter((row) => row.querySelector(".pd-pathH")!.getAttribute("aria-expanded") === "true")).toEqual([path]);
+    expect(document.activeElement).toBe(boxes[0]!.querySelector("[data-public-dig] .textarea"));
     // The dig's own path is opened only when the address names the dig it hangs under.
     await act(async () => root?.unmount());
     host?.remove();
     window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}?dig=p-towns&under=${PUBLIC_UPDATE_REF}`);
     await mount(debate());
     // The row that holds the dig's own path opens from the address too.
-    expect(host!.querySelector('[data-public-path="p-fares"] .v4PubRowHead')!.getAttribute("aria-expanded")).toBe("true");
-    const under = host!.querySelector(".v4PubDigPaths")!;
-    expect(under.querySelector(".v4PubDig")).not.toBeNull();
-    expect(host!.querySelectorAll(".v4PubDig")).toHaveLength(1);
+    expect(host!.querySelector('[data-public-path="p-fares"] .pd-pathH')!.getAttribute("aria-expanded")).toBe("true");
+    const under = host!.querySelector("[data-public-dig-paths]")!;
+    expect(under.querySelector("[data-public-dig]")).not.toBeNull();
+    expect(host!.querySelectorAll("[data-public-dig]")).toHaveLength(1);
   });
 });
 
 describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () => {
-  const firstOpen = (): HTMLButtonElement => buttons(V4["v4.public.dig.open"]!)[0]!;
+  // The redesign: an open path's own "Dig here" sits in its right column (where to dig from here), after the left column,
+  // which holds the dig's own paths with theirs; the first path's own box is the first in that column.
+  const firstOpen = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".pd-b4 [data-public-dig-open]")!;
   const withChips = (): PublicDebate => ({ ...debate(), dig_suggestions: PUBLIC_DIG_SUGGESTIONS } as unknown as PublicDebate);
 
   it("public-f11: Free has no Thorough and no mode word; a paid plan starts on Quick look and sends Thorough when chosen", async () => {
@@ -661,7 +670,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(text()).toContain(V4["v4.panel.modeHint.quick"]);
     await click(buttons(V4["v4.digMode.thorough"]!)[0]!);
     expect(text()).toContain(V4["v4.panel.modeHint.thorough"]);
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     expect(notes()!.textContent).toContain(V4["v4.digMode.thorough"]);
     await undoRunsOut();
@@ -689,8 +698,10 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(host!.querySelector("[data-public-dig-share]")!.textContent).toBe("of today");
     expect(host!.querySelector("[data-public-dig-share]")!.textContent).toBe(V4["v4.public.dig.period.PERSON_DAY"]);
     expect(text()).not.toContain(V4["v4.dig.period.PERSON_DAY"]);
-    expect(startButtons()[0]!.textContent).toBe("Dig into this · up to 5%");
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    // The redesign: "Dig into this" on the button, and "up to 5% of today" beside it (the design's two parts, no middle dot).
+    expect(startButtons()[0]!.textContent).toBe("Dig into this");
+    expect(host!.querySelector("[data-public-dig-cost]")!.textContent).toBe("up to 5% of today");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     expect(notes()!.textContent).toContain("up to 5% of today");
     await click(buttons(V4["v4.dig.undo"]!)[0]!);
@@ -704,7 +715,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(host!.querySelector("[data-public-dig-share]")!.textContent).toBe("of this month");
     expect(text()).not.toContain("you can still finish your report");
     // public-f14: the site's one note names the share's own window, so on Free it says the month too, never "of today".
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     expect(notes()!.textContent).toContain("up to 5% of this month");
     expect(notes()!.textContent).not.toContain("of today");
@@ -716,7 +727,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     await click(firstOpen());
     const line = host!.querySelector("[data-public-will-be]")!;
     expect(line.textContent).toBe("This will be public.");
-    expect(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!.getAttribute("aria-describedby")).toBe(line.id);
+    expect(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!.getAttribute("aria-describedby")).toBe(line.id);
   });
 
   it("public-d2 A: the path's own suggestions as chips, \"Or write your own\" folded; a tapped chip goes first into the dig", async () => {
@@ -724,21 +735,21 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     await mount(withChips());
     await openRows();
     await click(firstOpen());
-    const box = host!.querySelector(".v4PubDig")!;
-    const chips = [...box.querySelectorAll<HTMLButtonElement>(".v4PubChip")];
+    const box = host!.querySelector("[data-public-dig]")!;
+    const chips = [...box.querySelectorAll<HTMLButtonElement>(".pd-chip")];
     expect(chips.map((chip) => chip.querySelector("span")!.textContent)).toEqual([
       "Do free fares work the same way in small towns?", "Did any city see many drivers switch for good after fares went free?"
     ]);
     for (const chip of chips) expect(chip.querySelector("[data-ai-generated=true]")).not.toBeNull();
     // Focus goes to the first chip; the person's own box is folded until tapped.
     expect(document.activeElement).toBe(chips[0]);
-    expect(box.querySelector(".v4PubText")).toBeNull();
+    expect(box.querySelector("[data-public-dig] .textarea")).toBeNull();
     expect(startButtons()[0]!.getAttribute("aria-disabled")).toBe("true");
     expect(document.getElementById(startButtons()[0]!.getAttribute("aria-describedby")!)!.textContent).toBe(V4["v4.public.dig.pickFirst"]);
     await click(chips[1]!);
     expect(chips[1]!.getAttribute("aria-pressed")).toBe("true");
     await click(buttons(V4["v4.public.dig.writeOwn"]!)[0]!);
-    const field = box.querySelector<HTMLTextAreaElement>(".v4PubText")!;
+    const field = box.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!;
     expect(document.activeElement).toBe(field);
     await write(field, "Mine.");
     await click(startButtons()[0]!);
@@ -748,9 +759,9 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
       { kind: "OWN_VIEW", suggestion_id: null, place: "path:p-fares", text: "Mine." }
     ] });
     // The card's title is the first pick, the AIs' words marked as theirs.
-    const title = host!.querySelector("[data-public-dig-card] .v4PubDigCardTitle")!;
+    const title = host!.querySelector("[data-public-dig-card] [data-public-dig-first]")!;
     expect(title.textContent).toContain("Did any city see many drivers switch");
-    expect(title.querySelector("[data-ai-generated=true]")).not.toBeNull();
+    expect(title.closest("[data-ai-generated=true]")).not.toBeNull();
   });
 
   it("public-d2 A: a chip someone has dug near says so, with its day, and opens that dig's result on the page instead", async () => {
@@ -772,7 +783,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     await undoRunsOut();
     expect(host!.querySelector("[data-public-dig-card]")!.getAttribute("data-public-dig-card")).toBe("RUNNING");
@@ -790,10 +801,11 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     await flush();
     const card = host!.querySelector("[data-public-dig-card]")!;
     expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
-    expect(card.classList.contains("v4GroundLOOKING")).toBe(false);
+    // Settled: nothing on the card moves any more (the beam was only for the running dig).
+    expect(card.querySelector(".beam")).toBeNull();
     // Settled: no waiting card any more, the stops and the outcome as before.
     expect(card.querySelector("[data-wait-block]")).toBeNull();
-    expect([...card.querySelectorAll(".v4PubDigStop")].map((stop) => stop.getAttribute("data-reached"))).toEqual(["true", "true"]);
+    expect([...card.querySelectorAll("[data-public-dig-stop]")].map((stop) => stop.getAttribute("data-reached"))).toEqual(["true", "true"]);
     expect(card.textContent).toContain(V4["v4.public.digCard.onPage"]);
     // The same status line, kept in place from running to the outcome, now holds it.
     expect(card.querySelector("[data-public-dig-outcome]")).toBe(outcomeLine);
@@ -816,7 +828,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Mine.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(startButtons()[0]!);
     await undoRunsOut();
     const card = host!.querySelector("[data-public-dig-card]")!;
@@ -869,7 +881,7 @@ describe("Write a report", () => {
     await mount(page);
     await click(press());
     expect(lane.writePublicReport).toHaveBeenCalledWith(PUBLIC_REF);
-    const section = host!.querySelector(".v4PubReports")!;
+    const section = host!.querySelector("#public-reports")!;
     // The card is the first thing under the heading, before the reports already written.
     expect(section.children[1]).toBe(card());
     // ACCESS-3: the button went, so focus moves to the card (report-f16's rule, as on the map), never to the page's body.
@@ -1125,10 +1137,12 @@ describe("Write a report", () => {
  */
 describe("a public debate at its own reading level", () => {
   const atLevel = (level: string): PublicDebate => ({ ...debate(), reading_level: level }) as PublicDebate;
-  const firstOpen = (): HTMLButtonElement => buttons(V4["v4.public.dig.open"]!)[0]!;
+  // The redesign: an open path's own "Dig here" sits in its right column (where to dig from here), after the left column,
+  // which holds the dig's own paths with theirs; the first path's own box is the first in that column.
+  const firstOpen = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".pd-b4 [data-public-dig-open]")!;
   // A point's open basis line (the start-step branch's question 27 A also gives Plain words a folded own-knowledge line, which
   // is not one: it sits inside its fold).
-  const basisLines = (): number => host!.querySelectorAll(".v4PubFound .v4PanelPointBody > .v4PanelBasis").length;
+  const basisLines = (): number => host!.querySelectorAll("[data-public-found] [data-public-point] > [data-public-basis]").length;
 
   it("a dig asked there is asked and priced at the debate's level, and its card opens the dig at that level", async () => {
     vi.useFakeTimers();
@@ -1137,7 +1151,7 @@ describe("a public debate at its own reading level", () => {
     expect(new Set(lane.askLevels)).toEqual(new Set(["expert"]));
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Rural towns differ.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Rural towns differ.");
     await click(startButtons()[0]!);
     await undoRunsOut();
     expect(lane.submit).toHaveBeenCalledTimes(1);
@@ -1159,7 +1173,7 @@ describe("a public debate at its own reading level", () => {
     await mount(debate());
     await openRows();
     await click(firstOpen());
-    await write(host!.querySelector<HTMLTextAreaElement>(".v4PubText")!, "Rural towns differ.");
+    await write(host!.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Rural towns differ.");
     await click(startButtons()[0]!);
     await undoRunsOut();
     const card = host!.querySelector("[data-public-dig-card]")!;

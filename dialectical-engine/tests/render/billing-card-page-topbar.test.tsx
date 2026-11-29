@@ -26,47 +26,41 @@ async function render(pathname: string): Promise<Document> {
   setPathname(pathname);
   const host=document.createElement("div");document.body.append(host);root=createRoot(host);
   await act(async()=>{root!.render(<TopBar />);for(let turn=0;turn<4;turn++)await Promise.resolve();});
-  const trigger=document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  const trigger=document.querySelector<HTMLButtonElement>('button.av[aria-haspopup="menu"]');
   expect(trigger).not.toBeNull();await act(async()=>trigger!.click());
   return document;
 }
 
-function linkByText(document: Document, label: string): HTMLAnchorElement | undefined {
-  return [...document.querySelectorAll<HTMLAnchorElement>("a")]
-    .find(link => link.textContent?.replace(/\s+/gu, " ").trim() === label);
-}
-
-/** The four links once the account menu is open: the brand, the menu's Account and Security, and New debate. */
+/**
+ * The bar's links once the account menu is open (the redesign, build/app/kit.js `top`): the brand and the Ask button
+ * (both to the ask page), the menu's My questions and Settings.
+ */
 function topBarLinks(document: Document): readonly (HTMLAnchorElement | null | undefined)[] {
   return [
-    document.querySelector<HTMLAnchorElement>('a.brand[aria-label="Dialectical Engine — home"]'),
-    linkByText(document, "Account"),
-    linkByText(document, "+ New debate"),
-    document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/settings/security"]')
+    document.querySelector<HTMLAnchorElement>('header.topbar a.brand'),
+    document.querySelector<HTMLAnchorElement>('header.topbar a.btn.cta'),
+    document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/v4?maps=all"]'),
+    document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/settings"]')
   ];
 }
 
 describe("N19 the card pages' top bar is the site's own", () => {
   it.each(["/checkout", "/checkout/return", "/settings/card", "/", "/settings", "/new", "/pricing"])(
-    "renders the same top bar on %s: brand and New debate move client-side, the account menu's exits load a document",
+    "renders the same top bar on %s: the brand and Ask move client-side, the account menu's exits load a document",
     async pathname => {
       const document = await render(pathname);
-      const [brand, account, newDebate, security] = topBarLinks(document);
+      const [brand, ask, questions, settings] = topBarLinks(document);
 
-      expect(document.querySelector(".topBar")).not.toBeNull();
-      expect(brand?.getAttribute("href")).toBe("/");
-      expect(account?.getAttribute("href")).toBe("/settings");
-      expect(newDebate?.getAttribute("href")).toBe("/new");
-      expect(security?.getAttribute("href")).toBe("/settings/security");
-      // Design Document v2 (screen 3a): the bar ends with the gear to the settings, its fifth link.
-      const gear = document.querySelector<HTMLAnchorElement>("a.topBarGear");
-      expect(gear?.getAttribute("href")).toBe("/settings");
-      expect(gear?.getAttribute("aria-label")).toBe("Settings");
-      expect(document.querySelectorAll("a").length).toBe(5);
-      // No card page is special any more (spec 2026-10-05 §2.18): the brand and New debate use next/link everywhere.
-      expect([brand, newDebate].every(link => link?.getAttribute("data-client-navigation") === "next/link")).toBe(true);
+      expect(document.querySelectorAll("header.topbar").length).toBe(1);
+      expect(brand?.getAttribute("aria-label")).toBe("Dialectical Engine — home");
+      expect(brand?.getAttribute("href")).toBe("/v4");
+      expect(ask?.getAttribute("href")).toBe("/v4");
+      expect(questions).not.toBeNull();
+      expect(settings).not.toBeNull();
+      // No card page is special any more (spec 2026-10-05 §2.18): the brand and Ask use next/link everywhere.
+      expect([brand, ask].every(link => link?.getAttribute("data-client-navigation") === "next/link")).toBe(true);
       // The account menu's exits are always full-document navigations (dev's account menu), on every page.
-      expect([account, security].every(link => link?.getAttribute("data-client-navigation") === null)).toBe(true);
+      expect([questions, settings].every(link => link?.getAttribute("data-client-navigation") === null)).toBe(true);
     }
   );
 });

@@ -11,11 +11,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * starts (the ask page and the public home page), and a "Report a problem" link in the account menu and both footers.
  * A report is a mail the person sends themselves: the site only writes the draft's address, subject and first lines.
  */
+const server = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT" }));
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {
-    readSession: async () => ({ session_id: "synthetic" }),
+    readSession: async () => {
+      if (server.session === "OUT") throw new Error("SESSION_REQUIRED");
+      return { session_id: "synthetic" };
+    },
     readAccountEmail: async () => ({ email: "maria@example.com", recovery_email: null, pending: null }),
     getBillingUsage: async () => ({ plan_id: "PLUS", windows: [] }),
     logout: async () => undefined,
@@ -26,13 +30,12 @@ vi.mock("@/lib/api", () => ({
 import { BetaBadge, BetaNote, ReportProblemLink, reportedPageAddress, reportProblemHref } from "../../apps/ui/components/BetaNotice.js";
 import { LandingHero } from "../../apps/ui/components/landing/LandingHero.js";
 import { SiteFooter } from "../../apps/ui/components/SiteFooter.js";
-import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 
 const MESSAGES = resolve(import.meta.dirname, "../../apps/ui/messages");
 const words = (locale: string, namespace: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(MESSAGES, locale, `${namespace}.json`), "utf8")) as Record<string, string>;
 const CHROME = words("en", "chrome");
-const V4 = words("en", "v4");
 const LANDING = { ...words("en", "home"), ...CHROME };
 
 /** What a `mailto:` address holds, read back the way a mail program reads it. */
@@ -47,7 +50,10 @@ async function mount(node: React.ReactNode): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(node));
+  await act(async () => {
+    root!.render(node);
+    for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+  });
   return host;
 }
 
@@ -65,26 +71,33 @@ afterEach(async () => {
 describe("the Beta mark", () => {
   it("says 'Beta'", async () => {
     const page = await mount(<BetaBadge />);
-    expect(page.querySelector(".betaBadge")!.textContent).toBe("Beta");
+    expect(page.querySelector(".beta")!.textContent).toBe("Beta");
   });
 
-  it("follows the site's name in the V4 header, inside the brand's link, for signed-in and signed-out people alike", async () => {
+  // The redesign (build/app/kit.js brand): the app's one top bar carries the wordmark and the Beta mark on every page.
+  it("follows the site's name in the top bar, inside the brand's link, for signed-in and signed-out people alike", async () => {
     for (const session of ["IN", "OUT"] as const) {
-      const page = await mount(<V4Header catalog={V4} session={session} showQuota={false} />);
-      const marks = page.querySelectorAll("header.v4Hdr .betaBadge");
+      server.session = session;
+      const page = await mount(<TopBar />);
+      const marks = page.querySelectorAll("header.topbar .beta");
       expect(marks, session).toHaveLength(1);
-      expect(marks[0]!.closest("a.v4HdrBrand"), session).not.toBeNull();
-      expect(marks[0]!.previousElementSibling?.className, session).toBe("v4HdrName");
+      expect(marks[0]!.closest("a.brand"), session).not.toBeNull();
+      expect(marks[0]!.previousElementSibling?.className, session).toBe("wm");
+      expect(marks[0]!.textContent, session).toBe("Beta");
       await act(async () => root!.unmount());
       root = null;
     }
+    server.session = "IN";
   });
 
-  it("stays on screen on a phone, where the header hides the site's name", () => {
-    const phone = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-base.css"), "utf8");
-    const rules = phone.slice(phone.indexOf("@media (max-width: 767px)"));
-    expect(rules).toContain(".v4Hdr .v4HdrName {");
-    expect(rules).not.toMatch(/v4HdrBeta|betaBadge/u);
+  it("stays on screen on a phone, with the site's name", () => {
+    // No rule of the design's stylesheets hides the wordmark or the Beta mark at any width.
+    for (const sheet of ["app.css", "shell.css", "base.css"]) {
+      const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design", sheet), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+      for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+        if (/display:\s*none|visibility:\s*hidden/u.test(rule[2]!)) expect(rule[1], sheet).not.toMatch(/\.(?:brand|wm|beta)\b/u);
+      }
+    }
   });
 });
 
@@ -143,7 +156,7 @@ describe("the Beta sentence", () => {
     expect(note.textContent).toBe(
       "BetaDialectical Engine is in Beta. You may run into bugs. Thank you for your patience. Found a problem or have an idea? Tell us"
     );
-    const link = note.querySelector<HTMLAnchorElement>("a.betaNoteLink")!;
+    const link = note.querySelector<HTMLAnchorElement>("a.link[data-report-problem]")!;
     expect(link.textContent).toBe("Tell us");
     expect(mailOf(link.getAttribute("href")!).to).toBe("support@dezbatere.ro");
   });
@@ -157,12 +170,19 @@ describe("the Beta sentence", () => {
     expect(chrome.split("<BetaBadge />")).toHaveLength(2);
   });
 
-  it("is on the ask page, once, right under the header and above both steps", () => {
+  // The redesign (10-ask.js Ask): the note is one of step 1's lines under the question box, quiet under the moving threads,
+  // after the promise and the Free notice and right before the level choice; step 2's design draws none.
+  it("is on the ask page, once, on step 1 under the box, right before the level choice", () => {
     const ask = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4AskClient.tsx"), "utf8");
     expect(ask.split("<BetaNote ")).toHaveLength(2);
-    const [before, after] = ask.split('<BetaNote className="v4BetaNote" />');
-    expect(before!.trimEnd().split("\n").slice(-3).map((line) => line.trim()).slice(0, 2)).toEqual(["{header}", "{updateBanner}"]);
-    expect(after!.trimStart().startsWith('{pendingView !== null ? pendingView : step === "ask" ? (')).toBe(true);
+    expect(ask).toContain('const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;');
+    expect(ask.split("{betaNote}")).toHaveLength(2);
+    const after = ask.split("{betaNote}")[1]!;
+    const before = ask.split("{betaNote}")[0]!;
+    expect(before.trimEnd().endsWith("{publicNotice}")).toBe(true);
+    expect(after.indexOf('className="ak-level a4AskLevels"')).toBeGreaterThan(-1);
+    expect(after.indexOf('className="ak-level a4AskLevels"')).toBeLessThan(after.indexOf("<V4StartBar"));
+    expect(before.lastIndexOf('className="ak-box crest lit a4AskQuestion"')).toBeGreaterThan(-1);
   });
 });
 
@@ -173,7 +193,8 @@ describe("'Report a problem' in the footers", () => {
       const links = page.querySelectorAll<HTMLAnchorElement>("footer a[data-report-problem]");
       expect(links, variant).toHaveLength(1);
       expect(links[0]!.textContent, variant).toBe("Report a problem");
-      expect(links[0]!.className, variant).toBe("siteFooterLink");
+      // The design's footers (kit.footLine, kit.fullFoot): one of the line's links, or an item of the full footer's list.
+      expect(links[0]!.parentElement!.matches(variant === "line" ? ".footlIn" : ".fList > li"), variant).toBe(true);
       await act(async () => root!.unmount());
       root = null;
     }

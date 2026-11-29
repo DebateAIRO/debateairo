@@ -29,7 +29,6 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/components/AuthGate", () => ({ AuthGate: ({ children }: { children: (marker: string) => React.ReactNode }) => children("cookie-session") }));
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 
 type Read = { want: number; answer: (more: boolean) => void; fail: () => void };
 const shelf = vi.hoisted(() => ({ reads: [] as Read[] }));
@@ -89,7 +88,8 @@ async function answer(more: boolean): Promise<void> {
 
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find((one) => one.textContent?.trim() === name);
-const cards = (): HTMLAnchorElement[] => [...document.querySelectorAll<HTMLAnchorElement>("a.v4ShelfCard")];
+// The redesign (build/app/screens/20-lists-report.js, MyQuestions): each question is a living card whose title is its link.
+const cards = (): HTMLAnchorElement[] => [...document.querySelectorAll<HTMLAnchorElement>(".mq-card a.cardLink")];
 
 function oneMark(): HTMLElement {
   const all = [...document.querySelectorAll<HTMLElement>("#page-content")];
@@ -102,7 +102,8 @@ describe("'My questions' marks where its content starts, once (A10)", () => {
   it("while the list is read, once it is read, and after Show more", async () => {
     await mount();
     const reading = oneMark();
-    expect(reading.classList.contains("v4MapsMain")).toBe(true);
+    // The page's own area (the design's main column), from the first draw.
+    expect(reading.classList.contains("mq-page")).toBe(true);
     await answer(true);
     expect(cards()).toHaveLength(20);
     expect(oneMark()).toBe(reading);

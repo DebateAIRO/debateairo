@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Άλλη απάντηση…",
   "newDebate.askText.otherLabel": "Η δική σας επιπλέον διευκρίνιση",
   "newDebate.askText.matters": "Αν οι απαντήσεις οδηγούν σε διαφορετικές κατευθύνσεις, για μένα το πιο σημαντικό είναι: {matters}",
-  "newDebate.freePublicNotice": "Στο δωρεάν πρόγραμμα, η ερώτησή σας και η αντιπαράθεσή της είναι δημόσιες. Μην συμπεριλαμβάνετε προσωπικά στοιχεία."
+  "newDebate.freePublicNotice": "Στο δωρεάν πρόγραμμα, η ερώτησή σας και η αντιπαράθεσή της είναι δημόσιες. Μην συμπεριλαμβάνετε προσωπικά στοιχεία.",
+  "newDebate.redirectingToLogIn": "Μετάβαση στη σύνδεση…",
+  "newDebate.continueToLogIn": "Συνέχεια στη σύνδεση"
 }

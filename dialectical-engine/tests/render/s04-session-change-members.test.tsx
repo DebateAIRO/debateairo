@@ -210,7 +210,7 @@ describe("S2.2 the session-ending controls (SessionControls → finishSession)",
   });
 
   it("M04 sign-out announces once, erases the key and ends the session", async () => {
-    await click("Sign out");
+    await click("Log out");
     await quiet();
     expect(client.logout).toHaveBeenCalledTimes(1);
     expectOneAnnouncement();

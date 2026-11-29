@@ -67,14 +67,14 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
 
   it("/legal keeps the colleague's free-product text while billing is off", async () => {
     mocks.billingOn = false;
-    const notice = (await page(LegalNoticePage)).querySelector(".legalMain")!;
+    const notice = (await page(LegalNoticePage)).querySelector(".doc")!;
     expect(notice.textContent).toContain("Paid plans are not available yet.");
     expect(notice.textContent).not.toContain("NETOPIA");
     for (const href of BILLING_LINKS) expect(notice.querySelector(`a[href="${href}"]`), href).toBeNull();
   });
 
   it("/legal describes the paid plans while billing is on, names the seller and the card processor, and states no price", async () => {
-    const notice = (await page(LegalNoticePage)).querySelector(".legalMain")!;
+    const notice = (await page(LegalNoticePage)).querySelector(".doc")!;
     const text = notice.textContent ?? "";
     expect(text).not.toContain("Paid plans are not available yet.");
     expect(text).toContain(`${COMPANY.legalName} is also the seller of the paid plans`);
@@ -95,22 +95,25 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
 
   it("/legal shows the VAT registration the owner confirmed, with its RO VAT code (R3-4)", async () => {
     const document = await page(LegalNoticePage);
-    const vat = [...document.querySelectorAll(".legalFactTable tr")].find((row) => row.querySelector("th")?.textContent === "VAT");
+    const vat = [...document.querySelectorAll(".lg-kv tr")].find((row) => row.querySelector("th")?.textContent === "VAT");
     expect(vat?.querySelector("td")?.textContent).toBe("RO45935221");
   });
 
   it("/withdraw explains the right, the two steps in Settings with the buttons' own labels, the email route and the model form", async () => {
     const document = await page(WithdrawPage);
-    const inner = document.querySelector(".billingInner")!;
+    // The design (45-plans.js Withdraw): the right in a sentence under the title, what comes back as three facts, then
+    // the two ways in one well, opened by the sentence that says what the page is for.
+    const inner = document.querySelector(".wd-doc")!;
     expect(inner.querySelector("h1")?.textContent).toBe("Withdraw from contract");
     // The right is everyone's, and the refund is the price times the share of the plan's credit not used.
-    const paragraphs = [...inner.querySelectorAll(":scope > p")].map((paragraph) => paragraph.textContent);
-    expect(paragraphs.slice(0, 3)).toEqual([
-      "Wherever you live, you can withdraw from a paid plan within 14 days of subscribing, without giving a reason.",
-      "You get back the price minus the share of the plan's credit you have used, however many days have passed."
-        + " If you have used none, you get the full price back. The money goes back to your card, and the plan ends at once.",
-      "This page explains how to withdraw. You withdraw in your account, in two steps, or by email."
-    ]);
+    expect(inner.querySelector(".wd-head .lead")?.textContent)
+      .toBe("Wherever you live, you can withdraw from a paid plan within 14 days of subscribing, without giving a reason.");
+    const refund = [...inner.querySelectorAll(".facts .fact p")].map((fact) => fact.textContent);
+    expect(refund.join(" ")).toBe("You get back the price minus the share of the plan's credit you have used, however many days have passed."
+      + " If you have used none, you get the full price back. The money goes back to your card, and the plan ends at once.");
+    expect(refund).toHaveLength(3);
+    expect(inner.querySelector(".wd-ways > .trayTop")?.textContent)
+      .toBe("This page explains how to withdraw. You withdraw in your account, in two steps, or by email.");
     expect(inner.textContent).not.toMatch(/\b(?:EU|EEA|UK)\b|the larger of|days used/u);
     // The two steps name the very labels the Settings buttons carry, read from the same keys, as labels, not controls.
     expect([...inner.querySelectorAll("h2")].map((heading) => heading.textContent))
@@ -121,12 +124,14 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
       "Check your name, your plan and the day it started, and the email address we will write to. Then press"
         + ` “${billingEnglish["billing.subscription.withdrawConfirm"]}”.`
     ]);
+    // The labels are set apart in the bold face, with the quote marks around them (the design's span.b).
     expect(steps.map((step) => step.querySelector(".withdrawLabel")?.textContent))
-      .toEqual(["Withdraw from contract here", "Confirm withdrawal"]);
+      .toEqual(["“Withdraw from contract here”", "“Confirm withdrawal”"]);
+    expect(steps.every((step) => step.querySelector(".withdrawLabel")?.classList.contains("b"))).toBe(true);
     expect(inner.querySelector("[data-withdraw-after-confirm]")?.textContent)
       .toBe("Your plan ends at once, and we email you a confirmation with the date and time of your withdrawal.");
     expect(document.querySelector('a[href="/login?next=%2Fsettings"]')?.textContent).toBe("Sign in");
-    expect(document.querySelector('.billingInner a[href="/settings"]')?.textContent).toBe("Open Settings");
+    expect(document.querySelector('.wd-doc a[href="/settings"]')?.textContent).toBe("Open Settings");
     // The email route (Terms §13: the model form or any clear statement), and when a withdrawal is in time.
     expect(inner.querySelector("[data-withdraw-by-email]")?.textContent).toBe(
       `Send the model form below, or any clear statement that you withdraw, to ${COMPANY.emails.general}, from the email`
@@ -152,10 +157,10 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
   it("/withdraw in Romanian carries the page's one name and the Romanian labels of the Settings buttons", async () => {
     mocks.locale = "ro";
     const document = await page(WithdrawPage);
-    const inner = document.querySelector(".billingInner")!;
+    const inner = document.querySelector(".wd-doc")!;
     expect(inner.querySelector("h1")?.textContent).toBe("Retragere din contract");
     expect([...inner.querySelectorAll("ol[data-withdraw-steps] .withdrawLabel")].map((label) => label.textContent))
-      .toEqual(["Retrageți-vă din contract aici", "Confirmați retragerea"]);
+      .toEqual(["„Retrageți-vă din contract aici”", "„Confirmați retragerea”"]);
     expect(inner.querySelector("[data-withdraw-form] p")?.textContent)
       .toBe("Completați și returnați acest formular numai dacă doriți să vă retrageți din contract.");
   });

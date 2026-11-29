@@ -112,5 +112,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Ce ar schimba această concluzie",
   "misc.model.houseUnavailable": "Dezvoltatorul modelului nu este înregistrat",
   "misc.model.noRecordedHouse": "Pentru acest argument nu este înregistrat dezvoltatorul modelului.",
-  "misc.scoring.unavailable": "Interfața de punctare nu este disponibilă."
+  "misc.scoring.unavailable": "Interfața de punctare nu este disponibilă.",
+  "misc.staff.onThisPage": "Pe această pagină",
+  "misc.staff.yourAccess": "Accesul tău",
+  "misc.staff.whoMayBuy": "Cine poate cumpăra",
+  "misc.staff.openBelow": "Deschis mai jos",
+  "misc.staff.queue": "Cereri în așteptare, cele mai vechi primele",
+  "misc.staff.auditEvent": "Eveniment",
+  "misc.staff.auditWhen": "Când",
+  "misc.staff.auditNotification": "Notificare"
 }

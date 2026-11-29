@@ -11,6 +11,7 @@ export default async function PrivacyVersionsPage() {
   return (
     <LegalPageLayout
       current="privacy"
+      icon="clock"
       chromeCatalog={chromeCatalog}
       legalCatalog={legalCatalog}
       eyebrow={t(legalCatalog, "legal.privacyVersions.eyebrow")}

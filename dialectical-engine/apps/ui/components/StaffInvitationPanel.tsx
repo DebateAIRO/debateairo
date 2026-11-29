@@ -4,6 +4,8 @@ import { ContractHttpError } from "@debateai/contract";
 import { createStaffApiClient, type StaffApiClient } from "../lib/staffApi.js";
 import { t, type MessageCatalog } from "../lib/i18n/translate.js";
 import staffEnglish from "../messages/en/staff.json";
+import { Spot, type IconName, type TileKind } from "@/components/ui/kit";
+import { Chk, firstSentence, Plain } from "./staff/StaffParts";
 export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
     client?: StaffApiClient;
     catalog?: MessageCatalog;
@@ -64,13 +66,28 @@ export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
             setBusy(false);
         }
     }
-    return <section className="setCard">
-    <h1 className="setCardTitle">{t(catalog, "staff.invitation")}</h1>
-    <p role="status">{t(catalog, stage)}</p>
-    {ready ? <form data-invitation-accept onSubmit={accept}>
-      <label><input type="checkbox" name="confirmed" required aria-invalid="false"/>{t(catalog, "staff.confirm")}</label>
-      <button className="setBtn setBtnPrimary" type="submit" disabled={busy}>{t(catalog, "staff.accept")}</button>
-    </form> : null}
-    <a className="setBtn setBtnQuiet" href="/admin/team">{t(catalog, "staff.teamLink")}</a>
+    /* The status line says one thing; where the design shows it in two parts (its first sentence as the line, the rest
+       under it), the catalogue's sentence is cut there. Its mark tells the states apart before a word is read: orange,
+       you are asked to accept; blue, what to do first; red, it was not accepted; ink, done. */
+    const mark: Readonly<{ icon: IconName; kind: TileKind; parts: "text" | "title" | "split" }> =
+        stage === "staff.acceptHint" ? { icon: "mail", kind: "ask", parts: "text" }
+            : stage === "staff.reopen" ? { icon: "link", kind: "tell", parts: "title" }
+                : stage === "staff.reopenSignedIn" ? { icon: "user", kind: "tell", parts: "split" }
+                    : stage === "staff.acceptFailed" ? { icon: "warn", kind: "bad", parts: "split" }
+                        : stage === "staff.accepted" ? { icon: "tick", kind: "done", parts: "split" }
+                            : { icon: "mail", kind: "", parts: "text" };
+    const words = t(catalog, stage);
+    const [title, rest] = mark.parts === "split" ? firstSentence(words) : mark.parts === "title" ? [words, null] : [null, words];
+    const teamLink = <a className={stage === "staff.accepted" ? "btn" : "btn out"} href="/admin/team">{t(catalog, "staff.teamLink")}</a>;
+    return <section className="says panel lg lit crest">
+    <Spot icon={mark.icon} kind={mark.kind}/>
+    <div className="saysT">
+      <h1 className="h-page">{t(catalog, "staff.invitation")}</h1>
+      <div className="sf-status" role="status">{title !== null ? <p className="h-sec">{title}</p> : null}{title !== null && rest !== null ? " " : null}{rest !== null ? <p className="t2">{rest}</p> : null}</div>
+      {ready ? <form className="sf-contents" data-invitation-accept onSubmit={accept}>
+        <div className="sf-pick"><Chk name="confirmed" required aria-invalid="false" label={t(catalog, "staff.confirm")}/></div>
+        <div className="saysA"><Plain type="submit" disabled={busy}>{t(catalog, "staff.accept")}</Plain>{teamLink}</div>
+      </form> : <div className="saysA">{teamLink}</div>}
+    </div>
   </section>;
 }

@@ -76,10 +76,10 @@ describe("the bold lead-ins of the legal texts", () => {
   it("the sign-up modal draws the same lead-ins bold", async () => {
     await render(<TermsOfServiceModal open mode="read" onClose={vi.fn()} />);
     const section = document.getElementById("terms-section-12")!;
-    const bold = [...section.querySelectorAll(".policyText > strong")].map((node) => node.textContent);
+    const bold = [...section.querySelectorAll(".sec > div > p > strong")].map((node) => node.textContent);
     expect(bold).toEqual(paragraphs(TERMS_OF_SERVICE, "12").flatMap((block) => (block.lead === undefined ? [] : [block.lead])));
     expect(bold).toEqual(expect.arrayContaining(["Cancelling.", "Delivery.", "Statutory rights first."]));
-    expect([...section.querySelectorAll(".policyText")].map((node) => node.textContent))
+    expect([...section.querySelectorAll(".sec > div > p")].map((node) => node.textContent))
       .toEqual(paragraphs(TERMS_OF_SERVICE, "12").map((block) => block.text));
   });
 });

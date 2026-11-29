@@ -3,19 +3,18 @@
   "consent.settings.hint": "Этот браузер хранит только то, что нужно Dialectical Engine для работы. Полный список можно в любой момент посмотреть здесь.",
   "consent.settings.button": "Что мы храним",
   "consent.bar.label": "Уведомление о файлах cookie",
-  "consent.bar.eyebrow": "ВАШИ ДАННЫЕ — БЕЗ УТАЕК",
   "consent.bar.title": "Мы храним только то, что необходимо для работы коллегии.",
   "consent.bar.body": "13 файлов cookie и 8 элементов в хранилище вашего браузера, каждый из которых нужен для работы Dialectical Engine. Ничего необязательного, ничего не передаётся другим.",
   "consent.bar.acknowledge": "Понятно",
   "consent.bar.whatWeStore": "Что мы храним",
   "consent.link.cookiePolicy": "Политика использования файлов cookie",
-  "consent.preferences.eyebrow": "ЧТО МЫ ХРАНИМ",
   "consent.preferences.title": "Файлы cookie и хранилище браузера",
   "consent.preferences.lede": "21 элемент, каждый из которых нужен для работы сервиса. Здесь нет ничего необязательного, и ничего не передаётся другим.",
   "consent.preferences.privacyNotice": "Уведомление о конфиденциальности",
   "consent.policy.close": "Закрыть",
   "consent.policy.questions": "Вопросы:",
-  "consent.policy.gateHint": "Чтобы продолжить, прокрутите политику до конца.",
-  "consent.policy.gateOpened": "Вы дошли до конца. Теперь можно продолжить.",
-  "consent.policy.acknowledge": "Я ознакомился(-ась)"
+  "consent.policy.acknowledge": "Я ознакомился(-ась)",
+  "consent.preferences.factCount": "21 элемент, каждый из которых нужен для работы сервиса.",
+  "consent.preferences.factNothing": "Здесь нет ничего необязательного, и ничего не передаётся другим.",
+  "consent.preferences.lasts": "Срок хранения"
 }

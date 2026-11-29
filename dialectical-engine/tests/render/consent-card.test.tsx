@@ -22,11 +22,11 @@ const cardSource = (): string =>
   );
 const consentSource = (): string =>
   readFileSync(resolve(process.cwd(), "apps/ui/components/consent/CookieConsent.tsx"), "utf8");
-const globalsSource = (): string =>
-  readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
+/** The design's stylesheet for the consent surfaces (build/app/screens/70-consent.js, merged). */
+const consentCss = (): string =>
+  readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/70-consent.css"), "utf8");
 
 // PLAN §3 copy drafts, adopted by DONE.md as the copy of record (artboard S01-04).
-const EYEBROW = "WHAT WE STORE";
 const TITLE = "Cookies and browser storage";
 const LEDE =
   "21 items, each needed for the service to work. Nothing here is optional, and nothing is shared with anyone else.";
@@ -87,23 +87,11 @@ const CARD_CATALOG: MessageCatalog = {
   ...inventoryCopy(legalEnglish as MessageCatalog)
 };
 
-const OPEN_MARKER = "/* === consent-ui S01 === */";
-const CLOSE_MARKER = "/* === end consent-ui S01 === */";
 const COLOUR_LITERAL = /oklch\(|#[0-9a-f]{3,8}\b|\brgba?\(/i;
 
 // The four CSS readers below are duplicated from `consent-bar.test.tsx` rather
 // than shared: a helper module would be a file outside cluster C4's own surface
 // (PLAN §Boundaries, "a cluster may write no file outside its own row").
-
-/** The ONE delimited S01 block, markers included (S01-R25). */
-function s01Block(): string {
-  const css = globalsSource();
-  const start = css.indexOf(OPEN_MARKER);
-  const end = css.indexOf(CLOSE_MARKER);
-  expect(start, "globals.css opens the consent-ui S01 block").toBeGreaterThan(-1);
-  expect(end, "globals.css closes the consent-ui S01 block").toBeGreaterThan(start);
-  return css.slice(start, end + CLOSE_MARKER.length);
-}
 
 const withoutComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -191,7 +179,7 @@ function mountCard(handlers: CardHandlers = {}, catalog: MessageCatalog = CARD_C
 }
 
 const footerControls = (): HTMLElement[] => [
-  ...document.querySelectorAll<HTMLElement>(".consentCardFooter button, .consentCardFooter a[href]")
+  ...document.querySelectorAll<HTMLElement>(".cc-foot button, .cc-foot a[href]")
 ];
 
 describe("S01 the cookie card (10b): a read-only list of the twenty-one items", () => {
@@ -200,18 +188,20 @@ describe("S01 the cookie card (10b): a read-only list of the twenty-one items", 
     // INV name, its kind and lifetime are the English /cookies strings of that item (R09, EXACT),
     // and its purpose is that item's /cookies purpose, non-empty.
     mountCard();
-    const rows = [...document.querySelectorAll<HTMLElement>(".consentCatRow")];
+    const rows = [...document.querySelectorAll<HTMLElement>(".cc-item")];
     expect(rows.length, "one row per LEGAL_INVENTORY item").toBe(LEGAL_INVENTORY.length);
     expect(LEGAL_INVENTORY.length, "twenty-one items").toBe(21);
     rows.forEach((row, index) => {
       const item = LEGAL_INVENTORY[index]!;
       const legal = legalEnglish as MessageCatalog;
       expect(row.querySelector("code")?.textContent, `row ${index + 1} name`).toBe(item.name);
-      expect(row.querySelector(".consentTag-kind")?.textContent, `row ${index + 1} kind`).toBe(legal[item.kindKey]);
-      expect(row.querySelector(".consentTag-kind")?.textContent, `row ${index + 1} kind (R09)`).toBe(EN_KIND[index]);
-      expect(row.querySelector(".consentCatDetail")?.textContent, `row ${index + 1} lifetime`).toBe(legal[item.lifeKey]);
-      expect(row.querySelector(".consentCatDetail")?.textContent, `row ${index + 1} lifetime (R09)`).toBe(EN_LIFE[index]);
-      const purpose = row.querySelector(".consentCatDesc")?.textContent ?? "";
+      expect(row.querySelector(".cc-what .tag")?.textContent, `row ${index + 1} kind`).toBe(legal[item.kindKey]);
+      expect(row.querySelector(".cc-what .tag")?.textContent, `row ${index + 1} kind (R09)`).toBe(EN_KIND[index]);
+      expect(row.querySelector(".cc-lasts > span:last-child")?.textContent, `row ${index + 1} lifetime`).toBe(legal[item.lifeKey]);
+      expect(row.querySelector(".cc-lasts > span:last-child")?.textContent, `row ${index + 1} lifetime (R09)`).toBe(EN_LIFE[index]);
+      // The lifetime's small label is the /cookies column name, in the reader's language.
+      expect(row.querySelector(".cc-lasts > span.mut")?.textContent, `row ${index + 1} lifetime label`).toBe(legal["legal.cookies.colLasts"]);
+      const purpose = row.querySelector(".cc-why > p:first-child")?.textContent ?? "";
       expect(purpose.trim(), `row ${index + 1} purpose is non-empty`).not.toBe("");
       expect(purpose, `row ${index + 1} purpose`).toBe(legal[item.purposeKey]);
     });
@@ -219,95 +209,62 @@ describe("S01 the cookie card (10b): a read-only list of the twenty-one items", 
   });
 
   it("renders the card's own strings byte-exact", () => {
-    // PROPERTY (R07, DONE.md 10b): eyebrow, title, lede and the three footer controls are the
-    // copy of record; the footer carries Privacy notice, the /cookies link and Close, in order.
+    // PROPERTY (R07, DONE.md 10b, redesign 70-consent.js CookieCard): the title, the lede's two sentences as the
+    // design's two fact cards, and the three footer controls are the copy of record; the footer carries Privacy
+    // notice, the /cookies link and Close, in order. The design draws no small label above the title.
     mountCard();
-    expect(document.querySelector(".consentEyebrow")?.textContent, "eyebrow").toBe(EYEBROW);
-    expect(document.querySelector(".consentCardTitle")?.textContent, "title").toBe(TITLE);
-    expect(document.querySelector(".consentLede")?.textContent, "lede").toBe(LEDE);
+    expect(document.querySelector(".cc-head h2")?.textContent, "title").toBe(TITLE);
+    const facts = [...document.querySelectorAll(".cc-card .facts .fact p")].map((fact) => fact.textContent);
+    expect(facts, "the lede's two sentences, one fact card each").toEqual([
+      consentEnglish["consent.preferences.factCount"],
+      consentEnglish["consent.preferences.factNothing"]
+    ]);
+    expect(facts.join(" "), "the two facts are the lede's own words").toBe(LEDE);
+    expect(document.querySelector(".cc-card")?.textContent, "no eyebrow above the title").not.toContain("WHAT WE STORE");
     expect(footerControls().map((control) => control.textContent?.trim()), "footer, in DOM order").toEqual(FOOTER);
-    expect(consentEnglish["consent.preferences.eyebrow"]).toBe(EYEBROW);
     expect(consentEnglish["consent.preferences.title"]).toBe(TITLE);
     expect(consentEnglish["consent.preferences.lede"]).toBe(LEDE);
   });
 
-  it("ships the card's geometry inside the SAME delimited S01 block, with no switch rule", () => {
-    // PROPERTY (R02 look, D-45, DONE.md 10b declarations): the card's numbers stay in the ONE S01
-    // block, the drawn row classes carry DONE.md's declarations, no rule for a deleted element
-    // survives, and no colour literal appears. jsdom computes no layout: the drawn look is V's.
-    const css = globalsSource();
-    expect(css.split(OPEN_MARKER).length - 1, "still exactly one S01 block").toBe(1);
-
-    const block = withoutComments(s01Block());
+  it("ships the card's geometry in the design's consent stylesheet, with no switch rule", () => {
+    // PROPERTY (R02 look, redesign 70-consent.js CookieCard): the card is the design's dialog, its numbers are the
+    // design's, the item list is the element that scrolls, no rule for a deleted element survives, and no colour
+    // literal appears (every colour is a token). jsdom computes no layout: the drawn look is checked in pictures.
+    const css = consentCss();
+    const block = withoutComments(css);
     const base = unconditional(block);
 
-    expectDeclarations(base, ".consentCard", [
-      "width: min(520px, calc(100vw - 32px))",
-      "max-height: 92vh",
-      "background: var(--shell)",
-      "padding: 7px",
-      "border-radius: 18px",
-      "z-index: var(--z-consent-card)"
-    ]);
-    expectDeclarations(base, ".consentCardCore", [
-      "background: var(--core)",
-      "border: 1px solid var(--line)",
-      "border-radius: 12px",
-      "padding: 22px 24px 20px",
-      "position: relative",
-      "overflow: hidden"
-    ]);
-    expectDeclarations(base, ".consentCardCore .consentTab", ["left: 24px"]);
-    expectDeclarations(base, ".consentCatRow", [
-      "padding: 14px 0",
-      "border-bottom: 1px solid var(--line)"
-    ]);
-    expectDeclarations(base, ".consentScrim", [
-      "background: var(--scrim)",
-      "z-index: var(--z-consent-scrim)"
-    ]);
-    // The item list is the element that scrolls under the 92vh cap (DONE.md step 5).
-    expectDeclarations(base, ".consentCatList", ["overflow-y: auto"]);
-    // The drawn row (declarations/S01-04-card-frombar-terracotta.md:293-295).
-    expectDeclarations(base, ".consentItemName", [
-      "color: var(--ink)",
-      "font-family: var(--font-mono)",
-      "font-size: 11px",
-      "font-weight: 700",
-      "overflow-wrap: anywhere"
-    ]);
-    expectDeclarations(base, ".consentTag-kind", [
-      "background: var(--muted-bg)",
-      "border: 1px solid var(--muted-border)",
-      "color: var(--muted)",
-      "white-space: nowrap"
-    ]);
-    expectDeclarations(base, ".consentCatHead", ["flex-wrap: wrap", "row-gap: 4px"]);
+    expectDeclarations(base, ".cc-card", ["display:flex", "flex-direction:column", "gap:20px", "padding:28px 0 0"]);
+    expectDeclarations(base, ".cc-head", ["display:flex", "align-items:center", "gap:16px"]);
+    expectDeclarations(base, ".cc-list", ["overflow-y:auto", "border-top:1px solid var(--line)", "border-bottom:1px solid var(--line)"]);
+    expectDeclarations(base, ".cc-item", ["display:grid", "grid-template-columns:292px minmax(0,1fr)", "padding:16px 28px", "border-top:1px solid var(--line)"]);
+    expectDeclarations(base, ".cc-name", ["color:var(--ink)", "font-weight:600"]);
+    // In the app the dim covers the whole window and stays put while the page behind scrolls.
+    expectDeclarations(base, ".scrim.cc-in", ["position:fixed", "overflow-y:auto"]);
 
-    const deleted = /\.consentSwitch|\.consentKnob|\.consentTag-quality|\.consentTag-analytics/;
+    const deleted = /\.consentSwitch|\.consentKnob|\.consentTag-quality|\.consentTag-analytics|\.swi\b/;
     const selectors = [...block.matchAll(/([^{}]+)\{/g)].map((match) => (match[1] ?? "").trim());
     expect(
       selectors.filter((selector) => deleted.test(selector)),
       "rules for a deleted element (switch, knob, quality or analytics tag)"
     ).toEqual([]);
 
-    const literals = s01Block()
+    const literals = css
       .split("\n")
       .filter((line) => COLOUR_LITERAL.test(line));
-    expect(literals, "no colour literal anywhere in the S01 block").toEqual([]);
+    expect(literals, "no colour literal anywhere in the consent stylesheet").toEqual([]);
   });
 
-  it("draws the Close button at 10b's primary padding", () => {
-    // PROPERTY (D-31, DONE.md default 3): Close is the dark primary pill of the card footer, and
-    // that pill carries 10b's own padding (10px 18px), borderless like 10a's.
+  it("draws Close as the design's ink button, at the end of the footer", () => {
+    // PROPERTY (D-31, redesign CookieCard): Close is the main (ink) button of the card's footer and stands at its end.
     mountCard();
     const close = footerControls().at(-1);
     expect(close?.textContent?.trim(), "the last footer control is Close").toBe("Close");
-    expect(close?.classList.contains("consentPrimary"), "Close is the primary pill").toBe(true);
+    expect(close?.className, "Close is the ink button").toBe("btn");
+    expect(footerControls()[0]?.className, "Privacy notice is the quiet button").toBe("btn quiet");
 
-    const base = unconditional(withoutComments(s01Block()));
-    expectDeclarations(base, ".consentPrimary", ["padding: 10px 19px", "border: none"]);
-    expectDeclarations(base, ".consentCardFooter .consentPrimary", ["padding: 10px 18px"]);
+    const base = unconditional(withoutComments(consentCss()));
+    expectDeclarations(base, ".cc-foot .btn:last-child", ["margin-left:auto"]);
   });
 
   it("offers nothing to choose: no switch, checkbox, input, select or textarea, no Save choices or Essential only, and one link to /cookies", () => {
@@ -363,7 +320,7 @@ describe("S01 the cookie card (10b): a read-only list of the twenty-one items", 
     // The list scrolls under the 92vh cap and holds only text, so without a Tab stop of its own
     // a keyboard user could never scroll to the items below the fold (2026-10-22 keyboard audit).
     const card = mountCard();
-    const list = card.querySelector<HTMLElement>(".consentCatList")!;
+    const list = card.querySelector<HTMLElement>(".cc-list")!;
     expect(list.getAttribute("role")).toBe("region");
     expect(list.tabIndex).toBe(0);
     expect(document.getElementById(list.getAttribute("aria-labelledby")!)?.textContent).toBe(TITLE);
@@ -375,8 +332,7 @@ describe("S01 the cookie card (10b): a read-only list of the twenty-one items", 
     });
     expect(document.activeElement).toBe(list);
 
-    expectDeclarations(unconditional(withoutComments(s01Block())), ".consentCatList:focus-visible", [
-      "outline: 2px solid var(--focus)"
-    ]);
+    // The ring is the app's own focus ring, drawn inside the list so the dialog does not clip it.
+    expectDeclarations(unconditional(withoutComments(consentCss())), ".cc-list:focus-visible", ["outline-offset:-2px"]);
   });
 });

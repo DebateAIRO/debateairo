@@ -28,7 +28,9 @@ const TIMED_OUT = "Setting up took too long, so it was stopped to keep your acco
 const mounted: Array<Awaited<ReturnType<typeof mount>>> = [];
 async function render(view: React.ReactNode) { const result = await mount(view); mounted.push(result); return result.host; }
 afterEach(async () => { while (mounted.length) { const { root, host } = mounted.pop()!; await unmount(root, host); } window.history.replaceState(null, "", "/"); });
-const button = (host: HTMLElement, text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => candidate.textContent === text);
+// 2026-11-28 redesign: found by accessible name; the sign-in screen's resend entry shows "Send it again" after its
+// question, as the design draws it, and is named by the whole sentence (aria-label).
+const button = (host: HTMLElement, text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => (candidate.getAttribute("aria-label") ?? candidate.textContent) === text);
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
 describe("(a) a missing or used enrolment link leads back to sign-in", () => {

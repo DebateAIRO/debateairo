@@ -1,5 +1,5 @@
 /*
- * journey-d1 A (owner's screen review, 3 Nov 2026): the one soft 1-second highlight (v4-base.css .v4Highlight) that a block
+ * journey-d1 A (owner's screen review, 3 Nov 2026): the one soft 1-second highlight (app/design/base.css .v4Highlight) that a block
  * gets when it changes on screen, or when a greyed button is pressed and the line that says why is shown again. One copy,
  * so the panel's pause, the phone's bottom stack and the tray cannot drift apart.
  */

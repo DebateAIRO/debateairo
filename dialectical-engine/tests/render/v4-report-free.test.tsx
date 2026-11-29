@@ -96,7 +96,7 @@ describe("report-f15 on the report page", () => {
     const paid = crypto.randomUUID();
     reports.load = async () => investigation(paid, "OPEN", []);
     const paidPage = await mountReport(paid);
-    const words = (node: ParentNode) => [...node.querySelectorAll(".v4RepWords .v4RepWord b")].map((word) => word.textContent);
+    const words = (node: ParentNode) => [...node.querySelectorAll("[data-report-words] [data-report-word-chip]")].map((word) => word.textContent);
     expect(words(paidPage)).toEqual(["SURE", "SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD"].map((key) => CATALOG[`v4.trust.${key}`]));
     expect(flat(paidPage)).toContain(CATALOG["v4.report.checkedWordsIntro"]);
     // A paid question never reads its visibility for this line.
@@ -109,7 +109,7 @@ describe("report-f15 on the report page", () => {
     reports.load = async () => investigation(runId, "OPEN", []);
     const node = await mountReport(runId);
     expect(words(node)).toEqual(["SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD"].map((key) => CATALOG[`v4.trust.${key}`]));
-    expect(flat(node.querySelector(".v4RepWords")?.parentElement ?? null)).toContain(CATALOG["v4.report.checkedWordsIntroFree"]);
+    expect(flat(node.querySelector("[data-report-words]")?.parentElement ?? null)).toContain(CATALOG["v4.report.checkedWordsIntroFree"]);
     expect(flat(node)).not.toContain(CATALOG["v4.report.checkedWordsIntro"]);
   });
 
@@ -123,11 +123,11 @@ describe("report-f15 on the report page", () => {
     const line = node.querySelector<HTMLElement>("[data-report-public]")!;
     expect(flat(line)).toBe(CATALOG["v4.report.publicToo"]);
     // Above Write my report, in the "isn't written yet" card, and never on paper.
-    const card = line.closest(".v4RepCard")!;
+    const card = line.closest("[data-report-card]")!;
     expect(flat(card)).toContain(CATALOG["v4.report.notWrittenYet"]);
-    const write = card.querySelector<HTMLButtonElement>("button.v4RepWrite")!;
+    const write = card.querySelector<HTMLButtonElement>("button[data-report-write]")!;
     expect(line.compareDocumentPosition(write) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.classList.contains("v4RepNoPrint")).toBe(true);
+    expect(line.classList.contains("rp-noPrint")).toBe(true);
     await act(async () => root?.unmount());
     host?.remove();
 
@@ -137,7 +137,7 @@ describe("report-f15 on the report page", () => {
     reports.load = async () => investigation(kept, "OPEN", []);
     const private_ = await mountReport(kept);
     expect(private_.querySelector("[data-report-public]")).toBeNull();
-    expect(private_.querySelector("button.v4RepWrite")).not.toBeNull();
+    expect(private_.querySelector("button[data-report-write]")).not.toBeNull();
   });
 
   it("is said again before \"Write it again\", and not once a report stands", async () => {
@@ -146,7 +146,7 @@ describe("report-f15 on the report page", () => {
     reports.published = true;
     reports.load = async () => investigation(runId, "CLOSED", [failed(1)]);
     const node = await mountReport(runId);
-    const again = [...node.querySelectorAll<HTMLButtonElement>("button.v4RepWrite")].find((button) => button.textContent === CATALOG["v4.investigation.writeAgain"]);
+    const again = [...node.querySelectorAll<HTMLButtonElement>("button[data-report-write]")].find((button) => button.textContent === CATALOG["v4.investigation.writeAgain"]);
     expect(again).toBeDefined();
     expect(node.querySelector("[data-report-public]")).not.toBeNull();
     await act(async () => root?.unmount());
@@ -173,9 +173,9 @@ describe("report-d5 A (owner, 3 Nov; built 9 Nov): Share › Copy link on a Free
     await settle();
   }
   async function copyItem(node: ParentNode): Promise<HTMLButtonElement> {
-    const share = node.querySelector<HTMLButtonElement>(`.v4RepShare button[aria-label="${CATALOG["v4.report.shareButton"]}"]`)!;
+    const share = node.querySelector<HTMLButtonElement>(`[data-report-share] button[aria-label="${CATALOG["v4.report.shareButton"]}"]`)!;
     if (share.getAttribute("aria-expanded") !== "true") await press(share);
-    return node.querySelector<HTMLButtonElement>(".v4RepShare .v4RepMenuItem[data-share='copy']")!;
+    return node.querySelector<HTMLButtonElement>("[data-report-share] [data-share='copy']")!;
   }
 
   it("copies the public page's address, with the public mark's own words, never \"only you can open it\"", async () => {
@@ -189,7 +189,7 @@ describe("report-d5 A (owner, 3 Nov; built 9 Nov): Share › Copy link on a Free
     expect(flat(copy)).not.toContain(CATALOG["v4.report.copyLink"]);
     await press(copy);
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/public/debate/${PUBLIC_REF}`);
-    expect(flat(node.querySelector(".v4RepHdrStatus"))).toBe(CATALOG["v4.report.linkCopied"]);
+    expect(flat(node.querySelector("[data-report-share-status]"))).toBe(CATALOG["v4.report.linkCopied"]);
   });
 
   it("keeps the owner-only link and its words when the check kept the question private, before it is public, and on a paid debate", async () => {

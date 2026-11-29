@@ -56,7 +56,8 @@ async function type(value: string, caret: number): Promise<void> {
 
 describe("E5: the language panel in a short window", () => {
   it("is a column whose list shrinks and scrolls, never taller than the window", () => {
-    const css = stylesheet("language-switcher.css");
+    // The language list's rules are the shell's glue in the redesign (app/design/shell.css).
+    const css = stylesheet("design/shell.css");
     const box = rulesFor(css, ".languageSwitcherPanel")[0]!.body;
     expect(box).toMatch(/display:\s*flex/);
     expect(box).toMatch(/flex-direction:\s*column/);

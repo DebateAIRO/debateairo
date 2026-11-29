@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Cuộc tranh luận công khai · tác giả {author} · xuất bản ngày {date}",
   "public.badges.heading": "Huy hiệu",
   "public.residualObjections.heading": "Các phản đối còn lại",
   "public.overview.verdictUnavailable": "KHÔNG CÓ PHÁN QUYẾT",
@@ -302,5 +301,6 @@
   "public.moderation.place.SNAPSHOT": "Trong chính cuộc tranh luận, tại {pointer}",
   "public.moderation.place.UPDATE": "Trong một đóng góp, tại {pointer}",
   "public.moderation.place.REPORT": "Trong một báo cáo, tại {pointer}",
-  "public.moderation.routes": "Để phản đối quyết định này, hãy trả lời email của chúng tôi hoặc viết đến office@dezbatere.ro trong vòng sáu tháng: một người không tham gia vào quyết định sẽ xem xét lại. Bạn cũng có thể đưa vụ việc đến một cơ quan giải quyết tranh chấp ngoài tòa án được chứng nhận, hoặc ra tòa."
+  "public.moderation.routes": "Để phản đối quyết định này, hãy trả lời email của chúng tôi hoặc viết đến office@dezbatere.ro trong vòng sáu tháng: một người không tham gia vào quyết định sẽ xem xét lại. Bạn cũng có thể đưa vụ việc đến một cơ quan giải quyết tranh chấp ngoài tòa án được chứng nhận, hoặc ra tòa.",
+  "public.header.byline": "Cuộc tranh luận công khai, tác giả {author}, xuất bản ngày {date}"
 }

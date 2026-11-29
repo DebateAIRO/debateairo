@@ -3,19 +3,18 @@
   "consent.settings.hint": "Peramban ini hanya menyimpan apa yang dibutuhkan Dialectical Engine agar dapat berfungsi. Lihat daftar lengkapnya di sini kapan saja.",
   "consent.settings.button": "Yang kami simpan",
   "consent.bar.label": "Pemberitahuan kuki",
-  "consent.bar.eyebrow": "DATA ANDA, TERCATAT DENGAN JELAS",
   "consent.bar.title": "Kami hanya menyimpan data yang diperlukan agar layanan tetap berjalan.",
   "consent.bar.body": "13 kuki dan 8 item di penyimpanan peramban Anda, masing-masing diperlukan agar Dialectical Engine berfungsi. Tidak ada yang opsional, tidak ada yang dibagikan kepada pihak lain.",
   "consent.bar.acknowledge": "Mengerti",
   "consent.bar.whatWeStore": "Yang kami simpan",
   "consent.link.cookiePolicy": "Kebijakan kuki",
-  "consent.preferences.eyebrow": "YANG KAMI SIMPAN",
   "consent.preferences.title": "Kuki dan penyimpanan peramban",
   "consent.preferences.lede": "21 item, masing-masing diperlukan agar layanan berfungsi. Tidak ada yang opsional di sini, dan tidak ada yang dibagikan kepada pihak lain.",
   "consent.preferences.privacyNotice": "Pemberitahuan privasi",
   "consent.policy.close": "Tutup",
   "consent.policy.questions": "Pertanyaan:",
-  "consent.policy.gateHint": "Gulir hingga akhir kebijakan untuk melanjutkan.",
-  "consent.policy.gateOpened": "Anda sudah sampai di akhir. Sekarang Anda dapat melanjutkan.",
-  "consent.policy.acknowledge": "Saya telah membacanya"
+  "consent.policy.acknowledge": "Saya telah membacanya",
+  "consent.preferences.factCount": "21 item, masing-masing diperlukan agar layanan berfungsi.",
+  "consent.preferences.factNothing": "Tidak ada yang opsional di sini, dan tidak ada yang dibagikan kepada pihak lain.",
+  "consent.preferences.lasts": "Masa berlaku"
 }

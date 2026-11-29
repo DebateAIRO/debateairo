@@ -67,11 +67,11 @@ describe("DEB2-7: No, thanks on the language offer", () => {
       <QuestionLanguageOffer questionLocale="ro" interfaceLocale="en" catalog={chromeEnglish} />
       <details className="storyPanel"><summary className="storyPanelSummary">Made-up story</summary></details>
     </>);
-    const dismiss = document.querySelector<HTMLButtonElement>(".languageOfferDismiss")!;
+    const dismiss = document.querySelector<HTMLButtonElement>("[data-part='offer-dismiss']")!;
     pressByKeyboard(dismiss);
     await settle();
     await guardSettled();
-    expect(document.querySelector(".languageOffer")).toBeNull();
+    expect(document.querySelector("[data-part='language-offer']")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(document.querySelector(".storyPanelSummary"));
   });
@@ -79,7 +79,7 @@ describe("DEB2-7: No, thanks on the language offer", () => {
   it("with nothing focusable after it, it leaves the place to the guard", async () => {
     // An English debate on a Romanian page: Romanian was dismissed above, and the site offers only these two languages.
     await mount(<QuestionLanguageOffer questionLocale="en" interfaceLocale="ro" catalog={chromeRomanian} />);
-    pressByKeyboard(document.querySelector<HTMLButtonElement>(".languageOfferDismiss")!);
+    pressByKeyboard(document.querySelector<HTMLButtonElement>("[data-part='offer-dismiss']")!);
     await settle();
     await guardSettled();
     expect(document.activeElement).toBe(document.querySelector(".debateView"));
@@ -109,7 +109,7 @@ describe("DEB2-13: Unlink prior answer goes with the refresh it caused", () => {
     await rerender(drawer(false, "MEMORY_UNLINKED"));
     await guardSettled();
     expect(document.activeElement).not.toBe(document.body);
-    const status = document.querySelector<HTMLElement>('.drawerBody > [role="status"]')!;
+    const status = document.querySelector<HTMLElement>('[data-drawer-body] > [role="status"]')!;
     expect(status.textContent).toBe("MEMORY_UNLINKED");
     expect(document.activeElement).toBe(status);
   });
@@ -126,8 +126,11 @@ describe("DEB2-13: Unlink prior answer goes with the refresh it caused", () => {
     expect(parked.hasAttribute("data-focus-parked")).toBe(true);
     const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
     act(() => { parked.dispatchEvent(tab); });
-    const showWhy = [...document.querySelectorAll("button")].find((node) => node.textContent === misc["misc.answerHonesty.showMeWhy"]);
-    expect(document.activeElement).toBe(showWhy);
+    // The redesign (15-classic honesty) folds the record's sections: the control after "Builds on a previous answer" is
+    // the next fold's header, "Execution ledger digest".
+    const next = [...document.querySelectorAll("button.foldH")].find((node) => node.textContent === misc["misc.answerHonesty.executionLedgerDigest"]);
+    expect(next).toBeDefined();
+    expect(document.activeElement).toBe(next);
   });
 });
 
@@ -137,7 +140,7 @@ describe("DEB1-6: a set-aside card leaves the Tree under focus when the run sett
   const canvas = (root: DebateNode) => <DebateCanvas root={root} expanded={new Set()} selectedNodeId={null} v3NodesById={contractNodesById(answer)}
     meta={{ claims: 3, depth: 1, judged: 1, derivedStanding: 1, setAside: 1 }} onOpenNode={() => undefined} onChallengeNode={() => undefined} onToggleExpand={() => undefined} />;
 
-  it("lands on the Tree region (the canvas Tab stop), not on the scaled inner layer", async () => {
+  it("lands on the Tree region, not on the page", async () => {
     const leaving = tree.children[0]!;
     await mount(canvas(tree));
     const card = document.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(leaving.id)}"]`)!;
@@ -149,6 +152,7 @@ describe("DEB1-6: a set-aside card leaves the Tree under focus when the run sett
     await guardSettled();
     expect(document.querySelector(`[data-node-id="${CSS.escape(leaving.id)}"]`)).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement).toBe(document.querySelector(".canvas"));
+    // The redesign's Tree is the tray itself (15-classic `<section class="tray cl-view" aria-label="Tree">`).
+    expect(document.activeElement).toBe(document.querySelector('section[aria-label="Tree"]'));
   });
 });

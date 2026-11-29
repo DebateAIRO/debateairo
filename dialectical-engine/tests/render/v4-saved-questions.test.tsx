@@ -71,13 +71,14 @@ const loads = vi.hoisted(() => [] as string[]);
 const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+// The app's top bar (beside the page where a test presses its logo) reads the address too.
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/v4", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({
   V4AskGate: ({ children }: { children: (session: "IN" | "OUT") => ReactNode }) => children(gate.session)
 }));
-// The real header (its brand link and the page's onBrandClick); its quota pill and account button read the account, stood in.
+// The real top bar (its brand link, and the page's onBrandClick it calls); its quota ring and the old account button read the
+// account, stood in.
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => consent.yes, declined: false, dialog: null })
@@ -97,6 +98,10 @@ vi.mock("@/lib/api", async () => {
     COOKIE_SESSION_MARKER: "cookie",
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
+      // The app's top bar, rendered beside the page where a test presses its logo (the redesign: the logo is the bar's).
+      readSession: async () => ({ session_id: "synthetic" }),
+      readAccountEmail: async () => ({ email: "maria@example.com", recovery_email: null, pending: null }),
+      getBillingUsage: async () => { throw new Error("404: billing off"); },
       readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
       readDigLinks: async () => ({ parent: null, children: [] }),
       readReadingLevel: async () => ({ reading_level: "plain" }),
@@ -135,6 +140,7 @@ vi.mock("@/lib/api", async () => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
@@ -205,6 +211,7 @@ beforeEach(() => {
   consent.yes = true;
   router.push.mockReset();
   loads.length = 0;
+  withBar = false;
   documentClicks = [];
   document.addEventListener("click", recordClick);
   window.history.replaceState({ __NA: true, tree: [1] }, "", "/v4");
@@ -225,13 +232,19 @@ async function settle(): Promise<void> {
   }
 }
 
+/** The app's top bar above the page, as the layout draws it: only the tests that press the logo (now the bar's) want it. */
+let withBar = false;
+
 async function mount(): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(
-    <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
-      crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" />
+    <>
+      {withBar ? <TopBar /> : null}
+      <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
+        crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" />
+    </>
   ));
   await settle();
   return host;
@@ -293,12 +306,13 @@ const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonEle
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
 const buttonsNamed = (name: string, within: ParentNode = document): HTMLButtonElement[] =>
   [...within.querySelectorAll("button")].filter((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskQuestion textarea")!;
-const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("a.v4HdrBrand")!;
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
+const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+/** The logo: the app's top bar's (components/TopBar.tsx), which asks the ask page before it leaves (useTopBarLeaveGuard). */
+const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
 const leaveDialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[role='alertdialog']");
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
@@ -307,10 +321,10 @@ const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.start
 const writes = (method: "POST" | "PUT"): NetCall[] => accountCalls().filter((call) => call.method === method);
 const deletes = (): NetCall[] => accountCalls().filter((call) => call.method === "DELETE");
 /** "Not started yet" on step 1: its block, and each line's question. */
-const notStarted = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4NotStarted");
-const listed = (): string[] => [...(notStarted()?.querySelectorAll(".v4NotStartedQuestion") ?? [])].map((one) => one.textContent ?? "");
+const notStarted = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4NotStarted");
+const listed = (): string[] => [...(notStarted()?.querySelectorAll(".a4NotStartedQuestion") ?? [])].map((one) => one.textContent ?? "");
 const lineOf = (question: string): HTMLElement =>
-  [...notStarted()!.querySelectorAll<HTMLElement>(".v4NotStartedItem")].find((one) => one.textContent?.includes(question))!;
+  [...notStarted()!.querySelectorAll<HTMLElement>(".a4NotStartedItem")].find((one) => one.textContent?.includes(question))!;
 // Review (wave 16): the owner's answer Q5 B (5 Nov): every English page writes the day first ("20 Oct"), whichever English.
 const dayOf = (iso: string): string => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(iso));
 
@@ -538,7 +552,7 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     await browserBack();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    await press(host!.querySelector(".v4AskActions .v4AskJust")!);
+    await press(host!.querySelector(".a4AskActions .a4AskJust")!);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(lane()?.savedQuestionId).toBe(ID);
     expect(deletes()).toHaveLength(1);
@@ -549,7 +563,7 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     await toSaved();
     await browserBack();
     await type(stepOneBox(), "Should Romania plant more forests by 2040?");
-    await press(host!.querySelector(".v4AskActions .v4AskJust")!);
+    await press(host!.querySelector(".a4AskActions .a4AskJust")!);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(lane()?.savedQuestionId).toBeUndefined();
     expect(deletes()).toEqual([]);
@@ -581,7 +595,7 @@ describe("a combine undone before the save (Task 76m)", () => {
   const TITLE = "Hard weeks and using less";
   const QUESTION = "How would Romania get through its hardest weeks?";
   const suggested = (): HTMLButtonElement =>
-    buttonNamed("Combine", [...host!.querySelectorAll(".v4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!)!;
+    buttonNamed("Combine", [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!)!;
 
   it("combine, Undo: the save carries the AI's words by their members; Pick up, combine again: no combine call, the kept words", async () => {
     vi.useFakeTimers();
@@ -590,7 +604,7 @@ describe("a combine undone before the save (Task 76m)", () => {
     expect(server.combines).toHaveLength(1);
     await act(async () => { server.combines[0]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
     await settle();
-    await click(host!.querySelector(".v4StartTools .v4StartUndo")!);
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
     expect(host!.textContent).not.toContain(TITLE);
     await wait(1_000);
     const saved = writes("PUT").at(-1)!.body!.doc!;
@@ -618,7 +632,7 @@ describe("a combine undone before the save (Task 76m)", () => {
     vi.useFakeTimers();
     await toSaved();
     await click(suggested());
-    await click(host!.querySelector(".v4StartTools .v4StartUndo")!);
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
     await wait(1_000);
     const puts = writes("PUT").length;
     expect(writes("PUT").at(-1)!.body!.doc!.page).not.toHaveProperty("combined_written");
@@ -736,7 +750,9 @@ describe("leaving (owner answer S2 A: only while the latest change is not saved)
 
   it("the logo asks 'Your latest changes are not saved yet' only while a change waits", async () => {
     vi.useFakeTimers();
+    withBar = true;
     await toSaved();
+    expect(brand().getAttribute("href")).toBe("/v4");
     await click(buttonNamed("Up to 2050.")!);
     await click(brand());
     expect(leaveDialog()?.textContent).toContain(LEAVE_UNSAVED);

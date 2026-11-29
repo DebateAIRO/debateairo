@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Slå sammen",
   "v4.digPaths.keepApart": "Hold dem adskilt",
   "v4.digPaths.full": "En fordybelse undersøger op til 7 argumentstier. Slå to af dine valg sammen, eller fjern et.",
-  "v4.digPaths.ownTooLong": "Din holdning er for lang til en argumentsti. Hold den under 1.000 tegn."
+  "v4.digPaths.ownTooLong": "Din holdning er for lang til en argumentsti. Hold den under 1.000 tegn.",
+  "v4.report.onThisPage": "På denne side",
+  "v4.report.asideLabel": "Denne rapport",
+  "v4.investigation.versionWrittenLine": "Version {n}, skrevet {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Op til {percent} % af dagens kvote. Du kan stadig færdiggøre din rapport.",
+  "v4.dig.shareLine.PERSON_WEEK": "Op til {percent} % af denne uges kvote. Du kan stadig færdiggøre din rapport.",
+  "v4.dig.shareLine.PERSON_MONTH": "Op til {percent} % af denne måneds kvote. Du kan stadig færdiggøre din rapport.",
+  "v4.public.ownKnowledge": "Fra AI'ernes egen viden, tjekket af en anden AI",
+  "v4.public.signedOut.logIn": "Log ind",
+  "v4.public.source.opens": "Åbner i en ny fane",
+  "v4.public.openQuestions": "Åbne spørgsmål"
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
+import { Note, Says, Tile } from "@/components/ui/kit";
 import { contractClient } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
@@ -89,37 +90,62 @@ export function CancelFlow({
     }
   }
 
+  const label = t(catalog, "billing.cancelPage.title");
+  const alert = messageKey === null ? null : <Note kind="bad" role="alert">{t(catalog, messageKey)}</Note>;
+  // The design (45-plans.js Cancel, CancelSent, CancelConfirm, CancelDone): asking for the link is a lit form under the
+  // title, with the refund rule as a note under it; every other step is one statement card. Cancelling is something a
+  // person is asked to decide, so its marks are orange; nothing here is red, because the plan is kept until the end of
+  // the month that was paid for. The heading names the step.
   return (
     <section aria-labelledby="cancel-title">
-      <h1 id="cancel-title" className="setTitle">
-        {t(catalog, stage === "CONFIRM" ? "billing.cancelPage.confirmTitle" : "billing.cancelPage.title")}
-      </h1>
       {stage === "CONFIRM" ? (
         <>
-          <p className="setLede">{t(catalog, "billing.cancelPage.confirmLede")}</p>
-          <div className="billingActions">
-            <button type="button" className="btn btnDark" disabled={busy} onClick={() => { void confirm(); }}>
-              {t(catalog, "billing.cancelPage.confirm")}
-            </button>
-          </div>
+          <Says icon="help" kind="ask" tag="h1" id="cancel-title" title={t(catalog, "billing.cancelPage.confirmTitle")}
+            text={t(catalog, "billing.cancelPage.confirmLede")}
+            acts={(
+              <button type="button" className="btn pcn-flat" disabled={busy} onClick={() => { void confirm(); }}>
+                {t(catalog, "billing.cancelPage.confirm")}
+              </button>
+            )} />
+          {alert === null ? null : <div className="pcn-col pcn-after">{alert}</div>}
         </>
       ) : null}
-      {stage === "DONE" ? <p className="billingStatus" role="status">{t(catalog, "billing.cancelPage.done")}</p> : null}
-      {stage === "SENT" ? <p className="billingStatus" role="status">{t(catalog, "billing.cancelPage.sent")}</p> : null}
-      {messageKey !== null ? <p className="billingError" role="alert">{t(catalog, messageKey)}</p> : null}
+      {stage === "DONE" ? (
+        <div role="status" aria-live="polite">
+          <Says icon="tick" kind="done" label={label} tag="h1" id="cancel-title"
+            title={t(catalog, "billing.cancelPage.doneTitle")} text={t(catalog, "billing.cancelPage.doneText")} />
+        </div>
+      ) : null}
+      {stage === "SENT" ? (
+        <div role="status" aria-live="polite">
+          <Says icon="mail" kind="tell" label={label} tag="h1" id="cancel-title"
+            title={t(catalog, "billing.cancelPage.sentTitle")} text={t(catalog, "billing.cancelPage.sentText")} />
+        </div>
+      ) : null}
       {stage === "EMAIL" ? (
-        <form method="post" action="/cancel" onSubmit={(event) => { void send(event); }}>
-          <p className="setLede">{t(catalog, "billing.cancelPage.lede")}</p>
-          <div className="billingField">
-            <label htmlFor="cancel-email">{t(catalog, "billing.cancelPage.email")}</label>
-            <input id="cancel-email" type="email" autoComplete="email" value={email}
-              onChange={(event) => setEmail(event.target.value)} required aria-invalid="false" />
+        <>
+          <div className="pageHead">
+            <h1 id="cancel-title" className="h-page">{label}</h1>
+            <p className="lead pcn-text">{t(catalog, "billing.cancelPage.ledeKeep")}</p>
           </div>
-          <div className="billingActions">
-            <button type="submit" className="btn btnDark" disabled={busy}>{t(catalog, "billing.cancelPage.send")}</button>
+          <div className="pcn-col">
+            {alert}
+            <form className="panel lg lit crest pcn-form" method="post" action="/cancel" onSubmit={(event) => { void send(event); }}>
+              <div className="pcn-ask">
+                <Tile icon="mail" kind="ask" />
+                <p>{t(catalog, "billing.cancelPage.ledeAsk")}</p>
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="cancel-email">{t(catalog, "billing.cancelPage.email")}</label>
+                <input className="input" id="cancel-email" type="email" autoComplete="email" value={email}
+                  onChange={(event) => setEmail(event.target.value)} required aria-invalid="false" />
+              </div>
+              <button type="submit" className="btn pcn-flat" disabled={busy}>{t(catalog, "billing.cancelPage.send")}</button>
+              <p className="sm"><a className="link" href="/settings">{t(catalog, "billing.cancelPage.signedInHint")}</a></p>
+            </form>
+            <Note kind="tell">{t(catalog, "billing.cancelPage.ledeRefund")}</Note>
           </div>
-          <p className="billingNote"><a href="/settings">{t(catalog, "billing.cancelPage.signedInHint")}</a></p>
-        </form>
+        </>
       ) : null}
     </section>
   );

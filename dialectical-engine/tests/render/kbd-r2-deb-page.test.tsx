@@ -9,8 +9,7 @@ import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 
 /**
- * Keyboard audit round 2 (2026-11-12), the debate page itself: the header's two copies of its
- * actions, the "⋯" menu, the whole-page swaps (deleted, fatal error) and a challenge chosen in a
+ * Keyboard audit round 2 (2026-11-12), the debate page itself: the whole-page swaps (deleted, fatal error) and a challenge chosen in a
  * drawer whose opener has gone. Mounted as side-by-side-debate-page-run-ref mounts it.
  */
 const RUN = "22222222-2222-4222-8222-222222222222";
@@ -180,92 +179,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("DEB1-1: the header moves focus to the copy of its actions that is shown", () => {
-  it("collapsing moves focus from an inline action to the ⋯ summary", async () => {
-    const page = await mount();
-    const replay = action(inline(page), "Replay");
-    replay.focus();
-    await resize(true);
-    expect(page.querySelector(".debateView")!.getAttribute("data-actions-collapsed")).toBe("true");
-    expect(document.activeElement).toBe(summary(page));
-  });
-
-  it("collapsing with the menu open moves focus to the same action inside it", async () => {
-    const page = await mount();
-    overflow(page).open = true;
-    action(inline(page), "How it works").focus();
-    await resize(true);
-    expect(document.activeElement).toBe(action(overflow(page), "How it works"));
-  });
-
-  it("expanding moves focus from the menu to the same inline action, and closes the menu", async () => {
-    const page = await mount();
-    await resize(true);
-    overflow(page).open = true;
-    action(overflow(page), "Replay").focus();
-    await resize(false);
-    expect(document.activeElement).toBe(action(inline(page), "Replay"));
-    expect(overflow(page).open).toBe(false);
-  });
-
-  it("expanding with focus on the summary lands on the first inline action", async () => {
-    const page = await mount();
-    await resize(true);
-    summary(page).focus();
-    await resize(false);
-    expect(document.activeElement).toBe(inline(page).querySelector("a, button"));
-  });
-
-  it("leaves focus that is elsewhere alone", async () => {
-    const page = await mount();
-    const view = page.querySelector<HTMLElement>('.segment[aria-label="View"] button')!;
-    view.focus();
-    await resize(true);
-    expect(document.activeElement).toBe(view);
-  });
-});
-
-describe("DEB1-2: the ⋯ menu answers Escape, closes when focus leaves it and when an item is used", () => {
-  it("Escape closes it and puts focus on its summary", async () => {
-    const page = await mount();
-    await resize(true);
-    overflow(page).open = true;
-    const item = action(overflow(page), "Replay");
-    item.focus();
-    key(item, { key: "Escape" });
-    expect(overflow(page).open).toBe(false);
-    expect(document.activeElement).toBe(summary(page));
-  });
-
-  it("closes when Tab takes focus out of it, and stays open while focus moves inside it", async () => {
-    const page = await mount();
-    await resize(true);
-    overflow(page).open = true;
-    const first = action(overflow(page), "Replay");
-    first.focus();
-    act(() => action(overflow(page), "How it works").focus());
-    expect(overflow(page).open).toBe(true);
-    const outside = page.querySelector<HTMLElement>('.segment[aria-label="View"] button')!;
-    act(() => outside.focus());
-    expect(overflow(page).open).toBe(false);
-  });
-
-  it("closes when an item is used, and the dialog it opens returns focus to the summary", async () => {
-    const page = await mount();
-    await resize(true);
-    overflow(page).open = true;
-    const guide = action(overflow(page), "How it works");
-    guide.focus();
-    await click(guide);
-    expect(overflow(page).open).toBe(false);
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    key(document.activeElement ?? document.body, { key: "Escape" });
-    await settle();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(summary(page));
-  });
-});
+// DEB1-1 and DEB1-2 (the header's two copies of its actions and its "⋯" menu) are gone with that header: the redesign's
+// head row (build/app/screens/15-classic.js `head`) shows its few tools inline at every width, so nothing moves between
+// copies and there is no menu to close. The account, language and theme live in the layout's one top bar.
 
 describe("DEB1-4 / DEB2-4: deleting a private debate lands on the deleted screen's heading", () => {
   it.each([
@@ -308,7 +224,7 @@ describe("DEB1-5: a whole-page swap puts lost focus on the new screen's message"
 describe("DEB2-11: a challenge chosen in a drawer whose opener has gone returns focus to the argument", () => {
   it("Escape on the investigation lands on the argument's control in the view now shown", async () => {
     const page = await mountSettled();
-    await click([...page.querySelectorAll<HTMLElement>('.segment[aria-label="View"] button')].find((b) => b.textContent === "Thread")!);
+    await click([...page.querySelectorAll<HTMLElement>('.cl-bar [role="group"][aria-label="View"] button')].find((b) => b.textContent === "Thread")!);
     const details = page.querySelector<HTMLElement>('[id^="thread-details-"]')!;
     expect(details).not.toBeNull();
     const nodeId = details.id.slice("thread-details-".length);
@@ -317,14 +233,14 @@ describe("DEB2-11: a challenge chosen in a drawer whose opener has gone returns 
     const drawer = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Argument detail"]')!;
     expect(drawer).not.toBeNull();
     // "Open target" switches the view under the open drawer; the Thread opener leaves the page.
-    await click([...page.querySelectorAll<HTMLElement>('.segment[aria-label="View"] button')].find((b) => b.textContent === "Tree")!);
+    await click([...page.querySelectorAll<HTMLElement>('.cl-bar [role="group"][aria-label="View"] button')].find((b) => b.textContent === "Tree")!);
     expect(page.querySelector(`[id="thread-details-${nodeId}"]`)).toBeNull();
     const challenge = [...drawer.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Challenge"))!;
     challenge.focus();
     await click(challenge);
-    const popover = document.querySelector<HTMLElement>(".popCard")!;
+    const popover = document.querySelector<HTMLElement>("[data-challenge-popover]")!;
     expect(popover).not.toBeNull();
-    const choice = popover.querySelector<HTMLElement>(".popAction")!;
+    const choice = popover.querySelector<HTMLElement>("[data-challenge-action]")!;
     choice.focus();
     await click(choice);
     const investigation = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Investigation"]');

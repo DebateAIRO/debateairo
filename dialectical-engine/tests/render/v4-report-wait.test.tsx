@@ -52,7 +52,6 @@ vi.mock("@/lib/api", async (original) => {
 });
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => ({
@@ -143,9 +142,11 @@ function digEverythingOpen(runId: string): void {
 }
 
 const header = (): HTMLElement => page().querySelector<HTMLElement>(".v4StandInHeader")!;
-const topButton = (): HTMLButtonElement | null => header().querySelector<HTMLButtonElement>("button.v4DebReportLink");
+const topButton = (): HTMLButtonElement | null => header().querySelector<HTMLButtonElement>("button.m4DebReportLink");
 const strip = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-report-strip]");
-const railStep = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4DebRail-column [data-report-state]");
+const railStep = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4DebRail-column [data-report-state]");
+/** The redesign (12-map.js .mp-rail): the rail names the step in bold ("Your report") and says its state in a state mark. */
+const railState = (): HTMLElement | null => railStep()?.querySelector<HTMLElement>(".state") ?? null;
 /** The line a greyed button points at (aria-describedby). */
 const describedBy = (button: Element): HTMLElement | null => {
   const id = button.getAttribute("aria-describedby");
@@ -185,8 +186,9 @@ describe("the owner's map: a further report on a public debate says when it can 
     expect(button.nextElementSibling).toBe(line);
     expect(header().contains(line)).toBe(true);
     // The rail's "Your report" step says when, with no working dot.
-    expect(flat(railStep())).toBe(WAITS_DAY);
-    expect(railStep()!.querySelector(".v4WaitDot-PULSE")).toBeNull();
+    expect(flat(railStep())).toContain(CATALOG["v4.rail.stepReport"]);
+    expect(flat(railState())).toBe(WAITS_DAY);
+    expect(railStep()!.querySelector(".m4WaitDot-PULSE")).toBeNull();
     // A press shows the same line again and sends nothing: no strip, no report asked for, focus stays.
     button.focus();
     await click(button);
@@ -291,7 +293,7 @@ describe("the owner's map: a further report on a public debate says when it can 
     await openPath(PATHS.smr);
     expect(flat(panel())).toContain("You've used this month's quota. New questions and digs can start on 1 December.");
     // The dig button's own wait line is that month line too.
-    expect(flat(panel().querySelector(".v4DigWaitLine"))).toBe("You've used this month's quota. New questions and digs can start on 1 December.");
+    expect(flat(panel().querySelector(".m4DigWaitLine"))).toBe("You've used this month's quota. New questions and digs can start on 1 December.");
     expect(flat(page())).not.toContain("You can still write your report.");
     expect(flat(describedBy(topButton()!))).toBe("This report can start on 1 December.");
   });
@@ -313,8 +315,8 @@ describe("the owner's map: a further report on a public debate says when it can 
     harness.room = usedUpDay();
     reports.load = async () => investigation(runId, false, 1);
     await mountMap(375, runId);
-    const bar = page().querySelector<HTMLElement>(".v4DebPhoneBar")!;
-    const job = bar.querySelector<HTMLButtonElement>("button.v4DebPhoneReport")!;
+    const bar = page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
+    const job = bar.querySelector<HTMLButtonElement>("button.m4DebPhoneReport")!;
     expect(flat(job)).toBe(CATALOG["v4.rail.writeReport"]);
     expect(job.getAttribute("aria-disabled")).toBe("true");
     const why = describedBy(job)!;
@@ -325,7 +327,7 @@ describe("the owner's map: a further report on a public debate says when it can 
     expect(reports.written).toEqual([]);
     expect(describedBy(job)!.classList.contains("v4Highlight")).toBe(true);
     // One "Write my report" with its line on screen: no "Good time" line offers another.
-    expect(page().querySelector(".v4StackGoodTime")).toBeNull();
+    expect(page().querySelector(".m4StackGoodTime")).toBeNull();
   });
 
   it("on a computer at a good time with the debate's first report left, the rail says it is a good time (the moment the next test needs)", async () => {
@@ -335,7 +337,8 @@ describe("the owner's map: a further report on a public debate says when it can 
     reports.load = async () => investigation(runId, true, 1);
     await mountMap(1600, runId);
     expect(topButton()!.getAttribute("aria-disabled")).toBeNull();
-    expect(flat(page().querySelector(".v4DebRail-column"))).toContain(CATALOG["v4.rail.goodTimeTitle"]);
+    // The redesign (12-map.js): the report note sits under the rail's line, beside it rather than inside it.
+    expect(flat(page().querySelector(".m4DebRailGoodTime"))).toContain(CATALOG["v4.rail.goodTimeTitle"]);
   });
 
   it("on a computer at a good time, the rail never says it is a good time to write the report while it waits (review of Task 56c)", async () => {
@@ -345,7 +348,8 @@ describe("the owner's map: a further report on a public debate says when it can 
     reports.load = async () => investigation(runId, false, 1);
     await mountMap(1600, runId);
     expect(topButton()!.getAttribute("aria-disabled")).toBe("true");
-    expect(flat(railStep())).toBe(WAITS_DAY);
+    expect(flat(railStep())).toContain(CATALOG["v4.rail.stepReport"]);
+    expect(flat(railState())).toBe(WAITS_DAY);
     // Nothing beside the greyed button says now is a good time, or points at it ("Use 'Write my report' at the top.").
     expect(flat(page())).not.toContain(CATALOG["v4.rail.goodTimeTitle"]);
     expect(flat(page())).not.toContain(CATALOG["v4.rail.goodTimeHint"]);
@@ -370,7 +374,7 @@ describe("the report page's write button", () => {
     root = null;
     host = null;
   });
-  const writeButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>("button.v4RepWrite")!;
+  const writeButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>("button[data-report-write]")!;
 
   it("first_closing_left false and a used-up day: greyed with the line beside it; a press sends nothing", async () => {
     const runId = crypto.randomUUID();

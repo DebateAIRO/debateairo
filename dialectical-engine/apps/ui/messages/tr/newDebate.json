@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Başka bir cevap…",
   "newDebate.askText.otherLabel": "Kendi ek açıklamanız",
   "newDebate.askText.matters": "Cevaplar farklı yönlere işaret ederse, benim için en çok önemli olan şey: {matters}",
-  "newDebate.freePublicNotice": "Ücretsiz planda sorunuz ve tartışması herkese açıktır. Kişisel bilgi eklemeyin."
+  "newDebate.freePublicNotice": "Ücretsiz planda sorunuz ve tartışması herkese açıktır. Kişisel bilgi eklemeyin.",
+  "newDebate.redirectingToLogIn": "Oturum açma sayfasına yönlendiriliyorsunuz…",
+  "newDebate.continueToLogIn": "Oturum açmaya devam et"
 }

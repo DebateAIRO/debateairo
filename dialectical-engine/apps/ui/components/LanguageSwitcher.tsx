@@ -1,5 +1,6 @@
 "use client";
 
+import { I } from "@/components/ui/kit";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -22,8 +23,7 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t } from "@/lib/i18n/translate";
 import {
   handleLanguageSwitcherKey,
-  highlightedLocaleIndex,
-  languageSwitcherCaret
+  highlightedLocaleIndex
 } from "./languageSwitcherState";
 
 /**
@@ -37,7 +37,7 @@ export type LanguageSwitcherOpener = Readonly<{
   anchor: RefObject<HTMLElement | null>;
 }>;
 
-/** How many columns the list is drawn in: two, or one at phone width (language-switcher.css). */
+/** How many columns the list is drawn in: two, or one at phone width (app/design/shell.css `.languageSwitcherGrid`). */
 function listColumns(panel: HTMLElement | null): number {
   const grid = panel?.querySelector<HTMLElement>(".languageSwitcherGrid");
   const drawn = grid === null || grid === undefined ? "" : getComputedStyle(grid).gridTemplateColumns;
@@ -190,7 +190,7 @@ export function LanguageSwitcher({ opener }: Readonly<{ opener?: LanguageSwitche
       {opener === undefined ? <button
         ref={buttonRef}
         type="button"
-        className="languageSwitcherButton"
+        className="lang languageSwitcherButton"
         title={t(catalog, "chrome.changeLanguage")}
         aria-label={t(catalog, "chrome.changeLanguage")}
         aria-describedby={`${panelId}-current`}
@@ -207,10 +207,11 @@ export function LanguageSwitcher({ opener }: Readonly<{ opener?: LanguageSwitche
           }
         }}
       >
+        <I.globe />
         <span className="languageSwitcherCode" aria-hidden="true">{current.code.toUpperCase()}</span>
         {/* The button's description: the language in use, named in that language. */}
         <span id={`${panelId}-current`} className="srOnly" lang={current.code}>{current.nativeName}</span>
-        <span className="languageSwitcherCaret" aria-hidden>{languageSwitcherCaret(open)}</span>
+        <I.chev className="ic languageSwitcherCaret" />
       </button> : null}
 
       {open ? createPortal(
@@ -218,7 +219,7 @@ export function LanguageSwitcher({ opener }: Readonly<{ opener?: LanguageSwitche
           ref={panelRef}
           style={{ position: "fixed", top: position.top, left: position.left, right: "auto", bottom: "auto", width: position.width, maxHeight: position.maxHeight }}
           id={panelId}
-          className="languageSwitcherPanel"
+          className="pop languageSwitcherPanel"
           data-keys={keys ? "true" : undefined}
           role="dialog"
           aria-modal="false"
@@ -232,7 +233,7 @@ export function LanguageSwitcher({ opener }: Readonly<{ opener?: LanguageSwitche
             </span>
           </div>
           <div className="languageSwitcherSearch">
-            <span aria-hidden>⌕</span>
+            <I.search />
             <input
               ref={searchRef}
               type="search"
@@ -271,7 +272,7 @@ export function LanguageSwitcher({ opener }: Readonly<{ opener?: LanguageSwitche
                     <span className="languageSwitcherRowCode" aria-hidden="true">{candidate.code.toUpperCase()}</span>
                     {/* Each name in its own language, so a screen reader speaks it with that voice. */}
                     <span className="languageSwitcherName" lang={candidate.code}>{candidate.nativeName}</span>
-                    <span className="languageSwitcherCheck" aria-hidden />
+                    <I.tick className="ic languageSwitcherCheck" />
                   </button>
                 );
               })}

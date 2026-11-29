@@ -1057,5 +1057,15 @@
   "v4.digPaths.overlapCombine": "Połącz",
   "v4.digPaths.keepApart": "Zostaw osobno",
   "v4.digPaths.full": "Pogłębienie obejmuje najwyżej 7 ścieżek. Połącz dwa swoje wybory albo usuń jeden.",
-  "v4.digPaths.ownTooLong": "Twój pogląd jest za długi na ścieżkę. Skróć go do mniej niż 1000 znaków."
+  "v4.digPaths.ownTooLong": "Twój pogląd jest za długi na ścieżkę. Skróć go do mniej niż 1000 znaków.",
+  "v4.report.onThisPage": "Na tej stronie",
+  "v4.report.asideLabel": "Ten raport",
+  "v4.investigation.versionWrittenLine": "Wersja {n}, napisana {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Do {percent}% dzisiejszej puli. Nadal możesz dokończyć raport.",
+  "v4.dig.shareLine.PERSON_WEEK": "Do {percent}% puli na ten tydzień. Nadal możesz dokończyć raport.",
+  "v4.dig.shareLine.PERSON_MONTH": "Do {percent}% puli na ten miesiąc. Nadal możesz dokończyć raport.",
+  "v4.public.ownKnowledge": "Z własnej wiedzy modeli AI, sprawdzone przez drugi model AI",
+  "v4.public.signedOut.logIn": "Zaloguj się",
+  "v4.public.source.opens": "Otwiera się w nowej karcie",
+  "v4.public.openQuestions": "Otwarte pytania"
 }

@@ -3,10 +3,12 @@
  * Keyboard audit round 2, wave 3 (2026-11-12), DEB1-12: the Map and Split hints told only a mouse user what to do.
  * Fix round (B7): naming keys in the visible hints put keyboard wording in front of everyone, so the three hints are
  * back to their original text. Split needs nothing more (its levels and claims are real buttons: Enter is native). The
- * Map is ONE Tab stop moved with the arrow keys (Home/End jump; Enter or Space makes the wedge the focus), so it gets a
- * second hint that names the keys: hidden until a wedge of this map has the keyboard's ring (its CSS rule, which also
- * hides the pointer hint then, so the footer keeps one line), and the description of the wedge focus enters the Map on
- * (not every wedge the arrows pass).
+ * Map is ONE Tab stop moved with the arrow keys (Home/End jump; Enter or Space makes the box the focus), so it gets a
+ * second hint that names the keys: hidden until a box of this map has the keyboard's ring (its CSS rule, which also
+ * hides the pointer hint then, so the line keeps one hint), and the description of the box focus enters the Map on
+ * (not every box the arrows pass).
+ * The redesign (28 Nov 2026, build/app/screens/15-classic.js `map`) draws the Map as boxes, one row a level, so the
+ * hints name boxes and rows, and carry no middle dot; Split's closing line says only what to do (no lean, no number).
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -53,28 +55,28 @@ const describedBy = (element: Element): string[] => (element.getAttribute("aria-
 
 describe("DEB1-12: the view hints say what the keyboard does, without clutter for pointer users", () => {
   it("the three visible hints are their original pointer text; the Map's keys hint names the keys its handler answers", () => {
-    expect(EN["debateViews.mapInteractionHint"]).toBe("Hover a wedge to inspect · click to focus");
+    expect(EN["debateViews.mapInteractionHint"]).toBe("Hover a box to inspect, click to focus");
     // Round 4 (2026-11-12): these two no longer name only the mouse ("choose", not "click").
     expect(EN["debateViews.clickLevelToStepBack"]).toBe("choose a level to step back up");
-    expect(EN["debateViews.leanAndFocusHint"]).toBe("Leans {lean} · choose any argument to make it the focus");
-    expect(EN["debateViews.mapKeysHint"]).toBe("Arrow keys move between wedges · Enter makes one the focus");
+    expect(EN["debateViews.focusChoiceHint"]).toBe("Choose any argument to make it the focus.");
+    expect(EN["debateViews.mapKeysHint"]).toBe("Arrow keys move between boxes, Enter makes one the focus");
   });
 
-  it("the Map's footer carries both hints, the pointer one first (the touch-device rule hides span:first-child)", async () => {
+  it("the point in focus carries both hints, the pointer one first", async () => {
     await render(<DebateMap root={tree()} onOpenSplit={() => undefined} />);
-    const spans = [...host.querySelectorAll<HTMLElement>(".mapReadoutFooter > span")];
+    const spans = [...host.querySelectorAll<HTMLElement>("[data-reference-map-readout] .cl-mp-hints > span")];
     expect(spans[0]!.textContent).toBe(EN["debateViews.mapInteractionHint"]);
-    expect(spans[0]!.classList.contains("mapPointerHint")).toBe(true);
+    expect(spans[0]!.classList.contains("cl-mp-pointer")).toBe(true);
     expect(spans[1]!.textContent).toBe(EN["debateViews.mapKeysHint"]);
-    expect(spans[1]!.classList.contains("mapKeysHint")).toBe(true);
+    expect(spans[1]!.classList.contains("cl-mp-keys")).toBe(true);
   });
 
   it("the Map's Tab stop is described by the KEYS hint as focus enters, and only until the arrows move on", async () => {
     await render(<DebateMap root={tree()} onOpenSplit={() => undefined} />);
-    const hint = host.querySelector<HTMLElement>(".mapReadoutFooter .mapKeysHint")!;
+    const hint = host.querySelector<HTMLElement>("[data-reference-map-readout] .cl-mp-keys")!;
     expect(hint).not.toBeNull();
     expect(hint.id).not.toBe("");
-    const hub = host.querySelector<SVGElement>('circle[role="button"]')!;
+    const hub = host.querySelector<HTMLButtonElement>("button.cl-cell.root")!;
     // Before focus arrives, the Tab stop already carries the hint, so the first focus reads it.
     expect(describedBy(hub)).toEqual([hint.id]);
     await act(async () => document.getElementById("before")!.focus());
@@ -83,27 +85,27 @@ describe("DEB1-12: the view hints say what the keyboard does, without clutter fo
     await act(async () => {
       hub.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
     });
-    const wedge = document.activeElement as SVGElement;
-    expect(wedge.getAttribute("aria-label")).toBe("Pro: A supporting claim.");
-    expect(describedBy(wedge)).toEqual([]);
-    for (const segment of host.querySelectorAll('[role="button"]')) expect(describedBy(segment)).toEqual([]);
-    // Leaving and coming back: the wedge focus returns to says it again.
+    const box = document.activeElement as HTMLButtonElement;
+    expect(box.getAttribute("aria-label")).toBe("For: A supporting claim.");
+    expect(describedBy(box)).toEqual([]);
+    for (const cell of host.querySelectorAll("button.cl-cell")) expect(describedBy(cell)).toEqual([]);
+    // Leaving and coming back: the box focus returns to says it again.
     await act(async () => document.getElementById("before")!.focus());
-    expect(describedBy(wedge)).toEqual([hint.id]);
+    expect(describedBy(box)).toEqual([hint.id]);
   });
 });
 
 describe("DEB1-12: the CSS that keeps the keys hint for keyboard users", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/15-classic.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const body = (selector: string): string => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const match = css.match(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`));
     expect(match, selector).not.toBeNull();
     return match![1]!;
   };
-  it("hidden by default, shown while a wedge of this map has the keyboard ring, and then the pointer hint is hidden", () => {
-    expect(body(".mapReadoutFooter > .mapKeysHint")).toMatch(/display:\s*none/);
-    expect(body(".mapInner:has(.mapStage :focus-visible) .mapReadoutFooter > .mapKeysHint")).toMatch(/display:\s*inline/);
-    expect(body(".mapInner:has(.mapStage :focus-visible) .mapReadoutFooter > .mapPointerHint")).toMatch(/display:\s*none/);
+  it("hidden by default, shown while a box of this map has the keyboard ring, and then the pointer hint is hidden", () => {
+    expect(body(".cl-mp-keys")).toMatch(/display:\s*none/);
+    expect(body(".cl-mapGrid:has(.cl-map :focus-visible) .cl-mp-keys")).toMatch(/display:\s*inline/);
+    expect(body(".cl-mapGrid:has(.cl-map :focus-visible) .cl-mp-pointer")).toMatch(/display:\s*none/);
   });
 });

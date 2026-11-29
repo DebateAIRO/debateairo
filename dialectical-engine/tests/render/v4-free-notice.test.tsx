@@ -74,7 +74,7 @@ async function mount(newDebateCatalog: Record<string, string> = messages("en", "
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   return host;
 }
-const notice = (): string | null => host!.querySelector(".v4AskPublicNotice")?.textContent ?? null;
+const notice = (): string | null => host!.querySelector(".a4AskPublicNotice")?.textContent ?? null;
 const button = (name: string): HTMLButtonElement => [...host!.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes(name))!;
 const click = async (target: HTMLElement): Promise<void> => { await act(async () => { target.click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); };
 const flush = async (): Promise<void> => {
@@ -107,14 +107,14 @@ describe("the Free notice on the ask page", () => {
     await mount();
     // Step 1 has a Start press of its own ("Just answer it"): the notice stands before it.
     expect(notice()).toBe(NOTICE);
-    const shown = host!.querySelector(".v4AskPublicNotice")!;
-    expect(shown.compareDocumentPosition(host!.querySelector(".v4AskActions")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const shown = host!.querySelector(".a4AskPublicNotice")!;
+    expect(shown.compareDocumentPosition(host!.querySelector(".a4AskActions")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await click(button(CATALOG["v4.ask.continue"]!));
     expect(notice()).toBe(NOTICE);
     // V4 start step, Task 76: on step 2 the notice sits in the start bar, directly above Start.
-    const onStepTwo = host!.querySelector(".v4StartBar .v4AskPublicNotice")!;
+    const onStepTwo = host!.querySelector(".a4StartBar .a4AskPublicNotice")!;
     expect(onStepTwo).not.toBeNull();
-    expect(onStepTwo.nextElementSibling?.querySelector(".v4StartBarStart")).not.toBeNull();
+    expect(onStepTwo.nextElementSibling?.querySelector(".a4StartBarStart")).not.toBeNull();
     await click(button(CATALOG["v4.start.start"]!));
     await sent();
     expect(server.createDebate).toHaveBeenCalledTimes(1);

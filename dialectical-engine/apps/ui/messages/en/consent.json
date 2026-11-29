@@ -3,19 +3,18 @@
   "consent.settings.hint": "This browser keeps only what Dialectical Engine needs to work. See the full list here any time.",
   "consent.settings.button": "What we store",
   "consent.bar.label": "Cookie notice",
-  "consent.bar.eyebrow": "YOUR DATA, ON THE RECORD",
   "consent.bar.title": "We store only what keeps the bench running.",
   "consent.bar.body": "13 cookies and 8 items in your browser's storage, each needed for Dialectical Engine to work. Nothing optional, nothing shared with anyone else.",
   "consent.bar.acknowledge": "OK",
   "consent.bar.whatWeStore": "What we store",
   "consent.link.cookiePolicy": "Cookie policy",
-  "consent.preferences.eyebrow": "WHAT WE STORE",
   "consent.preferences.title": "Cookies and browser storage",
   "consent.preferences.lede": "21 items, each needed for the service to work. Nothing here is optional, and nothing is shared with anyone else.",
   "consent.preferences.privacyNotice": "Privacy notice",
   "consent.policy.close": "Close",
   "consent.policy.questions": "Questions:",
-  "consent.policy.gateHint": "Scroll to the end of the policy to continue.",
-  "consent.policy.gateOpened": "You have reached the end. You can now continue.",
-  "consent.policy.acknowledge": "I have read it"
+  "consent.policy.acknowledge": "I have read it",
+  "consent.preferences.factCount": "21 items, each needed for the service to work.",
+  "consent.preferences.factNothing": "Nothing here is optional, and nothing is shared with anyone else.",
+  "consent.preferences.lasts": "Lasts"
 }

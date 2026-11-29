@@ -112,5 +112,13 @@
   "misc.scoring.unavailable": "La interfaz de puntuación no está disponible.",
   "misc.answerHonesty.allGraphItems.many": "Todos los elementos del grafo ({count}): {state}",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} entradas ejecutadas del registro.",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "{count} intentos del modelo consumidos"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "{count} intentos del modelo consumidos",
+  "misc.staff.onThisPage": "En esta página",
+  "misc.staff.yourAccess": "Su acceso",
+  "misc.staff.whoMayBuy": "Quién puede comprar",
+  "misc.staff.openBelow": "Abierto abajo",
+  "misc.staff.queue": "Solicitudes en espera, las más antiguas primero",
+  "misc.staff.auditEvent": "Evento",
+  "misc.staff.auditWhen": "Cuándo",
+  "misc.staff.auditNotification": "Notificación"
 }

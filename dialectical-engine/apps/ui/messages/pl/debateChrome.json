@@ -320,5 +320,6 @@
   "runFailure.SET_ASIDE": "Nie udało nam się dokończyć tej debaty z powodu aktualizacji serwisu po naszej stronie. Nie została ona wliczona do Twojej puli. Prosimy ponownie zadać swoje pytanie.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Ta debata kosztowałaby więcej, niż ten serwis pozwala na jedną debatę.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordynator odrzucił żądanie: dla jednego z zadań debaty nie jest teraz osiągalny żaden model AI. Ponów próbę później.",
-  "debateChrome.condition.backupModelUsed": "Tam, gdzie nie można było użyć zaplanowanego modelu AI, zastąpił go inny"
+  "debateChrome.condition.backupModelUsed": "Tam, gdzie nie można było użyć zaplanowanego modelu AI, zastąpił go inny",
+  "debateChrome.aiNoticeLine": "Wszystko w tej debacie, czyli argumenty, recenzje, oceny i werdykt, jest generowane przez modele AI, oznaczone w sposób możliwy do odczytu maszynowego i może być niedokładne. Nie stanowi porady medycznej, psychologicznej, prawnej, finansowej ani żadnej innej porady zawodowej."
 }

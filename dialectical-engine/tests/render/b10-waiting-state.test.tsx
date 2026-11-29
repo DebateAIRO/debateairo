@@ -42,11 +42,11 @@ describe("sentence C in the home list", () => {
       debates: [{ id: "run:waiting", topic: "Q?", status: "waiting", created_at: "", completed_at: null, models: [], waits_until: WAITS_UNTIL }],
       catalog: catalogue("en", "home"), timeCatalog: catalogue("en", "time"), locale: "en"
     })}</>));
-    expect(container.querySelector(".libStatus")?.textContent).toBe("Waiting");
-    expect(container.querySelector(".libRowMeta")?.textContent).toBe(
+    expect(container.querySelector("[data-library-row] .state[data-state]")?.textContent).toBe("Waiting");
+    expect(container.querySelector("[data-library-says]")?.textContent).toBe(
       catalogue("en", "home")["home.status.waiting"]!.replace("{time}", formatReset(new Date(WAITS_UNTIL), new Date(), "en"))
     );
-    expect(container.querySelector(".libRowMeta time")?.getAttribute("datetime")).toBe(WAITS_UNTIL);
+    expect(container.querySelector("[data-library-says] time")?.getAttribute("datetime")).toBe(WAITS_UNTIL);
   });
 });
 
@@ -79,12 +79,17 @@ describe("sentence C on the debate page", () => {
   });
 
   it("styles C's line so it wraps and is never clamped, cut or hidden", () => {
-    const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    // The redesign draws C's line as the design's blue notice (`note tell debateWaitingNotice`, 15-classic.js): the
+    // design's stylesheets, the classic page's own and the app's glue style it.
+    const css = ["app.css", "base.css", "shell.css", "screens/15-classic.css"]
+      .map((name) => readFileSync(resolve(process.cwd(), "apps/ui/app/design", name), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//gu, "");
     // Innermost rules only: a rule nested in an @media block yields its own selector.
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
       .map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }))
-      .filter(({ selector }) => selector.includes(".debateWaitingNotice"));
-    expect(rules.length, "globals.css styles .debateWaitingNotice").toBeGreaterThan(0);
+      .filter(({ selector }) => /\.(?:debateWaitingNotice|note)(?![\w-])/u.test(selector));
+    expect(rules.length, "the design styles the notice").toBeGreaterThan(0);
+    const page = readFileSync(resolve(process.cwd(), "apps/ui/app/debate/[id]/DebatePageClient.tsx"), "utf8");
+    expect(page).toContain('<div className="note tell debateWaitingNotice" role="status">');
     for (const { selector, body } of rules) {
       expect(body, selector).not.toMatch(/white-space\s*:\s*nowrap/iu);
       expect(body, selector).not.toMatch(/text-overflow/iu);
@@ -136,9 +141,9 @@ describe("the own-debates sentence in C's place", () => {
       }],
       catalog: catalogue("en", "home"), timeCatalog: catalogue("en", "time"), locale: "en"
     })}</>));
-    expect(container.querySelector(".libStatus")?.textContent).toBe("Waiting");
-    expect(container.querySelector(".libRowMeta")?.textContent).toBe(catalogue("en", "home")["home.status.waitingOwnDebates"]);
-    expect(container.querySelector(".libRowMeta time")).toBeNull();
+    expect(container.querySelector("[data-library-row] .state[data-state]")?.textContent).toBe("Waiting");
+    expect(container.querySelector("[data-library-says]")?.textContent).toBe(catalogue("en", "home")["home.status.waitingOwnDebates"]);
+    expect(container.querySelector("[data-library-says] time")).toBeNull();
   });
 });
 
@@ -162,7 +167,7 @@ describe("a twenty-day wait still says when to the minute (formatReset's date br
       debates: [{ id: "run:waiting", topic: "Q?", status: "waiting", created_at: "", completed_at: null, models: [], waits_until: TWENTY_DAYS }],
       catalog: catalogue("en", "home"), timeCatalog: catalogue("en", "time"), locale: "en"
     })}</>);
-    const time = container.querySelector(".libRowMeta time")?.textContent ?? "";
+    const time = container.querySelector("[data-library-says] time")?.textContent ?? "";
     expect(time).toBe(formatReset(new Date(TWENTY_DAYS), new Date(), "en"));
     expect(time).toContain(clock);
   });

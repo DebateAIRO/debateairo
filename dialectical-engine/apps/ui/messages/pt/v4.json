@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "Juntar",
   "v4.digPaths.keepApart": "Manter separados",
   "v4.digPaths.full": "Um aprofundamento analisa até 7 percursos. Junte duas das suas escolhas, ou retire uma.",
-  "v4.digPaths.ownTooLong": "A sua opinião é demasiado longa para um percurso. Use menos de 1000 caracteres."
+  "v4.digPaths.ownTooLong": "A sua opinião é demasiado longa para um percurso. Use menos de 1000 caracteres.",
+  "v4.report.onThisPage": "Nesta página",
+  "v4.report.asideLabel": "Este relatório",
+  "v4.investigation.versionWrittenLine": "Versão {n}, escrita a {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Até {percent}% da quota de hoje. Ainda pode terminar o seu relatório.",
+  "v4.dig.shareLine.PERSON_WEEK": "Até {percent}% da quota desta semana. Ainda pode terminar o seu relatório.",
+  "v4.dig.shareLine.PERSON_MONTH": "Até {percent}% da quota deste mês. Ainda pode terminar o seu relatório.",
+  "v4.public.ownKnowledge": "Do próprio conhecimento das IA, verificado por uma segunda IA",
+  "v4.public.signedOut.logIn": "Iniciar sessão",
+  "v4.public.source.opens": "Abre num novo separador",
+  "v4.public.openQuestions": "Perguntas em aberto"
 }

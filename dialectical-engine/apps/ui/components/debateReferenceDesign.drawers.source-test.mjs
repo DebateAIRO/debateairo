@@ -5,15 +5,20 @@ import test from "node:test";
 
 const read = (path) => readFileSync(join(process.cwd(), path), "utf8");
 const drawer = read("components/NodeDetailDrawer.tsx");
-const css = read("app/globals.css");
+const app = read("app/design/app.css");
+const classic = read("app/design/screens/15-classic.css");
 
-test("Turn 5 drawer uses the coded 440px hierarchy and record presentation", () => {
-  assert.match(drawer, /data-design-turn="5"/);
-  assert.match(drawer, /className="drawerIntro"/);
-  assert.match(drawer, /className="drawerReviewLine"/);
-  assert.match(drawer, /className="drawerActions drawerReferenceActions"/);
-  assert.match(drawer, /className="drawerHistoryRule"/);
-  assert.match(css, /\.drawer\[data-drawer-panel\] \{[\s\S]*?width: min\(440px, 100vw\);/);
-  assert.match(css, /\.drawerRecordTable \{[\s\S]*?border-radius: 12px;[\s\S]*?background: var\(--shell\);/);
-  assert.match(css, /\.historyCardBody \{[\s\S]*?-webkit-line-clamp: 2;/);
+// The redesign's argument drawer (build/app/screens/15-classic.js `pointDrawer`): the design's 460px drawer, a head band
+// with the side's tile, a scrolling body that is a named Tab stop, and the record in folds with a two-column table.
+test("the argument drawer draws the redesign's point drawer", () => {
+  assert.match(drawer, /className="drawer cl-d"/);
+  assert.match(drawer, /className="stack g24 cl-dBody" data-drawer-body ref=\{bodyRef\} tabIndex=\{0\} role="region"/);
+  assert.match(drawer, /<header className="cl-dh top">/);
+  assert.match(drawer, /className="cl-folds"/);
+  assert.match(drawer, /<dl className="kv cl-kv sm" data-drawer-section-table>/);
+  assert.match(app, /\.drawer\{[^}]*width:min\(460px,100%\)/);
+  assert.match(classic, /\.cl-kv\{grid-template-columns:148px minmax\(0,1fr\)\}/);
+  // The body scrolls, keeps its scroll to itself, and shows its focus ring inside the drawer's edge.
+  assert.match(classic, /\.cl-dBody\{[^}]*overflow-y:auto;overscroll-behavior:contain/);
+  assert.match(classic, /\.cl-dBody:focus-visible\{outline-offset:-2px/);
 });

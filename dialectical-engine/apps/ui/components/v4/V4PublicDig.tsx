@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { DigSuggestion } from "@debateai/contract";
 import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
+import { Beam, I, State } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
   newWordMarks, progressSettled, publicDigAnchor, publicPathAnchor, readPublicDigProgress, stopsReached,
@@ -45,19 +46,22 @@ export function glowOnPage(id: string): void {
   place.focus({ preventScroll: true });
 }
 
-/** public-f11: Quick look / Thorough, the map panel's own words; shown on paid plans only. */
+/** public-f11: Quick look / Thorough, the map panel's own words; shown on paid plans only. The redesign: the design's two tabs, one pressed. */
 export function PublicDigModes({ mode, onMode, catalog }: Readonly<{ mode: DigMode; onMode: (mode: DigMode) => void; catalog: MessageCatalog }>) {
+  const labelId = useId();
   return (
-    <>
-      <div className="v4PubModes" role="group" aria-label={t(catalog, "v4.panel.modeLabel")}>
+    <div className="stack g8">
+      <p className="sm b" id={labelId}>{t(catalog, "v4.panel.modeLabel")}</p>
+      {/* The app's two pressed-or-not buttons (as on the map), in the design's tabs. */}
+      <div className="tabs" role="group" aria-labelledby={labelId}>
         {DIG_MODES.map((one) => (
-          <button key={one} type="button" className="v4Chip" aria-pressed={mode === one} onClick={() => onMode(one)}>
+          <button key={one} type="button" className={`tab${mode === one ? " on" : ""}`} aria-pressed={mode === one} onClick={() => onMode(one)}>
             {t(catalog, `v4.digMode.${one}`)}
           </button>
         ))}
       </div>
-      <p className="v4PubHint">{t(catalog, `v4.panel.modeHint.${mode}`)}</p>
-    </>
+      <p className="sm t2">{t(catalog, `v4.panel.modeHint.${mode}`)}</p>
+    </div>
   );
 }
 
@@ -66,7 +70,10 @@ function shortDay(day: string, locale: string): string {
   return formatDate(locale, `${day}T00:00:00.000Z`, { timeZone: "UTC", day: "numeric", month: "short" });
 }
 
-/** public-d2: the path's own suggestions as chips. Tapped chips go into the dig; a dug one opens that result instead. */
+/**
+ * public-d2: the path's own suggestions as chips. Tapped chips go into the dig; a dug one opens that result instead. The redesign: each suggestion is
+ * pressed in and out, and its tick springs in.
+ */
 export function PublicDigChips({ chips, chosen, full, onToggle, locked, pathAnchor, catalog, locale, firstRef, fullLineId }: Readonly<{
   chips: readonly PublicDigSuggestion[];
   /** The path's own place on the page: a dug chip opens it when that dig shows no paths of its own. */
@@ -84,29 +91,30 @@ export function PublicDigChips({ chips, chosen, full, onToggle, locked, pathAnch
   fullLineId?: string;
 }>) {
   return (
-    <div className="v4PubChips" role="group" aria-label={t(catalog, "v4.public.dig.chipsLabel")}>
+    <div className="stack g8" role="group" aria-label={t(catalog, "v4.public.dig.chipsLabel")} data-public-chips>
       {chips.map((chip, at) => {
         const id = chip.suggestion.suggestion_id;
         const ref = at === 0 ? firstRef : undefined;
         if (chip.dugOn !== null && chip.dugRef !== null) {
           const dugRef = chip.dugRef;
           return (
-            <button key={id} ref={ref} type="button" className="v4Chip v4PubChip v4PubChipDug" data-public-chip-dug
+            <button key={id} ref={ref} type="button" className="pd-chip" data-public-chip-dug
               onClick={() => glowOnPage(document.getElementById(publicDigAnchor(dugRef)) === null ? pathAnchor : publicDigAnchor(dugRef))}>
               <span dir="auto" data-ai-generated="true">{chip.suggestion.text}</span>
-              <span className="v4PubChipDugLine">{t(catalog, "v4.public.dig.dugNear", { date: shortDay(chip.dugOn, locale) })}</span>
+              <span className="sm mut">{t(catalog, "v4.public.dig.dugNear", { date: shortDay(chip.dugOn, locale) })}</span>
             </button>
           );
         }
         const picked = chosen.has(id);
         return (
-          <button key={id} ref={ref} type="button" className="v4Chip v4PubChip" aria-pressed={picked}
+          <button key={id} ref={ref} type="button" className="pd-chip" aria-pressed={picked}
             aria-disabled={locked || (!picked && full) ? "true" : undefined}
             aria-describedby={!locked && !picked && full && fullLineId !== undefined ? fullLineId : undefined}
             onClick={() => {
               if (!locked && (picked || !full)) onToggle(chip.suggestion);
             }}>
-            <span dir="auto" data-ai-generated="true">{chip.suggestion.text}</span>
+            <span className="grow" dir="auto" data-ai-generated="true">{chip.suggestion.text}</span>
+            <I.tick />
           </button>
         );
       })}
@@ -116,15 +124,15 @@ export function PublicDigChips({ chips, chosen, full, onToggle, locked, pathAnch
 
 function BeforeAfter({ before, after, catalog }: Readonly<{ before: string; after: string; catalog: MessageCatalog }>) {
   return (
-    <div className="v4PubDigChange">
-      <p className="v4PubDigChangeLine">
-        <span className="v4PubLabel">{t(catalog, "v4.public.digCard.before")}</span>{" "}
+    <div className="pd-note" data-public-dig-change>
+      <p>
+        <span className="b">{t(catalog, "v4.public.digCard.before")}</span>{" "}
         <span dir="auto" data-ai-generated="true">{before}</span>
       </p>
-      <p className="v4PubDigChangeLine">
-        <span className="v4PubLabel">{t(catalog, "v4.public.digCard.after")}</span>{" "}
+      <p>
+        <span className="b">{t(catalog, "v4.public.digCard.after")}</span>{" "}
         <span dir="auto" data-ai-generated="true">
-          {newWordMarks(before, after).map((mark, at) => (mark.added ? <ins key={at} className="v4PubNewWords">{mark.text}</ins> : <span key={at}>{mark.text}</span>))}
+          {newWordMarks(before, after).map((mark, at) => (mark.added ? <ins key={at} className="pd-new">{mark.text}</ins> : <span key={at}>{mark.text}</span>))}
         </span>
       </p>
     </div>
@@ -134,20 +142,20 @@ function BeforeAfter({ before, after, catalog }: Readonly<{ before: string; afte
 function Stops({ progress, catalog }: Readonly<{ progress: PublicDigProgress | null; catalog: MessageCatalog }>) {
   const reached = stopsReached(progress);
   const stop = (key: string, done: boolean) => (
-    <li className={done ? "v4PubDigStop v4PubDigStopDone" : "v4PubDigStop"} data-reached={done ? "true" : "false"}>
-      <span className="v4PubDigStopMark" aria-hidden="true">{done ? "✓" : ""}</span>
-      {t(catalog, key)}
-      <span className="v4SrOnly">{` · ${t(catalog, done ? "v4.public.digCard.stopReached" : "v4.public.digCard.stopOpen")}`}</span>
+    <li data-reached={done ? "true" : "false"} data-public-dig-stop>
+      <State kind={done ? "done" : "wait"}>
+        {t(catalog, key)}
+        <span className="sr">{` · ${t(catalog, done ? "v4.public.digCard.stopReached" : "v4.public.digCard.stopOpen")}`}</span>
+      </State>
     </li>
   );
   return (
-    <ol className="v4PubDigStops">
+    <ol className="row g16" data-public-dig-stops="">
       {stop("v4.public.digCard.stopDone", reached.dug)}
       {stop("v4.public.digCard.stopChecked", reached.checked)}
     </ol>
   );
 }
-
 /** Before the dig's first read: it is being looked into. */
 const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
 
@@ -177,64 +185,66 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       window.removeEventListener("pageshow", back);
     };
   }, [dig.notJoined, settled, read]);
-  const openIt = <Link className="v4Link" href={openHref}>{t(catalog, "v4.public.dig.openIt")}</Link>;
+  const openIt = <Link className="link" href={openHref}>{t(catalog, "v4.public.dig.openIt")}</Link>;
   if (dig.notJoined) {
-    // public-f10: it runs as the person's own private debate; the page is unchanged. A calm note, never the red box.
+    // public-f10: it runs as the person's own private debate; the page is unchanged. A calm note on the blue tint (we tell), never the red box.
     return (
-      <p className="v4PubNote" role="status" data-public-dig-private>
-        {t(catalog, "v4.public.dig.notJoined")}{" "}
-        {openIt}
-      </p>
+      <div className="note tell" role="status" data-public-dig-private>
+        <I.info />
+        <div><p>{t(catalog, "v4.public.dig.notJoined")}{" "}{openIt}</p></div>
+      </div>
     );
   }
   const working = !settled;
   // While it runs (or before its first read): what the shared waiting card says; null once it has moved on.
   const runningWait: WaitState | null = progress === null ? LOOKING : progress.kind === "RUNNING" ? progress.wait : null;
   const outcome = progress === null || progress.kind === "RUNNING" ? null : progress.kind === "CHECKING" ? (
-    <p className="v4PubHint">{t(catalog, "v4.contribution.CHECKING")}</p>
+    <p className="sm t2">{t(catalog, "v4.contribution.CHECKING")}</p>
   ) : progress.kind === "ON_THE_PAGE" ? (
     <>
-      <p className="v4PubDigOutcome">{t(catalog, "v4.public.digCard.onPage")}</p>
+      <p className="b">{t(catalog, "v4.public.digCard.onPage")}</p>
       {progress.after === null ? null : <BeforeAfter before={dig.before} after={progress.after} catalog={catalog} />}
-      <button type="button" className="v4Link v4PubDigSee" onClick={() => {
+      <p className="sm"><button type="button" className="pd-plain link" onClick={() => {
         // The page is read again, so the path shows its new text; the path glows once where it is.
         router.refresh();
         glowOnPage(publicPathAnchor({ ref: dig.pathRef, digRef: dig.digRef }));
       }}>
         {t(catalog, "v4.public.digCard.seeOnPage")}
-      </button>
+      </button></p>
     </>
   ) : progress.kind === "CONFIRMED" ? (
     // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy.
-    <p className="v4PubDigOutcome">{t(catalog, "v4.digsDid.holds")}</p>
+    <p className="b">{t(catalog, "v4.digsDid.holds")}</p>
   ) : progress.kind === "KEPT_PRIVATE" ? (
-    <p className="v4PubHint">{t(catalog, "v4.public.digCard.keptPrivate")}</p>
+    <p className="sm t2">{t(catalog, "v4.public.digCard.keptPrivate")}</p>
   ) : progress.kind === "REMOVED" ? (
-    <p className="v4PubHint">{t(catalog, "v4.public.digCard.removed")}</p>
+    <p className="sm t2">{t(catalog, "v4.public.digCard.removed")}</p>
   ) : progress.kind === "KEPT_BY_REVIEW" ? (
-    <p className="v4PubHint">{t(catalog, "v4.public.digCard.keptByReview")}</p>
+    <p className="sm t2">{t(catalog, "v4.public.digCard.keptByReview")}</p>
   ) : progress.kind === "OFF_FOR_REVIEW" ? (
-    <p className="v4PubHint">{t(catalog, "v4.public.digCard.offForReview")}</p>
+    <p className="sm t2">{t(catalog, "v4.public.digCard.offForReview")}</p>
   ) : (
-    <p className="v4PubHint">{t(catalog, "v4.state.DIDNT_FINISH")}</p>
+    <p className="sm t2">{t(catalog, "v4.state.DIDNT_FINISH")}</p>
   );
   return (
-    <div className={working ? "v4PubDigCard v4Ground v4GroundLOOKING" : "v4PubDigCard"} role="group"
+    <div className="panel stack g12 pd-digCard" role="group"
       aria-label={t(catalog, "v4.seed.yourDig")} data-public-dig-card={progress?.kind ?? "RUNNING"}>
-      <p className="v4PubDigCardTitle">
-        <span className="v4PubLabel">{t(catalog, "v4.seed.yourDig")}</span>{" "}
-        <span dir="auto" data-ai-generated={dig.firstIsAi ? "true" : undefined}>{dig.first}</span>
+      {/* Only something really running carries a moving part: the beam on the card's edge while the dig is looked into. */}
+      {working ? <Beam /> : null}
+      <p className="stack g4">
+        <span className="sm mut">{t(catalog, "v4.seed.yourDig")}</span>{" "}
+        <span className="b" dir="auto" data-public-dig-first="" data-ai-generated={dig.firstIsAi ? "true" : undefined}>{dig.first}</span>
       </p>
       {runningWait !== null ? (
         <V4WaitCard variant="inline" state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
           <Stops progress={progress} catalog={catalog} />
-          <p className="v4PubHint" data-public-dig-result-here="">{t(catalog, "v4.public.digCard.resultShowsHere")}</p>
+          <p className="sm t2" data-public-dig-result-here="">{t(catalog, "v4.public.digCard.resultShowsHere")}</p>
         </V4WaitCard>
       ) : <Stops progress={progress} catalog={catalog} />}
       {/* The review of 9 Nov: the outcome's status line stays in place from the start, empty while the dig runs, so the outcome is
           read out when it comes (a status line that appears already filled is often not). */}
       <div role="status" data-public-dig-outcome="">{outcome}</div>
-      <p className="v4PubDigOpen">{openIt}</p>
+      <p className="sm" data-public-dig-open-it="">{openIt}</p>
     </div>
   );
 }
@@ -242,7 +252,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
 /** journey-f21 / dig-f25: the site's one Undo note on a public page, which sits outside the V4 pages' own layout. */
 export function V4PublicDigNotes({ catalog, locale }: Readonly<{ catalog: MessageCatalog; locale: string }>) {
   return (
-    <div className="v4Root v4PublicLane v4PubNotes">
+    <div className="v4Root pd-notes">
       <V4DigUndoHost catalog={catalog} locale={locale} />
     </div>
   );

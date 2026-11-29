@@ -8,8 +8,13 @@
  * button must carry a class the stylesheet defines, or sit inside a wrapper whose descendant rule styles
  * it (`.authField input`, `.setListActions button`, ...). A class the stylesheet never defines counts as
  * unstyled, so a misspelt or forgotten class fails here too.
+ *
+ * The redesign: the stylesheets are the design's (app/design/*.css and every screen's sheet). The screens keep their
+ * old class names as hooks for tests and scripts on parts the design's own classes style (`field authField`,
+ * `btn wide authPrimary`, ...); those hooks are named below. A hook never counts as styling a control: a control still
+ * needs a design class of its own or a styling wrapper.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import auth from "../../apps/ui/messages/en/auth.json";
@@ -44,9 +49,26 @@ vi.mock("@/lib/consumerWebAuthn", () => ({
   })
 }));
 
-const css = readFileSync("apps/ui/app/globals.css", "utf8")
+// The redesign's stylesheets, as app/layout.tsx loads them: the design's tokens, app.css, the app's glue and every
+// screen's own CSS (app/globals.css went with the foundation).
+const css = ["tokens", "app", "base", "shell"].map((name) => `apps/ui/app/design/${name}.css`)
+  .concat(readdirSync("apps/ui/app/design/screens").filter((name) => name.endsWith(".css")).map((name) => `apps/ui/app/design/screens/${name}`))
+  .map((path) => readFileSync(path, "utf8")).join("\n")
   .replace(/\/\*[\s\S]*?\*\//g, "");
 const defined = new Set([...css.matchAll(/\.([A-Za-z][\w-]*)/g)].map((match) => match[1]!));
+// Names the redesign keeps only as hooks for tests and scripts, on parts the design's own classes already style:
+// 40-settings: the identity check's rows of ways, the phone row, the backup address form, the set-up section;
+for (const hook of ["authSecurityActions", "st-phoneRow", "st-backupForm", "authEnrollment"]) defined.add(hook);
+// the sign-in screens (30-auth): forms, fields and their wrappers, the primary and secondary buttons, the consent rows,
+// the help fold, the code lists and the lock-out card; the shared chrome: the language button (`.lang`) and the region
+// picker's wrapper (`.selWrap`).
+const hooks = new Set([
+  "authForm", "authMfaForm", "authField", "authPrimary", "authSecondary", "authSocial", "authAltMethods",
+  "authMfaAlternatives", "authBackButton", "authResendEntry", "authHelp", "authFinePrint", "authRecoveryInput",
+  "authCodes", "authRecoveryCode", "authLockout", "authLockoutActions", "mfaRecoveryDestination",
+  "authInputRow", "authInlineToggle", "authPanelFooter", "recoveryStatus",
+  "consentGroup", "consentRow", "consentBox", "consentPolicyLink", "languageSwitcherButton", "regionPicker"
+]);
 const wrappers = (element: "input" | "select" | "button") => new Set(
   [...css.matchAll(new RegExp(String.raw`\.([A-Za-z][\w-]*)(?:\s*>)?\s+${element}\b`, "g"))].map((match) => match[1]!)
 );
@@ -56,7 +78,7 @@ function unstyled(host: ParentNode): string[] {
   const failures: string[] = [];
   for (const element of host.querySelectorAll<HTMLElement>("*")) {
     for (const name of element.classList) {
-      if (!defined.has(name)) failures.push(`.${name} has no CSS rule (${element.tagName.toLowerCase()})`);
+      if (!defined.has(name) && !hooks.has(name)) failures.push(`.${name} has no CSS rule (${element.tagName.toLowerCase()})`);
     }
   }
   const controls = host.querySelectorAll<HTMLElement>("input, select, button, textarea");
@@ -108,7 +130,8 @@ describe("every auth screen styles its own controls", () => {
 
   it("sign-in: the send-the-verification-email-again screens", async () => {
     const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn(), resendVerification: vi.fn() }} turnstile={{ siteKey: "1x00000000000000000000AA", nonce: "abcdefghijklmnopqrstuv==" }} />);
-    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.login.resendVerification"])!.click());
+    // The redesign splits the line into its question and the button's action; the button keeps the whole line as its name.
+    await act(async () => [...host.querySelectorAll("button")].find((button) => (button.getAttribute("aria-label") ?? button.textContent) === auth["auth.login.resendVerification"])!.click());
     expect(host.querySelector("#resend-email")).not.toBeNull();
     expect(unstyled(host)).toEqual([]);
   });
@@ -116,7 +139,8 @@ describe("every auth screen styles its own controls", () => {
   it("sign-up: the password Show toggle, its hint and the social buttons", async () => {
     const host = await render(<SignUpFlow client={{ register: vi.fn(), checkAge: vi.fn(), authProviders: vi.fn().mockResolvedValue(providers), beginSocialLogin: vi.fn() }} />);
     const hint = host.querySelector("#signup-password-hint");
-    expect(hint?.classList.contains("authFieldHint")).toBe(true);
+    // The design's field help (app.css .help), in place of the old .authFieldHint.
+    expect(hint?.classList.contains("help")).toBe(true);
     expect(unstyled(host)).toEqual([]);
   });
 
@@ -129,7 +153,7 @@ describe("every auth screen styles its own controls", () => {
   it("the security confirmation with passkey, provider and password-and-code proofs", async () => {
     const client = { authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 10, available_step_up_methods: ["passkey", "password_totp", "provider"], step_up_providers: ["google"] }) };
     const host = await render(<SecurityConfirmation catalog={auth} client={client} authorization={{ action: "REGENERATE_RECOVERY_CODES" }} onConfirmed={vi.fn()} onCancel={vi.fn()} />);
-    const passwordMethod = [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"])!;
+    const passwordMethod = [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "))!;
     await act(async () => passwordMethod.click());
     expect(host.querySelector("[name=security-password]")).not.toBeNull();
     expect(unstyled(host)).toEqual([]);
@@ -259,61 +283,97 @@ describe("every auth screen styles its own controls", () => {
 
 /*
  * Review fixes (2026-10-09), read through jsdom's CSSOM: render tests have no CSS, so these check the
- * rules that apply to the rendered markup.
+ * rules that apply to the rendered markup (the redesign: the design's sheets, `css` above).
  * - Account recovery codes (35 characters, "XXXX-XXXX-...") wrapped inside a code in two columns at
- *   phone width: one column, monospace, never broken inside a code (the list scrolls sideways if needed).
+ *   phone width: one column, never broken inside a code (the list scrolls sideways if needed). The design sets a code's
+ *   characters in fixed cells with tabular figures, in place of the old monospace face.
  * - The sign-in help panel was pinned to the left, so a right-to-left page read it from the wrong side.
  */
 describe("layout rules for the auth screens", () => {
-  type Rule = { selectors: string[]; style: CSSStyleDeclaration };
-  function rulesMatching(element: Element): Rule[] {
+  type Rule = { selectors: string[]; style: CSSStyleDeclaration; media: string | null };
+  function rulesMatching(element: Element, phone = true): Rule[] {
     const style = document.createElement("style");
-    style.textContent = readFileSync("apps/ui/app/globals.css", "utf8");
+    style.textContent = css;
     document.head.append(style);
     const rules: Rule[] = [];
-    const walk = (list: CSSRuleList) => {
+    // Rules in a width query apply at a phone's width (375px) when `phone` is set; other queries (motion, colours) are
+    // left out.
+    const applies = (media: string): boolean => {
+      const max = /max-width:\s*(\d+)px/.exec(media);
+      const min = /min-width:\s*(\d+)px/.exec(media);
+      if (max === null && min === null) return false;
+      const width = phone ? 375 : 1280;
+      return (max === null || width <= Number(max[1])) && (min === null || width >= Number(min[1]));
+    };
+    const walk = (list: CSSRuleList, media: string | null) => {
       for (const rule of [...list]) {
-        if ((rule as CSSMediaRule).cssRules !== undefined && (rule as CSSStyleRule).selectorText === undefined) walk((rule as CSSMediaRule).cssRules);
-        else if ((rule as CSSStyleRule).selectorText !== undefined) {
+        if ((rule as CSSMediaRule).media !== undefined) {
+          const condition = (rule as CSSMediaRule).media.mediaText;
+          if (applies(condition)) walk((rule as CSSMediaRule).cssRules, condition);
+        } else if ((rule as CSSStyleRule).selectorText !== undefined) {
           const selectors = (rule as CSSStyleRule).selectorText.split(",").map((part) => part.trim());
-          if (selectors.some((selector) => { try { return element.matches(selector); } catch { return false; } })) rules.push({ selectors, style: (rule as CSSStyleRule).style });
+          if (selectors.some((selector) => { try { return element.matches(selector); } catch { return false; } })) rules.push({ selectors, style: (rule as CSSStyleRule).style, media });
         }
       }
     };
-    walk(style.sheet!.cssRules);
+    walk(style.sheet!.cssRules, null);
     style.remove();
     return rules;
   }
   const declared = (rules: Rule[], property: string) => rules.map((rule) => rule.style.getPropertyValue(property)).filter(Boolean);
 
-  it("recovery codes: one column, monospace, a code never broken across lines", () => {
-    const list = document.createElement("ol");
-    list.className = "recoveryCodes";
-    list.innerHTML = "<li><code>ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-23456</code></li>";
-    document.body.append(list);
-    try {
-      const listRules = rulesMatching(list);
-      expect(listRules.length).toBeGreaterThan(0);
-      for (const columns of declared(listRules, "grid-template-columns")) {
-        expect(columns).not.toMatch(/repeat\(\s*(?:[2-9]|auto)/);
-        expect(columns.replace(/\((?:[^()]|\([^()]*\))*\)/g, "()").trim().split(/\s+/)).toHaveLength(1);
-      }
-      expect(declared(listRules, "font-family").join(" ")).toContain("--font-mono");
-      expect(declared(listRules, "overflow-x")).toContain("auto");
-      const code = list.querySelector("code")!;
-      expect(declared(rulesMatching(code), "white-space")).toContain("nowrap");
-      expect(declared([...rulesMatching(code), ...listRules], "overflow-wrap")).not.toContain("anywhere");
-    } finally { list.remove(); }
-  });
+  for (const [variant, listClass, item] of [
+    ["sign-in screens", "panel tight au-codes authRecoveryCode", "<li><span>ABCDE</span><i>-</i><span>FGHIJ</span><i>-</i><span>KLMNP</span></li>"],
+    ["settings", "st-codes authRecoveryCode", "<li>ABCDE-FGHIJ-KLMNP-QRSTU-VWXYZ-23456</li>"]
+  ] as const) {
+    it(`recovery codes (${variant}): one column at phone width, a code never broken across lines, the list scrolls sideways`, () => {
+      const list = document.createElement("ol");
+      list.className = listClass;
+      list.innerHTML = item;
+      document.body.append(list);
+      try {
+        const listRules = rulesMatching(list);
+        expect(listRules.length).toBeGreaterThan(0);
+        // One column: a flex column, or a grid of one track at phone width (the last width rule wins).
+        const columns = declared(listRules, "grid-template-columns");
+        if (columns.length > 0) {
+          const last = columns.at(-1)!;
+          expect(last).not.toMatch(/repeat\(\s*(?:[2-9]|auto)/);
+          expect(last.replace(/\((?:[^()]|\([^()]*\))*\)/g, "()").trim().split(/\s+/)).toHaveLength(1);
+        } else {
+          expect(declared(listRules, "flex-direction")).toContain("column");
+        }
+        // The characters sit in fixed widths (tabular figures), never broken, and the list scrolls sideways if need be.
+        expect(declared(listRules, "font-variant-numeric")).toContain("tabular-nums");
+        expect(declared(listRules, "overflow-x")).toContain("auto");
+        const code = list.querySelector("li")!;
+        expect(declared(rulesMatching(code), "white-space")).toContain("nowrap");
+        expect(declared([...rulesMatching(code), ...listRules], "overflow-wrap")).not.toContain("anywhere");
+        expect(declared([...rulesMatching(code), ...listRules], "word-break")).not.toContain("break-all");
+      } finally { list.remove(); }
+    });
+  }
 
-  it("the sign-in help panel aligns to the start of the line, not the left", () => {
-    const help = document.createElement("details");
-    help.className = "authHelp";
-    document.body.append(help);
+  it("the sign-in help panel aligns to the start of the line, not the left", async () => {
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    document.documentElement.dir = "rtl";
     try {
-      const alignments = declared(rulesMatching(help), "text-align");
-      expect(alignments.length).toBeGreaterThan(0);
-      expect(alignments.filter((value) => value === "left" || value === "right")).toEqual([]);
-    } finally { help.remove(); }
+      const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn(), authProviders: vi.fn().mockResolvedValue(providers), beginSocialLogin: vi.fn() }} />);
+      const help = host.querySelector<HTMLElement>(".authHelp")!;
+      expect(help).not.toBeNull();
+      // The fold's head and the three ways out (the kit's .foldH and .rowLink, which the kit aligns to the left).
+      expect(help.querySelector(".foldH")).not.toBeNull();
+      expect(help.querySelectorAll(".rowLink")).toHaveLength(3);
+      const sided = [help, ...help.querySelectorAll<HTMLElement>("*")]
+        .map((element) => [element, getComputedStyle(element).textAlign] as const)
+        .filter(([, align]) => align === "left" || align === "right")
+        .map(([element, align]) => `${element.tagName.toLowerCase()}.${[...element.classList].join(".")}: ${align}`);
+      expect(sided).toEqual([]);
+    } finally {
+      document.documentElement.removeAttribute("dir");
+      style.remove();
+    }
   });
 });

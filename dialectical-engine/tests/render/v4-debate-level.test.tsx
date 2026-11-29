@@ -63,7 +63,7 @@ describe("the map page shows the debate at its own level", () => {
     harness.accountLevel = Promise.resolve("plain");
     await mountMap(1600, crypto.randomUUID(), null, "plain");
     await settle();
-    expect(page().querySelector(".v4MapBranch")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranch")).not.toBeNull();
     expect(seen.askLevels.at(-1)).toBe("expert");
     expect(seen.header.every((props) => !("readingLevel" in props))).toBe(true);
   });
@@ -75,7 +75,7 @@ describe("the map page shows the debate at its own level", () => {
     harness.accountLevel = Promise.resolve("plain");
     await mountMap(1600, crypto.randomUUID(), null, "plain");
     await settle();
-    expect(page().querySelector(".v4MapBranch")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranch")).not.toBeNull();
     expect(seen.askLevels.at(-1)).toBe("expert");
     expect(seen.header.map((props) => props.linkLevel ?? null)).not.toContain("expert");
     expect(seen.header.every((props) => !("linkLevel" in props))).toBe(true);

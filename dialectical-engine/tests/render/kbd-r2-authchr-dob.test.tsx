@@ -34,7 +34,7 @@ function Harness() {
   return <DateOfBirthField catalog={english} locale={resolveDobLocale("en")} value={value} error={null} onChange={setValue} />;
 }
 const input = (part: "d" | "m" | "y") => host.querySelector<HTMLInputElement>(`input[name="dob-${part}"]`)!;
-const toggle = (part: "d" | "m" | "y") => input(part).parentElement!.querySelector<HTMLButtonElement>("button.dobPickerToggle")!;
+const toggle = (part: "d" | "m" | "y") => input(part).parentElement!.querySelector<HTMLButtonElement>('button[data-part="picker"]')!;
 const decadeButton = (label: "Previous decade" | "Next decade") => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const years = () => Array.from(host.querySelectorAll('[role="option"]'), (cell) => cell.textContent);
 async function key(target: Element, name: string): Promise<void> {
@@ -134,7 +134,7 @@ describe("AUTH-20 first flagged part", () => {
     const client = { readAgeConfirmation: vi.fn().mockResolvedValue({ status: "required" }), confirmAge: vi.fn() };
     await act(async () => root.render(<AgeConfirmationFlow client={client as any} dobLocale={resolveDobLocale("en", "en-US")} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
     await setValue("dob-m", "03");
-    host.querySelector<HTMLButtonElement>("button.authPrimary")!.focus();
+    host.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
     await submit();
     expect(focusedName()).toBe("dob-d");
     expect(client.confirmAge).not.toHaveBeenCalled();

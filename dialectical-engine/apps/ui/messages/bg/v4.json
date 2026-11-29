@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Обединете",
   "v4.digPaths.keepApart": "Оставете ги отделно",
   "v4.digPaths.full": "Задълбочаването проучва до 7 пътя. Обединете два от избраните или премахнете един.",
-  "v4.digPaths.ownTooLong": "Вашата гледна точка е твърде дълга за път. Не надвишавайте 1000 знака."
+  "v4.digPaths.ownTooLong": "Вашата гледна точка е твърде дълга за път. Не надвишавайте 1000 знака.",
+  "v4.report.onThisPage": "На тази страница",
+  "v4.report.asideLabel": "Този отчет",
+  "v4.investigation.versionWrittenLine": "Версия {n}, написана на {date}",
+  "v4.dig.shareLine.PERSON_DAY": "До {percent}% от днешната квота. Все още можете да завършите отчета си.",
+  "v4.dig.shareLine.PERSON_WEEK": "До {percent}% от квотата за тази седмица. Все още можете да завършите отчета си.",
+  "v4.dig.shareLine.PERSON_MONTH": "До {percent}% от квотата за този месец. Все още можете да завършите отчета си.",
+  "v4.public.ownKnowledge": "От собствените знания на моделите с ИИ, проверено от втори модел с ИИ",
+  "v4.public.signedOut.logIn": "Вход",
+  "v4.public.source.opens": "Отваря се в нов раздел",
+  "v4.public.openQuestions": "Отворени въпроси"
 }

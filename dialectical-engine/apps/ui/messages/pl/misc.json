@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} wykonane wpisy rejestru.",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} wykonanych wpisów rejestru.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "Wykorzystano {count} próby modelu",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "Wykorzystano {count} prób modelu"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "Wykorzystano {count} prób modelu",
+  "misc.staff.onThisPage": "Na tej stronie",
+  "misc.staff.yourAccess": "Twój dostęp",
+  "misc.staff.whoMayBuy": "Kto może kupować",
+  "misc.staff.openBelow": "Otwarte poniżej",
+  "misc.staff.queue": "Oczekujące prośby, najstarsze najpierw",
+  "misc.staff.auditEvent": "Zdarzenie",
+  "misc.staff.auditWhen": "Kiedy",
+  "misc.staff.auditNotification": "Powiadomienie"
 }

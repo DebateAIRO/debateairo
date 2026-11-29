@@ -2,6 +2,7 @@
 
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noArrow, unDot } from "../../apps/ui/components/v4/V4MapUndoNote.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import type { WriteReportResult } from "../../apps/ui/lib/v4/load.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
@@ -117,11 +118,13 @@ function carryOnAnswer(runId: string): Answer {
 }
 
 const header = (): HTMLElement => page().querySelector<HTMLElement>(".v4StandInHeader")!;
-const topButton = (): HTMLButtonElement | null => header().querySelector<HTMLButtonElement>("button.v4DebReportLink");
+const topButton = (): HTMLButtonElement | null => header().querySelector<HTMLButtonElement>("button.m4DebReportLink");
 const strip = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-report-strip]");
 const waitCard = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-report-wait]");
-const railStep = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4DebRail-column [data-report-state]");
-const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4ReadyNote");
+const railStep = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4DebRail-column [data-report-state]");
+/** The report's state on the rail, in the design's state (kit.state): its word, then its start time muted beside it. */
+const railWords = (): string[] => [...(railStep()?.querySelectorAll(".state > span") ?? [])].map((part) => flat(part));
+const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4ReadyNote");
 const flat = (node: Element | null): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
 
 /** dig-f29's good time (the map-layouts recipe): one dig covers every open question and comes back sure. */
@@ -258,24 +261,24 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     expect(flat(card)).toContain(CATALOG["v4.wait.leave"]);
     expect(document.activeElement).toBe(card);
     // The rail's step says so with the working dot; the button leads to the report page while it is written.
-    expect(flat(railStep())).toBe(`${CATALOG["v4.state.BEING_WRITTEN"]} · ${word("v4.wait.started", { time: clock(Date.parse(closedAt)) })}`);
-    expect(railStep()!.querySelector(".v4WaitDot-PULSE")).not.toBeNull();
+    expect(railWords()).toEqual([CATALOG["v4.state.BEING_WRITTEN"], word("v4.wait.started", { time: clock(Date.parse(closedAt)) })]);
+    expect(railStep()!.querySelector(".m4WaitDot-PULSE")).not.toBeNull();
     expect(topButton()).toBeNull();
     // Task 76l (owner, 5 Nov: no level from the address on V4 pages): the report page reads the debate's level itself.
-    expect(header().querySelector("a.v4DebReportLink")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(header().querySelector("a.m4DebReportLink")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
     // The owner's answers of 5 Nov (question 2 A): once asked for, the link reads "See my report".
-    expect(flat(header().querySelector("a.v4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
     // Dig buttons rest, with the reason under them. journey-f14 (the wave-2 review): one pattern with the quota wait, so the
     // button stays focusable, points at the visible reason, and a press gives that line the highlight again.
     await openPath(PATHS.renew);
-    const dig = panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!;
+    const dig = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
     expect(dig.getAttribute("aria-disabled")).toBe("true");
     const rest = panel().querySelector<HTMLElement>("[data-dig-rest]")!;
     expect(flat(rest)).toBe(CATALOG["v4.reportWait.digsRest"]);
     expect(dig.getAttribute("aria-describedby")).toBe(rest.id);
     await click(dig);
     expect(panel().querySelector<HTMLElement>("[data-dig-rest]")!.classList.contains("v4Highlight")).toBe(true);
-    expect(page().querySelectorAll(".v4Undo")).toHaveLength(0);
+    expect(page().querySelectorAll(".m4Undo")).toHaveLength(0);
     expect(harness.submit).not.toHaveBeenCalled();
 
     // Ready: the map's one ready moment, and digging opens again.
@@ -284,7 +287,7 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     await settle(200);
     expect(note()!.textContent).toContain(CATALOG["v4.ready.report"]);
     expect(waitCard()).toBeNull();
-    expect(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!.getAttribute("aria-disabled")).toBeNull();
+    expect(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!.getAttribute("aria-disabled")).toBeNull();
   });
 
   it("WHOLE-11: Write it, once accepted, and the report then written are quota moments: the figures read again each time", async () => {
@@ -324,7 +327,7 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     await advance(15_100);
     await settle(200);
     expect(waitCard()).toBeNull();
-    expect(document.activeElement).toBe(header().querySelector("a.v4DebReportLink"));
+    expect(document.activeElement).toBe(header().querySelector("a.m4DebReportLink"));
   });
 
   it("the second browser check (item 7): a dig started on this page counts as a dig, though the investigation was read before it", async () => {
@@ -333,7 +336,7 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     reports.load = async () => investigation(runId, "OPEN", [], 0);
     await mountMap(1600, runId);
     await openPath(PATHS.renew);
-    await click(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
     await advance(DIG_UNDO_MS + 100);
     await settle(50);
     expect(harness.submit).toHaveBeenCalledTimes(1);
@@ -364,7 +367,7 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     await settle(200);
     expect(waitCard()).toBeNull();
     // journey-f17: focus kept where it was; the page does not jump to the header.
-    expect(focus.mock.instances.filter((element) => element instanceof HTMLElement && element.matches(".v4DebReportLink"))).toEqual([]);
+    expect(focus.mock.instances.filter((element) => element instanceof HTMLElement && element.matches(".m4DebReportLink"))).toEqual([]);
     expect(document.activeElement).toBe(document.body);
     focus.mockRestore();
   });
@@ -385,7 +388,7 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     await advance(15_100);
     await settle(200);
     expect(waitCard()).toBeNull();
-    const bar = page().querySelector<HTMLElement>(".v4DebPhoneBar .v4DebPhoneChoose")!;
+    const bar = page().querySelector<HTMLElement>(".m4DebPhoneBar .m4DebPhoneChoose")!;
     expect(document.activeElement).toBe(bar);
     const call = focus.mock.calls[focus.mock.instances.indexOf(bar)];
     expect(call).toEqual([{ preventScroll: true }]);
@@ -492,28 +495,29 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
       return { kind: "WRITING", reportVersion: 1, waitingForDigs: 0 };
     };
     await mountMap(375, runId);
-    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".v4DebPhoneBar")!;
-    const barReport = bar().querySelector<HTMLButtonElement>("button.v4DebPhoneReport")!;
+    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
+    const barReport = bar().querySelector<HTMLButtonElement>("button.m4DebPhoneReport")!;
     expect(barReport.textContent).toBe(CATALOG["v4.rail.writeReport"]);
     await click(barReport);
-    expect(strip()!.closest(".v4Stack")).not.toBeNull();
+    expect(strip()!.closest(".m4Stack")).not.toBeNull();
     expect(strip()!.dataset.reportStrip).toBe("bottom");
     // The bar's own report button steps back while the strip is open; Not yet brings it back, with focus.
-    expect(bar().querySelector(".v4DebPhoneReport")).toBeNull();
+    expect(bar().querySelector(".m4DebPhoneReport")).toBeNull();
     await click(buttonNamed(CATALOG["v4.reportStrip.notYet"]!, strip()!));
-    expect(document.activeElement).toBe(bar().querySelector(".v4DebPhoneReport"));
+    expect(document.activeElement).toBe(bar().querySelector(".m4DebPhoneReport"));
 
-    await click(bar().querySelector<HTMLButtonElement>("button.v4DebPhoneReport")!);
+    await click(bar().querySelector<HTMLButtonElement>("button.m4DebPhoneReport")!);
     await click(buttonNamed(CATALOG["v4.reportStrip.write"]!, strip()!));
     expect(reports.written).toEqual([runId]);
     const status = bar().querySelector("[data-bar-status]")!;
-    expect(flat(status)).toBe(`${CATALOG["v4.rail.stepReport"]} · ${CATALOG["v4.state.BEING_WRITTEN"]} · ${word("v4.wait.started", {
+    // One line, its parts as sentences (the redesign writes no " · " between words).
+    expect(flat(status)).toBe(unDot(`${CATALOG["v4.rail.stepReport"]} · ${CATALOG["v4.state.BEING_WRITTEN"]} · ${word("v4.wait.started", {
       time: clock(Date.parse((await reports.load(runId) as InvestigationReports).versions[0]!.closed_at))
-    })}`);
-    expect(status.querySelector(".v4WaitDot-PULSE")).not.toBeNull();
-    expect(bar().querySelector(".v4DebPhoneDig")).toBeNull();
+    })}`));
+    expect(status.querySelector(".m4WaitDot-PULSE")).not.toBeNull();
+    expect(bar().querySelector(".m4DebPhoneDig")).toBeNull();
     // No "Good time to write your report" while it is written.
-    expect(page().querySelector(".v4StackGoodTime")).toBeNull();
+    expect(page().querySelector(".m4StackGoodTime")).toBeNull();
   });
 
   it("journey-f14 (OWNER-7): while it is written, the docked tray's button rests too and names the panel's visible reason, said once", async () => {
@@ -521,13 +525,13 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     reports.load = async () => investigation(runId, "CLOSED", [writing(1, "2026-11-04T10:00:00.000Z")], 1);
     await mountMap(1600, runId);
     await openPath(PATHS.renew);
-    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")];
+    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")];
     await click(boxes[0]!);
     await click(boxes[1]!);
     // Another path open: the panel's own button no longer digs the picks, so the docked tray carries their button.
     await openPath(PATHS.smr);
-    const tray = page().querySelector<HTMLElement>(".v4DebTrayDock")!;
-    const trayDig = tray.querySelector<HTMLButtonElement>(".v4DebTrayActions .v4BtnPrimary")!;
+    const tray = page().querySelector<HTMLElement>(".m4DebTrayDock")!;
+    const trayDig = tray.querySelector<HTMLButtonElement>(".m4DebTrayActions .m4BtnPrimary")!;
     expect(trayDig.getAttribute("aria-disabled")).toBe("true");
     const rest = panel().querySelector<HTMLElement>("[data-dig-rest]")!;
     expect(flat(rest)).toBe(CATALOG["v4.reportWait.digsRest"]);
@@ -544,21 +548,22 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "CLOSED", [writing(1, "2026-11-04T10:00:00.000Z")], 1);
     await mountMap(375, runId, "n-renew");
-    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".v4DebPhoneBar")!;
+    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
     // A whole path (the wave-2 checks, P3): dig-f31's "Choose what to dig ›" still leads to the choices, their greyed
     // buttons and "Add to tray"; nothing there digs, and the report's state is on the waiting card.
-    const choose = bar().querySelector<HTMLButtonElement>(".v4DebPhoneChoose")!;
-    expect(flat(choose)).toBe(CATALOG["v4.dig.chooseWhat"]);
+    const choose = bar().querySelector<HTMLButtonElement>(".m4DebPhoneChoose")!;
+    // The design draws the arrow as an icon: the words are the catalogue's without it.
+    expect(flat(choose)).toBe(noArrow(CATALOG["v4.dig.chooseWhat"]!));
     expect(bar().querySelector("[data-bar-status]")).toBeNull();
     expect(waitCard()!.dataset.reportWait).toBe("WRITING");
     expect(page().querySelector("[data-bar-why]")).toBeNull();
     // With a pick, the bar's dig button stays where it is, greyed, with the reason as a visible line right above it.
-    await click(panel().querySelector<HTMLInputElement>(".v4Sugs input[type=checkbox]")!);
-    const dig = bar().querySelector<HTMLButtonElement>(".v4DebPhoneDig")!;
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
+    const dig = bar().querySelector<HTMLButtonElement>(".m4DebPhoneDig")!;
     expect(dig.getAttribute("aria-disabled")).toBe("true");
     const why = page().querySelector<HTMLElement>("[data-bar-why]")!;
     expect(flat(why)).toBe(CATALOG["v4.reportWait.digsRest"]);
-    expect(why.classList.contains("v4SrOnly")).toBe(false);
+    expect(why.matches(".sr, .srOnly")).toBe(false);
     expect(dig.getAttribute("aria-describedby")).toBe(why.id);
     await click(dig);
     // W2L-5: the press gives the bar's own visible line the highlight (the panel's copy is hidden on screen on a phone).
@@ -582,11 +587,11 @@ describe("Write it pressed while a dig counts down its Undo window", () => {
     reports.write = () => new Promise(() => undefined);
     await mountMap(1600, runId);
     await openPath(PATHS.renew);
-    await click(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!);
-    expect(page().querySelector(".v4Undo-counting")).not.toBeNull();
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    expect(page().querySelector(".m4Undo-counting")).not.toBeNull();
     await click(topButton()!);
     await click(buttonNamed(CATALOG["v4.reportStrip.write"]!, strip()!));
-    const dig = panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!;
+    const dig = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
     expect(dig.getAttribute("aria-disabled")).toBe("true");
     describedLinesDrawn();
     // Nothing more is sent from a press meanwhile.
@@ -600,13 +605,13 @@ describe("Write it pressed while a dig counts down its Undo window", () => {
     reports.write = () => new Promise(() => undefined);
     await mountMap(1600, runId);
     await openPath(PATHS.renew);
-    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")];
+    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")];
     await click(boxes[0]!);
     await click(boxes[1]!);
     // On smr, its whole-path dig starts its Undo window; the picks on renew dock in the tray with their own button.
     await openPath(PATHS.smr);
-    await click(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!);
-    const trayDig = (): HTMLButtonElement => page().querySelector<HTMLButtonElement>(".v4DebTrayDock .v4DebTrayActions .v4BtnPrimary")!;
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    const trayDig = (): HTMLButtonElement => page().querySelector<HTMLButtonElement>(".m4DebTrayDock .m4DebTrayActions .m4BtnPrimary")!;
     expect(trayDig().getAttribute("aria-disabled")).toBeNull();
     await click(topButton()!);
     await click(buttonNamed(CATALOG["v4.reportStrip.write"]!, strip()!));
@@ -643,10 +648,10 @@ describe("report-d2: waiting for the report on the map", () => {
     expect(flat(card)).toContain(CATALOG["v4.reportWait.digsRest"]);
     expect(card.querySelector("[data-wait-started]")).toBeNull();
     // No "Good time to write your report" while it waits, and no mark on the button.
-    expect(page().querySelector(".v4DebRailGoodTime")).toBeNull();
-    expect(header().querySelector(".v4DebReportGood")).toBeNull();
+    expect(page().querySelector(".m4DebRailGoodTime")).toBeNull();
+    expect(header().querySelector(".m4DebReportGood")).toBeNull();
     // The owner's answers of 5 Nov (question 2 A): while it waits for a dig, the header's link reads "See my report".
-    expect(flat(header().querySelector("a.v4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
   });
 
   it("while it waits for a dig the map could not read (its stand-in), the line names no dig: the report page's plain line", async () => {
@@ -658,7 +663,7 @@ describe("report-d2: waiting for the report on the map", () => {
     const card = waitCard()!;
     expect(card.dataset.reportWait).toBe("WAITING_DIGS");
     expect(flat(card)).toContain(CATALOG["v4.investigation.waitingDigs.one"]);
-    expect(card.querySelector(".v4DebReportWaitLine [data-ai-generated]")).toBeNull();
+    expect(card.querySelector(".m4DebReportWaitLine [data-ai-generated]")).toBeNull();
   });
 
   it("opened on a version already being written, with digs and no press here: no start time; 15 minutes on, the report page's line", async () => {
@@ -668,7 +673,7 @@ describe("report-d2: waiting for the report on the map", () => {
     const card = waitCard()!;
     expect(card.dataset.reportWait).toBe("WRITING");
     expect(card.querySelector("[data-wait-started]")).toBeNull();
-    expect(flat(railStep())).toBe(CATALOG["v4.state.BEING_WRITTEN"]);
+    expect(railWords()).toEqual([CATALOG["v4.state.BEING_WRITTEN"]]);
     expect(card.querySelector("[data-report-slow]")).toBeNull();
     await advance(15 * 60_000 + 100);
     await settle(200);
@@ -683,11 +688,11 @@ describe("report-d2: waiting for the report on the map", () => {
     await mountMap(1600, runId);
     expect(waitCard()!.dataset.reportWait).toBe("FAILED");
     expect(flat(waitCard())).toContain(CATALOG["v4.investigation.failed"]);
-    expect(flat(railStep())).toBe(CATALOG["v4.state.DIDNT_FINISH"]);
+    expect(railWords()).toEqual([CATALOG["v4.state.DIDNT_FINISH"]]);
     expect(flat(topButton())).toBe(CATALOG["v4.investigation.writeAgain"]);
     // Digging is open: only a report being written makes it rest.
     await openPath(PATHS.renew);
-    expect(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!.getAttribute("aria-disabled")).toBeNull();
+    expect(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!.getAttribute("aria-disabled")).toBeNull();
   });
 
   it("a report that stands with nothing reopened: no strip and no good-time note; the button leads to the report", async () => {
@@ -696,10 +701,10 @@ describe("report-d2: waiting for the report on the map", () => {
     reports.load = async () => investigation(runId, "CLOSED", [finished(1)], 1);
     await mountMap(1600, runId);
     expect(topButton()).toBeNull();
-    expect(header().querySelector("a.v4DebReportLink")).not.toBeNull();
+    expect(header().querySelector("a.m4DebReportLink")).not.toBeNull();
     // The owner's answers of 5 Nov (question 2 A): a report that stands with nothing new to ask: "See my report".
-    expect(flat(header().querySelector("a.v4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
-    expect(page().querySelector(".v4DebRailGoodTime")).toBeNull();
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(page().querySelector(".m4DebRailGoodTime")).toBeNull();
     expect(waitCard()).toBeNull();
   });
 });
@@ -716,12 +721,12 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     expect(hold()).not.toBeNull();
     expect(hold()!.textContent).toBe("");
     expect(hold()!.getAttribute("aria-hidden")).toBe("true");
-    expect(header().querySelector(".v4DebReportLink")).toBeNull();
+    expect(header().querySelector(".m4DebReportLink")).toBeNull();
     expect(flat(header())).not.toContain(CATALOG["v4.rail.writeReport"]);
     await act(async () => answer(investigation(runId, "CLOSED", [finished(1)], 1)));
     await settle(50);
     expect(hold()).toBeNull();
-    expect(flat(header().querySelector("a.v4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
   });
 
   it("when that first check fails, today's \"Write my report\" link to the report page stays", async () => {
@@ -729,7 +734,7 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     reports.load = async () => null;
     await mountMap(1600, runId);
     expect(hold()).toBeNull();
-    const link = header().querySelector<HTMLAnchorElement>("a.v4DebReportLink")!;
+    const link = header().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
     expect(flat(link)).toBe(CATALOG["v4.rail.writeReport"]);
     expect(link.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
   });
@@ -738,15 +743,15 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "CLOSED", [finished(1)], 1);
     await mountMap(1600, runId);
-    expect(flat(header().querySelector("a.v4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
     // A dig started on this map reopens the investigation (the server's rule), so the versions are read again.
     reports.load = async () => investigation(runId, "OPEN", [finished(1)], 2);
     await openPath(PATHS.renew);
-    await click(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
     await advance(DIG_UNDO_MS + 100);
     await settle(50);
     expect(harness.submit).toHaveBeenCalledTimes(1);
-    expect(header().querySelector("a.v4DebReportLink")).toBeNull();
+    expect(header().querySelector("a.m4DebReportLink")).toBeNull();
     expect(flat(topButton())).toBe(CATALOG["v4.rail.writeReport"]);
     expect(flat(header())).not.toContain(CATALOG["v4.rail.seeReport"]);
   });

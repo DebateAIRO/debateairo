@@ -1,0 +1,350 @@
+/* The design code of build/app/screens/15-classic.js, copied exactly: the classes its screens use (Classic, ClassicThread, ClassicSplit, ClassicMap, ClassicRunning, ClassicFailed, ClassicNotFound, ClassicPoint, ClassicChallenge, ClassicInvestigation, ClassicHonesty, ClassicGuide, ClassicVisPrivate, ClassicVisApproval, ClassicVisChecking, ClassicVisPublic, ClassicVisRefused, ClassicDelete). */
+.cl-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 40px;align-items:start;margin-bottom:28px}
+.cl-head .h-page{max-width:26ch}
+.cl-tools{display:flex;align-items:center;gap:8px;padding-top:4px}
+.cl-ai{grid-column:1 / -1}
+.cl-ans{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);gap:28px 64px;padding:40px}
+.cl-know{padding:14px 16px;border-radius:12px;background:var(--slab-tile)}
+.cl-sub{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px}
+/* the story is a fold: the tray is the fold and "Hide" is its button, so it closes smoothly instead of jumping */
+.tray.cl-story{gap:0}
+.cl-story.open > .foldB > *{padding-bottom:0}
+.cl-storyIn{display:flex;flex-direction:column;gap:8px;padding-top:8px}
+.cl-story:not(.open) :is(.cl-whenOpen,.cl-dl),.cl-story.open .cl-whenShut{display:none}
+.cl-slk{display:block;height:12px;border-radius:8px;background:var(--slab-tile)}
+/* arriving: the answer first, then the view */
+.cl-arrive > :nth-child(2){animation-delay:.14s}
+.cl-arrive > :nth-child(3){animation-delay:.2s}
+/* rows a person scans: the one under the pointer lights and its mark answers. Nothing here opens, so nothing slides. */
+.cl-scan > li{position:relative;isolation:isolate;display:grid;gap:4px 16px;padding:14px 0;transition:border-color .2s var(--ease)}
+.cl-scan > li::before{content:"";position:absolute;inset:0 -12px;z-index:-1;border-radius:12px;background:var(--raised);opacity:0;transition:opacity .2s var(--ease)}
+.cl-scan > li:is(:hover,.is-hot)::before{opacity:1}
+.cl-scan > li:is(:hover,.is-hot),.cl-scan > li:is(:hover,.is-hot) + li{border-top-color:transparent}
+.cl-fate{grid-template-columns:132px minmax(0,1fr);align-items:baseline}
+.cl-also{grid-template-columns:10px minmax(0,1fr);align-items:start}
+.cl-also .cl-mk{margin-top:7px}
+/* what became of a position, as a mark and a word: whole ink held, half ink partly held, hatched fell */
+.cl-fw{display:inline-flex;align-items:center;gap:9px;font-weight:600;color:var(--ink);white-space:nowrap}
+.cl-fw.fell{color:var(--muted)}
+.cl-mk{flex:none;display:inline-block;width:10px;height:10px;border-radius:3px;transition:transform .45s var(--spring)}
+.cl-mk.part{background:linear-gradient(90deg,var(--ink) 50%,transparent 50%);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.cl-mk.open{border-radius:50%;border:1.5px dashed var(--muted)}
+.cl-scan > li:is(:hover,.is-hot) .cl-mk{transform:scale(1.3)}
+/* the view tabs: the chosen one is ink, so it reads at a glance; the others take a soft ground under the pointer */
+.cl-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin:40px 0 12px}
+.cl-bar .tab{gap:8px;transition:background-color .25s var(--ease),color .2s var(--ease),transform .4s var(--spring)}
+.cl-bar .tab svg{width:16px;height:16px;transition:transform .45s var(--spring)}
+.cl-bar .tab.on{background:var(--ink);color:var(--surface);box-shadow:none}
+.cl-bar .tab:not(.on):is(:hover,.is-hot){background-color:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.cl-bar .tab:not(.on):is(:hover,.is-hot) svg{transform:scale(1.15)}
+.cl-bar .tab:active{transform:scale(.96);transition-duration:.1s}
+.tray.cl-view{padding:24px}
+/* a point. The question and a slot still waiting are still boxes (.cl-pt alone); a finished point is a living card
+   (.card.tight.cl-pt): a press anywhere on it opens the point, and its own buttons sit above that */
+.cl-pt{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background-color:var(--surface)}
+.card.cl-pt{gap:8px}
+/* the claim is the button that opens the point; a button would otherwise drop the heading's letter spacing */
+:is(.cl-pt,.cl-focus) .cardLink{letter-spacing:inherit}
+.cl-pt.aside{border-style:dashed;border-color:var(--line-strong);background-color:transparent}
+.cl-pt.aside .cl-claim{color:var(--text-2)}
+/* the card whose Challenge is open holds still and stays above its neighbours, so the popover neither sways nor sinks */
+.card.cl-held{z-index:30}
+.card.cl-held:is(:hover,:focus-visible,:focus-within,.is-hot){transform:none}
+.cl-ptTop{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.cl-claim{font-size:1rem;font-weight:500;line-height:1.45;color:var(--ink);text-wrap:pretty}
+.cl-ptFoot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+/* Challenge, Details, Focus: real buttons, quiet until the hand is on them. The one that does what a press on the
+   card does carries a small mark that steps forward with the card. */
+.cl-acts{display:inline-flex;gap:2px;margin:-3px -8px -3px auto}
+.cl-a{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px;border:0;border-radius:999px;background:transparent;font-size:.875rem;font-weight:600;color:var(--ink);white-space:nowrap;transition:background-color .2s var(--ease),transform .4s var(--spring)}
+.cl-a:is(:hover,.is-hot),.cl-a.on{background-color:var(--raised)}
+.cl-a:is(:hover,.is-hot){transform:translateY(-1px)}
+.cl-a:active{transform:scale(.96);transition-duration:.1s}
+.cl-a:focus-visible{border-radius:999px}
+.cl-a svg{width:14px;height:14px;margin-right:-3px;transition:transform .45s var(--spring)}
+.card:is(:hover,:focus-visible,:focus-within,.is-hot) .cl-a.go svg{transform:translateX(3px)}
+/* while the debate runs: the caret of the point being written beats with its running mark; a finished point rises once */
+.cl-cur{display:inline-block;width:2px;height:1em;margin-left:3px;background:var(--ink);vertical-align:-2px;animation:pulse 1.8s ease-in-out infinite}
+.cl-in{animation:rise .55s var(--ease) backwards}
+.cl-in.d2{animation-delay:.14s}
+/* the tree: the question on the left, its positions, then the points under each; hairlines join them */
+.cl-tree{display:flex;align-items:center;min-width:0}
+.cl-tree ul{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;padding-left:48px}
+.cl-tree li{position:relative;display:flex;align-items:center;min-width:0;padding:6px 0}
+.cl-tree ul::before,.cl-tree li::before{content:"";position:absolute;top:50%;width:24px;border-top:1px solid currentColor;color:var(--muted)}
+.cl-tree ul::before{left:0}
+.cl-tree li::before{left:-24px;transition:box-shadow .25s var(--ease),color .25s var(--ease)}
+.cl-tree li::after{content:"";position:absolute;left:-24px;top:0;bottom:0;border-left:1px solid var(--muted)}
+.cl-tree li:first-child::after{top:50%}
+.cl-tree li:last-child::after{bottom:50%}
+.cl-tree li.for::before,.cl-th li.for::before{color:var(--pro)}
+.cl-tree li.con::before,.cl-th li.con::before{color:var(--con)}
+/* the hairline that leads to the point under the pointer tightens, in the colour of its side */
+:is(.cl-tree,.cl-th) li:has(> .card:is(:hover,:focus-within,.is-hot))::before{box-shadow:0 1px 0 currentColor}
+:is(.cl-tree,.cl-th) li:not(.for,.con):has(> .card:is(:hover,:focus-within,.is-hot))::before{color:var(--ink)}
+.cl-tree > .cl-pt{flex:none;width:236px}
+.cl-tree > ul > li > .cl-pt{flex:none;width:384px}
+.cl-tree li li > .cl-pt{flex:1 1 0}
+/* the thread: one column, each point a card indented under the one it answers */
+.cl-th{width:100%;max-width:960px;margin-inline:auto}
+.cl-th ul{padding-left:40px}
+.cl-th li{position:relative;padding-top:12px}
+.cl-th li::before{content:"";position:absolute;left:-24px;top:0;width:24px;height:46px;border-left:1px solid var(--muted);border-bottom:1px solid currentColor;border-bottom-left-radius:10px;color:var(--muted);transition:box-shadow .25s var(--ease),color .25s var(--ease)}
+.cl-th li:not(:last-child)::after{content:"";position:absolute;left:-24px;top:0;bottom:0;border-left:1px solid var(--muted)}
+/* split: the path, the point in focus, the two sides */
+.cl-path{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.cl-path > svg{width:14px;height:14px;color:var(--muted)}
+.cl-crumb{display:inline-flex;align-items:center;height:36px;max-width:100%;padding:0 14px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);font-size:.875rem;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color .2s var(--ease),transform .4s var(--spring)}
+.cl-crumb.on{border-color:var(--ink);background:var(--ink);color:var(--surface);font-weight:600}
+.cl-crumb:not(.on):is(:hover,.is-hot){border-color:var(--ink);transform:translateY(-1px)}
+.cl-crumb:not(.on):active{transform:scale(.97);transition-duration:.1s}
+.cl-for{color:var(--pro)}
+.cl-con{color:var(--con-text)}
+/* the point in focus is the chosen card. A card this wide moves less: it lifts and does not lean. */
+.card.cl-focus{gap:16px;padding:32px 36px}
+.card.cl-focus:is(:hover,:focus-visible,:focus-within,.is-hot){transform:translateY(-2px)}
+.cl-sides{gap:8px}
+.cl-side{display:flex;flex-direction:column;gap:8px;min-width:0}
+.cl-side > .h-sec{padding:14px 12px 2px}
+.cl-side > .card{flex:1 0 auto}
+/* the map: one row a level, each box as wide as the debate under it. A box is a small living card, tinted by its side */
+.cl-mapGrid{display:grid;grid-template-columns:minmax(0,1fr) 348px;gap:8px;align-items:start}
+.cl-mapArea{display:flex;flex-direction:column;gap:20px;padding:16px}
+.cl-map,.cl-col{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cl-col{flex:1 1 0}
+.cl-band{display:flex;gap:6px;min-width:0;flex:1}
+.card.cl-cell{flex:1 1 0;gap:4px;padding:12px 14px;border-color:var(--line-strong);border-radius:12px;font-size:.875rem;line-height:1.45;color:var(--ink)}
+.card.cl-cell.root{flex:none;font-family:var(--f-head);font-weight:600;font-size:1.125rem;line-height:1.35}
+.card.cl-cell.for{border-color:var(--pro);background-color:var(--pro-bg)}
+.card.cl-cell.con{border-color:var(--con);background-color:var(--con-bg)}
+.card.cl-cell.aside{border-style:dashed;background-color:transparent}
+.card.cl-cell.on{border-color:var(--ink)}
+.cl-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.cl-sw{border:1px solid var(--line-strong);background:var(--surface)}
+/* the Visibility card: publishing on the left, deleting apart on the right. A form with consequences: it stays still. */
+.cl-vis{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 56px;margin-top:40px}
+.cl-head + .cl-vis{margin-top:0}
+.cl-del{padding-left:56px;border-left:1px solid var(--line)}
+/* what sits over the page. A drawer is not a card: only its folds and buttons move. */
+.cl-pop{top:calc(100% + 8px);left:0;width:min(100%,420px)}
+.cl-popT{display:flex;align-items:center;gap:10px;padding:8px 12px 4px}
+.cl-popF{padding:4px 12px 10px}
+.cl-ch{display:flex;flex-direction:column;gap:2px}
+.cl-kv{grid-template-columns:148px minmax(0,1fr)}
+.cl-job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding:10px 0}
+.cl-job dd{text-align:right;font-weight:500;color:var(--ink)}
+.cl-folds .foldH{padding:11px 0}
+.cl-w4{font-weight:400}
+/* colour (28 Nov): the parts around the debate say what they are with a tile; the points themselves keep their own code.
+   A drawer's head is a band across its top: a tile, what the drawer is, the close button. */
+.cl-dh{display:flex;align-items:center;gap:14px;margin:-24px -28px 0;padding:18px 16px 18px 28px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--raised) 60%,transparent)}
+.cl-dh.top{align-items:flex-start}
+.cl-dh.top > .tile{margin-top:2px}
+/* the tile on a point's own drawer wears the point's side, as its label does: blue is For, orange is Against */
+.tile.cl-tFor{background:var(--pro-bg);color:var(--pro)}
+.tile.cl-tCon{background:var(--con-bg);color:var(--con-text)}
+/* the Challenge popover hangs from a card that is held still, so its tiles hold still too */
+.card.cl-held .cl-pop .tile.sm{transform:none}
+/* the Visibility card while a publishing matter is open: what waits on our team, as one line beside its ring */
+.cl-wait{display:flex;align-items:center;gap:24px}
+/* the record of a decision: ruled above and below, not boxed, so it does not read as one more fact card */
+.cl-rec{padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+/* a debate that failed: what happened leads, and the place where the tree would be is an open slot beside it */
+.cl-fail{display:grid;grid-template-columns:minmax(0,760px) minmax(0,1fr);gap:8px;align-items:stretch}
+.cl-none{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;border:1px dashed var(--line-strong);border-radius:20px;text-align:center}
+.cl-none > p{max-width:26ch}
+.cl-nf{padding-top:72px}
+/* the tray whose tree is being built carries the travelling thread */
+.cl-live{position:relative}
+@media (max-width:759px){
+  .cl-fail{grid-template-columns:minmax(0,1fr)}
+  .cl-wait{align-items:flex-start;gap:16px}
+  .cl-nf{padding-top:24px}
+  .cl-head{grid-template-columns:minmax(0,1fr)}
+  .cl-tools{padding-top:0}
+  .cl-ans{grid-template-columns:minmax(0,1fr);padding:22px 18px}
+  .cl-sub,.cl-mapGrid{grid-template-columns:minmax(0,1fr)}
+  .cl-fate{grid-template-columns:minmax(0,1fr)}
+  .cl-bar{margin-top:32px}
+  .cl-bar .tab{padding:0 14px}
+  .cl-bar .tab:not(.on) svg{display:none}
+  .tray.cl-view{padding:12px}
+  .cl-tree,.cl-tree li{flex-direction:column;align-items:stretch}
+  .cl-tree ul{flex:none;padding-left:22px}
+  .cl-tree ul::before{display:none}
+  .cl-tree li{padding:8px 0 0}
+  .cl-tree li::before{left:-12px;top:32px;width:12px}
+  .cl-tree li::after,.cl-tree li:first-child::after{left:-12px;top:0;bottom:0}
+  .cl-tree li:last-child::after{bottom:auto;height:32px}
+  .cl-tree > .cl-pt,.cl-tree > ul > li > .cl-pt{width:auto}
+  .cl-tree li li > .cl-pt{flex:none}
+  .cl-th ul{padding-left:22px}
+  .cl-th li::before,.cl-th li:not(:last-child)::after{left:-12px}
+  .cl-th li::before{width:12px}
+  .card.cl-focus{padding:22px 18px}
+  .cl-vis{grid-template-columns:minmax(0,1fr);gap:24px 0;margin-top:32px}
+  .cl-del{padding:24px 0 0;border-left:0;border-top:1px solid var(--line)}
+}
+@media (prefers-reduced-motion: reduce){
+  .cl-in,.cl-cur{animation:none}
+  .cl-a,.cl-a svg,.cl-mk,.cl-crumb,.cl-bar .tab,.cl-bar .tab svg{transition:none}
+  .cl-a:hover,.cl-crumb:not(.on):hover,.card.cl-focus:is(:hover,:focus-visible,:focus-within){transform:none}
+  .cl-scan > li:hover .cl-mk,.cl-bar .tab:not(.on):hover svg,.card:is(:hover,:focus-visible,:focus-within) .cl-a.go svg{transform:none}
+}
+
+/* ================= what the app needs that the design does not draw =================
+   Each part below belongs to one piece of the page; add only under your own heading. */
+
+/* ---- app: the page (DebatePageClient) ---- */
+/* what opens over the page stays over the window while the page scrolls under it (the design draws it on a still picture) */
+.cl-page .scrim,.cl-page .drawer{position:fixed}
+.cl-page .drawer{overflow-y:auto;overscroll-behavior:contain}
+/* the head row is where the page's content starts (the skip link's mark): it takes focus without a ring box */
+.cl-head:focus{outline:none}
+/* notices under the head row (the language offer, the waiting line, an error that leaves the debate on the page) */
+.cl-notes{display:flex;flex-direction:column;gap:12px;margin-bottom:28px}
+.cl-notes:empty{display:none}
+/* the positions or what was also raised alone, under the answer: one panel the whole width */
+.cl-sub.one{grid-template-columns:minmax(0,1fr)}
+.tray > .cl-sub.one{margin-top:0}
+/* a debate that failed but left a tree: the statement card alone, the tree under it in its tray */
+.cl-fail.one{grid-template-columns:minmax(0,1fr)}
+.cl-fail + .tray{margin-top:40px}
+/* the tray of a tree that has not arrived yet: its running line, centred */
+.cl-building{display:flex;justify-content:center;padding:56px 16px}
+/* "Show set-aside paths" in the bar: the real box is hidden, the drawn one shows the focus */
+.cl-bar .chk input:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+/* the line that says there was nothing else raised */
+.cl-alsoNone{padding-top:8px}
+/* a page that only says one thing keeps its card in the middle of the narrow column */
+.cl-nf > .says{margin-inline:auto}
+
+/* ---- app: the views (Tree, Thread: DebateCanvas, DebateThread, the point card) ---- */
+/* a view's tray takes the whole column wherever the page sets it (in a flex row too) */
+.tray.cl-view{width:100%;min-width:0}
+/* an argument's own words, when a point has them, sit above the card's stretched press so they can be selected */
+.cl-prose{position:relative;z-index:1}
+/* a tree deeper than the design's two levels keeps every card's width and the tray scrolls sideways (a named Tab stop) */
+@media (min-width:760px){
+  .tray.cl-view.cl-wide{overflow-x:auto}
+  .cl-wide .cl-tree{width:max-content;min-width:100%}
+  .cl-wide .cl-tree ul{flex:none}
+  .cl-wide .cl-tree li li > .cl-pt{flex:none;width:340px}
+}
+/* the Tree's own "Show set-aside paths" box (only where the page does not draw it in its bar): the real box is hidden, the drawn one shows its focus */
+.cl-view .chk input:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+/* the score filter and the low-strength mark (both switched off today) dim a point, never hide it */
+.cl-tree li[data-score-filter-match="false"] > .cl-pt{opacity:.38}
+.cl-tree li[data-low-strength="true"] > .cl-pt{opacity:.7}
+
+/* ---- app: the views (Split, Map: DebateSplit, DebateMap) ---- */
+/* Split. The question in focus (the design draws only a position there): a still box as large as the chosen card */
+.cl-pt.cl-sp-root{gap:12px;padding:32px 36px}
+/* the positions at the root, one card each; a press on one makes it the focus */
+.cl-sp-povs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:8px}
+/* an argument's own prose, while a run still writes it: above the card's press, so a sentence can be selected and
+   challenged; on a side card three lines until Read opens it */
+:is(.cl-focus,.cl-side) [data-challenge-prose]{position:relative;z-index:1;white-space:pre-wrap;cursor:text}
+.cl-sp-prose:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* a side with nothing on it, and the leaf of the debate */
+.cl-sp-none{padding:4px 12px 10px}
+.cl-sp-leaf{margin:0 4px}
+/* what hangs under a side card (a deeper debate): one quiet row each, a press makes it the focus */
+.cl-sp-below{display:flex;flex-direction:column;gap:2px;margin:2px -8px 0;padding:6px 0 0;border-top:1px solid var(--line)}
+.cl-sp-sub{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:10px;background:transparent;font-size:.875rem;line-height:1.45;text-align:left;color:var(--text-2);transition:background-color .2s var(--ease)}
+.cl-sp-sub:is(:hover,.is-hot){background:var(--raised);color:var(--ink)}
+.cl-sp-sub > .stance{flex:none}
+.cl-sp-pov{color:var(--muted)}
+.cl-sp-subClaim{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0}
+.cl-crumb:focus-visible{border-radius:999px}
+/* a long claim in the path shortens with an ellipsis instead of pushing the page sideways (a real claim is longer than the drawn one) */
+.trayTop > .cl-path{min-width:0;max-width:100%}
+/* Map. A box keeps its own corners under the keyboard's ring */
+.card.cl-cell:focus-visible{border-radius:12px}
+/* the keys hint shows only while a box of this map has the keyboard's ring, in place of the pointer's */
+.cl-mp-keys{display:none}
+.cl-mapGrid:has(.cl-map :focus-visible) .cl-mp-keys{display:inline}
+.cl-mapGrid:has(.cl-map :focus-visible) .cl-mp-pointer{display:none}
+@media (max-width:759px){
+  .cl-pt.cl-sp-root{padding:22px 18px}
+}
+@media (prefers-reduced-motion: reduce){
+  .cl-sp-sub{transition:none}
+}
+
+/* ---- app: the drawers, the popover, the guide ---- */
+/* what opens over the page stays over the window wherever it is rendered */
+.scrim.cl-over,.drawer.cl-d{position:fixed}
+/* a drawer holds still and its body scrolls, a named Tab stop of its own (keyboard audit 2026-11-12); the body takes
+   the drawer's padding, so the head band still reaches the drawer's edges as the design draws it */
+.drawer.cl-d,.cl-page .drawer.cl-d{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.cl-dBody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 28px 28px}
+.cl-dBody:focus-visible{outline-offset:-2px;border-radius:0}
+.cl-dh > .ibtn{flex:none}
+.cl-dh .cl-ptTop .sm{line-height:1.45}
+/* a line the catalogue joins with middle dots, drawn as its parts side by side */
+.cl-parts{display:flex;flex-wrap:wrap;gap:2px 14px;min-width:0;overflow-wrap:anywhere}
+/* the record inside a fold: rows a hairline apart, the first one flush */
+.cl-recs > li{display:flex;flex-direction:column;gap:2px;padding:10px 0;min-width:0;overflow-wrap:anywhere}
+.cl-recs > li:first-child{padding-top:0}
+.cl-recs > li:last-child{padding-bottom:0}
+.cl-chips{display:flex;flex-wrap:wrap;gap:6px}
+.cl-chips .tag{height:auto;min-height:26px;padding:3px 10px;white-space:normal}
+.cl-kv > div{display:contents}
+.cl-folds .foldB p + p{margin-top:0}
+/* a section's own fold under its sentence */
+.cl-foldsIn{margin-top:8px}
+/* the models chosen: each name on its own line; a job the site words instead of naming models takes the row's width,
+   under the job's name */
+.cl-mName{display:block}
+.cl-job > dd.cl-jobNote{grid-column:1 / -1;text-align:left;font-weight:400;color:var(--text-2)}
+/* how well a case held up, a bar in ink and never a number */
+.cl-meter{display:block;width:100%;height:8px;margin:6px 0 2px;border:0;border-radius:4px;background:var(--raised);-webkit-appearance:none;appearance:none}
+.cl-meter::-webkit-meter-bar{height:8px;border:0;border-radius:4px;background:var(--raised)}
+.cl-meter::-webkit-meter-optimum-value,.cl-meter::-webkit-meter-suboptimum-value,.cl-meter::-webkit-meter-even-less-good-value{border-radius:4px;background:var(--ink)}
+.cl-meter::-moz-meter-bar{border-radius:4px;background:var(--ink)}
+/* raw records (an inspection, a constructed prompt) as plain wrapped text on a soft ground */
+.cl-pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--raised);font-family:var(--f-ui);font-size:.875rem;line-height:1.45;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto}
+.cl-gap + .cl-gap{padding-top:12px;border-top:1px solid var(--line)}
+.cl-more > summary{cursor:pointer;margin-top:4px}
+.cl-hist{width:100%}
+.cl-hist.on{background:var(--raised)}
+/* the Challenge popover: placed by its measure (ChallengePopover), drawn above that point, or below it when there is no room */
+.cl-popCatch{position:fixed;inset:0;z-index:44}
+.pop.cl-pop.cl-popAt{position:fixed;width:min(400px,calc(100vw - 16px));max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;transform:translate(-50%,-100%)}
+.pop.cl-popAt[data-placement="below"]{transform:translate(-50%,0)}
+.pop.cl-pop:focus-visible{outline-offset:-2px}
+.cl-popF .say{padding:10px 12px;border-radius:10px}
+/* the guide hangs from the top of the window, as the design draws it, and scrolls when the window is short */
+.scrim.cl-guide{place-items:start center;padding-top:176px;overflow-y:auto}
+@media (max-width:759px){
+  .scrim.cl-guide{padding:24px 12px}
+  .cl-dBody{padding:20px 18px 24px}
+  .cl-dBody > .cl-dh{margin:-20px -18px 0;padding:16px 12px 16px 18px}
+  .cl-kv{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion: reduce){
+  .cl-hist{transition:none}
+}
+
+/* ---- app: the Visibility card and the delete dialog (PublicationControl) ---- */
+/* the sentence a person agrees to keeps a real checkbox, out of sight; its drawn box shows the keyboard's focus */
+.cl-vis .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+.cl-vis .chk > input.sr:disabled + .chkBox{opacity:.42}
+/* the record of a decision: its lists, and the reviewer's own words as written */
+.cl-rec ul{display:flex;flex-direction:column;gap:6px}
+.cl-rec li > span{display:block}
+.cl-rec blockquote{margin:0;font-weight:500;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.cl-parts li{font-weight:500;color:var(--ink)}
+/* the delete dialog: one taller than the window scrolls inside the dim instead of losing its top */
+.cl-delScrim{overflow-y:auto;overscroll-behavior:contain;place-items:start center}
+.cl-delScrim > .dlg{margin-block:auto}
+.cl-delDlg:focus{outline:none}
+/* the two-step check (components/auth/SecurityConfirmation, shared). The delete dialog asks for its radio look and a red
+   Confirm (look="radios" destructive), which draws the design's ClassicDelete: the two ways as radios, Cancel then Confirm. */
+.cl-step .authSecurityConfirmation:focus{outline:none}
+@media (max-width:759px){
+  .cl-delScrim{padding:12px}
+  .cl-delDlg{padding:22px 18px}
+}
+

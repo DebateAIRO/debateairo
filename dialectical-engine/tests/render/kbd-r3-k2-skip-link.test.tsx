@@ -57,7 +57,7 @@ function pressEnter(link: HTMLAnchorElement): boolean {
 const OwnHeaderPage = () => (
   <div className="v4Root">
     <header className="v4Hdr"><a href="/v4">Brand</a><button type="button">Account</button></header>
-    <div id="page-content" tabIndex={-1} className="v4AskMain"><h1>Ask</h1><textarea aria-label="Question" /></div>
+    <div id="page-content" tabIndex={-1} className="a4AskMain"><h1>Ask</h1><textarea aria-label="Question" /></div>
   </div>
 );
 
@@ -139,7 +139,8 @@ describe("the skip link (CHR1-4)", () => {
 describe("the pages mark where their content starts (CHR1-4)", () => {
   it("the layout renders the skip link component, first in the shell, before the top bar", () => {
     const layout = ui("app/layout.tsx");
-    expect(layout).toMatch(/<div className="appShell">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<TopBar \/>/);
+    // The design's page root (kit.root) holds the skip link, then the app's one top bar (in its Suspense boundary).
+    expect(layout).toMatch(/<div className="appShell page" data-app-root="1">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<Suspense fallback=\{null\}>\s*<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>\s*<\/Suspense>/);
     expect(layout).toContain('import { SkipLink } from "@/components/SkipLink";');
   });
 
@@ -168,7 +169,7 @@ describe("the pages mark where their content starts (CHR1-4)", () => {
     // kbd-r3-fixa-ask-marks.test.tsx).
     expect(source.match(/id="page-content" tabIndex=\{-1\}/g)?.length ?? 0).toBe(3);
     expect(source).not.toMatch(/site\.updated \? \{\} : \{ id: "page-content"/);
-    expect(source).toMatch(/<p className="v4AskHint v4AskSiteUpdated" role="status">/);
+    expect(source).toMatch(/<div className="note tell a4AskSiteUpdated" role="status">/);
   });
 
   it("the map page marks every screen it can show after its header", () => {
@@ -179,13 +180,18 @@ describe("the pages mark where their content starts (CHR1-4)", () => {
 
   it("the report page marks every screen it can show after its header", () => {
     const source = ui("components/v4/V4ReportClient.tsx");
-    expect(source.match(/id="page-content"/g)?.length ?? 0).toBe(3);
+    // The redesign (22-report.js): the report's document (rp-doc) on each of its screens: could not load, not ready yet,
+    // versions not read, no report yet, and the report.
+    expect(source.match(/id="page-content"/g)?.length ?? 0).toBe(5);
+    expect(source.match(/<article className="rp-doc"[^>]*id="page-content" tabIndex=\{-1\}/g)?.length ?? 0).toBe(5);
   });
 
   it("the mark shows no ring around a whole region, as the main area shows none", () => {
-    const css = ui("app/globals.css");
-    expect(css).toMatch(/\.appMain:focus\s*\{\s*outline:\s*none;\s*\}/);
+    // The redesign's glue (app/design/base.css): the design's own :focus-visible ring would otherwise go round the region.
+    const css = ui("app/design/base.css");
+    expect(css).toMatch(/\.appMain:focus\s*\{\s*outline:\s*none;?\s*\}/);
     // A part the focus guard parked focus on keeps the guard's ring (wave-3 fix round, A1).
-    expect(css).toMatch(/#page-content:focus:not\(\[data-focus-parked\]\)\s*\{\s*outline:\s*none;\s*\}/);
+    expect(css).toMatch(/#page-content:focus:not\(\[data-focus-parked\]\)\s*\{\s*outline:\s*none;?\s*\}/);
+    expect(css).toMatch(/\[data-focus-parked\]:not\(\.appMain\):focus-visible\s*\{\s*outline:\s*2px solid var\(--pro\)/);
   });
 });

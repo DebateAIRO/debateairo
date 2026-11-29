@@ -6,6 +6,7 @@ import { announce } from "@/components/Toast";
 import { contractClient, holdsNoSession } from "@/lib/api";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
+import { I, VoteArrow } from "@/components/ui/kit";
 
 /** `vote` is the state the reader asks for: true casts, false takes the vote back. */
 const defaultSend = (publicRef: string, vote: boolean): Promise<PublicVoteAnswer> =>
@@ -47,7 +48,7 @@ export function LibraryVote({ publicRef, initialCount, initialVoted, signedIn, s
   describedBy?: string;
   /** `vote` is the state the reader asks for. */
   send?: (publicRef: string, vote: boolean) => Promise<PublicVoteAnswer>;
-  /** The row's unchanged link. */
+  /** The card's words beside the box (its question is the card's one link). */
   children: ReactNode;
 }>) {
   const [voted, setVoted] = useState(() => startFrom(publicRef, initialVoted, initialCount)?.voted ?? initialVoted);
@@ -97,21 +98,28 @@ export function LibraryVote({ publicRef, initialCount, initialVoted, signedIn, s
       inFlight.current = false;
     }
   }
+  // The redesign (build/app/screens/20-lists-report.js, LibraryPublic): the card is the list's cell, the upvote box at its
+  // start (kit.vote: the approved shape in ink; its two numbers are the count without and with the reader's vote, and a press
+  // rolls from one to the other), the row's words beside it, and the line a press may leave under the card.
+  const before = voted ? Math.max(0, count - 1) : count;
   return (
-    <div className="libVoteRow">
-      <button type="button" className="libVote" data-library-vote aria-pressed={voted} onClick={() => { void press(); }}
-        aria-label={tPlural(catalog, "home.upvote.label", count, locale)} aria-describedby={describedBy}>
-        <svg className="libVoteArrow" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-          <path d="M12 3.5 21 13h-5.2v7.5H8.2V13H3z" />
-        </svg>
-        <span className="libVoteCount" suppressHydrationWarning>{shortVoteCount(locale, count)}</span>
-      </button>
-      {children}
-      {note === "NONE" ? null : (
-        <p className="libVoteNote" role="status">
-          {note === "SIGN_IN" ? <Link href={signInHref}>{t(catalog, "home.upvote.signedOut")}</Link> : t(catalog, "home.upvote.failed")}
-        </p>
+    <li>
+      <article className="card side lb-pub" data-library-row="">
+        <button type="button" className="vote" data-library-vote="" aria-pressed={voted} onClick={() => { void press(); }}
+          aria-label={tPlural(catalog, "home.upvote.label", count, locale)} aria-describedby={describedBy}>
+          <VoteArrow />
+          <span className="voteN" aria-hidden="true">
+            <span suppressHydrationWarning>{shortVoteCount(locale, before)}</span>
+            <span suppressHydrationWarning>{shortVoteCount(locale, before + 1)}</span>
+          </span>
+        </button>
+        {children}
+      </article>
+      {note === "NONE" ? null : note === "SIGN_IN" ? (
+        <p className="lb-voteNote lb-voteSign" role="status"><I.info /><Link className="link" href={signInHref}>{t(catalog, "home.upvote.signedOut")}</Link></p>
+      ) : (
+        <p className="lb-voteNote err" role="status"><I.warn /><span>{t(catalog, "home.upvote.failed")}</span></p>
       )}
-    </div>
+    </li>
   );
 }

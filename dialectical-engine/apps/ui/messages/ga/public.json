@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Díospóireacht phoiblí · le {author} · foilsithe {date}",
   "public.badges.heading": "Suaitheantais",
   "public.residualObjections.heading": "Agóidí iarmharacha",
   "public.overview.verdictUnavailable": "NÍL BREITHIÚNAS AR FÁIL",
@@ -306,5 +305,6 @@
   "public.moderation.place.SNAPSHOT": "Sa díospóireacht féin, ag {pointer}",
   "public.moderation.place.UPDATE": "I rannchuidiú, ag {pointer}",
   "public.moderation.place.REPORT": "I dtuarascáil, ag {pointer}",
-  "public.moderation.routes": "Chun agóid a dhéanamh i gcoinne an chinnidh seo, freagair ár ríomhphost nó scríobh chuig office@dezbatere.ro laistigh de shé mhí: déanfaidh duine nach raibh páirteach ann athbhreithniú air. Féadfaidh tú freisin dul chuig comhlacht um réiteach díospóidí lasmuigh den chúirt atá deimhnithe, nó chuig cúirt."
+  "public.moderation.routes": "Chun agóid a dhéanamh i gcoinne an chinnidh seo, freagair ár ríomhphost nó scríobh chuig office@dezbatere.ro laistigh de shé mhí: déanfaidh duine nach raibh páirteach ann athbhreithniú air. Féadfaidh tú freisin dul chuig comhlacht um réiteach díospóidí lasmuigh den chúirt atá deimhnithe, nó chuig cúirt.",
+  "public.header.byline": "Díospóireacht phoiblí, le {author}, foilsithe {date}"
 }

@@ -41,14 +41,14 @@ const ro = (key: string): string => {
 /** HTML-escaped the way React writes text. */
 const html = (text: string): string => text.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;").replace(/'/gu, "&#x27;");
 
-/** The actions paragraph: the PDF link, alone. */
+/** The PDF link in the tray's head (design 15-classic `story`: `.link.sm.cl-dl`), alone. */
 function actions(markupText: string): string | null {
-  return /<p class="storyPanelActions">([\s\S]*?)<\/p>/u.exec(markupText)?.[1] ?? null;
+  return /(<a class="link sm cl-dl"[^>]*>[\s\S]*?<\/a>)/u.exec(markupText)?.[1] ?? null;
 }
 
 /** The reservation box. */
 function reservationBox(markupText: string): string | null {
-  return /<div class="storyBox" data-box="reservation">([\s\S]*?)<\/div>/u.exec(markupText)?.[1] ?? null;
+  return /<p class="sm mut" data-box="reservation">([\s\S]*?)<\/p>/u.exec(markupText)?.[1] ?? null;
 }
 
 /** Fixed English words the old panel printed; none may show in a Romanian panel. */
@@ -62,9 +62,11 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
   it("renders a Romanian story strip under an English interface: every fixed word Romanian, lang and dir set", () => {
     for (const status of ["WRITING", "READY", "READY_WITH_RESERVATION", "UNAVAILABLE"] as const) {
       const text = markup(storyFixture(status));
-      expect(text).toMatch(new RegExp(`^<section class="storyPanel" aria-label="${ro("public.story.panelTitle")}" lang="ro" dir="ltr" data-story-status="${status}"`, "u"));
+      // The design's story tray (build/app/screens/15-classic.js `story`): a fold, open, named by its title.
+      expect(text).toMatch(new RegExp(`^<section class="tray fold cl-story open" aria-labelledby="([^"]+)" lang="ro" dir="ltr" data-story-status="${status}"`, "u"));
+      expect(text).toContain(`<h2 class="b" id="${/aria-labelledby="([^"]+)"/u.exec(text)![1]}">${ro("public.story.panelTitle")}</h2>`);
       for (const english of ENGLISH_FIXED) expect(text, `${status}: ${english}`).not.toContain(english);
-      expect(text).toContain(`data-hide-words="${ro("public.story.hide")}" data-show-words="${ro("public.story.show")}"`);
+      expect(text).toContain(`<span class="cl-whenOpen">${ro("public.story.hide")}</span><span class="cl-whenShut">${ro("public.story.show")}</span>`);
     }
   });
 
@@ -82,41 +84,43 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
     expect(text).toContain(ro("public.story.writingNote"));
     // The user always gets an answer (spec §14.2), in the same block UNAVAILABLE uses, after the note.
     const note = text.indexOf(ro("public.story.writingNote"));
-    const answer = text.indexOf('<div class="storyPanelFallback" data-ai-generated="true"><p>Cea mai bună variantă este mutarea treptată');
+    const answer = text.indexOf('<div class="stack g12" data-ai-generated="true" data-story-fallback="true"><p>Cea mai bună variantă este mutarea treptată');
     expect(answer).toBeGreaterThan(note);
     expect(text).toContain("<p>Chiria mai mare din Cluj rămâne principala obiecție la o mutare imediată.</p>");
-    expect(markup(storyFixture("WRITING"), { ...STORY_FIXTURE_ANSWER, composed_text: [] })).not.toContain("storyPanelFallback");
+    expect(markup(storyFixture("WRITING"), { ...STORY_FIXTURE_ANSWER, composed_text: [] })).not.toContain("data-story-fallback");
     expect(text).toContain(`>${ro("public.story.label.contested")}</span>`);
-    expect(text).not.toContain("storyConfidence");
+    expect(text).not.toContain("data-story-confidence");
     expect(text).not.toContain(ro("public.story.download"));
   });
 
   it("READY: headline, the storyteller's confidence sentence, summary, fates, what would change it, the note and the download", () => {
     const story = storyFixture("READY");
     const text = markup(story);
-    expect(text).toContain('<details class="storyPanelDetails" open="">');
-    expect(text).toContain('<div class="storyPanelStory" lang="ro" dir="ltr" data-ai-generated="true"><h2 class="storyHeadline">');
-    expect(text).toContain(`<p class="storyConfidence">${html(story.story!.short.confidence)}</p>`);
+    expect(text).toContain('<section class="tray fold cl-story open"');
+    expect(text).toContain('aria-expanded="true"');
+    expect(text).toContain('<div class="slab cl-ans"><div class="stack g16"><h3 class="q big" data-ai-generated="true" data-story-headline="true">');
+    expect(text).toContain(`<p class="lead t2" data-ai-generated="true" data-story-confidence="true">${html(story.story!.short.confidence)}</p>`);
     // The fixture's fates follow the threshold rule: two positions partly held, one fell.
     expect(text.match(new RegExp(`>${ro("public.story.fate.partlyHeld")}<`, "gu"))).toHaveLength(2);
     expect(text).toContain(`>${ro("public.story.fate.fell")}<`);
-    expect(text).toContain(`<span class="storyChangeLead">${ro("public.story.changeLead")}</span>`);
-    expect(text).toContain(`<span class="storyBoxTitle">${ro("public.story.noteTitle")}</span>`);
+    expect(text).toContain(`<h4 class="b">${ro("public.story.changeLead")}</h4>`);
+    expect(text).toContain(`<h4 class="b">${ro("public.story.noteTitle")}</h4>`);
     expect(text).toContain(`aria-label="${ro("public.story.pathsListName")}"`);
-    expect(actions(text)).toBe(`<a class="storyPanelDownload" href="/debate/${STORY_FIXTURE_DEBATE_ID}/report">${ro("public.story.download")}</a>`);
+    expect(actions(text)).toBe(`<a class="link sm cl-dl" href="/debate/${STORY_FIXTURE_DEBATE_ID}/report">${ro("public.story.download")}</a>`);
     expect(reservationBox(text)).toBeNull();
   });
 
   it("puts the download above the story, where it shows without scrolling", () => {
     const text = markup(storyFixture("READY"));
-    const download = text.indexOf('<p class="storyPanelActions">');
-    expect(download).toBeGreaterThan(text.indexOf('<div class="storyPanelInner">'));
-    expect(download).toBeLessThan(text.indexOf('<div class="storyPanelStory"'));
+    // In the tray's head, beside Hide, before the answer on the slab.
+    const download = text.indexOf('<a class="link sm cl-dl"');
+    expect(download).toBeGreaterThan(text.indexOf('<div class="trayTop">'));
+    expect(download).toBeLessThan(text.indexOf('<div class="slab cl-ans">'));
   });
 
   it("words the label for each state in human words, and shows no pill with no verdict", () => {
     const label = (verdict: Answer["verdict_state"]) =>
-      /<span class="storyPanelLabel" data-verdict="([a-z]+)">([^<]*)<\/span>/u.exec(markup(storyFixture("READY"), { ...STORY_FIXTURE_ANSWER, verdict_state: verdict }))?.slice(1) ?? null;
+      /<span class="tag line" data-verdict="([a-z]+)">([^<]*)<\/span>/u.exec(markup(storyFixture("READY"), { ...STORY_FIXTURE_ANSWER, verdict_state: verdict }))?.slice(1) ?? null;
     expect(label("SUPPORTED")).toEqual(["supported", ro("public.story.label.supported")]);
     expect(label("CONTESTED")).toEqual(["contested", ro("public.story.label.contested")]);
     expect(label("UNSUPPORTED")).toEqual(["unsupported", ro("public.story.label.unsupported")]);
@@ -127,7 +131,7 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
   it("READY_WITH_RESERVATION: shows the gentle line only, never the checker's own text", () => {
     const story = storyFixture("READY_WITH_RESERVATION");
     const text = markup(story);
-    expect(reservationBox(text)).toBe(`<p>${ro("public.story.reservation")}</p>`);
+    expect(reservationBox(text)).toBe(ro("public.story.reservation"));
     expect(text).not.toContain(html(story.reservation!.slice(0, 30)));
     expect(text).not.toContain("P5");
     expect(actions(text)).toContain(ro("public.story.download"));
@@ -137,7 +141,7 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
     const text = markup(storyFixture("UNAVAILABLE"));
     expect(text).toContain(ro("public.story.unavailable"));
     expect(text).toContain("Chiria mai mare din Cluj rămâne principala obiecție la o mutare imediată.");
-    expect(text).not.toContain("storyConfidence");
+    expect(text).not.toContain("data-story-confidence");
     expect(text).not.toContain(ro("public.story.download"));
     const empty = markup(storyFixture("UNAVAILABLE"), { ...STORY_FIXTURE_ANSWER, composed_text: [] });
     expect(empty).toContain(ro("public.story.unavailableEmpty"));
@@ -149,7 +153,7 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
     const text = markup(storyFixture("READY"), STORY_FIXTURE_ANSWER, arabic, "ar", (locale) => locale !== "ar");
     expect(text).toContain('lang="ar" dir="rtl"');
     expect(actions(text)).toBeNull();
-    expect(text).toContain(`<p class="storyPanelNote">${html(arabic["public.story.reportUnsupported"]!)}</p>`);
+    expect(text).toContain(`<p class="sm mut cl-dl">${html(arabic["public.story.reportUnsupported"]!)}</p>`);
   });
 
   it("prints model text literally: a <script> headline is text, never markup", () => {
@@ -191,7 +195,7 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
     story.story!.short.paths = Array.from({ length: 8 }, (_, index) => ({
       position_ref: `p-${index}`, fate: "HELD_UP" as const, line: `Poziția ${index + 1} a rezistat.`, node_refs: [`p-${index}`]
     }));
-    expect(markup(story, answer)).toContain('<li class="storyPath storyPathMore">și încă 4 poziții</li>');
+    expect(markup(story, answer)).toContain('<p class="sm mut">și încă 4 poziții</p></li>');
   });
 
   it("never renders model text as HTML", () => {

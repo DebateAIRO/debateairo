@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { I } from '@/components/ui/kit';
 
 export function InlineFieldMessage({ id, message }: {
     id: string;
@@ -8,7 +9,8 @@ export function InlineFieldMessage({ id, message }: {
     // invalid field, so one submit is announced once instead of once per field (auth UI repair, 2026-10-09).
     // A submit made from inside a field that is already focused moves focus nowhere, so the form's own
     // live region (useFormAnnouncer) says the first error.
-    return message ? <p id={id} className="authFieldError">{message}</p> : null;
+    // The design's field error (k.field err): the warning mark is drawn, so a catalogue line's own "✗" is left out.
+    return message ? <p id={id} className="err"><I.warn /><span>{message.replace(/^[✗✘]\s*/u, '')}</span></p> : null;
 }
 
 /** Long enough for a screen reader to notice the emptied region before the sentence arrives. */

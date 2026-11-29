@@ -1,6 +1,5 @@
 {
   "public.export.filename": "dezbatere-publica-{publicRef}.json",
-  "public.header.summary": "Dezbatere publică · de {author} · publicată la {date}",
   "public.badges.heading": "Insigne",
   "public.residualObjections.heading": "Obiecții reziduale",
   "public.overview.verdictUnavailable": "VERDICT INDISPONIBIL",
@@ -304,5 +303,6 @@
   "public.moderation.place.SNAPSHOT": "În dezbaterea propriu-zisă, la {pointer}",
   "public.moderation.place.UPDATE": "Într-o contribuție, la {pointer}",
   "public.moderation.place.REPORT": "Într-un raport, la {pointer}",
-  "public.moderation.routes": "Pentru a contesta această decizie, răspundeți la e-mailul nostru sau scrieți la office@dezbatere.ro în termen de șase luni: o va examina o persoană care nu a fost implicată. Vă puteți adresa, de asemenea, unui organism de soluționare extrajudiciară a litigiilor certificat sau instanței."
+  "public.moderation.routes": "Pentru a contesta această decizie, răspundeți la e-mailul nostru sau scrieți la office@dezbatere.ro în termen de șase luni: o va examina o persoană care nu a fost implicată. Vă puteți adresa, de asemenea, unui organism de soluționare extrajudiciară a litigiilor certificat sau instanței.",
+  "public.header.byline": "Dezbatere publică, de {author}, publicată la {date}"
 }

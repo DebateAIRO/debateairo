@@ -153,11 +153,11 @@ describe("the rows are the companies the API answers (addition D24)", () => {
     for (const catalog of [en, ro]) {
       const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(["deepinfra", ACME])} />);
       const section = html.slice(html.indexOf(`id="legal-provider-${ACME}"`), html.indexOf('id="legal-provider-perplexity"'));
-      expect(section).toContain(">api.acme.example</h2>");
+      expect(section).toContain(">api.acme.example</span></h2>");
       expect(section).toContain(escaped(catalog["legal.providers.notChecked"]));
       expect(section).toContain(escaped(catalog["legal.providers.purposesUnconfirmed"]));
       // Every fact cell is bracketed: "[…]", "[to confirm]", the bracketed basis, "[not checked yet]".
-      const cells = [...section.matchAll(/<td>([\s\S]*?)<\/td>/gu)].map((match) => match[1]!);
+      const cells = [...section.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map((match) => match[1]!);
       expect(cells).toHaveLength(FACT_LABEL_KEYS.length);
       for (const [index, cell] of cells.entries()) {
         if (FACT_LABEL_KEYS[index] === "legal.providers.colPurpose") continue;
@@ -194,9 +194,9 @@ describe("no row names a model, in any of the 35 languages (owner 2026-10-22: pr
         const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(companies)} />);
         for (const name of MODEL_NAMES) expect(html, `${locale} ${label} ${name}`).not.toContain(name);
         // Each row's labels are exactly the ten fact labels: the models line is gone.
-        const labels = [...html.matchAll(/<th scope="row">([\s\S]*?)<\/th>/gu)].map((match) => match[1]);
+        const labels = [...html.matchAll(/<th scope="row"[^>]*>([\s\S]*?)<\/th>/gu)].map((match) => match[1]);
         expect(labels, `${locale} ${label}`).toEqual(keys.flatMap(() => FACT_LABEL_KEYS.map((key) => escaped(catalog[key] ?? "missing"))));
-        expect(html.match(/class="legalProviderEntry"/gu)?.length ?? 0, `${locale} ${label}`).toBe(keys.length);
+        expect(html.match(/class="lg-prov"/gu)?.length ?? 0, `${locale} ${label}`).toBe(keys.length);
       }
     });
   }
@@ -442,7 +442,7 @@ describe("Perplexity, the models' web search provider, is always listed (owner, 
     for (const catalog of [en, ro]) {
       const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(null)} />);
       const section = html.slice(html.indexOf('id="legal-provider-perplexity"'), html.indexOf('id="legal-provider-support"'));
-      expect(section).toContain(">Perplexity</h2>");
+      expect(section).toContain(">Perplexity</span></h2>");
       expect(section).toContain(escaped(catalog["legal.providers.purpose.search"]));
       expect(section).toContain(escaped(catalog["legal.providers.retentionPerplexity"]));
       expect(section).toContain('href="mailto:legal-notices@perplexity.ai"');

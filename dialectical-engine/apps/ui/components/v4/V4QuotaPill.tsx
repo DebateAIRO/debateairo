@@ -128,22 +128,22 @@ function useQuotaUsage(wanted: boolean): Readonly<{ usage: BillingUsage | null; 
 /** One bar of the open circle: its period and percentage (or, past 100%, the "more than" line), full past 100%. */
 function QuotaBar({ bar, catalog }: Readonly<{ bar: PillWindow; catalog: MessageCatalog }>) {
   return (
-    <li className="v4HdrQuotaBar" data-quota-scope={bar.scope}>
+    <li className="quotaBar" data-quota-scope={bar.scope}>
       {/* What the bar shows is read out once, as one sentence (the visually hidden words below). */}
-      <span className="v4HdrQuotaBarHead" aria-hidden="true">
+      <span className="quotaBarHead sm" aria-hidden="true">
         {isOver(bar) ? (
-          <span className="v4HdrQuotaBarLabel">{pillText(bar, catalog)}</span>
+          <span className="quotaBarLabel">{pillText(bar, catalog)}</span>
         ) : (
           <>
-            <span className="v4HdrQuotaBarLabel">{t(catalog, `v4.header.bar.${bar.scope}`)}</span>
-            <span className="v4HdrQuotaBarShare">{circleShare(bar, catalog)}</span>
+            <span className="quotaBarLabel">{t(catalog, `v4.header.bar.${bar.scope}`)}</span>
+            <span className="quotaBarShare num b">{circleShare(bar, catalog)}</span>
           </>
         )}
       </span>
-      <span className="v4HdrQuotaBarTrack" aria-hidden="true">
-        <span className="v4HdrQuotaBarFill" style={{ width: `${filled(bar)}%` }} />
+      <span className="quotaBarTrack" aria-hidden="true">
+        <span className="quotaBarFill" style={{ width: `${filled(bar)}%` }} />
       </span>
-      <span className="v4SrOnly">{pillText(bar, catalog)}</span>
+      <span className="srOnly">{pillText(bar, catalog)}</span>
     </li>
   );
 }
@@ -177,12 +177,12 @@ export function V4QuotaPill({ catalog, wanted = true, hold = false }: Readonly<{
   const shown = pillWindow(usage);
   // ask-f16 (first frame = the real page, nothing moves): until the first read answers, the circle's place is held, empty
   // and hidden, so the header row does not shift when it comes.
-  if (shown === null) return (wanted && !answered) || (hold && !wanted) ? <span className="v4HdrQuotaHold" aria-hidden="true" data-quota-hold="" /> : null;
+  if (shown === null) return (wanted && !answered) || (hold && !wanted) ? <span className="quota quotaHold" aria-hidden="true" data-quota-hold="" /> : null;
   const over = isOver(shown);
   const share = circleShare(shown, catalog);
   return (
     <div
-      className="v4HdrQuota"
+      className="quotaWrap"
       ref={root}
       onBlur={onBlur}
       onKeyDown={(event) => {
@@ -193,10 +193,11 @@ export function V4QuotaPill({ catalog, wanted = true, hold = false }: Readonly<{
         }
       }}
     >
+      {/* The design's quota ring (build/app/kit.js quota): how much of the plan's quota is used, never what is left. */}
       <button
         ref={circle}
         type="button"
-        className="v4HdrQuotaCircle"
+        className="quota"
         aria-label={circleName(shown, catalog)}
         aria-expanded={open}
         aria-controls={barsId}
@@ -204,14 +205,13 @@ export function V4QuotaPill({ catalog, wanted = true, hold = false }: Readonly<{
         data-quota-over={over ? "" : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        {/* r = 100 / 2π: the ring's length is 100, so its dash is the share itself. It starts at the top. */}
-        <svg className="v4HdrQuotaRing" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
-          <circle className="v4HdrQuotaTrack" cx="18" cy="18" r="15.9155" />
-          <circle className="v4HdrQuotaFill" cx="18" cy="18" r="15.9155" strokeDasharray={`${filled(shown)} 100`} transform="rotate(-90 18 18)" />
+        <svg viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+          <circle className="qTrack" cx="18" cy="18" r="15" />
+          <circle className="qFill" cx="18" cy="18" r="15" pathLength={100} strokeDasharray={`${filled(shown)} 100`} />
         </svg>
-        <span className="v4HdrQuotaShare" aria-hidden="true" data-quota-wide={wideShare(share) ? "" : undefined}>{share}</span>
+        <span className="num" aria-hidden="true" data-quota-wide={wideShare(share) ? "" : undefined}>{share}</span>
       </button>
-      <ul className="v4HdrQuotaBars" id={barsId} hidden={!open} aria-label={t(catalog, "v4.header.quotaDetails")}>
+      <ul className="pop quotaBars" id={barsId} hidden={!open} aria-label={t(catalog, "v4.header.quotaDetails")}>
         {pillDetails(usage).map((bar) => <QuotaBar key={bar.scope} bar={bar} catalog={catalog} />)}
       </ul>
     </div>

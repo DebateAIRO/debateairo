@@ -76,14 +76,14 @@ describe("the cookie bar's room at the foot of the window", () => {
 
   it("goes with the bar: OK leaves no room behind", () => {
     act(() => root!.render(<CookieConsent />));
-    act(() => document.querySelector<HTMLButtonElement>(".consentBar button.consentPrimary")!.click());
+    act(() => document.querySelector<HTMLButtonElement>(".consentBar .cc-barActs button.btn:not(.out)")!.click());
     expect(document.querySelector(".consentBar")).toBeNull();
     expect(room()).toBe("");
   });
 
   it("is not kept while the storage card stands in for the bar, and comes back with the bar", () => {
     act(() => root!.render(<CookieConsent />));
-    act(() => document.querySelector<HTMLButtonElement>(".consentBar button.consentGhostStrong")!.click());
+    act(() => document.querySelector<HTMLButtonElement>(".consentBar .cc-barActs button.btn.out")!.click());
     expect(document.querySelector(".consentBar")).toBeNull();
     expect(room()).toBe("");
     act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));

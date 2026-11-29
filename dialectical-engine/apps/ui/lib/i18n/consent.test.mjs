@@ -63,7 +63,10 @@ test("every consent key used by owned source exists in English", () => {
     }
   }
   assert.ok(used.size > 0, "expected consent translation keys in owned source");
-  assert.deepEqual([...used].sort(), Object.keys(english).sort(), "catalog has unused or missing keys");
+  // The cookie card's lede is no longer drawn whole: the redesign (70-consent.js CookieCard) shows its two sentences as two
+  // fact cards (consent.preferences.factCount, factNothing). It stays as the source those two are checked against.
+  const keptUnread = new Set(["consent.preferences.lede"]);
+  assert.deepEqual([...used].sort(), Object.keys(english).filter((key) => !keptUnread.has(key)).sort(), "catalog has unused or missing keys");
   for (const key of used) {
     assert.equal(typeof english[key], "string", `missing English message: ${key}`);
     assert.notEqual(english[key].trim(), "", `empty English message: ${key}`);
@@ -171,12 +174,9 @@ test("the consent state machine and modal behavior survive the copy migration", 
   assert.match(card, /useModalSurface\(true/);
   assert.doesNotMatch(card, /role="switch"/);
   assert.match(policy, /useModalSurface\(open/);
-  assert.match(policy, /region\.scrollTop \+ region\.clientHeight >= region\.scrollHeight - SCROLL_SLACK/);
-  // Locked, the button stays in the Tab order (aria-disabled, so its reason is heard) and pressing
-  // it only re-says that reason: acknowledgement still runs only once the gate is open.
-  assert.match(policy, /aria-disabled=\{!gateOpen \? "true" : undefined\}/);
-  assert.match(policy, /onClick=\{gateOpen \? acknowledge : /);
-  assert.doesNotMatch(policy, /\sdisabled=\{!gateOpen\}/);
+  // No scroll-to-end gate (2026-11-29): the acknowledgement is enabled as soon as the modal opens.
+  assert.match(policy, /onClick=\{acknowledge\}/);
+  assert.doesNotMatch(policy, /SCROLL_SLACK|reachedEnd|gateOpen|aria-disabled/);
 });
 
 test("the English allowlist no longer exempts the consent cluster", () => {

@@ -70,6 +70,27 @@ async function remount(navigate?: (href: string) => void): Promise<void> {
   await render(navigate);
 }
 const text = (): string => container.textContent ?? "";
+/**
+ * The order as the design sets it (45-plans.js coOrder), part by part: the plan and our price, the tax with its name,
+ * rate and country and its amount, the renewal, and the total a month.
+ */
+const order = (): string[] => {
+  const section = container.querySelector("#checkout-total");
+  if (section === null) return [];
+  return [...section.querySelectorAll(".co-line > dt, .co-line > dd, .co-renew, .co-amt")]
+    .map((part) => part.classList.contains("co-amt") ? [...part.children].map((piece) => piece.textContent).join(" ") : part.textContent ?? "");
+};
+/** A sentence the page shows as a statement card's title and its line (the design's two parts), each its own key. */
+const PARTS: Readonly<Record<string, readonly [string, string]>> = {
+  "billing.checkout.formUnavailable": ["billing.checkout.formUnavailableTitle", "billing.checkout.formUnavailableText"],
+  "billing.checkout.failed": ["billing.checkout.failedTitle", "billing.checkout.failedText"]
+};
+const shows = (key: string, note = key): void => {
+  const parts = PARTS[key];
+  // The two parts are the whole sentence, word for word.
+  if (parts !== undefined) expect(`${EN[parts[0]]} ${EN[parts[1]]}`).toBe(EN[key]);
+  for (const part of parts ?? [key]) expect(text(), note).toContain(EN[part]);
+};
 const input = (id: string): HTMLInputElement => container.querySelector<HTMLInputElement>(`input#${id}`)!;
 const select = (id: string): HTMLSelectElement => container.querySelector<HTMLSelectElement>(`select#${id}`)!;
 const button = (key: string): HTMLButtonElement | undefined =>
@@ -128,7 +149,8 @@ describe("N19 CheckoutFlow on NETOPIA's page", () => {
     // CF1 (ui-1, tests-2): a German quote is in EUR, so every amount the buyer agrees to is in EUR (spec §2.16.5).
     const eur = (decimal: string): string => formatMoney("en", decimal, "EUR");
     expect(eur("23.80")).toBe("€23.80");
-    expect(text()).toContain(`Plus — ${eur("20.00")} + ${eur("3.80")} MwSt. (19%, Germany) = ${eur("23.80")} per month.`);
+    expect(order()).toEqual(["Plus", eur("20.00"), "MwSt. (19%, Germany)", eur("3.80"),
+      "Renews on the 29th of each month until you cancel.", `${eur("23.80")} per month`]);
     // Spec §2.18: the card-saving agreement names the monthly total (live once N20 adds {total} to the sentence).
     expect(text()).toContain(EN["billing.consent.renewal"]!.replace("{total}", eur("23.80")));
     expect(text()).not.toContain("$");
@@ -220,7 +242,8 @@ describe("N19 CheckoutFlow on NETOPIA's page", () => {
     const ron = (decimal: string): string => formatMoney("en", decimal, "RON");
     expect(ron("121.00")).toMatch(/RON/u);
     // The total line, its tax label and the card-saving agreement each name RON.
-    expect(text()).toContain(`Plus — ${ron("100.00")} + ${ron("21.00")} TVA (21%, Romania) = ${ron("121.00")} per month.`);
+    expect(order()).toEqual(["Plus", ron("100.00"), "TVA (21%, Romania)", ron("21.00"),
+      "Renews on the 29th of each month until you cancel.", `${ron("121.00")} per month`]);
     expect(text()).toContain(EN["billing.consent.renewal"]!.replace("{total}", ron("121.00")));
     expect(text()).not.toContain("$");
   });
@@ -383,7 +406,7 @@ describe("N19 CheckoutFlow on NETOPIA's page", () => {
       client.startBillingCheckout.mockRejectedValueOnce(new ContractHttpError("SERVER_FAILURE", status, "x", code));
       await remount();
       await consentAndContinue();
-      expect(text(), code).toContain(EN[key]);
+      shows(key, code);
     }
     client.createBillingQuote.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 422, "x", "BILLING_PHONE_INVALID"));
     await remount();
@@ -409,7 +432,8 @@ describe("N19 CheckoutFlow on NETOPIA's page", () => {
     client.startBillingCheckout.mockRejectedValueOnce(new ContractHttpError("FORBIDDEN", 403, "x", "PREVIEW_TEAM_ONLY"));
     await render();
     const eur = (decimal: string): string => formatMoney("en", decimal, "EUR");
-    expect(text()).toContain(`Plus — ${eur("20.00")} + ${eur("3.80")} MwSt. (19%, Germany) = ${eur("23.80")} per month.`);
+    expect(order()).toEqual(["Plus", eur("20.00"), "MwSt. (19%, Germany)", eur("3.80"),
+      "Renews on the 29th of each month until you cancel.", `${eur("23.80")} per month`]);
     expect(text()).toContain(EN["billing.consent.renewal"]!.replace("{total}", eur("23.80")));
     expect(text()).not.toContain(SENTENCE);
     await consentAndContinue();
@@ -460,7 +484,7 @@ describe("N19 CheckoutFlow on NETOPIA's page", () => {
       await click(button("billing.checkout.showPrice")!);
       await consentAndContinue();
       expect(client.startBillingCheckout).toHaveBeenLastCalledWith(expect.objectContaining({ quote_ref: used }));
-      expect(text()).toContain(EN[key]);
+      shows(key);
       // The used price is gone: nothing to continue with until the price is asked again.
       expect(button("billing.checkout.continueToCard")).toBeUndefined();
       expect(isLocked(button("billing.checkout.showPrice")!)).toBe(false);
@@ -505,7 +529,7 @@ describe("N19 CheckoutFlow on NETOPIA's page", () => {
     await consentAndContinue();
     expect(goToPayment).not.toHaveBeenCalled();
     expect(client.getBillingCharge).toHaveBeenCalledWith(STARTED.charge_ref);
-    expect(text()).toContain(EN["billing.checkout.failed"]);
+    shows("billing.checkout.failed");
     await click(button("billing.checkout.tryAgain")!);
     expect(client.createBillingQuote).toHaveBeenCalledTimes(2);
   });

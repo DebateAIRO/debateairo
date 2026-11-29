@@ -7,6 +7,7 @@ import { contractClient } from "@/lib/api";
 import { readBillingUsage, type BillingUsage } from "@/lib/billing/usage";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { RESET_TIME_MARK, ResetSentence } from "./ResetSentence";
+import { commaParts } from "@/components/settings/SettingsFrame";
 
 type PersonScope = "PERSON_DAY" | "PERSON_WEEK" | "PERSON_MONTH" | "PERSON_GRANT";
 type UsageWindow = Readonly<{ scope: PersonScope; percent: number; resets_at: string }>;
@@ -41,7 +42,8 @@ export function UsageBars({
   locale,
   client = contractClient,
   onPlan,
-  onFunding
+  onFunding,
+  embedded = false
 }: {
   catalog: MessageCatalog;
   locale: string;
@@ -53,6 +55,8 @@ export function UsageBars({
    */
   onPlan?: (planId: BillingUsage["plan_id"]) => void;
   onFunding?: (funding: Readonly<{kind:"INTERNAL";expires_at:string}> | null) => void;
+  /** Drawn inside the plan it measures (Settings' plan panel), not as a surface of its own. */
+  embedded?: boolean;
 }) {
   const [usage, setUsage] = useState<BillingUsage | null>(null);
   useEffect(() => {
@@ -76,42 +80,45 @@ export function UsageBars({
     ? t(catalog, "billing.usage.line", { dayPct: pct(day), weekPct: pct(week), monthPct: pct(month) })
     : t(catalog, "billing.usage.lineFree", { monthPct: pct(month) });
   const title = t(catalog, internal === null ? "billing.usage.title" : "billing.usage.internalTitle");
-  // Design Document v2 (19c): a card with its title, then one row per window: the window's name, its percent and its
-  // reset over the bar. The one-line summary stays for a screen reader (it reads the whole state at once), so the
-  // row's own name and percent, which the meter already says, are not read twice.
-  return (
-    <section className="usageBars" aria-label={title}>
-      <h2 className="usageTitle">{title}</h2>
-      <p className="usageLine">{line}</p>
-      {internal === null ? null : <ResetSentence className="usageExpires" text={t(catalog,"billing.usage.expires",{time:RESET_TIME_MARK})} at={internal.expires_at} locale={locale}/> }
-      {windows.map((window) => (
-        <div className="usageBar" key={window.scope}>
-          <div className="usageHead">
-            <b className="usageLabel" aria-hidden="true">{t(catalog, labelKey(window.scope))}</b>
-            <span className="usageMeta">
-              <span className="usagePercent" aria-hidden="true">
+  // The design's usage (40-settings `usage`): a small heading, a sentence for a screen reader that reads the whole state
+  // at once, then one meter per window with its name, its percent and its reset under the bar, three side by side.
+  // The row's own name and percent, which the meter already says, are not read twice.
+  const block = (
+    <div className="stack g12 st-usage" id="usage" aria-labelledby="h-usage" data-usage-bars="">
+      <h3 className="sm t2" id="h-usage">{title}</h3>
+      <p className="sr">{commaParts(line)}</p>
+      {internal === null ? null : <p className="sm mut"><ResetSentence text={t(catalog,"billing.usage.expires",{time:RESET_TIME_MARK})} at={internal.expires_at} locale={locale}/></p>}
+      <div className={windows.length === 1 ? "grid3 st-uses one" : "grid3 st-uses"}>
+        {windows.map((window) => (
+          <div className="st-use" key={window.scope}>
+            <p className="row between base nowrap">
+              <span className="b" aria-hidden="true">{t(catalog, labelKey(window.scope))}</span>
+              <span className="b num" aria-hidden="true">
                 {formatNumber(locale, window.percent / 100, { style: "percent", maximumFractionDigits: 0 })}
               </span>
+            </p>
+            <div
+              className="st-bar"
+              role="meter"
+              aria-label={t(catalog, labelKey(window.scope))}
+              aria-valuemin={0}
+              aria-valuemax={internal === null ? 110 : 100}
+              aria-valuenow={window.percent}
+            >
+              <i style={{ width: `${Math.min(window.percent, 100)}%` }} />
+            </div>
+            <p className="sm mut">
               <ResetSentence
-                className="usageReset"
                 text={t(catalog, window.scope === "PERSON_GRANT" ? "billing.usage.expires" : "billing.usage.resets", { time: RESET_TIME_MARK })}
                 at={window.resets_at}
                 locale={locale}
               />
-            </span>
+            </p>
           </div>
-          <div
-            className="usageTrack"
-            role="meter"
-            aria-label={t(catalog, labelKey(window.scope))}
-            aria-valuemin={0}
-            aria-valuemax={internal === null ? 110 : 100}
-            aria-valuenow={window.percent}
-          >
-            <span className="usageFill" style={{ width: `${Math.min(window.percent, 100)}%` }} />
-          </div>
-        </div>
-      ))}
-    </section>
+        ))}
+      </div>
+    </div>
   );
+  // In the plan's own panel on Settings the block stands alone; anywhere else it is a surface of its own.
+  return embedded ? block : <section className="panel lg st-sec" aria-label={title}>{block}</section>;
 }

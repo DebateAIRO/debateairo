@@ -320,5 +320,6 @@
   "runFailure.SET_ASIDE": "Túto debatu sa nepodarilo dokončiť kvôli aktualizácii webu na našej strane. Nezapočítala sa do vašej kvóty. Položte, prosím, svoju otázku znova.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Táto debata by stála viac, než táto stránka povoľuje na jednu debatu.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinátor požiadavku odmietol: pre jednu z úloh debaty teraz nie je dostupný žiadny model AI. Skúste to znova neskôr.",
-  "debateChrome.condition.backupModelUsed": "Kde plánovaný model AI nebolo možné použiť, zastúpil ho iný"
+  "debateChrome.condition.backupModelUsed": "Kde plánovaný model AI nebolo možné použiť, zastúpil ho iný",
+  "debateChrome.aiNoticeLine": "Všetko v tejto debate, teda argumenty, kontroly, hodnotenia a verdikt, je vytvorené modelmi AI, strojovo čitateľne označené a môže byť nepresné. Nejde o lekárske, psychologické, právne, finančné ani iné odborné poradenstvo."
 }

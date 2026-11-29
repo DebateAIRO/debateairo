@@ -1,5 +1,6 @@
 "use client";
 
+import { I, Tile } from "@/components/ui/kit";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { contractClient } from "@/lib/api";
 import { readAskRoom, type AskRoom } from "@/lib/billing/room";
@@ -95,44 +96,48 @@ export function V4ReportStrip(props: V4ReportStripProps) {
   };
   const described = [`${id}-covers`, props.sharePercent === null ? null : `${id}-share`, `${id}-rest`,
     props.publicLine ? `${id}-public` : null, waits === null ? null : waitsId].filter((part): part is string => part !== null).join(" ");
+  // The design's strip that asks for the report (12-map.js reportStrip): the crest and the two lights, an orange tile (it asks),
+  // its head, what the report brings, what it uses and what rests meanwhile, then Write it and Not yet.
   return (
     <div
       id={id}
-      className={`v4RepStrip v4RepStrip-${props.place} v4Highlight`}
+      className={`mp-strip crest lit m4RepStrip m4RepStrip-${props.place} v4Highlight`}
       role="group"
       aria-label={t(catalog, "v4.rail.writeReport")}
       aria-describedby={described}
       onKeyDown={onKeyDown}
       data-report-strip={props.place}
     >
-      <p id={`${id}-covers`} className="v4RepStripLine">
+      {/* The group's name already says it to a screen reader; this is its visible head. */}
+      <div className="mp-tHead" aria-hidden="true"><Tile icon="doc" kind="ask" /><p className="b">{t(catalog, "v4.rail.writeReport")}</p></div>
+      <p id={`${id}-covers`} className="sm t2 m4RepStripLine">
         {t(catalog, props.hasDigs ? "v4.reportStrip.covers" : "v4.reportStrip.coversNoDigs")}
       </p>
-      {props.sharePercent === null ? null : (
-        <p id={`${id}-share`} className="v4RepStripLine" data-report-share="">
-          {t(catalog, "v4.reportStrip.share", { percent: props.sharePercent })}
-        </p>
-      )}
-      <p id={`${id}-rest`} className="v4RepStripLine v4Muted">{t(catalog, "v4.reportStrip.digsWait")}</p>
+      <p className="sm t2 m4RepStripLine">
+        {props.sharePercent === null ? null : (
+          <><span id={`${id}-share`} data-report-share="">{t(catalog, "v4.reportStrip.share", { percent: props.sharePercent })}</span>{" "}</>
+        )}
+        <span id={`${id}-rest`}>{t(catalog, "v4.reportStrip.digsWait")}</span>
+      </p>
       <V4ReportDigWait runId={props.rootRunId} catalog={catalog} />
       {/* Task 56c: while the report waits for the reset, when it can start, in place of "We couldn't confirm" (never with it). */}
       {waits !== null ? (
-        <p id={waitsId} className="v4RepStripLine v4RepStripNote" role={props.note === "WAITS" ? "alert" : undefined} data-report-waits="">{waits}</p>
+        <p id={waitsId} className="sm b m4RepStripLine m4RepStripNote" role={props.note === "WAITS" ? "alert" : undefined} data-report-waits="">{waits}</p>
       ) : props.note === null ? null : (
-        <p className="v4RepStripLine v4RepStripNote" role="alert">{t(catalog, "v4.investigation.startUnconfirmed")}</p>
+        <p className="err m4RepStripLine m4RepStripNote" role="alert"><I.warn /><span>{t(catalog, "v4.investigation.startUnconfirmed")}</span></p>
       )}
       {/* report-f15 / ACCESS-1: right above Write it, so it is in view where focus lands (the phone's stack is short). */}
       {props.publicLine ? (
-        <p id={`${id}-public`} className="v4RepStripLine v4RepStripPublic" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
+        <p id={`${id}-public`} className="sm t2 m4RepStripLine m4RepStripPublic" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
       ) : null}
-      <div className="v4RepStripActions">
+      <div className="row g8 m4RepStripActions">
         {/* ACCESS-6: both stay focusable while the press is on its way (up to a dig's Undo window), so Esc still reaches the
             strip and focus is never lost; a press meanwhile does nothing. */}
         {/* Task 56c: while the report waits, Write it stays here, greyed (journey-f14); a press shows the line again and sends nothing. */}
         <button
           ref={writeRef}
           type="button"
-          className={`v4Btn v4BtnPrimary v4RepStripWrite${waits === null ? "" : " v4DigWaiting"}`}
+          className={`btn sm m4RepStripWrite${waits === null ? "" : " off mp-offKeep m4DigWaiting"}`}
           aria-disabled={props.busy || waits !== null ? "true" : undefined}
           aria-busy={props.busy}
           aria-describedby={waits === null ? undefined : waitsId}
@@ -146,7 +151,7 @@ export function V4ReportStrip(props: V4ReportStripProps) {
         >
           {t(catalog, props.note === "TRY_AGAIN" ? "v4.common.retry" : "v4.reportStrip.write")}
         </button>
-        <button type="button" className="v4Link v4RepStripNotYet" aria-disabled={props.busy ? "true" : undefined}
+        <button type="button" className="btn out sm m4RepStripNotYet" aria-disabled={props.busy ? "true" : undefined}
           onClick={() => { if (!props.busy) props.onNotYet(); }}>
           {t(catalog, "v4.reportStrip.notYet")}
         </button>
@@ -425,7 +430,7 @@ function WaitLine({ waiting, dig, language, catalog, locale }: Readonly<{
   const line = reportWaitLineOf(waiting, dig, catalog, locale);
   const lang = language === null || language.trim().length === 0 || language === "und" ? undefined : language;
   return (
-    <p className="v4DebReportWaitLine">
+    <p className="sm t2 m4DebReportWaitLine">
       {line.kind === "NAMED" ? <>{line.before}<span data-ai-generated="true" dir="auto" lang={lang}>{line.dig}</span>{line.after}</> : line.text}
     </p>
   );
@@ -452,14 +457,14 @@ export function V4ReportWait(props: V4ReportWaitProps) {
   return (
     <section
       ref={ref}
-      className="v4DebReportWait"
+      className="stack g8 mp-repWait m4DebReportWait"
       aria-labelledby="v4-deb-report-wait"
       tabIndex={-1}
       data-report-wait={stage.kind}
       onFocus={handOff.onFocus}
       onBlur={handOff.onBlur}
     >
-      <p id="v4-deb-report-wait" className="v4Eyebrow">{t(catalog, "v4.rail.stepReport")}</p>
+      <p id="v4-deb-report-wait" className="sm b m4Eyebrow">{t(catalog, "v4.rail.stepReport")}</p>
       <V4WaitCard
         variant="inline"
         state={state}
@@ -471,16 +476,16 @@ export function V4ReportWait(props: V4ReportWaitProps) {
         locale={locale}
       >
         {stage.kind === "WAITING_DIGS" ? <WaitLine waiting={stage.waitingForDigs} dig={props.waitingDig ?? null} language={props.waitingDigLanguage ?? null} catalog={catalog} locale={locale} /> : null}
-        {stage.kind === "FAILED" ? <p className="v4DebReportWaitLine">{t(catalog, "v4.investigation.failed")}</p> : null}
+        {stage.kind === "FAILED" ? <p className="sm t2 m4DebReportWaitLine">{t(catalog, "v4.investigation.failed")}</p> : null}
         {stage.kind === "WRITING" && slow ? (
-          <div className="v4DebReportWaitSlow" data-report-slow="">
-            <p className="v4DebReportWaitLine">{t(catalog, "v4.investigation.slow")}</p>
-            <button type="button" className="v4Link v4DebReportWaitCheck" onClick={props.onTryNow}>
+          <div className="row g8 m4DebReportWaitSlow" data-report-slow="">
+            <p className="sm t2 m4DebReportWaitLine">{t(catalog, "v4.investigation.slow")}</p>
+            <button type="button" className="link sm m4DebReportWaitCheck" onClick={props.onTryNow}>
               {t(catalog, "v4.investigation.checkAgain")}
             </button>
           </div>
         ) : null}
-        {rests ? <p className="v4DebReportWaitLine v4Muted" data-dig-rest="">{t(catalog, "v4.reportWait.digsRest")}</p> : null}
+        {rests ? <p className="sm mut m4DebReportWaitLine" data-dig-rest="">{t(catalog, "v4.reportWait.digsRest")}</p> : null}
       </V4WaitCard>
     </section>
   );

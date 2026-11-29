@@ -79,9 +79,25 @@ async function renderPricing(searchParams?: Record<string, string | string[]>): 
   const page = await PricingPage(searchParams === undefined ? {} : { searchParams: Promise.resolve(searchParams) });
   return new JSDOM(renderToStaticMarkup(page)).window.document;
 }
-const paidCards = (document: Document) => ["PLUS", "PRO", "MAX"].map((id) => document.querySelector(`[data-plan="${id}"]`)!);
-/** The small line right under a card's price: our price and the tax apart, or that no tax is added. */
-const taxLine = (card: Element | null) => card?.querySelector(".pricingPrice + .pricingNote") ?? null;
+/**
+ * The design (45-plans.js Pricing): the paid plan is one slab with three sizes to pick (`.pl-tile[data-plan]`, a radio
+ * each); what a size changes (its quota line, our price and the tax apart, its button) is written once per size in
+ * `.pl-v-<id>`; Free is the strip under the slab (`article[data-plan="FREE"]`).
+ */
+const PAID = ["PLUS", "PRO", "MAX"] as const;
+const tile = (document: Document, id: string) => document.querySelector(`.pl-tile[data-plan="${id}"]`);
+const paidCards = (document: Document) => PAID.map((id) => tile(document, id)!);
+/** What the size changes: its quota line, its split line and its button. */
+const detail = (document: Document, id: string) => [...document.querySelectorAll(`.pl-v-${id}`)];
+const detailText = (document: Document, id: string) => detail(document, id).map((part) => part.textContent).join(" ");
+/** A size's price as the tile sets it: the amount large and the words under it ("$21.25" and "a month"). */
+const price = (card: Element | null) => {
+  const amount = card?.querySelector(".pl-tAmt")?.textContent;
+  return amount === undefined ? null : `${amount} ${card?.querySelector(".pl-tPer")?.textContent ?? ""}`.trim();
+};
+/** The small line under a size's quota while it is picked: our price and the tax apart, or that no tax is added. */
+const taxLine = (document: Document, id: string) => document.querySelector(`.pl-v-${id} .pl-split`);
+const choose = (document: Document, id: string) => document.querySelector<HTMLAnchorElement>(`.pl-v-${id} a.pl-go`);
 
 describe("P18 /pricing", () => {
   beforeEach(() => {
@@ -97,7 +113,7 @@ describe("P18 /pricing", () => {
     mocks.getBillingPlans.mockResolvedValue(ROMANIA);
     const document = await renderPricing();
     expect(mocks.client.mock.calls.at(-1)?.[1]).toBe(token);
-    expect(document.querySelector('[data-plan="PLUS"] .pricingPrice')?.textContent).toBe(`${formatMoney("en", "121.00", "RON")} a month`);
+    expect(price(tile(document, "PLUS"))).toBe(`${formatMoney("en", "121.00", "RON")} a month`);
   });
 
   it("asks with no session when signed out, and when the cookie is not a session", async () => {
@@ -112,21 +128,29 @@ describe("P18 /pricing", () => {
   it("shows the four plans in price order with prices, the quota as a multiple, and the right next step", async () => {
     mocks.getBillingPlans.mockResolvedValue(TEXAS);
     const document = await renderPricing();
+    // The design: the three paid sizes on the slab, in price order, then Free under it.
     const cards = [...document.querySelectorAll("[data-plan]")];
-    expect(cards.map((card) => card.getAttribute("data-plan"))).toEqual(["FREE", "PLUS", "PRO", "MAX"]);
-    const plus = document.querySelector('[data-plan="PLUS"]')!;
-    // The total a month comes first, in the large price line: the price the buyer pays, with the place's tax in it.
-    // Right under it, smaller: our price and that tax apart, with the rate and the place.
-    expect(plus.querySelector(".pricingPrice")?.textContent).toBe("$21.25 a month");
-    expect(taxLine(plus)?.textContent).toBe("$20.00 + $1.25 Sales tax (6.25%, United States)");
-    const pro = document.querySelector('[data-plan="PRO"]');
-    expect(pro?.querySelector(".pricingPrice")?.textContent).toBe("$53.13 a month");
-    expect(taxLine(pro)?.textContent).toBe("$50.00 + $3.13 Sales tax (6.25%, United States)");
-    expect(plus.textContent).toContain("The Plus quota");
-    expect(plus.querySelector("a")?.getAttribute("href")).toBe("/checkout?plan=PLUS");
-    expect(plus.querySelector("a")?.textContent).toBe("Choose Plus");
-    expect(document.querySelector('[data-plan="PRO"]')?.textContent).toContain("3× the Plus quota");
-    expect(document.querySelector('[data-plan="MAX"]')?.textContent).toContain("15× the Plus quota");
+    expect(cards.map((card) => card.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX", "FREE"]);
+    // The sizes are one radio group, named, with the middle one picked when the page arrives.
+    const group = document.querySelector('[role="radiogroup"]')!;
+    expect(group.getAttribute("aria-label")).toBe(billingEnglish["billing.pricing.paidPlans"]);
+    expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => [radio.value, radio.checked]))
+      .toEqual([["PLUS", false], ["PRO", true], ["MAX", false]]);
+    const plus = tile(document, "PLUS")!;
+    // The total a month comes first, in the large price: the price the buyer pays, with the place's tax in it.
+    // With the size picked, smaller: our price and that tax apart, with the rate and the place.
+    expect(price(plus)).toBe("$21.25 a month");
+    expect(taxLine(document, "PLUS")?.textContent).toBe("$20.00 + $1.25 Sales tax (6.25%, United States)");
+    expect(price(tile(document, "PRO"))).toBe("$53.13 a month");
+    expect(taxLine(document, "PRO")?.textContent).toBe("$50.00 + $3.13 Sales tax (6.25%, United States)");
+    expect(detailText(document, "PLUS")).toContain("The Plus quota");
+    expect(choose(document, "PLUS")?.getAttribute("href")).toBe("/checkout?plan=PLUS");
+    expect(choose(document, "PLUS")?.textContent).toBe("Choose Plus");
+    expect(detailText(document, "PRO")).toContain("3× the Plus quota");
+    expect(detailText(document, "MAX")).toContain("15× the Plus quota");
+    // One quota bar is one Plus quota: each size hands the meter its multiple.
+    const tray = document.querySelector<HTMLElement>("[data-pricing-cards]")!;
+    expect(["PLUS", "PRO", "MAX"].map((id) => tray.style.getPropertyValue(`--pl-n-${id}`))).toEqual(["1", "3", "15"]);
     const free = document.querySelector('[data-plan="FREE"]')!;
     expect(free.textContent).toContain("A small monthly quota");
     expect(free.querySelector("a")?.getAttribute("href")).toBe("/sign-up");
@@ -138,12 +162,12 @@ describe("P18 /pricing", () => {
   it("shows the prices in the currency the place pays in, with the note under the cards (spec 2026-10-05 §2.16.1)", async () => {
     mocks.getBillingPlans.mockResolvedValue(ROMANIA);
     const document = await renderPricing();
-    const plus = document.querySelector('[data-plan="PLUS"]')!;
-    expect(plus.querySelector(".pricingPrice")?.textContent).toBe(`${formatMoney("en", "121.00", "RON")} a month`);
-    expect(taxLine(plus)?.textContent)
+    const plus = tile(document, "PLUS")!;
+    expect(price(plus)).toBe(`${formatMoney("en", "121.00", "RON")} a month`);
+    expect(taxLine(document, "PLUS")?.textContent)
       .toBe(`${formatMoney("en", "100.00", "RON")} + ${formatMoney("en", "21.00", "RON")} VAT (21%, Romania)`);
-    expect(plus.textContent).not.toContain("$");
-    expect(document.querySelector('[data-plan="PRO"]')?.textContent).toContain(formatMoney("en", "302.50", "RON"));
+    expect(`${plus.textContent} ${detailText(document, "PLUS")}`).not.toContain("$");
+    expect(tile(document, "PRO")?.textContent).toContain(formatMoney("en", "302.50", "RON"));
     expect(document.body.textContent).toContain(CURRENCY_NOTE);
     // The note follows the cards.
     const cards = document.querySelector("[data-pricing-cards]")!;
@@ -153,23 +177,22 @@ describe("P18 /pricing", () => {
   it("shows every paid price as the total with the tax in it, and our price and that tax apart under it (Terms §12)", async () => {
     mocks.getBillingPlans.mockResolvedValue(GERMANY);
     const document = await renderPricing();
-    const plus = document.querySelector('[data-plan="PLUS"]')!;
-    // The price the buyer pays comes first, in the large price line.
-    expect(plus.querySelector(".pricingPrice")?.textContent).toBe("€23.80 a month");
-    // The very next line, in the small note style: our price and the tax on it apart, with the rate and the country.
-    const split = plus.querySelector(".pricingPrice")?.nextElementSibling;
-    expect(split?.className).toBe("pricingNote");
+    const plus = tile(document, "PLUS")!;
+    // The price the buyer pays comes first, in the large price.
+    expect(price(plus)).toBe("€23.80 a month");
+    // Under the size's quota, in the small split style: our price and the tax on it apart, with the rate and the country.
+    const split = taxLine(document, "PLUS");
+    expect(split?.className).toBe("pl-split");
+    expect(split?.previousElementSibling?.className).toBe("pl-q");
     expect(split?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
-    const pro = document.querySelector('[data-plan="PRO"]');
-    expect(pro?.querySelector(".pricingPrice")?.textContent).toBe("€59.50 a month");
-    expect(taxLine(pro)?.textContent).toBe("€50.00 + €9.50 MwSt. (19%, Germany)");
-    const max = document.querySelector('[data-plan="MAX"]');
-    expect(max?.querySelector(".pricingPrice")?.textContent).toBe("€238.00 a month");
-    expect(taxLine(max)?.textContent).toBe("€200.00 + €38.00 MwSt. (19%, Germany)");
+    expect(price(tile(document, "PRO"))).toBe("€59.50 a month");
+    expect(taxLine(document, "PRO")?.textContent).toBe("€50.00 + €9.50 MwSt. (19%, Germany)");
+    expect(price(tile(document, "MAX"))).toBe("€238.00 a month");
+    expect(taxLine(document, "MAX")?.textContent).toBe("€200.00 + €38.00 MwSt. (19%, Germany)");
     // The free plan has no tax line at all.
     const free = document.querySelector('[data-plan="FREE"]')!;
     expect(free.textContent).not.toMatch(/MwSt\.|No tax added|\+/u);
-    expect(taxLine(free)).toBeNull();
+    expect(free.querySelector(".pl-split")).toBeNull();
     expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxQuestionIncluded"]);
     expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxAnswerIncluded"]);
     // The place form (sign-up's region picker) shows the country the cards are priced for, and asks no postal code
@@ -181,26 +204,24 @@ describe("P18 /pricing", () => {
     expect(document.querySelector("[data-pricing-place]")?.getAttribute("action")).toBe("/pricing");
     // A fractional rate keeps its decimals, as the checkout's tax label does.
     mocks.getBillingPlans.mockResolvedValue({ ...GERMANY, tax: { ...GERMANY.tax!, tax_rate_bp: 887.5 } });
-    expect(taxLine((await renderPricing()).querySelector('[data-plan="PLUS"]'))?.textContent)
-      .toBe("€20.00 + €3.80 MwSt. (8.875%, Germany)");
+    expect(taxLine(await renderPricing(), "PLUS")?.textContent).toBe("€20.00 + €3.80 MwSt. (8.875%, Germany)");
     // A total that cannot be split (below its net: never one the API sends) is shown alone, and never the price
     // before tax.
     mocks.getBillingPlans.mockResolvedValue(answer("EUR", GERMANY.place, GERMANY.tax,
       { FREE: "0.00", PLUS: "19.00", PRO: "59.50", MAX: "238.00" }));
-    const unsplit = (await renderPricing()).querySelector('[data-plan="PLUS"]')!;
-    expect(unsplit.querySelector(".pricingPrice")?.textContent).toBe("€19.00 a month");
-    expect(taxLine(unsplit)).toBeNull();
-    expect(unsplit.textContent).not.toContain("€20.00");
+    const unsplitPage = await renderPricing();
+    expect(price(tile(unsplitPage, "PLUS"))).toBe("€19.00 a month");
+    expect(taxLine(unsplitPage, "PLUS")).toBeNull();
+    expect(`${tile(unsplitPage, "PLUS")?.textContent} ${detailText(unsplitPage, "PLUS")}`).not.toContain("€20.00");
   });
 
   it("says no tax is added where the place adds none", async () => {
     mocks.getBillingPlans.mockResolvedValue(SWITZERLAND);
     const document = await renderPricing();
-    const plus = document.querySelector('[data-plan="PLUS"]')!;
-    expect(plus.querySelector(".pricingPrice")?.textContent).toBe("$20.00 a month");
-    expect(taxLine(plus)?.textContent).toBe("No tax added (Switzerland)");
+    expect(price(tile(document, "PLUS"))).toBe("$20.00 a month");
+    expect(taxLine(document, "PLUS")?.textContent).toBe("No tax added (Switzerland)");
     // No tax to show apart.
-    expect(plus.textContent).not.toContain("+");
+    expect(detailText(document, "PLUS")).not.toContain("+");
     expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxAnswerNoTax"]);
     expect(document.body.textContent).not.toContain(billingEnglish["billing.pricing.faqTaxAnswerIncluded"]);
   });
@@ -218,12 +239,16 @@ describe("P18 /pricing", () => {
     for (const [plans, prompt] of cases) {
       mocks.getBillingPlans.mockResolvedValue(plans);
       const document = await renderPricing();
-      for (const card of paidCards(document)) {
-        expect(card.textContent, prompt).toContain(prompt);
-        expect(card.textContent, prompt).not.toMatch(/\$|€|RON|a month|\+|No tax added/u);
+      // One sentence on the slab says what the price still needs, in place of any figure.
+      expect(document.querySelector(".slab .pl-need")?.textContent, prompt).toBe(prompt);
+      for (const id of PAID) {
+        const card = tile(document, id)!;
+        expect(card.querySelector(".pl-tAmt"), prompt).toBeNull();
+        expect(`${card.textContent} ${detailText(document, id)}`, prompt).not.toMatch(/\$|€|RON|a month|\+|No tax added/u);
         // The way to each plan stays.
-        expect(card.querySelector("a")?.getAttribute("href")).toMatch(/^\/checkout\?plan=/u);
+        expect(choose(document, id)?.getAttribute("href")).toBe(`/checkout?plan=${id}`);
       }
+      expect(paidCards(document)).toHaveLength(3);
       // Free costs nothing anywhere, so it keeps its price.
       expect(document.querySelector('[data-plan="FREE"]')?.textContent).toContain("0.00 a month");
       expect(document.body.textContent, prompt).toContain(billingEnglish["billing.pricing.faqTaxAnswerChoose"]);
@@ -278,7 +303,8 @@ describe("P18 /pricing", () => {
     mocks.getBillingPlans.mockResolvedValue(GERMANY);
     const document = await renderPricing();
     const faq = document.querySelector(".pricingFaq")!;
-    const questions = [...faq.querySelectorAll("h3")].map((question) => question.textContent);
+    // The questions are folds (the design's k.fold): the question is the fold's button, and this one is open.
+    const questions = [...faq.querySelectorAll(".foldH")].map((question) => question.textContent);
     expect(questions.indexOf(billingEnglish["billing.pricing.faqWithdrawQuestion"]))
       .toBe(questions.indexOf(billingEnglish["billing.pricing.faqCancelQuestion"]) + 1);
     expect(billingEnglish["billing.pricing.faqWithdrawQuestion"]).toBe("Can I withdraw after I subscribe?");
@@ -287,6 +313,7 @@ describe("P18 /pricing", () => {
       + " in Settings, under Subscription, press “Withdraw from contract here”. You get back the price minus the share of the"
       + " plan's credit you have used.");
     expect(faq.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
+    expect(answer.closest(".fold")?.querySelector(".foldH")?.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("never shows a dollar amount of AI credit", async () => {
@@ -313,9 +340,8 @@ describe("P18 /pricing", () => {
     const document = await renderPricing();
     expect(document.querySelector("h1")?.textContent).not.toBe("Choose how much you debate");
     expect(document.body.textContent).toContain(billingRomanian["billing.pricing.currencyNote"]);
-    const plus = document.querySelector('[data-plan="PLUS"]')!;
-    expect(plus.querySelector(".pricingPrice")?.textContent).toBe(`${formatMoney("ro", "121.00", "RON")} pe lună`);
-    expect(taxLine(plus)?.textContent)
+    expect(price(tile(document, "PLUS"))).toBe(`${formatMoney("ro", "121.00", "RON")} pe lună`);
+    expect(taxLine(document, "PLUS")?.textContent)
       .toBe(`${formatMoney("ro", "100.00", "RON")} + ${formatMoney("ro", "21.00", "RON")} VAT (21%, România)`);
     expect(document.body.textContent).toContain(billingRomanian["billing.pricing.faqTaxAnswerIncluded"]);
     expect(document.querySelector('label[for="pricing-region-trigger"]')?.textContent).toBe(billingRomanian["billing.checkout.country"]);

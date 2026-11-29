@@ -9,6 +9,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { classifyRequestFailure, requestFailureMessage } from "@/lib/v3/requestFailure";
 import { useSensitiveDataConsent } from "@/components/SensitiveDataConsent";
 import { isCrisisSupportRefusal, useCrisisSupport } from "@/components/CrisisSupport";
+import { I, Tile } from "@/components/ui/kit";
 
 /* The composer asks with /new's Free defaults; the room depends on the ask's settings. */
 const COMPOSER_ROOM_QUERY: AskRoomQuery = Object.freeze({ plan_tier: "free", composition_budget_tier: "low", depth: 2 });
@@ -109,13 +110,17 @@ export function LibraryComposer({
     setBusy(false);
   }
 
+  // The redesign (build/app/screens/20-lists-report.js, the library's box): the box wears the crest and the two lights,
+  // the question is typed on its first line, the hint and Next sit under it. Next keeps its real `disabled` and wears the
+  // design's switched-off look. What the box has to say (the room, today's limit, a declined consent) follows it.
+  const off = !ready || busy || (room?.room === "ALREADY_WAITING" && !crisis.flags(topic));
   return (
-    <div className="libComposer">
-      <div className="libComposerCore">
+    <>
+      <section className="lb-comp lit crest" data-support-primary-control id="start-a-debate" aria-label={t(catalog, "home.startDebateLabel")}>
+        <label className="sr" htmlFor="library-claim">{t(catalog, "home.debateClaim")}</label>
         <textarea
           id="library-claim"
-          className="libComposerInput"
-          aria-label={t(catalog, "home.debateClaim")}
+          className="lb-ta q"
           ref={claimRef}
           rows={1}
           value={topic}
@@ -132,21 +137,20 @@ export function LibraryComposer({
           }}
           placeholder={t(catalog, "home.claimPlaceholder")}
         />
-        <div className="libComposerFoot">
-          <p className="libComposerHint">{t(catalog, "home.composerHint")}</p>
-          <span className="libComposerSpacer" aria-hidden />
-          <button type="button" className="libStart" onClick={start} disabled={!ready || busy || (room?.room === "ALREADY_WAITING" && !crisis.flags(topic))}>
-            {t(catalog, busy ? "home.starting" : "home.startDebate")} <span aria-hidden>→</span>
+        <div className="lb-foot">
+          <span className="lb-hint"><Tile icon="map" kind="tell" size="sm" /><span className="sm t2">{t(catalog, "home.composerHint")}</span></span>
+          <button type="button" className={off ? "btn off" : "btn"} data-library-start="" onClick={start} disabled={off} aria-busy={busy ? "true" : undefined}>
+            {t(catalog, busy ? "home.starting" : "home.startDebate")}
           </button>
         </div>
-        <RoomNotice room={room} catalog={roomCatalog} locale={locale} />
-        {error ? <div className="error" role="alert" style={{ marginTop: 12 }}>{error}</div> : null}
-        {consent.declined ? (
-          <p className="sensitiveConsentDeclined" role="status">{t(catalog, "home.sensitiveConsent.declined")}</p>
-        ) : null}
-      </div>
+      </section>
+      <RoomNotice room={room} catalog={roomCatalog} locale={locale} />
+      {error ? <p className="err" role="alert" data-library-error=""><I.warn /><span>{error}</span></p> : null}
+      {consent.declined ? (
+        <p className="sm t2" role="status" data-library-declined="">{t(catalog, "home.sensitiveConsent.declined")}</p>
+      ) : null}
       {consent.dialog}
       {crisis.dialog}
-    </div>
+    </>
   );
 }

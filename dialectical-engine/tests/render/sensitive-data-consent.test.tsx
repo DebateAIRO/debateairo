@@ -88,8 +88,8 @@ async function click(element: Element | null): Promise<void> {
 }
 
 const dialog = () => document.querySelector("[data-dialog='sensitive-data-consent']");
-const agreeButton = () => dialog()?.querySelector<HTMLButtonElement>(".policyPrimary") ?? null;
-const declineButton = () => dialog()?.querySelector<HTMLButtonElement>(".sensitiveConsentDecline") ?? null;
+const agreeButton = () => dialog()?.querySelector<HTMLButtonElement>('[data-part="agree"]') ?? null;
+const declineButton = () => dialog()?.querySelector<HTMLButtonElement>('[data-part="decline"]') ?? null;
 
 async function startFromHome(locale = "en"): Promise<HTMLElement> {
   const catalog = Object.freeze({ ...catalogue(locale, "home"), ...catalogue(locale, "chrome") });
@@ -97,7 +97,7 @@ async function startFromHome(locale = "en"): Promise<HTMLElement> {
     <LibraryComposer catalog={catalog} newDebateCatalog={catalogue(locale, "newDebate")} locale={locale} />
   );
   await type(container.querySelector<HTMLTextAreaElement>("#library-claim")!, QUESTION);
-  await click(container.querySelector(".libStart"));
+  await click(container.querySelector("[data-library-start]"));
   return container;
 }
 
@@ -144,16 +144,16 @@ describe("the home composer asks before the first debate", () => {
     expect(mocks.giveSensitiveDataConsent).not.toHaveBeenCalled();
     expect(mocks.createDebate).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
-    expect(container.querySelector(".sensitiveConsentDeclined")?.textContent)
+    expect(container.querySelector("[data-library-declined]")?.textContent)
       .toBe(HOME_EN["home.sensitiveConsent.declined"]);
     expect(container.querySelector<HTMLTextAreaElement>("#library-claim")?.value).toBe(QUESTION);
-    expect(container.querySelector<HTMLButtonElement>(".libStart")?.disabled).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>("[data-library-start]")?.disabled).toBe(false);
   });
 
   it("asks again on the next attempt after a decline", async () => {
     const container = await startFromHome();
     await click(declineButton());
-    await click(container.querySelector(".libStart"));
+    await click(container.querySelector("[data-library-start]"));
     expect(dialog()).not.toBeNull();
   });
 

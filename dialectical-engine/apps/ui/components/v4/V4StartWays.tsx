@@ -2,9 +2,11 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { StartCard } from "@debateai/contract";
+import { I, Tile } from "@/components/ui/kit";
 import { t } from "@/lib/i18n/translate";
 import type { PathPlan, PathPlanAction, PathPlanRefusal } from "@/lib/v4/pathPlan";
 import type { StartFullRequest } from "./V4StartCard";
+import { plusWords } from "./V4StartMore";
 import type { StartPlanProps } from "./V4StartRow";
 
 /*
@@ -118,25 +120,27 @@ export function V4StartWays(props: V4StartWaysProps) {
     const buttons: ReactNode[] = [];
     if (listed === null && fitsAt >= 0) {
       buttons.push(
-        <button key="into" type="button" className="v4Btn" onClick={(event) => use(card, card.fits_path_ref, event.currentTarget)}>
+        <button key="into" type="button" className="btn out sm" onClick={(event) => use(card, card.fits_path_ref, event.currentTarget)}>
           {t(catalog, "v4.start.ways.addTo", { n: fitsAt + 1 })}
         </button>,
-        <button key="own" type="button" className="v4Btn" onClick={(event) => use(card, null, event.currentTarget)}>{t(catalog, "v4.start.ways.addAsPath")}</button>
+        <button key="own" type="button" className="btn out sm" onClick={(event) => use(card, null, event.currentTarget)}>{t(catalog, "v4.start.ways.addAsPath")}</button>
       );
     } else if (listed === null) {
-      buttons.push(<button key="look" type="button" className="v4Btn" onClick={(event) => use(card, null, event.currentTarget)}>{t(catalog, "v4.start.lookInto")}</button>);
+      buttons.push(<button key="look" type="button" className="btn out sm" onClick={(event) => use(card, null, event.currentTarget)}><I.plus />{plusWords(t(catalog, "v4.start.lookInto"))}</button>);
     }
     if (offerMine) {
-      buttons.push(<button key="mine" type="button" className="v4Btn" onClick={() => makeMine(card)}>{t(catalog, "v4.start.ways.makeMine")}</button>);
+      buttons.push(<button key="mine" type="button" className="btn out sm" onClick={() => makeMine(card)}>{t(catalog, "v4.start.ways.makeMine")}</button>);
     }
     return (
-      <li key={card.card_id} className="v4StartWay" data-card-id={card.card_id}>
-        <p className="v4StartWayKind">{kind}</p>
-        <p className="v4StartWaySentence" dir="auto" data-ai-generated="true">{startWaySentence(card.sentence, kind)}</p>
+      <li key={card.card_id} className="fact ap-altC a4StartWay" data-card-id={card.card_id}>
+        <Tile icon={card.kind === "OTHER_READING" ? "refresh" : "plus"} kind="tell" size="sm" />
+        <div>
+        <span className="sm mut a4StartWayKind">{kind}</span>
+        <p className="a4StartWaySentence" dir="auto" data-ai-generated="true">{startWaySentence(card.sentence, kind)}</p>
         {listed === null ? null : (
           <p
             ref={(element) => { if (element === null) addedLines.current.delete(card.card_id); else addedLines.current.set(card.card_id, element); }}
-            className="v4StartWayAdded"
+            className="sm b a4StartWayAdded"
             tabIndex={-1}
           >
             {listed.alone ? t(catalog, "v4.start.added.asPath") : t(catalog, "v4.start.added.to", { n: listed.at + 1 })}
@@ -145,14 +149,14 @@ export function V4StartWays(props: V4StartWaysProps) {
         {swapped ? (
           <p
             ref={(element) => { if (element === null) swappedLines.current.delete(card.card_id); else swappedLines.current.set(card.card_id, element); }}
-            className="v4StartWaySwapped"
+            className="sm b a4StartWaySwapped"
             tabIndex={-1}
           >
             {keptAt === null ? t(catalog, "v4.start.ways.swappedNow") : t(catalog, "v4.start.ways.swapped", { n: keptAt + 1 })}
           </p>
         ) : null}
-        {buttons.length === 0 ? null : <div className="v4StartWayActions">{buttons}</div>}
-        {noRoom === card.card_id && !swapped ? <p className="v4StartWayNoRoom" role="status">{t(catalog, "v4.start.ways.noRoom")}</p> : null}
+        {buttons.length === 0 ? null : <div className="row g8 a4StartWayActions">{buttons}</div>}
+        {noRoom === card.card_id && !swapped ? <p className="sm t2 a4StartWayNoRoom" role="status">{t(catalog, "v4.start.ways.noRoom")}</p> : null}
         {full === card.card_id && listed === null && listFull && props.fullChoice !== undefined ? props.fullChoice({
           make: (target) => ({ type: "USE_CARD", cardId: card.card_id, ...target }),
           listed: (after) => cardOnList(after, card.card_id) !== null,
@@ -166,16 +170,20 @@ export function V4StartWays(props: V4StartWaysProps) {
             if (fullFrom.current?.isConnected === true) fullFrom.current.focus();
           }
         }) : null}
+        </div>
       </li>
     );
   };
 
   return (
-    <section className="v4StartWaysBlock" aria-labelledby={titleId}>
-      <h3 id={titleId} className="v4StartWaysTitle">{t(catalog, "v4.start.ways.title")}</h3>
+    // The redesign (10-ask.js AskPaths): after a dashed hairline, "Another way to see it" and its cards side by side, each a
+    // small fact with a blue tile, its kind, the AI's sentence and the one thing it offers.
+    <section className="stack g12 a4StartWaysBlock" aria-labelledby={titleId}>
+      <hr className="hr dash" />
+      <h3 id={titleId} className="b a4StartWaysTitle">{t(catalog, "v4.start.ways.title")}</h3>
       {/* Keyboard audit 2026-11-12 (V4A-20): on a phone the cards always run past the screen (85% each), and a card already
           used may have no button; the row is then a Tab stop of its own, so the arrow keys scroll it. A computer's cards fit. */}
-      <ul className="v4StartWays" {...(props.narrow ? { tabIndex: 0, "aria-labelledby": titleId } : {})}>{plan.cards.map(way)}</ul>
+      <ul className="ap-alt a4StartWays" {...(props.narrow ? { tabIndex: 0, "aria-labelledby": titleId } : {})}>{plan.cards.map(way)}</ul>
     </section>
   );
 }

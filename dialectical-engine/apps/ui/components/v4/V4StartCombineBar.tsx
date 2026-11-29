@@ -47,7 +47,7 @@ function freesLine(catalog: MessageCatalog, locale: string, share: StartPlanProp
   return (
     <>
       {line.slice(0, at)}
-      <span className="v4ShareChange" dir="ltr">{mark}</span>
+      <span className="a4ShareChange" dir="ltr">{mark}</span>
       {line.slice(at + mark.length)}
     </>
   );
@@ -61,7 +61,7 @@ export function V4StartCombineBar(props: StartPlanProps) {
   const ticked = pickedPaths(plan);
   const cancel = (): void => {
     dispatch({ type: "CLEAR_SELECTION" });
-    document.querySelector<HTMLElement>(".v4StartList .v4StartRowButton")?.focus();
+    document.querySelector<HTMLElement>(".a4StartList .a4StartRowButton")?.focus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "Escape") return;
@@ -85,17 +85,19 @@ export function V4StartCombineBar(props: StartPlanProps) {
         onRefusal(refusal, action);
         return;
       }
-      document.querySelectorAll<HTMLElement>(".v4StartList .v4StartRowButton")[at]?.focus();
+      document.querySelectorAll<HTMLElement>(".a4StartList .a4StartRowButton")[at]?.focus();
     };
     return (
-      <div className="v4StartCombineBar v4StartCombineBar--ticked" onKeyDown={onKeyDown}>
-        <p className="v4StartCombineBarLine">
-          <b>{t(catalog, "v4.start.combinePicked", { count: ticked.length })}</b>
-          {freed === null ? null : <>{" · "}{freed}</>}
+      // The redesign: a dark line like the start bar's slab: what is picked and what combining frees, Combine and Keep apart.
+      <div className="slab row between g12 a4StartCombineBar a4StartCombineBar--ticked" style={{ padding: "14px 18px" }} onKeyDown={onKeyDown}>
+        <p className="row g12 a4StartCombineBarLine">
+          <span className="b">{t(catalog, "v4.start.combinePicked", { count: ticked.length })}</span>
+          {/* The space keeps the two parts two words for a screen reader; in the row it draws nothing. */}
+          {freed === null ? null : <>{" "}<span className="sm t2">{freed}</span></>}
         </p>
-        <div className="v4StartCombineBarActions">
-          <button type="button" className="v4Btn v4StartCombineBarGo" onClick={combine}>{t(catalog, "v4.start.suggest.combineButton")}</button>
-          <button type="button" className="v4Btn v4StartCombineBarCancel" onClick={cancel}>{t(catalog, "v4.start.suggest.keepApart")}</button>
+        <div className="row g8 a4StartCombineBarActions">
+          <button type="button" className="btn sm a4StartCombineBarGo" style={{ background: "var(--slab-ink)", color: "var(--slab)" }} onClick={combine}>{t(catalog, "v4.start.suggest.combineButton")}</button>
+          <button type="button" className="btn out sm a4StartCombineBarCancel" onClick={cancel}>{t(catalog, "v4.start.suggest.keepApart")}</button>
         </div>
       </div>
     );
@@ -104,14 +106,14 @@ export function V4StartCombineBar(props: StartPlanProps) {
   if (!isPicking(plan)) return null;
   const [before = "", after = ""] = t(catalog, "v4.start.combineWith.pick", { title: TITLE_MARK }).split(TITLE_MARK);
   return (
-    <div className="v4StartCombineBar" onKeyDown={onKeyDown}>
-      <p className="v4StartCombineBarPick">
+    <div className="slab row between g12 a4StartCombineBar" style={{ padding: "14px 18px" }} onKeyDown={onKeyDown}>
+      <p className="b a4StartCombineBarPick">
         {before}
         <span dir="auto" data-ai-generated={picked.ai ? "true" : undefined}>{picked.text}</span>
         {after}
       </p>
-      {frees === null ? null : <p className="v4StartCombineBarFrees">{frees}</p>}
-      <button type="button" className="v4Btn v4StartCombineBarCancel" onClick={cancel}>{t(catalog, "v4.start.combineWith.cancel")}</button>
+      {frees === null ? null : <p className="sm t2 a4StartCombineBarFrees">{frees}</p>}
+      <button type="button" className="btn out sm a4StartCombineBarCancel" onClick={cancel}>{t(catalog, "v4.start.combineWith.cancel")}</button>
     </div>
   );
 }

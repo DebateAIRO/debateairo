@@ -71,5 +71,12 @@
   "support.aiBanner": "Vastaukset ovat tekoälyn tuottamia ja koneellisesti luettavasti merkittyjä, ja ne voivat olla vääriä.",
   "support.cookiePreferences": "Tallentamamme evästeet",
   "support.recoverAccount": "Palauta tilisi",
-  "support.countryUnavailable": "Dialectical Engine ei ole vielä saatavilla maassasi."
+  "support.countryUnavailable": "Dialectical Engine ei ole vielä saatavilla maassasi.",
+  "support.docsGuide": "Dokumentaatio, tuoteopas",
+  "support.youAsked": "Kysyit:",
+  "support.viewSourceNamed": "Näytä lähde: {source}",
+  "support.helpUnavailableTitle": "Ohjesisältöä ei voitu ladata.",
+  "support.helpUnavailableText": "Lataa sivu uudelleen ja yritä uudestaan.",
+  "support.writing": "Vastausta kirjoitetaan",
+  "support.replyWaiting": "Vastaus odottaa"
 }

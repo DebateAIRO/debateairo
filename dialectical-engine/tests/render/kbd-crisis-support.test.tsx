@@ -105,7 +105,7 @@ async function escape(): Promise<void> {
 }
 
 const crisisDialog = () => document.querySelector("[data-dialog='crisis-support']");
-const backButton = () => crisisDialog()?.querySelector<HTMLButtonElement>(".crisisSupportBack");
+const backButton = () => crisisDialog()?.querySelector<HTMLButtonElement>("[data-part='back']");
 
 function expectFocusOn(element: Element | null): void {
   expect(element).not.toBeNull();
@@ -182,7 +182,7 @@ describe("keyboard: the crisis screen on the home composer", () => {
   it("opened after a refusal, \"Back to my question\" puts focus back in the question", async () => {
     mocks.validateSession.mockRejectedValue(crisisRefusal());
     const container = await mountHome(POLICY);
-    await press(container.querySelector(".libStart"));
+    await press(container.querySelector("[data-library-start]"));
     expect(crisisDialog(), "the screen is open").not.toBeNull();
     await press(backButton());
     expect(crisisDialog()).toBeNull();
@@ -191,7 +191,7 @@ describe("keyboard: the crisis screen on the home composer", () => {
 
   it("opened by the pre-check from Start, which stays enabled, closing returns to Start", async () => {
     const container = await mountHome(CRISIS);
-    const start = container.querySelector<HTMLButtonElement>(".libStart")!;
+    const start = container.querySelector<HTMLButtonElement>("[data-library-start]")!;
     await press(start);
     expect(crisisDialog(), "the screen is open").not.toBeNull();
     expect(start.disabled).toBe(false);

@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Інша відповідь…",
   "newDebate.askText.otherLabel": "Ваше власне додаткове уточнення",
   "newDebate.askText.matters": "Якщо відповіді тягнуть у різні боки, для мене найважливіше: {matters}",
-  "newDebate.freePublicNotice": "На безкоштовному плані ваше запитання та його дебати є публічними. Не вказуйте персональні дані."
+  "newDebate.freePublicNotice": "На безкоштовному плані ваше запитання та його дебати є публічними. Не вказуйте персональні дані.",
+  "newDebate.redirectingToLogIn": "Перехід до входу…",
+  "newDebate.continueToLogIn": "Перейти до входу"
 }

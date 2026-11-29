@@ -29,7 +29,7 @@ import { NUCLEAR_MENU, NUCLEAR_MENU_REV2, START_FIXTURE_QUESTION, TWO_PATH_MENU,
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 const PLUS: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] });
 const FREE: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [8, 12, 16] });
 
@@ -217,14 +217,14 @@ function planAfter(start: PathPlan, ...steps: ReadonlyArray<PathPlanAction | ((p
   }, start);
 }
 
-const card = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4StartCard");
+const card = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4StartCard");
 const cardText = (): string => card()?.textContent ?? "";
-const status = (): string => card()!.querySelector<HTMLElement>(".v4StartBandStatus")?.textContent ?? "";
-const spoken = (): string => card()!.querySelector<HTMLElement>(".v4StartSpoken")?.textContent ?? "";
-const places = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".v4StartPlace")];
-const rows = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".v4StartRow")];
-const rowButton = (n: number): HTMLButtonElement => rows()[n - 1]!.querySelector<HTMLButtonElement>(".v4StartRowButton")!;
-const notice = (): string | null => card()!.querySelector<HTMLElement>(".v4StartNotice p")?.textContent ?? null;
+const status = (): string => card()!.querySelector<HTMLElement>(".a4StartBandStatus")?.textContent ?? "";
+const spoken = (): string => card()!.querySelector<HTMLElement>(".a4StartSpoken")?.textContent ?? "";
+const places = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".a4StartPlace")];
+const rows = (): HTMLElement[] => [...card()!.querySelectorAll<HTMLElement>(".a4StartRow")];
+const rowButton = (n: number): HTMLButtonElement => rows()[n - 1]!.querySelector<HTMLButtonElement>(".a4StartRowButton")!;
+const notice = (): string | null => card()!.querySelector<HTMLElement>(".a4StartNotice p")?.textContent ?? null;
 /** Buttons on the card outside any ⋯ menu, by their visible words. */
 const buttons = (name: string): HTMLButtonElement[] =>
   [...host!.querySelectorAll<HTMLButtonElement>("button")].filter((one) => one.closest('[role="menu"]') === null && one.textContent?.trim() === name);
@@ -243,7 +243,7 @@ const rowMenu = async (n: number, item: string): Promise<void> => {
   expect(found, item).toBeDefined();
   await press(found!);
 };
-const ownField = (): HTMLTextAreaElement => card()!.querySelector<HTMLTextAreaElement>(".v4StartOwnField")!;
+const ownField = (): HTMLTextAreaElement => card()!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!;
 const typeInto = async (element: HTMLTextAreaElement, value: string): Promise<void> => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
@@ -284,7 +284,7 @@ describe("a row's 'Rewrite it for me' / 'Keep my wording' (V4A-6)", () => {
 
   // The guard's landing is good enough here: focus keeps the row's place (the row's body, the part around the two buttons;
   // the tick box sits before it), and the row's own button is its first Tab stop, so the next Tab is on the row again.
-  const body = (): Element => rows()[0]!.querySelector(".v4StartRowBody")!;
+  const body = (): Element => rows()[0]!.querySelector(".a4StartRowBody")!;
   const firstStop = (within: Element): Element | undefined =>
     [...within.querySelectorAll<HTMLElement>("button, a[href], input, textarea")].find((one) => one.tabIndex >= 0);
 
@@ -346,7 +346,7 @@ describe("the card's Undo buttons and Ctrl/Cmd+Z (V4A-10)", () => {
   it("the narrowing notice's Undo: the notice goes; focus is on the first row", async () => {
     await ready(pathPlanFromMenu(NUCLEAR_MENU, 7, false));
     await act(async () => control!.outside({ type: "SET_WIDTH", width: 5 }));
-    await keyPress(card()!.querySelector<HTMLButtonElement>(".v4StartNotice button")!);
+    await keyPress(card()!.querySelector<HTMLButtonElement>(".a4StartNotice button")!);
     expect(notice()).toBeNull();
     expect(rows()).toHaveLength(7);
     expect(document.activeElement).toBe(rowButton(1));
@@ -375,7 +375,7 @@ describe("the card's Undo buttons and Ctrl/Cmd+Z (V4A-10)", () => {
     await ready();
     await keyRowMenu(3, "Split apart");
     const piece = document.activeElement as HTMLElement;
-    expect(piece.classList.contains("v4StartRowButton")).toBe(true);
+    expect(piece.classList.contains("a4StartRowButton")).toBe(true);
     const pieceKey = latest!.paths.find((path) => rowButton(latest!.paths.indexOf(path) + 1) === piece)?.key;
     await act(async () => { piece.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })); });
     await guardSettled();

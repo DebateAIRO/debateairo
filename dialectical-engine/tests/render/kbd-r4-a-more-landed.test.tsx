@@ -56,13 +56,13 @@ async function mount(plan: PathPlan): Promise<void> {
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(<Holder initial={plan} />));
-  await act(async () => host!.querySelector<HTMLButtonElement>(".v4StartMoreOpen")!.click());
+  await act(async () => host!.querySelector<HTMLButtonElement>(".a4StartMoreOpen")!.click());
 }
 
-const drawer = (): HTMLElement => host!.querySelector<HTMLElement>(".v4StartMore")!;
-const looks = (): HTMLButtonElement[] => [...drawer().querySelectorAll<HTMLButtonElement>(".v4StartMoreAdd")];
+const drawer = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartMore")!;
+const looks = (): HTMLButtonElement[] => [...drawer().querySelectorAll<HTMLButtonElement>(".a4StartMoreAdd")];
 const titleOf = (button: Element | null): string =>
-  button?.closest(".v4StartMoreIdea")?.querySelector(".v4StartMoreIdeaTitle")?.textContent ?? "";
+  button?.closest(".a4StartMoreIdea")?.querySelector(".a4StartMoreIdeaTitle")?.textContent ?? "";
 async function press(button: HTMLButtonElement): Promise<void> {
   button.focus();
   await act(async () => button.click());
@@ -75,9 +75,9 @@ describe("A3: after '+ Look into this' focus stays where the person was in the d
     expect(all.length).toBeGreaterThan(2);
     const nextTitle = titleOf(all[1]!);
     await press(all[0]!);
-    expect(drawer().querySelector(".v4StartMoreStatus")?.textContent).not.toBe("");
+    expect(drawer().querySelector(".a4StartMoreStatus")?.textContent).not.toBe("");
     expect(document.activeElement, "not the drawer itself").not.toBe(drawer());
-    expect(document.activeElement?.classList.contains("v4StartMoreAdd")).toBe(true);
+    expect(document.activeElement?.classList.contains("a4StartMoreAdd")).toBe(true);
     expect(titleOf(document.activeElement)).toBe(nextTitle);
   });
 
@@ -104,7 +104,7 @@ describe("A3: after '+ Look into this' focus stays where the person was in the d
     }));
     await mount({ ...plan, more: [...plan.more, ...copies] as PathPlan["more"] });
     const useful = (): HTMLButtonElement[] =>
-      [...drawer().querySelectorAll<HTMLButtonElement>(".v4StartMoreSection")][0]!.querySelectorAll<HTMLButtonElement>(".v4StartMoreAdd") as unknown as HTMLButtonElement[];
+      [...drawer().querySelectorAll<HTMLButtonElement>(".a4StartMoreSection")][0]!.querySelectorAll<HTMLButtonElement>(".a4StartMoreAdd") as unknown as HTMLButtonElement[];
     expect([...useful()]).toHaveLength(10);
     const eleventh = plan.more.length + copies.length > 10 ? [...plan.more, ...copies][10]!.key : null;
     expect(eleventh).not.toBeNull();
@@ -120,6 +120,6 @@ describe("A3: after '+ Look into this' focus stays where the person was in the d
     expect(looks().length).toBeGreaterThan(0);
     await press(looks()[0]!);
     expect(looks()).toHaveLength(0);
-    expect(document.activeElement).toBe(drawer().querySelector(".v4StartMoreDone"));
+    expect(document.activeElement).toBe(drawer().querySelector(".a4StartMoreDone"));
   });
 });

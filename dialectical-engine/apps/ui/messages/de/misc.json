@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Was dies umkehren würde",
   "misc.model.houseUnavailable": "Kein Ersteller erfasst",
   "misc.model.noRecordedHouse": "Für dieses Argument ist kein Ersteller erfasst.",
-  "misc.scoring.unavailable": "Bewertungsoberfläche nicht verfügbar."
+  "misc.scoring.unavailable": "Bewertungsoberfläche nicht verfügbar.",
+  "misc.staff.onThisPage": "Auf dieser Seite",
+  "misc.staff.yourAccess": "Ihr Zugang",
+  "misc.staff.whoMayBuy": "Wer kaufen darf",
+  "misc.staff.openBelow": "Unten geöffnet",
+  "misc.staff.queue": "Wartende Anfragen, älteste zuerst",
+  "misc.staff.auditEvent": "Ereignis",
+  "misc.staff.auditWhen": "Wann",
+  "misc.staff.auditNotification": "Benachrichtigung"
 }

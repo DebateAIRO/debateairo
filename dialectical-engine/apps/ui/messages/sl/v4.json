@@ -1057,5 +1057,15 @@
   "v4.digPaths.overlapCombine": "Združi",
   "v4.digPaths.keepApart": "Ohrani ločeno",
   "v4.digPaths.full": "Poglobitev raziskuje do 7 poti. Združite dve od svojih izbir ali odstranite eno.",
-  "v4.digPaths.ownTooLong": "Vaše stališče je predolgo za pot. Naj ima manj kot 1000 znakov."
+  "v4.digPaths.ownTooLong": "Vaše stališče je predolgo za pot. Naj ima manj kot 1000 znakov.",
+  "v4.report.onThisPage": "Na tej strani",
+  "v4.report.asideLabel": "To poročilo",
+  "v4.investigation.versionWrittenLine": "Različica {n}, napisana {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Do {percent} % današnje kvote. Svoje poročilo lahko še vedno dokončate.",
+  "v4.dig.shareLine.PERSON_WEEK": "Do {percent} % kvote za ta teden. Svoje poročilo lahko še vedno dokončate.",
+  "v4.dig.shareLine.PERSON_MONTH": "Do {percent} % kvote za ta mesec. Svoje poročilo lahko še vedno dokončate.",
+  "v4.public.ownKnowledge": "Iz lastnega znanja modelov UI, preveril drugi model UI",
+  "v4.public.signedOut.logIn": "Prijava",
+  "v4.public.source.opens": "Odpre se v novem zavihku",
+  "v4.public.openQuestions": "Odprta vprašanja"
 }

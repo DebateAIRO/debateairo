@@ -126,10 +126,10 @@ describe("AuthGate sends a signed-out visitor to sign in with the way back", () 
 
   it("wait-f1: signed out, the way to sign in carries the way back to this question, its open path and level included", async () => {
     const settle = heldSession();
-    const page = await mountAt(DEBATE, <AuthGate catalog={{ "newDebate.continueToSignIn": "Continue to sign in" }}>{() => <p>inside</p>}</AuthGate>);
+    const page = await mountAt(DEBATE, <AuthGate catalog={{ "newDebate.continueToLogIn": "Continue to log in" }}>{() => <p>inside</p>}</AuthGate>);
     await settle(false);
     const link = page.querySelector("a")!;
-    expect(link.textContent).toBe("Continue to sign in");
+    expect(link.textContent).toBe("Continue to log in");
     expect(link.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(DEBATE)}`);
     expect(state.replace.mock.calls).toEqual([[`/login?next=${encodeURIComponent(DEBATE)}`]]);
     expect(page.textContent).not.toContain("inside");

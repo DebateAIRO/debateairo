@@ -35,8 +35,8 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 const ROOT = PATH_REWRITES[DIG_RUNS.root]!;
 /** The first debate's rewritten paths but n-smr, which these tests rewrite themselves. */
 const OTHERS = ROOT.paths.filter((path) => path.position_ref !== "n-smr");
-const strip = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4ChangedSince");
-const named = (): string[] => [...(strip()?.querySelectorAll(".v4ChangedSinceList li") ?? [])].map((item) => item.textContent ?? "");
+const strip = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4ChangedSince");
+const named = (): string[] => [...(strip()?.querySelectorAll(".m4ChangedSinceList li") ?? [])].map((item) => item.textContent ?? "");
 
 /** The seed also holds a page still being read (W4-4), which reads the answer every 5 s of its own; these debates have none, so only a rewrite reads it. */
 function answerWith(runId: string, rewrites: AnswerPathRewrites): Answer {
@@ -82,11 +82,11 @@ describe("after a report", () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, ROOT);
     await mountMap(1600, runId);
-    expect(strip()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(strip()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
     expect(strip()!.textContent).toContain(CATALOG["v4.rewrite.changedSinceYourReport"]);
     // The two paths a dig changed (not the one it only confirmed, nor the one whose rewrite failed), in the map's order.
     expect(named()).toEqual([lineOf("n-mix"), lineOf("n-renew")]);
-    expect(strip()!.querySelector(".v4ChangedSinceList li")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(strip()!.querySelector(".m4ChangedSinceList li")!.getAttribute("data-ai-generated")).toBe("true");
     expect(strip()!.textContent).not.toMatch(/\b2\b/u);
     const report = strip()!.querySelector<HTMLAnchorElement>("a")!;
     expect(report.textContent).toBe(CATALOG["v4.rewrite.updateReport"]);
@@ -140,7 +140,7 @@ describe("after a report", () => {
     expect(strip()).toBeNull();
     await advance(1_100);
     await settle();
-    expect(strip()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(strip()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
     // map-f25 / r2-20 A: the path is named by its short label, with no outcome words ("set aside").
     expect(named()).toEqual(["Wait for small reactors"]);
     // Nothing is being rewritten any more, so it stops reading.
@@ -165,7 +165,7 @@ describe("the owner's fourth round (6 Nov): the box and the report's stage", () 
       );
     });
   }
-  const box = (): HTMLElement | null => ownHost!.querySelector<HTMLElement>(".v4ChangedSince");
+  const box = (): HTMLElement | null => ownHost!.querySelector<HTMLElement>(".m4ChangedSince");
 
   afterEach(async () => {
     await act(async () => { ownRoot?.unmount(); });
@@ -176,7 +176,7 @@ describe("the owner's fourth round (6 Nov): the box and the report's stage", () 
 
   it("without the stage, the box shows whenever the map moved on since the latest report, as before", async () => {
     await draw(SINCE_ONE, undefined, true);
-    expect(box()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
     expect(box()!.textContent).toContain("It will wait for your dig in progress.");
   });
 
@@ -199,7 +199,7 @@ describe("the owner's fourth round (6 Nov): the box and the report's stage", () 
     expect(box()).toBeNull();
     // A dig changes a path after version 2: the box is back.
     await draw({ count: 1, since_report_version: 2 }, { kind: "DONE", version: 2 });
-    expect(box()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
     // The investigation reopened (a dig started): as before.
     await draw({ count: 1, since_report_version: 2 }, { kind: "NONE" });
     expect(box()).not.toBeNull();
@@ -210,7 +210,7 @@ describe("the owner's fourth round (6 Nov): the box and the report's stage", () 
     expect(box()).toBeNull();
     expect(ownHost!.textContent).toBe("");
     await draw(SINCE_ONE, { kind: "UNKNOWN" }, false, true);
-    expect(box()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
   });
 
   it("a version that did not finish hides nothing: the report that stands is older than the map", async () => {

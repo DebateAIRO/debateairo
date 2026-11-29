@@ -71,5 +71,12 @@
   "support.aiBanner": "Οι απαντήσεις δημιουργούνται από ΤΝ, επισημαίνονται με μηχανικώς αναγνώσιμο τρόπο και μπορεί να είναι λανθασμένες.",
   "support.cookiePreferences": "Τα cookies που αποθηκεύουμε",
   "support.recoverAccount": "Ανάκτηση λογαριασμού",
-  "support.countryUnavailable": "Το Dialectical Engine δεν είναι ακόμη διαθέσιμο στη χώρα σας."
+  "support.countryUnavailable": "Το Dialectical Engine δεν είναι ακόμη διαθέσιμο στη χώρα σας.",
+  "support.docsGuide": "Τεκμηρίωση, οδηγός προϊόντος",
+  "support.youAsked": "Ρωτήσατε:",
+  "support.viewSourceNamed": "Προβολή πηγής: {source}",
+  "support.helpUnavailableTitle": "Το περιεχόμενο βοήθειας δεν μπόρεσε να φορτωθεί.",
+  "support.helpUnavailableText": "Φορτώστε ξανά τη σελίδα και δοκιμάστε πάλι.",
+  "support.writing": "Γράφεται απάντηση",
+  "support.replyWaiting": "Σας περιμένει μια απάντηση"
 }

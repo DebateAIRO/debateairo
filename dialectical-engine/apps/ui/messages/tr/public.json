@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Herkese açık tartışma · {author} tarafından · {date} tarihinde yayımlandı",
   "public.badges.heading": "Rozetler",
   "public.residualObjections.heading": "Kalan itirazlar",
   "public.overview.verdictUnavailable": "HÜKÜM KULLANILAMIYOR",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "Tartışmanın kendisinde, {pointer} konumunda",
   "public.moderation.place.UPDATE": "Bir katkıda, {pointer} konumunda",
   "public.moderation.place.REPORT": "Bir raporda, {pointer} konumunda",
-  "public.moderation.routes": "Bu karara itiraz etmek için altı ay içinde e-postamızı yanıtlayın veya office@dezbatere.ro adresine yazın: Karara dâhil olmamış bir kişi onu inceleyecektir. Ayrıca sertifikalandırılmış bir mahkeme dışı uyuşmazlık çözüm organına veya mahkemeye de başvurabilirsiniz."
+  "public.moderation.routes": "Bu karara itiraz etmek için altı ay içinde e-postamızı yanıtlayın veya office@dezbatere.ro adresine yazın: Karara dâhil olmamış bir kişi onu inceleyecektir. Ayrıca sertifikalandırılmış bir mahkeme dışı uyuşmazlık çözüm organına veya mahkemeye de başvurabilirsiniz.",
+  "public.header.byline": "Herkese açık tartışma, {author} tarafından, {date} tarihinde yayımlandı"
 }

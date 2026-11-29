@@ -2,6 +2,7 @@
 
 import {
   ClipboardEvent,
+  type ReactNode,
   KeyboardEvent as ReactKeyboardEvent,
   useEffect,
   useId,
@@ -17,6 +18,7 @@ import {
   type DobPart,
   type DobParts
 } from "@debateai/kernel";
+import { I } from "@/components/ui/kit";
 import { dobErrorMessage, type DobLocale } from "@/lib/dob/dobLocale";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
@@ -52,6 +54,11 @@ export function firstFlaggedDobSelector(value: DobParts, order: readonly DobPart
   const flagged = code === "ok" ? null : flaggedParts(code, value);
   const part = order.find((candidate) => flagged === null || flagged.has(candidate)) ?? order[0];
   return `[name=dob-${part}]`;
+}
+
+/** A catalogue sentence without the ✓ or ✗ in front of it (the design draws the mark as an icon). */
+function withoutMark(text: string): string {
+  return text.replace(/^[\u2713\u2717]\s*/u, "");
 }
 
 type Cell = Readonly<{ text: string; value: string; disabled: boolean }>;
@@ -101,7 +108,9 @@ export function DateOfBirthField({
   error,
   onChange,
   disabled = false,
-  minimumAgeMessage
+  minimumAgeMessage,
+  look = "auth",
+  legend
 }: Readonly<{
   catalog: MessageCatalog;
   locale: DobLocale;
@@ -110,6 +119,14 @@ export function DateOfBirthField({
   onChange: (next: DobParts) => void;
   disabled?: boolean;
   minimumAgeMessage?: string;
+  /**
+   * Which design draws it: "auth", the sign-up form's (30-auth: a small legend, the part names as help text, a picker
+   * button in each box), or "gate", the one-time check's page (25-gates AgeCheck: a legend with its tile, the part names
+   * as labels, the row widened for the year).
+   */
+  look?: "auth" | "gate";
+  /** What the legend shows in place of the plain words (the gate's tile and heading); its words stay "Date of birth". */
+  legend?: ReactNode;
 }>) {
   const idBase = useId();
   const inputRefs = useRef<Partial<Record<DobPart, HTMLInputElement | null>>>({});
@@ -138,10 +155,12 @@ export function DateOfBirthField({
   const flagged = shownError !== null
     ? flaggedParts(shownError, value)
     : underAge ? new Set<DobPart>(["d", "m", "y"]) : new Set<DobPart>();
+  // The design draws the mark as an icon (a tick, or the error's warning sign), so a mark the catalogue puts in front of
+  // the words is left out of them.
   const message = shownError !== null
-    ? `✗ ${dobErrorMessage(catalog, shownError, order)}`
-    : underAge ? `✗ ${minimumAgeMessage}`
-    : live.code === "ok" ? t(catalog, "auth.dob.valid") : "";
+    ? dobErrorMessage(catalog, shownError, order)
+    : underAge ? minimumAgeMessage ?? ""
+    : live.code === "ok" ? withoutMark(t(catalog, "auth.dob.valid")) : "";
   const messageState = shownError !== null || underAge ? "bad" : live.code === "ok" ? "ok" : "idle";
 
   const focusPart = (part: DobPart | undefined) => {
@@ -257,7 +276,7 @@ export function DateOfBirthField({
       /* Keyboard audit round 4: the year grid's decade buttons come before it, so Shift+Tab goes back to them and the
          popover stays open; only Tab out of the grid (its last stop) closes it here. */
       const decadeButtons = event.shiftKey && part === "y"
-        ? [...(event.currentTarget.closest(".dobPopover")?.querySelectorAll<HTMLButtonElement>(".dobDecadeButton") ?? [])].filter((button) => !button.disabled)
+        ? [...(event.currentTarget.closest(".gt-dobPop")?.querySelectorAll<HTMLButtonElement>("[data-decade]") ?? [])].filter((button) => !button.disabled)
         : [];
       const last = decadeButtons[decadeButtons.length - 1];
       if (last) {
@@ -321,10 +340,11 @@ export function DateOfBirthField({
     }
   }
 
+  const gate = look === "gate";
   return (
-    <fieldset className="dobFieldset" dir={locale.dir} disabled={disabled}>
-      <legend className="dobLegend">{t(catalog, "auth.dob.legend")}</legend>
-      <div className="dobRow" ref={wrapperRef}>
+    <fieldset className={gate ? "gt-dob" : "au-dob"} dir={locale.dir} disabled={disabled}>
+      <legend className={gate ? undefined : "label"}>{legend ?? t(catalog, "auth.dob.legend")}</legend>
+      <div className={gate ? "gt-dobRow" : "au-dobRow"} ref={wrapperRef}>
         {order.map((part) => {
           const inputId = `${idBase}-${part}`;
           const popoverId = `${idBase}-${part}-picker`;
@@ -332,13 +352,13 @@ export function DateOfBirthField({
           const invalid = flagged.has(part);
           const isOpen = openPart === part;
           return (
-            <div className="dobPart" data-part={part} key={part}>
-              <label className="dobPartLabel" htmlFor={inputId}>{label}</label>
-              <div className="dobControl" data-dob-part={part}>
+            <div className={invalid ? "field bad" : "field"} data-part={part} key={part}>
+              <label className={gate ? "label" : "help"} htmlFor={inputId}>{label}</label>
+              <span className="au-in" data-dob-part={part}>
                 <input
                   id={inputId}
                   ref={(element) => { inputRefs.current[part] = element; }}
-                  className="dobInput"
+                  className="input num"
                   name={`dob-${part}`}
                   type="text"
                   inputMode="numeric"
@@ -355,7 +375,8 @@ export function DateOfBirthField({
                 />
                 <button
                   type="button"
-                  className="dobPickerToggle"
+                  className="au-inBtn"
+                  data-part="picker"
                   aria-label={label}
                   aria-haspopup="listbox"
                   aria-expanded={isOpen}
@@ -368,13 +389,13 @@ export function DateOfBirthField({
                     }
                   }}
                 >
-                  <span aria-hidden="true">{isOpen ? "▴" : "▾"}</span>
+                  <I.chev />
                 </button>
                 {isOpen ? (
                   /* The last field's grid opens back over the row (inline-end), so it never
                      runs past the form's edge on a phone. */
                   <div
-                    className="dobPopover"
+                    className="pop gt-dobPop"
                     data-part={part}
                     data-anchor={order.indexOf(part) === order.length - 1 ? "end" : "start"}
                     onKeyDown={(event) => {
@@ -388,33 +409,35 @@ export function DateOfBirthField({
                       /* Shift+Tab out of the first decade button leaves the popover: it closes, and the browser carries
                          on from where the button was (the toggle). Tab between the buttons and into the grid keeps it. */
                       if (event.key === "Tab" && event.shiftKey && !event.defaultPrevented
-                        && event.target === event.currentTarget.querySelector(".dobDecadeButton:not(:disabled)")) {
+                        && event.target === event.currentTarget.querySelector("[data-decade]:not(:disabled)")) {
                         setOpenPart(null);
                       }
                     }}
                   >
                     {part === "y" ? (
-                      <div className="dobDecade" dir="ltr">
+                      <div className="gt-dobDecade" dir="ltr">
                         <button
                           type="button"
-                          className="dobDecadeButton"
+                          className="ibtn"
+                          data-decade="previous"
                           aria-label={t(catalog, "auth.dob.previousDecade")}
                           disabled={openDecade - 10 + 9 < DOB_MIN_YEAR}
                           onClick={() => turnDecade(-1)}
-                        >‹</button>
-                        <span className="dobDecadeLabel">{`${openDecade}–${openDecade + 9}`}</span>
+                        ><I.left /></button>
+                        <span className="sm b num" data-part="decade">{`${openDecade}-${openDecade + 9}`}</span>
                         <button
                           type="button"
-                          className="dobDecadeButton"
+                          className="ibtn"
+                          data-decade="next"
                           aria-label={t(catalog, "auth.dob.nextDecade")}
                           disabled={openDecade + 10 > currentYear}
                           onClick={() => turnDecade(1)}
-                        >›</button>
+                        ><I.right /></button>
                       </div>
                     ) : null}
                     <div
                       id={popoverId}
-                      className="dobGrid"
+                      className="gt-dobGrid"
                       role="listbox"
                       aria-label={label}
                       dir="ltr"
@@ -426,7 +449,7 @@ export function DateOfBirthField({
                           <div
                             key={cell.value}
                             ref={(element) => { cellRefs.current[index] = element; }}
-                            className="dobCell"
+                            className="gt-dobCell"
                             role="option"
                             aria-selected={selected}
                             aria-disabled={cell.disabled ? "true" : undefined}
@@ -442,13 +465,19 @@ export function DateOfBirthField({
                     </div>
                   </div>
                 ) : null}
-              </div>
+              </span>
             </div>
           );
         })}
       </div>
-      <p className="authValidity dobMessage" id={DOB_MESSAGE_ID} aria-live="polite" data-state={messageState}>
-        {message}
+      <p
+        className={messageState === "bad" ? "err gt-dobMsg" : messageState === "ok" ? "help au-ok gt-dobMsg" : "gt-dobMsg"}
+        id={DOB_MESSAGE_ID}
+        aria-live="polite"
+        data-state={messageState}
+      >
+        {messageState === "bad" ? <I.warn /> : messageState === "ok" ? <I.tick /> : null}
+        {message === "" ? null : <span>{message}</span>}
       </p>
     </fieldset>
   );

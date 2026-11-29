@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Hvad kunne ændre dette",
   "misc.model.houseUnavailable": "Modeludvikler ikke registreret",
   "misc.model.noRecordedHouse": "Der er ikke registreret nogen modeludvikler for dette argument.",
-  "misc.scoring.unavailable": "Brugerfladen til bedømmelse er ikke tilgængelig."
+  "misc.scoring.unavailable": "Brugerfladen til bedømmelse er ikke tilgængelig.",
+  "misc.staff.onThisPage": "På denne side",
+  "misc.staff.yourAccess": "Din adgang",
+  "misc.staff.whoMayBuy": "Hvem må købe",
+  "misc.staff.openBelow": "Åben nedenfor",
+  "misc.staff.queue": "Ventende anmodninger, ældste først",
+  "misc.staff.auditEvent": "Hændelse",
+  "misc.staff.auditWhen": "Hvornår",
+  "misc.staff.auditNotification": "Notifikation"
 }

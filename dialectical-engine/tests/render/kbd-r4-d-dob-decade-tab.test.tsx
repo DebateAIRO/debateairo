@@ -29,11 +29,11 @@ function Harness({ year = "" }: { year?: string }) {
   return <DateOfBirthField catalog={english} locale={resolveDobLocale("en")} value={value} error={null} onChange={setValue} />;
 }
 const input = (part: "d" | "m" | "y") => host.querySelector<HTMLInputElement>(`input[name="dob-${part}"]`)!;
-const toggle = (part: "d" | "m" | "y") => input(part).parentElement!.querySelector<HTMLButtonElement>("button.dobPickerToggle")!;
-const popover = () => host.querySelector<HTMLElement>(".dobPopover");
+const toggle = (part: "d" | "m" | "y") => input(part).parentElement!.querySelector<HTMLButtonElement>('button[data-part="picker"]')!;
+const popover = () => host.querySelector<HTMLElement>(".gt-dobPop");
 const previous = () => host.querySelector<HTMLButtonElement>('button[aria-label="Previous decade"]')!;
 const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next decade"]')!;
-const activeCell = () => host.querySelector<HTMLElement>('.dobCell[tabindex="0"]')!;
+const activeCell = () => host.querySelector<HTMLElement>('[role="option"][tabindex="0"]')!;
 /** Everything Tab can stop on in page order (enough for this field: inputs, buttons, tabindex 0). */
 const stops = () => [...document.querySelectorAll<HTMLElement>("input, button, [tabindex]")]
   .filter((el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0);
@@ -91,7 +91,7 @@ describe("the year grid's decade buttons can be reached with Shift+Tab", () => {
     await tab(true);
     await tab(true);
     await act(async () => previous().click());
-    expect(host.querySelector(".dobDecadeLabel")?.textContent).toBe("1970–1979");
+    expect(host.querySelector('[data-part="decade"]')?.textContent).toBe("1970-1979");
     expect(document.activeElement).toBe(previous());
   });
 
@@ -136,6 +136,7 @@ describe("the year grid's decade buttons can be reached with Shift+Tab", () => {
   it("adds no text", async () => {
     await act(async () => root.render(<Harness year="1984" />));
     await openYears();
-    expect(popover()!.textContent).toBe(`‹1980–1989›${Array.from({ length: 10 }, (_, i) => 1980 + i).join("")}`);
+    // The design draws the decade buttons as icons (their names are their labels) and the decade with a plain hyphen.
+    expect(popover()!.textContent).toBe(`1980-1989${Array.from({ length: 10 }, (_, i) => 1980 + i).join("")}`);
   });
 });

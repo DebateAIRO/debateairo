@@ -44,23 +44,24 @@ export function questionShareText(share: QuestionShare, catalog: MessageCatalog)
 /** The share alone, as a quiet line (the phone's "Your question" screen and its pinned bar). */
 export function V4QuestionShareLine({ share, catalog }: Readonly<{ share: QuestionShare | null; catalog: MessageCatalog }>) {
   if (share === null) return null;
-  return <p className="v4QuestionShare v4Muted">{questionShareText(share, catalog)}</p>;
+  return <p className="sm mut m4QuestionShare">{questionShareText(share, catalog)}</p>;
 }
 
 /**
  * The top bar's line under the header: the question on one line (its whole words on hover, and while the question's card on
- * the map has the keyboard's ring: v4-map-looks.css, keyboard audit 2026-11-12 CSS-7), then this question's share.
+ * the map has the keyboard's ring: app/design/screens/12-map.css, keyboard audit 2026-11-12 CSS-7), then this question's share.
  */
 export function V4TopLine({ question, share, catalog }: Readonly<{ question: string; share: QuestionShare | null; catalog: MessageCatalog }>) {
   const words = question.replace(/\s+/g, " ").trim();
   if (words.length === 0 && share === null) return null;
+  // The design's question line (12-map.js .mp-qline): the question, then this question's share, small and muted.
   return (
-    <div className="v4TopLine">
+    <div className="mp-qline m4TopLine">
       {words.length === 0 ? null : (
         // The page's heading already says the question to screen readers; this is its one visible line.
-        <p className="v4TopLineQuestion" title={words} aria-hidden="true">{words}</p>
+        <p className="q m4TopLineQuestion" title={words} aria-hidden="true">{words}</p>
       )}
-      {share === null ? null : <p className="v4QuestionShare v4Muted">{questionShareText(share, catalog)}</p>}
+      {share === null ? null : <span className="sm mut m4QuestionShare">{questionShareText(share, catalog)}</span>}
     </div>
   );
 }

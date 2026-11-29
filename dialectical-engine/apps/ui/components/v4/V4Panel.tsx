@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
@@ -33,11 +34,10 @@ import {
   type V4Point,
   type V4Selection
 } from "@/lib/v4/types";
-import { cardLabel, digQuestionIsAi, groundClass } from "@/lib/v4/mapLooks";
+import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import {
   branchIsTheirs,
   digFor,
-  DigPauseDot,
   digNote,
   digsUnder,
   digTitle,
@@ -45,7 +45,7 @@ import {
   OpenWord,
   openNote,
   pathTitle,
-  PickBox,
+  pickClosed,
   resolveSelection,
   rootPanelOpen,
   shortText,
@@ -57,12 +57,15 @@ import {
 } from "./V4MapTree";
 import { V4FullAnswerFold } from "./V4AnswerCard";
 import { V4DigFailed, type V4FailedDigs } from "./V4DigFailed";
-import { pickReasonPlaces, V4DigCompose, V4MoneyLines, V4MorePickRows, V4PickReason, type V4DigChoice } from "./V4DigSuggest";
+import {
+  DigButtonWords, digShareLine, labelParts, pickReasonPlaces, refusalLine, V4DigCompose, V4MoneyLines, V4MorePickRows, V4PickReason,
+  type V4DigChoice
+} from "./V4DigSuggest";
 import { V4MonthPause } from "./V4MonthPause";
 import { V4ShareChange } from "./V4ShareChange";
 import { digResultOf, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
 import { V4DigRunning } from "./V4DigRunning";
-import { V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
+import { dotParts, PanelFold, V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
 import { V4TrustBar } from "./V4TrustBar";
 
 /*
@@ -97,7 +100,25 @@ import { V4TrustBar } from "./V4TrustBar";
  * when the picks wait on a path (question 26 A); at Plain words a point a second AI checked that has no sources gets the
  * folded "From the AIs' own knowledge · checked by a second AI" line, which opens its check line (question 27 A); the
  * dates under a point are long, with the year, day first in English (questions 4 A and 5 B).
+ * The redesign (28 Nov 2026, build/app/screens/12-map.js `pathPanel` / `digPanel`): the panel is the design's `.mp-panel`:
+ * the where-you-are line (`.mp-crumb`), the kind word and the heading, then `.mp-sec` sections; the findings are one fold per
+ * trust word whose head is the trust word itself; each pick box is the design's drawn box beside its words; the dig block is
+ * the panel's foot (`.mp-pFoot`: the orange tile and "How far to dig", the two choices as tabs, the chosen one's hint, the
+ * orange button and the share line beside it), pinned to the foot of the screen while the panel is taller than it.
  */
+
+/** The design's trust chip for a trust word. */
+const TRUST_KIND: Readonly<Record<TrustWord, Trust>> = { SURE: "sure", SURE_FOR_CASE: "case", STILL_ARGUED: "argued", DIDNT_HOLD: "failed" };
+
+/** A catalogue line that starts with the star ("★ A good place to start."): the star in the design's colour, then the words. */
+function StarLine(props: Readonly<{ text: string; className?: string }>) {
+  const words = props.text.replace(/^\s*★\s*/u, "");
+  return (
+    <p className={cx("sm b", props.className)}>
+      <span className="mp-star" aria-hidden="true">★</span> {words}
+    </p>
+  );
+}
 
 type PanelProps = Readonly<{
   map: V4Map;
@@ -223,16 +244,15 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
     : null;
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
   return (
-    <li className={`v4PanelPoint v4PanelPoint${word}`}>
-      <span className="v4PanelMark" aria-hidden="true" />
-      <div className="v4PanelPointBody">
-        <p className="v4PanelPointText" data-ai-generated="true">{point.text}</p>
-        {basis !== null ? <p className="v4PanelBasis">{basis}</p> : null}
+    <li className={`m4PanelPoint m4PanelPoint${word}`}>
+      <div className="mp-pt m4PanelPointBody">
+        <p className="m4PanelPointText" data-ai-generated="true">{point.text}</p>
+        {basis !== null ? <p className="sm t2 m4PanelBasis">{basis}</p> : null}
         {reasons.length > 0
           ? (
-            <div className="v4PanelReasons">
-              <span className="v4PanelSmallHead">{t(catalog, "v4.panel.reasons")}</span>
-              <ul data-ai-generated="true">
+            <div className="stack g4 m4PanelReasons">
+              <span className="sm b m4PanelSmallHead">{t(catalog, "v4.panel.reasons")}</span>
+              <ul className="mp-pList sm t2" data-ai-generated="true">
                 {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
               </ul>
             </div>
@@ -241,15 +261,14 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
         {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
         <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} />
         {ownKnowledge === null ? null : (
-          <details className="v4SourcesFold v4OwnKnowledge">
-            <summary className="v4SourcesFoldLine">{t(catalog, "v4.web.ownKnowledge")}</summary>
-            <p className="v4PanelBasis">{ownKnowledge}</p>
-          </details>
+          <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
+            <p className="t2 m4PanelBasis">{ownKnowledge}</p>
+          </PanelFold>
         )}
         {level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null
           ? (
-            <p className="v4PanelBasis">
-              <span className="v4PanelSmallHead">{t(catalog, "v4.panel.answeredBy")}</span>{" "}
+            <p className="sm t2 m4PanelBasis">
+              <span className="b m4PanelSmallHead">{t(catalog, "v4.panel.answeredBy")}</span>{" "}
               <span data-ai-generated="true">{point.answeredBy}</span>
             </p>
           )
@@ -265,38 +284,51 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
  * "Sure" (every Free one, older ones) never opens on folded headings only; "Didn't hold" always starts folded.
  * Exported for the public page (public-d1 A, owner review 3 Nov), which reads a path's findings the same way.
  */
-export function PointGroups(props: Readonly<{ points: readonly V4Point[]; level: ReadingLevel; catalog: MessageCatalog; locale: string }>) {
+export function PointGroups(props: Readonly<{
+  points: readonly V4Point[]; level: ReadingLevel; catalog: MessageCatalog; locale: string;
+  /** What closes the section (the design's "Some points were not checked by a second AI." line). */
+  after?: ReactNode;
+}>) {
+  const headId = useId();
   const groups = TRUST_WORDS.map((word) => ({ word, points: props.points.filter((point) => point.trust === word) }))
     .filter((group) => group.points.length > 0);
   if (groups.length === 0) return null;
   const opened = groups.find((group) => group.word !== "DIDNT_HOLD")?.word ?? null;
   return (
-    <div className="v4PanelGroups">
+    <section className="mp-sec m4PanelGroups" aria-labelledby={headId}>
       {/* map-d4 A (the drawn option): the findings come first under one heading, "What we found". */}
-      <h3 className="v4PanelH3">{t(props.catalog, "v4.panel.found")}</h3>
-      {groups.map((group) => (
-        <details key={group.word} className={`v4PanelGroup v4PanelGroup${group.word}`} open={group.word === opened}>
-          <summary>
-            {t(props.catalog, "v4.panel.group", {
-              word: t(props.catalog, `v4.trust.${group.word}`),
-              count: group.points.length
-            })}
-          </summary>
-          <ul className="v4PanelPoints">
-            {group.points.map((point) => (
-              <PointItem
-                key={point.id}
-                point={point}
-                word={group.word}
-                level={props.level}
-                catalog={props.catalog}
-                locale={props.locale}
-              />
-            ))}
-          </ul>
-        </details>
-      ))}
-    </div>
+      <h3 className="h-sec row g8 m4PanelH3" id={headId}>
+        {t(props.catalog, "v4.panel.found")} <span className="aiBadge sm" aria-hidden="true">AI</span>
+      </h3>
+      <div>
+        {groups.map((group) => (
+          <PanelFold
+            key={group.word}
+            className={`m4PanelGroup m4PanelGroup${group.word}`}
+            defaultOpen={group.word === opened}
+            head={(
+              <TrustChip kind={TRUST_KIND[group.word]}>
+                {t(props.catalog, "v4.panel.group", { word: t(props.catalog, `v4.trust.${group.word}`), count: group.points.length })}
+              </TrustChip>
+            )}
+          >
+            <ul className="mp-pPts m4PanelPoints">
+              {group.points.map((point) => (
+                <PointItem
+                  key={point.id}
+                  point={point}
+                  word={group.word}
+                  level={props.level}
+                  catalog={props.catalog}
+                  locale={props.locale}
+                />
+              ))}
+            </ul>
+          </PanelFold>
+        ))}
+      </div>
+      {props.after}
+    </section>
   );
 }
 
@@ -319,22 +351,27 @@ function Crumbs(props: Readonly<{ resolved: ResolvedSelection; map: V4Map; onSel
   }
   if (resolved.kind === "more") parts.push({ id: "more", title: { text: t(catalog, "v4.paths.moreHeading"), ai: false, more: 0 } });
   return (
-    <nav className="v4PanelCrumbs" aria-label={t(catalog, "v4.panel.crumbsLabel")}>
-      <ol>
+    // The design's line of parents, each followed by its chevron; the part open now is the heading right below, so it is
+    // said to screen readers only.
+    <nav className="mp-crumb sm m4PanelCrumbs" aria-label={t(catalog, "v4.panel.crumbsLabel")}>
+      <ol className="mp-pCrumbs">
         {parts.map((part, index) => {
           const last = index === parts.length - 1;
           return (
-            <li key={part.id}>
+            <li key={part.id} className={last ? "sr" : undefined}>
               {last
                 ? <span aria-current="location"><TitleText title={part.title} catalog={catalog} /></span>
                 : (
-                  <button
-                    type="button"
-                    className="v4Link"
-                    onClick={(event) => onSelect(part.id, viaKeyboard(event))}
-                  >
-                    <TitleText title={part.title} catalog={catalog} />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="mp-pCrumb m4Link"
+                      onClick={(event) => onSelect(part.id, viaKeyboard(event))}
+                    >
+                      <TitleText title={part.title} catalog={catalog} />
+                    </button>
+                    <I.right />
+                  </>
                 )}
             </li>
           );
@@ -346,8 +383,8 @@ function Crumbs(props: Readonly<{ resolved: ResolvedSelection; map: V4Map; onSel
 
 function Section(props: Readonly<{ title: string; children: ReactNode; className?: string }>) {
   return (
-    <section className={`v4PanelSection${props.className === undefined ? "" : ` ${props.className}`}`}>
-      <h3 className="v4PanelH3">{props.title}</h3>
+    <section className={cx("mp-sec m4PanelSection", props.className)}>
+      <h3 className="h-sec m4PanelH3">{props.title}</h3>
       {props.children}
     </section>
   );
@@ -356,19 +393,21 @@ function Section(props: Readonly<{ title: string; children: ReactNode; className
 function DigLinkRow(props: Readonly<{ dig: DigView; map: V4Map; onSelect: PanelProps["onSelect"]; catalog: MessageCatalog; locale: string }>) {
   const { dig } = props;
   const working = digWorking(dig) && dig.pausedUntil === undefined;
+  const paused = pauseOfDig(dig) !== null;
   return (
     <li>
       <button
         type="button"
-        className="v4PanelRowBtn"
+        className="rowLink mp-pRow m4PanelRowBtn"
         onClick={(event) => props.onSelect(`dig:${dig.link.childRunId}`, viaKeyboard(event))}
       >
-        <TitleText className="v4PanelRowTitle" title={digTitle(dig, props.catalog, 70, props.map)} catalog={props.catalog} />
-        <span className="v4MapNote">
-          {working ? <span className="v4MapPulse" aria-hidden="true" /> : null}
-          <DigPauseDot dig={dig} />
-          {digNote(dig, props.catalog, props.locale)}
+        <span className="mp-pRowB">
+          <TitleText className="b m4PanelRowTitle" title={digTitle(dig, props.catalog, 70, props.map)} catalog={props.catalog} />
+          <span className={`state ${paused ? "wait" : working ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4MapNote`}>
+            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale)).join(" ")}</span>
+          </span>
         </span>
+        <I.right />
       </button>
     </li>
   );
@@ -417,23 +456,23 @@ function WhereToDig(props: Readonly<{
   )].filter(([, found]) => found.reason !== moreReason));
   /** The reason line, and right under it question 26 A's two buttons when the picks wait on a path. */
   const reasonRows = (reason: PickRefusal, key: string): ReactNode[] => (choice === undefined ? [] : [
-    <li key={`reason/${key}`} className="v4PanelReasonRow">
+    <li key={`reason/${key}`} className="mp-pRowWide m4PanelReasonRow">
       <V4PickReason reason={reason} choice={choice} paths={panel.map.paths} catalog={panel.catalog} />
     </li>,
     // Question 26 A: the path's own two buttons and words (V4DigCompose), on a row of their own under the line.
     reason !== "OTHER_PATH" || place === null ? null : (
-      <li key={`picks/${key}`} className="v4PanelReasonRow v4SugElsewhereActions">
-        <button type="button" className="v4Btn" onClick={() => place.onGo()}>{t(panel.catalog, "v4.suggest.goToPicks")}</button>
-        <button type="button" className="v4Btn" onClick={() => choice.onClear()}>{t(panel.catalog, "v4.suggest.clearPicks")}</button>
+      <li key={`picks/${key}`} className="mp-pRowWide row g8 m4PanelReasonRow m4SugElsewhereActions">
+        <button type="button" className="btn out sm m4Btn" onClick={() => place.onGo()}>{t(panel.catalog, "v4.suggest.goToPicks")}</button>
+        <button type="button" className="btn out sm m4Btn" onClick={() => choice.onClear()}>{t(panel.catalog, "v4.suggest.clearPicks")}</button>
       </li>
     )
   ]);
   return (
     <Section title={t(panel.catalog, "v4.panel.whereToDig")}>
       {props.open.length === 0 && !hasMore
-        ? (emptyKey === null ? null : <p className="v4Muted">{t(panel.catalog, emptyKey)}</p>)
+        ? (emptyKey === null ? null : <p className="t2">{t(panel.catalog, emptyKey)}</p>)
         : (
-          <ul className="v4PanelRows">
+          <ul className="mp-pRows m4PanelRows">
             {hasMore && moreReason !== null ? reasonRows(moreReason, "+more") : null}
             {hasMore ? moreRows : null}
             {props.open.flatMap((question) => {
@@ -441,28 +480,29 @@ function WhereToDig(props: Readonly<{
               const reason = reasons.get(question.id);
               return [
                 ...(reason === undefined ? [] : reasonRows(reason.reason, question.id)),
-                <li key={`${question.pathId ?? "root"}/${question.id}`} className={`v4PanelOpenRow ${groundClass("OPEN")}`}>
-                  <PickBox
+                <li key={`${question.pathId ?? "root"}/${question.id}`} className="mp-pOpen m4PanelOpenRow m4Ground m4GroundOPEN">
+                  {/* The design's drawn box beside the question's words (k.chk); the words open the question in the panel. */}
+                  <PanelPickBox
                     question={question}
                     picked={picked}
                     onTogglePick={panel.onTogglePick}
                     catalog={panel.catalog}
-                    className="v4PanelPick"
                     {...(panel.choice === undefined ? {} : { choice: panel.choice })}
                   />
                   <button
                     type="button"
-                    className="v4PanelRowBtn"
+                    className="mp-pOpenB mp-pOpenBtn m4PanelRowBtn"
                     onClick={(event) => panel.onSelect(`open:${question.id}`, viaKeyboard(event))}
                   >
-                    <span className="v4PanelRowTitle">
-                      {question.star ? <span className="v4MapStar" aria-hidden="true">★ </span> : null}
-                      <span data-ai-generated="true">{shortText(question.text, 120)}</span>
-                    </span>
-                    <span className="v4MapNote">
-                      <OpenWord catalog={panel.catalog} />
-                      {question.star ? <span className="v4MapStarWords">{t(panel.catalog, "v4.map.starHint")}</span> : null}
-                      <span>{openNote(question, picked, panel.catalog)}</span>
+                    {question.star ? (
+                      <span className="sm b m4MapStarWords">
+                        <span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(panel.catalog, "v4.map.starHint")}
+                      </span>
+                    ) : null}
+                    <span className="m4PanelRowTitle" data-ai-generated="true">{shortText(question.text, 120)}</span>
+                    <span className="row g8 sm m4MapNote">
+                      <span className="b"><OpenWord catalog={panel.catalog} /></span>
+                      <span className="mut">{openNote(question, picked, panel.catalog)}</span>
                     </span>
                   </button>
                 </li>
@@ -473,8 +513,8 @@ function WhereToDig(props: Readonly<{
       {props.digs.length > 0
         ? (
           <>
-            <h4 className="v4PanelSmallHead">{t(panel.catalog, "v4.panel.digsHere")}</h4>
-            <ul className="v4PanelRows">
+            <h4 className="sm b m4PanelSmallHead">{t(panel.catalog, "v4.panel.digsHere")}</h4>
+            <ul className="mp-pRows m4PanelRows">
               {props.digs.map((dig) => (
                 <DigLinkRow key={dig.link.childRunId} dig={dig} map={panel.map} onSelect={panel.onSelect} catalog={panel.catalog} locale={panel.locale} />
               ))}
@@ -486,9 +526,37 @@ function WhereToDig(props: Readonly<{
   );
 }
 
+/**
+ * One open question's pick box in the panel, drawn as the design's box (k.chk) over a real, visually hidden checkbox; closed
+ * (its reason read aloud) when it cannot join the picks, as on the map.
+ */
+function PanelPickBox(props: Readonly<{
+  question: V4OpenQuestion; picked: boolean; onTogglePick: (openQuestionId: string) => void; catalog: MessageCatalog; choice?: V4DigChoice;
+}>) {
+  const closed = pickClosed(props.question, props.picked, props.choice);
+  const reason = closed === null || closed.reason === null || props.choice === undefined
+    ? null
+    : refusalLine(closed.reason, props.choice.planTier, props.catalog);
+  return (
+    <label className={cx("chk m4PanelPick", props.picked && "on")}>
+      <input type="checkbox" className="sr" checked={props.picked} disabled={closed !== null} onChange={() => props.onTogglePick(props.question.id)} />
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      <span className="sr">
+        {t(props.catalog, "v4.map.pick", { question: shortText(props.question.text) })}
+        {reason === null ? null : ` ${reason}`}
+      </span>
+    </label>
+  );
+}
+
 /** W3-4: at the deepest level the dig button is replaced by this line (label 5.5). */
 function DeepestLine(props: Readonly<{ catalog: MessageCatalog }>) {
-  return <p className="v4PanelHint v4PanelDeepest" role="note">{t(props.catalog, "v4.nest.deepest")}</p>;
+  return (
+    <div className="note quiet m4PanelDeepest" role="note">
+      <I.info />
+      <p className="t2">{t(props.catalog, "v4.nest.deepest")}</p>
+    </div>
+  );
 }
 
 /**
@@ -502,12 +570,12 @@ function SkipToDig(props: Readonly<{ targetId: string; catalog: MessageCatalog }
   const jump = (): void => {
     const block = document.getElementById(props.targetId);
     if (block === null) return;
-    const button = block.querySelector<HTMLButtonElement>(".v4PanelDigBtn");
+    const button = block.querySelector<HTMLButtonElement>(".m4PanelDigBtn");
     const usable = button !== null && !button.disabled && window.getComputedStyle(button).display !== "none";
     (usable ? button : block).focus();
   };
   return (
-    <button type="button" className="v4Link v4PanelSkip" onClick={jump}>
+    <button type="button" className="btn out sm mp-pSkip m4Link m4PanelSkip" onClick={jump}>
       {t(props.catalog, "v4.panel.skipToDig")}
     </button>
   );
@@ -516,7 +584,7 @@ function SkipToDig(props: Readonly<{ targetId: string; catalog: MessageCatalog }
 /**
  * Quick look / Thorough, then the dig button (row D decisions 1 and 5). W3-4: the person's picks (journey-f23: no count);
  * the money lines before the dig; at the deepest level the "deepest level" line instead of all of it. map-d4 A: on a
- * computer the block is pinned to the panel's foot (v4-debate.css), so the evidence comes first and the button is never
+ * computer the block is pinned to the panel's foot (app/design/screens/12-map.css), so the evidence comes first and the button is never
  * out of view.
  * Owner's screen review (3 Nov), with `digQuota` (lib/v4/digQuota.ts): one dig button, "Dig here · up to 3%" or "Dig into
  * your picks · up to 6%", its share from its own check (journey-f13, dig-f5; `again` no longer changes the words: "Dig
@@ -556,36 +624,58 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const describedBy = resting ? (starting === null ? restId : undefined) : waiting ? waitId : undefined;
   // journey-f8: the change mark is for this place's share only (another place's button is not a change of this one).
   const subject = placeOf(props.target);
+  // The design's parts of the label: the button's words, and the share line beside it ("Up to 3% of today. You can still
+  // finish your report."); while new digs wait for a reset, "after 08:00" beside it instead.
+  const parts = labelParts(label);
+  const shareLine = waiting ? null : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);
+  const after = shareLine === null && waiting ? parts.rest : null;
+  const modesId = `${waitId}-modes`;
   return (
     // dig-f24: `id` is where "Skip to the dig button" lands (the block itself takes focus only when its button cannot).
-    <section ref={block} className="v4PanelDig" {...(props.id === undefined ? {} : { id: props.id, tabIndex: -1 })}>
-      {/* Design Document v2: the switch's name is shown over it (the group itself keeps the same name for screen readers). */}
-      {panel.showDigModes === false ? null : <p className="v4PanelModeLabel" aria-hidden="true">{t(panel.catalog, "v4.panel.modeLabel")}</p>}
-      {panel.showDigModes === false ? null : (
-        <div className="v4PanelModes" role="group" aria-label={t(panel.catalog, "v4.panel.modeLabel")}>
-          {DIG_MODES.map((mode) => (
-            <div key={mode} className="v4PanelMode">
+    // The design's foot of the panel (.mp-pFoot); its lines with an id stay its own children (the tray reads them).
+    <section ref={block} className="mp-pFoot m4PanelDig" {...(props.id === undefined ? {} : { id: props.id, tabIndex: -1 })}>
+      {starting !== null && props.startingAbove !== true ? (
+        // The design's starting state: the clock on the pair tile and "Your dig starts in a few seconds. You can still undo it."
+        <div className="mp-tHead mp-pStarting">
+          <Tile icon="clock" kind="pair" size="sm" />
+          <div className="mp-pStartingLine">{starting}</div>
+        </div>
+      ) : null}
+      {panel.showDigModes === false || starting !== null ? null : (
+        <>
+          {/* Design Document v2: the switch's name is shown over it (the group itself keeps the same name for screen readers). */}
+          <div className="mp-tHead">
+            <Tile icon="search" kind="ask" size="sm" />
+            <p className="sm b m4PanelModeLabel" aria-hidden="true">{t(panel.catalog, "v4.panel.modeLabel")}</p>
+          </div>
+          <div className="tabs m4PanelModes" role="group" aria-label={t(panel.catalog, "v4.panel.modeLabel")}>
+            {DIG_MODES.map((mode) => (
               <button
+                key={mode}
                 type="button"
-                className="v4Chip"
+                className={cx("tab m4PanelMode m4Chip", panel.digMode === mode && "on")}
                 aria-pressed={panel.digMode === mode}
+                aria-describedby={`${modesId}-${mode}`}
                 onClick={() => panel.onDigMode(mode)}
               >
                 {t(panel.catalog, `v4.digMode.${mode}`)}
               </button>
-              {/* read-f20: one short hint under each choice, so what Thorough adds is said before it is chosen. */}
-              <p className="v4PanelHint v4PanelModeHint v4Muted">{t(panel.catalog, `v4.panel.modeHint.${mode}`)}</p>
-            </div>
+            ))}
+          </div>
+          {/* read-f20: each choice has its short hint (its description); the chosen one's shows, as the design draws it. */}
+          {DIG_MODES.map((mode) => (
+            <p key={mode} id={`${modesId}-${mode}`} className="sm t2 m4PanelHint m4PanelModeHint" hidden={panel.digMode !== mode}>
+              {t(panel.catalog, `v4.panel.modeHint.${mode}`)}
+            </p>
           ))}
-        </div>
+        </>
       )}
-      {period === null ? null : <p className="v4PanelHint v4DigPeriod v4Muted">{period}</p>}
-      <div className="v4DigBtnRow">
+      <div className="mp-go m4DigBtnRow">
         <button
           ref={button}
           type="button"
-          // Design Document v2: the dig button is the panel's one orange call to action (.v4Cta, v4-base.css).
-          className={`v4Btn v4Cta v4PanelDigBtn${waiting || resting ? " v4DigWaiting" : ""}`}
+          // Design Document v2: the dig button is the panel's one orange call to action.
+          className={cx("btn cta m4Btn m4Cta m4PanelDigBtn", (waiting || resting || starting !== null) && "mp-pOff m4DigWaiting")}
           disabled={panel.digBusy}
           // report-d2 / journey-f14: while the report waits for digs or is written, digging rests, with its reason below.
           aria-disabled={starting !== null || waiting || resting ? "true" : undefined}
@@ -596,15 +686,19 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
             else if (starting === null) panel.onDig(props.target);
           }}
         >
-          {label}
+          <DigButtonWords label={label} />
         </button>
+        {/* public-d3 A: the share and its period, said once, beside the button; while digs wait, the reset time the button
+            carries for screen readers is shown beside it instead (the line below says why). */}
+        {shareLine === null ? null : <span className="sm t2 m4DigPeriod">{shareLine}</span>}
+        {after === null ? null : <span className="sm t2 m4DigAfter" aria-hidden="true">{after}</span>}
         <V4ShareChange share={quota?.share(props.target) ?? null} subject={subject} />
       </div>
       {waiting && !resting ? (
-        <p key={replay} id={waitId} className={`v4PanelHint v4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{waitLine}</p>
+        <p key={replay} id={waitId} className={`sm t2 m4PanelHint m4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{waitLine}</p>
       ) : null}
       {keep === null ? null : (
-        <button type="button" className="v4Btn v4DigAddTray" onClick={() => {
+        <button type="button" className="btn out sm m4Btn m4DigAddTray" onClick={() => {
           panel.onTogglePick(keep.id);
           // ACCESS-5: this button goes once the question is in the tray, so focus stays at the dig button in the same place
           // (or the block, where a phone hides that button).
@@ -614,15 +708,15 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
             block.current?.focus();
           }
         }}>
-          {t(panel.catalog, "v4.dig.addToTray")}
+          <I.plus />{t(panel.catalog, "v4.dig.addToTray")}
         </button>
       )}
       {starting !== null
-        ? (props.startingAbove === true ? null : starting)
+        ? null
         : resting ? (
-          <p key={replay} id={restId} className={`v4PanelHint v4Muted${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{panel.digRest}</p>
+          <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{panel.digRest}</p>
         )
-          : panel.digBusy ? <p className="v4PanelHint v4Muted">{t(panel.catalog, "v4.panel.digBusy")}</p> : null}
+          : panel.digBusy ? <p className="sm t2 m4PanelHint">{t(panel.catalog, "v4.panel.digBusy")}</p> : null}
       <V4MoneyLines lines={money} catalog={panel.catalog} />
       {panel.roomNotice ?? null}
     </section>
@@ -631,12 +725,12 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
 
 /**
  * ACCESS-2 (the wave-2 review, 4 Nov): the pinned dig block's real height on its panel column (--v4-pin-room), so the
- * column's scroll padding keeps a control the keyboard reaches clear of it (v4-debate.css). Nothing is kept anywhere.
+ * column's scroll padding keeps a control the keyboard reaches clear of it (app/design/screens/12-map.css). Nothing is kept anywhere.
  */
 function usePinRoom(block: RefObject<HTMLElement | null>, shown: boolean): void {
   useEffect(() => {
     const element = block.current;
-    const column = element?.closest<HTMLElement>(".v4DebPanelCol") ?? null;
+    const column = element?.closest<HTMLElement>(".m4DebPanelCol") ?? null;
     if (!shown || element === null || column === null) return undefined;
     const set = (): void => column.style.setProperty("--v4-pin-room", `${Math.ceil(element.getBoundingClientRect().height)}px`);
     set();
@@ -654,7 +748,7 @@ function usePinRoom(block: RefObject<HTMLElement | null>, shown: boolean): void 
 /** The large four-shade bar with its "How sure" line. */
 function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog }>) {
   return (
-    <div className="v4PanelBar">
+    <div className="m4PanelBar">
       <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts />
     </div>
   );
@@ -672,13 +766,17 @@ function TrustSection(props: Readonly<{
   bar?: boolean;
 }>) {
   const { panel } = props;
+  const unchecked = props.unchecked > 0
+    ? <p className="sm mut m4PanelUnchecked">{tPlural(panel.catalog, "v4.panel.unchecked", props.unchecked, panel.locale)}</p>
+    : null;
+  const found = props.points.some((point) => point.trust !== null && TRUST_WORDS.includes(point.trust));
   return (
     <>
       {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} />}
-      <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} />
-      {props.unchecked > 0
-        ? <p className="v4PanelUnchecked v4Muted">{tPlural(panel.catalog, "v4.panel.unchecked", props.unchecked, panel.locale)}</p>
-        : null}
+      {/* The design closes "What we found" with the unchecked line; with no findings it stands alone. */}
+      {found
+        ? <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} after={unchecked} />
+        : unchecked}
     </>
   );
 }
@@ -712,43 +810,42 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
       {headline.length > 0 || summary.length > 0
         ? (
           <>
-            <div data-ai-generated="true">
-              {headline.length > 0 ? <p className="v4PanelHeadline v4Serif">{headline}</p> : null}
-              {summary.length > 0 ? <p className="v4PanelText">{summary}</p> : null}
+            <div className="stack g8" data-ai-generated="true">
+              {headline.length > 0 ? <p className="q m4PanelHeadline">{headline}</p> : null}
+              {summary.length > 0 ? <p className="m4PanelText">{summary}</p> : null}
             </div>
-            {map.reservation ? <p className="v4PanelHint v4Muted">{t(catalog, "v4.story.reservation")}</p> : null}
+            {map.reservation ? <p className="sm t2 m4PanelHint">{t(catalog, "v4.story.reservation")}</p> : null}
           </>
         )
         : fallback.length > 0 && writing
           // V4 screen review (3 Nov 2026), map-f21 / wait-f9: while the short answer is written, one line says so and the
           // long answer waits under "Read the full answer" (below), so nothing swaps under the reader's eyes.
-          ? <p className="v4PanelHint v4Muted">{t(catalog, "v4.panel.fallbackWriting")}</p>
+          ? <p className="sm t2 m4PanelHint">{t(catalog, "v4.panel.fallbackWriting")}</p>
           : fallback.length > 0
             ? (
               <>
-                <div className="v4PanelFallback" data-ai-generated="true">
-                  {fallback.map((paragraph, index) => <p key={index} className="v4PanelText">{paragraph}</p>)}
+                <div className="stack g8 m4PanelFallback" data-ai-generated="true">
+                  {fallback.map((paragraph, index) => <p key={index} className="m4PanelText">{paragraph}</p>)}
                 </div>
-                {noStory ? null : <p className="v4PanelHint v4Muted">{t(catalog, missingKey)}</p>}
+                {noStory ? null : <p className="sm t2 m4PanelHint">{t(catalog, missingKey)}</p>}
               </>
             )
-            : noStory ? null : <p className="v4Muted">{t(catalog, writing ? "v4.panel.storyWriting" : missingKey)}</p>}
+            : noStory ? null : <p className="t2">{t(catalog, writing ? "v4.panel.storyWriting" : missingKey)}</p>}
       <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} />
     </>
   );
   const sent = addedLines(map.question).length > 0
     ? (
-      <details className="v4PanelSent">
-        <summary>{t(catalog, "v4.panel.sentHeading")}</summary>
-        <p className="v4PanelSentText">{map.question.trim()}</p>
-      </details>
+      <PanelFold className="m4PanelSent" head={t(catalog, "v4.panel.sentHeading")}>
+        <p className="mp-pPre m4PanelSentText">{map.question.trim()}</p>
+      </PanelFold>
     )
     : null;
   // Task 61: what the AIs raised that no path took (the gap round's points), only when there is something.
   const alsoRaised = map.alsoRaised ?? [];
   const raised = alsoRaised.length === 0 ? null : (
     <Section title={t(catalog, "v4.paths.alsoRaised")}>
-      <ul className="v4PanelWhy" data-ai-generated="true">
+      <ul className="mp-pList m4PanelWhy" data-ai-generated="true">
         {alsoRaised.map((point, index) => <li key={index}>{point}</li>)}
       </ul>
     </Section>
@@ -771,20 +868,19 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
       {/* R22 W5-1 (Q-D11): the current report version's answer first; the first debate's answer one click away.
           map-d1: with the answer card above the map, this panel shows the evidence only. */}
       {panel.answerOnTop === true ? null : panel.reportAnswer !== null && panel.reportAnswer !== undefined ? (
-        <Section title={t(catalog, "v4.investigation.fromReport", { n: panel.reportAnswer.version })} className="v4PanelReportAnswer v4PanelAnswer v4Hard">
-          <div data-ai-generated="true">
-            {panel.reportAnswer.segments.map((segment, index) => <p key={index} className="v4PanelText">{segment}</p>)}
+        <Section title={t(catalog, "v4.investigation.fromReport", { n: panel.reportAnswer.version })} className="m4PanelReportAnswer m4PanelAnswer m4Hard">
+          <div className="stack g8" data-ai-generated="true">
+            {panel.reportAnswer.segments.map((segment, index) => <p key={index} className="m4PanelText">{segment}</p>)}
           </div>
           <PanelBar counts={map.counts} catalog={catalog} />
-          <details className="v4PanelFirstAnswer">
-            <summary>{t(catalog, "v4.investigation.firstAnswer")}</summary>
-            <div className="v4PanelFirstAnswerBody">
+          <PanelFold inline="" className="m4PanelFirstAnswer" head={t(catalog, "v4.investigation.firstAnswer")}>
+            <div className="stack g8 m4PanelFirstAnswerBody">
               {firstAnswer}
             </div>
-          </details>
+          </PanelFold>
         </Section>
       ) : (
-        <Section title={t(catalog, "v4.panel.answerRoot")} className="v4PanelAnswer v4Hard">
+        <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
           {firstAnswer}
           <PanelBar counts={map.counts} catalog={catalog} />
         </Section>
@@ -796,7 +892,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
       {panel.readingLevel === "expert" && map.why.length > 0
         ? (
           <Section title={t(catalog, "v4.panel.why")}>
-            <ul className="v4PanelWhy" data-ai-generated="true">
+            <ul className="mp-pList m4PanelWhy" data-ai-generated="true">
               {map.why.map((reason, index) => <li key={index}>{reason}</li>)}
             </ul>
           </Section>
@@ -816,8 +912,8 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
  */
 function AnswerSoFar(props: Readonly<{ line: string | null; catalog: MessageCatalog }>) {
   return props.line === null
-    ? <p className="v4Muted">{t(props.catalog, "v4.panel.pathNoMore")}</p>
-    : <p className="v4PanelText" data-ai-generated="true">{props.line}</p>;
+    ? <p className="t2">{t(props.catalog, "v4.panel.pathNoMore")}</p>
+    : <p className="m4PanelText" data-ai-generated="true">{props.line}</p>;
 }
 
 /**
@@ -846,13 +942,13 @@ function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog
   return (
     <>
       <Section title={t(catalog, "v4.paths.asks")}>
-        <p className="v4PanelText" data-ai-generated={theirs ? undefined : "true"}>{branch.question}</p>
+        <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"}>{branch.question}</p>
       </Section>
       {suggested.length === 0 ? null : (
         <Section title={t(catalog, "v4.paths.viewpoints")}>
-          <ul className="v4PathViews">
+          <ul className="mp-pChips m4PathViews">
             {suggested.map((viewpoint, index) => (
-              <li key={index} className="v4PathView" data-ai-generated="true">{viewpoint.title ?? viewpoint.question}</li>
+              <li key={index} className="tag m4PathView" data-ai-generated="true">{viewpoint.title ?? viewpoint.question}</li>
             ))}
           </ul>
         </Section>
@@ -860,7 +956,7 @@ function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog
       {own.length === 0 ? null : (
         <Section title={t(catalog, "v4.paths.yourWords")}>
           {/* The person's own words: theirs, not AI text. */}
-          <ul className="v4PathOwnWords">
+          <ul className="mp-pList m4PathOwnWords">
             {own.map((viewpoint, index) => <li key={index}>{viewpoint.question}</li>)}
           </ul>
         </Section>
@@ -879,15 +975,15 @@ function BranchAnswer(props: Readonly<{ path: V4Path; branch: V4Branch; starting
     const title = pathTitle(path, catalog, HEADING_MAX);
     const [before = "", after = ""] = t(catalog, "v4.paths.lookingPanel", { title: PATH_MARK }).split(PATH_MARK);
     return (
-      <p className="v4PanelText v4PathLookingLine">
+      <p className="t2 m4PanelText m4PathLookingLine">
         {before}<span data-ai-generated={title.ai ? "true" : undefined}>{title.text}</span>{after}
       </p>
     );
   }
   if (branch.state === "FAILED") {
     return (
-      <Section title={t(catalog, "v4.paths.answerSoFar")} className="v4PanelAnswer v4Hard">
-        <p className="v4PanelText">{t(catalog, "v4.paths.failed")}</p>
+      <Section title={t(catalog, "v4.paths.answerSoFar")} className="m4PanelAnswer m4Hard">
+        <p className="m4PanelText">{t(catalog, "v4.paths.failed")}</p>
         {props.startingTop}
       </Section>
     );
@@ -897,18 +993,18 @@ function BranchAnswer(props: Readonly<{ path: V4Path; branch: V4Branch; starting
   const word = path.trust ?? null;
   return (
     <>
-      <Section title={t(catalog, "v4.paths.answerSoFar")} className="v4PanelAnswer v4Hard">
-        <p className="v4PanelText" data-ai-generated="true">{line}</p>
-        {summary === null ? null : <p className="v4PanelText" data-ai-generated="true">{summary}</p>}
+      <Section title={t(catalog, "v4.paths.answerSoFar")} className="m4PanelAnswer m4Hard">
+        <p className="m4PanelText" data-ai-generated="true">{line}</p>
+        {summary === null ? null : <p className="m4PanelText" data-ai-generated="true">{summary}</p>}
         {props.bar}
         {word === null ? null : (
-          <p className="v4PanelText v4PathTrustWord">{t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}</p>
+          <p className="sm t2 m4PanelText m4PathTrustWord">{t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}</p>
         )}
         {props.startingTop}
       </Section>
       {branch.whatChanged.length === 0 ? null : (
         <Section title={t(catalog, "v4.paths.whatChanged")}>
-          <ul className="v4RewriteSentences" data-ai-generated="true">
+          <ul className="mp-pList m4RewriteSentences" data-ai-generated="true">
             {branch.whatChanged.map((sentence, index) => <li key={index}>{sentence}</li>)}
           </ul>
         </Section>
@@ -950,7 +1046,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     <>
       {branch === undefined ? null : <BranchAbout branch={branch} catalog={panel.catalog} />}
       {branch === undefined ? (
-        <Section title={t(panel.catalog, "v4.panel.answerHere")} className="v4PanelAnswer v4Hard">
+        <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAnswer m4Hard">
           <AnswerSoFar line={more ? line : null} catalog={panel.catalog} />
           {answerBar}
           {startingTop}
@@ -974,8 +1070,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       {!run && path.web !== undefined && path.web.otherPages.length > 0
         ? (
           // map-d4 A: "Other pages found ▸", folded, after the findings (paid plans only: Free searches nothing).
-          <details className="v4PanelOtherPages">
-            <summary className="v4PanelOtherPagesHead">{t(panel.catalog, "v4.web.otherPages")}</summary>
+          <PanelFold className="m4PanelOtherPages" headClassName="m4PanelOtherPagesHead" head={t(panel.catalog, "v4.web.otherPages")}>
             <V4OtherPages
               pages={path.web.otherPages}
               catalog={panel.catalog}
@@ -985,7 +1080,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
               {...(addResearched === undefined ? {} : { onAddResearched: (pageRef: string) => addResearched(path.id, pageRef) })}
               {...(panel.researchedPresses === undefined ? {} : { presses: panel.researchedPresses })}
             />
-          </details>
+          </PanelFold>
         )
         : null}
       {run ? null : (
@@ -1020,15 +1115,17 @@ function MoreBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const dig = run ? undefined : panel.onDigMore;
   return (
     <>
-      <p className="v4PanelHint">{t(panel.catalog, run ? "v4.paths.moreLater" : "v4.paths.moreHint")}</p>
-      <ul className="v4PanelRows">
+      <p className="t2 m4PanelHint">{t(panel.catalog, run ? "v4.paths.moreLater" : "v4.paths.moreHint")}</p>
+      <ul className="mp-pRows mp-pMore m4PanelRows">
         {props.resolved.items.map((item) => (
-          <li key={item.id} className="v4MoreItem">
-            <span className="v4PanelRowTitle" data-ai-generated="true">{item.title}</span>
-            {item.isNew ? <span className="v4MoreNew">{t(panel.catalog, "v4.paths.moreNew")}</span> : null}
-            <p className="v4PanelText" data-ai-generated="true">{item.question}</p>
+          <li key={item.id} className="stack g8 m4MoreItem">
+            <span className="row g8">
+              <span className="b m4PanelRowTitle" data-ai-generated="true">{item.title}</span>
+              {item.isNew ? <span className="tag m4MoreNew">{t(panel.catalog, "v4.paths.moreNew")}</span> : null}
+            </span>
+            <p className="sm t2 m4PanelText" data-ai-generated="true">{item.question}</p>
             {dig === undefined ? null : (
-              <button type="button" className="v4Btn v4MoreDig" onClick={() => dig(item)}>{t(panel.catalog, "v4.paths.digThis")}</button>
+              <button type="button" className="btn out sm m4Btn m4MoreDig" onClick={() => dig(item)}>{t(panel.catalog, "v4.paths.digThis")}</button>
             )}
           </li>
         ))}
@@ -1058,16 +1155,16 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const { counts, unchecked } = countTrust(points);
   return (
     <>
-      <Section title={t(panel.catalog, "v4.panel.answerHere")} className="v4PanelAbout">
-        <p className="v4PanelText"><b>{t(panel.catalog, dig === null ? "v4.panel.notYet" : "v4.panel.dugAlready")}</b></p>
-        <p className="v4PanelText">{t(panel.catalog, `v4.panel.whyOpen.${question.kind}`)}</p>
-        {question.star ? <p className="v4PanelText v4PanelStarLine">{t(panel.catalog, "v4.panel.star")}</p> : null}
+      <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
+        <p className="b m4PanelText">{t(panel.catalog, dig === null ? "v4.panel.notYet" : "v4.panel.dugAlready")}</p>
+        <p className="m4PanelText">{t(panel.catalog, `v4.panel.whyOpen.${question.kind}`)}</p>
+        {question.star ? <StarLine className="m4PanelText m4PanelStarLine" text={t(panel.catalog, "v4.panel.star")} /> : null}
       </Section>
       {point !== null ? <TrustSection counts={counts} points={points} unchecked={unchecked} panel={panel} /> : null}
       {dig === null
         ? (
           <>
-            <p className="v4PanelHint v4Muted">{t(panel.catalog, "v4.panel.digDoes")}</p>
+            <p className="sm t2 m4PanelHint">{t(panel.catalog, "v4.panel.digDoes")}</p>
             <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} />
           </>
         )
@@ -1075,10 +1172,10 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
           <>
             <button
               type="button"
-              className="v4Btn"
+              className="btn out sm m4Btn"
               onClick={(event) => panel.onSelect(`dig:${dig.link.childRunId}`, viaKeyboard(event))}
             >
-              {t(panel.catalog, "v4.panel.seeDig")}
+              {t(panel.catalog, "v4.panel.seeDig")}<I.right />
             </button>
             {/* W3-4: an open question that already has a dig offers "Dig here too" (the deepest level: its line). */}
             {panel.choice !== undefined ? <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} again /> : null}
@@ -1108,7 +1205,7 @@ function DigAgain(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     const title = pathTitle(home.path, panel.catalog, 40);
     const [before = "", after = ""] = t(panel.catalog, "v4.nest.goDigAgain", { path: PATH_MARK }).split(PATH_MARK);
     return (
-      <button type="button" className="v4Btn v4PanelGoDig" onClick={(event) => panel.onSelect(`path:${pathId}`, viaKeyboard(event))}>
+      <button type="button" className="btn out sm m4Btn m4PanelGoDig" onClick={(event) => panel.onSelect(`path:${pathId}`, viaKeyboard(event))}>
         <span>
           {before}
           <span data-ai-generated={title.ai ? "true" : undefined}>{title.text}</span>
@@ -1173,20 +1270,20 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
   const boxed = digResultOf(dig, props.resolved.home.path) !== null;
   const modeTag = dig.link.mode !== null && panel.showDigModes !== false
-    ? <span className="v4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span>
+    ? <span className="tag m4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span>
     : null;
   return (
     <>
       {boxed ? (
         <>
           <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} />
-          {modeTag === null ? null : <p className="v4PanelText">{modeTag}</p>}
+          {modeTag === null ? null : <p className="mp-pTagLine m4PanelText">{modeTag}</p>}
         </>
       ) : null}
       {more.length > 0
         ? (
           <Section title={t(panel.catalog, "v4.panel.digAlso")}>
-            <ul className="v4PanelWhy">
+            <ul className="mp-pList m4PanelWhy">
               {more.map((item, index) => <li key={index} data-ai-generated={item.ai ? "true" : undefined}>{item.question}</li>)}
             </ul>
           </Section>
@@ -1209,22 +1306,24 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
       <Section title={t(panel.catalog, "v4.panel.answerHere")}>
         {pause !== null ? (
           <>
-            <V4MonthPause runId={dig.link.childRunId} pause={pause} catalog={panel.catalog} locale={panel.locale} className="v4PanelPause"
+            <V4MonthPause runId={dig.link.childRunId} pause={pause} catalog={panel.catalog} locale={panel.locale} className="m4PanelPause"
               focusAfter={() => panel.headingRef.current} />
-            {dig.link.mode !== null && panel.showDigModes !== false ? <p className="v4PanelText"><span className="v4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span></p> : null}
+            {dig.link.mode !== null && panel.showDigModes !== false ? <p className="mp-pTagLine m4PanelText"><span className="tag m4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span></p> : null}
           </>
         ) : (
-          <p className="v4PanelText">
-            {digWorking(dig) ? <span className="v4MapPulse" aria-hidden="true" /> : null}
-            {rewrite !== undefined && dig.state === "DONE"
-              ? digNote(dig, panel.catalog, panel.locale)
-              : dig.state === "WAITING"
-                ? <WaitingLine key={dig.link.childRunId} startedAt={dig.link.startedAt} catalog={panel.catalog} />
-                : t(panel.catalog, `v4.panel.digState.${dig.state}`)}
-            {/* dig-f8: Free has no Quick look / Thorough choice, so its digs carry no mode word. */}
-            {dig.link.mode !== null && panel.showDigModes !== false
-              ? <> <span className="v4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span></>
-              : null}
+          <p className={`state ${digWorking(dig) ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4PanelText`}>
+            <i aria-hidden="true" />
+            <span>
+              {rewrite !== undefined && dig.state === "DONE"
+                ? dotParts(digNote(dig, panel.catalog, panel.locale)).join(" ")
+                : dig.state === "WAITING"
+                  ? <WaitingLine key={dig.link.childRunId} startedAt={dig.link.startedAt} catalog={panel.catalog} />
+                  : t(panel.catalog, `v4.panel.digState.${dig.state}`)}
+              {/* dig-f8: Free has no Quick look / Thorough choice, so its digs carry no mode word. */}
+              {dig.link.mode !== null && panel.showDigModes !== false
+                ? <> <span className="tag m4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span></>
+                : null}
+            </span>
           </p>
         )}
         {panel.failedDigs !== undefined
@@ -1232,15 +1331,15 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
           : null}
         {dig.state === "DONE" && rewrite === undefined
           ? (headline.length > 0
-            ? <p className="v4PanelHeadline v4Serif" data-ai-generated="true">{headline}</p>
-            : <p className="v4Muted">{t(panel.catalog, "v4.panel.digNoHeadline")}</p>)
+            ? <p className="q m4PanelHeadline" data-ai-generated="true">{headline}</p>
+            : <p className="t2">{t(panel.catalog, "v4.panel.digNoHeadline")}</p>)
           : null}
       </Section>
       )}
       {dig.state === "DONE" && finished !== null ? <V4WhatChanged sentences={finished.what_changed} catalog={panel.catalog} /> : null}
       {dig.state === "DONE" && dig.counts !== null
         ? (
-          <div className="v4PanelBar">
+          <div className="m4PanelBar">
             <V4TrustBar counts={dig.counts} catalog={panel.catalog} size="large" showCounts />
           </div>
         )
@@ -1248,13 +1347,13 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
       {dig.state === "DONE"
         ? (
           <Link
-            className="v4Btn"
+            className="btn out sm mp-pSelf m4Btn"
             href={levelHref(
               `/v4/debate/${encodeURIComponent(dig.link.childRunId)}`,
               panel.linkLevel === undefined ? panel.readingLevel : panel.linkLevel
             )}
           >
-            {t(panel.catalog, "v4.panel.openDig")}
+            {t(panel.catalog, "v4.panel.openDig")}<I.right />
           </Link>
         )
         : null}
@@ -1284,19 +1383,31 @@ export function V4Panel(props: PanelProps) {
   const resolved = resolveSelection(map, props.digs, props.selected);
   const heading = headingOf(resolved, map, catalog);
   return (
-    <div className={`v4Panel v4Panel-${resolved.kind}`}>
-      <Crumbs resolved={resolved} map={map} onSelect={props.onSelect} catalog={catalog} />
-      {props.underCrumbs ?? null}
-      {/* Task 61: "More to explore" is its own heading, with no kind word over it. */}
-      {resolved.kind === "more" ? null : <span className="v4Eyebrow">{t(catalog, `v4.panel.kind.${resolved.kind}`)}</span>}
-      <h2 className="v4PanelH2" ref={props.headingRef} tabIndex={-1} data-ai-generated={heading.ai ? "true" : undefined}>
-        {heading.text}
-      </h2>
-      {resolved.kind === "root" ? <RootBody panel={props} /> : null}
-      {resolved.kind === "path" ? <PathBody panel={props} resolved={resolved} /> : null}
-      {resolved.kind === "open" ? <OpenBody panel={props} resolved={resolved} /> : null}
-      {resolved.kind === "dig" ? <DigBody panel={props} resolved={resolved} /> : null}
-      {resolved.kind === "more" ? <MoreBody panel={props} resolved={resolved} /> : null}
+    // The design's panel (`.mp-panel`, `pathPanel` / `digPanel`): its body, then the dig block as its foot. The page's column
+    // around it is the region ("This question"), so the panel itself is no second landmark.
+    // map-f18: on a phone (the starting line at the top) the pinned bar carries the dig of the question, a path or an open
+    // question, so the panel's own button there is hidden (mp-pBarDigs); a dig's panel keeps its buttons.
+    <div className={cx(
+      `mp-panel m4Panel m4Panel-${resolved.kind}`,
+      props.digStartingAtTop === true && "mp-pPhone",
+      props.digStartingAtTop === true && (resolved.kind === "root" || resolved.kind === "path" || resolved.kind === "open") && "mp-pBarDigs"
+    )}>
+      <div className="mp-pBody">
+        <div className="stack g8">
+          <Crumbs resolved={resolved} map={map} onSelect={props.onSelect} catalog={catalog} />
+          {props.underCrumbs ?? null}
+          {/* Task 61: "More to explore" is its own heading, with no kind word over it. */}
+          {resolved.kind === "more" ? null : <p className="sm mut m4Eyebrow">{t(catalog, `v4.panel.kind.${resolved.kind}`)}</p>}
+          <h2 className="q m4PanelH2" ref={props.headingRef} tabIndex={-1} data-ai-generated={heading.ai ? "true" : undefined}>
+            {heading.text}
+          </h2>
+        </div>
+        {resolved.kind === "root" ? <RootBody panel={props} /> : null}
+        {resolved.kind === "path" ? <PathBody panel={props} resolved={resolved} /> : null}
+        {resolved.kind === "open" ? <OpenBody panel={props} resolved={resolved} /> : null}
+        {resolved.kind === "dig" ? <DigBody panel={props} resolved={resolved} /> : null}
+        {resolved.kind === "more" ? <MoreBody panel={props} resolved={resolved} /> : null}
+      </div>
     </div>
   );
 }

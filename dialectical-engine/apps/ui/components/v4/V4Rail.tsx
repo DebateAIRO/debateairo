@@ -6,6 +6,7 @@ import type { MoneyLine } from "@/lib/v4/money";
 import { levelHref } from "@/lib/v4/storage";
 import type { ReadingLevel } from "@/lib/v4/types";
 import { NewDot } from "./V4MapTree";
+import { Beam, I, State, Tile, cx } from "@/components/ui/kit";
 import { V4Steps } from "./V4Steps";
 
 /*
@@ -85,70 +86,78 @@ type RailProps = Readonly<{
 }>;
 
 /** report-d2: the "Your report" step's state line, in the shared state words (lib/v4/stateWords.ts), and whether it works. */
-export type V4RailReport = Readonly<{ text: string; working: boolean }>;
+export type V4RailReport = Readonly<{
+  /** The whole line, for screen-reader words that need one string. */
+  text: string;
+  /** The state's word and when it started (null: not known), drawn as the design's state with its muted time. */
+  word: string;
+  since: string | null;
+  working: boolean;
+}>;
 
-function Steps(props: Readonly<{ rail: RailProps; reportHref: string; marksOnly: boolean }>) {
+function Steps(props: Readonly<{ rail: RailProps; reportHref: string }>) {
   const { catalog } = props.rail;
-  // The marks strip names only the step the person is on, under its mark; the others say their names to screen readers.
+  // The design's four steps (kit.steps), the same as at the top of every V4 page.
   return (
     <V4Steps
       current="map"
-      shape={props.marksOnly ? "marks" : "list"}
+      shape="line"
       hrefs={{ report: props.reportHref }}
       reportMark={props.rail.reportReady === true ? <NewDot catalog={catalog} /> : null}
-      {...(props.rail.report === undefined ? {} : { reportState: props.rail.report })}
       catalog={catalog}
     />
   );
 }
 
+/** "Round 1: the first answer" in the design's two parts: the name in ink, the rest in the line's own colour. */
+function NamedLine(props: Readonly<{ text: string }>) {
+  const at = props.text.search(/[:\uFF1A]/u);
+  if (at <= 0 || at >= props.text.length - 1) return <span>{props.text}</span>;
+  return <span><span className="b">{props.text.slice(0, at + 1)}</span>{props.text.slice(at + 1)}</span>;
+}
+
 /**
  * map-f28: the rounds name what state they are in; nothing counts the digs. Owner review 3 Nov (wait-f2): a round whose
- * only open digs are paused at the month wall shows the still pause dot and says "Paused".
+ * only open digs are paused at the month wall shows the still pause mark and says "Paused". The redesign (12-map.js .mp-rail):
+ * the rounds are one line above the map, each round's state a state mark.
  */
 function Rounds(props: Readonly<{ rail: RailProps }>) {
-  const { digs, catalog, locale } = props.rail;
+  const { digs, catalog, locale, report } = props.rail;
   const paused = digs.paused ?? 0;
   const anyDig = digs.running + paused + digs.done + digs.failed > 0;
-  // A round with digs still running shows the working mark; one whose only open digs are paused, the still pause dot.
   const roundOpen = digs.running > 0 || paused > 0;
   return (
-    <div className="v4DebRailBlock">
-      <p className="v4Eyebrow">{t(catalog, "v4.rail.roundsTitle")}</p>
-      <ul className="v4DebRailRounds">
-        <li className="v4DebRailDone">
-          <span className="v4DebRailMark" aria-hidden="true">✓</span>
-          <span>{t(catalog, "v4.rail.round1")}</span>
-        </li>
-        {anyDig ? (
-          <li className={roundOpen ? undefined : "v4DebRailDone"}>
-            <span className="v4DebRailMark" aria-hidden="true">
-              {digs.running > 0 ? "●" : paused > 0 ? <span className="v4PauseDot" /> : "✓"}
-            </span>
-            <span>
-              {t(catalog, "v4.rail.round2")}
-              <span className="v4DebRailNote">
-                {digs.running > 0
-                  ? tPlural(catalog, "v4.rail.digsRunning", digs.running, locale)
-                  : paused > 0 ? tPlural(catalog, "v4.rail.digsPaused", paused, locale)
-                  : digs.done > 0 ? tPlural(catalog, "v4.rail.digsDone", digs.done, locale) : null}
-                {digs.running > 0 && paused > 0 ? <>{" · "}{tPlural(catalog, "v4.rail.digsPaused", paused, locale)}</> : null}
-                {/* When every dig failed, the round says only that: never "Ready" before it. */}
-                {digs.failed > 0 ? <>{roundOpen || digs.done > 0 ? " · " : null}{tPlural(catalog, "v4.rail.digsFailed", digs.failed, locale)}</> : null}
-              </span>
-            </span>
-          </li>
-        ) : null}
-      </ul>
-    </div>
+    <p className="mp-rounds sm m4DebRailRounds">
+      <span className="m4DebRailDone"><NamedLine text={t(catalog, "v4.rail.round1")} /></span>
+      {anyDig ? (
+        <span className={`row g8 nowrap${roundOpen ? "" : " m4DebRailDone"}`}>
+          <NamedLine text={t(catalog, "v4.rail.round2")} />
+          {digs.running > 0 ? <State kind="run" className="state run m4DebRailNote">{tPlural(catalog, "v4.rail.digsRunning", digs.running, locale)}</State> : null}
+          {paused > 0 ? <State kind="wait" className="state wait m4DebRailNote">{tPlural(catalog, "v4.rail.digsPaused", paused, locale)}</State> : null}
+          {!roundOpen && digs.done > 0 ? <State kind="done" className="state done m4DebRailNote">{tPlural(catalog, "v4.rail.digsDone", digs.done, locale)}</State> : null}
+          {/* When every dig failed, the round says only that: never "Ready" before it. */}
+          {digs.failed > 0 ? <State kind="bad" className="state bad m4DebRailNote">{tPlural(catalog, "v4.rail.digsFailed", digs.failed, locale)}</State> : null}
+        </span>
+      ) : null}
+      {/* report-d2: the report's state, where the rail's report step said it. */}
+      {report === undefined ? null : (
+        <span className="row g8 nowrap m4DebRailReportState" data-report-state="">
+          <span className="b">{t(catalog, "v4.rail.stepReport")}</span>
+          <State kind={report.working ? "run" : "wait"} className={cx("state", report.working ? "run" : "wait", report.working && "m4WaitDot-PULSE")} extra={report.since}>
+            {report.word}
+          </State>
+        </span>
+      )}
+    </p>
   );
 }
 
-/** The one approved count, as one line. */
+/** The one approved count, as one line: the number in ink. */
 function OpenLine(props: Readonly<{ rail: RailProps }>) {
+  const [before = "", after = ""] = t(props.rail.catalog, "v4.rail.openLeftLine", { count: SLOT }).split(SLOT);
   return (
-    <p className="v4DebRailBlock v4DebRailOpen">
-      {t(props.rail.catalog, "v4.rail.openLeftLine", { count: props.rail.openLeft })}
+    <p className="sm m4DebRailBlock m4DebRailOpen">
+      {before}<span className="b num">{props.rail.openLeft}</span>{after}
     </p>
   );
 }
@@ -157,8 +166,9 @@ function Usage(props: Readonly<{ rail: RailProps }>) {
   const notes = props.rail.usageNotes ?? [];
   if (notes.length === 0) return null;
   return (
-    <div className="v4DebRailBlock v4DebRailUsage" role="status">
-      {notes.map((note) => <p key={note.key} className="v4DebRailUsageNote">{t(props.rail.catalog, note.key, note.values)}</p>)}
+    <div className="note quiet mp-railNote m4DebRailBlock m4DebRailUsage" role="status">
+      <I.info />
+      <div>{notes.map((note) => <p key={note.key} className="t2 m4DebRailUsageNote">{t(props.rail.catalog, note.key, note.values)}</p>)}</div>
     </div>
   );
 }
@@ -171,46 +181,52 @@ function ReportNote(props: Readonly<{ rail: RailProps }>) {
     : goodTimeForReport(rail.openLeft, rail.digs) ? "GOOD" : null;
   if (moment === null) return null;
   if (moment === "DIG_DONE") {
-    return <p className="v4DebRailDigDone v4Muted" role="note">{t(rail.catalog, "v4.rail.digDoneNeutral")}</p>;
+    return <p className="sm t2 mp-railNote m4DebRailDigDone" role="note">{t(rail.catalog, "v4.rail.digDoneNeutral")}</p>;
   }
   return (
-    <div className="v4DebRailGoodTime" role="note">
-      <p className="v4DebRailGoodTitle">{t(rail.catalog, "v4.rail.goodTimeTitle")}</p>
-      <p className="v4Muted">
-        {rail.openLeft === 0 ? t(rail.catalog, "v4.rail.goodTimeNoneOpen") : t(rail.catalog, "v4.rail.goodTimeStarDone")}
-        {" "}
-        {t(rail.catalog, "v4.rail.goodTimeHint")}
-      </p>
+    <div className="note quiet mp-railNote m4DebRailGoodTime" role="note">
+      <I.doc />
+      <div>
+        <p className="b m4DebRailGoodTitle">{t(rail.catalog, "v4.rail.goodTimeTitle")}</p>
+        <p className="t2">
+          {rail.openLeft === 0 ? t(rail.catalog, "v4.rail.goodTimeNoneOpen") : t(rail.catalog, "v4.rail.goodTimeStarDone")}
+          {" "}
+          {t(rail.catalog, "v4.rail.goodTimeHint")}
+        </p>
+      </div>
     </div>
   );
 }
 
+/** A sign no catalogue sentence holds, to cut the count's sentence around its number. */
+const SLOT = "\u2063\u2063";
+
 export function V4Rail(props: RailProps) {
   const { runId, level, variant, catalog } = props;
   const reportHref = props.reportHref ?? levelHref(`/v4/debate/${encodeURIComponent(runId)}/report`, level);
-  if (variant === "marks" || variant === "steps") {
-    return (
-      <nav className={`v4DebRail v4DebRail-${variant}`} aria-label={t(catalog, "v4.rail.label")}>
-        <Steps rail={props} reportHref={reportHref} marksOnly={variant === "marks"} />
-      </nav>
-    );
+  if (variant === "steps") {
+    return <div className={`m4DebRail m4DebRail-${variant}`}><Steps rail={props} reportHref={reportHref} /></div>;
   }
   if (variant === "notes") {
     return (
-      <div className="v4DebRail v4DebRail-notes">
+      <div className="stack g12 m4DebRail m4DebRail-notes">
         <OpenLine rail={props} />
         <Usage rail={props} />
         <ReportNote rail={props} />
       </div>
     );
   }
+  // The redesign (12-map.js): the steps sit at the top of the page, so the rail is the line above the map: a pair tile, the
+  // rounds and their states, then the one approved count; a thread travels its edge while a dig is really at work.
   return (
-    <nav className={`v4DebRail v4DebRail-${variant}`} aria-label={t(catalog, "v4.rail.label")}>
-      <Steps rail={props} reportHref={reportHref} marksOnly={false} />
-      <Rounds rail={props} />
-      <OpenLine rail={props} />
+    <>
+      <div className={`mp-rail m4DebRail m4DebRail-${variant}`} role="group" aria-label={t(catalog, "v4.rail.roundsTitle")}>
+        {props.digs.running > 0 ? <Beam /> : null}
+        <div className="mp-tHead"><Tile icon="map" kind="pair" size="sm" /><Rounds rail={props} /></div>
+        <OpenLine rail={props} />
+      </div>
       <Usage rail={props} />
       <ReportNote rail={props} />
-    </nav>
+    </>
   );
 }

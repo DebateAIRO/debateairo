@@ -3,19 +3,18 @@
   "consent.settings.hint": "لا يحتفظ هذا المتصفح إلا بما يحتاجه Dialectical Engine ليعمل. اطّلع على القائمة الكاملة هنا في أي وقت.",
   "consent.settings.button": "ما نخزّنه",
   "consent.bar.label": "إشعار ملفات تعريف الارتباط",
-  "consent.bar.eyebrow": "بياناتك، موثّقة بوضوح",
   "consent.bar.title": "لا نخزّن إلا ما يلزم لتشغيل المنصة.",
   "consent.bar.body": "13 ملف تعريف ارتباط و8 عناصر في مساحة تخزين متصفحك، وكلٌّ منها ضروري ليعمل Dialectical Engine. لا شيء اختياري، ولا شيء نشاركه مع أي جهة أخرى.",
   "consent.bar.acknowledge": "حسنًا",
   "consent.bar.whatWeStore": "ما نخزّنه",
   "consent.link.cookiePolicy": "سياسة ملفات تعريف الارتباط",
-  "consent.preferences.eyebrow": "ما نخزّنه",
   "consent.preferences.title": "ملفات تعريف الارتباط وتخزين المتصفح",
   "consent.preferences.lede": "21 عنصرًا، كلٌّ منها ضروري لعمل الخدمة. لا شيء هنا اختياري، ولا شيء نشاركه مع أي جهة أخرى.",
   "consent.preferences.privacyNotice": "إشعار الخصوصية",
   "consent.policy.close": "إغلاق",
   "consent.policy.questions": "للاستفسارات:",
-  "consent.policy.gateHint": "مرّر إلى نهاية السياسة للمتابعة.",
-  "consent.policy.gateOpened": "وصلت إلى النهاية. يمكنك المتابعة الآن.",
-  "consent.policy.acknowledge": "قرأت السياسة"
+  "consent.policy.acknowledge": "قرأت السياسة",
+  "consent.preferences.factCount": "21 عنصرًا، كلٌّ منها ضروري لعمل الخدمة.",
+  "consent.preferences.factNothing": "لا شيء هنا اختياري، ولا شيء نشاركه مع أي جهة أخرى.",
+  "consent.preferences.lasts": "المدة"
 }

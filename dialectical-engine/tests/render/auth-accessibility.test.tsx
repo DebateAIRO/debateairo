@@ -30,6 +30,8 @@ const mounted: Array<Awaited<ReturnType<typeof mount>>> = [];
 async function render(view: React.ReactNode) { const result = await mount(view); mounted.push(result); return result.host; }
 afterEach(async () => { while (mounted.length) { const { root, host } = mounted.pop()!; await unmount(root, host); } });
 const describedText = (field: Element) => (field.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+// 2026-11-28 redesign: a field's message wears the design's warning icon, so the catalogue's ✗ is left off its words.
+const unmarked = (message: string) => message.replace(/^[✗✘]\s*/u, "");
 
 async function toCodeStep(completeLogin = vi.fn()) {
   const client = { beginLogin: vi.fn().mockResolvedValue({ status: "mfa_required", challenge_token: token, available_methods: ["totp", "recovery_code"] }), completeLogin };
@@ -72,14 +74,14 @@ describe("one announcement per submit", () => {
     expect(host.querySelectorAll("[role=alert]").length).toBe(0);
     const email = host.querySelector<HTMLInputElement>("[name=email]")!;
     expect(document.activeElement).toBe(email);
-    expect(describedText(email)).toContain(auth["auth.invalidEmail"]);
+    expect(describedText(email)).toContain(unmarked(auth["auth.invalidEmail"]));
   });
 
   it("sign-in: the same", async () => {
     const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn() }} />);
     await act(async () => host.querySelector("form")!.requestSubmit());
     expect(host.querySelectorAll("[role=alert]").length).toBe(0);
-    expect(describedText(document.activeElement!)).toContain(auth["auth.invalidEmail"]);
+    expect(describedText(document.activeElement!)).toContain(unmarked(auth["auth.invalidEmail"]));
   });
 });
 
@@ -137,7 +139,8 @@ describe("a failed submit is announced even when focus is already in the invalid
 
   it("the resend screen: a bad address, then Enter", async () => {
     const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn(), resendVerification: vi.fn() }} />);
-    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.login.resendVerification"])!.click());
+    // The resend entry shows "Send it again" after its question, as the design draws it, named by the whole sentence.
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === auth["auth.login.resendVerification"])!.click());
     await input(host, "#resend-email", "not-an-address");
     await submitFrom(host.querySelector<HTMLInputElement>("#resend-email")!);
     await settle();
@@ -171,7 +174,7 @@ describe("a failed submit is announced even when focus is already in the invalid
     expect(liveRegion(setup.querySelector("form")!).textContent).toBe(auth["auth.login.codeFormat"]);
 
     const check = await render(<SecurityConfirmation catalog={auth} client={{ authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 10, available_step_up_methods: ["password_totp"], step_up_providers: [] }), stepUp: vi.fn() }} authorization={{ action: "REGENERATE_RECOVERY_CODES" }} onConfirmed={vi.fn()} />);
-    await act(async () => [...check.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"])!.click());
+    await act(async () => [...check.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "))!.click());
     await input(check, "[name=security-code]", "1c");
     await settle();
     expect(liveRegion(check.querySelector("form")!).textContent).toBe(auth["auth.login.codeFormat"]);
@@ -224,7 +227,7 @@ describe("a pasted code is taken only as exactly six digits", () => {
 
     const stepUp = vi.fn();
     const check = await render(<SecurityConfirmation catalog={auth} client={{ authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 10, available_step_up_methods: ["password_totp"], step_up_providers: [] }), stepUp }} authorization={{ action: "REGENERATE_RECOVERY_CODES" }} onConfirmed={vi.fn()} />);
-    await act(async () => [...check.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"])!.click());
+    await act(async () => [...check.querySelectorAll("button")].find((button) => button.textContent === auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "))!.click());
     await input(check, "[name=security-password]", "existing-password");
     await input(check, "[name=security-code]", "12345678");
     expect(stepUp).not.toHaveBeenCalled();

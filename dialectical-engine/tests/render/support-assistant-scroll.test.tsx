@@ -75,13 +75,10 @@ describe("Support full-page conversation following",() => {
       configurable:true,value:scrollIntoView
     });
     await act(async () => root!.render(<Assistant fullPage client={client()} />));
-    const pane = document.querySelector<HTMLElement>(".supportChatScroll")!;
-    Object.defineProperties(pane,{
-      scrollHeight:{ configurable:true,value:1200 },
-      clientHeight:{ configurable:true,value:400 },
-      scrollTop:{ configurable:true,value:100,writable:true }
-    });
-    await act(async () => pane.dispatchEvent(new Event("scroll",{ bubbles:true })));
+    // The redesign scrolls the page: the reader scrolled up, so the conversation's end is far below the window.
+    const end = document.querySelector<HTMLElement>("[data-support-conversation-end]")!;
+    end.getBoundingClientRect = () => ({ top: window.innerHeight + 800 } as DOMRect);
+    await act(async () => window.dispatchEvent(new Event("scroll")));
     scrollIntoView.mockClear();
 
     await submit("Where is Help?");

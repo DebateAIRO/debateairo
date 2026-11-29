@@ -6,8 +6,8 @@ vi.mock("@/components/auth/TurnstileChallenge", async()=>{const {useEffect}=awai
  *
  * Added when the Terms became a document in the product: the row is the privacy row's twin
  * and follows the same ONE CLICK RULE — any click on the empty row OPENS the Terms and ticks
- * nothing; the ONLY route that ticks the box is the modal's `I have read it` after the end is
- * reached; every dismissal leaves the box empty. The Terms box is a gate on the same submit,
+ * nothing; the ONLY route that ticks the box is the modal's `I have read it` (enabled as soon
+ * as the Terms open, no scrolling asked); every dismissal leaves the box empty. The Terms box is a gate on the same submit,
  * refused from FormData exactly like the privacy box. (The 18+ row that once opened the group
  * is gone: the age gate replaced it with the date-of-birth field, Turn 8 — two rows remain.)
  *
@@ -46,7 +46,7 @@ function stubScrollMetrics(): void {
     Object.defineProperty(HTMLElement.prototype, key, {
       configurable: true,
       get(this: HTMLElement): number {
-        return this.classList.contains("policyBody") ? metrics[key] : 0;
+        return this.classList.contains("lm-body") ? metrics[key] : 0;
       }
     });
   }
@@ -97,17 +97,20 @@ function dialogButton(label: string): HTMLButtonElement {
   return found[0]!;
 }
 
+/** The dialog's close control: the round button named "Close" (the redesign draws an x icon there, no text). */
+function closeControl(): HTMLButtonElement {
+  const open = dialog();
+  expect(open, "expected an open dialog to find its close control in").not.toBeNull();
+  const found = [...open!.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (button) => button.getAttribute("aria-label") === "Close"
+  );
+  expect(found.length, "expected exactly one close control").toBe(1);
+  return found[0]!;
+}
+
 async function clickElement(element: HTMLElement): Promise<void> {
   await act(async () => {
     element.click();
-  });
-  await settle();
-}
-
-async function driveScrollToEnd(): Promise<void> {
-  metrics.scrollTop = metrics.scrollHeight - metrics.clientHeight;
-  await act(async () => {
-    document.querySelector(".policyBody")!.dispatchEvent(new Event("scroll", { bubbles: false }));
   });
   await settle();
 }
@@ -135,9 +138,8 @@ async function acknowledgeTerms(): Promise<void> {
   metrics.scrollTop = TOP.scrollTop;
   await clickElement(field("terms-accepted"));
   expectTermsOpen();
-  expect(isLocked(dialogButton("I have read it")), "disabled before the end is reached").toBe(true);
-  await driveScrollToEnd();
-  expect(isLocked(dialogButton("I have read it")), "enabled once the end is reached").toBe(false);
+  // The region is still at its top (`TOP`, end not in view): no scrolling is asked for.
+  expect(isLocked(dialogButton("I have read it")), "enabled on arrival, without scrolling").toBe(false);
   await clickElement(dialogButton("I have read it"));
   expect(field("terms-accepted").checked, "acknowledging must tick the terms box").toBe(true);
   expect(dialog(), "acknowledging must close the Terms").toBeNull();
@@ -148,7 +150,6 @@ async function acknowledgePolicy(): Promise<void> {
   metrics.scrollTop = TOP.scrollTop;
   await clickElement(field("privacy-accepted"));
   expect(dialog()!.getAttribute("aria-labelledby")).toBe("policy-modal-title");
-  await driveScrollToEnd();
   await clickElement(dialogButton("I have read it"));
   expect(field("privacy-accepted").checked, "acknowledging must tick the privacy box").toBe(true);
 }
@@ -237,8 +238,10 @@ describe("sign-up — the Terms of Service row", () => {
     await mount();
 
     const consentRows = rows();
-    expect(consentRows[0]!.textContent?.trim()).toBe(PRIVACY_ROW_TEXT);
-    expect(consentRows[1]!.textContent?.trim()).toBe(TERMS_ROW_TEXT);
+    // 2026-11-28 redesign: the row also holds the design's line on how to tick the box (auth.signUp.privacyHow and
+    // termsHow), so the sentence is read from its own paragraph, the box's name (aria-labelledby).
+    expect(consentRows[0]!.querySelector(".consentText")!.textContent?.trim()).toBe(PRIVACY_ROW_TEXT);
+    expect(consentRows[1]!.querySelector(".consentText")!.textContent?.trim()).toBe(TERMS_ROW_TEXT);
 
     const policyControl = consentRows[0]!.querySelector(".consentPolicyLink");
     expect(policyControl!.textContent).toBe("Privacy Policy");
@@ -279,7 +282,7 @@ describe("sign-up — the Terms of Service row", () => {
     await clickElement(row.querySelector<HTMLElement>(".consentText")!);
     expectTermsOpen();
     expect(field("terms-accepted").checked).toBe(false);
-    await clickElement(dialogButton("×"));
+    await clickElement(closeControl());
     expect(dialog()).toBeNull();
 
     await clickElement(row.querySelector<HTMLElement>(".consentPolicyLink")!);
@@ -291,13 +294,13 @@ describe("sign-up — the Terms of Service row", () => {
     await mount();
 
     await clickElement(field("terms-accepted"));
-    await clickElement(dialogButton("×"));
+    await clickElement(closeControl());
     expect(dialog(), "× closes the Terms").toBeNull();
     expect(field("terms-accepted").checked).toBe(false);
     expect(document.activeElement, "focus returns to the terms input").toBe(field("terms-accepted"));
 
     await clickElement(field("terms-accepted"));
-    await clickElement(document.querySelector<HTMLElement>(".policyScrim")!);
+    await clickElement(document.querySelector<HTMLElement>(".scrim.cc-in")!);
     expect(dialog(), "a backdrop click closes the Terms").toBeNull();
     expect(field("terms-accepted").checked).toBe(false);
 
@@ -308,7 +311,7 @@ describe("sign-up — the Terms of Service row", () => {
     expect(document.activeElement, "focus returns to the terms input").toBe(field("terms-accepted"));
   });
 
-  it("ticks the box only through I have read it after the end, closes, and returns focus", async () => {
+  it("ticks the box only through I have read it, closes, and returns focus", async () => {
     await mount();
 
     await acknowledgeTerms();
@@ -327,18 +330,17 @@ describe("sign-up — the Terms of Service row", () => {
     expect(dialog(), "unchecking must open no dialog").toBeNull();
   });
 
-  it("resets the read gate on every reopen of the Terms", async () => {
+  it("offers an enabled I have read it on every open of the Terms, without scrolling", async () => {
     await mount();
     await clickElement(field("terms-accepted"));
-    await driveScrollToEnd();
-    expect(isLocked(dialogButton("I have read it"))).toBe(false);
-    await clickElement(dialogButton("×"));
+    expect(isLocked(dialogButton("I have read it")), "enabled on the first open").toBe(false);
+    await clickElement(closeControl());
 
     metrics.scrollTop = TOP.scrollTop;
     await clickElement(field("terms-accepted"));
 
     expectTermsOpen();
-    expect(isLocked(dialogButton("I have read it")), "disabled again on a fresh read").toBe(true);
+    expect(isLocked(dialogButton("I have read it")), "enabled again on reopen").toBe(false);
     expect(field("terms-accepted").checked).toBe(false);
   });
 

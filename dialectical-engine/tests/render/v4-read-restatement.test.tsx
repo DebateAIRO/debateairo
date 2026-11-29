@@ -45,7 +45,7 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 const messages = (locale: string, name: string) =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/${locale}/${name}.json`), "utf8")) as Record<string, string>;
 const CATALOG = messages("en", "v4");
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
@@ -135,13 +135,13 @@ async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string
 }
 
 const groupOf = (page: HTMLDivElement, question: string): HTMLElement =>
-  [...page.querySelectorAll<HTMLElement>('.v4AskBlock[role="group"]')].find((one) => one.querySelector(".v4AskLabel")?.textContent === question)!;
-const chipsOf = (page: HTMLDivElement, question: string): readonly HTMLButtonElement[] => [...groupOf(page, question).querySelectorAll<HTMLButtonElement>(".v4Chip")];
+  [...page.querySelectorAll<HTMLElement>('.a4AskBlock[role="group"]')].find((one) => one.querySelector(".a4AskLabel")?.textContent === question)!;
+const chipsOf = (page: HTMLDivElement, question: string): readonly HTMLButtonElement[] => [...groupOf(page, question).querySelectorAll<HTMLButtonElement>(".ap-pill")];
 const chipWords = (page: HTMLDivElement, question: string): readonly string[] => chipsOf(page, question).map((chip) => chip.textContent?.trim() ?? "");
-const slots = (page: HTMLDivElement): readonly HTMLAnchorElement[] => [...page.querySelectorAll<HTMLAnchorElement>(".v4ReadSentence a.v4ReadSlot")];
+const slots = (page: HTMLDivElement): readonly HTMLAnchorElement[] => [...page.querySelectorAll<HTMLAnchorElement>(".a4ReadSentence a.a4ReadSlot")];
 /** A stretch's words as seen (without the words only a screen reader hears). */
 const seen = (slot: HTMLAnchorElement): string => [...slot.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join("");
-const box = (page: HTMLDivElement): HTMLTextAreaElement | null => page.querySelector<HTMLTextAreaElement>(".v4AskCard textarea");
+const box = (page: HTMLDivElement): HTMLTextAreaElement | null => page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea");
 
 describe("the fixture", () => {
   it("is a reply the contract accepts, with and without the sentence", () => {
@@ -156,47 +156,48 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     expect(clarify.asked).toEqual([QUESTION]);
     const headings = [...page.querySelectorAll("h1")];
     expect(headings.map((one) => one.textContent)).toEqual([QUESTION]);
-    expect(headings[0]!.className).toBe("v4ReadAskedTitle v4Serif");
+    expect(headings[0]!.className).toBe("h-page a4ReadAskedTitle");
     expect(document.activeElement).toBe(headings[0]);
-    const head = page.querySelector(".v4ReadAskedHead")!;
-    expect(head.querySelector(".v4ReadAskedLabel")?.textContent).toBe("Your question");
-    expect(head.querySelector("button.v4ReadEdit")?.textContent).toBe(EDIT);
-    // "Edit my question" stands where Back was.
-    expect(page.querySelector(".v4AskBack")).toBeNull();
+    const head = page.querySelector(".a4ReadAskedHead")!;
+    expect(head.querySelector(".a4ReadAskedLabel")?.textContent).toBe("Your question");
+    expect(head.querySelector("button.a4ReadEdit")?.textContent).toBe(EDIT);
+    // "Edit my question" stands where Back was (and carries Back's hook).
+    expect(page.querySelector(".a4AskBack")).toBe(head.querySelector("button.a4ReadEdit"));
     expect(hasButton("‹ Back")).toBe(false);
   });
 
   it("'Edit my question' leads back to step 1, the words kept, as Back does", async () => {
     const page = await atStepTwo();
     await press(EDIT);
-    expect(page.querySelector(".v4AskMainRead")).toBeNull();
-    expect(page.querySelector<HTMLTextAreaElement>(".v4AskQuestion textarea")?.value).toBe(QUESTION);
+    expect(page.querySelector(".a4AskMainRead")).toBeNull();
+    expect(page.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")?.value).toBe(QUESTION);
   });
 
-  it("the hard card: the title as a second-level heading, the hint, the sentence, the legend and 'Use my words instead'; no box", async () => {
+  it("the card: the title as a second-level heading, the hint, the sentence, the legend and 'Use my words instead'; no box", async () => {
     const page = await atStepTwo();
-    const card = page.querySelector(".v4Hard.v4AskRead")!;
-    const title = card.querySelector(".v4ReadHead h2")!;
+    const card = page.querySelector("section.a4AskCard")!;
+    const title = card.querySelector(".a4ReadHead h2")!;
     expect(title.textContent).toBe(TITLE);
-    expect(page.querySelector("section.v4AskCard")!.getAttribute("aria-labelledby")).toBe(title.id);
-    expect(card.querySelector(".v4ReadHead .v4ReadHint")?.textContent).toBe(HINT);
-    expect(card.querySelector(".v4ReadSentence")?.textContent).toBe("You want to know whether the old plant should stay open in "
+    expect(page.querySelector("section.a4AskCard")!.getAttribute("aria-labelledby")).toBe(title.id);
+    expect(card.querySelector(".a4ReadHead .a4ReadHint")?.textContent).toBe(HINT);
+    expect(card.querySelector(".a4ReadSentence")?.textContent).toBe("You want to know whether the old plant should stay open in "
       + "our assumption: the south of the country, our assumption: in the next few years, so that our assumption: bills stay low.");
-    expect([...card.querySelectorAll(".v4ReadLegend .v4ReadKey")].map((key) => key.textContent)).toEqual(["our assumption", "your choice"]);
-    expect([...card.querySelectorAll(".v4ReadLegend .v4ReadKeyLine")].map((line) => line.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
-    expect(card.querySelector(".v4ReadLegend button.v4ReadSwap")?.textContent).toBe(USE_MINE);
+    expect([...card.querySelectorAll(".a4ReadLegend .a4ReadKey")].map((key) => key.textContent)).toEqual(["our assumption", "your choice"]);
+    // The redesign (10-ask.js AskPaths): each key is drawn in its stretch's own line, dotted or solid.
+    expect([...card.querySelectorAll(".a4ReadLegend .a4ReadKey > span")].map((line) => line.className)).toEqual(["ap-as", "ap-ch"]);
+    expect(card.querySelector(".a4ReadLegend button.a4ReadSwap")?.textContent).toBe(USE_MINE);
     expect(box(page)).toBeNull();
     // ask-f13's "Use my words instead" (a rewrite's) is another thing, and is not here.
-    expect(page.querySelector(".v4AskUseMine")).toBeNull();
+    expect(page.querySelector(".a4AskUseMine")).toBeNull();
   });
 
   it("each stretch that stands for an answer is a link to its question's group, dotted while it shows our assumption", async () => {
     const page = await atStepTwo();
     const links = slots(page);
     expect(links.map(seen)).toEqual(["the south of the country", "in the next few years", "bills stay low"]);
-    expect(links.map((link) => link.className)).toEqual(Array.from({ length: 3 }, () => "v4ReadSlot v4ReadSlot--assumed"));
+    expect(links.map((link) => link.className)).toEqual(Array.from({ length: 3 }, () => "ap-as a4ReadSlot a4ReadSlot--assumed"));
     // A screen reader hears which kind each stretch is, in the legend's words.
-    expect(links.map((link) => link.querySelector(".v4SrOnly")?.textContent)).toEqual(Array.from({ length: 3 }, () => "our assumption: "));
+    expect(links.map((link) => link.querySelector(".sr")?.textContent)).toEqual(Array.from({ length: 3 }, () => "our assumption: "));
     expect(links.map((link) => link.getAttribute("data-ai-generated"))).toEqual(["true", "true", "true"]);
     const targets = links.map((link) => document.getElementById(link.getAttribute("href")!.slice(1)));
     expect(links.every((link) => link.getAttribute("href")!.startsWith("#"))).toBe(true);
@@ -229,11 +230,11 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     expect(chipWords(page, "Which years?")).toEqual(["Soon (our assumption)", "Later", "Other…"]);
     expect(chipWords(page, "What do you care about most?")).toEqual(["Keeping bills low (our assumption)", "Keeping the lights on", "Less harm to the climate", "Other…"]);
     expect(chipWords(page, "What do you want it for?")).toEqual(["To vote", "To teach", "Other…"]);
-    const assumed = [...page.querySelectorAll<HTMLButtonElement>(".v4Chip.v4ChipAssumed")];
+    const assumed = [...page.querySelectorAll<HTMLButtonElement>(".ap-pill.a4ChipAssumed")];
     expect(assumed.map((chip) => chip.textContent)).toEqual(["The south (our assumption)", "Soon (our assumption)", "Keeping bills low (our assumption)"]);
     expect(assumed.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["false", "false", "false"]);
-    expect(assumed.map((chip) => chip.className)).toEqual(["v4Chip v4ChipAssumed", "v4Chip v4ChipAssumed", "v4Chip v4ChipAssumed"]);
-    expect(page.querySelectorAll('.v4Chip[aria-pressed="true"]')).toHaveLength(0);
+    expect(assumed.map((chip) => chip.className)).toEqual(["ap-pill as a4ChipAssumed", "ap-pill as a4ChipAssumed", "ap-pill as a4ChipAssumed"]);
+    expect(page.querySelectorAll('.ap-pill[aria-pressed="true"]')).toHaveLength(0);
   });
 
   it("choosing an answer turns its stretch into 'your choice' and takes the dashed look away; unticking brings the assumption back", async () => {
@@ -241,22 +242,22 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     await press("The north");
     const [region, years] = slots(page);
     expect(seen(region!)).toBe("the north of the country");
-    expect(region!.className).toBe("v4ReadSlot v4ReadSlot--chosen");
-    expect(region!.querySelector(".v4SrOnly")?.textContent).toBe("your choice: ");
-    expect(years!.className).toBe("v4ReadSlot v4ReadSlot--assumed");
+    expect(region!.className).toBe("ap-ch a4ReadSlot a4ReadSlot--chosen");
+    expect(region!.querySelector(".sr")?.textContent).toBe("your choice: ");
+    expect(years!.className).toBe("ap-as a4ReadSlot a4ReadSlot--assumed");
     expect(chipWords(page, "Which region?")).toEqual(["The north", "The south", "Other…"]);
-    expect(groupOf(page, "Which region?").querySelector(".v4ChipAssumed")).toBeNull();
+    expect(groupOf(page, "Which region?").querySelector(".a4ChipAssumed")).toBeNull();
     expect(buttonNamed("The north").getAttribute("aria-pressed")).toBe("true");
     // Choosing the answer that was assumed makes it the person's: pressed, solid, without the suffix.
     await press("Soon (our assumption)");
     expect(seen(slots(page)[1]!)).toBe("in the next few years");
-    expect(slots(page)[1]!.className).toBe("v4ReadSlot v4ReadSlot--chosen");
+    expect(slots(page)[1]!.className).toBe("ap-ch a4ReadSlot a4ReadSlot--chosen");
     expect(buttonNamed("Soon").getAttribute("aria-pressed")).toBe("true");
-    expect(buttonNamed("Soon").className).toBe("v4Chip");
+    expect(buttonNamed("Soon").className).toBe("ap-pill on");
     // Unticking: the assumption shows again.
     await press("The north");
     expect(seen(slots(page)[0]!)).toBe("the south of the country");
-    expect(slots(page)[0]!.className).toBe("v4ReadSlot v4ReadSlot--assumed");
+    expect(slots(page)[0]!.className).toBe("ap-as a4ReadSlot a4ReadSlot--assumed");
     expect(chipWords(page, "Which region?")).toEqual(["The north", "The south (our assumption)", "Other…"]);
     // No box came out for any of it.
     expect(box(page)).toBeNull();
@@ -267,14 +268,14 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     const other = chipsOf(page, "Which region?").at(-1)!;
     await act(async () => other.click());
     expect(seen(slots(page)[0]!)).toBe("the south of the country");
-    expect(slots(page)[0]!.className).toBe("v4ReadSlot v4ReadSlot--assumed");
+    expect(slots(page)[0]!.className).toBe("ap-as a4ReadSlot a4ReadSlot--assumed");
     expect(chipWords(page, "Which region?")[1]).toBe("The south (our assumption)");
-    await type(groupOf(page, "Which region?").querySelector<HTMLInputElement>(".v4AskInline input")!, "  The valley  towns ");
+    await type(groupOf(page, "Which region?").querySelector<HTMLInputElement>(".a4AskInline input")!, "  The valley  towns ");
     expect(seen(slots(page)[0]!)).toBe("The valley towns");
-    expect(slots(page)[0]!.className).toBe("v4ReadSlot v4ReadSlot--chosen");
+    expect(slots(page)[0]!.className).toBe("ap-ch a4ReadSlot a4ReadSlot--chosen");
     // The person's own words are not marked as AI text.
     expect(slots(page)[0]!.hasAttribute("data-ai-generated")).toBe(false);
-    expect(groupOf(page, "Which region?").querySelector(".v4ChipAssumed")).toBeNull();
+    expect(groupOf(page, "Which region?").querySelector(".a4ChipAssumed")).toBeNull();
   });
 
   it("an answer the page added (the site's country) shows by its own words when chosen", async () => {
@@ -282,7 +283,7 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     expect(chipWords(page, "Which region?")).toEqual(["Romania", "The north", "The south (our assumption)", "Other…"]);
     await press("Romania");
     expect(seen(slots(page)[0]!)).toBe("Romania");
-    expect(slots(page)[0]!.className).toBe("v4ReadSlot v4ReadSlot--chosen");
+    expect(slots(page)[0]!.className).toBe("ap-ch a4ReadSlot a4ReadSlot--chosen");
   });
 
   it("'Use my words instead' puts the question box where the sentence was, the cursor in it; 'Show how we read it' brings the sentence back", async () => {
@@ -292,14 +293,14 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     const field = box(page)!;
     expect(field.value).toBe(`${QUESTION}\n\nI mean the north of the country.`);
     expect(document.activeElement).toBe(field);
-    expect(page.querySelector(".v4Hard.v4AskRead .v4AskBlock .v4AskLabel")?.textContent).toBe("Your question");
-    expect(page.querySelector(".v4ReadSentence")).toBeNull();
-    expect(page.querySelector(".v4ReadHint")).toBeNull();
-    expect(page.querySelector(".v4ReadKey")).toBeNull();
+    expect(page.querySelector("section.a4AskCard .a4AskBlock .a4AskLabel")?.textContent).toBe("Your question");
+    expect(page.querySelector(".a4ReadSentence")).toBeNull();
+    expect(page.querySelector(".a4ReadHint")).toBeNull();
+    expect(page.querySelector(".a4ReadKey")).toBeNull();
     // The heading and the title stay; the assumptions are not drawn while the sentence that explains them is away.
     expect([...page.querySelectorAll("h1")].map((one) => one.textContent)).toEqual([QUESTION]);
-    expect(page.querySelector(".v4ReadHead h2")?.textContent).toBe(TITLE);
-    expect(page.querySelector(".v4ChipAssumed")).toBeNull();
+    expect(page.querySelector(".a4ReadHead h2")?.textContent).toBe(TITLE);
+    expect(page.querySelector(".a4ChipAssumed")).toBeNull();
     expect(chipWords(page, "Which years?")).toEqual(["Soon", "Later", "Other…"]);
     expect(hasButton(USE_MINE)).toBe(false);
     const swap = buttonNamed(SHOW_READING);
@@ -330,12 +331,12 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     crisis.flagged = true;
     await press("The north");
     expect(box(page)).not.toBeNull();
-    expect(page.querySelector(".v4ReadSentence")).toBeNull();
-    expect(page.querySelector(".v4ReadLegend")).toBeNull();
+    expect(page.querySelector(".a4ReadSentence")).toBeNull();
+    expect(page.querySelector(".a4ReadLegend")).toBeNull();
     crisis.flagged = false;
     await press("The north");
     expect(box(page)).toBeNull();
-    expect(page.querySelector(".v4ReadSentence")).not.toBeNull();
+    expect(page.querySelector(".a4ReadSentence")).not.toBeNull();
   });
 
   it("Start sends each assumption left unchanged with the answers, marked as assumed; the question's words stay the person's", async () => {
@@ -384,7 +385,7 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
   it("an 'Other…' with nothing typed says nothing, so its question's assumption still goes", async () => {
     const page = await atStepTwo();
     await act(async () => chipsOf(page, "Which years?").at(-1)!.click());
-    expect(slots(page).map((slot) => slot.className)).toEqual(Array.from({ length: 3 }, () => "v4ReadSlot v4ReadSlot--assumed"));
+    expect(slots(page).map((slot) => slot.className)).toEqual(Array.from({ length: 3 }, () => "ap-as a4ReadSlot a4ReadSlot--assumed"));
     await pressStart();
     expect((submitted.calls.at(-1)![4] as { answers: unknown[] }).answers).toContainEqual({ question: "Which years?", answer: "Soon", assumed: true });
   });
@@ -428,30 +429,32 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
   });
 });
 
-describe("step 2 without the sentence is as it was", () => {
-  it("Back, the title as the step's heading, the question box, and nothing of the new view", async () => {
+describe("step 2 without the sentence", () => {
+  // The redesign (10-ask.js AskPaths) draws one head for step 2: the person's question as the heading, "Edit my question" in
+  // Back's place, and "How we read your question" as the card's title. Without a sentence the card holds the box instead.
+  it("'Edit my question', the question as the step's heading, the title as the card's, the question box, and nothing of the sentence", async () => {
     clarify.answer = async () => PLAIN;
     const page = await atStepTwo();
-    expect(page.querySelector("button.v4AskBack")?.textContent).toBe("‹ Back");
+    expect(page.querySelector("button.a4AskBack")?.textContent).toBe(EDIT);
     const headings = [...page.querySelectorAll("h1")];
-    expect(headings.map((one) => one.textContent)).toEqual([TITLE]);
-    expect(headings[0]!.className).toBe("v4AskReadTitle v4Serif");
+    expect(headings.map((one) => one.textContent)).toEqual([QUESTION]);
+    expect(headings[0]!.className).toBe("h-page a4ReadAskedTitle");
     expect(document.activeElement).toBe(headings[0]);
-    expect(page.querySelector("section.v4AskCard")!.getAttribute("aria-labelledby")).toBe(headings[0]!.id);
-    expect(page.querySelector(".v4Hard.v4AskRead h2")).toBeNull();
+    const title = page.querySelector(".a4ReadHead h2")!;
+    expect(title.textContent).toBe(TITLE);
+    expect(page.querySelector("section.a4AskCard")!.getAttribute("aria-labelledby")).toBe(title.id);
     expect(box(page)!.value).toBe(QUESTION);
-    // The hard card holds the title and the box's block, and nothing else.
-    expect([...page.querySelector(".v4Hard.v4AskRead")!.children].map((child) => `${child.tagName}.${child.className}`))
-      .toEqual(["H1.v4AskReadTitle v4Serif", "DIV.v4AskBlock"]);
-    expect(page.querySelector('[class*="v4Read"]:not(.v4AskReadTitle)')).toBeNull();
-    expect(page.querySelector(".v4ChipAssumed")).toBeNull();
+    // The card holds its head and the box's block first; no sentence, legend, hint or stretch.
+    expect([...page.querySelector("section.a4AskCard")!.children].slice(0, 2).map((child) => `${child.tagName}.${child.className}`))
+      .toEqual(["DIV.ap-head a4ReadHead", "DIV.field ap-box a4AskBlock"]);
+    expect(page.querySelector(".a4ReadSentence, .a4ReadLegend, .a4ReadHint, .a4ReadSlot")).toBeNull();
+    expect(page.querySelector(".a4ChipAssumed")).toBeNull();
     expect(page.textContent).not.toContain("our assumption");
     expect(page.textContent).not.toContain(USE_MINE);
-    expect(page.textContent).not.toContain(EDIT);
-    expect(page.querySelector(".v4AskCard a")).toBeNull();
-    for (const group of page.querySelectorAll('.v4AskBlock[role="group"]')) expect(group.hasAttribute("id")).toBe(false);
+    expect(page.querySelector(".a4AskCard a")).toBeNull();
+    for (const group of page.querySelectorAll('.a4AskBlock[role="group"]')) expect(group.hasAttribute("id")).toBe(false);
     expect(chipWords(page, "Which region?")).toEqual(["The north", "The south", "Other…"]);
-    for (const chip of page.querySelectorAll(".v4AskBlock .v4Chip")) expect(chip.className).toBe("v4Chip");
+    for (const chip of page.querySelectorAll(".a4AskBlock .ap-pill")) expect(chip.className).toBe("ap-pill");
     await press("The north");
     expect(box(page)!.value).toBe(`${QUESTION}\n\nI mean the north of the country.`);
   });
@@ -459,42 +462,39 @@ describe("step 2 without the sentence is as it was", () => {
   it("no reading at all (no AI): the same", async () => {
     clarify.answer = async () => ({ source: "NONE" });
     const page = await atStepTwo();
-    expect(page.querySelector("button.v4AskBack")).not.toBeNull();
-    expect([...page.querySelectorAll("h1")].map((one) => one.textContent)).toEqual([TITLE]);
+    expect(page.querySelector("button.a4AskBack")).not.toBeNull();
+    expect([...page.querySelectorAll("h1")].map((one) => one.textContent)).toEqual([QUESTION]);
     expect(box(page)!.value).toBe(QUESTION);
-    expect(page.querySelector('[class*="v4Read"]:not(.v4AskReadTitle)')).toBeNull();
+    expect(page.querySelector(".a4ReadSentence, .a4ReadLegend, .a4ReadHint, .a4ReadSlot")).toBeNull();
   });
 });
 
 describe("the CSS (read as text)", () => {
+  // The redesign (2026-11-28): the design's own rules in app/design/screens/10-ask.css.
   const uncommented = CSS.replace(/\/\*[\s\S]*?\*\//gu, "");
   const rule = (selector: string): string => {
-    const at = uncommented.indexOf(`\n${selector} {`);
-    expect(at, selector).toBeGreaterThan(-1);
-    return uncommented.slice(at, uncommented.indexOf("}", at));
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const match = new RegExp(`(?:^|[}\\n])\\s*${escaped}\\s*\\{([^}]*)\\}`, "mu").exec(uncommented);
+    expect(match, `${selector} has a rule`).not.toBeNull();
+    return match![1]!;
   };
 
-  it("the two kinds of stretch: a dotted ink line for our assumption, the brand colour, bold, over a solid line for the person's choice", () => {
-    expect(rule(".v4ReadSlot")).toMatch(/text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 6px;/u);
-    expect(rule(".v4ReadSlot--assumed")).toContain("color: inherit; text-decoration-style: dotted; text-decoration-color: var(--ink);");
-    expect(rule(".v4ReadSlot--chosen")).toContain("color: var(--brand); font-weight: 700; text-decoration-style: solid; text-decoration-color: var(--brand);");
-    expect(rule(".v4ReadKeyLine")).toContain("border-block-end: 2px dotted var(--ink)");
-    expect(rule(".v4ReadKeyLine--chosen")).toContain("border-block-end: 2px solid var(--brand)");
+  it("the two kinds of stretch: a dotted line for our assumption, bold over a solid line for the person's choice", () => {
+    expect(rule(".ap-as")).toContain("text-decoration:underline dotted");
+    expect(rule(".ap-as")).toContain("text-decoration-thickness:2px");
+    expect(rule(".ap-ch")).toContain("font-weight:700");
+    expect(rule(".ap-ch")).toContain("text-decoration:underline;");
+    expect(rule(".ap-read a")).toContain("color:inherit");
   });
 
-  it("the assumed answer's button has a dashed edge in the second text colour; the heading drops to 28px on a phone", () => {
-    expect(rule(".v4Chip.v4ChipAssumed")).toContain("border-style: dashed; border-color: var(--text-2);");
-    expect(rule(".v4ReadAskedTitle")).toMatch(/font-size: 42px; line-height: 1\.06; letter-spacing: -\.035em; text-wrap: balance;/u);
-    expect(uncommented).toMatch(/@media \(max-width: 640px\) \{\s*\.v4ReadAskedTitle \{ font-size: 28px;/u);
-    expect(rule(".v4ReadHead")).toContain("flex-wrap: wrap");
-    expect(rule(".v4ReadSentence")).toContain("font-size: 19px; line-height: 1.75; text-wrap: pretty;");
+  it("the assumed answer's button has a dashed edge; the sentence is set in the heading face", () => {
+    expect(rule(".ap-pill.as")).toContain("border-style:dashed");
+    expect(rule(".ap-read")).toContain("font-family:var(--f-head)");
+    expect(rule(".ap-head")).toContain("display:flex");
   });
 
-  it("the new rules use tokens only, and sit before the start step's own blocks", () => {
-    const from = CSS.indexOf("/* Design Document v2 (16b), \"How we read your question\"");
-    expect(from).toBeGreaterThan(-1);
-    expect(from).toBeLessThan(CSS.indexOf("/* ---- V4 start step"));
-    const mine = uncommented.split("\n").filter((line) => /\.v4Read[A-Z]|\.v4ChipAssumed/u.test(line)).join("\n");
+  it("the rules use tokens only", () => {
+    const mine = uncommented.split("}").filter((one) => /\.ap-(as|ch|read|pill)\b/u.test(one)).join("}");
     expect(mine).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/iu);
   });
 });

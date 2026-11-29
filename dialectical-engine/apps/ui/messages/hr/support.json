@@ -71,5 +71,12 @@
   "support.aiBanner": "Odgovore generira umjetna inteligencija; ti su odgovori strojno čitljivo označeni i mogu biti pogrešni.",
   "support.cookiePreferences": "Kolačići koje pohranjujemo",
   "support.recoverAccount": "Oporavi račun",
-  "support.countryUnavailable": "Dialectical Engine još nije dostupan u vašoj zemlji."
+  "support.countryUnavailable": "Dialectical Engine još nije dostupan u vašoj zemlji.",
+  "support.docsGuide": "Dokumentacija, vodič za proizvod",
+  "support.youAsked": "Pitali ste:",
+  "support.viewSourceNamed": "Prikaži izvor: {source}",
+  "support.helpUnavailableTitle": "Sadržaj pomoći nije se mogao učitati.",
+  "support.helpUnavailableText": "Osvježite stranicu i pokušajte ponovno.",
+  "support.writing": "Piše se odgovor",
+  "support.replyWaiting": "Čeka vas odgovor"
 }

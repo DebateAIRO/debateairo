@@ -1,14 +1,17 @@
 /*
  * Keyboard-only audit (2026-10-22): controls that draw no ring of their own still show where the
  * keyboard is. jsdom computes no style, so this reads the rules themselves; how they look is V's.
+ * The redesign (build/app/app.css): one ring for every control, `:focus-visible` in the focus colour (--pro), and the
+ * few parts that draw their own (the ask box's field, the cookie card's list) keep one.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const sheet = (name: string): string =>
+  readFileSync(resolve(process.cwd(), "apps/ui/app/design", name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-function declarations(selector: string): string {
+function declarations(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`(?:^|[},])\\s*${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "m").exec(css);
   expect(match, `${selector} has a rule`).not.toBeNull();
@@ -16,19 +19,27 @@ function declarations(selector: string): string {
 }
 
 describe("focus rings for controls that draw none of their own", () => {
-  it("rings the composer and the /new question bezels while their field has keyboard focus", () => {
-    expect(declarations(".libComposer:has(.libComposerInput:focus-visible)")).toContain("outline: 2px solid var(--focus)");
-    expect(declarations(".ndTopicBezel:has(.ndTopic:focus-visible)")).toContain("outline: 2px solid var(--focus)");
+  it("rings every control the keyboard reaches, in the focus colour, by default", () => {
+    const app = sheet("app.css");
+    expect(declarations(app, ":focus-visible")).toContain("outline:2px solid var(--pro)");
+    // The fields keep the ring too, closer in.
+    expect(declarations(app, ".input:focus-visible")).toContain("outline:2px solid var(--pro)");
   });
 
-  it("gives the Split heading focus moves to a faint ring, only for the keyboard", () => {
-    // Prefixed: the consent S02 block, later in the file, sets `outline: none` on their `:focus`.
-    expect(declarations(".split .splitFocusClaim:focus-visible")).toContain("outline: 1px dashed var(--focus)");
-    expect(declarations(".split .splitFocusRootClaim:focus-visible")).toContain("outline: 1px dashed var(--focus)");
+  it("rings the ask page's question box while its field has keyboard focus (the composer's bezel, in the redesign)", () => {
+    // The field fills the box and has no border of its own: its ring is drawn inset, on the box's own curve.
+    const ask = declarations(sheet("screens/10-ask.css"), ".ak-ta:focus-visible");
+    expect(ask).toContain("outline:2px solid var(--pro)");
+    expect(ask).toContain("outline-offset:-2px");
   });
 
-  it("rings the Tree canvas and the cookie card's item list, both Tab stops that scroll", () => {
-    expect(declarations(".canvas:focus-visible")).toContain("outline: 2px solid var(--focus)");
-    expect(declarations(".consentCatList:focus-visible")).toContain("outline: 2px solid var(--focus)");
+  it("rings the cookie card's item list, a Tab stop that scrolls", () => {
+    const consent = sheet("screens/70-consent.css");
+    // The design's own ring, inset so the list's edge does not clip it.
+    expect(declarations(consent, ".cc-list:focus-visible")).toContain("outline-offset:-2px");
+    expect(consent).not.toMatch(/\.cc-list:focus(?:-visible)?[^{]*\{[^}]*outline:\s*(?:none|0)\b/);
+    // The list is a Tab stop in the card (components/consent/CookiePreferencesCard.tsx), so the ring has a target.
+    const card = readFileSync(resolve(process.cwd(), "apps/ui/components/consent/CookiePreferencesCard.tsx"), "utf8");
+    expect(card).toMatch(/className="cc-list" tabIndex=\{0\}/);
   });
 });

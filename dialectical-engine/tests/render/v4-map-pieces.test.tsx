@@ -177,20 +177,20 @@ describe("V4 trust bar", () => {
     // The label wraps the sentence; "{counts}" alone lets the check read it whatever the merged wording is.
     const labelled = { ...catalog, "v4.bar.label": "{counts}" };
     const root = dom(renderToStaticMarkup(<V4TrustBar counts={counts(2, 4, 2, 0)} catalog={labelled} showCounts />));
-    expect(root.querySelectorAll(".v4BarSeg")).toHaveLength(3);
-    expect(root.querySelectorAll(".v4BarSlot")).toHaveLength(1);
+    expect(root.querySelectorAll(".m4BarSeg")).toHaveLength(3);
+    expect(root.querySelectorAll(".m4BarSlot")).toHaveLength(1);
     const sentence = `${t(catalog, "v4.sure.SURE_FOR_CASE.most")} ${t(catalog, "v4.sure.argued.some")}`;
     const label = root.querySelector('[role="img"]')?.getAttribute("aria-label") ?? "";
     expect(label).toBe(sentence);
-    expect(root.querySelector(".v4BarCounts")?.textContent).toBe(`${t(catalog, "v4.panel.confidence")} ${sentence}`);
+    expect(root.querySelector(".m4BarCounts")?.textContent).toBe(`${t(catalog, "v4.panel.confidence")} ${sentence}`);
     expect(`${label} ${root.textContent}`).not.toMatch(/\d/u);
   });
 
   it("shows an empty track and says nothing was checked when every count is zero", () => {
     const root = dom(renderToStaticMarkup(<V4TrustBar counts={none} unchecked={3} catalog={catalog} showCounts />));
-    expect(root.querySelectorAll(".v4BarSeg")).toHaveLength(0);
-    expect(root.querySelector(".v4BarEmpty")).not.toBeNull();
-    expect(root.querySelector(".v4BarCounts")?.textContent).toBe(`${t(catalog, "v4.panel.confidence")} ${t(catalog, "v4.sure.none")}`);
+    expect(root.querySelectorAll(".m4BarSeg")).toHaveLength(0);
+    expect(root.querySelector(".m4BarEmpty")).not.toBeNull();
+    expect(root.querySelector(".m4BarCounts")?.textContent).toBe(`${t(catalog, "v4.panel.confidence")} ${t(catalog, "v4.sure.none")}`);
     expect(root.textContent).not.toMatch(/\d/u);
   });
 });
@@ -200,31 +200,31 @@ describe("V4 map tree", () => {
     // Two paths, so the 12-card limit (map-f22) leaves room for every leaf; the 8-path map is checked below.
     const base = buildMap();
     const root = tree({ ...base, paths: base.paths.slice(0, 2) }, "root");
-    expect(root.querySelectorAll(".v4MapRoot")).toHaveLength(1);
-    expect(root.querySelectorAll(".v4MapPath")).toHaveLength(2);
+    expect(root.querySelectorAll(".m4MapRoot")).toHaveLength(1);
+    expect(root.querySelectorAll(".m4MapPath")).toHaveLength(2);
     // Path a: p:n3 (star) and p:x3 (its dig did not finish) are open; p:x1 and p:x2 are covered by their digs.
-    const branchA = root.querySelectorAll(".v4MapBranch")[0]!;
-    expect(branchA.querySelectorAll(".v4MapOpen")).toHaveLength(2);
-    expect(branchA.querySelectorAll(".v4MapDig")).toHaveLength(3);
-    expect(branchA.querySelector(".v4MapDigWAITING .v4MapPulse")).not.toBeNull();
-    expect(branchA.querySelector(".v4MapDigDONE .v4MapDigHeadline")?.textContent).toBe("Headline c-done");
-    expect(branchA.querySelector(".v4MapDigFAILED .v4MapPulse")).toBeNull();
+    const branchA = root.querySelectorAll(".m4MapBranch")[0]!;
+    expect(branchA.querySelectorAll(".m4MapOpen")).toHaveLength(2);
+    expect(branchA.querySelectorAll(".m4MapDig")).toHaveLength(3);
+    expect(branchA.querySelector(".m4MapDigWAITING .m4MapPulse")).not.toBeNull();
+    expect(branchA.querySelector(".m4MapDigDONE .m4MapDigHeadline")?.textContent).toBe("Headline c-done");
+    expect(branchA.querySelector(".m4MapDigFAILED .m4MapPulse")).toBeNull();
     // The running dig came from "w", which hangs under the question itself.
-    expect(root.querySelector(".v4MapRootLeaves .v4MapDigRUNNING")).not.toBeNull();
-    expect(root.querySelectorAll(".v4MapStar[aria-hidden]").length).toBeGreaterThan(0);
+    expect(root.querySelector(".m4MapRootLeaves .m4MapDigRUNNING")).not.toBeNull();
+    expect(root.querySelectorAll(".m4MapStar[aria-hidden]").length).toBeGreaterThan(0);
   });
 
   it("shows at most about 12 cards: the star and the digs at work first, the rest behind \"+N more\" (map-f22)", () => {
     const root = tree(buildMap(), "root");
-    expect(root.querySelectorAll(".v4MapPath")).toHaveLength(8);
-    const leaves = root.querySelectorAll(".v4MapOpen, .v4MapDig").length;
+    expect(root.querySelectorAll(".m4MapPath")).toHaveLength(8);
+    const leaves = root.querySelectorAll(".m4MapOpen, .m4MapDig").length;
     expect(1 + 8 + leaves).toBeLessThanOrEqual(12);
     // Always shown: the star, and the digs still at work (waiting, running).
-    expect(root.querySelector(".v4MapOpen .v4MapStar")).not.toBeNull();
-    expect(root.querySelector(".v4MapDigWAITING")).not.toBeNull();
-    expect(root.querySelector(".v4MapDigRUNNING")).not.toBeNull();
+    expect(root.querySelector(".m4MapOpen .m4MapStar")).not.toBeNull();
+    expect(root.querySelector(".m4MapDigWAITING")).not.toBeNull();
+    expect(root.querySelector(".m4MapDigRUNNING")).not.toBeNull();
     // Nothing is hidden without a visible sign.
-    const more = [...root.querySelectorAll(".v4MapMore")];
+    const more = [...root.querySelectorAll(".m4MapMore")];
     expect(more.length).toBeGreaterThan(0);
     for (const button of more) {
       expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -234,7 +234,7 @@ describe("V4 map tree", () => {
 
   it("cuts long titles at a word boundary and keeps AI text marked", () => {
     const root = tree(buildMap(), "root");
-    const title = root.querySelector(".v4MapPathTitle [data-ai-generated]")!;
+    const title = root.querySelector(".m4MapPathTitle [data-ai-generated]")!;
     expect(title.getAttribute("data-ai-generated")).toBe("true");
     expect(title.textContent!.endsWith("…")).toBe(true);
     expect(title.textContent!.length).toBeLessThanOrEqual(71);
@@ -244,40 +244,40 @@ describe("V4 map tree", () => {
   it("shows +N more when a path has more than two open questions, and no outcome tags at all (r2-20 A)", () => {
     const map = buildMap();
     const root = tree(map, "root", { digs: [] });
-    const branchA = root.querySelectorAll(".v4MapBranch")[0]!;
-    expect(branchA.querySelectorAll(".v4MapOpen")).toHaveLength(2);
-    expect(branchA.querySelector(".v4MapMore")?.textContent).toBe(t(catalog, "v4.map.moreOpen", { count: 2 }));
+    const branchA = root.querySelectorAll(".m4MapBranch")[0]!;
+    expect(branchA.querySelectorAll(".m4MapOpen")).toHaveLength(2);
+    expect(branchA.querySelector(".m4MapMore")?.textContent).toBe(t(catalog, "v4.map.moreOpen", { count: 2 }));
     // map-f25 / journey-f11: "Held up", "Partly held" and "Set aside" are gone from the cards (the panel says it in a sentence).
     expect(root.querySelector(".v4MapFate")).toBeNull();
     // (The v4.fate.* keys went with the unused keys: their words.)
     for (const word of ["Held up", "Partly held", "Set aside"]) expect(root.textContent).not.toContain(word);
     // Path c has one unchecked point and nothing checked: an empty track.
-    expect(root.querySelectorAll(".v4MapBranch")[2]!.querySelector(".v4BarEmpty")).not.toBeNull();
+    expect(root.querySelectorAll(".m4MapBranch")[2]!.querySelector(".m4BarEmpty")).not.toBeNull();
   });
 
   it("always shows a picked open question and marks the selected card and news", () => {
     const root = tree(buildMap(), "open:p:x3", { digs: [], picked: new Set(["p:x2"]), changed: new Set(["path:b"]) });
-    const branchA = root.querySelectorAll(".v4MapBranch")[0]!;
-    expect(branchA.querySelectorAll(".v4MapOpen")).toHaveLength(4);
+    const branchA = root.querySelectorAll(".m4MapBranch")[0]!;
+    expect(branchA.querySelectorAll(".m4MapOpen")).toHaveLength(4);
     expect(branchA.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(1);
-    expect(root.querySelector(".v4MapOpen.v4MapSelected .v4MapOpenTitle")?.textContent).toBe("Open question p:x3");
-    expect(root.querySelectorAll(".v4MapBranch")[1]!.querySelector(".v4MapNew")).not.toBeNull();
+    expect(root.querySelector(".m4MapOpen.m4MapSelected .m4MapOpenTitle")?.textContent).toBe("Open question p:x3");
+    expect(root.querySelectorAll(".m4MapBranch")[1]!.querySelector(".m4MapNew")).not.toBeNull();
   });
 
   it("falls back to the question when the selection no longer exists, and copes with no paths", () => {
-    expect(tree(buildMap(), "path:gone").querySelector(".v4MapRoot.v4MapSelected")).not.toBeNull();
-    expect(tree(buildMap(), "dig:gone").querySelector(".v4MapRoot.v4MapSelected")).not.toBeNull();
+    expect(tree(buildMap(), "path:gone").querySelector(".m4MapRoot.m4MapSelected")).not.toBeNull();
+    expect(tree(buildMap(), "dig:gone").querySelector(".m4MapRoot.m4MapSelected")).not.toBeNull();
     const empty: V4Map = { ...buildMap(), paths: [], open: [], points: [], counts: none, unchecked: 0 };
     const root = tree(empty, "root", { digs: [] });
-    expect(root.querySelectorAll(".v4MapPath")).toHaveLength(0);
-    expect(root.querySelector(".v4MapEmpty")?.textContent).toBe(t(catalog, "v4.map.noPaths"));
-    expect(root.querySelector(".v4MapRootChip")).toBeNull();
+    expect(root.querySelectorAll(".m4MapPath")).toHaveLength(0);
+    expect(root.querySelector(".m4MapEmpty")?.textContent).toBe(t(catalog, "v4.map.noPaths"));
+    expect(root.querySelector(".m4MapRootChip")).toBeNull();
   });
 
   it("counts nothing on the cards: no open-questions chip and no number captions (map-f28)", () => {
     const root = tree(buildMap(), "root", { digs: [] });
-    expect(root.querySelector(".v4MapRootChip")).toBeNull();
-    expect(root.querySelector(".v4BarCounts")).toBeNull();
+    expect(root.querySelector(".m4MapRootChip")).toBeNull();
+    expect(root.querySelector(".m4BarCounts")).toBeNull();
     // The old chip's words (v4.map.openCount went with the unused keys).
     expect(root.textContent).not.toContain("Open questions: ");
   });
@@ -288,12 +288,12 @@ describe("V4 outline", () => {
     const root = dom(renderToStaticMarkup(
       <V4Outline map={buildMap()} digs={digs} selected="path:a" changed={new Set()} picked={new Set(["p:n3"])} onSelect={noop} onTogglePick={noop} catalog={catalog} />
     ));
-    expect(root.querySelectorAll(".v4OutPath")).toHaveLength(8);
+    expect(root.querySelectorAll(".m4OutPath")).toHaveLength(8);
     // Open and not dug: o:0 under the question; p:n3 and p:x3 under path a.
     expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
     expect(root.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(1);
-    expect(root.querySelectorAll(".v4OutDig")).toHaveLength(4);
-    expect(root.querySelector(".v4OutPath.v4OutSelected")).not.toBeNull();
+    expect(root.querySelectorAll(".m4OutDig")).toHaveLength(4);
+    expect(root.querySelector(".m4OutPath.m4OutSelected")).not.toBeNull();
   });
 });
 
@@ -301,18 +301,21 @@ describe("V4 panel", () => {
   it("shows the question's answer, only the non-empty groups in trust-word order, and the unchecked line", () => {
     const root = panel(buildMap(), "root", "background");
     expect(root.querySelector("h2")?.textContent).toBe("Should we do the thing?");
-    const groups = [...root.querySelectorAll("details")];
-    expect(groups.map((group) => group.className.split(" ")[1])).toEqual([
-      "v4PanelGroupSURE", "v4PanelGroupSURE_FOR_CASE", "v4PanelGroupSTILL_ARGUED", "v4PanelGroupDIDNT_HOLD"
+    // The redesign: each group is the kit's fold (.fold, .open when open, its button saying so).
+    const groups = [...root.querySelectorAll(".fold.m4PanelGroup")];
+    expect(groups.map((group) => [...group.classList].find((name) => name.startsWith("m4PanelGroup") && name !== "m4PanelGroup"))).toEqual([
+      "m4PanelGroupSURE", "m4PanelGroupSURE_FOR_CASE", "m4PanelGroupSTILL_ARGUED", "m4PanelGroupDIDNT_HOLD"
     ]);
-    expect(groups[0]!.hasAttribute("open")).toBe(true);
-    expect(groups[1]!.hasAttribute("open")).toBe(false);
+    expect(groups[0]!.classList.contains("open")).toBe(true);
+    expect(groups[0]!.querySelector(":scope > .foldH")?.getAttribute("aria-expanded")).toBe("true");
+    expect(groups[1]!.classList.contains("open")).toBe(false);
+    expect(groups[1]!.querySelector(":scope > .foldH")?.getAttribute("aria-expanded")).toBe("false");
     expect(root.textContent).not.toContain("Claim n5");
-    expect(root.querySelector(".v4PanelUnchecked")).not.toBeNull();
-    expect(root.querySelectorAll(".v4PanelBasis").length).toBeGreaterThan(0);
+    expect(root.querySelector(".m4PanelUnchecked")).not.toBeNull();
+    expect(root.querySelectorAll(".m4PanelBasis").length).toBeGreaterThan(0);
     expect(root.textContent).not.toContain("Reason for n1");
     // The question has no dig button; "why" and the confidence sentence are for experts only.
-    expect(root.querySelector(".v4PanelDigBtn")).toBeNull();
+    expect(root.querySelector(".m4PanelDigBtn")).toBeNull();
     expect(root.textContent).not.toContain("First reason");
   });
 
@@ -324,8 +327,8 @@ describe("V4 panel", () => {
     const plain = panel(buildMap(), "root", "plain");
     // Question 27 A (5 Nov; Task 76k): at Plain words a checked point with no sources keeps its check line inside the closed
     // "From the AIs' own knowledge" fold; none shows unfolded.
-    expect([...plain.querySelectorAll(".v4PanelBasis")].filter((line) => line.closest("details.v4SourcesFold") === null)).toHaveLength(0);
-    for (const fold of plain.querySelectorAll("details.v4SourcesFold")) expect(fold.hasAttribute("open")).toBe(false);
+    expect([...plain.querySelectorAll(".m4PanelBasis")].filter((line) => line.closest(".fold.m4SourcesFold") === null)).toHaveLength(0);
+    for (const fold of plain.querySelectorAll(".fold.m4SourcesFold")) expect(fold.classList.contains("open")).toBe(false);
     expect(plain.textContent).toContain("Claim n1");
   });
 
@@ -335,8 +338,8 @@ describe("V4 panel", () => {
     const sentence = [t(catalog, "v4.sure.mixed"), t(catalog, "v4.sure.argued.one"), t(catalog, "v4.sure.fell.one")].join(" ");
     for (const level of ["plain", "background", "expert"] as const) {
       const root = panel(buildMap(), "root", level);
-      expect(root.querySelector(".v4PanelBar .v4BarCounts")?.textContent, level).toBe(`${t(catalog, "v4.panel.confidence")} ${sentence}`);
-      expect(root.querySelectorAll(".v4PanelUnchecked"), level).toHaveLength(1);
+      expect(root.querySelector(".m4PanelBar .m4BarCounts")?.textContent, level).toBe(`${t(catalog, "v4.panel.confidence")} ${sentence}`);
+      expect(root.querySelectorAll(".m4PanelUnchecked"), level).toHaveLength(1);
       // The AI writer's own "How sure" sentence is no longer shown, at any level.
       expect(root.textContent, level).not.toContain("Fairly sure about the first part.");
     }
@@ -344,20 +347,20 @@ describe("V4 panel", () => {
 
   it("gives a path its breadcrumb, full line, open questions and a dig button that waits while a dig is busy", () => {
     const root = panel(buildMap(), "path:a", "plain", { digBusy: true });
-    expect(root.querySelectorAll(".v4PanelCrumbs li")).toHaveLength(2);
+    expect(root.querySelectorAll(".m4PanelCrumbs li")).toHaveLength(2);
     expect(root.textContent).toContain(longLine);
-    expect(root.querySelector(".v4PanelDigBtn")?.hasAttribute("disabled")).toBe(true);
-    expect(root.querySelectorAll('.v4PanelModes [aria-pressed="true"]')).toHaveLength(1);
-    expect(root.querySelectorAll(".v4PanelOpenRow")).toHaveLength(2);
+    expect(root.querySelector(".m4PanelDigBtn")?.hasAttribute("disabled")).toBe(true);
+    expect(root.querySelectorAll('.m4PanelModes [aria-pressed="true"]')).toHaveLength(1);
+    expect(root.querySelectorAll(".m4PanelOpenRow")).toHaveLength(2);
   });
 
   it("shows an open question as not looked into yet, and a dug one with a way to its dig", () => {
     const fresh = panel(buildMap(), "open:o:0", "plain");
     expect(fresh.textContent).toContain(t(catalog, "v4.panel.notYet"));
-    expect(fresh.querySelector(".v4PanelDigBtn")).not.toBeNull();
+    expect(fresh.querySelector(".m4PanelDigBtn")).not.toBeNull();
     const dug = panel(buildMap(), "open:w", "plain");
     expect(dug.textContent).toContain(t(catalog, "v4.panel.dugAlready"));
-    expect(dug.querySelector(".v4PanelDigBtn")).toBeNull();
+    expect(dug.querySelector(".m4PanelDigBtn")).toBeNull();
   });
 
   it("shows a finished dig with its headline and a link to its own map, and falls back when the dig is gone", () => {
@@ -365,7 +368,7 @@ describe("V4 panel", () => {
     expect(done.querySelector("h2")?.textContent).toBe("Dig question c-done");
     expect(done.textContent).toContain("Headline c-done");
     expect(done.querySelector('a[href="/v4/debate/c-done?level=plain"]')).not.toBeNull();
-    expect(done.querySelector(".v4PanelDigBtn")).toBeNull();
+    expect(done.querySelector(".m4PanelDigBtn")).toBeNull();
     const gone = panel(buildMap(), "dig:missing", "plain");
     expect(gone.querySelector("h2")?.textContent).toBe("Should we do the thing?");
   });
@@ -373,7 +376,7 @@ describe("V4 panel", () => {
   it("copes with a map where nothing is checked and nothing is open", () => {
     const bare: V4Map = { ...buildMap(), headline: null, summary: null, storyState: "WRITING", paths: [path("all", { fate: null })], open: [], points: [point("u", null)], counts: none, unchecked: 1 };
     const root = panel(bare, "root", "background", { digs: [] });
-    expect(root.querySelectorAll("details")).toHaveLength(0);
+    expect(root.querySelectorAll(".fold")).toHaveLength(0);
     expect(root.textContent).toContain(t(catalog, "v4.panel.storyWriting"));
     expect(root.textContent).toContain(t(catalog, "v4.panel.noOpenRoot"));
   });
@@ -401,10 +404,10 @@ describe("V4 map pieces, fix wave 1", () => {
     const nothing: DigView = { ...confirmed, points: [point("d2", "STILL_ARGUED")] };
     expect(openCount(map, [nothing])).toBe(2);
     const root = tree(map, "root", { digs: shownDigs });
-    const branches = root.querySelectorAll(".v4MapBranch");
-    expect(branches[0]!.querySelectorAll(".v4MapDig")).toHaveLength(1);
-    expect(branches[3]!.querySelectorAll(".v4MapDig")).toHaveLength(1);
-    expect(root.querySelectorAll(".v4MapOpenTitle")).toHaveLength(1);
+    const branches = root.querySelectorAll(".m4MapBranch");
+    expect(branches[0]!.querySelectorAll(".m4MapDig")).toHaveLength(1);
+    expect(branches[3]!.querySelectorAll(".m4MapDig")).toHaveLength(1);
+    expect(root.querySelectorAll(".m4MapOpenTitle")).toHaveLength(1);
   });
 
   it("marks only AI text as AI-written: untitled fallbacks and the 'and N more' tail are the site's words", () => {
@@ -413,10 +416,10 @@ describe("V4 map pieces, fix wave 1", () => {
     const together: DigView = { ...dig("c-two", "RUNNING", ["w"]), link: { ...dig("c-two", "RUNNING", ["w"]).link, questions: ["First asked", "Second asked"] } };
     const untitled: DigView = { ...dig("c-none", "RUNNING", ["w"]), link: { ...dig("c-none", "RUNNING", ["w"]).link, questions: [] } };
     const root = tree(map, "root", { digs: [together, untitled] });
-    const pathTitle = root.querySelector(".v4MapPathTitle")!;
+    const pathTitle = root.querySelector(".m4MapPathTitle")!;
     expect(pathTitle.textContent).toBe(t(catalog, "v4.map.pathUntitled"));
     expect(pathTitle.querySelector("[data-ai-generated]")).toBeNull();
-    const digTitles = [...root.querySelectorAll(".v4MapDigTitle")];
+    const digTitles = [...root.querySelectorAll(".m4MapDigTitle")];
     expect(digTitles[0]!.querySelector('[data-ai-generated="true"]')?.textContent).toBe("First asked");
     expect(digTitles[0]!.textContent).toContain(t(catalog, "v4.map.digMoreTail", { count: 1 }));
     expect(digTitles[1]!.querySelector("[data-ai-generated]")).toBeNull();
@@ -428,7 +431,7 @@ describe("V4 map pieces, fix wave 1", () => {
   it("marks each of a dig's other questions by who wrote it: the person's own view or edit never (dig-f20, Art. 50(2))", () => {
     const also = (view: DigView): readonly (readonly [string, boolean])[] => {
       const root = panel(buildMap(), `dig:${view.link.childRunId}`, "plain", { digs: [view] });
-      const items = [...root.querySelectorAll<HTMLElement>(".v4PanelWhy li")];
+      const items = [...root.querySelectorAll<HTMLElement>(".m4PanelWhy li")];
       expect(items.length).toBeGreaterThan(0);
       return items.map((item) => [item.textContent ?? "", item.closest('[data-ai-generated="true"]') !== null] as const);
     };
@@ -448,7 +451,7 @@ describe("V4 map pieces, fix wave 1", () => {
   it("the phone's place line says where you are with only an AI title marked (map-f7, Art. 50(2))", () => {
     const where = (selected: V4Selection) => dom(renderToStaticMarkup(
       <V4WhereBar map={buildMap()} digs={digs} selected={selected} onSelect={noop} onOpenMap={noop} position={null} catalog={catalog} />
-    )).querySelector<HTMLElement>(".v4WhereBar > [role=status]")!;
+    )).querySelector<HTMLElement>(".m4WhereBar > [role=status]")!;
     const open = where("open:o:0");
     expect(open.textContent).toBe(t(catalog, "v4.phone.youAreIn", { place: "Open question o:0", n: 2, total: 3 }));
     expect(open.querySelector('[data-ai-generated="true"]')?.textContent).toBe("Open question o:0");
@@ -461,10 +464,12 @@ describe("V4 map pieces, fix wave 1", () => {
   it("keeps the whole answer under \"Read the full answer\" while the short one is written (map-f21), and shows it when the short one is missing", () => {
     const map: V4Map = { ...buildMap(), headline: null, summary: null, storyState: "WRITING", fallbackText: "First part.\n\nSecond part." };
     const root = panel(map, "root", "plain");
-    const fold = root.querySelector<HTMLDetailsElement>("details.v4PanelFullAnswer")!;
-    expect(fold.open).toBe(false);
-    expect(fold.querySelector("summary")!.textContent).toBe(t(catalog, "v4.panel.readFullAnswer"));
-    const fallback = fold.querySelector('.v4PanelFallback[data-ai-generated="true"]')!;
+    // The design's inline fold (kit Fold): closed, its head button names it.
+    const fold = root.querySelector<HTMLElement>(".m4PanelFullAnswer")!;
+    expect(fold.querySelector(".fold")!.classList.contains("open")).toBe(false);
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(fold.querySelector(".foldH")!.textContent).toBe(t(catalog, "v4.panel.readFullAnswer"));
+    const fallback = fold.querySelector('.m4PanelFallback[data-ai-generated="true"]')!;
     expect([...fallback.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["First part.", "Second part."]);
     expect(root.textContent).toContain(t(catalog, "v4.panel.fallbackWriting"));
     expect(root.textContent).not.toContain(t(catalog, "v4.panel.storyWriting"));
@@ -474,7 +479,7 @@ describe("V4 map pieces, fix wave 1", () => {
 
   it("adds the reservation line, outside the AI text, when the story carries one", () => {
     const root = panel({ ...buildMap(), reservation: true }, "root", "plain");
-    const note = [...root.querySelectorAll(".v4PanelHint")].find((element) => element.textContent === t(catalog, "v4.story.reservation"));
+    const note = [...root.querySelectorAll(".m4PanelHint")].find((element) => element.textContent === t(catalog, "v4.story.reservation"));
     expect(note).toBeDefined();
     expect(note!.closest("[data-ai-generated]")).toBeNull();
     expect(panel(buildMap(), "root", "plain").textContent).not.toContain(t(catalog, "v4.story.reservation"));
@@ -493,37 +498,37 @@ describe("V4 map pieces, fix wave 1", () => {
     const map: V4Map = { ...buildMap(), question };
     const root = panel(map, "root", "plain");
     expect(root.querySelector("h2")?.textContent).toBe("Should we do the thing?");
-    const sent = root.querySelector("details.v4PanelSent")!;
-    expect(sent.hasAttribute("open")).toBe(false);
-    expect(sent.querySelector("summary")?.textContent).toBe(t(catalog, "v4.panel.sentHeading"));
+    const sent = root.querySelector(".fold.m4PanelSent")!;
+    expect(sent.classList.contains("open")).toBe(false);
+    expect(sent.querySelector(":scope > .foldH")?.textContent).toBe(t(catalog, "v4.panel.sentHeading"));
     // EU AI Act Art. 50(2), the owner's "Never mark the question": the question as sent, the heading and the root cards are
     // the person's, never marked as AI text (even when an AI wrote some of their words first).
-    expect(sent.querySelector(".v4PanelSentText")?.textContent).toBe(question);
+    expect(sent.querySelector(".m4PanelSentText")?.textContent).toBe(question);
     expect(sent.querySelector("[data-ai-generated]")).toBeNull();
     expect(root.querySelector("h2")?.closest("[data-ai-generated]")).toBeNull();
     expect(root.querySelector("h2")?.querySelector("[data-ai-generated]")).toBeNull();
-    expect(tree(map, "root").querySelector(".v4MapRootTitle")?.textContent).toBe("Should we do the thing?");
-    expect(tree(map, "root").querySelector(".v4MapRootTitle")?.closest("[data-ai-generated]")).toBeNull();
+    expect(tree(map, "root").querySelector(".m4MapRootTitle")?.textContent).toBe("Should we do the thing?");
+    expect(tree(map, "root").querySelector(".m4MapRootTitle")?.closest("[data-ai-generated]")).toBeNull();
     const outline = dom(renderToStaticMarkup(
       <V4Outline map={map} digs={[]} selected="root" changed={new Set()} picked={new Set()} onSelect={noop} onTogglePick={noop} catalog={catalog} locale="en" />
     ));
-    expect(outline.querySelector(".v4OutRootTitle")?.textContent).toBe("Should we do the thing?");
-    expect(outline.querySelector(".v4OutRootTitle")?.closest("[data-ai-generated]")).toBeNull();
-    expect(panel(buildMap(), "root", "plain").querySelector("details.v4PanelSent")).toBeNull();
+    expect(outline.querySelector(".m4OutRootTitle")?.textContent).toBe("Should we do the thing?");
+    expect(outline.querySelector(".m4OutRootTitle")?.closest("[data-ai-generated]")).toBeNull();
+    expect(panel(buildMap(), "root", "plain").querySelector(".m4PanelSent")).toBeNull();
   });
 
   it("offers Quick look / Thorough on a paid plan and hides the choice on Free, keeping the dig button (owner N13)", () => {
     const paid = panel(buildMap(), "open:o:0", "plain");
-    expect(paid.querySelectorAll(".v4PanelModes button")).toHaveLength(2);
+    expect(paid.querySelectorAll(".m4PanelModes button")).toHaveLength(2);
     const free = panel(buildMap(), "open:o:0", "plain", { showDigModes: false });
-    expect(free.querySelector(".v4PanelModes")).toBeNull();
-    expect(free.querySelector(".v4PanelDig button")).not.toBeNull();
+    expect(free.querySelector(".m4PanelModes")).toBeNull();
+    expect(free.querySelector(".m4PanelDig button")).not.toBeNull();
   });
 
   it("names a dig's mode only when it is known", () => {
     const found: DigView = { ...dig("c-found", "RUNNING", ["w"]), link: { ...dig("c-found", "RUNNING", ["w"]).link, mode: null, startedAt: null } };
-    expect(panel(buildMap(), "dig:c-found", "plain", { digs: [found] }).querySelector(".v4PanelModeTag")).toBeNull();
-    expect(panel(buildMap(), "dig:c-run", "plain").querySelector(".v4PanelModeTag")?.textContent).toBe(t(catalog, "v4.digMode.quick"));
+    expect(panel(buildMap(), "dig:c-found", "plain", { digs: [found] }).querySelector(".m4PanelModeTag")).toBeNull();
+    expect(panel(buildMap(), "dig:c-run", "plain").querySelector(".m4PanelModeTag")?.textContent).toBe(t(catalog, "v4.digMode.quick"));
   });
 });
 
@@ -548,7 +553,7 @@ describe("W4-6: dig cards and rewritten paths", () => {
       paths: [{ ...first, line, rewrites: { original: { line: first.line, fate: first.fate }, history: rewrite === null ? [] : [rewrite], changedBelow } }, ...map.paths.slice(1)]
     };
   };
-  const noteOf = (root: HTMLElement, selector: string) => root.querySelectorAll(selector)[0]!.querySelector(".v4RewriteNote")?.textContent ?? null;
+  const noteOf = (root: HTMLElement, selector: string) => root.querySelectorAll(selector)[0]!.querySelector(".m4RewriteNote")?.textContent ?? null;
 
   it("a dig's card says what became of it, in every state", () => {
     const cases: ReadonlyArray<[DigView, string]> = [
@@ -567,13 +572,17 @@ describe("W4-6: dig cards and rewritten paths", () => {
     ];
     for (const [view, key] of cases) {
       const root = tree(buildMap(), "root", { digs: [view] });
-      expect(root.querySelector(".v4MapDig .v4MapNote")?.textContent, key).toBe(t(catalog, key));
+      // The design's dig card (12-map.js digCard): "Your dig" on its own line, then the state in its own words, the
+      // catalogue's " · " cut into those two parts.
+      const [, ...said] = t(catalog, key).split(" · ");
+      expect(root.querySelector(".m4MapDig")!.textContent, key).toContain(t(catalog, "v4.seed.yourDig"));
+      expect(root.querySelector(".m4MapDig .m4MapNote")?.textContent, key).toBe(said.length > 0 ? said.join(" ") : t(catalog, key));
     }
     // A paused dig does not pulse; a dig rewriting its path does.
     expect(tree(buildMap(), "root", { digs: [{ ...dig("c-run", "RUNNING", ["p:x1"]), pausedUntil: "2026-11-01T00:00:00.000Z" }] })
-      .querySelector(".v4MapDig .v4MapPulse")).toBeNull();
+      .querySelector(".m4MapDig .m4MapPulse")).toBeNull();
     expect(tree(buildMap(), "root", { digs: [{ ...dig("c-done", "DONE", ["p:x1"]), rewrite: writing }] })
-      .querySelector(".v4MapDig .v4MapPulse")).not.toBeNull();
+      .querySelector(".m4MapDig .m4MapPulse")).not.toBeNull();
   });
 
   it("a paused dig's panel says until when; a new-model dig never waits for a short answer", () => {
@@ -584,14 +593,14 @@ describe("W4-6: dig cards and rewritten paths", () => {
     const root = panel(buildMap(), "dig:c-new", "plain", { digs: [done] });
     expect(root.textContent).not.toContain(t(catalog, "v4.panel.digNoHeadline"));
     expect(root.textContent).toContain(t(catalog, "v4.result.card.ADDED_TO"));
-    expect(root.querySelector(".v4RewriteChanged")?.textContent).toContain("What the dig changed, in one sentence.");
+    expect(root.querySelector(".m4RewriteChanged")?.textContent).toContain("What the dig changed, in one sentence.");
   });
 
   it("a rewritten path's card and outline row carry one line about it; a path with none carries nothing", () => {
     const outline = (map: V4Map) => dom(renderToStaticMarkup(
       <V4Outline map={map} digs={[]} selected="root" changed={new Set()} picked={new Set()} onSelect={noop} onTogglePick={noop} catalog={catalog} locale="en" />
     ));
-    expect(noteOf(tree(buildMap(), "root", { digs: [] }), ".v4MapBranch")).toBeNull();
+    expect(noteOf(tree(buildMap(), "root", { digs: [] }), ".m4MapBranch")).toBeNull();
     for (const [rewrite, expected] of [
       [writing, t(catalog, "v4.rewrite.state.WRITING")],
       // The owner's answers of 5 Nov (question 4 A): the long form with the year, through the shared date helper; day
@@ -600,19 +609,19 @@ describe("W4-6: dig cards and rewritten paths", () => {
       [rewritten(false), t(catalog, "v4.rewrite.state.NO_CHANGE")],
       [{ ...writing, state: "FAILED", failed_at: "2026-10-30T09:20:00.000Z" } as PathRewrite, t(catalog, "v4.rewrite.card.FAILED")]
     ] as const) {
-      expect(noteOf(tree(withRewrite(rewrite), "root", { digs: [] }), ".v4MapBranch"), rewrite.state).toBe(expected);
-      expect(noteOf(outline(withRewrite(rewrite)), ".v4OutPath"), rewrite.state).toBe(expected);
+      expect(noteOf(tree(withRewrite(rewrite), "root", { digs: [] }), ".m4MapBranch"), rewrite.state).toBe(expected);
+      expect(noteOf(outline(withRewrite(rewrite)), ".m4OutPath"), rewrite.state).toBe(expected);
     }
-    expect(noteOf(tree(withRewrite(null, true), "root", { digs: [] }), ".v4MapBranch")).toBe(t(catalog, "v4.rewrite.changedBelow"));
+    expect(noteOf(tree(withRewrite(null, true), "root", { digs: [] }), ".m4MapBranch")).toBe(t(catalog, "v4.rewrite.changedBelow"));
     // The card is a button: nothing inside it is a control of its own.
-    expect(tree(withRewrite(rewritten(true), true), "root", { digs: [] }).querySelector(".v4MapPath .v4RewriteNote button, .v4MapPath .v4RewriteNote a")).toBeNull();
+    expect(tree(withRewrite(rewritten(true), true), "root", { digs: [] }).querySelector(".m4MapPath .m4RewriteNote button, .m4MapPath .m4RewriteNote a")).toBeNull();
   });
 
   it("the panel shows the whole rewrite under the path's new text; a path no dig touched shows none", () => {
     const root = panel(withRewrite(rewritten(true)), "path:a", "plain", { digs: [] });
     expect(root.querySelector("h2")?.textContent).toBe("The new line for a");
-    expect(root.querySelector(".v4Rewrite .v4RewriteChanged li")?.textContent).toBe("What the dig changed, in one sentence.");
-    expect(root.querySelector(".v4Rewrite a")?.getAttribute("href")).toBe("/v4/debate/c-done?level=plain");
-    expect(panel(buildMap(), "path:a", "plain", { digs: [] }).querySelector(".v4Rewrite")).toBeNull();
+    expect(root.querySelector(".m4Rewrite .m4RewriteChanged li")?.textContent).toBe("What the dig changed, in one sentence.");
+    expect(root.querySelector(".m4Rewrite a")?.getAttribute("href")).toBe("/v4/debate/c-done?level=plain");
+    expect(panel(buildMap(), "path:a", "plain", { digs: [] }).querySelector(".m4Rewrite")).toBeNull();
   });
 });

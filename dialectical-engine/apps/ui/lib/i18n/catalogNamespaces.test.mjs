@@ -512,10 +512,16 @@ for (const omission of omissions) {
 // Empty since follow-up 6: /new now serves chrome, so its AiNotice is covered in
 // every variant (re-check 2, R2: a file|namespace key could not see a variant
 // change). Keep the mechanism; add an entry only with a site-specific reason.
-const ALLOWED = new Map([]);
+const ALLOWED = new Map([
+  // The redesign (28 Nov 2026): the quota ring is the app's top bar's, which has only the layout's shared catalogue. Its
+  // lines keep their v4.header.* names and are copied into chrome.json in every language, equal to v4's
+  // (tests/render/v4-header-quota.test.tsx pins both), so the chrome catalogue the bar hands the ring carries them; the
+  // guard names a namespace by a key's prefix and cannot see that.
+  ["components/TopBar.tsx|v4", "the ring's v4.header.* lines live in chrome.json too"]
+]);
 const allowedHits = new Set();
 const filtered = mismatches.filter((finding) => {
-  const match = /^([^:]+):\d+: .*(?:missing|carries|lack) ([a-zA-Z, ]+)\)?$/.exec(finding);
+  const match = /^([^:]+):\d+: .*(?:missing|carries|lack) ([a-zA-Z0-9, ]+)\)?$/.exec(finding);
   if (match === null) return true;
   const missing = match[2].split(", ");
   const key = `${match[1]}|${missing.join(",")}`;

@@ -85,10 +85,21 @@ const expectedKeys = [
   "support.aiBanner",
   "support.cookiePreferences",
   "support.recoverAccount",
-  "support.countryUnavailable"
+  "support.countryUnavailable",
+  // The redesign (build/app/screens/18-public-help.js): a source card's line, the screen reader's "You asked:" before the
+  // person's turn, a source link named by its source, and "Help could not be loaded." split into the red card's two parts.
+  "support.docsGuide",
+  "support.youAsked",
+  "support.viewSourceNamed",
+  "support.helpUnavailableTitle",
+  "support.helpUnavailableText",
+  // The help widget (build/app/screens/95-help-widget.js): what its mark says while the panel is shut, and the line of a
+  // reply being written.
+  "support.writing",
+  "support.replyWaiting"
 ].sort();
 
-test("all 35 locales expose the exact 73-key support chrome contract", () => {
+test("all 35 locales expose the exact 80-key support chrome contract", () => {
   assert.deepEqual(Object.keys(english).sort(), expectedKeys);
   const locales = readdirSync(join(root, "messages"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
