@@ -378,16 +378,18 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { ownerRef: "text", reasonCode: "text", withdrawalDate: "date", refundDeadline: "date" }
   }),
-  // N14 (spec §2.12.2, ruling C-3): while NETOPIA's refund call is unconfirmed, RefundDesk hands each NETOPIA refund to
-  // the owner at once: our charge id, NETOPIA's payment number, the exact amount and currency, whether it is the whole
+  // N14 (spec §2.12.2, ruling C-3): a NETOPIA refund RefundDesk hands to the owner: one the site could not send to
+  // NETOPIA itself after every try (`reasonCode`, the last failure's code), or any refund of a port with no refund
+  // call. It carries our charge id, NETOPIA's payment number, the exact amount and currency, whether it is the whole
   // payment, the reason, a withdrawal's legal deadline, and the exact command that records it. Never a customer's name,
   // email or card. F6a (final review ops-3, ops-4): the steps say to look at the payment in NETOPIA's admin first, and the
-  // command is README §14.8's host form (systemd-run as the API's user), longer than a text param's 200 characters, so it
-  // is a block: a paragraph of its own, copied whole.
+  // command is the host's own form (`hostCommand`), longer than a text param's 200 characters, so it is a block: a
+  // paragraph of its own, copied whole.
   O2_REFUND_DUE: define({
     catalogue: "owner", subject: "owner.O2_REFUND_DUE.subject",
     paragraphs: [
-      "owner.O2_REFUND_DUE.intro", "owner.O2.charge", "owner.O2_REFUND_DUE.payment", "owner.O2_REFUND_DUE.amount",
+      { ifParam: "reasonCode", test: "present", then: "owner.O2_REFUND_DUE.introNotSent", otherwise: "owner.O2_REFUND_DUE.intro" },
+      "owner.O2.charge", "owner.O2_REFUND_DUE.payment", "owner.O2_REFUND_DUE.amount",
       { ifParam: "whole", test: "true", then: "owner.O2_REFUND_DUE.whole", otherwise: "owner.O2_REFUND_DUE.part" },
       "owner.O2.refundReason",
       { ifParam: "refundDeadline", test: "present", then: "owner.O2_REFUND_DUE.deadline", otherwise: null },
@@ -400,7 +402,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       chargeRef: "text", paymentRef: "text", refundAmount: "amount", currency: "text", refundReason: "text", whole: "flag",
       doneCommand: "block"
     },
-    optional: { refundDeadline: "date" }
+    optional: { refundDeadline: "date", reasonCode: "text" }
   }),
   // N14 (spec §2.12.2 item 3): the daily list of the open owner refunds, each with its exact command (`refundList`,
   // preformatted English lines built by RefundDesk). Our ids only.

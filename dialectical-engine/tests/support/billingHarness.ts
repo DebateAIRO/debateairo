@@ -84,8 +84,8 @@ export type HarnessChargeOutcome =
  * NETOPIA's port in memory (the protocol itself runs
  * against N5's fake in the fake stack). Our charge id is NETOPIA's orderID, so every report is keyed by charge. A status
  * read answers the order's current report: a started page is untouched (status 1) until it is paid; an order never
- * started is NO_SUCH_ORDER. There is no `refund`: RefundDesk runs in the owner mode (spec §2.12.2), as in production
- * until N-10.
+ * started is NO_SUCH_ORDER. There is no `refund`: RefundDesk runs in the owner mode (spec §2.12.2), every refund handed
+ * to the owner; the refund call itself runs against N5's fake in the fake stack.
  */
 export class HarnessPayments implements CardPayments {
   readonly provider = "netopia" as const;

@@ -180,6 +180,8 @@ describe("P14c a withdrawal the person sent by email, carried out by the owner's
     const ref = `${seeded.initialChargeId}:${seeded.providerPaymentId}`;
     const [job] = (await rows().claim(["PAYMENT_REFUND"], 50, "p14c-part", new Date())).filter((claimed) => claimed.ref === ref);
     expect(await owner.handle(job!, new Date())).toEqual({ kind: "DONE" });
+    // The worker ends the job; the owner's reminder lists a refund only once its job is over.
+    await database.pool.query("UPDATE billing.outbox SET done_at = now() WHERE job_id = $1", [job!.jobId]);
     // While all of it is open, the owner's reminder calls it the whole payment.
     expect(await owner.remindOwnerRefunds(now)).toBeGreaterThan(0);
     const [whole] = await emailOf("O2_REFUND_REMINDER", now.toISOString().slice(0, 10));

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { computeWindows, foldSubscription, type CardPayments, type PaymentReport } from "@debateai/billing-core";
+import { computeWindows, foldSubscription, paymentError, type CardPayments, type PaymentReport } from "@debateai/billing-core";
 import {
   AcceptanceRepository, BillingJobQueries, BillingRepository, EntitlementRepository, migrate, RETIRED_OUTBOX_KINDS,
   type OutboxJob
@@ -14,7 +14,7 @@ import {
 import { recordDisputeOutcome } from "../../apps/api/src/billing/dispute-cli.js";
 import { OwnerJobs } from "../../apps/api/src/billing/owner-jobs.js";
 import { BillingReconciler, statusNeedsVerify } from "../../apps/api/src/billing/reconcile.js";
-import { heldByChargeback, RefundDesk, refundReminderDue } from "../../apps/api/src/billing/refunds.js";
+import { heldByChargeback, RefundDesk, refundReminderDue, renderOwnerRefundList } from "../../apps/api/src/billing/refunds.js";
 import { chargeEvent, newChargeId, subscriptionEvent } from "../../apps/api/src/billing/rows.js";
 import { createInitialSettlement } from "../../apps/api/src/billing/settlement-initial.js";
 import { VerifyPaymentHandler } from "../../apps/api/src/billing/verify-payment.js";
@@ -54,15 +54,28 @@ afterAll(async () => database?.stop());
 
 const DAY = 86_400_000;
 
-/** The port: scripted status reads, and (API mode only) a refund call that records what it was asked. */
+/**
+ * The port: scripted status reads, and (API mode only) a refund call that records what it was asked. A queued failure
+ * is thrown by the next refund call instead of an answer, as the client throws it.
+ */
 class RefundPort implements Pick<CardPayments, "status" | "refund"> {
   readonly refunds: Array<Readonly<{ orderId: string; providerPaymentId: string; amountMicros: number }>> = [];
   readonly statuses = new Map<string, PaymentReport>();
+  readonly refundFailures: Error[] = [];
+  statusFailure: Error | null = null;
   refund?: NonNullable<CardPayments["refund"]>;
   constructor(apiMode: boolean) {
-    if (apiMode) this.refund = async (input) => { this.refunds.push(input); return this.statuses.get(input.orderId)!; };
+    if (apiMode) {
+      this.refund = async (input) => {
+        this.refunds.push(input);
+        const failure = this.refundFailures.shift();
+        if (failure !== undefined) throw failure;
+        return this.statuses.get(input.orderId)!;
+      };
+    }
   }
   async status(input: Readonly<{ orderId: string; providerPaymentId: string | null }>): Promise<PaymentReport | "NO_SUCH_ORDER"> {
+    if (this.statusFailure !== null) throw this.statusFailure;
     return this.statuses.get(input.orderId) ?? "NO_SUCH_ORDER";
   }
 }
@@ -108,6 +121,17 @@ async function claim(kind: string, ref: string, now: Date): Promise<OutboxJob> {
     jobId: row.job_id, kind, ref, payload: row.payload, createdAt: row.created_at, notBefore: row.not_before,
     attempts: row.attempts, claimedBy: "n14", claimedAt: now
   } as unknown as OutboxJob;
+}
+/**
+ * Runs one refund's job as the worker does: claims it, hands it to the desk, and ends a finished job (done, or dead).
+ * The owner's reminder lists a refund only once its job is over.
+ */
+async function runRefundJob(desk: RefundDesk, chargeId: string, paymentId: string, now: Date) {
+  const job = await claim("PAYMENT_REFUND", `${chargeId}:${paymentId}`, now);
+  const outcome = await desk.handle(job, now);
+  if (outcome.kind === "DONE") await database.pool.query("UPDATE billing.outbox SET done_at = $2 WHERE job_id = $1", [job.jobId, now]);
+  if (outcome.kind === "DEAD") await database.pool.query("UPDATE billing.outbox SET dead_at = $2 WHERE job_id = $1", [job.jobId, now]);
+  return { job, outcome };
 }
 const stageOf = async (jobId: string) => jobs.jobStage(jobId);
 const emails = async (template: string, needle: string) => (await database.pool.query<{ payload: Record<string, string> }>(
@@ -276,6 +300,7 @@ describe("N14 refunds on NETOPIA: the owner mode", () => {
     const clock = { now: new Date() };
     const { refunds, verify } = deskFor(port, clock);
     await requestWhole(seeded, refunds, "WITHDRAWAL", 12_100_000);
+    await runRefundJob(refunds, seeded.initialChargeId, seeded.providerPaymentId, clock.now);
     port.statuses.set(seeded.initialChargeId, report(seeded.initialChargeId, seeded.providerPaymentId, "REFUNDED", seeded.totalMicros));
     const job = { jobId: randomUUID(), kind: "VERIFY_PAYMENT", ref: seeded.initialChargeId, payload: {}, attempts: 1, notBefore: clock.now,
       createdAt: clock.now, claimedBy: "n14", claimedAt: clock.now } as unknown as OutboxJob;
@@ -380,7 +405,31 @@ describe("N14 refunds on NETOPIA: the owner mode", () => {
   });
 });
 
-describe("N14 refunds on NETOPIA: the API mode (dormant until N-10)", () => {
+/** A withdrawal of `amountMicros` on the seeded plan, a day ago: the WITHDRAWN row and its one refund request. */
+async function withdrawn(seeded: Awaited<ReturnType<typeof paidPlan>>, desk: RefundDesk, amountMicros: number): Promise<Date> {
+  const withdrewAt = new Date(Date.now() - DAY);
+  await repository.withTransaction(async (client) => {
+    await jobs.lockOwner(client, seeded.ownerRef);
+    const state = foldSubscription(await repository.subscriptionEvents(seeded.subscriptionId, client));
+    await repository.appendSubscriptionEvent(client, subscriptionEvent(state, "WITHDRAWN", withdrewAt, { withdrew_at: withdrewAt.toISOString() }));
+    await desk.requestAll(client, {
+      ownerRef: seeded.ownerRef, reason: "WITHDRAWAL", at: withdrewAt,
+      allocations: [{ chargeId: seeded.initialChargeId, transactionId: seeded.providerPaymentId, amountMicros }]
+    });
+  });
+  return withdrewAt;
+}
+const creditNotes = async (ref: string) => (await database.pool.query(
+  "SELECT 1 FROM billing.outbox WHERE kind = 'QUADERNO_RECORD_REFUND' AND ref = $1", [ref]
+)).rowCount;
+const listedInReminder = async (desk: RefundDesk, chargeId: string): Promise<boolean> =>
+  (await desk.ownerRefundLines()).some((line) => line.chargeId === chargeId);
+const verifyJobOf = (chargeId: string, now: Date) => ({
+  jobId: randomUUID(), kind: "VERIFY_PAYMENT", ref: chargeId, payload: {}, attempts: 1, notBefore: now, createdAt: now,
+  claimedBy: "n14", claimedAt: now
+} as unknown as OutboxJob);
+
+describe("N14 refunds on NETOPIA: the API mode (spec §2.12.3)", () => {
   it("calls NETOPIA's refund once, and records a payment already REFUNDED instead of refunding again", async () => {
     const seeded = await paidPlan("api");
     const port = new RefundPort(true);
@@ -400,6 +449,171 @@ describe("N14 refunds on NETOPIA: the API mode (dormant until N-10)", () => {
     expect(await refunds.handle({ ...job, attempts: 2 } as OutboxJob, clock.now)).toEqual({ kind: "DONE" });
     expect(port.refunds.filter((call) => call.orderId === again.initialChargeId)).toEqual([]);
     expect(await refundedRows(again.initialChargeId)).toEqual([again.totalMicros]);
+  });
+
+  it("a whole refund: one call, the customer's email, nothing for the owner to do", async () => {
+    const seeded = await paidPlan("api-whole");
+    const port = new RefundPort(true);
+    const clock = { now: new Date() };
+    const { refunds, verify, audit } = deskFor(port, clock);
+    await requestWhole(seeded, refunds, "SUBSCRIPTION_ENDED", seeded.totalMicros);
+    port.statuses.set(seeded.initialChargeId, report(seeded.initialChargeId, seeded.providerPaymentId, "REFUNDED", seeded.totalMicros));
+    const job = await claim("PAYMENT_REFUND", `${seeded.initialChargeId}:${seeded.providerPaymentId}`, clock.now);
+    expect(await refunds.handle(job, clock.now)).toEqual({ kind: "DONE" });
+    expect(await stageOf(job.jobId)).toBe("REFUND_CALL_STARTED");
+    expect(port.refunds).toHaveLength(1);
+    expect(await refundedRows(seeded.initialChargeId)).toEqual([seeded.totalMicros]);
+    expect(await emails("M11_DUPLICATE", seeded.customerId)).toHaveLength(1);
+    expect(await emails("O2_REFUND_DUE", seeded.initialChargeId)).toEqual([]);
+    expect(await emails("O2", seeded.initialChargeId)).toEqual([]);
+    expect(audit.events).toContainEqual({ event: "billing.refund", fields: { reason: "SUBSCRIPTION_ENDED" } });
+    // NETOPIA's own report of that refund, read afterwards, adds nothing.
+    await verify.handle(verifyJobOf(seeded.initialChargeId, clock.now), clock.now);
+    expect(await refundedRows(seeded.initialChargeId)).toEqual([seeded.totalMicros]);
+    expect(await emails("M11_DUPLICATE", seeded.customerId)).toHaveLength(1);
+  });
+
+  it("a partial refund is recorded from the call itself: its amount, M8 and the credit note, with no command", async () => {
+    const seeded = await paidPlan("api-part");
+    const port = new RefundPort(true);
+    const clock = { now: new Date() };
+    const { refunds, verify } = deskFor(port, clock);
+    await withdrawn(seeded, refunds, 12_100_000);
+    const ref = `${seeded.initialChargeId}:${seeded.providerPaymentId}`;
+    // Whatever NETOPIA's answer says about the payment's status, a call that returned is a refund made.
+    port.statuses.set(seeded.initialChargeId, report(seeded.initialChargeId, seeded.providerPaymentId, "PAID", seeded.totalMicros));
+    expect((await runRefundJob(refunds, seeded.initialChargeId, seeded.providerPaymentId, clock.now)).outcome).toEqual({ kind: "DONE" });
+    expect(port.refunds).toEqual([{ orderId: seeded.initialChargeId, providerPaymentId: seeded.providerPaymentId, amountMicros: 12_100_000 }]);
+    expect(await refundedRows(seeded.initialChargeId)).toEqual([12_100_000]);
+    const [mail] = await emails("M8", seeded.customerId);
+    expect(mail).toMatchObject({ "param.refundAmount": "12.10" });
+    expect(await creditNotes(ref)).toBe(1);
+    expect(await emails("O2_REFUND_DUE", seeded.initialChargeId)).toEqual([]);
+    expect(await listedInReminder(refunds, seeded.initialChargeId)).toBe(false);
+    await expect(refunds.planOwnerRefund(seeded.initialChargeId, 12_100_000)).rejects.toThrow("BILLING_REFUND_DONE_NO_OPEN_REQUEST");
+    // A REFUNDED status NETOPIA reports later for that payment records nothing more.
+    port.statuses.set(seeded.initialChargeId, report(seeded.initialChargeId, seeded.providerPaymentId, "REFUNDED", seeded.totalMicros));
+    await verify.handle(verifyJobOf(seeded.initialChargeId, clock.now), clock.now);
+    expect(await refundedRows(seeded.initialChargeId)).toEqual([12_100_000]);
+    expect(await emails("M8", seeded.customerId)).toHaveLength(1);
+    expect(await creditNotes(ref)).toBe(1);
+  });
+
+  it("an unknown outcome: a whole refund is looked up and sent again only if NETOPIA shows none; a partial one is never sent twice", async () => {
+    const whole = await paidPlan("api-unknown-whole");
+    const port = new RefundPort(true);
+    const clock = { now: new Date() };
+    const { refunds, audit } = deskFor(port, clock);
+    await requestWhole(whole, refunds, "SUBSCRIPTION_ENDED", whole.totalMicros);
+    const wholeRef = `${whole.initialChargeId}:${whole.providerPaymentId}`;
+    port.refundFailures.push(paymentError("PAYMENT_OUTCOME_UNKNOWN", "timeout"));
+    const first = await refunds.handle(await claim("PAYMENT_REFUND", wholeRef, clock.now), clock.now);
+    expect(first).toMatchObject({ kind: "RETRY", code: "PAYMENT_OUTCOME_UNKNOWN" });
+    expect(await refundedRows(whole.initialChargeId)).toEqual([]);
+    // While the site still tries, the refund is not in the owner's list.
+    expect(await listedInReminder(refunds, whole.initialChargeId)).toBe(false);
+    // NETOPIA shows the payment still paid: the first call never landed, so it is sent again.
+    port.statuses.set(whole.initialChargeId, report(whole.initialChargeId, whole.providerPaymentId, "PAID", whole.totalMicros));
+    expect(await refunds.handle(await claim("PAYMENT_REFUND", wholeRef, clock.now), clock.now)).toEqual({ kind: "DONE" });
+    expect(port.refunds.filter((call) => call.orderId === whole.initialChargeId)).toHaveLength(2);
+    expect(await refundedRows(whole.initialChargeId)).toEqual([whole.totalMicros]);
+
+    const part = await paidPlan("api-unknown-part");
+    await withdrawn(part, refunds, 12_100_000);
+    const partRef = `${part.initialChargeId}:${part.providerPaymentId}`;
+    port.refundFailures.push(paymentError("PAYMENT_OUTCOME_UNKNOWN", "ECONNRESET"));
+    expect(await refunds.handle(await claim("PAYMENT_REFUND", partRef, clock.now), clock.now)).toMatchObject({ kind: "RETRY" });
+    await database.pool.query("UPDATE billing.outbox SET last_error_code = 'PAYMENT_OUTCOME_UNKNOWN' WHERE kind = 'PAYMENT_REFUND' AND ref = $1", [partRef]);
+    port.statuses.set(part.initialChargeId, report(part.initialChargeId, part.providerPaymentId, "PAID", part.totalMicros));
+    expect(await refunds.handle(await claim("PAYMENT_REFUND", partRef, clock.now), clock.now)).toEqual({ kind: "DEAD", code: "REFUND_OUTCOME_UNKNOWN" });
+    expect(port.refunds.filter((call) => call.orderId === part.initialChargeId)).toHaveLength(1);
+    expect(await refundedRows(part.initialChargeId)).toEqual([]);
+    const [alert] = await emails("O2", part.initialChargeId);
+    expect(alert).toMatchObject({ "param.reasonCode": "REFUND_OUTCOME_UNKNOWN", "param.refundReason": "WITHDRAWAL" });
+    expect(alert!["param.refundDeadline"]).toBeDefined();
+    expect(audit.events).toContainEqual({ event: "billing.refund.outcome_unknown", fields: { reason: "WITHDRAWAL" } });
+  });
+
+  it("NETOPIA refusing our key: the site keeps trying, then hands the refund to the owner with the reason", async () => {
+    const seeded = await paidPlan("api-credentials");
+    const port = new RefundPort(true);
+    const clock = { now: new Date() };
+    const { refunds, audit } = deskFor(port, clock);
+    const withdrewAt = await withdrawn(seeded, refunds, 12_100_000);
+    const ref = `${seeded.initialChargeId}:${seeded.providerPaymentId}`;
+    port.statuses.set(seeded.initialChargeId, report(seeded.initialChargeId, seeded.providerPaymentId, "PAID", seeded.totalMicros));
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      port.refundFailures.push(paymentError("PAYMENT_CREDENTIALS_REFUSED", "401"));
+      const outcome = await refunds.handle(await claim("PAYMENT_REFUND", ref, clock.now), clock.now);
+      expect(outcome, `attempt ${attempt}`).toMatchObject({ kind: "RETRY", code: "PAYMENT_CREDENTIALS_REFUSED" });
+      // The worker keeps the code as the job's stage; the next attempt reads it.
+      await database.pool.query("UPDATE billing.outbox SET last_error_code = 'PAYMENT_CREDENTIALS_REFUSED' WHERE kind = 'PAYMENT_REFUND' AND ref = $1", [ref]);
+      expect(await listedInReminder(refunds, seeded.initialChargeId)).toBe(false);
+    }
+    expect(await emails("O2_REFUND_DUE", seeded.initialChargeId)).toEqual([]);
+    port.refundFailures.push(paymentError("PAYMENT_CREDENTIALS_REFUSED", "401"));
+    const { job: last, outcome: handed } = await runRefundJob(refunds, seeded.initialChargeId, seeded.providerPaymentId, clock.now);
+    expect(handed).toEqual({ kind: "DONE" });
+    expect(await stageOf(last.jobId)).toBe("OWNER_REFUND_DUE");
+    expect(port.refunds).toHaveLength(6);
+    expect(await refundedRows(seeded.initialChargeId)).toEqual([]);
+    const [due] = await emails("O2_REFUND_DUE", seeded.initialChargeId);
+    expect(due).toMatchObject({
+      "param.reasonCode": "PAYMENT_CREDENTIALS_REFUSED", "param.whole": "false", "param.refundAmount": "12.10",
+      "param.paymentRef": seeded.providerPaymentId, "param.refundDeadline": new Date(withdrewAt.getTime() + 14 * DAY).toISOString(),
+      "param.doneCommand": `${ON_HOST} billing:refund-done --charge ${seeded.initialChargeId} --amount 12.10`
+    });
+    expect(audit.events.filter((event) => event.event === "billing.payment.credentials_refused")).toHaveLength(6);
+    expect(audit.events).toContainEqual({ event: "billing.refund.owner_due", fields: { reason: "WITHDRAWAL" } });
+    // The job is over: the refund is the owner's now, listed with its command and recorded by it.
+    expect(await listedInReminder(refunds, seeded.initialChargeId)).toBe(true);
+    const plan = await refunds.planOwnerRefund(seeded.initialChargeId, 12_100_000);
+    expect(await refunds.recordOwnerRefund(plan, clock.now)).toBe("RECORDED");
+    expect(await emails("M8", seeded.customerId)).toHaveLength(1);
+  });
+
+  it("NETOPIA unreachable for every try, the lookup too: the same hand-over, and nothing was sent", async () => {
+    const seeded = await paidPlan("api-unavailable");
+    const port = new RefundPort(true);
+    const clock = { now: new Date() };
+    const { refunds } = deskFor(port, clock);
+    await requestWhole(seeded, refunds, "SUBSCRIPTION_ENDED", seeded.totalMicros);
+    const ref = `${seeded.initialChargeId}:${seeded.providerPaymentId}`;
+    port.refundFailures.push(paymentError("PAYMENT_PROVIDER_UNAVAILABLE", "ECONNREFUSED"));
+    expect(await refunds.handle(await claim("PAYMENT_REFUND", ref, clock.now), clock.now)).toMatchObject({ kind: "RETRY", code: "PAYMENT_PROVIDER_UNAVAILABLE" });
+    await database.pool.query("UPDATE billing.outbox SET last_error_code = 'PAYMENT_PROVIDER_UNAVAILABLE' WHERE kind = 'PAYMENT_REFUND' AND ref = $1", [ref]);
+    port.statusFailure = paymentError("PAYMENT_PROVIDER_UNAVAILABLE", "ECONNREFUSED");
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      const outcome = await refunds.handle(await claim("PAYMENT_REFUND", ref, clock.now), clock.now);
+      // A failed lookup keeps the stage of the last call, so the next attempt still knows nothing was sent.
+      expect(outcome, `attempt ${attempt}`).toMatchObject({ kind: "RETRY", code: "PAYMENT_PROVIDER_UNAVAILABLE" });
+    }
+    const last = await claim("PAYMENT_REFUND", ref, clock.now);
+    expect(await refunds.handle(last, clock.now)).toEqual({ kind: "DONE" });
+    expect(await stageOf(last.jobId)).toBe("OWNER_REFUND_DUE");
+    expect(port.refunds).toHaveLength(1);
+    const [due] = await emails("O2_REFUND_DUE", seeded.initialChargeId);
+    expect(due).toMatchObject({ "param.reasonCode": "REFUND_LOOKUP_UNAVAILABLE", "param.whole": "true" });
+  });
+
+  it("NETOPIA's own refusal: no retry, the owner's O2 names NETOPIA's code, and the reminder carries the command", async () => {
+    const seeded = await paidPlan("api-refused");
+    const port = new RefundPort(true);
+    const clock = { now: new Date() };
+    const { refunds, audit } = deskFor(port, clock);
+    await withdrawn(seeded, refunds, 12_100_000);
+    const ref = `${seeded.initialChargeId}:${seeded.providerPaymentId}`;
+    port.refundFailures.push(paymentError("PAYMENT_CONFIGURATION_REFUSED", "99"));
+    const { outcome } = await runRefundJob(refunds, seeded.initialChargeId, seeded.providerPaymentId, clock.now);
+    expect(outcome).toEqual({ kind: "DEAD", code: "PAYMENT_CONFIGURATION_REFUSED" });
+    expect(port.refunds).toHaveLength(1);
+    expect(await refundedRows(seeded.initialChargeId)).toEqual([]);
+    const [alert] = await emails("O2", seeded.initialChargeId);
+    expect(alert).toMatchObject({ "param.reasonCode": "PAYMENT_CONFIGURATION_REFUSED:99", "param.refundAmount": "12.10", "param.refundReason": "WITHDRAWAL" });
+    expect(audit.events).toContainEqual({ event: "billing.refund.refused", fields: { reason: "WITHDRAWAL" } });
+    expect(await listedInReminder(refunds, seeded.initialChargeId)).toBe(true);
+    const line = (await refunds.ownerRefundLines()).find((candidate) => candidate.chargeId === seeded.initialChargeId)!;
+    expect(renderOwnerRefundList([line])).toContain(`${ON_HOST} billing:refund-done --charge ${seeded.initialChargeId} --amount 12.10`);
   });
 });
 
@@ -573,6 +787,7 @@ describe("N15b an owner refund waits while the bank disputes the payment (ruling
     const clock = { now: day };
     const { refunds, verify } = deskFor(port, clock);
     await withdrawalPart(seeded, refunds, 12_100_000, day);
+    await runRefundJob(refunds, chargeId, seeded.providerPaymentId, day);
     chargedBack(port, seeded);
     await verify.handle(verifyJob(chargeId, day), day);
     expect(await listed(chargeId)).toEqual([]);
@@ -609,6 +824,7 @@ describe("N15b an owner refund waits while the bank disputes the payment (ruling
         chargeId, transactionId: second, amountMicros: seeded.totalMicros, whole: true, ownerRef: seeded.ownerRef, reason: "DUPLICATE_PAYMENT"
       }, day);
     });
+    await runRefundJob(refunds, chargeId, second, day);
     chargedBack(port, seeded);
     await verify.handle(verifyJob(chargeId, day), day);
     const charge = (await repository.charge(chargeId))!;
@@ -788,6 +1004,7 @@ describe("F2 a void NETOPIA reports on a payment with our own open refund reques
     const clock = { now: new Date() };
     const { refunds } = deskFor(port, clock);
     await requestWhole(seeded, refunds, "WITHDRAWAL", 12_100_000);
+    await runRefundJob(refunds, chargeId, seeded.providerPaymentId, clock.now);
     await repository.withTransaction((client) => repository.insertStatusRead(client, { chargeId, at: clock.now, outcome: "VOIDED" }));
     // A reminder day of its own (every third day after the request; today's reminder is another test's).
     const day = new Date(clock.now.getTime() + 33 * DAY);

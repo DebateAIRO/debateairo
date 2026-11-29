@@ -845,6 +845,19 @@ describe("P17 renderMail", () => {
     expect(MAIL_TEMPLATES.O2_REFUND_DUE.params.doneCommand).toBe("block");
   });
 
+  it("O2_REFUND_DUE opens by saying why the refund comes to the owner: the site could not send it, or no refund call is in use", () => {
+    const handedAfterTries = renderMail("O2_REFUND_DUE", "en", { ...paramsFor("O2_REFUND_DUE"), reasonCode: "PAYMENT_CREDENTIALS_REFUSED" });
+    expect(handedAfterTries.text.split("\n\n")[1]).toBe("A refund is owed, and the site could not send it to NETOPIA by itself: its tries"
+      + " ended without reaching NETOPIA (code PAYMENT_CREDENTIALS_REFUSED), and no more tries are made. Please make this"
+      + " refund yourself in NETOPIA's admin.");
+    expect(handedAfterTries.text).not.toContain("no refund call");
+    const { reasonCode: _reasonCode, ...withoutReason } = paramsFor("O2_REFUND_DUE") as Record<string, string>;
+    const noRefundCall = renderMail("O2_REFUND_DUE", "en", withoutReason);
+    expect(noRefundCall.text.split("\n\n")[1]).toBe("A refund is owed, and this site has no refund call to NETOPIA in use, so please make"
+      + " this refund yourself in NETOPIA's admin.");
+    expect(MAIL_TEMPLATES.O2_REFUND_DUE.optional).toEqual({ refundDeadline: "date", reasonCode: "text" });
+  });
+
   // F8's rule (ruling PR-56): a bare `pnpm billing:…` fails in a root shell (no settings); an owner sentence names a
   // command by what it does, or prints README §14.8's host form whole.
   it("no owner sentence prints a bare pnpm billing: command", () => {
