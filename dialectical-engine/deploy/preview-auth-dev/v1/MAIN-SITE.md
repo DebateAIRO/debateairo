@@ -6007,13 +6007,11 @@ exit 0
 
 ### 7.10 The refund
 
-**Before a release with refunds by API goes on dezbatere.ro:** the site's refund call to NETOPIA is built from
-NETOPIA's public description only. One whole and one partial refund must first be made and recorded in NETOPIA's
-sandbox (NETOPIA's answers, and what the payment's status shows afterwards), and that release is not uploaded before
-it. Until then it is not known what exactly NETOPIA answers to a refund, which codes it gives when it refuses one,
-which status a partial refund leaves, whether it reports the amount refunded, and whether it sends a message after a
-refund made this way. The steps below do not depend on the last three: the site records a refund from NETOPIA's answer
-to its own call, and before trying again it only asks whether the payment shows as refunded.
+**What is proven, and what the first real refund still shows.** The site's refund call was tried in NETOPIA's
+sandbox on 29 November 2026: a whole refund and a refund in two parts were approved, a refund of more than the payment
+still held and a second refund of a payment already given back were refused, and the payment then showed as refunded.
+The same call has not yet run on the live system, so the first real refund is one to watch: do step 2's check, and if
+anything differs from the steps below, stop and ask before refunding by hand.
 
 1. In Settings, **Withdraw** (within 14 days). The plan becomes WITHDRAWN. The site works out the refund (the whole
    payment, since you used none of the plan's credit: 7.8) and sends it to NETOPIA by itself. You get no mail when it

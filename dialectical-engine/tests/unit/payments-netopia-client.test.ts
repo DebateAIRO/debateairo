@@ -44,9 +44,17 @@ const PAID = {
 };
 
 const REFUND = Object.freeze({ orderId: ORDER, providerPaymentId: "7654321", amountMicros: 24_200_000 });
+/** The sandbox's answer to a credit (2026-11-29), with this file's payment id and amount. Its time carries no zone. */
 const REFUNDED = {
-  error: { code: "00", message: "Approved" },
-  payment: { status: 8, ntpID: "7654321", amount: 24.2, currency: "USD", operationDate: "2026-10-06T09:59:40Z" }
+  error: { code: "00", message: "[TEST P] Approved" },
+  payment: { amount: 24.2, binding: { expireMonth: 0, expireYear: 0 }, currency: "USD", instrument: { country: 0 }, ntpID: "7654321",
+    operationDate: "2026-10-06T11:59:40", options: { bonus: 0, installments: 0 }, status: 8 }
+};
+/** The sandbox's answer to a credit on a payment number it does not hold. */
+const REFUND_OF_UNKNOWN_PAYMENT = {
+  error: { code: "103", message: "Unable to retrieve order information" },
+  payment: { amount: 0, binding: { expireMonth: 0, expireYear: 0 }, instrument: { country: 0 }, operationDate: "0001-01-01T00:00:00",
+    options: { bonus: 0, installments: 0 }, status: 0 }
 };
 
 type Call = Readonly<{ url: string; init: RequestInit }>;
@@ -269,7 +277,18 @@ describe("N3 — a refund's answer (spec §2.12.3)", () => {
       orderId: ORDER, providerPaymentId: "7654321", state: "REFUNDED", providerStatus: "8", amountMicros: 24_200_000, currency: "USD",
       savedCard: null, declineCode: null
     });
-    expect(report.occurredAt?.toISOString()).toBe("2026-10-06T09:59:40.000Z");
+    // NETOPIA's time has no zone, so the caller uses its own clock.
+    expect(report.occurredAt).toBeNull();
+    // A partial refund: the answer names the part given back, with the same status.
+    const part = scripted(() => json({ ...REFUNDED, payment: { ...REFUNDED.payment, amount: 12.1 } }));
+    expect(await client(part.fetch).refund!({ ...REFUND, amountMicros: 12_100_000 })).toMatchObject({ state: "REFUNDED", amountMicros: 12_100_000 });
+  });
+
+  it("reads the sandbox's two recorded refusals: HTTP 400 for a refund it will not make, 103 for a payment it does not hold", async () => {
+    const refused = scripted(() => json({ code: "400", message: "general error. Please try again latter." }, 400));
+    expect(await codeOf(client(refused.fetch).refund!(REFUND))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
+    const unknown = scripted(() => json(REFUND_OF_UNKNOWN_PAYMENT));
+    expect(await codeOf(client(unknown.fetch).refund!({ ...REFUND, providerPaymentId: "999999999" }))).toBe("PAYMENT_CONFIGURATION_REFUSED:103");
   });
 
   it("reads NETOPIA's own refusal as a refusal with its code: nothing went back, and nothing is retried", async () => {

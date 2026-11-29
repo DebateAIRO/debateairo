@@ -72,9 +72,11 @@ const MERCHANT_SETTINGS: Result = Object.freeze({ status: 200, text: '{"error":{
 // error 99 "Invalid ntpID", every payment field zero. NETOPIA documents no "no such order" answer (see notFoundCodes).
 const INVALID_NTP_ID: Result = Object.freeze({ status: 200, text: '{"bnpl":{"oney":{},"paypo":{}},"card":{"clickpay":{}},"config":{},"customerAction":{"qrCode":{}},"error":{"code":"99","message":"Invalid ntpID"},"merchant":{"posID":0,"posType":0,"qrType":0,"showCancel":false},"order":{"amount":0,"billing":{"country":0},"dateTime":"0001-01-01T00:00:00","installments":{"selected":0},"shipping":{"country":0}},"payment":{"amount":0,"binding":{"expireMonth":0,"expireYear":0},"instrument":{"country":0},"operationDate":"0001-01-01T00:00:00","options":{"bonus":0,"installments":0},"status":0}}' });
 
-// PROVISIONAL until the sandbox recording: how NETOPIA refuses a credit it will not make, and one for a payment it does not hold.
-const CREDIT_REFUSED: Result = Object.freeze({ status: 200, text: '{"error":{"code":"99","message":"Credit refused"}}' });
-const CREDIT_UNKNOWN_PAYMENT: Result = Object.freeze({ status: 200, text: '{"error":{"code":"99","message":"Invalid ntpID"}}' });
+// What the sandbox answered on 2026-11-29 to a credit it would not make (a payment already given back in full, or more
+// than the payment still held): HTTP 400 and a general error. And to a credit on a payment number it does not hold: HTTP
+// 200, error 103, every payment field zero.
+const CREDIT_REFUSED: Result = Object.freeze({ status: 400, text: '{"code":"400","message":"general error. Please try again latter."}' });
+const CREDIT_UNKNOWN_PAYMENT: Result = Object.freeze({ status: 200, text: '{"error":{"code":"103","message":"Unable to retrieve order information"},"payment":{"amount":0,"binding":{"expireMonth":0,"expireYear":0},"instrument":{"country":0},"operationDate":"0001-01-01T00:00:00","options":{"bonus":0,"installments":0},"status":0}}' });
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -289,7 +291,8 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
     if (order === undefined || (ntpId === "" ? statusWithoutNtpId === "INVALID_NTP_ID" : ntpId !== order.ntpId)) return INVALID_NTP_ID;
     const touched = order.status !== 1;
     return { status: 200, text: withAmount({
-      merchant: { posID: 1, posName: "fake" }, card: {}, error: { code: "00", message: "OK" },
+      // The sandbox's status read of a refunded payment (2026-11-29) carries error 99 "Error" beside status 8.
+      merchant: { posID: 1, posName: "fake" }, card: {}, error: order.status === 8 ? { code: "99", message: "Error" } : { code: "00", message: "OK" },
       payment: { ...paymentMembers(order), operationDate: operationDate(order),
         binding: { expireMonth: order.token === null ? 0 : 12, expireYear: order.token === null ? 0 : 2030 },
         instrument: { panMasked: touched ? "9****5098" : "", country: touched ? order.cardCountry : 0 } },
@@ -297,7 +300,11 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
     }, order.amountText) };
   };
 
-  /** `operation/credit`: gives part or all of a paid payment back; never more than what the payment still holds. */
+  /**
+   * `operation/credit`: gives part or all of a paid payment back; never more than what the payment still holds. As the
+   * sandbox answered on 2026-11-29: approved with the amount given back (not the payment's own), and status 8 after a
+   * part as after the whole. The message it queues is this fake's assumption: no message was recorded.
+   */
   const creditAnswer = (json: unknown): Result => {
     const body = record(json);
     if (typeof body.amount !== "string" || !AMOUNT_TEXT.test(body.amount) || cents(body.amount) === 0 || typeof body.ntpID !== "string") {
@@ -313,9 +320,10 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
     order.updatedAt = clock();
     queueNotice(order, null, "00", "Refunded");
     return { status: 200, text: withAmount({
-      error: { code: "00", message: "Approved" },
-      payment: { ...paymentMembers(order), operationDate: operationDate(order) }
-    }, order.amountText) };
+      error: { code: "00", message: "[TEST P] Approved" },
+      payment: { amount: "__AMOUNT__", binding: { expireMonth: 0, expireYear: 0 }, currency: order.currency, instrument: { country: 0 },
+        ntpID: order.ntpId, operationDate: operationDate(order), options: { bonus: 0, installments: 0 }, status: order.status }
+    }, body.amount) };
   };
 
   const answer = (response: ServerResponse, result: Result): void => {

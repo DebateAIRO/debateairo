@@ -282,7 +282,7 @@ describe("N5 — refunds by the credit call, through the real client (spec §2.1
     const { fake, payments, paidWithCard } = await setup();
     const { orderId, ntpId } = await paidWithCard();
     const report = await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 24_200_000 });
-    expect(report).toMatchObject({ orderId, providerPaymentId: ntpId, state: "REFUNDED", providerStatus: "8" });
+    expect(report).toMatchObject({ orderId, providerPaymentId: ntpId, state: "REFUNDED", providerStatus: "8", amountMicros: 24_200_000 });
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
     expect(asReport(await payments.status({ orderId, providerPaymentId: ntpId })).state).toBe("REFUNDED");
     expect(fake.lastRequests.at(-2)).toMatchObject({ route: "REFUND", path: "/operation/credit", bodyText: `{"ntpID":"${ntpId}","amount":24.2}` });
@@ -292,24 +292,27 @@ describe("N5 — refunds by the credit call, through the real client (spec §2.1
   it("gives a payment back in parts, and never more than it still holds", async () => {
     const { fake, payments, paidWithCard } = await setup();
     const { orderId, ntpId } = await paidWithCard();
-    await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 10_000_000 });
+    // The answer names the amount given back, and the payment reads refunded after a part as after the whole.
+    expect(await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 10_000_000 }))
+      .toMatchObject({ state: "REFUNDED", providerStatus: "8", amountMicros: 10_000_000 });
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(10_000_000);
-    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 14_210_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(asReport(await payments.status({ orderId, providerPaymentId: ntpId }))).toMatchObject({ state: "REFUNDED", amountMicros: 24_200_000 });
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 14_210_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(10_000_000);
     await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 14_200_000 });
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
     // Already given back in full: a second refund is refused, whatever its amount.
-    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 10_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
-    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 24_200_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 10_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 24_200_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
   });
 
   it("refuses a payment it does not hold and one that was never paid", async () => {
     const { fake, payments, startOf } = await setup();
-    expect(await codeOf(payments.refund!({ orderId: hex(), providerPaymentId: "999999999", amountMicros: 1_000_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(await codeOf(payments.refund!({ orderId: hex(), providerPaymentId: "999999999", amountMicros: 1_000_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:103");
     const orderId = hex();
     const started = await payments.startHostedPayment(startOf(orderId));
-    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: started.providerPaymentId, amountMicros: 1_000_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: started.providerPaymentId, amountMicros: 1_000_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(0);
   });
 
@@ -328,7 +331,7 @@ describe("N5 — refunds by the credit call, through the real client (spec §2.1
     expect((await codeOf(payments.refund!(refund))).startsWith("PAYMENT_OUTCOME_UNKNOWN")).toBe(true);
     // The refund was made; only its answer was lost. The status read shows it, and a second call is refused.
     expect(asReport(await payments.status({ orderId, providerPaymentId: ntpId })).state).toBe("REFUNDED");
-    expect(await codeOf(payments.refund!(refund))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(await codeOf(payments.refund!(refund))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
     expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
   });
 });

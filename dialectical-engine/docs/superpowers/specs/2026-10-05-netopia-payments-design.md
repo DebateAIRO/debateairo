@@ -78,14 +78,23 @@ the credit note. You do nothing.
 - **A partial refund.** Someone paid 24.20, used part of the credit, and withdraws: the site works out what is owed
   (say 18.00), asks NETOPIA to give back exactly 18.00, and records it the same way. No command is needed.
 
-**Still to do before this goes on the live site.** The call is built from NETOPIA's public description (its OpenAPI
-file and its integration guide, version 2.10 of 12 November 2026, section 6.1). One whole and one partial refund still
-have to be made in the sandbox and recorded (NETOPIA's answers, and what the status read shows afterwards), and this
-change is not uploaded to the live site before that. Until then these are not known: NETOPIA's exact answer when a
-refund is made; its codes when it refuses one (already refunded, more than the payment still holds, unknown payment);
-which status a partial refund leaves; whether NETOPIA reports any amount refunded; and whether NETOPIA sends a message
-after a refund made by API. The site does not depend on the last three: it records a refund from the call's own
-answer, and before trying again it only asks whether the payment's status is "refunded".
+**Proven in NETOPIA's sandbox on 29 November 2026.** Two test payments of 10.00 were made and refunded through the
+call, from a script outside the site, and NETOPIA's answers are kept in `tests/fixtures/netopia-credit/` (no key, no
+point-of-sale signature, a made-up payer), with a test that reads them through the site's own code. What they show:
+
+- A whole refund (10.00 of 10.00) and each part of a refund in parts (4.00, then 6.00) are answered "approved" (code
+  `00`), with the payment's number, **the amount that went back**, and status 8 (refunded).
+- When the site then asks for the payment's status, it reads 8 (refunded) after a part exactly as after the whole, and
+  shows the payment's own amount (10.00), never the part. So the status alone cannot tell a partial refund from a whole
+  one; the site does not need it to, because it records a refund from the call's own answer.
+- NETOPIA refuses a refund of more than the payment still holds (7.00 when 6.00 was left) and any second refund of a
+  payment already given back in full: HTTP 400. So a refund cannot go out twice by mistake.
+- A payment number NETOPIA does not hold is refused with code 103.
+
+Not seen yet: the same call on the live system (the sandbox is NETOPIA's test copy); a refund of a payment NETOPIA
+shows as "confirmed" (status 5; the test payments were at status 3, "paid"); and whether NETOPIA sends the site a
+message after a refund made this way (the site does not depend on it). The first real refund is therefore one to
+watch: check it in NETOPIA's admin, as the main-site guide's refund step says.
 
 You get an email, and make the refund by hand, only in these cases:
 
@@ -151,7 +160,7 @@ answer, its date and what it changes. Still open on 24 October: the sandbox sett
 internet address to send on a saved-card payment, how to cause refusal 20 and a hard refusal in the sandbox,
 NETOPIA's logo file, who makes the test payment before activation, and whether saved-card renewals work on Ukrainian
 cards. 29 November 2026: refunds by API are built from NETOPIA's public description (§1.4); what NETOPIA's refund
-answers and statuses look like (N-8's refund half, N-10) waits for the sandbox recording named there.
+answers and statuses look like (N-8's refund half, N-10) was recorded in the sandbox the same day and is told there.
 
 ### 1.8 Your decisions (5 October 2026)
 
@@ -1066,8 +1075,8 @@ public description (§2.4.2's fourth request):
 7. **The reminder** never lists a refund whose job is still to run (§2.12.2 item 3).
 
 The API mode is on in the code with this change, and it is still never a setting: a port with `refund` uses it. What
-the sandbox recording must still prove, and what stays unknown until then, is in §1.4 ("Still to do before this goes
-on the live site").
+the sandbox recording of 29 November 2026 proved, and what is not seen yet, is in §1.4 ("Proven in NETOPIA's sandbox");
+`tests/unit/payments-netopia-recorded-credit.test.ts` reads the recorded answers through the package's own readers.
 
 #### 2.12.4 A refund NETOPIA reports
 
@@ -1563,9 +1572,11 @@ An independent implementation, not built from the package's code:
   repeated deliveries;
 - `operation/status` (with and without `ntpID`, and "no such order"); dashboard refunds, whole and partial (status 8
   and a message); charge-backs (9, 10, 16) and status 17;
-- `operation/credit` (refunds by API, §2.12.3): whole and partial, never more than the payment still holds (more, or a
-  payment not paid, is refused with error 99; an unknown `ntpID` too), leaving status 8 and a message; its answers are
-  provisional (§1.4);
+- `operation/credit` (refunds by API, §2.12.3): whole and partial, never more than the payment still holds, answered as
+  the sandbox answered on 29 November 2026 (§1.4): approved with the amount given back and status 8, also after a part;
+  HTTP 400 for more than is left or a payment already given back (and, the fake's own assumption, one never paid); error
+  103 for an unknown `ntpID`; a status read of a refunded payment carries error 99 beside status 8. The message it sends
+  after a credit is an assumption: none was recorded;
 - failure controls, the credit call included: unavailable, outcome unknown (the charge or refund happens, the answer is
   lost), 401, a merchant-settings code, a message our key cannot verify, a lost first message.
 
@@ -1680,7 +1691,7 @@ date and what the build does now; a row answered only in part says what is still
 2026: the sandbox token flag on our POS, the IP address to send on a saved-card payment, how to cause refusal 20 and a
 hard refusal in the sandbox, NETOPIA's logo file, who makes the pre-activation test payment, and whether saved-card
 renewals work on Ukrainian cards. 29 November 2026: the refund call is built (§2.12.3); N-8's refund half and N-10's
-answers wait for the sandbox recording (§1.4).
+answers were recorded in the sandbox the same day (§1.4).
 
 | # | Question | What the build assumes until answered | Gate | Changes |
 |---|---|---|---|---|
@@ -1691,9 +1702,9 @@ answers wait for the sandbox recording (§1.4).
 | N-5 | The official key(s) for the messages, sandbox and live; rotation | **Answered 21 October 2026:** a JWT RS512 signed with the plugin key (SPKI SHA-256 `eeba3b06…78d7`), the same in sandbox and live; NETOPIA emails us if it changes. The trust list and the setup's offered key stay as built | — | nothing |
 | N-6 | JWT time units | no time check (§2.4.6) | — | nothing |
 | N-7 | The exact answer to a message; the resend policy; does a resent first message still carry the token | **Answered 21 October 2026:** our "OK" body is right; after an error NETOPIA resends 5 times, 5 minutes apart; a resent first-payment notification carries **no** token. §2.7.2's bodies stay; the spool, the status-read token and the no-card alert were built from it (§2.26 N4–N6) | — | nothing |
-| N-8 | Which status changes send a message; refunds: the status of a whole and of a partial refund, the amount reported; the meaning of 10 and 17 | statuses read on §2.14's schedule; a whole refund recorded by status, a partial one by command. **Dispute half answered 21 October 2026:** NETOPIA sends a message only for a lost charge-back (10); 17 is for SMS payments only. Since the owner's decision of 24 October 2026 a 10 ends the plan by itself (§2.13); 17 stays with the owner. The refund half is still open. **29 November 2026:** a refund the site sends itself (§2.12.3) is recorded from the call's own answer and does not depend on the refund half; a whole refund made by hand is still recorded by status and a partial one by command. The sandbox recording (§1.4) answers the refund half | yes (the refund half) | the refund rules for refunds made by hand |
+| N-8 | Which status changes send a message; refunds: the status of a whole and of a partial refund, the amount reported; the meaning of 10 and 17 | statuses read on §2.14's schedule; a whole refund recorded by status, a partial one by command. **Dispute half answered 21 October 2026:** NETOPIA sends a message only for a lost charge-back (10); 17 is for SMS payments only. Since the owner's decision of 24 October 2026 a 10 ends the plan by itself (§2.13); 17 stays with the owner. The refund half is still open. **29 November 2026:** a refund the site sends itself (§2.12.3) is recorded from the call's own answer and does not depend on the refund half; a whole refund made by hand is still recorded by status and a partial one by command. **Refund half answered by the sandbox recording of 29 November 2026 (§1.4):** a whole and a partial credit both leave status 8; the status read shows the payment's own amount, never the amount refunded (only the credit call's own answer names it); whether a message follows a credit was not recorded | — | the refund rules for refunds made by hand |
 | N-9 | Status 3 versus 5 | both are PAID | — | one constant |
-| N-10 | Is the refund call available | **Answered 9 October 2026:** refunds also work by API, whole or part. **21 October 2026:** the call is the "credit" operation, whole or partial (a probe found `operation/credit` on both live bases). The owner mode (§2.12.2) is kept until one whole and one partial credit are recorded in the sandbox (task B5, not built). **29 November 2026:** the API mode is built from NETOPIA's OpenAPI file and integration guide (version 2.10, section 6.1): `operation/credit` with `{ntpID, amount}` for every refund; the owner mode is now the fallback for a refund that could not be sent. The sandbox recording of one whole and one partial credit is still owed before the upload to the live site (§1.4) | — | the credit call's answer reading (§2.4.2) and the fake's answers, if the recording differs |
+| N-10 | Is the refund call available | **Answered 9 October 2026:** refunds also work by API, whole or part. **21 October 2026:** the call is the "credit" operation, whole or partial (a probe found `operation/credit` on both live bases). The owner mode (§2.12.2) is kept until one whole and one partial credit are recorded in the sandbox (task B5, not built). **29 November 2026:** the API mode is built from NETOPIA's OpenAPI file and integration guide (version 2.10, section 6.1): `operation/credit` with `{ntpID, amount}` for every refund; the owner mode is now the fallback for a refund that could not be sent. **Recorded in the sandbox the same day** (one whole credit, one in two parts, the refusals; `tests/fixtures/netopia-credit/`): the answer reading of §2.4.2 holds as built, and the fake answers as the sandbox did. Not seen yet: the call on the live system, and on a payment at status 5 (§1.4) | — | nothing |
 | N-11 | Does a 0 check with `clientID` give a saved card | yes | yes | the card change (owner rules again) |
 | N-12 | Saved-card charges: mandatory fields; which IP; the answer when the bank wants 3-D Secure; which codes are card-side and retryable | the latest in-person IP; §2.4.5's tables. **Answered in part 21 October 2026:** first name, last name, email, address and phone are required (as built); no 3-D Secure on saved-card payments (`ACTION_REQUIRED` stays as a guard); only code 20 is worth retrying (§2.26 N3); at most 3 tries a day (§2.26 N1). Still open: which IP to send | — | the IP's source |
 | N-13 | `orderID` length and characters | 32 lower-case hex is accepted. 21 October 2026: orderIDs must be unique (each charge id is); length and characters not stated | — | the charge id form |

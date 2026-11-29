@@ -4391,14 +4391,13 @@ site could not finish it:
   it, is never sent twice (the `billing.refund.outcome_unknown` row, below), and you get O2 at once; a whole refund is
   tried again, and you get O2 if every try ends that way.
 
-**Not yet proven in NETOPIA's sandbox.** The refund call is built from NETOPIA's public description (its OpenAPI file
-and its integration guide, version 2.10 of 12 November 2026, section 6.1). One whole and one partial refund still have
-to be made in the sandbox and recorded (NETOPIA's answers, and what the status read shows afterwards), and this version
-is not to go on the live site before that. Until then these are not known: NETOPIA's exact answer when a refund is
-made; its codes when it refuses one (already refunded, more than the payment still holds, unknown payment); which
-status a partial refund leaves; whether NETOPIA reports any amount refunded; and whether NETOPIA sends a message after
-a refund made through the call. The site does not depend on the last three: it records a refund from the call's own
-answer, and before any second try it only asks whether the payment's status is refunded.
+**Proven in NETOPIA's sandbox on 29 November 2026.** One payment was given back whole and one in two parts through
+the call. NETOPIA answered each with "approved" (code `00`), the amount that went back and status 8; the status read
+then shows 8 after a part as after the whole, with the payment's own amount, so only the call's own answer names what
+went back. A refund of more than the payment still holds, and a second refund of a payment already given back, are
+refused (HTTP 400); a payment number NETOPIA does not hold is refused with code 103. The scrubbed answers are in
+`tests/fixtures/netopia-credit/`. Not seen yet: the call on the live system, a refund of a payment at status 5, and
+whether NETOPIA sends a message after a refund made through the call (the site does not depend on it).
 
 In the first case the site emails you (O2_REFUND_DUE, "A refund to make in NETOPIA's admin"; it opens by saying the
 site could not send the refund to NETOPIA, and names the last failure's code) with
