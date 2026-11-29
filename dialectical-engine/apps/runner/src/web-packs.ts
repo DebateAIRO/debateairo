@@ -73,14 +73,22 @@ const storedPackSchema = z.object({
     /** Decision 8: reader 1's note; absent on a page it wrote none for. */
     note: z.string().nullable().optional()
   })),
-  extracts: z.array(z.object({ label: z.string().regex(/^S[1-9][0-9]*-[1-9][0-9]*$/u), page_id: text, quote: text }))
+  extracts: z.array(z.object({ label: z.string().regex(/^S[1-9][0-9]*-[1-9][0-9]*$/u), page_id: text, quote: text,
+    /** The passage translated into the debate's language, and the original's language; absent when it needed none. */
+    translation: text.optional(), translated_from: text.optional() }))
 });
 
 export type WebPackPage = Readonly<{
   pageId: string; rank: number; title: string | null; site: string; date: string | null; readDepth: "whole" | "preview" | "abstract";
   note?: string;
 }>;
-export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string }>;
+/**
+ * One checked extract: `quote` as the page writes it (the evidence of record), and, for a page in another language than the
+ * debate's, `translation` into the debate's language with the original's language. Every AI of the debate reads the translation.
+ */
+export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string; translation?: string; translatedFrom?: string }>;
+/** The words an AI of the debate reads for an extract: its translation when it has one, else the page's own words. */
+export const webExtractShownText = (extract: WebPackExtract): string => extract.translation ?? extract.quote;
 /** One path's pack: its top pages, best first, and its checked extracts in the pack's own order. */
 export type WebPack = Readonly<{ pathRef: string; pages: readonly WebPackPage[]; extracts: readonly WebPackExtract[] }>;
 
@@ -96,7 +104,8 @@ export function webPackOf(value: unknown): WebPack | null {
       date: page.date, readDepth: page.read_depth, ...(typeof page.note === "string" && page.note !== "" ? { note: page.note } : {}) }))),
     // An extract of a page the pack does not list has no page to name: left out.
     extracts: Object.freeze(parsed.data.extracts.filter((extract) => known.has(extract.page_id))
-      .map((extract) => Object.freeze({ label: extract.label, pageId: extract.page_id, quote: extract.quote })))
+      .map((extract) => Object.freeze({ label: extract.label, pageId: extract.page_id, quote: extract.quote,
+        ...(extract.translation === undefined ? {} : { translation: extract.translation, translatedFrom: extract.translated_from ?? "und" }) })))
   });
 }
 
@@ -105,7 +114,7 @@ export function webPackOf(value: unknown): WebPack | null {
 /** How a pack reads in a leg's `sources` field (code's keys): pages by their rank, extracts by their id. */
 type ShownPack = Readonly<{
   pages: readonly Readonly<{ page: number; title: string | null; site: string; date: string | null; read: string; note?: string }>[];
-  extracts: readonly Readonly<{ id: string; page: number; quote: string }>[];
+  extracts: readonly Readonly<{ id: string; page: number; quote: string; translated_from?: string }>[];
 }>;
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), "utf8");
@@ -130,9 +139,11 @@ export function webPackShown(pack: WebPack, limit: number = WEB_PACK_LIMITS.byte
   // An extract of a page left out has no page to name: left out with it.
   const ordered = pack.extracts.filter((extract) => rankOf.has(extract.pageId)).map((extract, order) => ({ extract, order }))
     .sort((left, right) => rankOf.get(left.extract.pageId)! - rankOf.get(right.extract.pageId)! || left.order - right.order);
-  const kept: Readonly<{ id: string; page: number; quote: string }>[] = [];
+  const kept: Readonly<{ id: string; page: number; quote: string; translated_from?: string }>[] = [];
   for (const { extract } of ordered) {
-    const entry = Object.freeze({ id: extract.label, page: rankOf.get(extract.pageId)!, quote: extract.quote });
+    // A translated passage is shown in the debate's language, marked with the language its page is in.
+    const entry = Object.freeze({ id: extract.label, page: rankOf.get(extract.pageId)!, quote: webExtractShownText(extract),
+      ...(extract.translation === undefined ? {} : { translated_from: extract.translatedFrom ?? "und" }) });
     if (bytesOf({ pages, extracts: [...kept, entry] }) <= limit) kept.push(entry);
   }
   return Object.freeze({ pages, extracts: Object.freeze(kept) });
@@ -189,9 +200,16 @@ export function debateWebPacks(packs: readonly WebPack[], shared: readonly WebPa
     const pageOf = new Map(pack.pages.map((page) => [page.pageId, page] as const));
     for (const extract of pack.extracts) {
       const page = pageOf.get(extract.pageId)!;
-      extracts.set(extract.label, Object.freeze({ id: extract.label, quote: extract.quote, title: page.title, site: page.site, date: page.date,
-        ...(page.note === undefined ? {} : { note: page.note }) }));
-      if (runId !== undefined) passages.set(webExtractTextRef(webStepRowId(runId, "extract", extract.label)), extract.quote);
+      // The reviewer, the graders, the judges and the writers read the words the point was written from: the translation, if any.
+      extracts.set(extract.label, Object.freeze({ id: extract.label, quote: webExtractShownText(extract), title: page.title, site: page.site,
+        date: page.date, ...(page.note === undefined ? {} : { note: page.note }) }));
+      if (runId !== undefined) {
+        passages.set(webExtractTextRef(webStepRowId(runId, "extract", extract.label)), extract.quote);
+        // A translation is a passage too: recorded by its own name, never its words.
+        if (extract.translation !== undefined) {
+          passages.set(webExtractTextRef(webStepRowId(runId, "extract-translation", extract.label)), extract.translation);
+        }
+      }
     }
   }
   return Object.freeze({

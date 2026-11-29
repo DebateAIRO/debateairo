@@ -129,6 +129,18 @@ export function questionLanguageSentence(language: QuestionLanguage): string {
   return `Write every natural-language field in ${name}, the language this debate was set to and named in question_language, even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, served_number_refs and question_language) in English exactly as specified; never translate an identifier or literal.`;
 }
 
+/**
+ * The sentence a call that reads a sources pack carries right after `questionLanguageSentence`, in the same unsealed slot: the
+ * pack's passages from a page in another language are given translated into the debate's language (the web step's one
+ * translation call per pack), so a quotation is copied from that text, and never from a source's own words in another
+ * language (the reply check refuses a quoted sentence in another language). Same lock rules as the language sentence.
+ */
+export function questionLanguageSourcesSentence(language: QuestionLanguage): string {
+  questionLanguageSentence(language);
+  const name = language.name.trim();
+  return `Quote a source only from the text of its extract in sources, exactly as given there (a passage from a page in another language is given there translated into ${name}); never copy a sentence in another language.`;
+}
+
 export function questionLanguageField(language: QuestionLanguage): Readonly<{ name: typeof QUESTION_LANGUAGE_FIELD; content: string }> {
   return Object.freeze({ name: QUESTION_LANGUAGE_FIELD, content: JSON.stringify({ code: language.code, name: language.name }) });
 }

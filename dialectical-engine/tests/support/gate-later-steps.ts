@@ -16,7 +16,7 @@ import type { StubLanguage } from "./preview-gate-stubs.js";
 
 export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITER" | "PATH_REWRITE_CHECKER" | "REPORT_ANSWER" | "REPORT_ANSWER_CHECK"
   | "REPORT_STORY" | "REPORT_STORY_CHECK" | "CONTRIBUTION_CHECK" | "PUBLIC_REPORT_CHECK" | "ASK_CLARIFY" | "WEB_PLAN" | "WEB_DIG_PLAN" | "WEB_READ_ALL"
-  | "WEB_PICK" | "WEB_READ_TOP" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
+  | "WEB_PICK" | "WEB_READ_TOP" | "WEB_TRANSLATE" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
   | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK";
 
@@ -41,6 +41,7 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "web.read-all.v1": "WEB_READ_ALL", "web.read-all.v2": "WEB_READ_ALL", "web.read-all.v3": "WEB_READ_ALL",
   "web.pick.v1": "WEB_PICK", "web.pick.v2": "WEB_PICK",
   "web.read-top.v1": "WEB_READ_TOP", "web.read-top.v2": "WEB_READ_TOP",
+  "web.translate.v1": "WEB_TRANSLATE",
   // V4 start step (Task 22): the step before Start's list writers, merge, late merge, combine and fit.
   "start.list.v1": "START_LIST", "start.merge.v1": "START_MERGE", "start.merge-late.v1": "START_MERGE_LATE", "start.combine.v1": "START_COMBINE",
   "start.fit.v1": "START_FIT",
@@ -168,6 +169,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "WEB_PICK": return JSON.stringify({ top: list<{ page_id: string }>("pages").map((page) => page.page_id).slice(0, Number(text("top_count") ?? "3")) });
     case "WEB_READ_TOP": return JSON.stringify({ pages: list<{ page_id: string }>("pages").map((page) => ({ page_id: page.page_id, grade: 3, extracts: [] })),
       worth_looking_into: [] });
+    // Every passage given back as it was: valid by the form, and code keeps none of them (the passages stay as they were).
+    case "WEB_TRANSLATE": return JSON.stringify({ translations: list<{ id: string; text: string }>("passages").map((passage) => ({ id: passage.id, text: passage.text })) });
     // The step before Start: one path from each angle given; every suggestion a path of its own, nothing marked a repeat, no card, no
     // suggestion; the combine's one path; the person's own view fits no chosen path.
     case "START_LIST": return JSON.stringify({ paths: list<{ angle_id: string }>("angles").map((angle, at) =>

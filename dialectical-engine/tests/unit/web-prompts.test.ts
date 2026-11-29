@@ -43,7 +43,7 @@ import {
   SYNTHESIZER_LENGTH_READER_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SENTENCE,
   SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT
 } from "@debateai/serve";
-import { PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS } from "@debateai/judgement";
+import { PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_TRANSLATE_SEALED_CONTRACTS } from "@debateai/judgement";
 import { STORYTELLER_V4_CONTRACT_ID, storyContractForSources } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS } from "@debateai/story";
@@ -375,7 +375,9 @@ describe("the seals", () => {
       // R22 decision 35: the AI check on a report of a public debate.
       ...PUBLIC_REPORT_CHECK_SEALED_CONTRACTS,
       // Pages on the question's own subject: the planner v4 and reader 1 v3, after them.
-      ...WEB_ON_SUBJECT_SEALED_CONTRACTS
+      ...WEB_ON_SUBJECT_SEALED_CONTRACTS,
+      // The pack's passages in the debate's language: the translation call, last.
+      ...WEB_TRANSLATE_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -404,7 +406,7 @@ describe("the seals", () => {
       "report.answer.v3", "report.answer.later.v3", "report.answer-check.v3", "report.answer.v4", "report.answer.later.v4",
       "report.answer.v5", "report.answer.later.v5", "report.answer-check.v4",
       "public.contribution-check.v1", "public.report-check.v1",
-      "web.plan-dig.v4", "web.read-all.v3"
+      "web.plan-dig.v4", "web.read-all.v3", "web.translate.v1"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

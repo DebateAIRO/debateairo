@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   PublicContributionCheckReplySchema, PublicReportCheckReplySchema, classifyStructuredArtifact, webDigPlannerV2ReplySchema, webDigPlannerV3ReplyIssues,
-  webPlannerV2ReplyIssues, webPlannerV2ReplySchema, webReadTopReplyIssues, webReadTopReplySchema, webSuggestDigReplySchema, webSuggestReplySchema
+  webPlannerV2ReplyIssues, webPlannerV2ReplySchema, webReadTopReplyIssues, webReadTopReplySchema, webSuggestDigReplySchema, webSuggestReplySchema,
+  webTranslateReplySchema
 } from "@debateai/judgement";
 import { mapContractNameOf, mapEngineContractNameOf, startCombineReplySchema, startFitReplySchema, startListSpec, startMergeLateSpec, startMergeSpec,
   type StartSpecContext } from "@debateai/map";
@@ -198,6 +199,8 @@ const ROWS: readonly Row[] = [
     return read.success ? webDigPlannerV3ReplyIssues(read.data, null).map((issue) => issue.message) : ["SCHEMA"];
   } },
   { kind: "WEB_READ_ALL", id: "web.read-all.v3", material: [PAGES], accept: (content) => issuesOf(classifyReadAllReply(content, ["p1", "p2", "p3"])) },
+  { kind: "WEB_TRANSLATE", id: "web.translate.v1", material: [field("target_language", "Romanian"), field("passages", [{ id: "S1-1", text: "The page counts 7 riders." }])],
+    accept: (content) => zodIssues(webTranslateReplySchema.safeParse(JSON.parse(content))) },
   { kind: "WEB_PICK", id: "web.pick.v2", material: [field("top_count", "3"), PAGES], accept: (content) => issuesOf(classifyPickReply(content, ["p1", "p2", "p3"])) },
   { kind: "WEB_READ_TOP", id: "web.read-top.v2", material: [PAGES], accept: (content) => {
     const read = webReadTopReplySchema.safeParse(JSON.parse(content));
@@ -274,6 +277,7 @@ const SITES: readonly (readonly [string, string, LaterGateKind | null])[] = [
   ["CONTRIBUTION_CHECK:CHECKER:1", "CONTRIBUTION_CHECK", "CONTRIBUTION_CHECK"],
   ["WEB:plan", "WEB", "WEB_PLAN"], ["WEB:plan:seat:runnerUp", "WEB", "WEB_PLAN"], ["WEB:plan:2", "WEB", "WEB_DIG_PLAN"],
   ["WEB:read1:0:0", "WEB", "WEB_READ_ALL"], ["WEB:pick:0", "WEB", "WEB_PICK"], ["WEB:read-top:0:2", "WEB", "WEB_READ_TOP"],
+  ["WEB:translate:0", "WEB", "WEB_TRANSLATE"], ["WEB:translate:0:seat:runnerUp", "WEB", "WEB_TRANSLATE"],
   ["WEB_RESEARCHED:read1", "WEB_RESEARCHED", "WEB_READ_ALL"], ["WEB_RESEARCHED:read-top:2", "WEB_RESEARCHED", "WEB_READ_TOP"],
   // V4 start step (Task 23): the step before Start's six call sites. The angle planner asks map.angles.v2, so it has no later-step kind (null):
   // its default reply is the map's own.
