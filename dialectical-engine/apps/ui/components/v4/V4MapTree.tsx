@@ -1258,7 +1258,8 @@ export function V4MapTree(props: MapPiecesProps) {
                 onClick={(event) => props.onSelect("root", viaKeyboard(event))}
               >
                 <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
-                {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} />}
+                {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
+                {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null} />}
                 {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                 <LevelWords level={1} catalog={catalog} />
               </button>
