@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0196_dig_step_attempts.sql",
-    "sha256": "69930cb298384f5c522bc5dde0a89b6f4937657eb1a92e2b908e9d5a9026013f"
+    "sha256": "f4c9285a4ef25c4aa0e252a4774d7a8c62364f00f492f58dde9fdcf9ef0288d4"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

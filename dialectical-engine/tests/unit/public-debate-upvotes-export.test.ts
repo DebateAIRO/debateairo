@@ -1,8 +1,8 @@
 /**
  * Upvotes on public debates (design 2026-11-26 §7.5, §6): THE DEBATES A PERSON UPVOTED IN THE DATA EXPORT.
- * account.json gains `debates_you_upvoted`, its last section: per upvote, the debate's public reference and the time in UTC, oldest
+ * account.json gains `debates_you_upvoted`, after the questions not started (0196's dig attempts follow it): per upvote, the debate's public reference and the time in UTC, oldest
  * first as 0194's reader gives them, and nothing else. The voter's reference never goes out. A reader that answers nothing fails the
- * export; it does not empty the section. The worker reaches 0194's reader: its function count is one more (twenty-six).
+ * export; it does not empty the section. The worker reaches 0194's reader: its function count is one more (twenty-six; twenty-seven since 0196, twenty-eight since 0198).
  * Every reference here is made up.
  */
 import { describe, expect, it } from "vitest";
@@ -64,8 +64,8 @@ describe("the public debates the person upvoted in account.json", () => {
   it("holds each upvote as the debate's public reference and the time in UTC, oldest first, and nothing else", async () => {
     const snapshot = await collect(rawRows(TWO));
     expect(snapshot.account.debates_you_upvoted).toEqual(TWO_OUT);
-    // The reports asked for by email (0198) follow it.
-    expect(Object.keys(snapshot.account).slice(-3, -1)).toEqual(["questions_not_started", "debates_you_upvoted"]);
+    // The later attempts of the person's digs (0196) and the reports asked for by email (0198) follow it.
+    expect(Object.keys(snapshot.account).slice(-4, -2)).toEqual(["questions_not_started", "debates_you_upvoted"]);
   });
 
   it("an account with no upvotes has debates_you_upvoted: []", async () => {
@@ -82,11 +82,11 @@ describe("the public debates the person upvoted in account.json", () => {
     }
   });
 
-  it("account.json carries the section last, two keys per entry, counted in the manifest, and never the voter's reference", async () => {
+  it("account.json carries the section before 0196's dig attempts, two keys per entry, counted in the manifest, and never the voter's reference", async () => {
     const { text, account, records } = await accountJson(TWO);
     expect(account.debates_you_upvoted).toEqual(TWO_OUT);
     expect(Object.keys(account.debates_you_upvoted[0])).toEqual(["debate_reference", "upvoted_at"]);
-    expect(Object.keys(account).at(-2)).toBe("debates_you_upvoted");
+    expect(Object.keys(account).at(-3)).toBe("debates_you_upvoted");
     expect(account).not.toHaveProperty("public_debate_upvotes");
     for (const absent of ["secret-owner", "owner_ref", "publication_ref"]) expect(text, absent).not.toContain(absent);
     expect(records - (await accountJson([])).records).toBe(2);
@@ -96,25 +96,24 @@ describe("the public debates the person upvoted in account.json", () => {
     const lines = renderReadme().split("\n").filter((line) => line.includes("upvoted"));
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith("account.json — ")).toBe(true);
-    // The report by email (0198) follows it on the same line.
-    expect(lines[0]!.includes("It also holds the questions you have not started yet, with your answers and paths. "
-      + "It also holds the public debates you upvoted, and when")).toBe(true);
+    expect(lines[0]!).toContain("It also holds the questions you have not started yet, with your answers and paths. "
+      + "It also holds the public debates you upvoted, and when.");
   });
 });
 
 describe("the worker reads 0194's reader", () => {
-  it("as the twenty-sixth function of its role witness, listed directly after 0162's reader (twenty-seven since 0198)", async () => {
+  it("as one of the twenty-eight functions of its role witness, listed directly after 0162's reader", async () => {
     const seen: unknown[][] = [];
     const principal = (name: string, workerCount: number) => ({ principal: name, authorization_member: name === "request",
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 27) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 28) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(27);
+    expect(listed).toHaveLength(28);
     expect(listed.indexOf(READER)).toBe(listed.indexOf(SAVED_READER) + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 26) as never))
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 27) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
   });
 
@@ -128,7 +127,7 @@ describe("the worker reads 0194's reader", () => {
     expect(sql).toHaveLength(1);
     expect(sql[0]).toContain("identity.read_data_export_public_debate_upvotes($1,$2) public_debate_upvotes");
     expect(raw.public_debate_upvotes).toEqual(TWO);
-    expect(RAW_SECTIONS.at(-2)).toBe("public_debate_upvotes");
+    expect(RAW_SECTIONS.at(-3)).toBe("public_debate_upvotes");
     expect(KEEP_COLUMNS.public_debate_upvotes).toEqual(["publication_ref", "created_at"]);
   });
 });

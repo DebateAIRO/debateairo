@@ -2,7 +2,7 @@
  * The report by email (migration 0198) IN THE DATA EXPORT. account.json gains `reports_by_email`, its last section: per wish, the
  * debate, whether it was the public page's report, the version, when it was asked for, how it ended (null while it waits) and when.
  * No address and no report text exist in a wish, so none can go out. A reader that answers nothing fails the export. The worker
- * reaches 0198's reader: its function count is one more (twenty-seven). Every reference here is made up.
+ * reaches 0198's reader: its function count is one more (twenty-eight, after 0196's). Every reference here is made up.
  */
 import { describe, expect, it } from "vitest";
 import { KEEP_COLUMNS, RAW_SECTIONS, collectSnapshot } from "../../apps/api/src/data-export/snapshot.js";
@@ -77,23 +77,23 @@ describe("the reports a person asked to get by email, in account.json", () => {
     const lines = renderReadme().split("\n").filter((line) => line.includes("by email"));
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith("account.json — ")).toBe(true);
-    expect(lines[0]!.endsWith("and each report you asked to get by email, with how that ended.")).toBe(true);
+    expect(lines[0]!.endsWith("It also holds each report you asked to get by email, with how that ended.")).toBe(true);
   });
 });
 
 describe("the worker reads 0198's reader", () => {
-  it("as the twenty-seventh function of its role witness, listed directly after 0194's reader, never the request role's", async () => {
+  it("as the twenty-eighth function of its role witness, listed directly after 0196's reader (0194's, then 0196's), never the request role's", async () => {
     const seen: unknown[][] = [];
     const principal = (name: string, workerCount: number) => ({ principal: name, authorization_member: name === "request",
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 27) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 28) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(27);
-    expect(listed.indexOf(READER)).toBe(listed.indexOf(UPVOTES_READER) + 1);
+    expect(listed).toHaveLength(28);
+    expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_dig_attempts(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 26) as never))
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 27) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
   });
 

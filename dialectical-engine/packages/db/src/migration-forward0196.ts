@@ -7,7 +7,7 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
  * 0196, a dig's last step gets another try (drained; migrations/lineage/README.md "A dig's last step gets another try (0196)"): the
  * attempt column on 0138's identity.path_update_turn and its one-turn rule over (run, step, attempt); two new append-only tables,
  * identity.dig_attempt and identity.dig_attempt_end; 0137's contribution guard, 0138's line rule, 0147's list of passed checks and
- * 0149's passage rule restated; nine new functions, the Owner's two doors among them. Its own postcondition pins the two tables, the
+ * 0149's passage rule restated; ten new functions, the Owner's two doors and the account export's reader among them. Its own postcondition pins the two tables, the
  * turn table's two constraints and every function it creates or restates (owner, definer, settings, volatility, body and ACL); the
  * earlier steps whose digests change are declared as amendments. It keeps 0130's verifier and carries no verifier of its own.
  */
@@ -30,7 +30,8 @@ const FUNCTIONS: readonly string[] = [
   "identity.read_open_climb_attempts(integer)",
   "identity.failed_dig_steps(integer,integer)",
   "staff.read_failed_dig_steps(jsonb,text,integer,integer)",
-  "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)"
+  "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
+  "identity.read_data_export_dig_attempts(uuid,uuid)"
 ];
 /** The two tables it creates, digested whole. */
 const TABLES: readonly string[] = ["identity.dig_attempt", "identity.dig_attempt_end"];

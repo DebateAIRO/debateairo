@@ -15,6 +15,8 @@ const sections: Record<string, string[]> = {
     "questions_not_started",
     // 0194: the public debates the person upvoted.
     "debates_you_upvoted",
+    // 0196: the later attempts of the person's digs.
+    "dig_attempts",
     // 0198: the reports the person asked to get by email.
     "reports_by_email"],
   "security.json": ["mfa_factors", "passkeys", "recovery_codes", "sessions", "social_identities", "email_changes", "recovery_email_changes", "recovery_requests"],

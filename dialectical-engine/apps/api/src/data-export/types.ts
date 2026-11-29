@@ -101,6 +101,8 @@ export type ExportSnapshot = Readonly<{
     questions_not_started: Row[];
     /** 0194: the public debates the person upvoted, each by its public reference, with when. */
     debates_you_upvoted: Row[];
+    /** 0196: the later attempts of the person's own digs' last step: which dig and step, the number, who opened it as a word, and when and how it ended. */
+    dig_attempts: Row[];
     /** 0198: each report the person asked to get by email: the debate, the version, when, and how it ended. */
     reports_by_email: Row[] }>;
   security: Readonly<{ mfa_factors: Row[]; passkeys: Row[]; recovery_codes: Row | null; sessions: Row[]; social_identities: Row[]; email_changes: Row[]; recovery_email_changes: Row[]; recovery_requests: Row[] }>;

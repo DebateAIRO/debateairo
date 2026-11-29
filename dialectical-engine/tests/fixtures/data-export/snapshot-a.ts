@@ -45,6 +45,8 @@ export const snapshotA: ExportSnapshot = {
     questions_not_started: [],
     // 0194: the public debates the person upvoted.
     debates_you_upvoted: [],
+    // 0196: the later attempts of the person's digs.
+    dig_attempts: [],
     // 0198: the reports the person asked to get by email.
     reports_by_email: [] },
   security: { mfa_factors: [], passkeys: [], recovery_codes: { unused_count: 4, generated_at: "2024-01-02T00:00:00.000Z" },

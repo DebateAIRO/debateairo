@@ -1064,11 +1064,69 @@ describe("data export over a real database and encrypted file store", () => {
       const archive = entries(await store.read(row.export_id, me.userId));
       const accountJson = JSON.parse(archive["account.json"]!) as Record<string, unknown>;
       expect(accountJson.debates_you_upvoted).toEqual([{ debate_reference: ref, upvoted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/u) }]);
-      // The reports asked for by email (0198) follow it, empty for this account.
-      expect(Object.keys(accountJson).slice(-2)).toEqual(["debates_you_upvoted", "reports_by_email"]);
+      // The later attempts of the person's digs (0196) and the reports asked for by email (0198) follow it, empty for this account.
+      expect(Object.keys(accountJson).slice(-3)).toEqual(["debates_you_upvoted", "dig_attempts", "reports_by_email"]);
       expect(accountJson.reports_by_email).toEqual([]);
       const all = JSON.stringify(archive);
       for (const absent of [other.ownerRef, other.email, other.userId]) expect(all, absent).not.toContain(absent);
+    } finally { await seedPool.end(); }
+  });
+
+  it("E17 (0196) the later attempts of the person's own digs are in their account.json, never the staff member, the release or a model; the account's erasure takes them", async () => {
+    const me = await account("digger@example.test"), other = await account("other-digger@example.test");
+    const ref = randomUUID(), seedPool = createPool(db.connectionString);
+    try {
+      // A page for the digs to stand on, made as E16 makes one.
+      const users = new FileUserDekStore(join(root, randomUUID()), loadKek(generateDek()));
+      await users.store(other.userId, generateDek());
+      configureContentEncryption(seedPool, new ContentCipher(new FileRunContentKeyStore(join(root, randomUUID()), users, async () => other.userId)));
+      const run = await new RunRepository(seedPool).startRun({
+        questionLine: "e17-dug-question", askContract: { audience: "data-export-test" },
+        principal: { kind: "server", userId: other.userId, ownerRef: other.ownerRef },
+        sessionId: other.sessionId, callerScope: "ASKER", asOf: new Date(),
+        askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
+        tierProvenanceRef: "data-export-test", compositionBudgetTier: "low",
+        depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1),
+        strangerSampleRate: 1, envelopeBasis: { source: "data-export-test" },
+        registerVersion: 1, batteryVersion: "data-export-test", batteryRows: []
+      });
+      await db.pool.query(`INSERT INTO serve.publication_snapshot(publication_ref,run_id,format_version,content_ciphertext,created_at)
+        VALUES($1,$2,1,$3::jsonb,clock_timestamp())`, [ref, run, JSON.stringify({ v: 1, keyId: `publication-snapshot:${ref}:v1`, nonce: "AA", ct: "AA", tag: "AA" })]);
+      // Three digs of mine and one of the other account's, with the attempts 0196's openers write.
+      const [allowed, running, theirs] = [randomUUID(), randomUUID(), randomUUID()];
+      await db.pool.query(`INSERT INTO identity.public_contribution(dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at)
+        VALUES($1,$4,$6,$7,$7,'b1','ALLOWED',clock_timestamp()),($2,$4,$6,$7,$7,'b1',NULL,NULL),($3,$5,$6,$7,$7,'b1',NULL,NULL)`,
+      [allowed, running, theirs, me.ownerRef, other.ownerRef, ref, run]);
+      const staffSecret = randomUUID(), operation = randomUUID();
+      await db.pool.query(`INSERT INTO identity.dig_attempt(dig_run_id,attempt,owner_ref,step,opened_by,release_key,staff_operation_id,actor_staff_id,writer_ref,checker_ref) VALUES
+        ($1,2,$3,'CONTRIBUTION','SWEEP','e17-release',NULL,NULL,NULL,NULL),
+        ($1,3,$3,'CLIMB','STAFF',NULL,$5,$6,'e17-writer-model','e17-checker-model'),
+        ($2,2,$3,'CONTRIBUTION','SWEEP','e17-release',NULL,NULL,NULL,NULL),
+        ($4,2,$7,'CONTRIBUTION','SWEEP','e17-release',NULL,NULL,NULL,NULL)`, [allowed, running, me.ownerRef, theirs, operation, staffSecret, other.ownerRef]);
+      await db.pool.query("INSERT INTO identity.dig_attempt(dig_run_id,attempt,owner_ref,step,opened_by,release_key) VALUES($1,3,$2,'CONTRIBUTION','SWEEP','e17-release-2')", [running, me.ownerRef]);
+      await db.pool.query("INSERT INTO identity.dig_attempt_end(dig_run_id,attempt,outcome) VALUES($1,3,'FAILED')", [allowed]);
+      const { store, row } = await completed(me);
+      const archive = entries(await store.read(row.export_id, me.userId));
+      const accountJson = JSON.parse(archive["account.json"]!) as Record<string, unknown>;
+      const time = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/u);
+      const mine = (accountJson.dig_attempts as Array<Record<string, unknown>>);
+      expect([...mine].sort((a, b) => `${a.dig_reference}${a.attempt}`.localeCompare(`${b.dig_reference}${b.attempt}`))).toEqual([
+        // The settled dig: its contribution attempt ended when it settled ALLOWED; its climb attempt ended FAILED.
+        { dig_reference: allowed, step: "CONTRIBUTION", attempt: 2, opened_by: "SITE", opened_at: time, ended_at: time, outcome: "FINISHED" },
+        { dig_reference: allowed, step: "CLIMB", attempt: 3, opened_by: "STAFF", opened_at: time, ended_at: time, outcome: "FAILED" },
+        // The dig still running: attempt 2 was followed by attempt 3, so it failed (its end time is not kept); attempt 3 runs.
+        { dig_reference: running, step: "CONTRIBUTION", attempt: 2, opened_by: "SITE", opened_at: time, ended_at: null, outcome: "FAILED" },
+        { dig_reference: running, step: "CONTRIBUTION", attempt: 3, opened_by: "SITE", opened_at: time, ended_at: null, outcome: null }
+      ].sort((a, b) => `${a.dig_reference}${a.attempt}`.localeCompare(`${b.dig_reference}${b.attempt}`)));
+      expect(Object.keys(accountJson).at(-2)).toBe("dig_attempts");
+      const all = JSON.stringify(archive);
+      for (const absent of [theirs, staffSecret, operation, "e17-release", "e17-writer-model", "e17-checker-model", other.ownerRef]) expect(all, absent).not.toContain(absent);
+      // The account's erasure deletes its user row: every attempt of its digs goes with it (owner_ref ON DELETE CASCADE), and each
+      // attempt's end with its attempt. The other account's attempt stays.
+      await db.pool.query("DELETE FROM identity.\"user\" WHERE user_id=$1", [me.userId]);
+      const left = (await db.pool.query<{ dig_run_id: string }>("SELECT dig_run_id FROM identity.dig_attempt WHERE dig_run_id = ANY($1::uuid[])", [[allowed, running, theirs]])).rows;
+      expect(left).toEqual([{ dig_run_id: theirs }]);
+      expect((await db.pool.query("SELECT 1 FROM identity.dig_attempt_end WHERE dig_run_id=$1", [allowed])).rowCount).toBe(0);
     } finally { await seedPool.end(); }
   });
 });
