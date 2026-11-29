@@ -224,6 +224,31 @@ describe("sources under a point (V4SourceList)", () => {
     expect(document.activeElement).toBe(target);
   });
 
+  it("scrolls to the source only once its fold has finished opening, and plays the app's highlight on it for a mouse press too", async () => {
+    const base = webAnswer(PAID_PATHS);
+    const claim = "The offer is a third above current pay (S2-1; S2-2).";
+    const answer = { ...base, nodes: base.nodes.map((node) => node.node_id === "n-yes-pay" ? { ...node, claim } : node) };
+    const host = await mount(panel(mapOf(answer), "path:n-yes"));
+    const link = host.querySelectorAll<HTMLAnchorElement>(".m4PanelPointSURE a[data-source-code-link]")[1]!;
+    const target = host.querySelector<HTMLElement>(link.getAttribute("href")!)!;
+    const body = target.closest<HTMLElement>(".foldB")!;
+    // The fold's body grows over a few frames, as kit.fold's 0.4 s opening does in a browser.
+    let height = 0;
+    vi.spyOn(body, "getBoundingClientRect").mockImplementation(() => {
+      height = Math.min(120, height + 40);
+      return { top: 0, left: 0, right: 0, bottom: height, width: 0, height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const heightsAtScroll: number[] = [];
+    target.scrollIntoView = vi.fn(() => { heightsAtScroll.push(height); });
+    await act(async () => { link.click(); await new Promise((done) => setTimeout(done, 5)); });
+    expect(target.scrollIntoView).not.toHaveBeenCalled();
+    await act(async () => { await new Promise((done) => setTimeout(done, 400)); });
+    expect(target.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(heightsAtScroll).toEqual([120]);
+    expect(target.classList.contains("v4Highlight")).toBe(true);
+    expect(document.activeElement).toBe(target);
+  });
+
   it("shows nothing for a point without sources", () => {
     expect(renderToStaticMarkup(<V4SourceList sources={[]} catalog={catalog} locale="en" />)).toBe("");
     expect(renderToStaticMarkup(<V4SourceList sources={undefined} catalog={catalog} locale="en" />)).toBe("");
