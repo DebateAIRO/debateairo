@@ -15,6 +15,10 @@ export const CONTENT_FOLLOW_UP_SENTENCES = Object.freeze({
   // Used only by the full re-ask of an unreadable reply, which names it directly; no code or class selects it.
   STRUCTURE_UNREAD: "The earlier answer could not be read as one JSON object in the answer form, so none of it could be used.",
   TEXT_NOT_IN_QUESTION_LANGUAGE: "Part of the earlier answer was written in a different language from the question.",
+  // The writers' process-talk check (packages/kernel process-talk.ts) and the report story's short answer check.
+  TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: "Part of the earlier answer speaks about how the answer was made (an earlier answer or report, a check, "
+    + "the material, how a view was weighed, or what the question did not give) instead of about the question itself.",
+  SHORT_ANSWER_REPEATS_THE_ANSWER: "The earlier answer's short answer repeats a sentence of the full answer word for word instead of saying it in its own words.",
   COMPOSED_TEXT_NAMES_A_NODE: "The earlier answer's text names an internal point id, which a reader cannot use.",
   COMPOSED_REF_NOT_IN_DIGEST: "The earlier answer cites a point that is not in the material.",
   STORY_UNKNOWN_NODE_REF: "The earlier answer cites a point that is not in the material.",
