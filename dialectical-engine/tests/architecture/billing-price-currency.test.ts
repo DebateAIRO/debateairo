@@ -101,7 +101,7 @@ describe("the price side names no currency of its own (spec 2026-10-05 §2.16.4)
 
   it("prints no owner text's amount with a hard-coded currency word (spec 2026-10-05 §2.16.5)", () => {
     const AMOUNT_THEN_USD = /\)\}\s?USD\b/u;
-    const ownerTexts = ["tax-summary.ts", "withdraw-cli.ts", "invoice-cli.ts", "refund-done-cli.ts"]
+    const ownerTexts = ["tax-summary.ts", "withdraw-cli.ts", "invoice-cli.ts", "refund-done-cli.ts", "order-end-cli.ts"]
       .map((name) => `apps/api/src/billing/${name}`);
     const hits = ownerTexts.flatMap((file) => readFileSync(join(ENGINE, file), "utf8").split("\n")
       .map((line, index) => ({ file, line: index + 1, text: line.trim() }))

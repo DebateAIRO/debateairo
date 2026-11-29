@@ -1350,7 +1350,7 @@ class ProfileTests(GateTest):
     def test_reserved_provider_names_have_no_profile_yet(self):
         # Anthropic's profile arrived with PR B (its own tests: preview_budget_authority_anthropic_test.py).
         # Perplexity's arrived with plan task W1-1 (2026-10-30; preview_budget_authority_perplexity_test.py).
-        self.assertEqual(set(bridge.helper.PROFILES), {'deepinfra', 'anthropic', 'perplexity', 'bedrock'})
+        self.assertEqual(set(bridge.helper.PROFILES), {'deepinfra', 'anthropic', 'perplexity', 'bedrock', 'nanogpt'})
         self.assertNotIn('google', bridge.helper.PROFILES)
 
 
@@ -2428,7 +2428,8 @@ class TeamTotalTests(GateTest):
             'anthropic': '/etc/debateai-v3-preview/provider-anthropic-go-v1.json',
             'perplexity': '/etc/debateai-v3-preview/provider-perplexity-go-v1.json',
             'google': '/etc/debateai-v3-preview/provider-google-go-v1.json',
-            'bedrock': '/etc/debateai-v3-preview/provider-bedrock-go-v1.json'})
+            'bedrock': '/etc/debateai-v3-preview/provider-bedrock-go-v1.json',
+            'nanogpt': '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json'})
         text = SOURCE.read_text()
         self.assertIn('result = activate(args.private, args.go)\n', text)  # main() passes no seam.
         self.assertNotIn('os.environ', text)

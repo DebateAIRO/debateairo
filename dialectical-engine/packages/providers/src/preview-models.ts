@@ -12,8 +12,8 @@
  * Multi-model preview, PR B: the rows are kept per provider (`PREVIEW_MODEL_ROWS_BY_PROVIDER`), one
  * root gate per provider; each provider's rows have their own parity file
  * (tests/unit/fixtures/preview-model-rows.json for DeepInfra, preview-model-rows-anthropic.json for
- * Anthropic, preview-model-rows-bedrock.json for Amazon Bedrock). A later provider is one more key there and one more
- * parity file.
+ * Anthropic, preview-model-rows-bedrock.json for Amazon Bedrock, preview-model-rows-nanogpt.json for NanoGPT). A later
+ * provider is one more key there and one more parity file.
  *
  * Reviewed sampling (2026-10-12): a DeepInfra row may carry its own `sampling` settings, which every request for that
  * row sends and both the app's guarded fetch and the gate require exactly. Qwen and (since the owner's approval of
@@ -22,7 +22,7 @@
  * No imports on purpose: index.ts, preview-test.ts and provider-probe.ts all read these rows.
  */
 /** The providers the preview has a reviewed root gate for. */
-export type PreviewProviderName = "deepinfra" | "anthropic" | "bedrock";
+export type PreviewProviderName = "deepinfra" | "anthropic" | "bedrock" | "nanogpt";
 
 /**
  * The sampling members a reviewed row may set, in the order a request body carries them (the gate's
@@ -176,6 +176,14 @@ export const PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL = "https://bedrock-runtime.us-
 /** GPT-6 Luna's window, as Amazon's model card gives it. */
 export const PREVIEW_BEDROCK_CONTEXT_WINDOW_TOKENS = 1_050_000 as const;
 /**
+ * NanoGPT's OpenAI-compatible connection (the adapter adds `/chat/completions`). NanoGPT does not run the model itself:
+ * it passes each request on to a company that does.
+ */
+export const PREVIEW_NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1" as const;
+export const PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL = "https://api.nano-gpt.com/api/v1/chat/completions" as const;
+/** GPT-6 Luna's window, the same model as on Amazon Bedrock. */
+export const PREVIEW_NANOGPT_CONTEXT_WINDOW_TOKENS = 1_050_000 as const;
+/**
  * A STANDARD call's request body cap (contract A §2). Owner ruling 2026-10-10 (evening): a HARD cap of 256 KiB,
  * because a story request at the "high" story size reaches about 236 KiB (the largest ordinary request seen was about
  * 51 KB). LG-B (L29): every call but the four final writers keeps it (the gateway refuses a larger body before anything
@@ -193,9 +201,9 @@ export const PREVIEW_REQUEST_BODY_MAX_BYTES = 256 * 1024;
 export type PreviewCallTier = "STANDARD" | "FINAL_WRITER";
 export const PREVIEW_CALL_TIER_LIMITS = Object.freeze({
   STANDARD: Object.freeze({ requestBodyMaxBytes: PREVIEW_REQUEST_BODY_MAX_BYTES,
-    perCallCapUsd: Object.freeze({ deepinfra: "0.25", anthropic: "0.25", bedrock: "0.25" }) }),
+    perCallCapUsd: Object.freeze({ deepinfra: "0.25", anthropic: "0.25", bedrock: "0.25", nanogpt: "0.25" }) }),
   FINAL_WRITER: Object.freeze({ requestBodyMaxBytes: 1024 * 1024,
-    perCallCapUsd: Object.freeze({ deepinfra: "0.75", anthropic: "1.00", bedrock: "0.75" }) })
+    perCallCapUsd: Object.freeze({ deepinfra: "0.75", anthropic: "1.00", bedrock: "0.75", nanogpt: "0.75" }) })
 });
 /**
  * Owner ruling 2026-10-10: every reviewed row's STANDARD answer cap (`outputBound`: a standard call's max_tokens ceiling
@@ -229,7 +237,9 @@ const PROVIDER_CONNECTIONS = Object.freeze({
   anthropic: Object.freeze({ provider: "anthropic", baseUrl: PREVIEW_ANTHROPIC_BASE_URL,
     adapterKind: "anthropic-messages-http", contextWindowTokens: PREVIEW_ANTHROPIC_CONTEXT_WINDOW_TOKENS }),
   bedrock: Object.freeze({ provider: "bedrock", baseUrl: PREVIEW_BEDROCK_BASE_URL,
-    adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_BEDROCK_CONTEXT_WINDOW_TOKENS })
+    adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_BEDROCK_CONTEXT_WINDOW_TOKENS }),
+  nanogpt: Object.freeze({ provider: "nanogpt", baseUrl: PREVIEW_NANOGPT_BASE_URL,
+    adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_NANOGPT_CONTEXT_WINDOW_TOKENS })
 } as const);
 function row(provider: PreviewProviderName, input: RowInput): PreviewModelRow {
   // USD per million with two or three decimals ("0.15", "0.113") is a whole nano-USD per token.
@@ -379,6 +389,22 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, finalWriterOutputBound: 128 * 1000,
       efforts: ["high", "medium", "low", "none"], effortsByStrength: ["high", "medium", "low", "none"], jsonObject: false,
       upperStep: { aboveChargedInputTokens: 272_000, inputUsdPerM: "0.275", outputUsdPerM: "0.825" } })
+  ]),
+  // NanoGPT, the same GPT-6 Luna under NanoGPT's own model id. NanoGPT accepts the body the Bedrock row sends (the answer
+  // limit as `max_completion_tokens`) and answers in the same Chat Completions shape. Its prompt cache writes on its own,
+  // at a price above the plain input price, as Amazon's does, so the row's input price is the HOLD price: the lower
+  // step's cache-write price, already a whole nano-USD per token. The gate settles each reply at NanoGPT's real prices
+  // (its NanoGptProfile.settlement_steps); a call whose bytes + 2048 pass the lower step's token limit holds at the upper
+  // step's cache-write and output prices. The thinking menu and the answer bounds are the Bedrock row's.
+  // NanoGPT passes each request on to a company it does not name, as DeepInfra does for a partner-served model. This
+  // row is seatable all the same, by the owner's choice: unlike that case, the Provider Register has a NanoGPT row of
+  // its own that says the text is passed on and that the company and its country are still being asked for.
+  nanogpt: Object.freeze([
+    row("nanogpt", { model: "openai/gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.125", outputUsdPerM: "0.50",
+      // Its speed has not been measured on this connection yet, so its storyteller keeps the slow rows' allowance.
+      outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, finalWriterOutputBound: 128 * 1000,
+      efforts: ["high", "medium", "low", "none"], effortsByStrength: ["high", "medium", "low", "none"], jsonObject: false,
+      upperStep: { aboveChargedInputTokens: 272_000, inputUsdPerM: "0.25", outputUsdPerM: "0.75" } })
   ])
 });
 /**
@@ -497,7 +523,8 @@ export const PREVIEW_PROVIDER_REF_MODELS: Readonly<Record<string, string>> = Obj
   "preview:mimo-v2-6-pro": "XiaomiMiMo/MiMo-V2.6-Pro",
   "preview:qwen-3-8-flash": "Qwen/Qwen3.8-Flash",
   "preview:claude-haiku-5-5": "claude-haiku-5-5",
-  "preview:gpt-6-luna": "us.openai.gpt-6-luna"
+  "preview:gpt-6-luna": "us.openai.gpt-6-luna",
+  "preview:gpt-6-luna-nanogpt": "openai/gpt-6-luna"
 });
 /** The reviewed provider set, in register order. */
 export const PREVIEW_REVIEWED_PROVIDER_REFS = Object.freeze(Object.keys(PREVIEW_PROVIDER_REF_MODELS));
@@ -619,13 +646,18 @@ export function previewSamplingMembers(baseUrl: string, model: string): PreviewS
 
 /**
  * The body member that carries a request's answer limit on an OpenAI-compatible connection: `max_completion_tokens` for
- * a reviewed Amazon Bedrock row (OpenAI's reasoning models refuse the older `max_tokens`; the new member bounds visible
- * and reasoning tokens together), `max_tokens` for every other target, whose body stays byte for byte what it was.
- * Row-driven like the sampling members: it follows the endpoint and model, on the preview or off it.
+ * a reviewed Amazon Bedrock or NanoGPT row (OpenAI's reasoning models refuse the older `max_tokens`; the new member
+ * bounds visible and reasoning tokens together), `max_tokens` for every other target, whose body stays byte for byte
+ * what it was. Row-driven like the sampling members: it follows the endpoint and model, on the preview or off it.
  */
 export type PreviewOutputTokensMember = "max_tokens" | "max_completion_tokens";
 export function previewOutputTokensMember(baseUrl: string, model: string): PreviewOutputTokensMember {
-  return previewModelRowForEndpoint(baseUrl, model)?.provider === "bedrock" ? "max_completion_tokens" : "max_tokens";
+  const reviewed = previewModelRowForEndpoint(baseUrl, model);
+  return reviewed === undefined ? "max_tokens" : previewProviderOutputTokensMember(reviewed.provider);
+}
+/** The answer limit's member on one provider's wire: the two that serve OpenAI's GPT-6 Luna take the newer name. */
+export function previewProviderOutputTokensMember(provider: PreviewProviderName): PreviewOutputTokensMember {
+  return provider === "bedrock" || provider === "nanogpt" ? "max_completion_tokens" : "max_tokens";
 }
 
 /** The two-maker rule (contract A §6/§7): with two or more makers in the union, each roster names two or more. */

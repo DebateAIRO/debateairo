@@ -35,8 +35,12 @@ export type FakeNetopia = Readonly<{
   readonly orders: ReadonlyMap<string, FakeNetopiaOrder>;
   readonly lastRequests: ReadonlyArray<FakeNetopiaRequest>;
   pendingNotices(): number;
-  /** `cardCountry`: NETOPIA's numeric issuer country this payment was made with (default: the fake's `cardCountry`). */
-  pay(orderId: string, outcome: FakeNetopiaOutcome, code?: string, cardCountry?: number): void;
+  /**
+   * `cardCountry`: NETOPIA's numeric issuer country this payment was made with (default: the fake's `cardCountry`).
+   * `currency`: the currency NETOPIA took it in (default: the order's own); another one is what a point of sale that
+   * does not take the order's currency reports, and the site's payment check refuses it.
+   */
+  pay(orderId: string, outcome: FakeNetopiaOutcome, code?: string, cardCountry?: number, currency?: string): void;
   nextCharge(outcome: FakeNetopiaChargeOutcome, code?: string): void;
   deliverNotices(notifyUrl?: string): Promise<ReadonlyArray<FakeNetopiaDelivery>>;
   resendLastNotice(orderId: string, notifyUrl?: string): Promise<FakeNetopiaDelivery>;
@@ -351,13 +355,14 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
       return Object.freeze([...requests]);
     },
     pendingNotices: () => queue.length,
-    pay(orderId: string, outcome: FakeNetopiaOutcome, code?: string, country?: number) {
+    pay(orderId: string, outcome: FakeNetopiaOutcome, code?: string, country?: number, currency?: string) {
       const order = orderOf(orderId);
       if (order.tokenPayment) throw new TypeError("FAKE_NETOPIA_NOT_A_PAGE_ORDER");
       if (country !== undefined) {
         if (!Number.isInteger(country) || country < 1 || country > 999) throw new TypeError("FAKE_NETOPIA_COUNTRY_INVALID");
         order.cardCountry = country;
       }
+      if (currency !== undefined) order.currency = currency;
       order.updatedAt = clock();
       if (outcome === "DECLINE") {
         order.status = 12;

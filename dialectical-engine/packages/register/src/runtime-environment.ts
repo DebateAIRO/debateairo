@@ -495,6 +495,22 @@ export function loadBillingRenewalResumeEnvironment() {
   return parseBillingRenewalResumeEnvironment(process.env);
 }
 
+/**
+ * `pnpm billing:order-end` reads `NETOPIA_API_BASE_URL` from the API's EnvironmentFile, the NETOPIA environment whose
+ * orders it may end (never another system's), and the sandbox's optional `BILLING_STAGE_CLOCK_OFFSET_DAYS`, so the
+ * ENDED it writes is dated on the API's billing clock, as the daily pass would date it.
+ */
+export function parseBillingOrderEndEnvironment(source: EnvironmentSource) {
+  return withBillingOperatorSystemUrl(withProductionFloors(parseEnvironmentSource({
+    ...billingOperatorShape, NETOPIA_API_BASE_URL: z.string().url(),
+    BILLING_STAGE_CLOCK_OFFSET_DAYS: z.coerce.number().int().min(1).max(400).optional()
+  }, source)));
+}
+
+export function loadBillingOrderEndEnvironment() {
+  return parseBillingOrderEndEnvironment(process.env);
+}
+
 export const ACCOUNT_ERASURE_GRACE_MS = 604_800_000 as const;
 const hatchetShape = {
   HATCHET_CLIENT_TOKEN: z.string().min(1), HATCHET_HOST_PORT: z.string().min(1),

@@ -509,7 +509,7 @@ describe('OPENCHECK', () => {
   /** Opened with the team; then BUYERS added the friend, then took the partner off. */
   const OPEN: Setup = { value: VALUE, team: [OWNER, FRIEND], opened: [OWNER, PARTNER], kept: [[OWNER, PARTNER], [OWNER, PARTNER, FRIEND]] };
   const OK_LINES = [
-    'payments: sandbox', 'listed buyers in the files: 2', 'the four spending gates: active, with their window open',
+    'payments: sandbox', 'listed buyers in the files: 2', 'the five spending gates: active, with their window open',
     'mail on 2026-11-23 (UTC): 120 handed to the mail program, 6% of daily_limit; sign-up mail stopped: no; all mail stopped: no',
     'mail on 2026-11-24 (UTC): 8 handed to the mail program, 0% of daily_limit; sign-up mail stopped: no; all mail stopped: no',
     'accounts on the Team page\'s list: 0; accounts that may buy, the team line included: 2',

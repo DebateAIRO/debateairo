@@ -280,7 +280,7 @@ of `STOP` can be accepted.
 ```sh
 set -euo pipefail
 . /root/preview-archive/main-site/names.sh
-# RESTART_LOOK: before the owed restart (read-only; the only things it runs are the gates' own start checks, each in a throwaway unit). Ubuntu's flag and its packages, the timers that could fire around the restart, the kernel the restart will boot and the way back to the one before, the disks, the release table, debates at work, the four gates (their start checks run now, the server's name), every unit the site needs and whether the boot starts it, ssh, the firewall, the network and cloud-init files, files the boot would read untried, the database's socket folder and settings, Hatchet, the backups, PWOFF1's inputs. Prints names, states, counts and times; never an amount, a key, a password or an address.
+# RESTART_LOOK: before the owed restart (read-only; the only things it runs are the gates' own start checks, each in a throwaway unit). Ubuntu's flag and its packages, the timers that could fire around the restart, the kernel the restart will boot and the way back to the one before, the disks, the release table, debates at work, the five gates (their start checks run now, the server's name), every unit the site needs and whether the boot starts it, ssh, the firewall, the network and cloud-init files, files the boot would read untried, the database's socket folder and settings, Hatchet, the backups, PWOFF1's inputs. Prints names, states, counts and times; never an amount, a key, a password or an address.
 ACCEPT=''                                                 # only on the owner's word, after reading its STOP line: any of hatchet-address bridge-order boot-config, separated by spaces
 STOPS=''; stop() { echo "STOP ($1): $2"; case " $STOPS " in *" $1 "*) ;; *) STOPS="$STOPS $1";; esac; }
 risk() { case " $ACCEPT " in *" $1 "*) echo "ACCEPTED ($1): $2 (the owner accepted this for this restart)";; *) stop "$1" "$2";; esac; }
@@ -365,12 +365,12 @@ echo "debates queued or running: $WI; waiting in line: $WW"
 [ "$WI" = 0 ] && [ "$WW" = 0 ] || stop work "a debate is queued, running or waiting"
 [ -z "$(systemctl list-units 'ms-step-*' --no-legend --state=active,activating,deactivating)" ] || stop step "a detached step still runs: read its log first"
 for U in debateai-preview-team-unlock.service debateai-preview-backup.service; do case "$(ac "$U")" in active|activating|deactivating) stop step "$U runs now (the team unlock: finish the Team page change, or let its hour end; the backup: let it end)";; esac; done
-# 5. The four gates: state, window, calls in flight, when the window closes (never an amount); their own start checks run now; the server's name against each gate's GO (a gate runs only on its GO's target host: preview_budget_authority.py).
+# 5. The five gates: state, window, calls in flight, when the window closes (never an amount); their own start checks run now; the server's name against each gate's GO (a gate runs only on its GO's target host: preview_budget_authority.py).
 echo "the server's name and /etc/hostname, which the boot sets: $(same "$HN" "$(sed -n 1p /etc/hostname 2>/dev/null | tr -d '[:space:]' || true)")"
 [ "$(same "$HN" "$(sed -n 1p /etc/hostname 2>/dev/null | tr -d '[:space:]' || true)")" = SAME ] || stop hostname "the server's name now is not the one in /etc/hostname: after the boot the gates would refuse to run under another name"
-for G in deepinfra:provider-budget:deepinfra-budget-v3 anthropic:anthropic-budget:anthropic-budget-v1 perplexity:perplexity-budget:perplexity-budget-v1 bedrock:bedrock-budget:bedrock-budget-v1; do
+for G in deepinfra:provider-budget:deepinfra-budget-v3 anthropic:anthropic-budget:anthropic-budget-v1 perplexity:perplexity-budget:perplexity-budget-v1 bedrock:bedrock-budget:bedrock-budget-v1 nanogpt:nanogpt-budget:nanogpt-budget-v1; do
   IFS=: read -r GN GU GK <<<"$G"
-  case "$GN" in deepinfra) GF=$GD; GP=$PD;; anthropic) GF=$GAN; GP=$PAN;; perplexity) GF=$GPX; GP=$PPX;; *) GF=$GBR; GP=$PBR;; esac
+  case "$GN" in deepinfra) GF=$GD; GP=$PD;; anthropic) GF=$GAN; GP=$PAN;; perplexity) GF=$GPX; GP=$PPX;; bedrock) GF=$GBR; GP=$PBR;; *) GF=$GNG; GP=$PNG;; esac
   GJ=$(gs "$GF" "$GP" 2>/dev/null | jq -c '{state, reason, window_open, in_flight, open_until_utc}' 2>/dev/null || true); [ -n "$GJ" ] || GJ='{}'
   GS=$(jq -r '.state // "unread"' <<<"$GJ"); GW=$(jq -r '.window_open | tostring' <<<"$GJ"); GI=$(jq -r '.in_flight | tostring' <<<"$GJ"); GO=$(jq -r '.open_until_utc // ""' <<<"$GJ"); GR=$(jq -r '.reason // "none"' <<<"$GJ")
   SA=$(ac "debateai-preview-$GU"); if [ -S "/run/debateai-v3-preview/$GK.sock" ]; then SK=there; else SK=missing; fi
@@ -379,14 +379,17 @@ for G in deepinfra:provider-budget:deepinfra-budget-v3 anthropic:anthropic-budge
   GH=$(same "$HN" "$(jq -r '.target_host // empty' "$GOF" 2>/dev/null || true)")
   echo "$GN gate: service $SA; socket $SK; state $GS; window open $GW; calls in flight $GI; window closes ${GO:-never} (in $HL hours); the server's name and its GO's target host: $GH"
   [ "$GS" = active ] || stop gates "the $GN gate is $GS (reason $GR): its reason is read and it is re-opened only on the owner's yes, before any restart"
-  [ "$GW" = true ] || stop gates "the $GN gate's window is closed: its stop, then its activate (MAIN-SITE.md 6.5), on the owner's yes, before the restart (PWOFF1's gatesok needs all four open)"
+  [ "$GW" = true ] || stop gates "the $GN gate's window is closed: its stop, then its activate (MAIN-SITE.md 6.5), on the owner's yes, before the restart (PWOFF1's gatesok needs all five open)"
   [ "$GI" = 0 ] || stop work "the $GN gate has a call in flight"
-  case "$GN:$SA" in bedrock:active) ;; bedrock:*) note "the Amazon gate's service does not run now; RESTART_UP starts it when its start check passes";; *:active) ;; *) stop not-running "the $GN gate's service is $SA";; esac
+  case "$GN:$SA" in bedrock:active|nanogpt:active) ;; bedrock:*) note "the Amazon gate's service does not run now; RESTART_UP starts it when its start check passes";; nanogpt:*) note "the NanoGPT gate's service does not run now; RESTART_UP starts it when its start check passes";; *:active) ;; *) stop not-running "the $GN gate's service is $SA";; esac
   case "$HL" in unread) ;; *) [ "$HL" -ge 48 ] || note "the $GN gate's window closes within two days: PWOFF1 and ASKS_OPEN need it open (its stop, then its activate, MAIN-SITE.md 6.5)";; esac
   gcheck "debateai-preview-$GU"
   if [ "$GN" = bedrock ]; then
     [ "$GH" = SAME ] || note "the Amazon gate's GO names another host: it would not run (not needed before 'Switch it on')"
     [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ] || note "the Amazon gate's start check does not pass now: RESTART_UP will not start it; no ask calls it before 'Switch it on' (the release guide's 'After a reboot it is not running'; the Amazon gate guide's address check: fetch the ranges again, or ask)"
+  elif [ "$GN" = nanogpt ]; then
+    [ "$GH" = SAME ] || note "the NanoGPT gate's GO names another host: it would not run (not needed before 'Switch it on')"
+    [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ] || note "the NanoGPT gate's start check does not pass now: RESTART_UP will not start it; no ask calls it before 'Switch it on' (the NanoGPT gate guide's 'Addresses', or ask)"
   else
     [ "$GH" = SAME ] || stop hostname "the $GN gate's GO names another host than this server: it would refuse to start after the boot"
     [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ] || stop gate-start "the $GN gate's start check does not pass now: the gate would not start again after the restart (its address list or model list needs a reviewed change first)"
@@ -400,7 +403,7 @@ TE=$(en debateai-preview.target); echo "the boot target: $TE, $(ac debateai-prev
 grep -qxF "Wants=debateai-preview-api@$LABEL.service debateai-preview-ui@$LABEL.service" /etc/systemd/system/debateai-preview.target.d/60-current-release.conf || stop boot-units "the boot target's 60-current-release.conf does not name $LABEL's pair"
 [ "$(systemctl show -p NeedDaemonReload --value debateai-preview.target 2>/dev/null || true)" != yes ] || stop reload "debateai-preview.target changed on disk since systemd last read it"
 # core: must run now and come back by itself; seen: the same, when it runs now; either: by itself only once its "Switch it on" drop-in is in the boot target, else RESTART_UP starts it; hand: RESTART_UP starts it.
-for KU in core:debateai-preview-postgresql.service core:debateai-preview-hatchet.service core:debateai-preview-hatchet-gateway.service seen:debateai-preview-capture.service core:debateai-preview-provider-budget.service core:debateai-preview-anthropic-budget.service either:debateai-preview-perplexity-budget.service hand:debateai-preview-bedrock-budget.service core:debateai-preview-turnstile.service core:debateai-preview-egress.service "core:$API.service" "core:$WEB.service" "hand:$RUN.service" core:debateai-preview-backup.timer core:debateai-preview-gate-halt-watch.timer core:debateai-preview-gate-addresses.timer core:debateai-preview-anthropic-halt-watch.timer core:debateai-preview-anthropic-addresses.timer either:debateai-preview-perplexity-halt-watch.timer either:debateai-preview-perplexity-addresses.timer hand:debateai-preview-bedrock-halt-watch.timer hand:debateai-preview-bedrock-addresses.timer core:caddy.service core:docker.service core:postfix.service core:systemd-resolved.service seen:debateai-notify-alarm.timer seen:debateai-geoip-refresh.timer; do
+for KU in core:debateai-preview-postgresql.service core:debateai-preview-hatchet.service core:debateai-preview-hatchet-gateway.service seen:debateai-preview-capture.service core:debateai-preview-provider-budget.service core:debateai-preview-anthropic-budget.service either:debateai-preview-perplexity-budget.service hand:debateai-preview-bedrock-budget.service hand:debateai-preview-nanogpt-budget.service core:debateai-preview-turnstile.service core:debateai-preview-egress.service "core:$API.service" "core:$WEB.service" "hand:$RUN.service" core:debateai-preview-backup.timer core:debateai-preview-gate-halt-watch.timer core:debateai-preview-gate-addresses.timer core:debateai-preview-anthropic-halt-watch.timer core:debateai-preview-anthropic-addresses.timer either:debateai-preview-perplexity-halt-watch.timer either:debateai-preview-perplexity-addresses.timer hand:debateai-preview-bedrock-halt-watch.timer hand:debateai-preview-nanogpt-halt-watch.timer hand:debateai-preview-bedrock-addresses.timer hand:debateai-preview-nanogpt-addresses.timer core:caddy.service core:docker.service core:postfix.service core:systemd-resolved.service seen:debateai-notify-alarm.timer seen:debateai-geoip-refresh.timer; do
   K=${KU%%:*}; U=${KU#*:}
   LS=$(systemctl show -p LoadState --value "$U" 2>/dev/null || true)
   if [ "$LS" != loaded ]; then if [ "$K" = seen ]; then echo "$U: not installed here"; else stop not-running "$U is not installed ($LS)"; fi; continue; fi
@@ -485,7 +488,7 @@ fresh() { local FK=$1 FU=$2 FT FS FF FM; shift 2
     [ -e "$FF" ] || continue
     [ "$(stat -L -c %Y "$FF")" -le "$FS" ] || note "the program $FF of $FU was replaced after $FU started (an update): the boot runs it first"
   done; }
-for KU in "stop:caddy.service:$C /etc/debateai-v3-preview/public/caddy.env" "stop:$API.service:$A $MP" "stop:$WEB.service:$UF" stop:debateai-preview-postgresql.service: stop:debateai-preview-provider-budget.service: stop:debateai-preview-anthropic-budget.service: stop:debateai-preview-perplexity-budget.service: stop:debateai-preview-turnstile.service: stop:debateai-preview-hatchet.service: stop:debateai-preview-hatchet-gateway.service: "note:$RUN.service:$RF" note:debateai-preview-bedrock-budget.service: note:debateai-preview-egress.service: note:debateai-preview-capture.service: note:docker.service: note:postfix@-.service: note:systemd-resolved.service:; do
+for KU in "stop:caddy.service:$C /etc/debateai-v3-preview/public/caddy.env" "stop:$API.service:$A $MP" "stop:$WEB.service:$UF" stop:debateai-preview-postgresql.service: stop:debateai-preview-provider-budget.service: stop:debateai-preview-anthropic-budget.service: stop:debateai-preview-perplexity-budget.service: stop:debateai-preview-turnstile.service: stop:debateai-preview-hatchet.service: stop:debateai-preview-hatchet-gateway.service: "note:$RUN.service:$RF" note:debateai-preview-bedrock-budget.service: note:debateai-preview-nanogpt-budget.service: note:debateai-preview-egress.service: note:debateai-preview-capture.service: note:docker.service: note:postfix@-.service: note:systemd-resolved.service:; do
   K=${KU%%:*}; R2=${KU#*:}; U=${R2%%:*}; FSL=${R2#*:}
   fresh "$K" "$U" $FSL
 done
@@ -675,7 +678,7 @@ MF=/etc/debateai-v3-preview/lifecycle/maintenance-pending
 TS=$(date -u +%Y%m%dT%H%M%SZ); RD=$M/restart/$TS
 SELF=$(sed -n 's|^0::.*/\(ms-step-[0-9]*\.service\)$|\1|p' "/proc/$$/cgroup" 2>/dev/null || true)
 nogo() { echo "RESTART_GO_NOT_DONE: $1 (nothing changed; the site is up)"; exit 1; }
-gline() { local G F P; for G in deepinfra anthropic perplexity bedrock; do case "$G" in deepinfra) F=$GD; P=$PD;; anthropic) F=$GAN; P=$PAN;; perplexity) F=$GPX; P=$PPX;; *) F=$GBR; P=$PBR;; esac; printf '%s %s\n' "$G" "$(gs "$F" "$P" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight)"' 2>/dev/null || echo 'unread unread unread')"; done; }
+gline() { local G F P; for G in deepinfra anthropic perplexity bedrock nanogpt; do case "$G" in deepinfra) F=$GD; P=$PD;; anthropic) F=$GAN; P=$PAN;; perplexity) F=$GPX; P=$PPX;; bedrock) F=$GBR; P=$PBR;; *) F=$GNG; P=$PNG;; esac; printf '%s %s\n' "$G" "$(gs "$F" "$P" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight)"' 2>/dev/null || echo 'unread unread unread')"; done; }
 # Minutes until a timer next fires (as in RESTART_LOOK): off when the timer does not run, none when unread.
 nextin() { local n s=''; [ "$(systemctl is-active "$1" 2>/dev/null || true)" = active ] || { echo off; return 0; }
   n=$(systemctl show -p NextElapseUSecRealtime --value "$1" 2>/dev/null || true); case "$n" in ''|n/a) ;; *) s=$(date -d "$n" +%s 2>/dev/null || true);; esac
@@ -724,11 +727,11 @@ if [ -f /boot/grub/grub.cfg ]; then GC=$(grep -cF "vmlinuz-$NK" /boot/grub/grub.
 [ "$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)" -ge 5 ] || nogo "less than 5 GB free on /"
 # The gates' own start checks again, and the server's name against each gate's GO (RESTART_LOOK section 5); PostgreSQL's pending settings (section 9).
 HN=$(hostname)
-for G in provider-budget anthropic-budget perplexity-budget bedrock-budget; do
+for G in provider-budget anthropic-budget perplexity-budget bedrock-budget nanogpt-budget; do
   U=debateai-preview-$G; gcheck "$U"
   GOF=$(systemctl show -p ExecStart --value "$U" 2>/dev/null | grep -o -- '--go [^ ;]*' | head -n 1 | cut -d' ' -f2 || true); TH=$(jq -r '.target_host // empty' "$GOF" 2>/dev/null || true)
-  if [ "$G" = bedrock-budget ]; then
-    [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ] || echo "the Amazon gate's start check does not pass now: RESTART_UP will not start it (no ask calls it before 'Switch it on')"
+  if [ "$G" = bedrock-budget ] || [ "$G" = nanogpt-budget ]; then
+    [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ] || echo "the ${G%-budget} gate's start check does not pass now: RESTART_UP will not start it (no ask calls it before 'Switch it on')"
   else
     [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ] || nogo "the $G gate's start check does not pass now: it would not start again after the boot (RESTART_LOOK, STOP gate-start)"
     [ -n "$TH" ] && [ "$TH" = "$HN" ] || nogo "the server's name is not the $G gate's target host: it would not run after the boot (RESTART_LOOK, STOP hostname)"
@@ -776,7 +779,7 @@ if [ "$(psqlq "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLA
 fi
 systemctl stop "$RUN" || { echo "RESTART_GO_NOT_DONE: the stop of the runner failed (the site is DOWN): RESTART_BACK, then ask"; exit 1; }
 case "$(systemctl is-active "$RUN" || true)" in inactive|failed) ;; *) echo "RESTART_GO_NOT_DONE: the runner still runs (the site is DOWN): RESTART_BACK, then ask"; exit 1;; esac
-# 5. The gates: nothing in flight, all four active with their window open (a cut call would halt a gate at its next start).
+# 5. The gates: nothing in flight, all five active with their window open (a cut call would halt a gate at its next start).
 for i in $(seq 1 30); do [ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 ] && break; sleep 2; done
 gline | awk '{ print $1 " gate: state " $2 "; window open " $3 "; calls in flight " $4 }'
 [ "$(gline | awk '$2 != "active" || $3 != "true" || $4 != "0"' | grep -c . || true)" = 0 ] || { echo "RESTART_GO_NOT_DONE: a gate is not active with its window open, or still has a call in flight; the website, API and runner are stopped (the site is DOWN; no restart is scheduled): ask now; RESTART_BACK brings the site back"; exit 1; }
@@ -793,7 +796,7 @@ echo RESTART_GO_DONE
 exit 0
 ```
 
-Expect the four gates' start-check lines, `a fresh dump before the restart: …`, the record line,
+Expect the five gates' start-check lines, `a fresh dump before the restart: …`, the record line,
 `DOWNTIME START …`, four gate lines, `MAINTENANCE_PENDING since …`, the restart's time, then `RESTART_GO_DONE`. The
 ssh window drops about 30 seconds later. Until then, `systemctl stop restart-go-reboot.timer` calls the restart off
 (then RESTART_BACK); once `systemctl list-jobs` shows `reboot.target`, it can no longer be called off.
@@ -809,7 +812,7 @@ It works only in the same boot, and refuses after a restart (then RESTART_UP) an
 ```sh
 set -euo pipefail
 . /root/preview-archive/main-site/names.sh
-# RESTART_BACK: only when RESTART_GO stopped with the site down and no restart scheduled, in the same boot. The API, then the website (apistart, then webup: MAIN-SITE.md 3.0), then the runner when the DeepInfra and Anthropic gates run with all four windows open (SB14B's lines; the web search gate too when the runner's file names its socket), then MT1's flag moved into S (MT2's line). Nothing else changes.
+# RESTART_BACK: only when RESTART_GO stopped with the site down and no restart scheduled, in the same boot. The API, then the website (apistart, then webup: MAIN-SITE.md 3.0), then the runner when the DeepInfra and Anthropic gates run with all five windows open (SB14B's lines; the web search gate too when the runner's file names its socket), then MT1's flag moved into S (MT2's line). Nothing else changes.
 MF=/etc/debateai-v3-preview/lifecycle/maintenance-pending
 RD=$(cat "$M/restart/last" 2>/dev/null || true)
 [ -n "$RD" ] && [ -s "$RD/boot-id-before" ] || { echo "RESTART_BACK_NOT_DONE: RESTART_GO's record is missing, so RESTART_GO stopped nothing: ask"; exit 1; }
@@ -833,7 +836,7 @@ if gatesok && [ "$GNA" = 0 ]; then
       [ -z "$BADL" ] || { echo "$BADL" | cut -c1-300 | sed -E 's/[0-9]{1,3}([.][0-9]{1,3}){3}/<address>/g'; echo "RESTART_BACK_NOT_DONE: the site is up, but the runner refused to start (above): ask"; exit 1; }
       GU2=$(journalctl -u "$RUN" --since "@$T0" -o cat --no-pager | grep -o 'GATE_CAPACITY_UNREAD","gate":"[a-z]*"' | sed 's/.*"gate":"//; s/"$//' | LC_ALL=C sort -u | tr '\n' ' ' || true)
       echo "gates the runner could not read at its start: ${GU2:-none} (the Amazon gate's line is expected while its service does not run: restart the runner later, the Amazon gate guide's 'Switch it on', step 4)"
-      [ -z "$(printf '%s\n' $GU2 | grep -vx bedrock || true)" ] || { echo "RESTART_BACK_NOT_DONE: the site is up, but the runner could not read a gate it needs (above): ask"; exit 1; };;
+      [ -z "$(printf '%s\n' $GU2 | grep -vx -e bedrock -e nanogpt || true)" ] || { echo "RESTART_BACK_NOT_DONE: the site is up, but the runner could not read a gate it needs (above): ask"; exit 1; };;
     *) echo "$RUN is already running";;
   esac
 else echo "RESTART_BACK_NOT_DONE: the site is up, but a gate the runner needs does not run, or a window is closed, so the runner is not started: ask"; exit 1; fi
@@ -937,14 +940,14 @@ fi
 echo "Hatchet: $([ "$HOK" = yes ] && echo 'the same container and address as before, in the gateway allow list; gateway running' || echo 'NOT as before (the BAD lines above)')"
 [ "$HOK" = yes ] || NORUN="$NORUN hatchet"
 # 4. The gates. First the boot's own starts finish their checks (each retries every 30 s, at most 4 tries); then the hand starts, each only after its own start check passes now (no failed start, no alert email); then the watchers that ran before. The Amazon gate is not needed for debates before "Switch it on" (the release guide's "After a reboot it is not running"): without it the runner starts all the same and is restarted later (the Amazon gate guide's "Switch it on", step 4).
-for i in $(seq 1 60); do NACT=0; for U in provider-budget anthropic-budget perplexity-budget bedrock-budget; do case "$(systemctl is-active "debateai-preview-$U" || true)" in activating|deactivating|reloading) NACT=$((NACT + 1));; esac; done; [ "$NACT" = 0 ] && break; sleep 3; done
+for i in $(seq 1 60); do NACT=0; for U in provider-budget anthropic-budget perplexity-budget bedrock-budget nanogpt-budget; do case "$(systemctl is-active "debateai-preview-$U" || true)" in activating|deactivating|reloading) NACT=$((NACT + 1));; esac; done; [ "$NACT" = 0 ] && break; sleep 3; done
 PXN=$(sed -n 's/^PREVIEW_PROVIDER_TEST_CONFIG_JSON=//p' "$RF" | jq -r 'if .perplexity_budget_socket then "named" else "not named" end' 2>/dev/null || true); PXN=${PXN:-unread}
 echo "the runner's file names the web search gate's socket: $PXN"
-for G in provider-budget:deepinfra-budget-v3 anthropic-budget:anthropic-budget-v1 perplexity-budget:perplexity-budget-v1 bedrock-budget:bedrock-budget-v1; do
+for G in provider-budget:deepinfra-budget-v3 anthropic-budget:anthropic-budget-v1 perplexity-budget:perplexity-budget-v1 bedrock-budget:bedrock-budget-v1 nanogpt-budget:nanogpt-budget-v1; do
   U=debateai-preview-${G%%:*}; SK=/run/debateai-v3-preview/${G#*:}.sock
   P=$(systemctl show -p ActiveState -p Result -p NRestarts "$U"); GA=$(sed -n 's/^ActiveState=//p' <<<"$P"); GRS=$(sed -n 's/^Result=//p' <<<"$P"); GNR=$(sed -n 's/^NRestarts=//p' <<<"$P")
   WASON=no; if grep -qxF "$U.service" "$RD/units-active"; then WASON=yes; fi
-  if [ "$GA" = inactive ] && [ "$GRS" = success ] && [ "$GNR" = 0 ] && { [ "$WASON" = yes ] || [ "$U" = debateai-preview-bedrock-budget ]; }; then
+  if [ "$GA" = inactive ] && [ "$GRS" = success ] && [ "$GNR" = 0 ] && { [ "$WASON" = yes ] || [ "$U" = debateai-preview-bedrock-budget ] || [ "$U" = debateai-preview-nanogpt-budget ]; }; then
     gcheck "$U"
     if [ "$GCN" -ge 1 ] && [ "$GCBAD" = 0 ]; then
       echo "$U: not started by the boot; its start check passes now; starting it by hand"
@@ -957,21 +960,22 @@ for T in $(grep -E '^debateai-preview-[a-z-]+\.timer$' "$RD/units-active" || tru
   [ "$(systemctl is-active "$T" || true)" != active ] || continue
   echo "$T: ran before the restart, not started by the boot; starting it by hand"; systemctl start "$T" || echo "systemctl start $T returned non-zero"
 done
-for G in deepinfra:provider-budget:deepinfra-budget-v3 anthropic:anthropic-budget:anthropic-budget-v1 perplexity:perplexity-budget:perplexity-budget-v1 bedrock:bedrock-budget:bedrock-budget-v1; do
+for G in deepinfra:provider-budget:deepinfra-budget-v3 anthropic:anthropic-budget:anthropic-budget-v1 perplexity:perplexity-budget:perplexity-budget-v1 bedrock:bedrock-budget:bedrock-budget-v1 nanogpt:nanogpt-budget:nanogpt-budget-v1; do
   IFS=: read -r GN GU GK <<<"$G"
-  case "$GN" in deepinfra) GF=$GD; GP=$PD;; anthropic) GF=$GAN; GP=$PAN;; perplexity) GF=$GPX; GP=$PPX;; *) GF=$GBR; GP=$PBR;; esac
+  case "$GN" in deepinfra) GF=$GD; GP=$PD;; anthropic) GF=$GAN; GP=$PAN;; perplexity) GF=$GPX; GP=$PPX;; bedrock) GF=$GBR; GP=$PBR;; *) GF=$GNG; GP=$PNG;; esac
   SA=$(systemctl is-active "debateai-preview-$GU" || true); if [ -S "/run/debateai-v3-preview/$GK.sock" ]; then SKS=there; else SKS=missing; fi
   GJ=$(gs "$GF" "$GP" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight) \(.reason // "none")"' 2>/dev/null || true); [ -n "$GJ" ] || GJ='unread unread unread unread'
   read -r GS GW GI GR <<<"$GJ"
   echo "$GN gate: service $SA; socket $SKS; state $GS; window open $GW; calls in flight $GI"
   # A gate the runner needs that is halted, or whose window is closed, holds the runner as SB14B does: the DeepInfra and Anthropic gates always, the web search gate when the runner's file names its socket. The Amazon gate does not hold it (above).
   if [ "$GS" != active ] || [ "$GW" != true ]; then
-    bad gates "the $GN gate is $GS with its window open $GW (reason $GR): its reason is read first; it is re-opened only on the owner's yes (PWOFF1's gatesok needs all four)"
+    bad gates "the $GN gate is $GS with its window open $GW (reason $GR): its reason is read first; it is re-opened only on the owner's yes (PWOFF1's gatesok needs all five)"
     case "$GN" in deepinfra|anthropic) norun gates;; perplexity) [ "$PXN" = 'not named' ] || norun gates;; esac
   fi
   if [ "$SA" != active ] || [ "$SKS" != there ]; then
     case "$GN" in
       bedrock) ask amazon-gate "the Amazon gate's service does not run: no ask calls it before 'Switch it on' (the release guide's 'After a reboot it is not running'); start it by hand later, once its start check passes, then restart the runner when no debate runs (the Amazon gate guide's 'Switch it on', step 4)";;
+      nanogpt) ask nanogpt-gate "the NanoGPT gate's service does not run: no ask calls it before 'Switch it on'; start it by hand later, once its start check passes, then restart the runner when no debate runs (the NanoGPT gate guide's 'Switch it on', step 4)";;
       perplexity) bad gates "the web search gate's service does not run"; [ "$PXN" = 'not named' ] || norun gates;;
       *) bad gates "the $GN gate's service does not run"; norun gates;;
     esac
@@ -1022,7 +1026,7 @@ if [ "$RCHK" = yes ]; then
   RJ=$(journalctl -u "$RUN" _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value "$RUN")" -o cat --no-pager || true)
   GU2=$(grep -o 'GATE_CAPACITY_UNREAD","gate":"[a-z]*"' <<<"$RJ" | sed 's/.*"gate":"//; s/"$//' | LC_ALL=C sort -u | tr '\n' ' ' || true)
   echo "gates the runner could not read at its start: ${GU2:-none}"
-  for g in $GU2; do case "$g" in bedrock) ask runner-amazon "the runner started without the Amazon gate: restart it once that gate runs, when no debate runs, on the owner's yes (the Amazon gate guide's 'Switch it on', step 4)";; *) bad runner "the runner could not read the $g gate at its start";; esac; done
+  for g in $GU2; do case "$g" in nanogpt) ask runner-nanogpt "the runner started without the NanoGPT gate: restart it once that gate runs, when no debate runs, on the owner's yes (the NanoGPT gate guide's 'Switch it on', step 4)";; bedrock) ask runner-amazon "the runner started without the Amazon gate: restart it once that gate runs, when no debate runs, on the owner's yes (the Amazon gate guide's 'Switch it on', step 4)";; *) bad runner "the runner could not read the $g gate at its start";; esac; done
   BADL=$(grep -E 'UNAUTHENTICATED|STARTUP_REFUSED|PRESTART_REFUSED|STOPPED_ON_FAILURE|RUNNER_PREVIEW_OUTSIDER_CLAIM_LIVE|_MISMATCH|_UNSEALED|ENGINE_REQUIRES|ENGINE_[A-Z_]*REFUSED|REGISTER_[A-Z_]*REFUSED' <<<"$RJ" || true)
   # The runner's refusal lines are printed cut short, with any IPv4 address in them blanked: a step prints no address.
   [ -z "$BADL" ] || { echo "$BADL" | cut -c1-300 | sed -E 's/[0-9]{1,3}([.][0-9]{1,3}){3}/<address>/g'; bad runner "the runner's journal holds a refusal (above)"; }
@@ -1041,13 +1045,13 @@ grep -qxF "Wants=debateai-preview-api@$LABEL.service debateai-preview-ui@$LABEL.
 # 8. Every unit that ran before runs again (the Amazon gate's own units: an ASK); no failed unit; alert emails since the boot (information: the state now is what counts); the restore fence did not fire (AFTERDR6's line).
 NOWU=$(systemctl list-units --type=service,timer,socket,target --state=active --no-legend --plain 'debateai-*' 'caddy*' 'docker*' 'containerd*' 'postfix*' 'opendkim*' 'opendmarc*' 'ssh*' 'systemd-resolved*' | awk '{ print $1 }' | LC_ALL=C sort -u || true)
 MISS=$(LC_ALL=C comm -23 "$RD/units-active" <(printf '%s\n' "$NOWU") || true)
-MISSA=$(printf '%s\n' "$MISS" | grep '^debateai-preview-bedrock-' || true); MISSO=$(printf '%s\n' "$MISS" | grep . | grep -v '^debateai-preview-bedrock-' || true)
+MISSA=$(printf '%s\n' "$MISS" | grep -E '^debateai-preview-(bedrock|nanogpt)-' || true); MISSO=$(printf '%s\n' "$MISS" | grep . | grep -vE '^debateai-preview-(bedrock|nanogpt)-' || true)
 [ -z "$MISSO" ] || { echo "ran before the restart, does not run now: $(printf '%s\n' "$MISSO" | tr '\n' ' ')"; bad units "a unit that ran before the restart does not run now (above)"; }
-[ -z "$MISSA" ] || ask amazon-gate "the Amazon gate's units that ran before do not run now: $(printf '%s\n' "$MISSA" | tr '\n' ' ')"
+[ -z "$MISSA" ] || ask amazon-gate "the Amazon or NanoGPT gate's units that ran before do not run now: $(printf '%s\n' "$MISSA" | tr '\n' ' ')"
 FL=$(systemctl list-units --failed --no-legend --plain | awk '{ print $1 }' | grep -vxF -e none $(for U in $KNOWN_FAILED; do printf ' -e %s' "$U"; done) || true)
-FLA=$(printf '%s\n' "$FL" | grep '^debateai-preview-bedrock-' || true); FLO=$(printf '%s\n' "$FL" | grep . | grep -v '^debateai-preview-bedrock-' || true)
+FLA=$(printf '%s\n' "$FL" | grep -E '^debateai-preview-(bedrock|nanogpt)-' || true); FLO=$(printf '%s\n' "$FL" | grep . | grep -vE '^debateai-preview-(bedrock|nanogpt)-' || true)
 [ -z "$FLO" ] || { echo "failed units: $(printf '%s\n' "$FLO" | tr '\n' ' ')"; bad units "a unit is failed (above): read it; a failed unit outside the site that the owner accepts goes into KNOWN_FAILED"; }
-[ -z "$FLA" ] || ask amazon-gate "the Amazon gate's units failed: $(printf '%s\n' "$FLA" | tr '\n' ' ')"
+[ -z "$FLA" ] || ask amazon-gate "the Amazon or NanoGPT gate's units failed: $(printf '%s\n' "$FLA" | tr '\n' ' ')"
 AU2=$(journalctl -b -o cat --no-pager -u 'debateai-preview-alert@*' | grep -o '"event":"PREVIEW_LIFECYCLE_ALERT_SENT","unit":"[^"]*"' | sed 's/.*"unit":"//; s/"$//' | LC_ALL=C sort -u | tr '\n' ' ' || true)
 echo "alert emails to the owner since the boot, for: ${AU2:-none}"
 [ -z "$AU2" ] || ask alerts "alert emails went out since the boot (for the units above): the state above is what counts now; the owner reads them"
@@ -1139,7 +1143,7 @@ What the operator tells the owner, in order:
    each step.
 7. **The last way back: the hosting company's automated backup of the whole server.** It is the owner's decision
    alone. It brings the whole disk back to that point, and everything since is lost: debates, sign-ups, the Team
-   page's changes, an upload made since; the four spending gates' ledgers (after such a restore a gate no longer knows
+   page's changes, an upload made since; the five spending gates' ledgers (after such a restore a gate no longer knows
    the calls already paid since that point, so on that day it could let spending go past its daily limit); publication
    keys made since, and the record of mail sent since. After such a restore the boot starts the API, the website and
    the gates by itself: until the first commands below run, the restored sessions work and the public pages answer

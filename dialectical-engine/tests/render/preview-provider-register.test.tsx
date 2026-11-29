@@ -12,6 +12,7 @@ import {
   DEEPINFRA_PROVIDER,
   GOOGLE_PREVIEW_PROVIDER,
   MODEL_PROVIDERS,
+  NANOGPT_PROVIDER,
   PERPLEXITY_PROVIDER,
   SUPPORT_PROVIDER,
   providerRegister,
@@ -73,11 +74,14 @@ const CASES: ReadonlyArray<readonly [label: string, companies: readonly string[]
   ["the answer's order does not matter", ["deepinfra", "anthropic"], ["claude", "deepinfra", "perplexity", "support"]],
   ["deepinfra alone (the GLM-only set)", ["deepinfra"], ["deepinfra", "perplexity", "support"]],
   ["anthropic alone", ["anthropic"], ["claude", "perplexity", "support"]],
-  ["no answer", null, ["claude", "deepinfra", "amazon", "perplexity", "support"]],
-  ["an empty answer", [], ["claude", "deepinfra", "amazon", "perplexity", "support"]],
+  ["no answer", null, ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
+  ["an empty answer", [], ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
   // Amazon Bedrock serves one debate model: its row comes after DeepInfra's, whatever the answer's order.
   ["amazon + anthropic + deepinfra", ["amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "perplexity", "support"]],
   ["deepinfra + amazon", ["deepinfra", "amazon"], ["deepinfra", "amazon", "perplexity", "support"]],
+  // NanoGPT serves the same model under its own id: its row comes after Amazon's, whatever the answer's order.
+  ["nanogpt + amazon + anthropic + deepinfra", ["nanogpt", "amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
+  ["deepinfra + nanogpt", ["nanogpt", "deepinfra"], ["deepinfra", "nanogpt", "perplexity", "support"]],
   ["deepinfra + an unknown host", ["deepinfra", ACME], ["deepinfra", ACME, "perplexity", "support"]],
   ["perplexity named by the API is still listed once", ["deepinfra", "perplexity"], ["deepinfra", "perplexity", "support"]]
 ];
@@ -197,8 +201,9 @@ describe("the hosted site's cloud rows never show (owner, 10 October 2026; addit
       for (const catalog of [en, ro]) {
         const rendered = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={entries} />);
         // Amazon's row is headed "Amazon (OpenAI models)" and says that OpenAI, the maker of the model it serves, does not
-        // receive the text: the two places the name may stand.
-        const html = rendered.split(escaped(catalog["legal.providers.retentionAmazon"]!)).join("").split(escaped(AMAZON_BEDROCK_PROVIDER.provider!)).join("");
+        // receive the text, and NanoGPT's row is headed "NanoGPT (OpenAI models)": the places the name may stand.
+        const html = rendered.split(escaped(catalog["legal.providers.retentionAmazon"]!)).join("").split(escaped(AMAZON_BEDROCK_PROVIDER.provider!)).join("")
+          .split(escaped(NANOGPT_PROVIDER.provider!)).join("");
         for (const key of ["gpt", "gemini", "grok", "qwen"]) expect(html, key).not.toContain(`id="legal-provider-${key}"`);
         for (const company of ["OpenAI", "OpenAI Ireland Limited", "X.AI LLC", "xAI", "Google"]) expect(html, company).not.toContain(company);
         expect(html).not.toContain(escaped(catalog["legal.providers.ownServers"]));
