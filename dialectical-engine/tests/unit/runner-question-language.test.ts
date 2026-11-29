@@ -50,8 +50,8 @@ describe("the runner passes a shaped run's lock to every call site", async () =>
     const sites = [...source.matchAll(/argumentLanguageName: run\.argumentLanguageName,(\s*\.\.\.shapeLanguageInput,| questionLanguage: shapeLanguage,)?/gu)]
       .filter((match) => match.index > declared);
     // Five judge inputs, and (engine redesign R2a A14) the investigator's and (R2b B5) the comparing judges': each one
-    // carries the lock.
-    expect(sites).toHaveLength(7);
+    // carries the lock; so does the grouped panel call (grouped panel scoring).
+    expect(sites).toHaveLength(8);
     for (const site of sites) expect(site[1]).toBeDefined();
   });
 

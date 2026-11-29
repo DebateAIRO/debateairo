@@ -8871,6 +8871,8 @@ export class WalkingSkeletonRunner {
       readonly childKind: "support" | "defeater" | null;
       readonly siblingOrdinal: number;
       readonly plannedLegCount: number;
+      /** Grouped panel scoring: the node's plan position (its panel joins its path's round); absent, its panel is per argument. */
+      readonly panelPosition?: number;
       readonly explorationDecision: "continue" | "deepen" | "challenge";
       readonly edges: readonly {
         readonly targetNodeId: string;
@@ -8884,8 +8886,6 @@ export class WalkingSkeletonRunner {
      */
     type AuthorCallInput = Omit<AuthorPositionInput, "parentNodeId"> & {
       readonly parentNodeId: string | null | LaterParentNode;
-      /** Grouped panel scoring: the node's plan position (its panel joins its path's round); absent, its panel is per argument. */
-      readonly panelPosition?: number;
     };
     /** What a node's save needs from its leg: where the node goes in the graph. */
     type SaveInput = Pick<AuthorPositionInput,
@@ -8981,11 +8981,10 @@ export class WalkingSkeletonRunner {
         throw error;
       });
       await scheduled;
-      if (childAttempt.kind === "HALTED") {
-        // A halted node has no panel: its path's round no longer waits for it (its halt record then waits for earlier saves).
-        if (input.panelPosition !== undefined) panelPathBatch?.release(input.panelPosition);
-        return childAttempt;
-      }
+      // Grouped panel scoring: a halted node has no panel, so its path's round no longer waits for it (its halt record then
+      // waits for earlier saves).
+      if (childAttempt.kind === "HALTED" && input.panelPosition !== undefined) panelPathBatch?.release(input.panelPosition);
+      if (childAttempt.kind === "HALTED") return childAttempt;
       const childJudged = childAttempt.value.value;
       // A15: the member that ANSWERED — main or runner-up — is the node's maker
       // lineage, the panel's author (controller carry 8) and the reviewer rule's
@@ -9817,13 +9816,14 @@ export class WalkingSkeletonRunner {
         ...(shapePlan === null || pathsRunPaths !== null ? {} : { makerBar: shapeRootMakerBar(rootSeats[rootIndex]!.main.maker,
           () => answeredMakers.slice(0, rootCount).filter((_maker, index) => index !== rootIndex)) }),
         ...ROOT_SAVE,
-        plannedLegCount: 1
+        plannedLegCount: 1,
+        panelPosition: rootIndex
       };
       let authoredRoot: Awaited<ReturnType<typeof authorAndPanel>>;
       try {
         try {
           // Spec §2.1: the root's statement is told as soon as its author call returned — its replies start from it.
-          authoredRoot = await authorAndPanel({ ...input, panelPosition: rootIndex }, (statement, maker) => {
+          authoredRoot = await authorAndPanel(input, (statement, maker) => {
             answeredMakers[rootIndex] = maker;
             statements[rootIndex]!.resolve(statement);
           });
@@ -9847,7 +9847,7 @@ export class WalkingSkeletonRunner {
               throw refused;
             }
             try {
-              authoredRoot = await authorAndPanel({ ...input, panelPosition: rootIndex, seat: rootSeats[rootIndex]!,
+              authoredRoot = await authorAndPanel({ ...input, seat: rootSeats[rootIndex]!,
                 ...(pathsRunPaths !== null ? {} : { makerBar: shapeRootMakerBar(rootSeats[rootIndex]!.main.maker,
                   () => answeredMakers.slice(0, rootCount).filter((_maker, index) => index !== rootIndex)) }),
                 receiptWritten: true }, told);
