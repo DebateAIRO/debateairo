@@ -224,7 +224,9 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     expect(secondSearch.queries).toEqual([]);
     expect(money.charged).toEqual([]);
     expect(second.haiku.bodies).toHaveLength(0);
-    expect(secondAsked.filter((request) => request.providerRef === "ref-haiku")).toHaveLength(first.haiku.requests.length);
+    // Every call but reader 1's choice of pages: the copy reads back the pages the first copy chose and stored, never choosing again.
+    expect(secondAsked.filter((request) => request.providerRef === "ref-haiku"))
+      .toHaveLength(first.haiku.requests.filter((request) => !request.callSiteKey.startsWith("WEB:prepick:")).length);
     expect(second.deepseek.bodies.length + second.glm.bodies.length).toBe(4);
 
     // Stored under each chosen path's own ref: its searches, pages, extracts, top pages and its pack.
