@@ -262,8 +262,8 @@ describe("0194: upvotes on public debates", () => {
 
   it("C-R is documented where the chain's steps are, and nothing of it is in the database package's pinned index", () => {
     const readme = read("migrations/lineage/README.md").replace(/\s+/gu, " ");
-    for (const needle of ["(0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth. A step is added",
-      "(after 0194: 0194, `public-debate-upvotes-forward0194.json`, and", "0131 to 0194 keep 0130's",
+    // The step after it (0195) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    for (const needle of ["(0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth",
       "## Upvotes on public debates (0194)", "`loadForward0194`", "MIGRATION_FORWARD0194_"]) expect(readme, needle).toContain(needle);
     expect(read("packages/db/src/index.ts")).not.toMatch(/public[-_]debate[-_]upvote|forward0194/u);
   });

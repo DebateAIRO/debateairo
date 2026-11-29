@@ -1427,8 +1427,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.page_memory_run_owned", "debateai_billing_runtime", "PUBLIC_REPORT_STATES_OWNER_UNABLE", "public_debate",
       "tests/integration/public-report-states-0195.test.ts"
     ]) expect(section, needle).toContain(needle);
-    expect(readme.replace(/\s+/gu, " ")).toContain(
-      "and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth");
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth. A step is added");
+    // The step-before pointer names this step, its manifest and the verifier it keeps.
+    for (const needle of ["(after 0195: 0195, `public-report-states-forward0195.json`, and", "0131 to 0195 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
 
   // The release before refuses, at its restart on a database ahead of it, an amendment recorded by a step it does not
