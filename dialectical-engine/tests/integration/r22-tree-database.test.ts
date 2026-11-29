@@ -223,8 +223,9 @@ describe("decision 1: a dig below level 1 reads its parent path from the parent 
     const { root, position } = await firstDebate();
     const first = await settledDig(root, position, 1);
     const rewrite = composed(vendors().members);
-    // No member answers: the level-1 dig's rewrite ends FAILED with its own paths stored.
-    expect(await runDigPathRewrite(rewrite.settings, ownNodes(digSnapshot(first.dig, { resolve: () => null, backups: [] }, { workItemId: first.workItemId }), first.dig))).toBe(true);
+    // No member answers: the level-1 dig's rewrite ends FAILED with its own paths stored (past its give-up time: 0197 keeps it
+    // within its 24 hours for a later try).
+    expect(await runDigPathRewrite({ ...rewrite.settings, giveUpMs: 0 }, ownNodes(digSnapshot(first.dig, { resolve: () => null, backups: [] }, { workItemId: first.workItemId }), first.dig))).toBe(true);
     expect(await rowOf(first.dig)).toMatchObject([{ outcome: "FAILED" }]);
 
     const team = vendors();

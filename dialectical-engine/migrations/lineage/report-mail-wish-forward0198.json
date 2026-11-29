@@ -2,8 +2,8 @@
   "version": "report-mail-wish-forward0198-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0196_dig_step_attempts.sql",
-    "manifestSha256": "0accbad7f9159d04fd797795efacd79ab44641b25106ea215e10cbc35822ac25",
+    "name": "0197_private_dig_rewrite_attempts.sql",
+    "manifestSha256": "05d258f8dafec022f0f49bb517a2fce53eb915337dfe4cdec925a2deda195ea6",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {

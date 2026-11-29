@@ -6,7 +6,7 @@ import { I, TrustWord as TrustChip, type IconName, type Trust } from "@/componen
 import type { PathRewrite, PathsChangedSince, PointOfViewVerdict } from "@debateai/contract";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { cardLabel, digOutcome, pathHolds, pathOutcome, type DigOutcome } from "@/lib/v4/mapLooks";
-import { isFinishedRewrite, rewriteStateOf } from "@/lib/v4/mapModel";
+import { isFinishedRewrite, rewriteDelayed, rewriteStateOf } from "@/lib/v4/mapModel";
 import type { ReportStage } from "@/lib/v4/reportWriting";
 import { servedRewriteWords } from "@/lib/v4/trust";
 import { levelHref } from "@/lib/v4/storage";
@@ -83,6 +83,8 @@ export function rewrittenLine(path: V4Path, catalog: MessageCatalog, locale: str
  * that nothing changed, when the page can tell.
  */
 function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string): string | null {
+  // 0197: a rewrite kept for a later try is late, not lost.
+  if (rewriteDelayed(newestOf(path))) return t(catalog, "v4.rewrite.card.DELAYED");
   switch (pathRewriteState(path)) {
     case "REWRITING":
       return t(catalog, "v4.rewrite.state.WRITING");
@@ -286,7 +288,8 @@ export function V4PathRewrite(props: Readonly<{
   const showPoints = pointsOpen ?? state === "FAILED";
   // dig-d4 A: a finished dig's result is said first; "The dig didn't change this path." only when the page cannot tell it.
   const result = pathOutcome(path, props.digs);
-  const stateKey = state === null || (state === "NO_CHANGE" && result !== null) ? undefined : STATE_KEYS[state];
+  const stateKey = rewriteDelayed(newest) ? "v4.contribution.DELAYED"
+    : state === null || (state === "NO_CHANGE" && result !== null) ? undefined : STATE_KEYS[state];
   const rewritten = rewrittenLine(path, catalog, locale);
   const summary = state === "REWRITTEN" && latest !== null ? latest.text.summary.trim() : "";
   const asked = around(catalog, "v4.rewrite.youAsked", "question");
@@ -475,7 +478,7 @@ export function V4DigPageIntro(props: Readonly<{
       {state === null ? null : state === "REWRITTEN" && finished !== null ? (
         <p className="m4PanelText">{rewrote.before}<span data-ai-generated="true">{finished.text.line}</span>{rewrote.after}</p>
       ) : (
-        <p className="b m4RewriteState" role="status">{t(catalog, DIG_PAGE_STATE_KEYS[state])}</p>
+        <p className="b m4RewriteState" role="status">{t(catalog, rewriteDelayed(rewrite) ? "v4.contribution.DELAYED" : DIG_PAGE_STATE_KEYS[state])}</p>
       )}
       {finished !== null ? <V4WhatChanged sentences={finished.what_changed} catalog={catalog} /> : null}
       {finished !== null && finished.view !== null ? <V4PointOfView view={finished.view} catalog={catalog} /> : null}

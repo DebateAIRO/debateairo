@@ -122,6 +122,17 @@ export class PostgresTreeUpdateRunnerRepository {
         record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
   }
 
+  /** 0197: a private dig's later attempt's row, on that attempt's turn, held to the whole line as the first attempt's. */
+  async recordRewriteAttempt(attempt: number, lineBase: Readonly<{ kind: PathLineBaseKind; id: string }> | null, record: PathRewriteRecord & PieceSettingsVersion):
+    Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
+      "SELECT identity.record_path_rewrite_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18::jsonb,$19,$20) AS outcome",
+      [attempt, lineBase?.kind ?? null, lineBase?.id ?? null, record.rewriteId, record.digRunId, record.parentAnswerVersion, record.basedOnRewriteId,
+        record.outcome, record.failureCode, record.fateBefore, record.fateAfter, record.verdict?.outcome ?? null, record.verdict?.scope ?? null,
+        lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds, JSON.stringify(record.artifactRefs),
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+  }
+
   /** A live debate's paths, every turn in order, a public dig the check has not allowed marked; null when not live or, in a request, not the connection's own (0171). */
   async readLine(runId: string): Promise<readonly PathLineEntry[] | null> {
     return (await this.pool.query<{ line: PathLineEntry[] | null }>("SELECT identity.read_path_line_of_run($1) AS line", [runId])).rows[0]?.line ?? null;

@@ -20,6 +20,7 @@ import {
 } from "./path-rewrite-material.js";
 import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
+import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { webStepRowId } from "./web-step.js";
 
 /**
@@ -140,10 +141,12 @@ export function createPathRewriteInFlight(): PathRewriteInFlight {
   });
 }
 
-export type PathRewriteTurns = Pick<PostgresDigModelRunnerRepository, "takeRewriteTurn" | "readRewriteTurn" | "recordRewrite">;
+export type PathRewriteTurns = Pick<PostgresDigModelRunnerRepository, "takeRewriteTurn" | "readRewriteTurn" | "recordRewrite">
+  & Partial<Pick<PostgresDigModelRunnerRepository, "takeRewriteTurnAttempt">>;
 
 /** R22 decision 2 (0138): a path's one line across a dig's own rewrite and the climb's rows. */
-export type PathRewriteLine = Pick<PostgresTreeUpdateRunnerRepository, "readLine" | "recordRewriteInLine">;
+export type PathRewriteLine = Pick<PostgresTreeUpdateRunnerRepository, "readLine" | "recordRewriteInLine">
+  & Partial<Pick<PostgresTreeUpdateRunnerRepository, "recordRewriteAttempt">>;
 export type PathLineBase = Readonly<{ kind: PathLineBaseKind; id: string }>;
 
 /**
@@ -207,7 +210,22 @@ export type PathRewriteRunnerSettings = Readonly<{
   writerRoleRef: string;
   checkerRoleRef: string;
   /** The dig's recorded rewrite calls, for a rewrite run again after its runner stopped; absent: nothing replayed. */
-  replayBookOf?: (runId: string, workItemId: string) => Promise<ReplayBook>;
+  replayBookOf?: (runId: string, workItemId: string | readonly string[]) => Promise<ReplayBook>;
+  /**
+   * The subjects the dig's run already has rewrite calls under: its work item's and each later try's (run-replay.ts `readTrySubjects`).
+   * A try asks under a subject of its own (dig-retry.ts `trySubjectOf`) and replays every call an earlier try got answered, free: a
+   * written draft is checked again, never written again. Absent: every try asks under the work item, as before.
+   */
+  trySubjectsOf?: (runId: string, base: string) => Promise<readonly string[]>;
+  /**
+   * 0197: the dig's later attempts (0196's rows; a private dig's are step REWRITE), oldest first. Absent: attempt 1 alone.
+   */
+  attemptsOf?: (digRunId: string) => Promise<readonly Readonly<{ attempt: number; step: string; writer_ref: string | null; checker_ref: string | null }>[]>;
+  /** The tries of delayed digs in this process, shared with the sweeps (dig-retry.ts `delayedDigs`). Absent: every pass tries again. */
+  delays?: DelayedDigs;
+  /** How long after the dig's turn was taken a failure on our side becomes final (default `DIG_RESULT_RETRY.giveUpMs`). */
+  giveUpMs?: number;
+  now?: () => Date;
   /** How a turn behind another waits for the front (W3-7: 5 seconds, at most 10 minutes; then the sweep's). */
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
   /** W3-7: shared with the sweep; absent: none kept (a test, or a runner without the sweep). */
@@ -272,9 +290,13 @@ function codeOf(error: unknown): string {
   return error instanceof Error && LOG_ERROR_NAME.test(error.name) ? error.name : "UNTYPED";
 }
 
-/** The rewrite's id, one per dig: the same on every run of the same dig, so a second write is ALREADY. */
-export function pathRewriteIdOf(digRunId: string): string {
-  const hex = createHash("sha256").update(`debateai.path-rewrite.v1:${digRunId.toLowerCase()}`, "utf8").digest("hex");
+/**
+ * The rewrite's id, one per dig and attempt: the same on every run of the same attempt, so a second write is ALREADY. Attempt 1 keeps
+ * the id a dig always had (0197 gave a private dig's rewrite later attempts).
+ */
+export function pathRewriteIdOf(digRunId: string, attempt = 1): string {
+  const seed = attempt === 1 ? `debateai.path-rewrite.v1:${digRunId.toLowerCase()}` : `debateai.path-rewrite.v1:${digRunId.toLowerCase()}:attempt-${String(attempt)}`;
+  const hex = createHash("sha256").update(seed, "utf8").digest("hex");
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
@@ -404,8 +426,11 @@ async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, 
     }
     // R22: 0134's front is its own rows' only; a climb's row earlier on the path holds the turn too, and may be the text it writes on.
     const line = settings.line === undefined || turn.state !== "FRONT" ? undefined : await settings.line.readLine(turn.parent_run_id);
-    const front = line === undefined || line === null ? null : pathLineFrontOf(line, turn.position_ref,
-      (entry) => entry.source === "PATH_REWRITE" && entry.run_id.toLowerCase() === digRunId.toLowerCase());
+    // 0197: a dig with a later attempt has a rewrite turn on the line per attempt; its own now is the newest of them (the line is in
+    // the order the turns were taken).
+    const own = line === undefined || line === null ? undefined : line.filter((entry) => entry.source === "PATH_REWRITE"
+      && entry.position_ref === turn.position_ref && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
+    const front = line === undefined || line === null ? null : pathLineFrontOf(line, turn.position_ref, (entry) => entry === own);
     if (turn.state !== "WAITING" && (front === null || front.waiting === 0)) {
       return Object.freeze({ turn, lineBase: front === null ? undefined : front.base });
     }
@@ -444,6 +469,46 @@ async function parentCodesFor(settings: PathRewriteRunnerSettings, job: PathRewr
     points: [], extracts: [] });
 }
 
+/** 0197: the attempt a private dig's rewrite is on, with the writer and checker the Owner chose for it, if any. */
+export type RewriteAttempt = Readonly<{ attempt: number; writerRef: string | null; checkerRef: string | null }>;
+const FIRST_REWRITE_ATTEMPT: RewriteAttempt = Object.freeze({ attempt: 1, writerRef: null, checkerRef: null });
+
+/**
+ * 0197: a private dig with a later attempt opened (by the release sweep or the Owner) takes that attempt's turn at the end of the path's
+ * line; null when the turn is refused (logged), and the dig is then left as it is.
+ */
+async function attemptTurnOf(settings: PathRewriteRunnerSettings, digRunId: string, log: Log): Promise<RewriteAttempt | null> {
+  if (settings.attemptsOf === undefined || settings.turns.takeRewriteTurnAttempt === undefined) return FIRST_REWRITE_ATTEMPT;
+  let opened: Awaited<ReturnType<NonNullable<PathRewriteRunnerSettings["attemptsOf"]>>>;
+  try {
+    opened = await settings.attemptsOf(digRunId);
+  } catch (error) {
+    log("PATH_REWRITE_ATTEMPTS_UNREAD", { runId: digRunId, code: codeOf(error) });
+    return FIRST_REWRITE_ATTEMPT;
+  }
+  const newest = opened.filter((row) => row.step === "REWRITE").at(-1);
+  if (newest === undefined) return FIRST_REWRITE_ATTEMPT;
+  const taken = await settings.turns.takeRewriteTurnAttempt(digRunId, newest.attempt);
+  if (taken.outcome !== "TAKEN" && taken.outcome !== "ALREADY") {
+    log("PATH_REWRITE_ATTEMPT_TURN_REFUSED", { runId: digRunId, attempt: newest.attempt, outcome: taken.outcome });
+    return null;
+  }
+  return Object.freeze({ attempt: newest.attempt, writerRef: newest.writer_ref, checkerRef: newest.checker_ref });
+}
+
+/**
+ * 0197: the writer and checker of this attempt: the Owner's choice when it resolves among the dig's members and the checker is of
+ * another company than the writer (as 0196's public levels); otherwise the configured ones.
+ */
+function rewriteRolesOf(settings: PathRewriteRunnerSettings, roles: PathRewriteRoles, attempt: RewriteAttempt): Readonly<{ writerRoleRef: string; checkerRoleRef: string }> {
+  const writerRoleRef = attempt.writerRef !== null && roles.resolveProvider?.(attempt.writerRef) != null ? attempt.writerRef : settings.writerRoleRef;
+  const checkerRoleRef = attempt.checkerRef !== null && roles.resolveProvider?.(attempt.checkerRef) != null ? attempt.checkerRef : settings.checkerRoleRef;
+  const makerOf = (ref: string) => roles.backupMakers?.find((member) => member.providerRef === ref)?.maker ?? null;
+  const [writerMaker, checkerMaker] = [makerOf(writerRoleRef), makerOf(checkerRoleRef)];
+  if (writerMaker !== null && writerMaker === checkerMaker) return { writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef };
+  return { writerRoleRef, checkerRoleRef };
+}
+
 /**
  * The dig's turn, from taking it to its row (W3-7: the after-settle branch and the sweep both end here). Throws only when
  * the store itself cannot be read or written; the turn is then the sweep's.
@@ -464,14 +529,19 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
     log("PATH_REWRITE_TURN_REFUSED", { runId: digRunId, outcome: taken.outcome });
     return;
   }
+  const attempt = await attemptTurnOf(settings, digRunId, log);
+  if (attempt === null) return;
+  // Each try asks under a subject of its own and replays what every earlier try was answered (a draft written is checked again).
+  const earlier = settings.trySubjectsOf === undefined ? [] : await job.lease(() => settings.trySubjectsOf!(digRunId, job.workItemId)).catch(() => []);
+  const subject = trySubjectOf(job.workItemId, earlier);
   const book = settings.replayBookOf === undefined || job.dig === null ? null
-    : await job.lease(() => settings.replayBookOf!(digRunId, job.workItemId));
-  const rewriteId = pathRewriteIdOf(digRunId);
+    : await job.lease(() => settings.replayBookOf!(digRunId, earlier.length === 0 ? job.workItemId : earlier));
   // A record that BASE_MOVED (an earlier rewrite landed on the path since the read) is written again on the new base.
   for (let tries = 0; tries < 3; tries += 1) {
     const front = await frontTurn(settings, digRunId, log);
     if (front === null) return;
     const turn = front.turn;
+    const rewriteId = pathRewriteIdOf(digRunId, turn.attempt ?? 1);
     if (turn.state === "DONE") {
       log("PATH_REWRITE_ALREADY_STORED", { runId: digRunId });
       return;
@@ -501,7 +571,7 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
           failureCode: "PATH_REWRITE_PARENT_UNREAD", written: null });
       } else {
         try {
-          record = await composeRecord(settings, { dig, job, parent, digPaths: job.digPaths, rewriteId, baseRewriteId, book, log,
+          record = await composeRecord(settings, { dig, job, parent, digPaths: job.digPaths, rewriteId, baseRewriteId, book, log, subject, attempt,
             onStored: (suggest) => { suggestAfter = suggest; } });
         } catch (error) {
           log("PATH_REWRITE_COMPOSE_FAILED", { runId: digRunId, code: codeOf(error) });
@@ -509,10 +579,27 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
         }
       }
     }
+    // Nothing final while a later try can still succeed: a failure on our side stores nothing within its 24 hours; the turn stays taken
+    // (the path's later digs wait behind it), the sweep tries it again after a growing wait, and only then is the FAILED row stored.
+    if (record.outcome === "FAILED" && record.failureCode !== null) {
+      const now = (settings.now ?? (() => new Date()))().getTime();
+      const taken = turn.taken_at === undefined ? Number.NaN : Date.parse(turn.taken_at);
+      const since = Number.isFinite(taken) ? taken : settings.delays?.since(digRunId) ?? now;
+      if (failureIsDelayed(record.failureCode, since, now, settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs, log, { runId: digRunId, attempt: turn.attempt ?? 1 })) {
+        const wait = settings.delays?.failed(digRunId, now) ?? 0;
+        log("PATH_REWRITE_DELAYED", { runId: digRunId, attempt: turn.attempt ?? 1, failureCode: record.failureCode, retryInMs: wait });
+        return;
+      }
+    }
+    settings.delays?.cleared(digRunId);
     // Task 57p: the row notes the version the dig's calls were charged under (a FAILED one written with no call: the dig's all the same).
     const noted = { ...record, settingsVersion: settings.settingsVersionOf?.(digRunId) ?? null };
-    const stored = settings.line === undefined || front.lineBase === undefined ? await settings.turns.recordRewrite(noted)
-      : await settings.line.recordRewriteInLine(front.lineBase, noted);
+    // 0197: a later attempt's row goes on that attempt's turn, held to the whole line as the first's.
+    const stored = (turn.attempt ?? 1) > 1
+      ? settings.line?.recordRewriteAttempt === undefined || front.lineBase === undefined ? "NO_TURN" as const
+        : await settings.line.recordRewriteAttempt(turn.attempt!, front.lineBase, noted)
+      : settings.line === undefined || front.lineBase === undefined ? await settings.turns.recordRewrite(noted)
+        : await settings.line.recordRewriteInLine(front.lineBase, noted);
     log("PATH_REWRITE_STORED", { runId: digRunId, outcome: record.outcome, failureCode: record.failureCode, stored });
     if (stored === "BASE_MOVED" || stored === "WAIT_TURN") continue;
     if (stored === "RECORDED" || stored === "ALREADY") {
@@ -548,6 +635,8 @@ async function afterRewrite(settings: PathRewriteRunnerSettings, dig: PathRewrit
 type Compose = Readonly<{
   dig: PathRewriteDig; job: PathRewriteJob; parent: PathRewriteParentPath; digPaths: readonly PathRewriteDigPath[];
   rewriteId: string; baseRewriteId: string | null; book: ReplayBook | null; log: Log;
+  /** The subject this try's calls are asked under (dig-retry.ts `trySubjectOf`), and the attempt with the Owner's writer and checker, if chosen. */
+  subject: string; attempt: RewriteAttempt;
   /** What to do once this rewrite's row is stored, beside the climb: the dig's own paths' suggestions and the rewritten path's. */
   onStored: (suggest: () => Promise<void>) => void;
 }>;
@@ -588,8 +677,9 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     log("PATH_REWRITE_MATERIAL_TOO_LARGE", { runId: digRunId, bodyBytes: built.bodyBytes });
     return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
   }
-  const writer = job.roles.resolveProvider?.(settings.writerRoleRef) ?? null;
-  const checker = job.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
+  const roleRefs = rewriteRolesOf(settings, job.roles, compose.attempt);
+  const writer = job.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
+  const checker = job.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
   if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
   const lease = job.lease;
   const book = compose.book;
@@ -600,7 +690,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const questionLine = dig.question.line;
   const written = await writePathRewrite({
     runId: digRunId,
-    subjectItemId: job.workItemId,
+    subjectItemId: compose.subject,
     contractHash: settings.contractHash ?? engineContractHash(),
     maxRounds: dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
     writer,

@@ -16,7 +16,7 @@ const NAME = "0198_report_mail_wish.sql";
 const VERSION = "report-mail-wish-forward0198-v1";
 const MANIFEST_PATH = "lineage/report-mail-wish-forward0198.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0196_dig_step_attempts.sql";
+const PREVIOUS = "0197_private_dig_rewrite_attempts.sql";
 /** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.report_mail_wish_state(uuid)",

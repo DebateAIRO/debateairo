@@ -279,6 +279,9 @@ export function settingsOver(input: Readonly<{
     checkerRoleRef: "ref-glm",
     wait: { pollMs: 1, maxWaitMs: 60_000, sleep: () => new Promise<void>((resolve) => setImmediate(resolve)) },
     log: (event: string, detail: Record<string, unknown>) => { input.logged?.push({ event, detail }); },
+    // A failure on our side is final at once here (past its give-up time), as these worlds' tests were written; a test of the
+    // 24 hours a failure is kept for a later try sets its own `giveUpMs`.
+    giveUpMs: 0,
     ...input.extra
   });
 }

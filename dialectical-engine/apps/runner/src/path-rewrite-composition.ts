@@ -1,5 +1,5 @@
 import {
-  PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun,
+  PATH_REWRITE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun,
   withRunContentLease, type Pool
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
@@ -12,7 +12,7 @@ import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSe
 import { publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
-import { readReplayBook } from "./run-replay.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
  * THE PATH REWRITE, COMPOSED (dig-model revision task W3-7): the one function apps/runner/src/main.ts and the preview
@@ -100,7 +100,11 @@ export function composePathRewrite(input: Readonly<{
     }),
     writerRoleRef,
     checkerRoleRef,
-    replayBookOf: (runId: string, workItemId: string) => readReplayBook(pool, runId, workItemId),
+    replayBookOf: (runId: string, workItemId: string | readonly string[]) => readReplayBook(pool, runId, workItemId),
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+    // 0197: a private dig's later attempts (0196's rows), and the same tries kept for later as the climb's.
+    attemptsOf: (digRunId: string) => new PostgresDigAttemptRunnerRepository(pool).read(digRunId),
+    delays,
     log: input.log,
     inFlight,
     // The AI's suggestions on the dig's own paths, told what the whole debate already investigated: asked once the row is stored,

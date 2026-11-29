@@ -146,6 +146,16 @@ describe("the Owner's failed steps", () => {
     await act(async () => [...host.querySelectorAll("[data-failed-step-confirm] button")].find((item) => item.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(api.retries).toEqual([expect.objectContaining({ writer_ref: "preview:qwen", checker_ref: "preview:haiku" })]);
   });
+
+  it("marks a private dig, which has no publication, and offers it Try again", async () => {
+    const api = server([{ ...STEP, private: true, publication_ref: null, dig_run_id: DIG }]);
+    await mount(api);
+    expect(host.querySelector("[data-failed-step-private]")?.textContent).toBe(`Private dig ${DIG} on debate ${STEP.debate_run_id}`);
+    // A private dig has no page: its step 0 is its own rewrite, named so.
+    expect(host.textContent).toContain("The dig's own rewrite, attempt 1: FAILED, code PATH_REWRITE_CHECK_UNAVAILABLE.");
+    expect(host.textContent).not.toContain("The dig's own write-back");
+    expect(button("Try again")?.disabled).toBe(false);
+  });
 });
 
 describe("the failed steps' rows have room between them", () => {

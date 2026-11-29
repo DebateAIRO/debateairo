@@ -379,13 +379,15 @@ export type StaffAuditPage = z.infer<typeof StaffAuditPageSchema>;
 const FailedStepInstantSchema = z.string().min(1).max(64);
 const FailedStepCodeSchema = z.string().min(1).max(200).nullable();
 export const FailedDigStepSchema = z.object({
-    dig_run_id: z.uuid(), debate_run_id: z.uuid(), publication_ref: z.uuid(), position_ref: z.string().max(150).nullable(), pseudonym: z.string().max(200).nullable(),
+    /** 0197: a dig on a person's own (private) debate: no publication; its step 0 is its rewrite, the only step "Try again" reopens for it. */
+    private: z.literal(true).optional(),
+    dig_run_id: z.uuid(), debate_run_id: z.uuid(), publication_ref: z.uuid().nullable(), position_ref: z.string().max(150).nullable(), pseudonym: z.string().max(200).nullable(),
     contributed_at: FailedStepInstantSchema, outcome: z.enum(["ALLOWED", "REFUSED", "UNAVAILABLE"]).nullable(), checked_at: FailedStepInstantSchema.nullable(),
     levels: z.array(z.object({ update_id: z.uuid(), step: z.number().int().min(0).max(10), attempt: z.number().int().min(1).max(3), taken_at: FailedStepInstantSchema,
         outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema.nullable(), rounds: z.number().int().min(0).max(32).nullable(),
         writer: FailedStepCodeSchema, checker: FailedStepCodeSchema })).max(64),
     answers: z.array(z.object({ update_id: z.uuid(), outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema })).max(64),
-    attempts: z.array(z.object({ attempt: z.number().int().min(2).max(3), step: z.enum(["CONTRIBUTION", "CLIMB"]), opened_by: z.enum(["SWEEP", "STAFF"]),
+    attempts: z.array(z.object({ attempt: z.number().int().min(2).max(3), step: z.enum(["CONTRIBUTION", "CLIMB", "REWRITE"]), opened_by: z.enum(["SWEEP", "STAFF"]),
         release_key: FailedStepCodeSchema, writer_ref: FailedStepCodeSchema, checker_ref: FailedStepCodeSchema, opened_at: FailedStepInstantSchema,
         ended_at: FailedStepInstantSchema.nullable(), end_outcome: z.enum(["FINISHED", "FAILED"]).nullable() })).max(2),
     failed_calls: z.array(z.object({ call_site_key: z.string().max(200), subject: z.string().max(200), model: z.string().max(200), outcome: z.string().max(40),

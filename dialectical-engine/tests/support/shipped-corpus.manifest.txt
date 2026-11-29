@@ -426,6 +426,7 @@ apps/runner/src/dev-support-config.ts
 apps/runner/src/dev-support-model.ts
 apps/runner/src/dev-ui-process-cli.ts
 apps/runner/src/dev-ui-process.ts
+apps/runner/src/dig-retry.ts
 apps/runner/src/dig-suggestions-step.ts
 apps/runner/src/engine-boot.ts
 apps/runner/src/engine-contracts.ts
@@ -752,6 +753,7 @@ apps/ui/components/settings/SettingsFrame.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
+apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
 apps/ui/components/support/HelpSupport.tsx
@@ -983,6 +985,7 @@ apps/ui/lib/legalDocument.ts
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
 apps/ui/lib/mfaEnrollment.ts
+apps/ui/lib/modelCompany.ts
 apps/ui/lib/modelStrength.test.mjs
 apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
@@ -1400,6 +1403,7 @@ packages/db/src/migration-forward0193.ts
 packages/db/src/migration-forward0194.ts
 packages/db/src/migration-forward0195.ts
 packages/db/src/migration-forward0196.ts
+packages/db/src/migration-forward0197.ts
 packages/db/src/migration-forward0198.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts

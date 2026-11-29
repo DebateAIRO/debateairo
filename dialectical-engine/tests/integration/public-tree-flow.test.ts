@@ -291,7 +291,9 @@ async function ownDig(digger: StoryEncryptedOwner, parentRunId: string, position
   expect(await new PostgresDigPicksRepository(api).record({ ownerRef: digger.ownerRef, runId: run, parentRunId, positionRef,
     picks: [{ kind: "NEEDS_MORE_WEB", suggestionId: "sg-1", place: `path:${positionRef}`, author: "AI_SUGGESTION", text: "Does winter ridership fall?" }] })).toBe("RECORDED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
-  expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+  // A failure on our side is final at once here, as these tests were written: within its 24 hours 0197 keeps a private dig's rewrite for a
+  // later try, and the digs and climbs behind it wait (tests/integration/private-dig-rewrite-attempts-0197.test.ts).
+  expect(await runDigPathRewrite({ ...world.composed.settings, giveUpMs: 0 }, settledSnapshot(run, world, workItemId))).toBe(true);
   return run;
 }
 const settledSnapshot = (run: string, world: ReturnType<typeof vendors>, workItemId: string): StoryWriteInput => ownNodes(digSnapshot(run, { resolve: (ref: string) => {

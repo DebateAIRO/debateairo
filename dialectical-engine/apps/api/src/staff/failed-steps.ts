@@ -33,7 +33,9 @@ function parsed<T>(schema: { safeParse(value: unknown): { success: true; data: T
 const REFUSED = () => new FailedStepsHttpError(403, "STAFF_REQUEST_REFUSED");
 
 /** Which attempt a dig's last step needs: its contribution and check when no check could run, else the climb above it and the main answer. */
-export function retryStepOf(step: contract.FailedDigStep): "CONTRIBUTION" | "CLIMB" | null {
+export function retryStepOf(step: contract.FailedDigStep): "CONTRIBUTION" | "CLIMB" | "REWRITE" | null {
+  // 0197: a private dig's rewrite that ended FAILED (listed as UNAVAILABLE) is the one step tried again for it.
+  if (step.private === true) return step.outcome === "UNAVAILABLE" ? "REWRITE" : null;
   if (step.outcome === "UNAVAILABLE") return "CONTRIBUTION";
   if (step.outcome === "ALLOWED" && (step.levels.some((level) => level.step > 0 && level.outcome === "FAILED") || step.answers.some((answer) => answer.outcome === "FAILED"))) return "CLIMB";
   return null;
@@ -56,7 +58,9 @@ export function registerFailedStepRoutes(route: Route, service: () => FailedStep
   route("GET", "/v1/admin/failed-steps", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const authentication = await owner(request);
-    const steps = await present().repository.readList(authentication.context, authentication.baseSession.tokenHash);
+    // 0197: the public and the private lists come side by side; one list, newest first.
+    const at = (step: Readonly<{ contributed_at: string; checked_at: string | null }>) => Math.max(Date.parse(step.contributed_at), Date.parse(step.checked_at ?? step.contributed_at));
+    const steps = [...await present().repository.readList(authentication.context, authentication.baseSession.tokenHash)].sort((one, other) => at(other) - at(one));
     const page = contract.FailedDigStepsPageSchema.safeParse({ steps });
     if (!page.success) throw new FailedStepsHttpError(503, "STAFF_UNAVAILABLE");
     return page.data;

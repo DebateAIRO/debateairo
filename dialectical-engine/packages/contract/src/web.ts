@@ -579,11 +579,16 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
 }
 
 /** One rewrite of a path by one dig. Only a finished rewrite carries text; a writing or failed one leaves the path's. */
+/**
+ * 0197: what a dig's rewrite that has not finished means to the person: DELAYED (a failure on our side, kept for a later try or another
+ * attempt: nothing is lost) or NOT_FINISHED (no attempt is left, or none can help). Absent: writing as usual, or a rewrite served before 0197.
+ */
+export const PATH_REWRITE_RETRY = ["DELAYED", "NOT_FINISHED"] as const;
 export const PathRewriteSchema = z.discriminatedUnion("state", [
-  z.object({ ...RewriteBase, state: z.literal("WRITING") }).strict(),
+  z.object({ ...RewriteBase, state: z.literal("WRITING"), retry: z.literal("DELAYED").optional() }).strict(),
   finishedRewrite("READY"),
   finishedRewrite("READY_WITH_RESERVATION"),
-  z.object({ ...RewriteBase, state: z.literal("FAILED"), failed_at: z.iso.datetime() }).strict()
+  z.object({ ...RewriteBase, state: z.literal("FAILED"), failed_at: z.iso.datetime(), retry: z.enum(PATH_REWRITE_RETRY).optional() }).strict()
 ]).superRefine((rewrite, context) => {
   const settledAt = rewrite.state === "WRITING" ? null : rewrite.state === "FAILED" ? rewrite.failed_at : rewrite.rewritten_at;
   if (settledAt !== null && Date.parse(settledAt) < Date.parse(rewrite.dig_finished_at)) {
