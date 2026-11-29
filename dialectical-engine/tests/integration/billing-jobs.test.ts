@@ -77,6 +77,13 @@ describe("P7 billing job queries and the worker over the real outbox", () => {
         expect(await jobs.outboxJobExists(client, "EMAIL", refs[0]!)).toBe(true);
         expect(await jobs.outboxJobExists(client, "EMAIL", `M10:${randomUUID()}`)).toBe(false);
       });
+      // A job is waiting while it is neither done nor dead (the one that keeps failing); a done one and one that
+      // never existed are not.
+      expect(await jobs.jobWaiting("EMAIL", failingRef)).toBe(true);
+      expect(await jobs.jobWaiting("EMAIL", refs[0]!)).toBe(false);
+      expect(await jobs.jobWaiting("EMAIL", `M10:${randomUUID()}`)).toBe(false);
+      await database.pool.query("UPDATE billing.outbox SET dead_at = now() WHERE kind = 'EMAIL' AND ref = $1", [failingRef]);
+      expect(await jobs.jobWaiting("EMAIL", failingRef)).toBe(false);
     } finally {
       await other.end();
     }

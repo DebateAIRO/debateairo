@@ -479,7 +479,7 @@ export class VerifyPaymentHandler {
         : await settlement.succeeded(context);
       if (settled.kind === "REFUND") {
         await this.endRefusedPayment(context, settled.reason);
-        // R-32: the whole payment goes back through the one refund executor (N14: the owner mode on NETOPIA).
+        // R-32: the whole payment goes back through the one refund executor (N14: RefundDesk's PAYMENT_REFUND job).
         await this.deps.refunds.request(client, {
           chargeId: charge.chargeId, transactionId: report.providerPaymentId, amountMicros: charge.totalMicros,
           whole: true, ownerRef: owner.ownerRef, reason: settled.reason

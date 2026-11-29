@@ -202,6 +202,8 @@ describe("P12d withdrawal on real PostgreSQL", () => {
     const owner = desk();
     const [job] = await claimRefunds([ref]);
     expect(await owner.handle(job!, new Date())).toEqual({ kind: "DONE" });
+    // The worker ends the job; the owner's reminder lists a refund only once its job is over.
+    await database.pool.query("UPDATE billing.outbox SET done_at = now() WHERE job_id = $1", [job!.jobId]);
     // The owner refunded only a part in NETOPIA's admin and records that part.
     expect(await ownerRefundDone(owner, run.seeded.initialChargeId, partMicros))
       .toContain(`${microsToDecimal(requestedMicros - partMicros)} USD is still open`);

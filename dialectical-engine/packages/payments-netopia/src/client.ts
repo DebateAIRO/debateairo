@@ -3,11 +3,11 @@ import {
   paymentError, type CardPayments, type HostedPaymentStart, type HostedPaymentStarted, type PaymentEnvironment,
   type PaymentReport, type SavedCardCharge
 } from "@debateai/billing-core";
-import { isNotFoundAnswer, readPaymentAnswer, readStartAnswer } from "./answers.js";
+import { isNotFoundAnswer, readCreditAnswer, readPaymentAnswer, readStartAnswer } from "./answers.js";
 import { isNetopiaPosSignature, netopiaEnvironmentOf } from "./hosts.js";
 import { isJsonRecord, parseJsonKeepingNumberText } from "./json.js";
 import {
-  DEFAULT_REQUEST_FACTS, buildHostedStartBody, buildSavedCardChargeBody, buildStatusBody, type NetopiaRequestFacts
+  DEFAULT_REQUEST_FACTS, buildCreditBody, buildHostedStartBody, buildSavedCardChargeBody, buildStatusBody, type NetopiaRequestFacts
 } from "./requests.js";
 
 /*
@@ -21,9 +21,9 @@ import {
 export type NetopiaConfig = Readonly<{ baseUrl: string; apiKey: string; posSignature: string }>;
 export type NetopiaDeps = Readonly<{ fetch?: typeof fetch; now?: () => Date }>;
 
-/** Spec §2.4.1: a hosted start 15 s, a saved-card charge 30 s (NETOPIA's own clients), a status read 10 s. */
-export const NETOPIA_TIMEOUTS_MS: Readonly<{ start: number; charge: number; status: number }> =
-  Object.freeze({ start: 15_000, charge: 30_000, status: 10_000 });
+/** Spec §2.4.1: a hosted start 15 s, a saved-card charge 30 s (NETOPIA's own clients), a status read 10 s, a refund 30 s. */
+export const NETOPIA_TIMEOUTS_MS: Readonly<{ start: number; charge: number; status: number; refund: number }> =
+  Object.freeze({ start: 15_000, charge: 30_000, status: 10_000, refund: 30_000 });
 
 const MAX_ANSWER_CHARS = 1_048_576;
 /** The protocol fake and the dev stack (N5, N8, N24): a loopback origin only, read as the sandbox. */
@@ -147,6 +147,18 @@ class NetopiaPayments implements CardPayments {
     throw paymentError("PAYMENT_RESPONSE_INVALID");
   }
 
+  /**
+   * Spec §2.12.3: NETOPIA's "credit" operation gives `amountMicros` of the payment back, the whole of it or a part. A
+   * write like a charge: a cut or late answer is PAYMENT_OUTCOME_UNKNOWN (the money may have gone back), and NETOPIA's
+   * own refusal is PAYMENT_CONFIGURATION_REFUSED with its code (nothing went back).
+   */
+  async refund(input: Readonly<{ orderId: string; providerPaymentId: string; amountMicros: number }>): Promise<PaymentReport> {
+    const body = buildCreditBody(input);
+    const received = await this.#exchange("/operation/credit", body, "WRITE", NETOPIA_TIMEOUTS_MS.refund, false);
+    if (received === "NOT_FOUND") throw paymentError("PAYMENT_RESPONSE_INVALID");
+    return readCreditAnswer(received, { orderId: input.orderId, providerPaymentId: input.providerPaymentId, now: this.#now() });
+  }
+
   /** One POST; spec §2.3's error table. A status read's HTTP 400 carrying NETOPIA's not-found answer is NOT_FOUND. */
   async #exchange(path: string, body: string, exchange: Exchange, timeoutMs: number, statusRead: boolean): Promise<Record<string, unknown> | "NOT_FOUND"> {
     const send = this.#fetch;
@@ -198,7 +210,7 @@ class NetopiaPayments implements CardPayments {
   }
 }
 
-/** The NETOPIA client behind the payment port (spec §2.3). No `refund` until NETOPIA confirms its refund call (N-10). */
+/** The NETOPIA client behind the payment port (spec §2.3), `refund` included (NETOPIA's credit operation, §2.12.3). */
 export function createNetopiaPayments(config: NetopiaConfig, deps: NetopiaDeps = {}): CardPayments {
   return new NetopiaPayments(config, deps, DEFAULT_REQUEST_FACTS);
 }

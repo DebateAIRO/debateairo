@@ -277,6 +277,62 @@ describe("N5 — status reads, refunds and disputes (spec §2.12, §2.13, §2.14
   });
 });
 
+describe("N5 — refunds by the credit call, through the real client (spec §2.12.3)", () => {
+  it("gives a whole payment back: the report, the status read after it, and one message", async () => {
+    const { fake, payments, paidWithCard } = await setup();
+    const { orderId, ntpId } = await paidWithCard();
+    const report = await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 24_200_000 });
+    expect(report).toMatchObject({ orderId, providerPaymentId: ntpId, state: "REFUNDED", providerStatus: "8" });
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
+    expect(asReport(await payments.status({ orderId, providerPaymentId: ntpId })).state).toBe("REFUNDED");
+    expect(fake.lastRequests.at(-2)).toMatchObject({ route: "REFUND", path: "/operation/credit", bodyText: `{"ntpID":"${ntpId}","amount":24.2}` });
+    expect((await fake.deliverNotices()).map((delivery) => delivery.status)).toEqual([8]);
+  });
+
+  it("gives a payment back in parts, and never more than it still holds", async () => {
+    const { fake, payments, paidWithCard } = await setup();
+    const { orderId, ntpId } = await paidWithCard();
+    await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 10_000_000 });
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(10_000_000);
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 14_210_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(10_000_000);
+    await payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 14_200_000 });
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
+    // Already given back in full: a second refund is refused, whatever its amount.
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 10_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: ntpId, amountMicros: 24_200_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
+  });
+
+  it("refuses a payment it does not hold and one that was never paid", async () => {
+    const { fake, payments, startOf } = await setup();
+    expect(await codeOf(payments.refund!({ orderId: hex(), providerPaymentId: "999999999", amountMicros: 1_000_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    const orderId = hex();
+    const started = await payments.startHostedPayment(startOf(orderId));
+    expect(await codeOf(payments.refund!({ orderId, providerPaymentId: started.providerPaymentId, amountMicros: 1_000_000 }))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(0);
+  });
+
+  it("maps each failure of the refund call: the key refused, NETOPIA unavailable, and an answer lost after the refund was made", async () => {
+    const { fake, payments, paidWithCard } = await setup();
+    const { orderId, ntpId } = await paidWithCard();
+    const refund = { orderId, providerPaymentId: ntpId, amountMicros: 24_200_000 };
+    fake.failNext("CREDENTIALS", "REFUND");
+    expect(await codeOf(payments.refund!(refund))).toBe("PAYMENT_CREDENTIALS_REFUSED:401");
+    fake.failNext("UNAVAILABLE", "REFUND");
+    expect(await codeOf(payments.refund!(refund))).toBe("PAYMENT_PROVIDER_UNAVAILABLE:429");
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(0);
+    const wrongKey = createNetopiaPayments({ baseUrl: fake.baseUrl, apiKey: ["wrong", "key", "0002"].join("-"), posSignature: fake.posSignature });
+    expect(await codeOf(wrongKey.refund!(refund))).toBe("PAYMENT_CREDENTIALS_REFUSED:401");
+    fake.failNext("OUTCOME_UNKNOWN", "REFUND");
+    expect((await codeOf(payments.refund!(refund))).startsWith("PAYMENT_OUTCOME_UNKNOWN")).toBe(true);
+    // The refund was made; only its answer was lost. The status read shows it, and a second call is refused.
+    expect(asReport(await payments.status({ orderId, providerPaymentId: ntpId })).state).toBe("REFUNDED");
+    expect(await codeOf(payments.refund!(refund))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+    expect(fake.orders.get(orderId)!.refundedMicros).toBe(24_200_000);
+  });
+});
+
 describe("N5 — the failure controls (spec §2.20.1)", () => {
   it("maps each failure to the client's code, for one request only", async () => {
     const { fake, payments, startOf, chargeOf, paidWithCard } = await setup();
