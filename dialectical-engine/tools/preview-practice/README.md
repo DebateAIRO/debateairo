@@ -113,7 +113,7 @@ What changes in the steps:
 |---|---|
 | S-0 | unchanged |
 | S-1 | unchanged: the same read-only export; the newest version is the kit-v3 one the preview runs |
-| S-2 | unchanged commands; `cut -d= -f1` shows `DEBATEAI_DEPLOYMENT_MODE` among the keys and the file says `hosted` (check with `grep -c '^DEBATEAI_DEPLOYMENT_MODE=hosted$' /root/practice/settings.env`, which must print 1). It copies the shared settings files, not the running release's own (S-2 says what can differ) |
+| S-2 | unchanged commands; `cut -d= -f1` shows `DEBATEAI_DEPLOYMENT_MODE` among the keys and the file says `hosted` (check with `grep -c '^DEBATEAI_DEPLOYMENT_MODE=hosted$' /root/practice/settings.env`, which must print 1). It copies the shared settings files, and the search socket from the running release's own `runner-<label>.env` (S-2 says why) |
 | S-3, S-5, S-7 | unchanged |
 | S-3b | also part of every release practice on the hosted preview (the release guide's SB2): SB2 builds its billing value on the Mac from S-3b's `hosted-billing.json` |
 | S-4 | unchanged (the relay knows nothing of the mode) |
@@ -1110,7 +1110,10 @@ release has read since the transition to one set of files per release (each rele
 `runner-<label>.env` and `api-<label>.env`). The release tools carry the other copied keys from one release's files
 to the next unchanged, so only the two values S-2 rewrites (the register version and the line-up lists) and the
 configuration line's search socket can differ: the shared file may not name `perplexity_budget_socket` even where the
-running release's files do. S-6's Plus start-step run needs that socket in the copy (see there).
+running release's files do. So the last step below takes that socket from the running release's own
+`runner-<label>.env` (the release the release table calls CURRENT) and writes it into the practice's copy of the
+configuration line; S-6's Plus start-step run needs it there (see there). It prints no value: only whether the running
+release names a search gate. Where it names none, the copy is left without one too.
 
 ```sh
 grep -E '^(PREVIEW_PROVIDER_TEST_CONFIG_JSON|PROVIDER_DISCOVERY_TARGETS_JSON|REGISTER_VERSION|DEBATEAI_DEPLOYMENT_MODE|NODE_ENV|CLAIM_MS|CLAIM_MARGIN_MS|MAX_RECOMPOSE|JUDGEMENT_NUMBER_KIND|JUDGEMENT_PRODUCER|PROPAGATION_NUMBER_KIND|PROPAGATION_PRODUCER|PROVIDER_PROBE_TIMEOUT_MS|PROVIDER_REF|VLLM_BASE_URL|VLLM_MODEL|VLLM_MAKER)=' /etc/debateai-v3-preview/auth-dev-v1/runner.env > /root/practice/settings.env
@@ -1148,6 +1151,47 @@ os.replace(sys.argv[2] + '.new', sys.argv[2])
 PY
 cut -d= -f1 /root/practice/settings.env
 sed -n 's/^REGISTER_VERSION=//p' /root/practice/settings.env
+```
+
+Then the search socket, from the running release's own file:
+
+```sh
+L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1
+LABEL=$(/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node "$L/release-check.mjs" status 2>/dev/null | jq -r '[.releases[] | select(.state == "CURRENT") | .label] | if length == 1 then .[0] else "" end')
+[ -n "$LABEL" ] && [ -r "/etc/debateai-v3-preview/auth-dev-v1/runner-$LABEL.env" ] || echo "S-2 refused: no one current release with a readable runner-<label>.env (nothing written): ask"
+[ -n "$LABEL" ] && /usr/bin/python3 -I - "/etc/debateai-v3-preview/auth-dev-v1/runner-$LABEL.env" /root/practice/settings.env <<'PY'
+# S-2 search socket: the running release's perplexity_budget_socket into the practice's configuration line (prints no value)
+import json, os, sys
+KEY, LINE = 'perplexity_budget_socket', 'PREVIEW_PROVIDER_TEST_CONFIG_JSON='
+try:
+    release = [line for line in open(sys.argv[1], encoding='utf-8').read().split('\n') if line.startswith(LINE)]
+    lines = open(sys.argv[2], encoding='utf-8').read().split('\n')
+    if len(release) != 1 or sum(line.startswith(LINE) for line in lines) != 1:
+        raise ValueError
+    source = json.loads(release[0][len(LINE):])
+    if not isinstance(source, dict) or not (KEY not in source or isinstance(source[KEY], str)):
+        raise ValueError
+    out = []
+    for line in lines:
+        if line.startswith(LINE):
+            config = json.loads(line[len(LINE):])
+            if not isinstance(config, dict):
+                raise ValueError
+            if KEY in source:
+                config[KEY] = source[KEY]
+            else:
+                config.pop(KEY, None)
+            line = LINE + json.dumps(config, separators=(',', ':'))
+        out.append(line)
+except Exception:
+    print('S-2 refused: the running release\'s file or the settings copy does not read as expected (nothing written)', file=sys.stderr)
+    sys.exit(1)
+fd = os.open(sys.argv[2] + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w', encoding='utf-8') as new:
+    new.write('\n'.join(out))
+os.replace(sys.argv[2] + '.new', sys.argv[2])
+print('search gate: ' + ('named' if KEY in source else 'none in the running release'))
+PY
 ```
 
 ### S-3, server, root: each gate's status (repeat right before EACH practice run)
@@ -1387,8 +1431,9 @@ web, so these two need no search gate), then one Plus Quick question at 5 paths,
 for a Plus run (V4 Task 91f): its web step reads the plan as Plus (`free` reads as Free), where the practice's ask, with
 billing kept off, pins none. It needs the relay's third socket (S-4, S-5) and the search gate's status (S-3). Run it
 only when the practice's own settings name the search gate: `grep -c perplexity_budget_socket "$P/settings.env"` must
-print 1. S-2 copies that line from the shared `runner.env` (see S-2), which can lack the socket even where the running
-release's files name it; then skip this run (it would refuse before anything is spent) and tell the owner:
+print 1. S-2's last step takes the socket from the running release's own `runner-<label>.env` (it printed `search gate:
+named`); when it printed `none in the running release`, the site itself searches through no gate, and this run would
+refuse before anything is spent (`PRACTICE_SEARCH_GATE_REQUIRED`):
 
 ```sh
 scp "$PREVIEW_SSH:/home/ubuntu/practice/*-status.json" "$P/"
