@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, readPromptFrame } from "@debateai/providers";
-import { ASK_CLARIFY_INSTRUCTION, Judge, askComparingJudge, framedAskClarify, framedPublicContributionCheck, framedPublicReportCheck } from "@debateai/judgement";
+import {
+  ASK_CLARIFY_INSTRUCTION, Judge, PanelPathJudge, askComparingJudge, framedAskClarify, framedPublicContributionCheck, framedPublicReportCheck
+} from "@debateai/judgement";
 import { buildSynthesisRolePrompt } from "@debateai/runner";
 import { LENGTH_GUIDANCE_START, argumentLanguageDirective } from "@debateai/kernel";
 import {
@@ -167,6 +169,22 @@ const BUILDERS = [
         argumentLanguageName: ARGUMENT_LANGUAGE_NAME,
         material: { question: QUESTION_LINE, answer: STATEMENT, point: STATEMENT, targetPoint: TARGET_STATEMENT,
           targetRelation: "ATTACKS", restsOn: null, reviewerReason: "The reviewer named no source." },
+        length: { words: 60, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }
+      })).rejects.toBeDefined();
+    }
+  },
+  {
+    // Grouped panel scoring (drafts): one model's call over several arguments of one path. Each argument is a statement
+    // under a code-made id; the authors (and the path's own id, a routing value) never reach the model.
+    name: "PanelPathJudge.assessPath",
+    framing: FOREIGN_TEXT_FRAMING,
+    material: [QUESTION_LINE, STATEMENT, TARGET_STATEMENT],
+    render: async (_judge: Judge, gateway: ProviderGateway): Promise<void> => {
+      await expect(new PanelPathJudge(gateway).assessPath({
+        runId: SUBJECT.runId, subjectItemId: SUBJECT.subjectItemId, callSiteKey: SUBJECT.callSiteKey, questionLine: QUESTION_LINE,
+        argumentLanguageName: ARGUMENT_LANGUAGE_NAME, pathRef: "PATHREF-SENTINEL-7f3a", providerRef: SUBJECT.providerRef,
+        contractHash: SUBJECT.contractHash, bound: BOUND,
+        nodes: [{ key: `${WITHHELD.authorMaker}:one`, statement: STATEMENT }, { key: `${WITHHELD.authorMaker}:two`, statement: TARGET_STATEMENT }],
         length: { words: 60, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }
       })).rejects.toBeDefined();
     }

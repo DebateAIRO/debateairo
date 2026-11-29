@@ -500,6 +500,49 @@ is the words of its answer, its case and its supporting points. Counts and codes
 before any rule that asks the judges in both orders; nothing here changes how a debate is judged, and `rescore` never
 runs it.
 
+### Grouped panel scoring against today's (panel-compare mode)
+
+Today each argument of a debate is scored by each other AI in its own panel call. The grouped way asks each AI ONE call per
+path, scoring every argument of that path it scores, each on its own (the draft prompts `judge.panel.path.*`,
+`packages/judgement/src/panel-path-prompts.ts`: each argument assessed as if it were the only one shown, the order shuffled
+per AI from the run, the AI and the path, never an author's name; an argument the grouped reply does not score usably is
+asked again with today's single prompt). `panel-compare` measures the difference on saved debates before anyone switches it
+on. It reads `transcript.json` files (debate mode with `--transcript`); `--run <run id>` keeps only that run's. The
+transcript is only read: nothing a debate stored changes, and no database is opened.
+
+For every path and every AI that scored arguments of it, it sends the grouped call once (with the very question, statements,
+cited passages and length target the single calls had), then the recorded single prompt for each argument the grouped
+reply left out or got wrong. `report.md` gives: how many argument-and-AI pairs were compared (by the grouped call, by the
+fallback, or not at all); the mean absolute difference of the engine's honest grade, in all and per AI; per path and AI the
+rank correlation of the arguments and how many pairs change order; how many arguments' grade (the median over their AIs)
+crosses `--threshold` (default 0.35, the hidden-point threshold's start value); how many paths' strongest argument changes;
+and the calls, tries and tokens each way. `report.json` holds every row, `panel-compare.jsonl` the same rows as they come.
+The grades use the debate's own engine scoring when its transcript carries one, else `engine-policy-start.json`'s.
+
+A path debate to compare comes from S-6's start-step Plus debate with `--transcript` added (its `--out` folder then holds
+`transcript.json`). Then, after S-3 again (fresh gate status, copied down as in S-6), on the Mac:
+
+```bash
+scp "$PREVIEW_SSH:/home/ubuntu/practice/*-status.json" "$P/"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts panel-compare --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --line-up "$P/line-up.json" --transcripts "$P/start-month" --out "$P/panel-compare"
+echo "exit: $?"
+```
+
+Add `--run <run id>` to compare one debate of several. Add `--control` to also ask today's single call once more for every
+argument and AI: the AI's own noise, the yardstick to read the grouped call's difference against (it doubles the single
+calls' spend). The report also gives the grouped call's shift by the place an argument was shown in (first, middle, last)
+and how often the critic's basis reads REAL_ATTACK each way (a single call is shown no attack). It spends real money: per
+path, one call per AI that scored there, plus one single call per argument a grouped reply did not score. `--dry` answers from a script and spends nothing (a
+scripted grouped call leaves out its last argument, so the fallback runs too; its grades say nothing about the AIs):
+
+```bash
+node_modules/.bin/tsx tools/preview-practice/practice.ts panel-compare --dry --transcripts "$P/start-month" --out "$P/panel-compare-dry"
+```
+
+Exit 0 when every pair was compared, 10 when some pair was not scored or some call was left out (the codes say why:
+a cross-reply, a reply that was a patch, a prompt that no longer matches its fingerprint, a model not in the line-up), 30
+when nothing could be compared or the run stopped early.
+
 ### Tokens and words per AI and step (every debate, length guidance LG-B)
 
 `report.json` carries `tokensByModelAndStep` and `lengthByModelAndStep`, and `report.md` shows them as two tables, one
@@ -1762,7 +1805,7 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
 
 ## Files
 
-- `practice.ts`: the command (the seven modes: formats, debate, openings, language, report, rescore and judge-order; the
+- `practice.ts`: the command (the eight modes: formats, debate, openings, language, report, rescore, judge-order and panel-compare; the
   start checks; the report).
 - `practice-runner-composition.ts`, `practice-ask-composition.ts`: the runner and the ask path exactly as the two
   `main.ts` files compose them on the preview, in local or hosted mode (hosted: the money wiring, with billing kept off
@@ -1778,6 +1821,7 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
 - `practice-judges.ts`: the report's comparing judges block (`judgeVotes`, `labels`, `judgesSeconds`,
   `conditionalWinner`, R2).
 - `practice-judge-order.ts`: the judges' order practice (D3).
+- `practice-panel-compare.ts`: grouped panel scoring against today's (`panel-compare`). Test: `tests/unit/practice-panel-compare.test.ts`.
 - `practice-shape.ts`: the debate-shape flags (`--shape-policy`, `--depth-mode`, `--scrutiny`, `--answer-length`), what
   the shape run did (the report's `shape` block, the transcript's `structure.map`).
 - `practice-language.ts`: the question language: mode `language` (the ten cases, the lock as the site works it

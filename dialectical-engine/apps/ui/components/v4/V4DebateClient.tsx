@@ -82,8 +82,9 @@ import {
 import { researchedWaiting } from "@/lib/v4/web";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
-import { borrowLines, digShareLine, limitLine, limitLineWhileReportWaits, type MoneyLine } from "@/lib/v4/money";
-import { digButtonLabel, type V4DigQuota } from "@/lib/v4/digQuota";
+import { borrowLines, limitLine, limitLineWhileReportWaits, type MoneyLine } from "@/lib/v4/money";
+import { quotaByPaths, withPlaceWords, type V4DigQuota } from "@/lib/v4/digQuota";
+import { usePointAngles, type V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { useBorrowed } from "@/lib/v4/useBorrowed";
 import { useDigQuota } from "@/lib/v4/useDigQuota";
 import { useQuotaMoments } from "@/lib/v4/useQuotaMoments";
@@ -92,11 +93,13 @@ import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { stateWordText, waitStateOfRun } from "@/lib/v4/stateWords";
 import {
   addPick,
+  digPathsOfTarget,
   digSuggestionsWithMore,
   draftTarget,
   editPick,
   EMPTY_DRAFT,
   isEdited,
+  isPointDigTarget,
   mainQuestionTarget,
   morePick,
   openPick,
@@ -323,7 +326,8 @@ function linkKeyOf(links: readonly DigLink[]): string {
  * root or a dig). W3-4: an open question that already has a dig, and a path that has one (or any path of a dig's own
  * map), offer "Dig here too"; at the deepest level nothing is offered.
  */
-function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, choice: V4DigChoice): PhoneTarget | null {
+function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, choice: V4DigChoice,
+  pointAngles: V4PointAngleChoice): PhoneTarget | null {
   if (!choice.canDig) return null;
   const picks = draftTarget(choice.draft, map.paths);
   if (picks !== null) return { target: picks, again: false };
@@ -333,7 +337,8 @@ function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, 
   }
   if (selection.startsWith("open:")) {
     const question = uniqueOpenQuestions(map).find((candidate) => `open:${candidate.id}` === selection);
-    return question === undefined ? null : { target: { kind: "open", questions: [question] }, again: digFor(question, digs) !== null };
+    // A point digs with the angles ticked in its panel (none: the point alone).
+    return question === undefined ? null : { target: pointAngles.of(question).target, again: digFor(question, digs) !== null };
   }
   return null;
 }
@@ -834,11 +839,11 @@ function V4Debate({
   // V4 start step, Task 79b (owner answer Q19 of 4 Nov, "a dig's share follows a combine"; journey-f8): on a path debate a dig of
   // picks looks into one path per pick (the server's rule for a dig that sends no paths; Task 79: the dig plan's paths), so the
   // picks' share is the room read's own for that many paths (`digShareLine(room, paths)`): a change of the count moves it at once,
-  // without another read, and its grey change shows for SHARE_DELTA_SHOW_MS (V4ShareChange). A whole path, one open question and a
-  // wait for a reset keep their own words; an R22 debate's dig, or a read with no share per path count, keeps today's single share.
+  // without another read, and its grey change shows for SHARE_DELTA_SHOW_MS (V4ShareChange). A wait for a reset keeps its own words;
+  // an R22 debate's dig, or a read with no share per path count, keeps today's single share.
   // Independent review (Task 79b): an open question picked stays a place in the dig's question, never a path (spec 2026-11-03 §4.4;
   // the ask sends it in `places`, not in `picks`, so the server makes no path of it), so it is not counted; a dig of open questions
-  // alone sends no picks and is today's dig, with today's single share.
+  // alone, or of a whole path, sends no picks and argues one path, so its share is the one-path entry.
   // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (components/v4/V4DigPaths.tsx
   // useDigPaths: the picks that are not open questions, as the person combined and split them), which travels with the draft.
   // Coordinator ruling (7 Nov, the wave-16 review of Task 79): where the start step runs, the server argues EVERY dig of picks as paths,
@@ -849,22 +854,18 @@ function V4Debate({
     freePlan: ask.planTier === "free", planTier: ask.planTier, readingLevel, draft, draftRef, commitDraft, holding: picksUndo.offered
   });
   const digPaths = digPathPlan.pathCount;
+  // A dig's quote follows the paths it argues, on every button (quotaByPaths): the draft's picks as the dig plan shaped them,
+  // a point's ticked angles one path each, and a dig that names no pick one path (the server's rule for such a dig).
+  const draftPickKeys = useMemo(() => draft.picks.map((pick) => pick.key).join("\n"), [draft.picks]);
   const digQuota = useMemo((): Readonly<{ quota: V4DigQuota; room: typeof digRoomRead }> => {
-    const line = digPaths === undefined || digRoomRead?.dig_share_by_paths === undefined ? null : digShareLine(digRoomRead, digPaths);
-    const percent = typeof line?.values.percent === "number" ? line.values.percent : null;
-    if (percent === null) return { quota: readQuota, room: digRoomRead };
-    const share = (target: DigTarget): number | null => (target.kind === "picks" && readQuota.share(target) !== null ? percent : readQuota.share(target));
-    return {
-      room: digRoomRead,
-      quota: Object.freeze({
-        ...readQuota,
-        share,
-        label: (target: DigTarget, tray?: boolean) => (target.kind === "picks" && readQuota.share(target) !== null
-          ? digButtonLabel({ target, share: percent, wait: null, catalog, locale, tray: tray === true })
-          : readQuota.label(target, tray))
-      })
-    };
-  }, [readQuota, digRoomRead, digPaths, catalog, locale]);
+    const isDraft = (target: DigTarget): boolean => target.kind === "picks" && target.picks.map((pick) => pick.key).join("\n") === draftPickKeys;
+    const pathsOf = (target: DigTarget): number => (digPaths !== undefined && isDraft(target) ? digPaths : digPathsOfTarget(target));
+    const byPaths = quotaByPaths({ quota: readQuota, room: digRoomRead, pathsOf, catalog, locale });
+    // A point's button with its angles ticked keeps "Dig here" (the draft's own picks keep their words).
+    return { room: digRoomRead, quota: withPlaceWords(byPaths, (target) => !isDraft(target) && isPointDigTarget(target), catalog, locale) };
+  }, [readQuota, digRoomRead, digPaths, draftPickKeys, catalog, locale]);
+  // A point's angles, ticked on the page, so the panel's dig button and the phone's pinned bar dig the same thing.
+  const pointAngles = usePointAngles({ map, planTier: ask.planTier, canDig });
   const digQuotaRef = useRef(digQuota);
   useEffect(() => {
     digQuotaRef.current = digQuota;
@@ -1816,7 +1817,7 @@ function V4Debate({
     && (room.room === "CLOSE" || room.room === "FULL" || room.room === "ALREADY_WAITING")
     ? <RoomNotice room={room} catalog={{ ...newDebateCatalog, ...billingCatalog }} locale={locale} />
     : null;
-  const phoneTarget = layout === "phone" && choice !== undefined ? targetOf(view, digs, shownSelection, choice) : null;
+  const phoneTarget = layout === "phone" && choice !== undefined ? targetOf(view, digs, shownSelection, choice, pointAngles) : null;
   // dig-f17 / dig-f29 (the map track): the slim report line follows the page's report moment, the corrected rule.
   const goodTime = moment === "GOOD";
   // journey-d3: the pinned bar's one job. A place whose dig waits has its Undo in the note above the bar instead.
@@ -2202,6 +2203,7 @@ function V4Debate({
                 roomNotice={roomNotice}
                 money={money}
                 digQuota={shownQuota}
+                pointAngles={pointAngles}
                 digPathLine={trail?.steps.at(-1)?.line ?? null}
                 reportAnswer={reportAnswer}
                 answerOnTop

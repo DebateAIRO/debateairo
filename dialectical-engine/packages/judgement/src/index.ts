@@ -36,7 +36,9 @@ import {
   rememberingAcceptedReply,
   schemaFailureLocator,
   type CallBound,
+  type ContentClassification,
   type FramedPrompt,
+  type ModelReplyFacts,
   type PromptContract,
   type PromptPacket,
   type ProviderDiscoveryTarget,
@@ -76,6 +78,16 @@ import {
   judgePathRootSourcesV2PromptContract,
   judgePathRootV2PromptContract
 } from "./path-root-prompts.js";
+import {
+  PANEL_PATH_LENGTH_PROMPT_CONTRACT,
+  PANEL_PATH_PROMPT_CONTRACT,
+  PANEL_PATH_SOURCES_PROMPT_CONTRACT,
+  panelPathNodesText,
+  panelPathOrder,
+  panelPathReplyShapeSchema,
+  readPanelPathReply,
+  type PanelPathNode
+} from "./panel-path-prompts.js";
 import type { Pool, PoolClient } from "pg";
 import {
   CONTENT_CIPHERTEXT_SENTINEL,
@@ -113,6 +125,8 @@ export * from "./prompts.js";
 export * from "./web-prompts.js";
 // V4 start step, Task 46: the path root writer's drafts.
 export * from "./path-root-prompts.js";
+// Grouped panel scoring: one call per scoring model per path (drafts, in no seal).
+export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";
 export * from "./public-contribution-prompt.js";
 export * from "./public-report-check-prompt.js";
@@ -1306,6 +1320,122 @@ export class Judge {
       providerLedgerRef: response.ledgerEntryRef,
       parseStrategy: parsed.strategy
     });
+  }
+}
+
+/**
+ * GROUPED PANEL SCORING (drafts; ./panel-path-prompts.ts says the rules): one scoring model's call over several arguments of
+ * one path. What it reads is what the single panel call reads, per argument: the question, the statement and, with sources,
+ * the passage it cites; the length on a lengthed call; the question's language last. No author, no seat, no other score.
+ */
+export type PanelPathCallInput = Readonly<{
+  runId: string;
+  questionLine: string;
+  argumentLanguageName?: string;
+  questionLanguage?: QuestionLanguage;
+  length?: LengthGuide;
+  /**
+   * The `length` field's own words, as a recorded single call carried them (the comparison tool asks the grouped call with
+   * the very target the single calls had); used in place of `length`, never with it.
+   */
+  lengthText?: string;
+  /** The path the arguments are on (seeds the order with the run and the scoring model). */
+  pathRef: string;
+  providerRef: string;
+  nodes: readonly PanelPathNode[];
+}>;
+
+/** The framed grouped call and the order the scoring model reads the arguments in (by the caller's keys). */
+export function framePanelPathCall(input: PanelPathCallInput): Readonly<{ framed: FramedPrompt; order: readonly string[]; contractId: string }> {
+  if (input.nodes.length === 0) throw new TypeError("PANEL_PATH_NODES_EMPTY");
+  const sourced = input.nodes.some((node) => node.citedExtract !== undefined);
+  if (input.length !== undefined && input.lengthText !== undefined) throw new TypeError("PANEL_PATH_LENGTH_TWICE");
+  const lengthField = input.length !== undefined
+    ? lengthGuidanceField(input.length.words, input.length.languageCode, input.length.charactersPerWord)
+    : input.lengthText === undefined ? null : Object.freeze({ name: "length", content: input.lengthText });
+  if (sourced && lengthField === null) {
+    throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A panel call that reads an extract is always told its length");
+  }
+  const contract = lengthField === null ? PANEL_PATH_PROMPT_CONTRACT : sourced ? PANEL_PATH_SOURCES_PROMPT_CONTRACT : PANEL_PATH_LENGTH_PROMPT_CONTRACT;
+  const order = panelPathOrder({ runId: input.runId, providerRef: input.providerRef, pathRef: input.pathRef }, input.nodes.map((node) => node.key));
+  const framed = buildFramedPrompt({
+    contract: promptContractInArgumentLanguage(contract, input.argumentLanguageName, input.questionLanguage),
+    material: withQuestionLanguageField([
+      { name: "question_line", content: input.questionLine },
+      { name: "nodes", content: panelPathNodesText(input.nodes, order) },
+      ...(lengthField === null ? [] : [lengthField])
+    ], input.questionLanguage)
+  });
+  return Object.freeze({ framed, order, contractId: contract.contractId });
+}
+
+/**
+ * The gateway's classifier for a grouped reply: accepted once it reads as one object with an `assessments` list (the tolerant
+ * reading every judge-family step uses). A malformed entry never refuses the whole reply: it is read on its own afterwards and
+ * goes back to today's single call (`readPanelPathAssessments`).
+ */
+export function classifyPanelPathReply(content: string, reply?: ModelReplyFacts): ContentClassification {
+  return classifyStructuredArtifact(content, panelPathReplyShapeSchema, reply, JUDGE_ARTIFACT_READING);
+}
+
+/**
+ * Each argument's assessment out of an accepted grouped reply, read entry by entry with the single panel's own schema and
+ * reading, and its reply-language check: an entry that fails either is missing, as is one given twice or not given.
+ */
+export function readPanelPathAssessments(input: Readonly<{ content: string; reply?: ModelReplyFacts | undefined; order: readonly string[];
+  questionLine: string; questionLanguage?: QuestionLanguage | null }>):
+  Readonly<{ assessed: ReadonlyMap<string, JudgeAssessment>; missing: readonly string[] }> {
+  const shape = parseStructuredArtifact(input.content, panelPathReplyShapeSchema, input.reply, JUDGE_ARTIFACT_READING);
+  if (shape.kind !== "PARSED") return Object.freeze({ assessed: new Map<string, JudgeAssessment>(), missing: Object.freeze([...input.order]) });
+  const inQuestionLanguage = replyLanguageCheckFor(input.questionLine, input.questionLanguage, JUDGE_ASSESSMENT_PROSE);
+  return readPanelPathReply<JudgeAssessment>(shape.value.assessments, input.order, (entry) => {
+    const read = parseStructuredArtifact(JSON.stringify(entry), judgeAssessmentSchema, undefined, JUDGE_ARTIFACT_READING);
+    if (read.kind !== "PARSED" || inQuestionLanguage(read.value).length > 0) return null;
+    return Object.freeze(read.value);
+  });
+}
+
+export interface PanelPathAssessment {
+  /** The grouped reply's stored artifact: every argument it scored shares it. */
+  readonly judgementRef: string;
+  readonly providerLedgerRef: string;
+  readonly order: readonly string[];
+  readonly assessed: ReadonlyMap<string, JudgeAssessment>;
+  readonly missing: readonly string[];
+}
+
+/** The grouped call through a gateway: one call, its reply read entry by entry. Failures are the single panel's own kinds. */
+export class PanelPathJudge {
+  constructor(private readonly provider: ProviderGateway) {}
+
+  async assessPath(input: PanelPathCallInput & Readonly<{ subjectItemId: string; callSiteKey: string; contractHash: string; bound: CallBound }>):
+    Promise<PanelPathAssessment> {
+    const { framed, order } = framePanelPathCall(input);
+    const reading = rememberingAcceptedReply((content, reply) => classifyPanelPathReply(content, reply));
+    let response;
+    try {
+      response = await this.provider.call({
+        runId: input.runId, subjectItemId: input.subjectItemId, callSiteKey: input.callSiteKey, role: "JUDGE", lane: "served",
+        modelRole: "JUDGE", bound: input.bound, contractHash: input.contractHash, providerRef: input.providerRef, packet: framed.packet,
+        // The words guided are per assessment; the bound the caller gives covers all of them.
+        ...(input.length === undefined ? {} : { guidedWords: input.length.words * input.nodes.length }),
+        buildRepairPacket: (rejected) => buildContentRepairPacket(framed, rejected),
+        classifyContent: reading.classifyContent
+      });
+    } catch (error) {
+      if (error instanceof ProviderContentUnacceptedError) {
+        throw new PanelMemberFailure(error.lastParseStatus === "PARSE_FAILED" ? "PARSE_FAILURE" : "SCHEMA_FAILURE", error.lastParseError);
+      }
+      if (error instanceof ProviderCallFailedError) {
+        throw new PanelMemberFailure(error.lastOutcome === "TIMED_OUT" ? "TIMEOUT" : "PROVIDER_ERROR", `${error.code}:${error.lastOutcome}`,
+          { cause: error });
+      }
+      if (isRunLevelSpendStop(error)) throw error;
+      throw new PanelMemberFailure("PROVIDER_ERROR", error instanceof Error ? error.message : String(error), { cause: error });
+    }
+    const read = readPanelPathAssessments({ content: response.content, reply: reading.acceptedAs(response.content).reply, order,
+      questionLine: input.questionLine, questionLanguage: input.questionLanguage ?? null });
+    return Object.freeze({ judgementRef: response.rawArtifactRef, providerLedgerRef: response.ledgerEntryRef, order, ...read });
   }
 }
 
