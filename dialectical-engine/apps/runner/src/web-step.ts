@@ -87,7 +87,6 @@ import {
 } from "./web-planner.js";
 import { WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead } from "./web-reader-all.js";
 import { runWebTopReaders, webMaterialWithPageTexts, type WebTopReaderCall, type WebTopReadersResult } from "./web-readers-top.js";
-import { translatePackPassages, webTranslateSeats, type WebTranslateCall, type WebTranslatePrice } from "./web-translate.js";
 import {
   postgresWebReuseSource, reusedOfReadingContent, reusedReaderOneExtracts, reusedReadingContent, type WebReuseSource,
   type WebReusedPage
@@ -203,11 +202,6 @@ export type WebStepInput = Readonly<{
    * the debate's kind.
    */
   readerOneCallsReserved?: number | null;
-  /**
-   * The run's prices per seat (the runner's price map, by provider ref): the pack's translation takes the cheapest helper seat.
-   * Absent (local mode, fixtures): the helpers' fixed order.
-   */
-  providerPrices?: ReadonlyMap<string, WebTranslatePrice>;
 }>;
 
 /**
@@ -969,29 +963,16 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     ? known.get(pageId)!.extracts.filter((extract) => findVerbatim(pageOf.get(pageId)!.text, extract.quote) !== null)
       .map((extract) => Object.freeze({ pageId, quote: extract.quote, foundBy: extract.foundBy }))
     : freshOf.get(pageId) ?? []);
-  const labelled = merged.slice(0, WEB_PACK_EXTRACTS_MAX).map((extract, at) => Object.freeze({
+  const extracts = merged.slice(0, WEB_PACK_EXTRACTS_MAX).map((extract, at) => Object.freeze({
     ...extract, label: `S${String(index + 1)}-${String(at + 1)}` }));
-
-  // The passages from a page in another language than the debate's, translated in one call for the pack. The original stays the
-  // evidence of record; the translation is kept beside it, with the original's language, and is what the debating AIs quote.
-  // A failed call leaves every passage as it was (the debate goes on as before), with a logged code.
-  const translations = await translatedPassages(context, call, replyRecord, labelled);
-  const extracts = labelled.map((extract): (typeof labelled)[number] & Readonly<{ translation?: string; translatedFrom?: string }> => {
-    const translated = translations.get(extract.label);
-    return Object.freeze({ ...extract, ...(translated === undefined ? {} : { translation: translated.text, translatedFrom: translated.from }) });
-  });
   for (const extract of extracts) {
     const extractId = webStepRowId(runId, "extract", extract.label);
-    const beside = extract.translation === undefined ? {} : { translation: extract.translation, translated_from: extract.translatedFrom };
     written(await store.recordExtract({ runId, extractId, pageId: extract.pageId, label: extract.label, foundBy: extract.foundBy,
-      quote: cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote, ...beside }) }));
-    // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage. A translated one
-    // carries its translation, cut the same way, and the original's language, so a reader can be told it is a translation.
+      quote: cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote }) }));
+    // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
     if (retention !== undefined) {
-      written(await retention.recordShownQuote(runId, extractId, cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extractId, {
-        quote: cutQuoteAtWordEdge(extract.quote),
-        ...(extract.translation === undefined ? {} : { translation: cutQuoteAtWordEdge(extract.translation), translated_from: extract.translatedFrom })
-      })));
+      written(await retention.recordShownQuote(runId, extractId,
+        cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extractId, { quote: cutQuoteAtWordEdge(extract.quote) })));
     }
   }
   written(await store.recordPicks(runId, group.pathRef, keptTop));
@@ -1006,47 +987,10 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
         title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
         // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
         note: readOf.get(pageId)?.note ?? null }; }),
-      extracts: extracts.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy,
-        ...(extract.translation === undefined ? {} : { translation: extract.translation, translated_from: extract.translatedFrom }) })),
+      extracts: extracts.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
       leads: top.leads.map((lead) => lead.text)
     }) }));
   return outcome(missing, keptTop, packId, labels);
-}
-
-/**
- * The pack's translations, by label (none when the run has no locked language, or nothing is in another language). Its one call
- * goes to the cheapest helper seat (`webTranslateSeats`), then its backup of another company; its reply is kept apart as readers'.
- */
-async function translatedPassages(context: GroupContext, call: ReturnType<typeof callShape>,
-  replyRecord: Readonly<{ replyRecord?: ProviderReplyRecord }>, extracts: readonly Readonly<{ label: string; quote: string }>[]):
-  Promise<ReadonlyMap<string, Readonly<{ text: string; from: string }>>> {
-  const { input, log, stops, group } = context;
-  const target = input.questionLanguage;
-  if (target === null || extracts.length === 0) return new Map();
-  const seats = webTranslateSeats(input.members, input.providerPrices);
-  const translateCall: WebTranslateCall = async (request) => {
-    const member = seats.find((seat) => seat.providerRef === request.providerRef)!;
-    try {
-      const result = await member.provider.call({ ...call, callSiteKey: request.callSiteKey, providerRef: member.providerRef,
-        packet: request.packet, vendorPacketOf: request.vendorPacketOf, classifyContent: request.classifyContent, ...replyRecord });
-      return { kind: "ANSWERED", content: result.content };
-    } catch (error) {
-      if (stops(error)) throw error;
-      log("WEB_TRANSLATE_CALL_UNAVAILABLE", { runId: input.runId, path: group.index, callSiteKey: request.callSiteKey, code: codeOf(error) });
-      return { kind: "UNAVAILABLE" };
-    }
-  };
-  try {
-    const result = await translatePackPassages({ pathIndex: group.index, target, seats, call: translateCall,
-      passages: extracts.map((extract) => ({ label: extract.label, extractId: webStepRowId(input.runId, "extract", extract.label), quote: extract.quote })) });
-    if (result.code !== null) log("WEB_TRANSLATE_NOT_ALL_KEPT", { runId: input.runId, path: group.index, code: result.code,
-      sent: result.sent, kept: result.translations.size });
-    return result.translations;
-  } catch (error) {
-    if (stops(error)) throw error;
-    log("WEB_TRANSLATE_FAILED", { runId: input.runId, path: group.index, code: codeOf(error) });
-    return new Map();
-  }
 }
 
 /** What every web reader call shares (the planner's shape): the run, the work item, the seal, the bound, root 0's room. */

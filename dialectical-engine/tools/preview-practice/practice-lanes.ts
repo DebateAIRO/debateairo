@@ -35,7 +35,6 @@ import {
   webPickReplySchema,
   webPlannerV2ReplySchema,
   webReadTopReplySchema,
-  webTranslateReplySchema,
   webSuggestDigReplySchema,
   type JudgeAssessment,
   type JudgeLeg
@@ -617,7 +616,6 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (site.startsWith("WEB:read1:") || site.startsWith("WEB_RESEARCHED:read1")) return practiceReadAllReplySchema;
   if (site.startsWith("WEB:pick:")) return webPickReplySchema;
   if (site.startsWith("WEB:read-top:") || site.startsWith("WEB_RESEARCHED:read-top:")) return webReadTopReplySchema;
-  if (site.startsWith("WEB:translate:")) return webTranslateReplySchema;
   return null;
 }
 

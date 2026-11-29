@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   ASK_CLARIFY_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
-  WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_TRANSLATE_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
+  WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
   judgeSourcesSealedContracts
 } from "@debateai/judgement";
 import { MAP_ENGINE_CONTRACT_NAMES, mapEnginePromptContracts } from "@debateai/map";
@@ -96,10 +96,7 @@ export function engineSealedContracts(): readonly PromptContract[] {
     // Pages on the question's own subject (draft wordings, the owner's before switch-on): a dig's planner whose searches name what
     // the question is about (web.plan-dig.v4), and reader 1 grading a page off that subject 0 (web.read-all.v3). The v3 planner and
     // the v2 reader stay sealed, unused.
-    ...WEB_ON_SUBJECT_SEALED_CONTRACTS,
-    // The pack's passages in the debate's language (a draft wording, the owner's before switch-on): one call per pack translates
-    // the passages from pages in another language (web.translate.v1); the debating AIs read and quote the translation.
-    ...WEB_TRANSLATE_SEALED_CONTRACTS
+    ...WEB_ON_SUBJECT_SEALED_CONTRACTS
   ]);
 }
 

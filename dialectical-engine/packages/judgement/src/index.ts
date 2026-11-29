@@ -11,7 +11,6 @@ import {
   lengthGuideForBounds,
   questionLanguageForBounds,
   questionLanguageSentence,
-  questionLanguageSourcesSentence,
   READER_FIELD,
   readerField,
   replyLanguageCheckFor,
@@ -355,15 +354,13 @@ export type JudgeLeg =
 function promptContractInArgumentLanguage(
   contract: PromptContract,
   argumentLanguageName: string | undefined,
-  questionLanguage?: QuestionLanguage | null,
-  readsSources = false
+  questionLanguage?: QuestionLanguage | null
 ): PromptContract {
   return Object.freeze({
     ...contract,
     instruction: questionLanguage === null || questionLanguage === undefined
       ? `${contract.instruction} ${argumentLanguageDirective(argumentLanguageName ?? "the same language as the question")}`
-      // A leg that reads a sources pack quotes only the text the pack gives (translated when the page is in another language).
-      : `${contract.instruction} ${questionLanguageSentence(questionLanguage)}${readsSources ? ` ${questionLanguageSourcesSentence(questionLanguage)}` : ""}`
+      : `${contract.instruction} ${questionLanguageSentence(questionLanguage)}`
   });
 }
 
@@ -682,9 +679,8 @@ function framedJudgePrompt(
   length: LengthGuide | null = null
 ): FramedPrompt {
   const spec = judgeLegFrameSpec(leg, claim, length !== null);
-  const readsSources = "sources" in leg && leg.sources !== undefined;
   return buildFramedPrompt({
-    contract: promptContractInArgumentLanguage(spec.contract, argumentLanguageName, questionLanguage, readsSources),
+    contract: promptContractInArgumentLanguage(spec.contract, argumentLanguageName, questionLanguage),
     material: judgeLegMaterial(leg, questionLine, spec.materialFields, questionLanguage, length)
   });
 }
