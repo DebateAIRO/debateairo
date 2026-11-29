@@ -19,7 +19,7 @@ const MAX_OFFSET_DAYS = 400;
  * out moves; the one time read back, `PaymentReport.occurredAt`, moves FORWARD by the offset, so a plan's month starts
  * on the runtime's own clock. It refuses a live port with the stage clock's own codes. Every port method is wrapped
  * (tests/unit/billing-payment-port.test.ts pins the list against the CardPayments type), and `refund` exists here
- * exactly when the inner port has it, so RefundDesk's owner mode (§2.12.2) still sees it absent.
+ * exactly when the inner port has it, so a port without one still reads as having none (RefundDesk's owner mode, §2.12.2).
  */
 export class TimeShiftedCardPayments implements CardPayments {
   readonly provider: PaymentProvider;

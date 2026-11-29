@@ -236,5 +236,25 @@ answer will also appear) with the questions that decide the rest of the row, the
 
 So the row's sentences "we have written to NanoGPT" and "we have asked NanoGPT" are true. Until NanoGPT answers, zero
 retention and training read "[to confirm]".
-The paragraphs of the Privacy Policy and the Terms that name this provider follow in their own change, as Amazon's did,
-and before any line-up seats the model through NanoGPT.
+
+### NanoGPT takes Amazon's place in the texts (29 November 2026)
+
+Amazon refuses OpenAI's models for the account (its "additional account-level access", granted only by AWS Sales), so
+the model is not served by Amazon. The owner's decision of 29 November 2026: the texts name NanoGPT as the company the
+model reaches us through, and say nothing of Amazon serving it; if Amazon serves it one day, the texts are changed again
+first.
+
+- **Privacy Policy 1.5 and Terms 1.3 (English).** The paragraph "A debate model through NanoGPT" replaces "A debate
+  model through Amazon" in section 5 of the Privacy Policy and section 8 of the Terms. The sentences that listed
+  "DeepInfra, Anthropic and Amazon" for training now list DeepInfra and Anthropic, and say that for NanoGPT the company
+  behind it is not confirmed. The transfers paragraph says no mechanism is confirmed for NanoGPT. One sentence at the
+  start of each regional annex says NanoGPT is the exception to "bound by a contract", for now. With Amazon's paragraph
+  the sentence "OpenAI does not receive your text" goes; the new paragraph says the company may be OpenAI itself.
+- **Amazon stays** where it sends account e-mails (Amazon Simple Email Service): another service, another paragraph.
+- **The Register.** The page lists NanoGPT and no longer "Amazon (OpenAI models)". The server keeps every reviewed model
+  address, Amazon's included (the app demands the whole reviewed list), so the app itself now holds the rule: Amazon's
+  row is marked as not served, no new settings version may seat it, and a company whose only row is marked so is not
+  answered for the page. The Amazon entry and its sentences stay in the code for the day Amazon opens; taking the mark
+  off needs the Privacy Policy, the Terms and the Register to name Amazon again first.
+- **The Amazon section above** ("Amazon Bedrock, for OpenAI's GPT Luna") keeps its facts for the day Amazon opens; they
+  were true when read and are not what the site uses now.

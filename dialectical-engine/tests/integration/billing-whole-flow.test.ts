@@ -60,9 +60,15 @@ async function paymentOf(chargeId: string) {
   return order!;
 }
 
-/** The O2_REFUND_DUE emails the owner got for one charge (spec §2.12.2: refunds are made in NETOPIA's admin). */
+/**
+ * The mails that hand a refund of one charge to the owner (spec §2.12.2: O2_REFUND_DUE, and O2 for a refund NETOPIA
+ * refused). The site sends refunds to NETOPIA itself (§2.12.3), so a refund that went through leaves none.
+ */
 const refundsDue = (chargeId: string) => stack.mailsTo("owner@example.test")
-  .filter((mail) => mail.templateId === "O2_REFUND_DUE" && mail.params.chargeRef === chargeId);
+  .filter((mail) => (mail.templateId === "O2_REFUND_DUE" || mail.templateId === "O2") && mail.params.chargeRef === chargeId);
+/** The refund calls the site sent to the fake NETOPIA for one payment, as their exact bodies. */
+const refundCalls = (ntpId: string) => stack.netopia.lastRequests
+  .filter((request) => request.route === "REFUND" && request.bodyText.includes(`"ntpID":"${ntpId}"`)).map((request) => request.bodyText);
 
 /** The lines of every sale the fake SmartBill issued an invoice for, for one charge. */
 const invoiceLinesOf = (chargeId: string) =>
@@ -220,24 +226,74 @@ describe("P23 paid plans, end to end on the fake stack", () => {
     const acknowledgement = stack.mailsTo(person.email).find((mail) => mail.templateId === "M8_RECEIVED")!;
     expect(acknowledgement.params).toMatchObject({ plan: "PRO", timeZone: "Europe/Berlin", buyerName: "Anna Schmidt" });
     expect(acknowledgement.params.startDate).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
-    // Spec §2.12.2, the owner mode: the refund is handed to the owner, with the exact amount and the one command to run.
-    const [due] = refundsDue(chargeRef);
-    expect(due?.params).toMatchObject({
-      refundAmount: (expectedCents / 100).toFixed(2), currency: "USD", refundReason: "WITHDRAWAL", whole: "false"
-    });
-    expect(due?.params.doneCommand).toContain(`--charge ${chargeRef}`);
-    expect(ids(stack.mailsTo(person.email))).not.toContain("M8");
-    // The owner refunds exactly that in NETOPIA's admin (a partial refund: status 8), then records it with the command.
-    stack.netopia.refundInAdmin(chargeRef, expectedCents * 10_000);
-    await stack.runJobs();
-    expect(await stack.refundDone(chargeRef, (expectedCents / 100).toFixed(2))).toContain("Recorded.");
+    // Spec §2.12.3: the site sent the refund to NETOPIA itself, once, for exactly that amount (a part of the payment).
+    const order = stack.netopia.orders.get(chargeRef)!;
+    expect(refundCalls(order.ntpId)).toEqual([`{"ntpID":"${order.ntpId}","amount":${String(expectedCents / 100)}}`]);
+    expect(order.refundedMicros).toBe(expectedCents * 10_000);
+    // Nothing is handed to the owner, and no command is left to run: the request is covered.
+    expect(refundsDue(chargeRef)).toEqual([]);
+    await expect(stack.refundDone(chargeRef, (expectedCents / 100).toFixed(2))).rejects.toThrow("BILLING_REFUND_DONE_NO_OPEN_REQUEST");
     // W9 (P2-I11): the acknowledgement of receipt first, then M8 once the refund is recorded, naming the same amount.
     expect(ids(stack.mailsTo(person.email)).filter((id) => id === "M8_RECEIVED" || id === "M8")).toEqual(["M8_RECEIVED", "M8"]);
     const m8 = stack.mailsTo(person.email).find((mail) => mail.templateId === "M8")!;
     expect(m8.params.refundAmount).toBe((expectedCents / 100).toFixed(2));
+    // The credit note for a buyer outside Romania is Quaderno's, for the refunded amount.
+    expect(stack.tax.refunds.filter((refund) => refund.chargeId === chargeRef).map((refund) => refund.refundTotalMicros))
+      .toEqual([expectedCents * 10_000]);
+    // NETOPIA's own message about the refund, delivered by the jobs above, recorded nothing twice.
+    const refunded = await stack.database.pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM billing.charge_event WHERE charge_id = $1 AND kind = 'REFUNDED'", [chargeRef]
+    );
+    expect(refunded.rows[0]!.count).toBe("1");
     // The plan is already withdrawn, so a replay is refused and nothing is written twice.
     const replay = await stack.post(person, "/v1/billing/subscription/withdraw", {});
     expect([replay.status, replay.body.error]).toEqual([409, "NOT_SUBSCRIBED"]);
+  });
+
+  it("a Romanian buyer's withdrawal with no credit used: the whole payment goes back by itself, with M8 and SmartBill's storno", async () => {
+    const person = await stack.signUp("withdraw.ro@example.test", "RO");
+    const chargeRef = await stack.subscribe(person, "PLUS", "RO");
+    const paid = await stack.database.pool.query<{ total_micros: string }>(
+      "SELECT total_micros::text FROM billing.charge WHERE charge_id = $1", [chargeRef]
+    );
+    const paidMicros = Number(paid.rows[0]!.total_micros);
+    const withdrawn = await stack.post(person, "/v1/billing/subscription/withdraw", {});
+    expect(withdrawn.status).toBe(200);
+    expect(withdrawn.body.refund).toBe((paidMicros / 1_000_000).toFixed(2));
+    await stack.runJobs();
+    const order = stack.netopia.orders.get(chargeRef)!;
+    expect(refundCalls(order.ntpId)).toHaveLength(1);
+    expect(order.refundedMicros).toBe(paidMicros);
+    expect(refundsDue(chargeRef)).toEqual([]);
+    expect(ids(stack.mailsTo(person.email)).filter((id) => id === "M8_RECEIVED" || id === "M8")).toEqual(["M8_RECEIVED", "M8"]);
+    expect(stack.mailsTo(person.email).find((mail) => mail.templateId === "M8")!.params.refundAmount).toBe((paidMicros / 1_000_000).toFixed(2));
+    // The Romanian invoice is reversed in full by SmartBill's storno, once.
+    expect(stack.invoices.issued.filter((document) => document.chargeId === chargeRef).map((document) => document.kind))
+      .toEqual(["INVOICE", "STORNO"]);
+    // A status read that finds the payment refunded changes nothing more.
+    await stack.reconcile();
+    expect(stack.invoices.issued.filter((document) => document.chargeId === chargeRef)).toHaveLength(2);
+    expect(ids(stack.mailsTo(person.email)).filter((id) => id === "M8")).toHaveLength(1);
+  });
+
+  it("a refund NETOPIA refuses is handed to the owner, who makes it by hand and records it with the command", async () => {
+    const person = await stack.signUp("refused.refund@example.test", "DE");
+    const chargeRef = await stack.subscribe(person, "PLUS", "DE");
+    const order = stack.netopia.orders.get(chargeRef)!;
+    stack.netopia.failNext("MERCHANT_SETTINGS", "REFUND");
+    const withdrawn = await stack.post(person, "/v1/billing/subscription/withdraw", {});
+    expect(withdrawn.status).toBe(200);
+    await stack.runJobs();
+    expect(stack.netopia.orders.get(chargeRef)!.refundedMicros).toBe(0);
+    expect(ids(stack.mailsTo(person.email))).not.toContain("M8");
+    const [alert] = refundsDue(chargeRef);
+    expect(alert).toMatchObject({ templateId: "O2", params: { reasonCode: "PAYMENT_CONFIGURATION_REFUSED:32", refundReason: "WITHDRAWAL" } });
+    expect(refundCalls(order.ntpId)).toHaveLength(1);
+    // The owner refunds it in NETOPIA's admin; a whole refund is then recorded by the site from NETOPIA's status.
+    stack.netopia.refundInAdmin(chargeRef, "WHOLE");
+    await stack.runJobs();
+    expect(ids(stack.mailsTo(person.email)).filter((id) => id === "M8")).toHaveLength(1);
+    expect(refundCalls(order.ntpId)).toHaveLength(1);
   });
 
   it("the emailed cancel link cancels only on its button, once, and the plan ends at the period end", async () => {
@@ -289,10 +345,11 @@ describe("P23 paid plans, end to end on the fake stack", () => {
     expect(ended).toMatchObject({ status: "ENDED", endedCause: "ABANDONED" });
     expect((await billing.subscriptionEvents(ended!.subscriptionId)).at(-1))
       .toMatchObject({ kind: "ENDED", data: { cause: "ABANDONED", reason: "CARD_COUNTRY_BLOCKED" } });
-    // The whole payment is handed to the owner; refunded whole in NETOPIA's admin, it is recorded from the status.
-    expect(refundsDue(chargeRef).map((mail) => [mail.params.refundAmount, mail.params.whole])).toEqual([["24.20", "true"]]);
-    stack.netopia.refundInAdmin(chargeRef, "WHOLE");
-    await stack.runJobs();
+    // The site sent the whole payment back to NETOPIA itself, once; nothing is handed to the owner.
+    const order = stack.netopia.orders.get(chargeRef)!;
+    expect(refundCalls(order.ntpId)).toEqual([`{"ntpID":"${order.ntpId}","amount":24.2}`]);
+    expect(order.refundedMicros).toBe(24_200_000);
+    expect(refundsDue(chargeRef)).toEqual([]);
     expect(stack.mailsTo(person.email).find((mail) => mail.templateId === "M11")!.params.refundAmount).toBe("24.20");
     // What P19's waiting screen reads: a refused card, refunded, never "no money was taken".
     expect((await stack.get(person, `/v1/billing/charges/${chargeRef}`)).body)

@@ -8,7 +8,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { paymentErrorCode, paymentNothingSent, type HostedPaymentStart, type Payer, type PaymentReport, type SavedCardCharge } from "@debateai/billing-core";
 import { NETOPIA_FACTS, answeredOrderReused, createNetopiaPayments, createSecretToken } from "@debateai/payments-netopia";
 import { NETOPIA_TIMEOUTS_MS, createNetopiaPaymentsForRecording } from "../../packages/payments-netopia/src/client.js";
-import { buildHostedStartBody, buildSavedCardChargeBody, buildStatusBody } from "../../packages/payments-netopia/src/requests.js";
+import { buildCreditBody, buildHostedStartBody, buildSavedCardChargeBody, buildStatusBody } from "../../packages/payments-netopia/src/requests.js";
 
 /** Made-up values built from pieces (spec §2.2 rule 2; the leak scanner reads long key-like strings). */
 const POS = ["AB12", "CD34", "EF56", "GH78", "IJ90"].join("-");
@@ -41,6 +41,20 @@ const PAID = {
   payment: { status: 3, ntpID: "7654321", amount: 24.2, currency: "USD", operationDate: "2026-10-06T09:59:30Z",
     binding: { token: NEW_TOKEN, expireMonth: 12, expireYear: 2030 }, instrument: { panMasked: "9****5098", country: 642 } },
   order: { orderID: ORDER }
+};
+
+const REFUND = Object.freeze({ orderId: ORDER, providerPaymentId: "7654321", amountMicros: 24_200_000 });
+/** The sandbox's answer to a credit (2026-11-29), with this file's payment id and amount. Its time carries no zone. */
+const REFUNDED = {
+  error: { code: "00", message: "[TEST P] Approved" },
+  payment: { amount: 24.2, binding: { expireMonth: 0, expireYear: 0 }, currency: "USD", instrument: { country: 0 }, ntpID: "7654321",
+    operationDate: "2026-10-06T11:59:40", options: { bonus: 0, installments: 0 }, status: 8 }
+};
+/** The sandbox's answer to a credit on a payment number it does not hold. */
+const REFUND_OF_UNKNOWN_PAYMENT = {
+  error: { code: "103", message: "Unable to retrieve order information" },
+  payment: { amount: 0, binding: { expireMonth: 0, expireYear: 0 }, instrument: { country: 0 }, operationDate: "0001-01-01T00:00:00",
+    options: { bonus: 0, installments: 0 }, status: 0 }
 };
 
 type Call = Readonly<{ url: string; init: RequestInit }>;
@@ -86,7 +100,7 @@ afterEach(async () => {
 });
 
 describe("N3 — constructing the client (spec §2.4.1)", () => {
-  it("takes its environment from the base, a loopback base as the sandbox, and has no refund until N-10", () => {
+  it("takes its environment from the base, a loopback base as the sandbox, and offers the refund call", () => {
     const { fetch } = scripted();
     for (const [baseUrl, environment] of [["https://secure.netopia-payments.com/api", "live"], ["https://secure.mobilpay.ro/pay", "live"],
       ["https://secure-sandbox.netopia-payments.com", "sandbox"], ["https://secure.sandbox.netopia-payments.com", "sandbox"],
@@ -94,7 +108,7 @@ describe("N3 — constructing the client (spec §2.4.1)", () => {
       const payments = client(fetch, baseUrl);
       expect(payments.environment, baseUrl).toBe(environment);
       expect(payments.provider).toBe("netopia");
-      expect("refund" in payments).toBe(false);
+      expect(typeof payments.refund).toBe("function");
     }
   });
 
@@ -124,7 +138,7 @@ describe("N3 — the requests on the wire (spec §2.4.1, §2.4.2)", () => {
     expect(call!.init.body).toBe(buildHostedStartBody(START, { posSignature: POS, now: NOW }));
     expect(call!.init.signal).toBeInstanceOf(AbortSignal);
     expect(timeouts).toHaveBeenLastCalledWith(NETOPIA_TIMEOUTS_MS.start);
-    expect(NETOPIA_TIMEOUTS_MS).toEqual({ start: 15_000, charge: 30_000, status: 10_000 });
+    expect(NETOPIA_TIMEOUTS_MS).toEqual({ start: 15_000, charge: 30_000, status: 10_000, refund: 30_000 });
   });
 
   it("posts the saved-card charge (30 s) and the status read (10 s) to their routes, with their exact bodies", async () => {
@@ -138,6 +152,32 @@ describe("N3 — the requests on the wire (spec §2.4.1, §2.4.2)", () => {
     expect(calls.map((call) => call.url)).toEqual([`${BASE}/payment/card/start`, `${BASE}/operation/status`]);
     expect(calls[0]!.init.body).toBe(buildSavedCardChargeBody(CHARGE, { posSignature: POS, now: NOW }));
     expect(calls[1]!.init.body).toBe(buildStatusBody({ orderId: ORDER, providerPaymentId: "7654321" }, POS));
+  });
+
+  it("posts a refund to the credit route (30 s): NETOPIA's payment id and the amount, and nothing else", async () => {
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    const { fetch, calls } = scripted(() => json(REFUNDED), () => json(REFUNDED));
+    const payments = client(fetch);
+    await payments.refund!(REFUND);
+    expect(timeouts).toHaveBeenLastCalledWith(NETOPIA_TIMEOUTS_MS.refund);
+    expect(calls[0]!.url).toBe(`${BASE}/operation/credit`);
+    expect(calls[0]!.init).toMatchObject({ method: "POST", redirect: "manual" });
+    expect(calls[0]!.init.headers).toEqual({ authorization: API_KEY, "content-type": "application/json", accept: "application/json" });
+    expect(calls[0]!.init.body).toBe('{"ntpID":"7654321","amount":24.2}');
+    expect(calls[0]!.init.body).toBe(buildCreditBody(REFUND));
+    await payments.refund!({ ...REFUND, amountMicros: 12_100_000 });
+    expect(calls[1]!.init.body).toBe('{"ntpID":"7654321","amount":12.1}');
+    expect(String(calls[1]!.init.body)).not.toContain(POS);
+  });
+
+  it("sends no refund whose payment id or amount cannot be one", async () => {
+    const { fetch, calls } = scripted();
+    for (const amountMicros of [0, -10_000, 5_000, 1.5, Number.NaN]) {
+      expect(await codeOf(client(fetch).refund!({ ...REFUND, amountMicros })), String(amountMicros)).toBe("PAYMENT_CONFIGURATION_REFUSED:amount");
+    }
+    expect(await codeOf(client(fetch).refund!({ ...REFUND, providerPaymentId: "" }))).toBe("PAYMENT_CONFIGURATION_REFUSED:ntpID");
+    expect(await codeOf(client(fetch).refund!({ ...REFUND, providerPaymentId: "12 34" }))).toBe("PAYMENT_CONFIGURATION_REFUSED:ntpID");
+    expect(calls).toHaveLength(0);
   });
 
   it("sends nothing when the payer or the amount is refused before the call", async () => {
@@ -190,10 +230,11 @@ describe("N3 — the error table (spec §2.3)", () => {
   ];
   const NOTHING_SENT = new Set(["PAYMENT_PROVIDER_UNAVAILABLE", "PAYMENT_CREDENTIALS_REFUSED", "PAYMENT_CONFIGURATION_REFUSED"]);
 
-  it("maps every failure of a write (start and charge) to its code, after exactly one request", async () => {
+  it("maps every failure of a write (start, charge and refund) to its code, after exactly one request", async () => {
     for (const [label, answer, code] of TABLE) {
       for (const run of [(payments: ReturnType<typeof client>) => payments.startHostedPayment(START),
-        (payments: ReturnType<typeof client>) => payments.chargeSavedCard(CHARGE)]) {
+        (payments: ReturnType<typeof client>) => payments.chargeSavedCard(CHARGE),
+        (payments: ReturnType<typeof client>) => payments.refund!(REFUND)]) {
         const { fetch, calls } = scripted(answer);
         let caught: unknown = null;
         try { await run(client(fetch)); } catch (error) { caught = error; }
@@ -225,6 +266,62 @@ describe("N3 — the error table (spec §2.3)", () => {
       expect(text).not.toContain("ana@example.test");
     }
     expect((error as { cause?: unknown }).cause).toBeUndefined();
+  });
+});
+
+describe("N3 — a refund's answer (spec §2.12.3)", () => {
+  it("returns the payment as NETOPIA's answer shows it once the refund is made", async () => {
+    const { fetch } = scripted(() => json(REFUNDED));
+    const report = await client(fetch).refund!(REFUND);
+    expect(report).toMatchObject({
+      orderId: ORDER, providerPaymentId: "7654321", state: "REFUNDED", providerStatus: "8", amountMicros: 24_200_000, currency: "USD",
+      savedCard: null, declineCode: null
+    });
+    // NETOPIA's time has no zone, so the caller uses its own clock.
+    expect(report.occurredAt).toBeNull();
+    // A partial refund: the answer names the part given back, with the same status.
+    const part = scripted(() => json({ ...REFUNDED, payment: { ...REFUNDED.payment, amount: 12.1 } }));
+    expect(await client(part.fetch).refund!({ ...REFUND, amountMicros: 12_100_000 })).toMatchObject({ state: "REFUNDED", amountMicros: 12_100_000 });
+  });
+
+  it("reads the sandbox's two recorded refusals: HTTP 400 for a refund it will not make, 103 for a payment it does not hold", async () => {
+    const refused = scripted(() => json({ code: "400", message: "general error. Please try again latter." }, 400));
+    expect(await codeOf(client(refused.fetch).refund!(REFUND))).toBe("PAYMENT_CONFIGURATION_REFUSED:400");
+    const unknown = scripted(() => json(REFUND_OF_UNKNOWN_PAYMENT));
+    expect(await codeOf(client(unknown.fetch).refund!({ ...REFUND, providerPaymentId: "999999999" }))).toBe("PAYMENT_CONFIGURATION_REFUSED:103");
+  });
+
+  it("reads NETOPIA's own refusal as a refusal with its code: nothing went back, and nothing is retried", async () => {
+    for (const code of ["99", "32", "404", "12"]) {
+      const { fetch, calls } = scripted(() => json({ error: { code, message: "refused, with words we never keep" } }));
+      let caught: unknown = null;
+      try { await client(fetch).refund!(REFUND); } catch (error) { caught = error; }
+      expect((caught as TypedDomainError).code, code).toBe(`PAYMENT_CONFIGURATION_REFUSED:${code}`);
+      expect((caught as TypedDomainError).message, code).not.toContain("words");
+      expect(paymentNothingSent(caught), code).toBe(true);
+      expect(calls, code).toHaveLength(1);
+    }
+    // A refusal that still carries the payment is a refusal all the same.
+    const { fetch } = scripted(() => json({ ...REFUNDED, error: { code: "99", message: "no" } }));
+    expect(await codeOf(client(fetch).refund!(REFUND))).toBe("PAYMENT_CONFIGURATION_REFUSED:99");
+  });
+
+  it("treats an answer that does not say the refund was made as invalid, so its caller looks before any second call", async () => {
+    const cases: ReadonlyArray<readonly [string, unknown, string]> = [
+      ["no payment", { error: { code: "00", message: "Approved" } }, "PAYMENT_RESPONSE_INVALID:payment"],
+      ["an empty object", {}, "PAYMENT_RESPONSE_INVALID:payment"],
+      ["a payment without a status", { payment: { ntpID: "7654321" } }, "PAYMENT_RESPONSE_INVALID:payment"],
+      ["another payment's id", { ...REFUNDED, payment: { ...REFUNDED.payment, ntpID: "1111111" } }, "PAYMENT_RESPONSE_INVALID:ntpID"],
+      ["a status that is not one", { ...REFUNDED, payment: { ...REFUNDED.payment, status: 0 } }, "PAYMENT_RESPONSE_INVALID:status"],
+      ["an error that is not an object", { ...REFUNDED, error: "no" }, "PAYMENT_RESPONSE_INVALID:error"]
+    ];
+    for (const [label, body, code] of cases) {
+      const { fetch } = scripted(() => json(body));
+      let caught: unknown = null;
+      try { await client(fetch).refund!(REFUND); } catch (error) { caught = error; }
+      expect((caught as TypedDomainError).code, label).toBe(code);
+      expect(paymentNothingSent(caught), label).toBe(false);
+    }
   });
 });
 

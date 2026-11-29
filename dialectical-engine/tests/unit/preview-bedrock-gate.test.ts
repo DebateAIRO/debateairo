@@ -2,15 +2,23 @@
  * The app side of the Amazon Bedrock gate. OpenAI's GPT-6 Luna, served by Amazon through its United States route, is a
  * reviewed row keyed by its provider (parity with the gate's own file); the config names the Bedrock gate's socket; the
  * guarded fetch routes by the exact URL to that gate only and sends only the body that gate accepts (the answer limit
- * as `max_completion_tokens`); the gateway and the discovery probe build that body; and the providers page counts the
- * host as Amazon.
+ * as `max_completion_tokens`); the gateway and the discovery probe build that body. Amazon refuses OpenAI's models for
+ * our account, so the row is marked `notServedToUs`: it stays, with its reference and price, but no new settings version
+ * may seat it, check-version names a version that does, and the providers page leaves Amazon out.
  */
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  previewLineUpPolicyFromValue, previewLineUpPolicyRow, settingsGateNotServedToUsCodes, settingsGatePartnerServedCodes,
+  settingsSeatableModels
+} from "@debateai/register";
 import {
   OpenAICompatibleProviderGateway, PREVIEW_BEDROCK_BASE_URL, PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL, PREVIEW_CALL_TIER_LIMITS,
   PREVIEW_GATE_SOCKET_KEYS, PREVIEW_MODEL_ROWS, PREVIEW_MODEL_ROWS_BY_PROVIDER, PREVIEW_PROVIDER_NAMES, PREVIEW_PROVIDER_SOCKET_KEYS,
-  PREVIEW_REVIEWED_PROVIDER_REFS, assertPreviewProviderTargets, assertPreviewRoleTargets, createPreviewGuardedFetch,
+  PREVIEW_REVIEWED_PROVIDER_REFS, assertPreviewLineUpSeatable, assertPreviewProviderTargets, assertPreviewRoleTargets,
+  composePreviewProviderTestConfig, createPreviewGuardedFetch, previewModelSeatable, previewModelUnseatableReason,
+  previewNotServedToUsSeatRefs, previewPartnerServedSeatRefs, resolvePreviewLineUp,
   observeProviderTarget, parsePreviewEnvironmentConfig, parsePreviewLineUp, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets,
   previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewNanoUsdText, previewOutputTokensMember, previewProbeControls,
   previewProviderSocket, previewRefsAreReviewedSet, previewReservationNanoUsd, previewTargetGatewayControls, previewTargetJsonRow,
@@ -197,13 +205,16 @@ describe("the Luna target is checked against its row, and older reviewed sets ke
   ])("refuses a Luna target with %s", (_name, change) => {
     expect(() => assertPreviewProviderTargets(parse(SIX), targets(PREVIEW_REVIEWED_PROVIDER_REFS, change))).toThrow();
   });
-  it("the providers page counts the host as Amazon, the company that receives the text", () => {
-    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["amazon", "anthropic", "deepinfra", "nanogpt"]);
+  it("the providers page leaves Amazon out: its one model is declared, but no settings version can seat it", () => {
+    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["anthropic", "deepinfra", "nanogpt"]);
     expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF))))
       .toEqual(["anthropic", "deepinfra", "nanogpt"]);
+    expect(providerCompaniesOfTargets(targets([LUNA_REF]))).toEqual([]);
   });
-  it("the Register's Amazon entry holds the facts and the wording the owner approved", () => {
+  it("the Register's Amazon entry holds the facts and the wording the owner approved, for the day Amazon serves the model", () => {
     expect(providerRegister(["amazon"])[0]).toBe(AMAZON_BEDROCK_PROVIDER);
+    // With no answer from the API the page lists every reviewed company but Amazon.
+    expect(providerRegister(null)).not.toContain(AMAZON_BEDROCK_PROVIDER);
     expect(AMAZON_BEDROCK_PROVIDER).toMatchObject({ key: "amazon", provider: "Amazon (OpenAI models)",
       entity: "Amazon Web Services EMEA SARL", homeCountryKey: "legal.providers.luxembourg", locationKey: "legal.providers.unitedStates",
       retentionKey: "legal.providers.retentionAmazon", zeroRetention: "no", training: "no", basisKey: "legal.providers.basisAmazon",
@@ -366,5 +377,85 @@ describe("Luna's gateway, through the guarded fetch, sends the body its gate acc
     const body = JSON.parse(executions.bedrock![0]!.requestBody);
     expect(body).toMatchObject({ model: LUNA, max_completion_tokens: 8192, reasoning_effort: "high" });
     expect(Object.hasOwn(body, "max_tokens")).toBe(false);
+  });
+});
+
+const LUNA_NANOGPT = "openai/gpt-6-luna";
+const LUNA_NANOGPT_REF = "preview:gpt-6-luna-nanogpt";
+const QWEN_REF = "preview:qwen-3-8-flash";
+
+describe("Amazon does not serve GPT-6 Luna to our account: no new settings version may seat its row", () => {
+  const WITH_LUNA = Object.freeze({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, HAIKU, LUNA], thinking_levels: null });
+  const WITH_NANOGPT_LUNA = Object.freeze({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, HAIKU, LUNA_NANOGPT],
+    thinking_levels: null });
+  /** A sealed previewLineUpPolicy value, as a code from before the mark could have sealed it. */
+  const sealedValue = (lineUp: typeof WITH_LUNA) => ({ kind: "PREVIEW_LINE_UP_POLICY", free_model_ids: [...lineUp.free_model_ids],
+    premium_model_ids: [...lineUp.premium_model_ids], thinking_levels: null });
+
+  it("the row carries its own mark, keeps its reference and price, and is the only row that does", () => {
+    expect(PREVIEW_MODEL_ROWS.filter(row => row.notServedToUs === true).map(row => row.model)).toEqual([LUNA]);
+    expect(previewModelRow(LUNA)).toMatchObject({ notServedToUs: true, inputUsdPerM: "0.138", outputUsdPerM: "0.55" });
+    expect(previewModelRow(LUNA)?.partnerServed).toBeUndefined();
+    expect(previewModelRowForRef(LUNA_REF)?.model).toBe(LUNA);
+    expect([previewModelSeatable(LUNA), previewModelUnseatableReason(LUNA)]).toEqual([false, "not_served_to_us"]);
+    expect([previewModelSeatable(LUNA_NANOGPT), previewModelUnseatableReason(LUNA_NANOGPT)]).toEqual([true, null]);
+    expect(previewModelUnseatableReason(QWEN)).toBe("partner_served");
+    expect(previewModelUnseatableReason("vendor/Unknown-1")).toBeNull();
+  });
+
+  it("sealing refuses a line-up that seats it, in its own words, the free list first; NanoGPT's Luna seals", () => {
+    expect(() => assertPreviewLineUpSeatable(WITH_LUNA)).toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us");
+    expect(() => assertPreviewLineUpSeatable({ free_model_ids: [LUNA, GLM], premium_model_ids: [LUNA, GLM] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:not_served_to_us");
+    expect(() => previewLineUpPolicyRow(parsePreviewLineUp(WITH_LUNA), "test")).toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us");
+    // Both Lunas in one line-up: refused, so a line-up seats at most one of the two, NanoGPT's.
+    expect(() => assertPreviewLineUpSeatable({ ...WITH_NANOGPT_LUNA, premium_model_ids: [...WITH_NANOGPT_LUNA.premium_model_ids, LUNA] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us");
+    expect(() => assertPreviewLineUpSeatable(WITH_NANOGPT_LUNA)).not.toThrow();
+    const row = previewLineUpPolicyRow(parsePreviewLineUp(WITH_NANOGPT_LUNA), "test");
+    expect(previewLineUpPolicyFromValue(JSON.parse(row.valueJsonText))).toEqual(WITH_NANOGPT_LUNA);
+    // A roster is named by its first model that may not be seated, so Qwen's code stays its own.
+    expect(() => assertPreviewLineUpSeatable({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [QWEN, LUNA, GLM] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:partner_served");
+    expect(() => assertPreviewLineUpSeatable({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [LUNA, QWEN, GLM] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us");
+  });
+
+  it("an answer seat on it is named in its own words, never as partner-served", () => {
+    const refs = ["preview:fixture-a", LUNA_REF, QWEN_REF, LUNA_REF, LUNA_NANOGPT_REF];
+    expect(previewNotServedToUsSeatRefs(refs)).toEqual([LUNA_REF]);
+    expect(previewPartnerServedSeatRefs(refs)).toEqual([QWEN_REF]);
+    expect(previewNotServedToUsSeatRefs(["preview:fixture-a", LUNA_NANOGPT_REF, "preview:never"])).toEqual([]);
+  });
+
+  it("reading a sealed version that seats it still works, so a debate admitted on it would finish", () => {
+    expect(previewLineUpPolicyFromValue(sealedValue(WITH_LUNA))).toEqual(WITH_LUNA);
+    expect(parsePreviewLineUp(WITH_LUNA)).toEqual(WITH_LUNA);
+    const preview = parsePreviewEnvironmentConfig(JSON.stringify({ ...BASE, anthropic_budget_socket: ANTHROPIC_SOCKET,
+      bedrock_budget_socket: BEDROCK_SOCKET }));
+    expect(resolvePreviewLineUp({ preview, row: parsePreviewLineUp(WITH_LUNA), isSiteVersion: false })?.premium_model_ids).toContain(LUNA);
+    expect(composePreviewProviderTestConfig(preview!.gate, parsePreviewLineUp(WITH_LUNA)).premium_model_ids).toContain(LUNA);
+  });
+
+  it("check-version's condition 6 names a version that seats it, in a list or a seat, apart from Qwen's code", () => {
+    const declaredModels = [GLM, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_NANOGPT];
+    const seatable = (lineUp: typeof WITH_LUNA, seatRefs: readonly string[]) => settingsSeatableModels({ lineUp, seatRefs, declaredModels });
+    const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash"];
+    expect(settingsGateNotServedToUsCodes({ seatable: seatable(WITH_LUNA, SEATS) })).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    expect(settingsGatePartnerServedCodes({ seatable: seatable(WITH_LUNA, SEATS) })).toEqual([]);
+    expect(settingsGateNotServedToUsCodes({ seatable: seatable(WITH_NANOGPT_LUNA, ["preview:fixture-a", LUNA_REF]) }))
+      .toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    expect(settingsGateNotServedToUsCodes({ seatable: seatable(WITH_NANOGPT_LUNA, SEATS) })).toEqual([]);
+    const both = { ...WITH_NANOGPT_LUNA, premium_model_ids: [...WITH_NANOGPT_LUNA.premium_model_ids, QWEN, LUNA] };
+    expect(settingsGatePartnerServedCodes({ seatable: seatable(both, SEATS) })).toEqual([`SETTINGS_GATE_PARTNER_SERVED:${QWEN}`]);
+    expect(settingsGateNotServedToUsCodes({ seatable: seatable(both, SEATS) })).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    // An unreviewed model or ref is SETTINGS_GATE_UNREVIEWED's.
+    expect(settingsGateNotServedToUsCodes({ seatable: ["unreviewed-ref:preview:never", "vendor/Dropped-1", GLM] })).toEqual([]);
+  });
+
+  it("is a step of the runner half of the check", () => {
+    const source = readFileSync(resolve(process.cwd(), "apps/runner/src/settings-check.ts"), "utf8");
+    expect(source).toContain('name: "gate-models-not-served-to-us"');
+    expect(source).toContain("settingsGateNotServedToUsCodes({ seatable: (await seatableOf()).seatable })");
   });
 });

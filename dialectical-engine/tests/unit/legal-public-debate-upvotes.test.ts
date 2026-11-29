@@ -53,7 +53,8 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
     const publishing = paragraphs("TERMS", "en", 9);
     expect(publishing[AT.terms - 1]!.startsWith("**Reports by anyone.**")).toBe(true);
     expect(publishing[AT.terms + 1]!.startsWith("**After the author leaves.**")).toBe(true);
-    expect(paragraphs("TERMS", "en", 14).at(-1)!.startsWith(ENGLISH.termsSummary)).toBe(true);
+    // A newer summary may come before it; the upvotes summary stays, once, right before 1.1's.
+    expect(paragraphs("TERMS", "en", 14).at(-1)!.split(ENGLISH.termsSummary)).toHaveLength(2);
   });
 
   it.each(CODES.map((code) => [code]))("%s: the same rows and the same paragraph at the same places, named the same way", (code) => {

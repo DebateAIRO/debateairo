@@ -4367,9 +4367,9 @@ in full what each payment made after that moment still holds. That is what is du
    cannot take money back from that payment: it refuses it and writes nothing.
 2. **Then run the command** with two amounts: the amount the site refunds on the other payments (`--refund`, `0.00`
    when nothing is due there), and the amount you just refunded in NETOPIA's admin for this withdrawal (`--dashboard`,
-   `0.00` when none). The site records both, and the person's confirmation email (M8) names their sum. While
-   NETOPIA's refund call is not in use, the part the site refunds (`--refund`) comes to you too, as O2_REFUND_DUE:
-   make it as **A refund handed to you**, below, says.
+   `0.00` when none). The site records both, and the person's confirmation email (M8) names their sum. The site
+   sends the part it refunds (`--refund`) to NETOPIA itself; only if it cannot does that part come to you, as
+   **A refund handed to you**, below, says.
 
 ```sh
 # Paste the owner reference and press Enter; then the amount the site refunds (for example 12.10, or 0.00) and press Enter; then the amount you refunded in NETOPIA's admin (for example 5.00, or 0.00) and press Enter.
@@ -4378,9 +4378,29 @@ read -r OWNER_REF && read -r REFUND && read -r DASHBOARD && systemd-run --pipe -
 
 A withdrawal is settled once. Running the command a second time for the same withdrawal is refused.
 
-**A refund handed to you.** NETOPIA has not yet confirmed its refund call for our account, so every refund the site
-owes (a withdrawal, a card from a blocked country, a second payment, an upgrade that can no longer be given) is made by
-you in NETOPIA's admin. The site emails you at once (O2_REFUND_DUE, "A refund to make in NETOPIA's admin") with
+**A refund handed to you.** The site sends every refund it owes (a withdrawal, a card from a blocked country, a second
+payment, an upgrade that can no longer be given) to NETOPIA itself, through NETOPIA's refund call (its "credit"
+operation), the whole payment or a part of it. When NETOPIA says yes, the site records the refund from that answer and
+sends the person's email (M8 or M11) and the credit note by itself: you do nothing. A refund comes to you only when the
+site could not finish it:
+- NETOPIA could not be reached (or limited our calls), or refused our key, on all six tries (about 15 hours: after 1
+  minute, 5 minutes, 30 minutes, 2 hours and 12 hours). Nothing was sent, and the site stops trying.
+- NETOPIA refused the refund itself: the site does not try again (the `billing.refund.refused` row, below). You get
+  O2 at once, whose reason code names NETOPIA's own code (`PAYMENT_CONFIGURATION_REFUSED:<code>`).
+- The outcome stayed unknown: a partial refund whose earlier call may have gone through, while NETOPIA does not show
+  it, is never sent twice (the `billing.refund.outcome_unknown` row, below), and you get O2 at once; a whole refund is
+  tried again, and you get O2 if every try ends that way.
+
+**Proven in NETOPIA's sandbox on 29 November 2026.** One payment was given back whole and one in two parts through
+the call. NETOPIA answered each with "approved" (code `00`), the amount that went back and status 8; the status read
+then shows 8 after a part as after the whole, with the payment's own amount, so only the call's own answer names what
+went back. A refund of more than the payment still holds, and a second refund of a payment already given back, are
+refused (HTTP 400); a payment number NETOPIA does not hold is refused with code 103. The scrubbed answers are in
+`tests/fixtures/netopia-credit/`. Not seen yet: the call on the live system, a refund of a payment at status 5, and
+whether NETOPIA sends a message after a refund made through the call (the site does not depend on it).
+
+In the first case the site emails you (O2_REFUND_DUE, "A refund to make in NETOPIA's admin"; it opens by saying the
+site could not send the refund to NETOPIA, and names the last failure's code) with
 the reason, our charge reference, NETOPIA's payment number, the exact amount and currency, whether it is the whole
 payment, for a withdrawal the date the law requires it by (14 days after the person withdrew), and the command that
 records it (needed for a part of a payment): run as given, it only shows what it would record; run again with
@@ -4395,6 +4415,9 @@ If not, refund exactly the amount the email names, on that payment, in one refun
 site itself as soon as NETOPIA reports it: the person's email (M8 or M11) and the credit note follow by themselves.
 A part of a payment is recorded only when you run the command from the email with `--confirm` added at the end,
 because NETOPIA has not said whether it reports the amount of a partial refund.
+An O2 for a refund NETOPIA refused, or whose outcome stayed unknown, is settled the same way: look at the payment in
+NETOPIA's admin first, refund its amount there only if no such refund is shown, and record a part of a payment with
+the command below (the O2 carries no command; use its charge reference and amount).
 The command shows first what it will record and what the person will read, and records nothing:
 
 ```sh
@@ -4421,7 +4444,9 @@ if you made the refund before the dispute arrived, run the command again with `-
 check `REGISTER_VERSION`, §14.4), `BILLING_REFUND_DONE_FAILED` (the command could not finish; run it again later, and
 if it repeats tell whoever runs the server). Until a refund is recorded, the daily owner job emails you a reminder
 (O2_REFUND_REMINDER) on the day it becomes due, then every third day, and every day from three days before a
-withdrawal's deadline.
+withdrawal's deadline. The reminder lists only refunds the site has stopped working on (handed to you, or ended
+without the refund); one the site is still sending to NETOPIA is never listed, so you never refund by hand beside a
+call that is still being tried.
 
 **A first order stuck after a refused payment.** NETOPIA may report a first payment as paid although it is not the
 order's own: another amount or currency (`PAYMENT_AMOUNT_MISMATCH`), or another customer (`PAYMENT_CUSTOMER_MISMATCH`).
@@ -4527,11 +4552,11 @@ signals that matter:
 | `"event":"billing.outbox.alert_failed"`, with `kind` and `code` | A job died (the `billing.outbox.dead` line just before it) but the owner's email about it, O3, could not be queued, usually because the database did not answer. The job stays dead, and the owner summary still lists it. | Print the summary now (**The tax summary**, above) to see the line, and settle it as **An invoice, a credit note or an email that was never sent** says. If it repeats, check the database. |
 | `"event":"billing.outbox.settle_failed"`, with `kind`, `outcome` and `attempts` | A job ran, but its result could not be saved (usually the database connection was lost). The job runs again after 5 minutes, so an email may arrive twice. | One: nothing. Many, or the same kind again and again: check the database, and report it if the database is fine. |
 | `"event":"billing.outbox.other_system"`, with `kind` and `code` `OTHER_PAYMENT_SYSTEM` | A queued job belongs to another payment system (NETOPIA's sandbox or live, or the previous card processor) than the one this host uses, so it was stopped before any call or price quote: a refund, an invoice, a credit note or a payment check whose payment was taken in the other system, or a renewal notice (`RENEWAL_NOTICE`) of a plan of the other system, or is a job kind only the previous card processor queued. Normally this happens only on a host that went from the sandbox to live (above), or with a job the previous card processor left. A `billing.outbox.dead` line with the same code follows. For a refund you also get O2, saying nothing was sent and nothing is owed on this host, and the owner summary lists it as `REFUND_OTHER_SYSTEM`. | Nothing to do on this host, whatever the kind. For a refund: if it was a real customer's payment in the other system, refund it in that system's admin; a sandbox test payment needs nothing. |
-| `"event":"billing.refund.refused"`, with `reason` | NETOPIA refused a refund the site asked for (`reason` says what it was for, for example `WITHDRAWAL`). This comes only once NETOPIA's refund call is in use; until then every refund is handed to you. The refund job stops (a `billing.outbox.dead` line with `PAYMENT_CONFIGURATION_REFUSED` follows), and you get O2 at once. The money is still owed. | **A refund handed to you**, above: settle it in NETOPIA's admin, by its deadline for a withdrawal. |
-| `"event":"billing.refund.outcome_unknown"`, with `reason` | A partial refund whose earlier attempt may already have moved the money (its call was cut off, or got no clear answer), while NETOPIA does not show it as made (only once NETOPIA's refund call is in use). The site never sends it twice: the job stops (`REFUND_OUTCOME_UNKNOWN`), and you get O2 at once. | **A refund handed to you**, above: look at that payment in NETOPIA's admin first, and refund only if no such refund is there. |
+| `"event":"billing.refund.refused"`, with `reason` | NETOPIA refused a refund the site asked for through its refund call (`reason` says what it was for, for example `WITHDRAWAL`). The refund job stops at once, with no retry (a `billing.outbox.dead` line with `PAYMENT_CONFIGURATION_REFUSED` follows), and you get O2 at once, whose reason code names NETOPIA's own code (`PAYMENT_CONFIGURATION_REFUSED:<code>`). The money is still owed. | **A refund handed to you**, above: settle it in NETOPIA's admin, by its deadline for a withdrawal. |
+| `"event":"billing.refund.outcome_unknown"`, with `reason` | A partial refund whose earlier attempt may already have moved the money (its call was cut off, or got no clear answer), while NETOPIA does not show it as made. The site never sends it twice: the job stops (`REFUND_OUTCOME_UNKNOWN`), and you get O2 at once. | **A refund handed to you**, above: look at that payment in NETOPIA's admin first, and refund only if no such refund is there. |
 | `"event":"billing.refund.dead"`, with `count` | Once a day, the money check counts the refund jobs that stopped for good with no refund recorded since, whatever their code. Not every one is owed: `REFUND_NOT_REQUESTED` and `REFUND_CHARGE_MISSING` (no request of ours backs the job, or it names a charge we do not have) and `OTHER_PAYMENT_SYSTEM` (a payment of another payment system) owe nothing on this host; `REFUND_PAYLOAD_INVALID` (a job whose payload cannot be read, so nothing was sent) is listed with the first two, without the reason the job claims, and whoever runs the server checks that charge's own refund requests (one never refunded is still owed); `REFUND_OUTCOME_UNKNOWN` is checked in NETOPIA's admin first; every other code is still owed. The owner summary lists each one under "Payments to check by hand in NETOPIA's admin", by the summary's own names: `REFUND_REFUSED` (still owed), `REFUND_OUTCOME_UNKNOWN`, `REFUND_NOT_REQUESTED` (which covers `REFUND_CHARGE_MISSING` and `REFUND_PAYLOAD_INVALID` too) and `REFUND_OTHER_SYSTEM`. | Print the summary (**The tax summary**, above) and settle each line as its name says, and as **A refund handed to you**, above, describes. |
-| `"event":"billing.refund.owner_due"`, with `reason` | A refund was handed to you (O2_REFUND_DUE), as every refund is until NETOPIA confirms its refund call. | **A refund handed to you**, above. |
-| `"event":"billing.refund.seen_partial"`, with `reason` | NETOPIA reported a refund on a payment whose open refund is only a part of it, so the site does not record it from the status. | Record it with `pnpm billing:refund-done` (**A refund handed to you**, above), once you have made exactly the refund the email names. |
+| `"event":"billing.refund.owner_due"`, with `reason` | A refund was handed to you (O2_REFUND_DUE): the site could not send it to NETOPIA on any of its six tries (NETOPIA could not be reached, limited our calls, or refused our key), so it stopped trying. | **A refund handed to you**, above. |
+| `"event":"billing.refund.seen_partial"`, with `reason` | NETOPIA reported a refund on a payment whose open refund is only a part of it, so the site does not record it from the status. A partial refund the site sent itself is recorded from the call's own answer and never comes here. | Record it with `pnpm billing:refund-done` (**A refund handed to you**, above), once you have made exactly the refund the email names. |
 | `"event":"billing.refund.held_by_chargeback"`, with `reason` | A dispute (a chargeback) arrived on a NETOPIA payment for which a refund to the person was still open, or a refund to the person was asked for on a NETOPIA payment already under a dispute (`reason` says what the refund was for). The person's bank is taking the money back, so the site holds that refund while the dispute lasts: it leaves the O2_REFUND_REMINDER emails, and `pnpm billing:refund-done` refuses it (`BILLING_REFUND_DONE_HELD_BY_CHARGEBACK`). You got O3 `REFUND_HELD_BY_CHARGEBACK` once for that payment. | Do not refund it in NETOPIA's admin. If the dispute ends for us, record that with `pnpm billing:dispute --outcome won`, and the refund comes back into the reminder; if it ends for the person, nothing is left to refund. If you had already refunded it before the dispute, record that refund with `pnpm billing:refund-done … --despite-chargeback`: run it as **A refund handed to you**, above, shows (`systemd-run` with the API's `EnvironmentFile`), with `--despite-chargeback` after `--confirm`. |
 | `"event":"billing.payment.credentials_refused"`, with `operation` | NETOPIA refused our API key (`operation` says on what: `checkout`, `upgrade`, `card_check`, `verify`, `reconcile`, `charge`, `status` or `refund`). NETOPIA processed nothing, so nothing is counted as failed straight away, and the work is tried again, but not for ever. A renewal whose charge is refused this way is kept, as in a NETOPIA outage, for up to 3 days past its due time (a payment retry: 24 hours), and you get O3 at once. New checkouts fail while it lasts. | At once: run the check command (§14.2); it says whether NETOPIA accepts the key. A revoked or replaced key, or a sandbox key beside the live address (or the reverse): run the setup's NETOPIA section with `--replace netopia` and restart `debateai-api`; the open work then goes on by itself. Fixing the key within that time (3 days past a renewal's due time, 24 hours after a payment retry's call) keeps every renewal. |
 | `"event":"billing.payment.answer_rejected"`, with `operation` | NETOPIA answered in a shape the site cannot read (`operation` says on what), so the site took no decision from it and tries again on the call's own schedule. | Report it at once with the operation: NETOPIA's answers may have changed shape. |
@@ -4834,14 +4859,14 @@ systemctl restart debateai-api@$label
    - The "we couldn't take the payment" emails (M5a–c) and the move to Free (M6) are proven by the fake stack in step 6.
 4. **Withdraw.** On a fresh test account (the United States again), pay for Plus, then in Settings press Withdraw within
    14 days and then **Confirm withdrawal**. No password or authenticator code is asked (the owner's ruling of 4 November 2026).
-   - Expect the acknowledgement email (M8_RECEIVED), the Free plan, and your own email O2_REFUND_DUE with the amount.
-     The amount is the whole payment, and the email says so ("This is the whole payment."). A withdrawal gives back
-     the price times the share of the plan's credit not used (the owner's decision of 16 November 2026; the days gone
-     by do not count), and on this host's moved clock no credit is counted as used, even if the account ran a debate.
-   - Refund exactly that amount on that payment in NETOPIA's sandbox admin, in one refund. A whole refund is recorded
-     by the site itself once NETOPIA reports it: expect the refund email (M8) with no command run. If M8 has not come
-     after 15 minutes, record the refund yourself with `pnpm billing:refund-done` (**A refund handed to you**, §14.8),
-     which takes the whole amount too, and then expect M8. Write down which of the two recorded it.
+   - Expect the acknowledgement email (M8_RECEIVED) and the Free plan. The refund is the whole payment: a withdrawal
+     gives back the price times the share of the plan's credit not used (the owner's decision of 16 November 2026; the
+     days gone by do not count), and on this host's moved clock no credit is counted as used, even if the account ran
+     a debate.
+   - The site sends that refund to NETOPIA's sandbox itself: expect the refund email (M8) with no command run, and no
+     O2_REFUND_DUE. Check in NETOPIA's sandbox admin that the payment shows one refund of the whole amount. If an
+     O2_REFUND_DUE or an O2 comes instead, settle it as **A refund handed to you** (§14.8) says, and write down its
+     code.
 5. **Cancel through the emailed link.** On another test account (the United States again), pay for Plus first: a cancel
    link is sent only for a plan that is paid and not cancelled yet. Then open `/cancel` signed out and enter the
    account's email.

@@ -64,7 +64,11 @@ export interface CardPayments {
   startHostedPayment(i: HostedPaymentStart): Promise<HostedPaymentStarted>;
   chargeSavedCard(i: SavedCardCharge): Promise<PaymentReport>;
   status(i: Readonly<{ orderId: string; providerPaymentId: string | null }>): Promise<PaymentReport | "NO_SUCH_ORDER">;
-  /** Absent until NETOPIA confirms its refund call (N-10). RefundDesk then hands refunds to the owner (§2.12). */
+  /**
+   * Gives `amountMicros` of a paid payment back, the whole of it or a part (NETOPIA's credit operation, §2.12.3). It
+   * returns only when the provider said the refund was made; its report is the payment as that answer shows it. A port
+   * without it hands every refund to the owner (§2.12.2).
+   */
   refund?(i: Readonly<{ orderId: string; providerPaymentId: string; amountMicros: number }>): Promise<PaymentReport>;
 }
 

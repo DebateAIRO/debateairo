@@ -13,9 +13,9 @@ import {
   OpenAICompatibleProviderGateway, PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL, PREVIEW_CALL_TIER_LIMITS, PREVIEW_GATE_SOCKET_KEYS,
   PREVIEW_MODEL_ROWS, PREVIEW_MODEL_ROWS_BY_PROVIDER, PREVIEW_NANOGPT_BASE_URL, PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL,
   PREVIEW_PROVIDER_NAMES, PREVIEW_PROVIDER_SOCKET_KEYS, PREVIEW_REVIEWED_PROVIDER_REFS, PROVIDER_CONTENT_LENGTH_EXCEEDED,
-  ProviderContentUnacceptedError, assertPreviewProviderTargets, assertPreviewRoleTargets, createPreviewGuardedFetch,
+  ProviderContentUnacceptedError, assertPreviewLineUpSeatable, assertPreviewProviderTargets, assertPreviewRoleTargets, createPreviewGuardedFetch,
   observeProviderTarget, parsePreviewEnvironmentConfig, parsePreviewLineUp, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets,
-  previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewNanoUsdText, previewOutputTokensMember, previewProbeControls,
+  previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewModelSeatable, previewNanoUsdText, previewOutputTokensMember, previewProbeControls,
   previewProviderSocket, previewRefsAreReviewedSet, previewReservationNanoUsd, previewRostersHonourMakerRule, previewTargetChargePrice,
   previewTargetGatewayControls, previewTargetJsonRow, previewVendorPrices, providerCompaniesOfTargets, providerTargetGatewayControls,
   providerTargetPrice, readRecordedProviderReply, withPreviewProviderCallPolicy,
@@ -128,8 +128,8 @@ describe("the NanoGPT row equals its parity file and keeps the per-call caps", (
       inputUsdPerM: fixtureFile.reservation.upper_input_usd_per_m, outputUsdPerM: fixtureFile.reservation.upper_output_usd_per_m,
       inputNanoUsdPerToken: 250n, outputNanoUsdPerToken: 750n });
     // The hold price already covers a cache write, so the row has no separate cache-write price and no vendor price steps.
-    expect([luna.cacheWriteInputUsdPerM, luna.sampling, luna.partnerServed, previewVendorPrices(luna)])
-      .toEqual([undefined, undefined, undefined, undefined]);
+    expect([luna.cacheWriteInputUsdPerM, luna.sampling, luna.partnerServed, luna.notServedToUs, previewVendorPrices(luna)])
+      .toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(() => previewReservationNanoUsd(luna, 100, { cacheWrite: true })).toThrow("PREVIEW_MODEL_ROW_CANNOT_CACHE");
     expect(luna.defaultEffort).toBe("high");
     expect([...luna.effortsByStrength]).toEqual(["high", "medium", "low", "none"]);
@@ -180,6 +180,14 @@ describe("the NanoGPT row equals its parity file and keeps the per-call caps", (
     expect(previewRostersHonourMakerRule([LUNA, LUNA_BEDROCK], [GLM, DEEPSEEK])).toBe(false);
     expect(previewRostersHonourMakerRule([LUNA, LUNA_BEDROCK, GLM], [GLM, DEEPSEEK])).toBe(true);
     expect(parsePreviewRosterFlag(JSON.stringify({ free: [LUNA, LUNA_BEDROCK], premium: [GLM, DEEPSEEK] }))).toBeUndefined();
+  });
+  it("a new line-up may seat NanoGPT's Luna, and never Amazon's, so it seats at most one of the two", () => {
+    expect([previewModelSeatable(LUNA), previewModelSeatable(LUNA_BEDROCK)]).toEqual([true, false]);
+    // Qwen is left out: its own mark (partnerServed) keeps it out of new line-ups.
+    const seatable = [GLM, DEEPSEEK, MIMO, HAIKU, LUNA];
+    expect(() => assertPreviewLineUpSeatable({ free_model_ids: seatable, premium_model_ids: seatable })).not.toThrow();
+    expect(() => assertPreviewLineUpSeatable({ free_model_ids: seatable, premium_model_ids: [...seatable, LUNA_BEDROCK] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us");
   });
 });
 
@@ -262,15 +270,17 @@ describe("the NanoGPT target is checked against its row, and older reviewed sets
   ])("refuses a NanoGPT Luna target with %s", (_name, change) => {
     expect(() => assertPreviewProviderTargets(parse(CONFIG), targets(PREVIEW_REVIEWED_PROVIDER_REFS, change))).toThrow();
   });
-  it("the providers page counts the host as NanoGPT, the company that receives the text", () => {
-    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["amazon", "anthropic", "deepinfra", "nanogpt"]);
+  it("the providers page counts the host as NanoGPT, the company that receives the text, and Amazon not at all", () => {
+    // Amazon's Luna is declared but no settings version can seat it (notServedToUs), so it names no company.
+    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["anthropic", "deepinfra", "nanogpt"]);
     expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF))))
-      .toEqual(["amazon", "anthropic", "deepinfra"]);
+      .toEqual(["anthropic", "deepinfra"]);
     expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_BEDROCK_REF))))
       .toEqual(["anthropic", "deepinfra", "nanogpt"]);
   });
   it("the Register's NanoGPT entry holds the facts known so far, and says what is declared but not confirmed", () => {
     expect(providerRegister(["nanogpt"])[0]).toBe(NANOGPT_PROVIDER);
+    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "nanogpt", "perplexity", "support"]);
     expect(providerRegister(["amazon", "nanogpt", "deepinfra"]).map(entry => entry.key).slice(0, 3)).toEqual(["deepinfra", "amazon", "nanogpt"]);
     expect(NANOGPT_PROVIDER).toMatchObject({ key: "nanogpt", provider: "NanoGPT (OpenAI models)", models: "GPT-6 Luna (OpenAI)",
       entity: "NanoGPT LLC", homeCountryKey: "legal.providers.unitedStates", locationKey: "legal.providers.locationNanoGpt",

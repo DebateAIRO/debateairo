@@ -40,6 +40,12 @@ const QWEN_REF = "preview:qwen-3-8-flash";
  * the legal texts naming it, first; adding one takes it out of every new line-up.
  */
 const PARTNER_SERVED_MODELS = Object.freeze([QWEN]);
+/**
+ * The models whose provider does not serve them to our account (`notServedToUs`): Amazon's GPT-6 Luna. They are not
+ * seatable either, under a code of their own (tests/unit/preview-bedrock-gate.test.ts); taking one off this list needs the
+ * legal texts and the Register to name its provider for it again first.
+ */
+const NOT_SERVED_TO_US_MODELS = Object.freeze(["us.openai.gpt-6-luna"]);
 /** The line-up the live site runs once Qwen is out: GLM and DeepSeek on Free; GLM, DeepSeek, MiMo and Haiku on Premium. */
 const WITHOUT_QWEN = Object.freeze({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, MIMO, HAIKU], thinking_levels: null });
 /** The line-up the site ran before: the same with Qwen on Premium. */
@@ -52,9 +58,11 @@ const GATE = Object.freeze({ deployment: "v3-preview", requested_thinking_level:
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock" });
 
 describe("the partner-served mark on the preview rows", () => {
-  it("marks exactly the pinned partner-served models; every other reviewed row may be seated", () => {
+  it("marks exactly the pinned partner-served models; every reviewed row with neither mark may be seated", () => {
     expect(PREVIEW_MODEL_ROWS.filter((row) => row.partnerServed === true).map((row) => row.model)).toEqual(PARTNER_SERVED_MODELS);
-    for (const row of PREVIEW_MODEL_ROWS) expect(previewModelSeatable(row.model), row.model).toBe(!PARTNER_SERVED_MODELS.includes(row.model));
+    expect(PREVIEW_MODEL_ROWS.filter((row) => row.notServedToUs === true).map((row) => row.model)).toEqual(NOT_SERVED_TO_US_MODELS);
+    const unseatable = [...PARTNER_SERVED_MODELS, ...NOT_SERVED_TO_US_MODELS];
+    for (const row of PREVIEW_MODEL_ROWS) expect(previewModelSeatable(row.model), row.model).toBe(!unseatable.includes(row.model));
     expect(previewModelSeatable("vendor/Unknown-1")).toBe(false);
     expect(previewModelSeatable(undefined)).toBe(false);
   });

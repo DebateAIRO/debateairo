@@ -11,6 +11,15 @@ How a call works: the website (API) and the runner ask the gate for each Luna ca
 gate sets aside the most the call can cost from today's Amazon pot, makes the call, records what it really cost, and
 answers. If anything about a call is unclear, the gate stops ("halts") until root opens it again with `activate`.
 
+**Not in use now.** Amazon refuses OpenAI's models for the site's AWS account, so Luna reaches the site through
+NanoGPT instead (README-nanogpt.md). This gate stays installed, and Luna's Amazon row and this gate's socket stay in the
+server's settings, but the app refuses to seat Amazon's Luna in a line-up, and the AI providers page does not list
+Amazon. So the steps of "Switch it on" below cannot be done while that holds: a line-up that names Amazon's Luna is
+refused (`PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_served_to_us` when it is planned, and
+`SETTINGS_GATE_NOT_SERVED_TO_US:us.openai.gpt-6-luna` when it is checked). To bring Amazon back, in this order:
+first the Privacy Policy, the Terms and the Provider Register name Amazon again; then a reviewed code change lets the
+app seat Amazon's Luna again; then "Switch it on". The rest of this guide stays as it is for that day.
+
 Each gate has its own key, pot, records, socket and service. The other gates keep theirs. Two things change for them at
 this upload: they get this release's gate code ("New code for every gate"), and their units are re-installed so that
 they hide the Amazon key folder (install step 3a, BEFORE the Amazon key is put in).
@@ -439,7 +448,7 @@ is switched on for users.
 Luna's own day (the release guide's piece 4): any day after the upload, never during one. Do the steps in this order.
 Luna joins the debates only at the last step (6), and only after all of these: the step-8 probe has passed twice
 (each field shows its "Good" value), **and** the Privacy Policy and the Terms on the site name Amazon Web Services
-(the AI providers page lists it by itself, as soon as the server's settings name its address), **and**, when any
+(the AI providers page lists it once the app seats Amazon's Luna again: "Not in use now"), **and**, when any
 account outside the team exists by then, the Privacy Policy section 14 notice has gone out (by e-mail and in the
 product, naming Amazon and what it will receive) and its time to object has passed (the upload guide's section "The
 providers page"). An account outside the team is an account of anyone other than the owner and the team. The owner's
@@ -513,7 +522,7 @@ upload that brings it" (`deploy/preview-release/v1/README.md`) adds them to the 
 
 **6. The line-up, by a settings activation** (no upload, no restart): a new line-up file with
 `us.openai.gpt-6-luna` added to `free_model_ids` and `premium_model_ids` (the owner's choice: both plans, as a
-sixth AI), then the plan, the publish, the check, the owner's fresh yes and the activation
+sixth AI; refused while the app refuses to seat Amazon's Luna, "Not in use now"), then the plan, the publish, the check, the owner's fresh yes and the activation
 (`deploy/preview-release/v1/README.md`, "The line-up, the thinking levels and the answer seats", part "A model that is
 not switched on at its gate yet": step 1 there is this gate's work above, step 2 is the activation). The activation
 refuses while this gate does not switch Luna on, and while any gate runs other gate code than the release's. Luna's

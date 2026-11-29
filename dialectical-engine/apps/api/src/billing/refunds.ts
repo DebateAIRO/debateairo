@@ -60,9 +60,6 @@ const PROVIDER_REASONS: ReadonlySet<string> = new Set(["PROVIDER_REFUND", "PROVI
 const CARD_CHECK_REASONS: ReadonlySet<string> = new Set<RequestedRefundReason>([
   "CARD_CHECK_RELEASE", "CARD_CHECK_REFUSED", "CARD_CHECK_DEFERRED", "CARD_CHECK_NOT_LIVE"
 ]);
-/** How often a job keeps coming back once the failure schedule is spent, while nothing could be sent. */
-const KEEP_TRYING_MS = 12 * 3_600_000;
-
 const dead = (code: string): OutboxOutcome => Object.freeze({ kind: "DEAD" as const, code });
 
 /** What rows of `kind` refunded from the paid transaction `transactionId` (P1a's target: `refundTarget`). */
@@ -295,12 +292,49 @@ const ON_HOST = "systemd-run --pipe --wait --collect --uid=debateai-api --gid=de
   + " --property=EnvironmentFile=/etc/debateai/api.env --working-directory=/opt/debateai/dialectical-engine /usr/bin/pnpm";
 
 /**
- * Any owner command (`billing:check`, `billing:invoice --charge …`) as README §14.8 runs it on the host. Every text
- * that reaches the owner (an email, an O3's steps, a command's printed next step) names its commands this way: a bare
- * `pnpm billing:…` in a root shell has none of the API's settings and stops at its missing DATABASE_URL.
+ * The same owner command on the server that runs dezbatere.ro (deploy/preview-auth-dev/v1/MAIN-SITE.md): that server
+ * has no /etc/debateai/api.env and no /opt/debateai/dialectical-engine, and each upload has its own folder and settings
+ * file, so §14.8's line cannot run there. The guide's own way does: its names file (section 3.0) finds the current
+ * release, and its `RUNAPI` runs one billing tool as the API's user with the API's settings. `"$@"` hands every word
+ * after `RUNAPI` to the tool, so a flag added at the end of the line (`--confirm`) still reaches it.
  */
-export function hostCommand(command: string): string {
-  return `${ON_HOST} ${command}`;
+const ON_MAIN_SITE = "bash -euo pipefail -c '. /root/preview-archive/main-site/names.sh; RUNAPI \"$@\"' RUNAPI";
+
+/** Where each release of that server lives (`deploy/preview-auth-dev/v1/launch-plan.mjs`'s release root). */
+const MAIN_SITE_RELEASES = "/opt/debateai-v3-preview/releases/";
+
+/** The tool file behind each `pnpm billing:…` name (package.json's scripts; `RUNAPI` takes the file, not the name). */
+export const BILLING_TOOL_FILES: Readonly<Record<string, string>> = Object.freeze({
+  "billing:dispute": "apps/api/src/billing/dispute-cli.ts",
+  "billing:tax-summary": "apps/api/src/billing/tax-summary-cli.ts",
+  "billing:efactura-status": "apps/api/src/billing/efactura-status-cli.ts",
+  "billing:invoice": "apps/api/src/billing/invoice-cli.ts",
+  "billing:withdraw": "apps/api/src/billing/withdraw-cli.ts",
+  "billing:refund-done": "apps/api/src/billing/refund-done-cli.ts",
+  "billing:order-end": "apps/api/src/billing/order-end-cli.ts",
+  "billing:check": "apps/api/src/billing/check-cli.ts",
+  "billing:renewal-resume": "apps/api/src/billing/renewal-resume-cli.ts"
+});
+
+/** Which of the two server layouts a process runs in, from the folder it was started in. */
+export function hostLayoutOf(workingDirectory: string): "RUNBOOK" | "MAIN_SITE" {
+  return workingDirectory.startsWith(MAIN_SITE_RELEASES) ? "MAIN_SITE" : "RUNBOOK";
+}
+
+/**
+ * Any owner command (`billing:check`, `billing:invoice --charge …`) as it runs on the host this process runs on:
+ * README §14.8's form, or the main site's (`ON_MAIN_SITE`) when the process was started from one of that server's
+ * release folders. Every text that reaches the owner (an email, an O3's steps, a command's printed next step) names its
+ * commands this way: a bare `pnpm billing:…` in a root shell has none of the API's settings and stops at its missing
+ * DATABASE_URL.
+ */
+export function hostCommand(command: string, layout: "RUNBOOK" | "MAIN_SITE" = hostLayoutOf(process.cwd())): string {
+  if (layout === "RUNBOOK") return `${ON_HOST} ${command}`;
+  const space = command.indexOf(" ");
+  const name = space < 0 ? command : command.slice(0, space);
+  const file = BILLING_TOOL_FILES[name];
+  if (file === undefined) throw new TypeError("BILLING_HOST_COMMAND_UNKNOWN");
+  return `${ON_MAIN_SITE} ${file}${space < 0 ? "" : command.slice(space)}`;
 }
 
 /**
@@ -427,17 +461,18 @@ function intentOfJob(job: OutboxJob): RefundIntent | null {
 
 /** Skeleton §1 rule 2: what a NETOPIA refund needs. */
 export type NetopiaRefundDeps = Readonly<{
-  /** `refund` is absent until NETOPIA confirms its refund call (N-10): the owner mode (§2.12.2). */
+  /** With `refund` the site sends each refund itself (§2.12.3); a port without it hands every refund to the owner (§2.12.2). */
   payments: Pick<CardPayments, "status" | "refund">;
   paymentEnvironment: PaymentEnvironment;
-  /** The reminder's once-a-day check. */
-  jobs: Pick<BillingJobQueries, "outboxJobExists">;
+  /** The reminder's once-a-day check, and whether a refund's own job is still to run (`remindOwnerRefunds`). */
+  jobs: Pick<BillingJobQueries, "outboxJobExists" | "jobWaiting">;
 }>;
 
 /**
  * R-32: THE refund executor. Every refund we make (a refused card, a duplicate plan, a withdrawal, a card-check
  * release) is an intent written in the caller's transaction plus a PAYMENT_REFUND job (N14); the job moves the money
- * (for now, hands it to the owner), looks before any second call (A4c) and writes REFUNDED with the reason's follow-up.
+ * (NETOPIA's credit call; by the owner's hand when that cannot be sent), looks before any second call (A4c) and writes
+ * REFUNDED with the reason's follow-up.
  * It never cancels an order (A4d).
  */
 export class RefundDesk {
@@ -532,7 +567,7 @@ export class RefundDesk {
    * carries no deadline ("M8 follows by itself" would be false). Neither carries a reason: no recorded request was
    * checked, so it is only the job's claim.
    */
-  private async deadLetter(intent: RefundIntent, code: string, now: Date): Promise<OutboxOutcome> {
+  private async deadLetter(intent: RefundIntent, code: string, now: Date, shownCode: string = code): Promise<OutboxOutcome> {
     const notRequested = code === "REFUND_NOT_REQUESTED" || code === "REFUND_CHARGE_MISSING";
     const otherSystem = otherSystemCode(code);
     const real = !notRequested && !otherSystem;
@@ -545,7 +580,7 @@ export class RefundDesk {
     await this.deps.repository.withTransaction((client) => enqueueEmail(this.deps.repository, client, {
       template: "O2", recipient: { kind: "OWNER" }, dedupeRef,
       params: {
-        chargeRef: intent.chargeId, refundAmount: microsToDecimal(intent.amountMicros), reasonCode: code,
+        chargeRef: intent.chargeId, refundAmount: microsToDecimal(intent.amountMicros), reasonCode: shownCode,
         ...(refunded === null ? {} : { currency: refunded.currency }),
         notRequested: notRequested ? "true" : "false",
         ...(otherSystem ? { otherSystem: "true" } : {}),
@@ -601,18 +636,20 @@ export class RefundDesk {
   }
 
   /**
-   * The failure schedule; once it is spent, a job whose failures proved nothing was sent keeps coming back every 12
-   * hours instead of dying (D5 5i: an outage or a revoked key is never the person's loss). Any other spent schedule
-   * is a dead end, and the owner is emailed (Q-5) with `code`. `retryCode` is what the worker keeps as the job's stage
-   * for the next attempt when it differs from `code`: a failed lookup keeps the not-sent stage of the last call.
+   * The failure schedule (about 15 hours of tries). Once it is spent, a refund whose failures proved nothing was sent
+   * (NETOPIA could not be reached, or refused our key) is handed to the owner to make by hand (`handToOwner`): an
+   * outage or a revoked key is never the person's loss, and a withdrawal's refund has a legal deadline. Any other spent
+   * schedule is a dead end, and the owner is emailed (Q-5) with `code`. `retryCode` is what the worker keeps as the
+   * job's stage for the next attempt when it differs from `code`: a failed lookup keeps the not-sent stage of the last
+   * call.
    */
   private async again(
-    job: OutboxJob, intent: RefundIntent, now: Date, code: string, keepTrying: boolean, retryCode: string | null = null
+    job: OutboxJob, intent: RefundIntent, charge: ChargeWithEvents, now: Date, code: string, nothingSent: boolean,
+    retryCode: string | null = null
   ): Promise<OutboxOutcome> {
-    const scheduled = failureRetryAt(job.attempts, now);
-    const retryAt = scheduled ?? (keepTrying ? new Date(now.getTime() + KEEP_TRYING_MS) : null);
-    if (retryAt === null) return this.deadLetter(intent, code, now);
-    return Object.freeze({ kind: "RETRY" as const, code: retryCode ?? code, retryAt });
+    const retryAt = failureRetryAt(job.attempts, now);
+    if (retryAt !== null) return Object.freeze({ kind: "RETRY" as const, code: retryCode ?? code, retryAt });
+    return nothingSent ? this.handToOwner(job, intent, charge, now, code) : this.deadLetter(intent, code, now);
   }
 
   /** What follows a refund we made: the person's email (`refundMailOf`), or the credit note for a charge that was invoiced. */
@@ -755,12 +792,25 @@ export class RefundDesk {
       return DONE;
     }
     if (openOwnRequest(charge, intent.transactionId)?.openMicros === 0) return DONE;
-    // N15b (ruling PR-41), owner mode: a request on a payment already under a dispute is held, not handed to the owner
-    // (no OWNER_REFUND_DUE, no O2_REFUND_DUE); the owner gets the O3 instead. The request stays open: a dispute won
-    // brings it into O2_REFUND_REMINDER. The API mode checks the same after its look-first (`netopiaApiRefund`).
+    // N15b (ruling PR-41), a port without a refund call: a request on a payment already under a dispute is held, not
+    // handed to the owner (no OWNER_REFUND_DUE, no O2_REFUND_DUE); the owner gets the O3 instead. The request stays
+    // open: a dispute won brings it into O2_REFUND_REMINDER. The API mode checks the same after its look-first
+    // (`netopiaApiRefund`).
     if (netopia.payments.refund === undefined && heldByChargeback(charge, intent.transactionId)) return this.refundHeld(intent, charge, now);
     if (netopia.payments.refund !== undefined) return this.netopiaApiRefund(job, intent, charge, now);
-    // §2.12.2 item 1: the owner refunds in NETOPIA's admin. The open REFUND_REQUESTED is what stays open.
+    return this.handToOwner(job, intent, charge, now, null);
+  }
+
+  /**
+   * Spec §2.12.2 item 1: the owner makes this refund in NETOPIA's admin. The job ends here with the stage
+   * OWNER_REFUND_DUE and the owner's O2_REFUND_DUE; the open REFUND_REQUESTED is what stays open, and the reminder lists
+   * it from now on. `failureCode`: why the site could not send the refund itself (the API mode's spent schedule); null
+   * for a port that has no refund call.
+   */
+  private async handToOwner(
+    job: OutboxJob, intent: RefundIntent, charge: ChargeWithEvents, now: Date, failureCode: string | null
+  ): Promise<OutboxOutcome> {
+    const netopia = this.deps.netopia;
     if (!await this.deps.jobs.markJobStage(job, "OWNER_REFUND_DUE")) return claimLost(now);
     const deadline = await this.withdrawalDeadlineOf(intent);
     const whole = wholePaymentOpen(charge, { intent, openMicros: intent.amountMicros });
@@ -770,6 +820,7 @@ export class RefundDesk {
         chargeRef: intent.chargeId, paymentRef: intent.transactionId, refundAmount: microsToDecimal(intent.amountMicros),
         currency: charge.currency, refundReason: intent.reason, whole: whole ? "true" : "false",
         doneCommand: refundDoneCommand(intent.chargeId, intent.amountMicros),
+        ...(failureCode === null ? {} : { reasonCode: failureCode }),
         ...(deadline === null ? {} : { refundDeadline: deadline.toISOString() })
       },
       notBefore: now
@@ -779,8 +830,10 @@ export class RefundDesk {
   }
 
   /**
-   * Spec §2.12.3 (dormant until N-10). A4 (c): after a first attempt, look first: a payment already REFUNDED is recorded,
-   * never refunded again; a partial refund whose last call may have landed is never sent twice (O2).
+   * Spec §2.12.3: the site sends the refund to NETOPIA itself (the credit operation) and records it from that call's
+   * own answer, a whole refund and a partial one alike. A4 (c): after a first attempt, look first: a payment already
+   * REFUNDED is recorded, never refunded again; a partial refund whose last call may have landed is never sent twice
+   * (O2). NETOPIA's own refusal is a dead end with O2; a schedule spent with nothing sent goes to the owner (`again`).
    */
   private async netopiaApiRefund(job: OutboxJob, intent: RefundIntent, charge: ChargeWithEvents, now: Date): Promise<OutboxOutcome> {
     const payments = this.deps.netopia.payments;
@@ -791,7 +844,7 @@ export class RefundDesk {
       try {
         read = await payments.status({ orderId: intent.chargeId, providerPaymentId: intent.transactionId });
       } catch (error) {
-        return this.again(job, intent, now, "REFUND_LOOKUP_UNAVAILABLE", paymentNothingSent(error), keep);
+        return this.again(job, intent, charge, now, "REFUND_LOOKUP_UNAVAILABLE", keep !== null && paymentNothingSent(error), keep);
       }
       if (read !== "NO_SUCH_ORDER" && read.state === "REFUNDED") {
         await this.recordNetopiaRefund(intent, intent.amountMicros, now);
@@ -813,9 +866,10 @@ export class RefundDesk {
       credentialsRefused(this.deps.audit, error, "refund");
       if (code === "PAYMENT_CONFIGURATION_REFUSED") {
         this.deps.audit("billing.refund.refused", { reason: intent.reason });
-        return this.deadLetter(intent, code, now);
+        // The owner's O2 names NETOPIA's own code too (`PAYMENT_CONFIGURATION_REFUSED:<code>`); the job keeps the bare one.
+        return this.deadLetter(intent, code, now, error instanceof TypedDomainError ? error.code : code);
       }
-      return this.again(job, intent, now, code, paymentNothingSent(error));
+      return this.again(job, intent, charge, now, code, paymentNothingSent(error));
     }
     await this.recordNetopiaRefund(intent, intent.amountMicros, now);
     return DONE;
@@ -942,14 +996,18 @@ export class RefundDesk {
   }
 
   /**
-   * Spec §2.12.2 item 3: one O2_REFUND_REMINDER a day listing every open owner refund, when one is due today. "NETOPIA
-   * shows a refund": the charge's latest status read was REFUNDED (§2.12.4) or VOIDED (F2: a payment cancelled in
-   * NETOPIA's admin is money back too). Returns the refunds listed (0: no email).
+   * The open refunds that are the owner's to make, as the reminder lists them: every open request of ours no
+   * charge-back holds, whose job is over (handed to the owner, or ended without the refund). "NETOPIA shows a refund":
+   * the charge's latest status read was REFUNDED (§2.12.4) or VOIDED (F2: a payment cancelled in NETOPIA's admin is
+   * money back too).
    */
-  async remindOwnerRefunds(now: Date): Promise<number> {
+  async ownerRefundLines(): Promise<ReadonlyArray<OwnerRefundLine>> {
     const netopia = this.deps.netopia;
     const lines: OwnerRefundLine[] = [];
     for (const row of await this.deps.repository.openOwnerRefunds(netopia.paymentEnvironment, [...REQUESTED_REASONS])) {
+      // A refund whose job is still to run is not the owner's yet: the site is still sending it to NETOPIA (or has not
+      // handed it over), and a refund made by hand beside it could pay the person twice.
+      if (await netopia.jobs.jobWaiting("PAYMENT_REFUND", `${row.chargeId}:${row.providerPaymentId}`)) continue;
       const intent: RefundIntent = Object.freeze({
         chargeId: row.chargeId, transactionId: row.providerPaymentId, amountMicros: row.requestedMicros, whole: row.whole,
         ownerRef: row.ownerRef, reason: row.reason as RequestedRefundReason
@@ -966,6 +1024,16 @@ export class RefundDesk {
         seenRefunded: last?.outcome === "REFUNDED" || last?.outcome === "VOIDED"
       }));
     }
+    return lines;
+  }
+
+  /**
+   * Spec §2.12.2 item 3: one O2_REFUND_REMINDER a day listing `ownerRefundLines`, when one of them is due today.
+   * Returns the refunds listed (0: no email).
+   */
+  async remindOwnerRefunds(now: Date): Promise<number> {
+    const netopia = this.deps.netopia;
+    const lines = await this.ownerRefundLines();
     if (!lines.some((line) => refundReminderDue(line, now))) return 0;
     const queued = await this.deps.repository.withTransaction((client) => enqueueOnce({ repository: this.deps.repository, jobs: netopia.jobs }, client, emailJob({
       template: "O2_REFUND_REMINDER", recipient: { kind: "OWNER" }, dedupeRef: now.toISOString().slice(0, 10),
