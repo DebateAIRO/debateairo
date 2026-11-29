@@ -17,7 +17,9 @@ import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
 import { investigationReportProjectedMicros } from "./investigation-close-sources.js";
-import { climbFrom, pathUpdateIdOf, writePublicDigLevel, type TreeUpdateSettings } from "./path-climb.js";
+import {
+  DIG_RESULT_RETRY, climbFrom, pathUpdateIdOf, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeUpdateSettings
+} from "./path-climb.js";
 import { digPathsOf, holdDigPassages, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
@@ -37,6 +39,10 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  *  4. ALLOWED and really changed: the climb and the main answer (`climbFrom`), charged to the digger, never walled, on the public ports; the sweep copies each to the page.
  * Every step is worked out from stored rows, each id from the dig and the step, so `advance` run again after a crash walks what is there, free. A contribution that stops anywhere is the
  * sweep's. It never rejects; logs codes and ids only.
+ * A step that fails on our side (the dig's stored input not read yet, every AI's reply unusable, a crash) settles nothing: the contribution stays unsettled and DELAYED, its
+ * passages are kept (0149's rule holds them while it has no row), and the sweep tries it again after a growing wait, re-using every answered call, until its give-up
+ * (path-climb.ts "Nothing final while it can still succeed"). The after-settle branch holds the dig in the in-flight set from before it stores the dig's input, so this
+ * process's sweep never writes the dig's rewrite before that input is there.
  */
 
 const CHECK_SITE = (round: number): string => `CONTRIBUTION_CHECK:CHECKER:${String(round)}`;
@@ -75,36 +81,47 @@ export type PublicTreeRunnerSettings = Readonly<{
    */
   settingsVersionOf?: (runId: string) => number | undefined;
   log: (event: string, detail: Record<string, unknown>) => void;
+  /** The tries of delayed digs in this process, shared with the tree's sweep (path-climb.ts `delayedDigs`). Absent: every pass tries again. */
+  delays?: DelayedDigs;
+  /** How long a delayed dig is tried before its failure is final (default `DIG_RESULT_RETRY.giveUpMs`). */
+  giveUpMs?: number;
+  now?: () => Date;
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
   return Object.freeze({ ports: publicTreePortsOf(settings.pool, digRunId), roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
     log: settings.log, ...(settings.inFlight === undefined ? {} : { inFlight: settings.inFlight }), ...(settings.tokenCount === undefined ? {} : { tokenCount: settings.tokenCount }),
     ...(settings.wait === undefined ? {} : { wait: settings.wait }), ...(settings.contractHash === undefined ? {} : { contractHash: settings.contractHash }),
-    ...(settings.settingsVersionOf === undefined ? {} : { settingsVersionOf: settings.settingsVersionOf }) });
+    ...(settings.settingsVersionOf === undefined ? {} : { settingsVersionOf: settings.settingsVersionOf }),
+    ...(settings.delays === undefined ? {} : { delays: settings.delays }), ...(settings.giveUpMs === undefined ? {} : { giveUpMs: settings.giveUpMs }),
+    ...(settings.now === undefined ? {} : { now: settings.now }) });
 }
 
 type CheckOutcome = Readonly<{ kind: "ALLOW" | "REFUSE" | "UNAVAILABLE" }>;
 
-/** The check's one call, then one of another maker when it fails. The makers the rewrite's checker and its backups are. */
+/**
+ * The check's call, then each other maker in turn while a call fails (the makers the rewrite's checker and its backups are): the first at the checker's site, every later
+ * one at the backup's. Each try of a delayed check asks under a subject of its own and replays what an earlier try was answered.
+ */
 async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, input: Parameters<typeof framedPublicContributionCheck>[0], lease: StepLease): Promise<CheckOutcome> {
   const framed = framedPublicContributionCheck(input);
   const primary = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
   const backups = (settings.roles.backupCandidates ?? []).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef);
-  const backup = backups[0] ?? null;
-  const makers: readonly StoryRoleMaker[] = [...(primary === null ? [] : [primary]), ...(backup === null ? [] : [{ provider: backup.provider, providerRef: backup.providerRef }])];
+  const makers: readonly StoryRoleMaker[] = [...(primary === null ? [] : [primary]), ...backups.map((backup) => ({ provider: backup.provider, providerRef: backup.providerRef }))];
   if (makers.length === 0) return Object.freeze({ kind: "UNAVAILABLE" });
-  const subject = contributionCheckSubjectOf(digRunId);
   const ports = publicTreePortsOf(settings.pool, digRunId);
-  const book = ports.replayBookOf === undefined ? null : await lease(() => ports.replayBookOf!(digRunId, subject)).catch(() => null);
+  const base = contributionCheckSubjectOf(digRunId);
+  const earlier = ports.trySubjectsOf === undefined ? [] : await lease(() => ports.trySubjectsOf!(digRunId, base)).catch(() => []);
+  const subject = trySubjectOf(base, earlier);
+  const book = ports.replayBookOf === undefined ? null : await lease(() => ports.replayBookOf!(digRunId, earlier.length === 0 ? base : earlier)).catch(() => null);
   for (const [at, maker] of makers.entries()) {
     try {
       const classify = (content: string, reply: ModelReplyFacts | undefined): ContentClassification => classifyStructuredArtifact(content, PublicContributionCheckReplySchema, reply);
       const reading = rememberingAcceptedReply(classify);
       const bound = PATH_REWRITE_POLICY.checkerBound;
-      const gateway: ProviderGateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+      const gateway: ProviderGateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       const request: ProviderCallRequest = Object.freeze({
-        runId: digRunId, subjectItemId: subject, callSiteKey: CHECK_SITE(at + 1), role: "EVALUATOR" as const, lane: "story" as const, preferredResponseFormat: "json_object" as const,
+        runId: digRunId, subjectItemId: subject, callSiteKey: CHECK_SITE(Math.min(at + 1, 2)), role: "EVALUATOR" as const, lane: "story" as const, preferredResponseFormat: "json_object" as const,
         bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
         contractHash: settings.contractHash ?? engineContractHash(), providerRef: maker.providerRef, packet: framed.packet, classifyContent: reading.classifyContent,
         buildRepairPacket: (rejected: RejectedProviderContent) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
@@ -172,6 +189,19 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   const outcome = await runCheck(settings, dig, digRunId, { question: dig.question.line, pathBefore: before?.line ?? "", personWrote: dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text),
     line: text.line, summary: text.summary, whatChanged: text.whatChanged, digPaths: text.digPaths }, lease);
   const checkRef = contributionCheckIdOf(digRunId);
+  if (outcome.kind === "UNAVAILABLE") {
+    // No AI could check it: ours. Kept unsettled for a later try, until its give-up since the rewrite was written; the rewrite itself is never written again.
+    const now = (settings.now ?? (() => new Date()))().getTime();
+    const since = Date.parse(own.entry.recorded_at ?? own.entry.taken_at);
+    if (!Number.isFinite(since) || now - since < (settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs)) {
+      const wait = settings.delays?.failed(digRunId, now) ?? null;
+      settings.log("PUBLIC_CONTRIBUTION_CHECK_DELAYED", { runId: digRunId, retryInMs: wait });
+      return;
+    }
+    settings.log("DIG_RESULT_NEEDS_A_PERSON", { runId: digRunId, failureCode: "PUBLIC_CONTRIBUTION_CHECK_UNAVAILABLE", givenUp: true });
+  } else {
+    settings.delays?.cleared(digRunId);
+  }
   if (outcome.kind === "ALLOW") {
     // Task 57p: the passed check notes the version it was charged under (the dig's). A refused or unavailable one settles 0137's row, which
     // notes none (its append-only guard lets only the outcome change; 0169's header).
@@ -200,14 +230,21 @@ export async function advancePublicDig(settings: PublicTreeRunnerSettings, digRu
   const release = settings.inFlight === undefined ? () => undefined : settings.inFlight.begin(digRunId);
   if (release === null) return;
   try {
+    await advanceHeld(settings, digRunId, lease);
+  } finally {
+    release();
+  }
+}
+
+/** `advancePublicDig` for a dig this caller already holds in the in-flight set. Never rejects. */
+async function advanceHeld(settings: PublicTreeRunnerSettings, digRunId: string, lease: StepLease): Promise<void> {
+  try {
     const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(digRunId);
     if (contribution === null) return;
     if (contribution.outcome === null) await rewriteAndCheck(settings, digRunId, contribution, lease);
     else if (contribution.outcome === "ALLOWED") await climbAllowed(settings, digRunId, contribution, lease);
   } catch (error) {
     settings.log("PUBLIC_DIG_NOT_ADVANCED", { runId: digRunId, code: codeOf(error) });
-  } finally {
-    release();
   }
 }
 
@@ -217,18 +254,26 @@ export async function advancePublicDig(settings: PublicTreeRunnerSettings, digRu
  */
 export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () => PathRewriteRunnerSettings): (input: StoryWriteInput, lease: StepLease) => Promise<boolean> {
   return async (input, lease) => {
+    let release: (() => void) | null = null;
     try {
       const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(input.runId);
       if (contribution === null) return false;
+      // Held from before its input is stored: the dig's run is already DONE here, so this process's sweep lists it, and a rewrite written then would find no input.
+      release = settings.inFlight === undefined ? () => undefined : settings.inFlight.begin(input.runId);
       const sources = rewrite();
       const digPaths = await digPathsOf(sources, input, lease);
       await lease(() => withRunContentLease(settings.pool, [input.runId], async () => {
         const sealed = await encryptAttestedContentForRun(settings.pool, input.runId, PUBLIC_DIG_INPUT_CARRIER, input.runId.toLowerCase(), digPathsForStore(digPaths));
         if (sealed !== null) await new PostgresPublicTreeRunnerRepository(settings.pool).recordDigInput(input.runId, input.workItemId, sealed);
       }));
+      if (release === null) {
+        // A sweep got there first: the input is stored now, and a later pass writes the rewrite from it.
+        settings.log("PUBLIC_DIG_ALREADY_RUNNING", { runId: input.runId });
+        return true;
+      }
       holdDigPassages(input.runId, digPaths);
       try {
-        await advancePublicDig(settings, input.runId, lease);
+        await advanceHeld(settings, input.runId, lease);
       } finally {
         releaseRunPassages(input.runId);
       }
@@ -236,6 +281,8 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
     } catch (error) {
       settings.log("PUBLIC_DIG_NOT_STARTED", { runId: input.runId, code: codeOf(error) });
       return true;
+    } finally {
+      release?.();
     }
   };
 }
@@ -388,12 +435,15 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
         await contributions.settleCheck(open.dig_run_id, "UNAVAILABLE", null);
         settled += 1;
       } else {
+        // A delayed dig waits its turn: each try after a failed one comes after a growing wait.
+        if (settings.delays?.due(open.dig_run_id, now.getTime()) === false) continue;
         if (!await digMapped(open.dig_run_id)) continue;
         await advancePublicDig(settings, open.dig_run_id);
         advanced += 1;
       }
     }
     for (const digRunId of await publicTree.readClimbsOwed(limit)) {
+      if (settings.delays?.due(digRunId, now.getTime()) === false) continue;
       if (!await digMapped(digRunId)) continue;
       await advancePublicDig(settings, digRunId);
       climbed += 1;

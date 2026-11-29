@@ -473,9 +473,11 @@ export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string,
 
 /**
  * The book for one claimed work item, read inside the run's content lease (prompts and replies are debate content):
- * every model call the run's earlier copies recorded for it, and every node they saved. Empty on a first claim.
+ * every model call the run's earlier copies recorded for it, and every node they saved. Empty on a first claim. Given
+ * several subjects (a step's earlier tries, path-climb.ts `trySubjectOf`), every call recorded under any of them, in ledger order.
  */
-export async function readReplayBook(pool: Pool, runId: string, workItemId: string): Promise<ReplayBook> {
+export async function readReplayBook(pool: Pool, runId: string, workItemId: string | readonly string[]): Promise<ReplayBook> {
+  const subjects = typeof workItemId === "string" ? [workItemId] : [...workItemId];
   const nodes = await pool.query<{ node_id: string; provenance_ref: string | null }>(
     `SELECT node_id::text, provenance_ref::text FROM core.node WHERE run_id=$1 ORDER BY created_at_seq`, [runId]);
   const rows = await pool.query<{
@@ -498,8 +500,8 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
        FROM ledger.ledger_entry AS entry
        LEFT JOIN ledger.call_prompt AS prompt ON prompt.attempt_id = entry.attempt_id AND prompt.run_id = entry.run_id
        LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref AND artifact.run_id = entry.run_id
-      WHERE entry.run_id=$1 AND entry.subject_item_id=$2 AND entry.action_kind='MODEL_CALL'
-      ORDER BY entry.sequence`, [runId, workItemId]);
+      WHERE entry.run_id=$1 AND entry.subject_item_id = ANY($2::text[]) AND entry.action_kind='MODEL_CALL'
+      ORDER BY entry.sequence`, [runId, subjects]);
   if (rows.rows.length === 0 && nodes.rows.length === 0) return EMPTY_REPLAY_BOOK;
   const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
   try {
@@ -555,4 +557,16 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
   } finally {
     await leased.close();
   }
+}
+
+/**
+ * The subjects a run already has model calls under for a step whose own subject is `base`: `base` itself and its later tries
+ * (`<base>:try-<n>`), so a new try asks under a subject of its own and replays what the earlier ones were answered.
+ */
+export async function readTrySubjects(pool: Pick<Pool, "query">, runId: string, base: string): Promise<readonly string[]> {
+  const rows = await pool.query<{ subject_item_id: string }>(
+    `SELECT DISTINCT entry.subject_item_id FROM ledger.ledger_entry AS entry
+      WHERE entry.run_id=$1 AND entry.action_kind='MODEL_CALL' AND (entry.subject_item_id=$2 OR left(entry.subject_item_id, length($2) + 5) = $2 || ':try-')`,
+    [runId, base]);
+  return Object.freeze(rows.rows.map((row) => row.subject_item_id).filter((subject) => subject === base || /^:try-[1-9][0-9]{0,3}$/u.test(subject.slice(base.length))));
 }

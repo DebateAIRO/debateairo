@@ -10,7 +10,9 @@ import {
   ANSWER_UPDATE_CALL_SITE, PATH_CLIMB_CALL_SITE, answerUpdateCallSiteRole, pathClimbCallSiteRole, pathRewriteCallSiteKey
 } from "@debateai/story";
 import { storyCallScopeAgrees } from "../../apps/runner/src/index.js";
-import { mainAnswerUpdateIdOf, pathReallyChanged, pathUpdateIdOf } from "../../apps/runner/src/path-climb.js";
+import {
+  DIG_RESULT_RETRY, delayedDigs, mainAnswerUpdateIdOf, pathReallyChanged, pathUpdateIdOf, retriableOnOurSide, trySubjectOf
+} from "../../apps/runner/src/path-climb.js";
 
 const LINE = "Partly: a second pier helps at rush hour, not in winter, and costs more than a new bus line would.";
 const SUMMARY = "The dig found winter ridership falls by half, so the pier helps only in the busy months of the year.";
@@ -47,6 +49,41 @@ describe("really changed, decided by code", () => {
     const zh = { line: "第二个码头在高峰时段有帮助但冬天没有帮助而且成本更高", summary: null, fate: "PARTLY_HELD" as const };
     expect(pathReallyChanged(zh, after({ line: `${zh.line}。` }))).toBe(false);
     expect(pathReallyChanged(zh, after({ line: "冬季客流减半所以这个项目不值得继续投入资金" }))).toBe(true);
+  });
+});
+
+describe("a failure on our side is kept for a later try", () => {
+  it("only our own failures a later try may get past; never a money stop, a material too large or an input with no path", () => {
+    for (const code of ["PATH_REWRITE_INPUT_UNREAD", "PATH_REWRITE_PARENT_UNREAD", "PATH_REWRITE_CHECK_UNAVAILABLE", "PATH_REWRITE_TRANSPORT_DEATH",
+      "PATH_REWRITE_WRITE_REJECTED", "PATH_REWRITE_UNEXPECTED_ERROR", "PATH_REWRITE_ROLE_UNAVAILABLE", "MAIN_ANSWER_INPUT_UNREAD", "MAIN_ANSWER_CHECK_UNAVAILABLE",
+      "MAIN_ANSWER_TRANSPORT_DEATH", "MAIN_ANSWER_UNEXPECTED_ERROR"]) expect(retriableOnOurSide(code), code).toBe(true);
+    for (const code of ["PATH_REWRITE_ENVELOPE_EXHAUSTED", "MAIN_ANSWER_ENVELOPE_EXHAUSTED", "PATH_REWRITE_MATERIAL_TOO_LARGE", "MAIN_ANSWER_DOSSIER_TOO_LARGE",
+      "PATH_REWRITE_INPUT_EMPTY", "STORY_CHECK_UNAVAILABLE", "SOMETHING_ELSE"]) expect(retriableOnOurSide(code), code).toBe(false);
+  });
+
+  it("each try after a failed one waits longer, from five minutes doubling to two hours; a try that got through waits for nothing", () => {
+    const book = delayedDigs();
+    const dig = "D1000000-0000-4000-8000-000000000001";
+    expect(book.due(dig, 0)).toBe(true);
+    expect(book.since(dig)).toBeNull();
+    expect(book.failed(dig, 1_000)).toBe(DIG_RESULT_RETRY.firstWaitMs);
+    expect(book.since(dig.toLowerCase())).toBe(1_000);
+    expect(book.due(dig, 1_000 + DIG_RESULT_RETRY.firstWaitMs - 1)).toBe(false);
+    expect(book.due(dig, 1_000 + DIG_RESULT_RETRY.firstWaitMs)).toBe(true);
+    const waits = [2, 3, 4, 5, 6, 7, 8].map((at) => book.failed(dig, at * 60 * 60_000));
+    expect(waits).toEqual([10, 20, 40, 80, 120, 120, 120].map((minutes) => minutes * 60_000));
+    expect(book.since(dig)).toBe(1_000);
+    book.cleared(dig);
+    expect(book.due(dig, 8 * 60 * 60_000)).toBe(true);
+    expect(book.since(dig)).toBeNull();
+    expect(DIG_RESULT_RETRY.giveUpMs).toBe(24 * 60 * 60_000);
+  });
+
+  it("each try has a subject of its own: the step's own first, then its tries in order", () => {
+    const base = "path-climb:9a3c0f6e-0000-5000-8000-000000000001";
+    expect(trySubjectOf(base, [])).toBe(base);
+    expect(trySubjectOf(base, [base])).toBe(`${base}:try-2`);
+    expect(trySubjectOf(base, [base, `${base}:try-2`])).toBe(`${base}:try-3`);
   });
 });
 
