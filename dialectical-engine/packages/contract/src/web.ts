@@ -72,6 +72,8 @@ export const WEB_CONTRACT_LIMITS = Object.freeze({
   /** The points a public contribution lists on one of its dig's paths, and how long one may be. */
   publicPointsMax: 60,
   publicPointMaxChars: 4_000,
+  /** The sources listed under one of a public dig's paths: the extracts its points cite, each once. */
+  publicDigPathSourcesMax: 64,
   /** A public debate's report versions served with it (decisions 13, 16). */
   publicReportsMax: 200
 });
@@ -1037,6 +1039,17 @@ export const AnswerContributionSchema = z.object({
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
 
 /**
+ * One source under a public dig's path: a checked extract of the dig's, exactly as a first debate's point shows it (`WebSourceSchema`; `extract_id`
+ * is the code the points write, "S1-22"), and `cited_by`, the places (from 1) of the path's points that cite it, so a later dig and the report
+ * know which point rests on it.
+ */
+export const PublicDigSourceSchema = z.object({
+  ...WebSourceSchema.shape,
+  cited_by: z.array(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)
+}).strict();
+export type PublicDigSource = z.infer<typeof PublicDigSourceSchema>;
+
+/**
  * A contribution as the public page shows it, on its path, with the date. `contributor` is a pseudonym, or null once the name went (the page
  * says "a contributor"). Every string the public sees is in the HS-S02 lists (apps/api/src/publication-check/material.ts).
  */
@@ -1057,7 +1070,10 @@ export const PublicContributionSchema = z.object({
     position_ref: PositionRefSchema,
     line: z.string().trim().min(1).max(STORY_RUNAWAY_LIMITS.positionLineMaxChars),
     fate: StoryFateSchema,
-    points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax)
+    points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax),
+    // The checked extracts these points cite, by the code the points' text uses ("S1-22"). Codes start again at S1-1 in every dig, so this
+    // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
+    sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional()
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;

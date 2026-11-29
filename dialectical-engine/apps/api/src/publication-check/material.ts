@@ -26,6 +26,9 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
     .map(path => ({ path: `answer.nodes[].sources[].${path}`, kind: "ARGUMENTS" as const })),
   // Decision 13: a contribution's path text, judged with the arguments. Its contributor's pseudonym and date stay out, as the author's do.
   ...["line", "summary", "what_changed[]", "dig_paths[].line", "dig_paths[].points[]"].map(path => ({ path: `contributions[].${path}`, kind: "ARGUMENTS" as const })),
+  // The sources under a dig's path are shown as a first debate's point's are, and judged the same way, with the arguments; the date is excluded.
+  ...["quote", "title", "site", "link", "explanation.text"]
+    .map(path => ({ path: `contributions[].dig_paths[].sources[].${path}`, kind: "ARGUMENTS" as const })),
   ...["sources[].site", "sources[].title", "sources[].quote", "sources[].line", "sources[].link", "paths[].line", "paths[].summary", "paths[].points[].text",
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
     // V4 start step, Task 55b: a path debate's own path keeps the person's words and the verdict on them, judged as a dig's are.
@@ -41,7 +44,7 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
 export function isExcludedTextPath(path: string, schemaType: string): boolean {
   if (schemaType === "enum" || schemaType === "literal") return true;
   if (["public_ref", "published_at", "author_pseudonym", "language", "answer.as_of",
-    "answer.nodes[].sources[].published_on", "contributions[].contributor", "contributions[].contributed_on", "reports[].writer"].includes(path)) return true;
+    "answer.nodes[].sources[].published_on", "contributions[].dig_paths[].sources[].published_on", "contributions[].contributor", "contributions[].contributed_on", "reports[].writer"].includes(path)) return true;
   if (path === "floor" || path.startsWith("floor.") || path === "answer.edges" || path.startsWith("answer.edges[]")) return true;
   const segments = path.split(".").map(segment => segment.replace(/\[\]$/, ""));
   return segments.some(segment => segment === "maker_lineage" || segment === "reviewer_lineage"
