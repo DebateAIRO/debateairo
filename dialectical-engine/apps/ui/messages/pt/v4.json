@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Ler a primeira resposta",
   "v4.public.pathOwnWords": "Escrito por quem perguntou",
   "v4.public.digPaths": "Percursos deste aprofundamento",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Do aprofundamento de {name}",
   "v4.public.digFromGone": "Do aprofundamento de um colaborador",
   "v4.public.digFromAnother": "De outro aprofundamento",

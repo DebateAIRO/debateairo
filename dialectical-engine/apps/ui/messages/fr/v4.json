@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Lire la première réponse",
   "v4.public.pathOwnWords": "Rédigé par la personne qui a posé la question",
   "v4.public.digPaths": "Pistes de cet approfondissement",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Provenant de l’approfondissement de {name}",
   "v4.public.digFromGone": "Provenant de l’approfondissement d’un contributeur",
   "v4.public.digFromAnother": "Provenant d’un autre approfondissement",

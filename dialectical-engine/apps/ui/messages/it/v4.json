@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Leggi la prima risposta",
   "v4.public.pathOwnWords": "Scritto da chi ha fatto la domanda",
   "v4.public.digPaths": "Percorsi di questo approfondimento",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Dall’approfondimento di {name}",
   "v4.public.digFromGone": "Dall’approfondimento di un collaboratore",
   "v4.public.digFromAnother": "Da un altro approfondimento",

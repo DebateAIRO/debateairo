@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Citiți primul răspuns",
   "v4.public.pathOwnWords": "În cuvintele persoanei care a întrebat",
   "v4.public.digPaths": "Căile acestei aprofundări",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Din aprofundarea făcută de {name}",
   "v4.public.digFromGone": "Din aprofundarea unui contribuitor",
   "v4.public.digFromAnother": "Din altă aprofundare",

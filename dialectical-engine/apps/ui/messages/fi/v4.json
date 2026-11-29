@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Lue ensimmäinen vastaus",
   "v4.public.pathOwnWords": "Kysyjän itse kirjoittama",
   "v4.public.digPaths": "Tämän syväluotauksen polut",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Käyttäjän {name} syväluotauksesta",
   "v4.public.digFromGone": "Osallistujan syväluotauksesta",
   "v4.public.digFromAnother": "Toisesta syväluotauksesta",

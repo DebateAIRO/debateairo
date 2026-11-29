@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Lasīt pirmo atbildi",
   "v4.public.pathOwnWords": "Uzrakstījis jautājuma uzdevējs",
   "v4.public.digPaths": "Šīs iedziļināšanās ceļi",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "No iedziļināšanās, ko veica {name}",
   "v4.public.digFromGone": "No kāda līdzautora iedziļināšanās",
   "v4.public.digFromAnother": "No citas iedziļināšanās",

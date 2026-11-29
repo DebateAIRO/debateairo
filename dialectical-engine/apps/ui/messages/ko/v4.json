@@ -725,6 +725,7 @@
   "v4.public.firstAnswer": "첫 답변 읽기",
   "v4.public.pathOwnWords": "질문한 사람이 직접 씀",
   "v4.public.digPaths": "이 파고들기에서 나온 경로",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "{name} 님의 파고들기에서",
   "v4.public.digFromGone": "기여자의 파고들기에서",
   "v4.public.digFromAnother": "다른 파고들기에서",

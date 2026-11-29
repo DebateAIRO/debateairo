@@ -192,10 +192,12 @@ describe("what the public page shows", () => {
     const update = host!.querySelector("[data-public-main-update]")!.textContent!;
     expect(update).toContain("Better service first, and free fares for those who need them");
     expect(update).toContain("The answer was updated on 28 October 2026.");
-    // Outside the first answer, the first headline is not what is read first: the update leads the answer card.
+    // Outside the first answer, the first headline is not what is read first: the update leads the answer card, as text (it is paragraphs,
+    // not a headline), under its section's own heading.
     const card = host!.querySelector("[data-public-answer]")!;
-    expect(card.querySelector(".pd-ansH")!.textContent).toContain("Better service first, and free fares");
-    expect(card.querySelector(".pd-ansH")!.closest(".publicFirstAnswer")).toBeNull();
+    expect(card.querySelector(".pd-ansH")).toBeNull();
+    expect(card.querySelector("[data-public-main-update] p.lead")!.textContent).toContain("Better service first, and free fares");
+    expect(card.querySelector("[data-public-main-update] h2")!.textContent).toBe(V4["v4.mainAnswer.title"]);
   });
 
   it("a page nobody changed reads as it did, with no update and no first-answer link", async () => {
@@ -533,7 +535,8 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     const under = host!.querySelector("[data-public-dig-paths]")!;
-    await click(under.querySelector<HTMLButtonElement>("button")!);
+    // The first button that is not a fold's (the dig path's raw arguments are folded above its dig box).
+    await click(under.querySelector<HTMLButtonElement>("button:not(.foldH)")!);
     await write(under.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("button[data-public-dig-start]")!);
     await undoRunsOut();

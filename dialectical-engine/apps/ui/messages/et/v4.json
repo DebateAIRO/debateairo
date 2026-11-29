@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Lugege esimest vastust",
   "v4.public.pathOwnWords": "Kirjutanud küsimuse esitaja",
   "v4.public.digPaths": "Selle süvauuringu suunad",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Kasutaja {name} süvauuringust",
   "v4.public.digFromGone": "Kaasautori süvauuringust",
   "v4.public.digFromAnother": "Teisest süvauuringust",

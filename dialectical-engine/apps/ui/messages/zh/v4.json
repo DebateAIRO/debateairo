@@ -725,6 +725,7 @@
   "v4.public.firstAnswer": "阅读第一个答案",
   "v4.public.pathOwnWords": "由提问者撰写",
   "v4.public.digPaths": "来自这次深挖的路径",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "来自 {name} 的深挖",
   "v4.public.digFromGone": "来自一位贡献者的深挖",
   "v4.public.digFromAnother": "来自另一次深挖",

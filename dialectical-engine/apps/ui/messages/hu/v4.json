@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Az első válasz elolvasása",
   "v4.public.pathOwnWords": "A kérdést feltevő személy írta",
   "v4.public.digPaths": "A vizsgálat útvonalai",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "{name} vizsgálatából",
   "v4.public.digFromGone": "Egy közreműködő vizsgálatából",
   "v4.public.digFromAnother": "Egy másik vizsgálatból",

@@ -604,7 +604,15 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
       {path.summary === null ? null : <p dir="auto" data-ai-generated="true">{path.summary}</p>}
       {changed.map((line, at) => <p key={at} className="sm t2" dir="auto" data-ai-generated="true">{line}</p>)}
       {path.additions.map((addition, at) => <Addition key={at} addition={addition} catalog={catalog} locale={locale} />)}
-      {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true">{point}</p>)}
+      {/* A dig path's arguments as the AIs wrote them, unedited (they may carry source codes and quotes in other languages): folded,
+          under the path's own line, which says what they came to. */}
+      {path.points.length === 0 ? null : (
+        <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")}>
+          <div className="stack g4" data-public-dig-points>
+            {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true">{point}</p>)}
+          </div>
+        </Fold>
+      )}
       {digs.map((dig, at) => (
         <div key={dig.ref ?? at} className="stack g4" data-public-dig-paths={depth === 0 ? "" : "deeper"}
           {...(dig.ref === null ? {} : { id: publicDigAnchor(dig.ref), tabIndex: -1 })}>
@@ -629,6 +637,10 @@ function PublicReport({ report, catalog, locale }: Readonly<{ report: PublicRepo
   const { story } = report;
   const sourcesId = useId();
   const ai = { "data-ai-generated": "true" as const, dir: "auto" as const };
+  // The report's whole answer, a paragraph to each blank line the AIs left in it.
+  const whole = report.answer.segments
+    .flatMap((segment) => segment.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0))
+    .map((paragraph, at) => <p key={at} className="t2" {...ai}>{paragraph}</p>);
   return (
     <article className="tray" data-version={report.report_version}>
       <div className="panel lg stack g24">
@@ -640,9 +652,23 @@ function PublicReport({ report, catalog, locale }: Readonly<{ report: PublicRepo
         <dl className="kv pd-kv">
           <dt>{t(catalog, "v4.investigation.heading.answer")}</dt>
           <dd>
-            {/* N14 (approved): no story this time; the report's whole answer stands in. */}
-            {story !== null ? <p className="q" {...ai}>{story.short_answer}</p> : <p className="t2" role="status">{t(catalog, "v4.investigation.noStory")}</p>}
-            {report.answer.segments.map((segment, at) => <p key={at} className="t2" {...ai}>{segment}</p>)}
+            {/* The short answer, with the whole answer one click away (the whole answer opens with the short answer's own sentences, so
+                both open would say them twice). N14 (approved): no story this time; the report's whole answer stands in, open. */}
+            {story !== null ? (
+              <>
+                <p className="q" {...ai}>{story.short_answer}</p>
+                {whole.length > 0 ? (
+                  <Fold className="pd-mini" head={t(catalog, "v4.answerCard.readWhole")}>
+                    <div className="stack g8" data-public-report-whole>{whole}</div>
+                  </Fold>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p className="t2" role="status">{t(catalog, "v4.investigation.noStory")}</p>
+                {whole}
+              </>
+            )}
           </dd>
           {story === null ? null : (
             <>

@@ -745,6 +745,7 @@
   "v4.public.firstAnswer": "Pročitajte prvi odgovor",
   "v4.public.pathOwnWords": "Napisala osoba koja je postavila pitanje",
   "v4.public.digPaths": "Pravci iz ovog produbljivanja",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "Iz produbljivanja: {name}",
   "v4.public.digFromGone": "Iz produbljivanja suradnika",
   "v4.public.digFromAnother": "Iz drugog produbljivanja",

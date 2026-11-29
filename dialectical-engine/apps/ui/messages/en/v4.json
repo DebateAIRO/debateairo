@@ -735,6 +735,7 @@
   "v4.public.firstAnswer": "Read the first answer",
   "v4.public.pathOwnWords": "Written by the person who asked",
   "v4.public.digPaths": "Paths from this dig",
+  "v4.public.digPoints": "The AIs' arguments, word for word",
   "v4.public.digFrom": "From {name}'s dig",
   "v4.public.digFromGone": "From a contributor's dig",
   "v4.public.digFromAnother": "From another dig",
