@@ -15,6 +15,7 @@ import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
  * (the public page's read) stay debateai_runtime's, which the API's roles inherit.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
+export * from "./dig-attempts.js";
 
 /** What seals the runner's copy of the public page, the carrier the API and the runner both name. */
 export const PUBLIC_MATERIAL_CARRIER = "identity.public_material" as const;
@@ -148,9 +149,15 @@ export class PostgresPublicTreeRunnerRepository {
     return (await this.pool.query<{ input: { work_item_id: string; content: CryptoEnvelope } | null }>("SELECT identity.read_public_dig_input($1) AS input", [runId])).rows[0]?.input ?? null;
   }
 
+  /** 0196: `attempt` 2 or 3 takes a later attempt's turn (identity.take_public_path_turn_attempt, at the end of the line); absent or 1: 0150's. */
   async takeTurn(input: Readonly<{ updateId: string; runId: string; parentRunId: string; positionRef: string; kind: PathUpdateKind;
-    climbStep: number; causeKind: PathUpdateCauseKind; causeId: string | null }>):
+    climbStep: number; causeKind: PathUpdateCauseKind; causeId: string | null; attempt?: number }>):
     Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE"> {
+    if (input.attempt !== undefined && input.attempt > 1) {
+      return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" }>(
+        "SELECT identity.take_public_path_turn_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9) AS outcome",
+        [input.updateId, input.runId, input.parentRunId, input.positionRef, input.kind, input.climbStep, input.causeKind, input.causeId, input.attempt])).rows[0]!.outcome;
+    }
     return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" }>(
       "SELECT identity.take_public_path_turn($1,$2,$3,$4,$5,$6,$7,$8) AS outcome",
       [input.updateId, input.runId, input.parentRunId, input.positionRef, input.kind, input.climbStep, input.causeKind, input.causeId])).rows[0]!.outcome;

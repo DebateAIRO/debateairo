@@ -1,0 +1,64 @@
+{
+  "version": "dig-step-attempts-forward0196-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0195_public_report_states.sql",
+    "manifestSha256": "9c2b7ac1069253ecc80daa4caf44174798c54b1c871f5a82fe9f3df8a7692089",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0196_dig_step_attempts.sql",
+    "sha256": "69930cb298384f5c522bc5dde0a89b6f4937657eb1a92e2b908e9d5a9026013f"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0137_public_debates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.guard_public_debate_record()"
+      ]
+    },
+    {
+      "step": "0138_tree_updates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)"
+      ],
+      "relations": [
+        "identity.path_update_turn"
+      ],
+      "columns": [
+        "attempt"
+      ],
+      "constraints": [
+        "path_update_turn_attempt_check",
+        "path_update_turn_once"
+      ]
+    },
+    {
+      "step": "0139_passage_retention.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.debate_nothing_runs(uuid)"
+      ]
+    },
+    {
+      "step": "0147_public_tree.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_public_checks_passed(integer)"
+      ]
+    },
+    {
+      "step": "0149_public_report_team_month.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.debate_nothing_runs(uuid)"
+      ]
+    }
+  ]
+}

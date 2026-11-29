@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresPublicDebateRunnerRepository, PostgresPublicTreeRunnerRepository, decryptContentForRun,
+  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, type DigAttemptCandidate, PostgresPublicTreeRunnerRepository, decryptContentForRun,
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
@@ -18,7 +18,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
 import { investigationReportProjectedMicros } from "./investigation-close-sources.js";
 import {
-  DIG_RESULT_RETRY, climbFrom, pathUpdateIdOf, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeUpdateSettings
+  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeAdvance, type TreeUpdateSettings
 } from "./path-climb.js";
 import { digPathsOf, holdDigPassages, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
@@ -86,6 +86,8 @@ export type PublicTreeRunnerSettings = Readonly<{
   /** How long a delayed dig is tried before its failure is final (default `DIG_RESULT_RETRY.giveUpMs`). */
   giveUpMs?: number;
   now?: () => Date;
+  /** 0196: this release's key: the release sweep opens one more attempt per dig under it, once. Absent: no attempt is opened automatically. */
+  releaseKey?: string;
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
@@ -119,7 +121,7 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
       const classify = (content: string, reply: ModelReplyFacts | undefined): ContentClassification => classifyStructuredArtifact(content, PublicContributionCheckReplySchema, reply);
       const reading = rememberingAcceptedReply(classify);
       const bound = PATH_REWRITE_POLICY.checkerBound;
-      const gateway: ProviderGateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
+      const gateway: ProviderGateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
       const request: ProviderCallRequest = Object.freeze({
         runId: digRunId, subjectItemId: subject, callSiteKey: CHECK_SITE(Math.min(at + 1, 2)), role: "EVALUATOR" as const, lane: "story" as const, preferredResponseFormat: "json_object" as const,
         bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
@@ -140,11 +142,15 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
 }
 
 type OwnRow = Readonly<{ entry: PathLineEntry | null; content: unknown }>;
+/** 0196: the dig's own row is its newest step-0 turn's (a later attempt's, when one was taken); an earlier attempt's is history. */
+export function ownTurnOf(line: readonly PathLineEntry[], digRunId: string): PathLineEntry | null {
+  return line.filter((candidate) => candidate.source === "PATH_UPDATE" && candidate.kind === "PUBLIC_DIG" && candidate.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1) ?? null;
+}
 async function ownRowOf(settings: PublicTreeRunnerSettings, contribution: PublicContributionRead, digRunId: string): Promise<OwnRow> {
   const tree = new PostgresPublicTreeRunnerRepository(settings.pool);
-  const updateId = pathUpdateIdOf(digRunId, 0);
-  const entry = ((await tree.readLine(contribution.parent_run_id)) ?? []).find((candidate) => candidate.source === "PATH_UPDATE" && candidate.entry_id?.toLowerCase() === updateId.toLowerCase()) ?? null;
-  if (entry === null || entry.content === null) return Object.freeze({ entry, content: null });
+  const entry = ownTurnOf((await tree.readLine(contribution.parent_run_id)) ?? [], digRunId);
+  if (entry === null || entry.content === null || entry.entry_id === null) return Object.freeze({ entry, content: null });
+  const updateId = entry.entry_id;
   const content = await withRunContentLease(settings.pool, [digRunId], () => decryptContentForRun<unknown>(settings.pool, digRunId, PATH_UPDATE_CARRIER, updateId, entry.content, null));
   return Object.freeze({ entry, content });
 }
@@ -192,7 +198,9 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   if (outcome.kind === "UNAVAILABLE") {
     // No AI could check it: ours. Kept unsettled for a later try, until its give-up since the rewrite was written; the rewrite itself is never written again.
     const now = (settings.now ?? (() => new Date()))().getTime();
-    const since = Date.parse(own.entry.recorded_at ?? own.entry.taken_at);
+    // From the rewrite's row, or from the newest attempt's opening when a later attempt asks this check again (0196).
+    const opened = (await new PostgresDigAttemptRunnerRepository(settings.pool).read(digRunId)).at(-1)?.opened_at;
+    const since = Math.max(Date.parse(own.entry.recorded_at ?? own.entry.taken_at), opened === undefined ? Number.NEGATIVE_INFINITY : Date.parse(opened));
     if (!Number.isFinite(since) || now - since < (settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs)) {
       const wait = settings.delays?.failed(digRunId, now) ?? null;
       settings.log("PUBLIC_CONTRIBUTION_CHECK_DELAYED", { runId: digRunId, retryInMs: wait });
@@ -211,18 +219,19 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   }
 }
 
+/** The climb of an allowed contribution from its own (newest) row; LEFT when it stopped for the sweep. */
+async function climbFromOwn(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<TreeAdvance | "NOTHING"> {
+  const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
+  const own = ownTurnOf((await publicTree.readLine(contribution.parent_run_id)) ?? [], digRunId);
+  if (own === null || own.entry_id === null || own.changed !== true || contribution.position_ref === null) return "NOTHING";
+  return climbFrom(treeSettingsOf(settings, digRunId), { digRunId, debateRunId: contribution.parent_run_id, positionRef: contribution.position_ref,
+    cause: Object.freeze({ kind: "PATH_UPDATE" as const, id: own.entry_id }), step: 1 }, lease);
+}
+
 /** The climb of an allowed contribution, and its end's mark. */
 async function climbAllowed(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<void> {
-  const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
-  const updateId = pathUpdateIdOf(digRunId, 0);
-  const own = ((await publicTree.readLine(contribution.parent_run_id)) ?? []).find((entry) => entry.source === "PATH_UPDATE" && entry.entry_id?.toLowerCase() === updateId.toLowerCase());
-  if (own === undefined || own.changed !== true || contribution.position_ref === null) {
-    await publicTree.markClimbDone(digRunId);
-    return;
-  }
-  const outcome = await climbFrom(treeSettingsOf(settings, digRunId), { digRunId, debateRunId: contribution.parent_run_id, positionRef: contribution.position_ref,
-    cause: Object.freeze({ kind: "PATH_UPDATE" as const, id: updateId }), step: 1 }, lease);
-  if (outcome !== "LEFT") await publicTree.markClimbDone(digRunId);
+  const outcome = await climbFromOwn(settings, digRunId, contribution, lease);
+  if (outcome !== "LEFT") await new PostgresPublicTreeRunnerRepository(settings.pool).markClimbDone(digRunId);
 }
 
 /** One contribution from wherever it stands, once in this process. Never rejects. */
@@ -397,6 +406,102 @@ export function carrierVersionMapper(ports: Parameters<typeof runVersionMapper>[
   return runVersionMapper(ports);
 }
 
+/* ----------------------------------------------------------------- another attempt (0196) */
+
+/** How far back the release sweep looks for a dig whose last step ended in a failure on our side, and the most attempts a dig has. */
+export const DIG_ATTEMPTS = Object.freeze({ lookBackMs: 14 * 24 * 60 * 60_000, most: DIG_STEP_ATTEMPTS.most });
+
+/**
+ * Whether a candidate's failure is ours, so another attempt may get past it: a contribution whose check could not run (no FAILED row), a
+ * rewrite FAILED for a reason of ours (`retriableOnOurSide`; an input once read empty is rebuilt from the dig's stored result now), and a
+ * climb or main answer that failed. Never a dig whose own debate failed or that had no answered path (PATH_REWRITE_INPUT_EMPTY: nothing to
+ * write back), a money stop or a material too large.
+ */
+export function attemptMayHelp(candidate: DigAttemptCandidate): boolean {
+  if (candidate.debate_failed || candidate.this_release || candidate.attempts >= DIG_ATTEMPTS.most) return false;
+  if (candidate.kind === "CLIMB") return true;
+  return candidate.failure_code === null || retriableOnOurSide(candidate.failure_code);
+}
+
+/**
+ * THE RELEASE SWEEP. Once after a release starts (so a fix in it reaches the people a failure already hurt), it opens one more attempt
+ * for each public dig whose last step ended in a failure on our side in the last 14 days and has an attempt left. The database opens at
+ * most one per dig and release (ALREADY otherwise), so a runner that restarts under the same release opens nothing again: never a loop.
+ * The attempt then runs on the usual sweeps: a CONTRIBUTION attempt as an unsettled contribution, a CLIMB attempt below. Never rejects.
+ */
+export async function openAttemptsAfterRelease(settings: PublicTreeRunnerSettings): Promise<number> {
+  if (settings.releaseKey === undefined) return 0;
+  const attempts = new PostgresDigAttemptRunnerRepository(settings.pool);
+  const now = (settings.now ?? (() => new Date()))().getTime();
+  let opened = 0;
+  try {
+    for (const candidate of await attempts.readCandidates(new Date(now - DIG_ATTEMPTS.lookBackMs), settings.releaseKey)) {
+      if (!attemptMayHelp(candidate)) continue;
+      const result = await attempts.open({ runId: candidate.dig_run_id, step: candidate.kind, releaseKey: settings.releaseKey });
+      settings.log("DIG_ATTEMPT_OPENED", { runId: candidate.dig_run_id, step: candidate.kind, outcome: result.outcome, attempt: result.attempt,
+        failureCode: candidate.failure_code });
+      if (result.outcome === "OPENED") {
+        opened += 1;
+        // A new attempt starts with no wait of this process's earlier tries.
+        settings.delays?.cleared(candidate.dig_run_id);
+      }
+    }
+  } catch (error) {
+    settings.log("DIG_ATTEMPTS_NOT_OPENED", { code: codeOf(error) });
+  }
+  return opened;
+}
+
+/**
+ * A CLIMB attempt still open: the climb walked again from the dig's own row (levels already written are walked free; the one that failed
+ * gets a turn of this attempt at the end of its line; the main answer a version of its own), then the attempt's end is marked: FAILED
+ * when a newest level or this attempt's main-answer version ended FAILED, FINISHED otherwise. Left: the next pass goes on. Never rejects.
+ */
+export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, limit = 20): Promise<number> {
+  const attempts = new PostgresDigAttemptRunnerRepository(settings.pool);
+  let ended = 0;
+  try {
+    for (const open of await attempts.readOpenClimbs(limit)) {
+      const release = settings.inFlight === undefined ? () => undefined : settings.inFlight.begin(open.dig_run_id);
+      if (release === null) continue;
+      try {
+        const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(open.dig_run_id);
+        if (contribution === null) continue;
+        const outcome = await climbFromOwn(settings, open.dig_run_id, contribution, BARE_STEP);
+        if (outcome === "LEFT") continue;
+        const failed = await climbEndedFailed(settings, open.dig_run_id, contribution);
+        await attempts.recordEnd(open.dig_run_id, open.attempt, failed ? "FAILED" : "FINISHED");
+        settings.log("DIG_ATTEMPT_ENDED", { runId: open.dig_run_id, attempt: open.attempt, outcome: failed ? "FAILED" : "FINISHED" });
+        ended += 1;
+      } catch (error) {
+        settings.log("DIG_ATTEMPT_NOT_ADVANCED", { runId: open.dig_run_id, code: codeOf(error) });
+      } finally {
+        release();
+      }
+    }
+  } catch (error) {
+    settings.log("DIG_ATTEMPTS_UNREAD", { code: codeOf(error) });
+  }
+  return ended;
+}
+
+/** Whether the dig's climb, as it stands, ended in a failure: its newest main-answer version FAILED, or a newest level FAILED on a line it climbed. */
+async function climbEndedFailed(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead): Promise<boolean> {
+  const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
+  const versions = (await new PostgresTreeUpdateRunnerRepository(settings.pool).readMainAnswers(contribution.root_run_id)) ?? await publicTree.readGoneAnswers(contribution.root_run_id);
+  const mine = versions.filter((version) => version.trigger_run_id.toLowerCase() === digRunId.toLowerCase());
+  if (mine.length > 0 && mine.at(-1)!.outcome === "FAILED") return true;
+  for (let at: string | null = contribution.parent_run_id, hops = 0; at !== null && hops < 12; hops += 1) {
+    const next = await publicTree.readClimbNext(at);
+    if (next === null) break;
+    const mine = ((await publicTree.readLine(next.parent_run_id)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "CLIMB"
+      && entry.run_id.toLowerCase() === digRunId.toLowerCase());
+    if (mine.at(-1)?.state === "FAILED") return true;
+    at = next.parent_run_id;
+  }
+  return false;
+}
+
 /* ----------------------------------------------------------------- the sweep */
 
 export const PUBLIC_TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, everyMs: 60_000, limit: 50 });
@@ -448,6 +553,8 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
       await advancePublicDig(settings, digRunId);
       climbed += 1;
     }
+    // 0196: a CLIMB attempt still open (its climb was marked done when it failed before).
+    climbed += await advanceClimbAttempts(settings);
     if (settings.reports !== undefined && settings.reports !== null) {
       for (const row of await settings.reports.list()) {
         // Task 56h: the carrier's own settings version first; one that cannot be mapped is left for the next pass, the others go on.
@@ -470,10 +577,14 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
 export function startPublicTreeSweep(settings: Parameters<typeof sweepPublicTree>[0] & Readonly<{ everyMs?: number; paused?: () => boolean }>): Readonly<{ stop: () => void; idle: () => Promise<void> }> {
   let running: Promise<unknown> = Promise.resolve();
   let busy = false;
+  // 0196: the release sweep, on this process's first pass only.
+  let releaseSwept = false;
   const pass = (): void => {
     if (busy || settings.paused?.() === true) return;
     busy = true;
-    running = sweepPublicTree(settings).catch(() => undefined).finally(() => { busy = false; });
+    const opening = releaseSwept ? Promise.resolve(0) : openAttemptsAfterRelease(settings);
+    releaseSwept = true;
+    running = opening.then(() => sweepPublicTree(settings)).catch(() => undefined).finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? PUBLIC_TREE_SWEEP_DEFAULTS.everyMs);

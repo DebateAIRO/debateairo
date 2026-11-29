@@ -5,9 +5,11 @@ import { TeamAllowancePanel } from "../../../components/TeamAllowancePanel";
 import { PreviewBuyersPanel } from "../../../components/PreviewBuyersPanel";
 import { RecoveryPermitsPanel } from "../../../components/RecoveryPermitsPanel";
 import { PublicReviewPanel } from "../../../components/PublicReviewPanel";
+import { FailedStepsPanel } from "../../../components/staff/FailedStepsPanel";
 import { staffWords } from "../../../components/staff/staffWords";
 import { TeamTab } from "../../../components/staff/TeamNav";
 import { isLocale, LOCALE_COOKIE } from "../../../lib/i18n/locales";
+import { t } from "../../../lib/i18n/translate";
 import staffEnglish from "../../../messages/en/staff.json";
 import staffRomanian from "../../../messages/ro/staff.json";
 import miscEnglish from "../../../messages/en/misc.json";
@@ -31,6 +33,7 @@ export default async function TeamPage() {
       <TeamTab id="spending"><TeamLimitPanel locale={locale} catalog={catalog}/><TeamAllowancePanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="buyers"><PreviewBuyersPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="recovery"><RecoveryPermitsPanel locale={locale} catalog={catalog}/></TeamTab>
+      <TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="public"><PublicReviewPanel catalog={catalog}/></TeamTab>
     </StaffAccessPanel>;
 }

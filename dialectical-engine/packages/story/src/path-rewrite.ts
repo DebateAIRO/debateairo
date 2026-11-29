@@ -191,12 +191,19 @@ export const PATH_REWRITE_V3_PLAIN_PARAGRAPH = "In every text the person reads, 
   + "Speak to the person as \"you\", in the familiar form their language uses between people who know each other (in Romanian, "
   + "\"tu\"), and keep that one form everywhere.";
 const PATH_REWRITE_V2_LAST_PARAGRAPH = "Use only what the material shows:";
+/** The v2 sentence the verdict sentence follows, in the paragraph on what became of the path. */
+const PATH_REWRITE_V2_WEIGHED_SENTENCE = "For each answer the dig weighed, write one line saying what it was and what became of it.";
+// OWNER WORDING DRAFT — approve before switch-on. The runner's material carries each dig path's own finding as `verdict`.
+export const PATH_REWRITE_V3_VERDICT_SENTENCE = "Each dig path may carry `verdict`, the dig's own finding for that path (HELD_UP, PARTLY_HELD, "
+  + "FELL or SET_ASIDE): when it is FELL or SET_ASIDE, say plainly in the rewrite that the position did not hold, and do not present "
+  + "it as support.";
 
 function withV3Words(v2: string): string {
-  if (!v2.includes(PATH_REWRITE_V2_VIEW_SENTENCE) || !v2.includes(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`)) {
+  if (!v2.includes(PATH_REWRITE_V2_VIEW_SENTENCE) || !v2.includes(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`) || !v2.includes(PATH_REWRITE_V2_WEIGHED_SENTENCE)) {
     throw new TypedDomainError("PATH_REWRITE_V2_WORDS_MOVED", "the v2 writer no longer holds the sentences version 3 replaces");
   }
   return v2.replace(PATH_REWRITE_V2_VIEW_SENTENCE, PATH_REWRITE_V3_VIEW_SENTENCE)
+    .replace(PATH_REWRITE_V2_WEIGHED_SENTENCE, `${PATH_REWRITE_V2_WEIGHED_SENTENCE} ${PATH_REWRITE_V3_VERDICT_SENTENCE}`)
     .replace(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`, `\n\n${PATH_REWRITE_V3_PLAIN_PARAGRAPH}\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`);
 }
 export const PATH_REWRITE_WRITER_V3_INSTRUCTION = withV3Words(PATH_REWRITE_WRITER_V2_INSTRUCTION);

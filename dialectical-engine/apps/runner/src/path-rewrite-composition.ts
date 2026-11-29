@@ -52,6 +52,8 @@ export function composePathRewrite(input: Readonly<{
    */
   settingsVersionOf?: (runId: string) => number | undefined;
   log: (event: string, detail: Record<string, unknown>) => void;
+  /** 0196: the release this runner runs as; its public tree's sweep opens one more attempt per failed dig under it, once. Absent: none. */
+  releaseKey?: string;
 }>): PathRewriteComposed | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -82,7 +84,8 @@ export function composePathRewrite(input: Readonly<{
         step: written.step, writer: written.writer, send: written.send, log: written.log }));
     } });
   // Decision 13: a dig on a public debate is a contribution, on its own pipeline (public-contribution.ts), read only from the public copy.
-  const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf });
+  const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
+    ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
   const settings: PathRewriteRunnerSettings = Object.freeze({
     ...tokenCount,
     ...versionOf,

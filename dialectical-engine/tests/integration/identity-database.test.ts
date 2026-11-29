@@ -67,7 +67,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "consumer_security_challenge", "consumer_security_notice", "consumer_totp_enrollment",
       "data_export",
       // 0131 V4 account memory: the reading level, debate visits and dig links.
-      "debate_last_visit", "dig_link",
+      "debate_last_visit",
+      // 0196 a dig's last step getting another try: each later attempt, and when a climb's attempt ended.
+      "dig_attempt", "dig_attempt_end",
+      "dig_link",
       // 0135 a dig's picks: the set and each pick.
       "dig_pick", "dig_pick_set",
       // 0171 (the security review, F2): a dig's own row, written with its run, so it is known as a dig whatever becomes of its parent.

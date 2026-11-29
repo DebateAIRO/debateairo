@@ -25,7 +25,7 @@ import {
 } from "@debateai/judgement";
 import {
   PATH_REWRITE_CHECKER_V3_INSTRUCTION, PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_V3_DRAFT_CONTRACTS, PATH_REWRITE_WRITER_V2_INSTRUCTION,
-  PATH_REWRITE_WRITER_V3_INSTRUCTION, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_PLAIN_DRAFT_CONTRACTS, REPORT_REPLY_ISSUES,
+  PATH_REWRITE_V3_VERDICT_SENTENCE, PATH_REWRITE_WRITER_V3_INSTRUCTION, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_PLAIN_DRAFT_CONTRACTS, REPORT_REPLY_ISSUES,
   REPORT_STORY_CHECKER_V2_INSTRUCTION, REPORT_STORY_WRITER_V2_INSTRUCTION, REPORT_WRITER_FOLLOW_UPS_LINES, REPORT_WRITER_INVESTIGATION_LINES,
   REPORT_WRITER_LATER_VERSION_LINE, REPORT_WRITER_ONE_DEBATE_LINES, PATH_FINAL_V6_DRAFT_CONTRACTS, STORY_PATHS_CHECK_V6_INSTRUCTION, STORY_PATHS_INSTRUCTION,
   STORY_PATHS_V6_INSTRUCTION, WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE, pathRewriteReplyIssues,
@@ -138,6 +138,16 @@ describe("A and B: the writers' new words", () => {
     expect(JUDGE_PATH_ROOT_DIRECTIVE).toContain("When the claim needs a fact the question does not give, say plainly that it is an assumption.");
     expect(JUDGE_PATH_ROOT_V2_DIRECTIVE).toContain("state it as an assumption about the world");
     expect(JUDGE_PATH_ROOT_V2_DIRECTIVE).toContain("never call them by a role such as voter or reader");
+  });
+
+  it("the path rewrite's v3 writer reads each dig path's own verdict, and a path that fell or was set aside is never support", () => {
+    expect(PATH_REWRITE_V3_VERDICT_SENTENCE).toBe("Each dig path may carry `verdict`, the dig's own finding for that path (HELD_UP, PARTLY_HELD, "
+      + "FELL or SET_ASIDE): when it is FELL or SET_ASIDE, say plainly in the rewrite that the position did not hold, and do not present "
+      + "it as support.");
+    // Right after the line on each answer the dig weighed; the sealed v2 does not carry it.
+    expect(PATH_REWRITE_WRITER_V3_INSTRUCTION).toContain(`write one line saying what it was and what became of it. ${PATH_REWRITE_V3_VERDICT_SENTENCE}\n\n`);
+    expect(PATH_REWRITE_WRITER_V3_INSTRUCTION.split(PATH_REWRITE_V3_VERDICT_SENTENCE)).toHaveLength(2);
+    expect(PATH_REWRITE_WRITER_V2_INSTRUCTION).not.toContain("`verdict`");
   });
 
   it("the line on the follow-up debates is sent only when the material holds them", () => {

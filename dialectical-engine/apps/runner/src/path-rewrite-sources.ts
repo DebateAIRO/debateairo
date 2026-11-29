@@ -187,6 +187,16 @@ export async function pointsUnderRoot(pool: Pool, runId: string, rootNodeId: str
   return pointsOf(pool, runId, ordered);
 }
 
+/** Each path's own verdict, its answer so far's fate, for the paths answered (a FAILED one has none). */
+function verdictsOf(outcomes: ReadonlyMap<string, PathOutcome>): ReadonlyMap<string, StoryFate> {
+  return new Map([...outcomes].flatMap(([pathId, outcome]) => outcome.state !== "FAILED" && outcome.text !== null ? [[pathId, outcome.text.fate] as const] : []));
+}
+
+/** A path-debate dig's own paths' verdicts, by path id (0160's answers so far); none for an R22 dig. */
+export async function digVerdictsOf(pool: Pool, runId: string): Promise<ReadonlyMap<string, StoryFate>> {
+  return verdictsOf(await new PostgresPathResultsRepository(pool).readPathOutcomes(runId));
+}
+
 /**
  * A path-debate dig's own paths from what its settled run stored, not from its snapshot: each root in force (0160, not stale), by
  * its path id, its claim the path's statement, every point under it (`pointsUnderRoot`), each point's checked extracts read by label.
@@ -196,6 +206,7 @@ export async function storedResultDigPathsOf(pool: Pool, runId: string): Promise
   const results = new PostgresPathResultsRepository(pool);
   const outcomes = await results.readPathOutcomes(runId);
   const answered = [...outcomes.values()].some((outcome) => outcome.state === "READY" || outcome.state === "READY_WITH_RESERVATION");
+  const verdicts = verdictsOf(outcomes);
   const roots = (await results.readPathRoots(runId)).filter((root) => !root.stale);
   const digPaths: PathRewriteDigPath[] = [];
   const claimed = new Set<string>();
@@ -209,8 +220,10 @@ export async function storedResultDigPathsOf(pool: Pool, runId: string): Promise
     const under = points;
     const extracts = await extractsOfPoints(pool, runId, under.map((point) => point.id), "PASSAGE");
     const ids = new Set(under.map((point) => point.id));
+    const verdict = verdicts.get(root.pathId);
     digPaths.push(Object.freeze({ positionRef: root.pathId, statement: statement.text, points: Object.freeze(under),
-      extracts: Object.freeze(under.flatMap((point) => extracts.get(point.id) ?? []).filter((entry) => ids.has(entry.pointId))) }));
+      extracts: Object.freeze(under.flatMap((point) => extracts.get(point.id) ?? []).filter((entry) => ids.has(entry.pointId))),
+      ...(verdict === undefined ? {} : { verdict }) }));
   }
   return Object.freeze({ digPaths: Object.freeze(digPaths), answered });
 }
@@ -236,8 +249,11 @@ export function storedDigPathsOf(value: unknown, extractsOf: ReadonlyMap<string,
       || !Array.isArray(path.points) || !Array.isArray(path.extracts)) return unread("dig path");
     const cited = new Set(path.extracts.map(storedExtractPoint));
     const points = Object.freeze(path.points.map(storedPoint));
+    const verdict = path.verdict === undefined ? null : StoryFateSchema.safeParse(path.verdict);
+    if (verdict !== null && !verdict.success) return unread("dig path");
     return Object.freeze({ positionRef: path.positionRef, statement: path.statement, points,
-      extracts: Object.freeze(points.flatMap((point) => cited.has(point.id) ? extractsOf.get(point.id) ?? [] : [])) });
+      extracts: Object.freeze(points.flatMap((point) => cited.has(point.id) ? extractsOf.get(point.id) ?? [] : [])),
+      ...(verdict === null ? {} : { verdict: verdict.data }) });
   }));
 }
 
@@ -455,6 +471,7 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     readEnrichment: (input) => readStoryEnrichment(pool, input),
     digExtractsOf: (runId, pointIds) => extractsOfPoints(pool, runId, pointIds, "PASSAGE"),
     digPathsFromStore: (runId: string) => storedResultDigPathsOf(pool, runId),
+    digVerdictsOf: (runId: string) => digVerdictsOf(pool, runId),
     pathRootsOf,
     recordInput: (runId, workItemId, digPaths) => picks.recordInput(runId, workItemId, digPathsForStore(digPaths)),
     storedInputOf: async (runId: string): Promise<PathRewriteStoredInput | null> => {

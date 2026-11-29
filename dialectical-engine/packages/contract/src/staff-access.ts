@@ -371,6 +371,40 @@ export type StaffElevationResponse = z.infer<typeof StaffElevationResponseSchema
 export type StaffPageQuery = z.infer<typeof StaffPageQuerySchema>;
 export type StaffTeamPage = z.infer<typeof StaffTeamPageSchema>;
 export type StaffAuditPage = z.infer<typeof StaffAuditPageSchema>;
+/**
+ * 0196: the Owner's list of a public dig's last steps that ended in a failure or stand still (the Team page's "Failed steps"): ids, codes,
+ * models and times only, never the person's words. `charged`: what the dig's calls of its last step were charged, by kind, in micro-units.
+ * `panel`: the models its debate's panel holds, which "Try again with…" may choose from.
+ */
+const FailedStepInstantSchema = z.string().min(1).max(64);
+const FailedStepCodeSchema = z.string().min(1).max(200).nullable();
+export const FailedDigStepSchema = z.object({
+    dig_run_id: z.uuid(), debate_run_id: z.uuid(), publication_ref: z.uuid(), position_ref: z.string().max(150).nullable(), pseudonym: z.string().max(200).nullable(),
+    contributed_at: FailedStepInstantSchema, outcome: z.enum(["ALLOWED", "REFUSED", "UNAVAILABLE"]).nullable(), checked_at: FailedStepInstantSchema.nullable(),
+    levels: z.array(z.object({ update_id: z.uuid(), step: z.number().int().min(0).max(10), attempt: z.number().int().min(1).max(3), taken_at: FailedStepInstantSchema,
+        outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema.nullable(), rounds: z.number().int().min(0).max(32).nullable(),
+        writer: FailedStepCodeSchema, checker: FailedStepCodeSchema })).max(64),
+    answers: z.array(z.object({ update_id: z.uuid(), outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema })).max(64),
+    attempts: z.array(z.object({ attempt: z.number().int().min(2).max(3), step: z.enum(["CONTRIBUTION", "CLIMB"]), opened_by: z.enum(["SWEEP", "STAFF"]),
+        release_key: FailedStepCodeSchema, writer_ref: FailedStepCodeSchema, checker_ref: FailedStepCodeSchema, opened_at: FailedStepInstantSchema,
+        ended_at: FailedStepInstantSchema.nullable(), end_outcome: z.enum(["FINISHED", "FAILED"]).nullable() })).max(2),
+    failed_calls: z.array(z.object({ call_site_key: z.string().max(200), subject: z.string().max(200), model: z.string().max(200), outcome: z.string().max(40),
+        finished_at: FailedStepInstantSchema, reply_ref: z.uuid().nullable(), parse_status: FailedStepCodeSchema, maker: FailedStepCodeSchema })).max(12),
+    charged: z.record(z.string().max(40), z.number().int().min(0)),
+    panel: z.array(z.string().max(200)).max(32)
+});
+export type FailedDigStep = z.infer<typeof FailedDigStepSchema>;
+export const FailedDigStepsPageSchema = z.object({ steps: z.array(FailedDigStepSchema).max(200) }).strict();
+export type FailedDigStepsPage = z.infer<typeof FailedDigStepsPageSchema>;
+/** 0196: the Owner's "Try again" (no models: today's order) or "Try again with…" (a writer and/or a checker of the dig's panel). */
+export const DigRetryRequestSchema = z.object({
+    operation_id: z.uuid(), writer_ref: z.string().min(1).max(200).nullable(), checker_ref: z.string().min(1).max(200).nullable()
+}).strict().refine((input) => input.writer_ref === null || input.checker_ref === null || input.writer_ref !== input.checker_ref, { message: "the checker is never the writer" });
+export const DigRetryParamsSchema = z.object({ dig: z.uuid() }).strict();
+export const DigRetryResponseSchema = z.object({
+    outcome: z.enum(["OPENED", "ALREADY", "NOT_FOUND", "NO_ATTEMPT_LEFT", "NOT_FAILED"]), attempt: z.number().int().min(2).max(3).nullable()
+}).strict();
+
 export const staffContractInventory = Object.freeze({
     policyVersion: 2 as const,
     routes: Object.freeze([
@@ -389,7 +423,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/public-review", "GET /v1/admin/public-review/{id}", "POST /v1/admin/public-review/{id}/hide", "POST /v1/admin/public-review/{id}/step",
         "GET /v1/admin/public-reports", "POST /v1/admin/public-reports/{id}/dismiss",
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
-        "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse"
+        "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
+        "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -407,7 +442,8 @@ export const staffContractInventory = Object.freeze({
         PublicFlagQueueSchema, PublicFlagDismissRequestSchema,
         PreviewBuyerFindRequestSchema, PreviewBuyerFindResponseSchema, PreviewBuyerAddRequestSchema, PreviewBuyerRemoveRequestSchema,
         PreviewBuyerRefParamsSchema, PreviewBuyersPageSchema,
-        RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema
+        RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
+        FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema
     })
 });
 

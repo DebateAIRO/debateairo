@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffAccessPanel } from "../../apps/ui/components/StaffAccessPanel.js";
 import { TeamTab } from "../../apps/ui/components/staff/TeamNav.js";
@@ -211,6 +213,15 @@ describe("the Team page's tabs", () => {
     expect(recovery.querySelector(".sf-count")?.getAttribute("aria-hidden")).toBe("true");
     expect(recovery.querySelector(".sr")?.textContent).toBe(S["staff.tabs.waiting"]!.replace("{count}", "2"));
     expect(tab(host, "spending").querySelector(".sf-count")).toBeNull();
+  });
+});
+
+describe("the Team page's own list of tabs", () => {
+  it("adds the Owner's Failed steps as its own tab after Account recovery, named by its catalogue title", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
+    expect([...source.matchAll(/<TeamTab id="([a-z]+)"/gu)].map((match) => match[1])).toEqual(["spending", "buyers", "recovery", "failed", "public"]);
+    expect(source).toContain('<TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>');
+    expect(S["staff.failedSteps.title"]).toBe("Failed steps");
   });
 });
 

@@ -100,6 +100,7 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0193_google_return_connects_account.sql", "expand"],
   ["0194_public_debate_upvotes.sql", "expand"],
   ["0195_public_report_states.sql", "expand"],
+  ["0196_dig_step_attempts.sql", "drained"],
   ["0198_report_mail_wish.sql", "expand"]
 ];
 

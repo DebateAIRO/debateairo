@@ -1380,8 +1380,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains where each report on a public debate stands 0195 after 0194 as an expand step that keeps 0130's verifier, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // One function of the API's billing role, its owner set by one reviewed DO block. Found by name: the report by email (0198)
-    // follows it.
+    // One function of the API's billing role, its owner set by one reviewed DO block. Found by name: a dig's last step getting
+    // another try (0196) follows it.
     const at = names.indexOf("0195_public_report_states.sql");
     expect(names.slice(at - 1, at + 1)).toEqual(["0194_public_debate_upvotes.sql", "0195_public_report_states.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
@@ -1434,16 +1434,16 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth");
   });
 
-  it("chains the report by email 0198 after 0195 as an expand step that keeps 0130's verifier and gives the erasure login nothing, and documents it", async () => {
+  it("chains the report by email 0198 after 0196 as an expand step that keeps 0130's verifier and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // The chain head: one table and six functions, their owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0195_public_report_states.sql", "0198_report_mail_wish.sql"]);
+    expect(names.slice(-2)).toEqual(["0196_dig_step_attempts.sql", "0198_report_mail_wish.sql"]);
     const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/report-mail-wish-forward0198.json")).toString("utf8"))).toEqual({
       version: "report-mail-wish-forward0198-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0195_public_report_states.sql", manifestSha256: sha256(await bytesOf("lineage/public-report-states-forward0195.json")), verifierSha256: previous.verifierSha256 },
+      previous: { name: "0196_dig_step_attempts.sql", manifestSha256: sha256(await bytesOf("lineage/dig-step-attempts-forward0196.json")), verifierSha256: previous.verifierSha256 },
       migration: { name: "0198_report_mail_wish.sql", sha256: sha256(await bytesOf("0198_report_mail_wish.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
@@ -1493,7 +1493,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## The report by email (0198)"));
     expect(section.startsWith("## The report by email (0198)")).toBe(true);
-    for (const needle of ["0195", "0198_report_mail_wish.sql", "report-mail-wish-forward0198.json", "packages/db/src/migration-forward0198.ts",
+    for (const needle of ["0196", "0198_report_mail_wish.sql", "report-mail-wish-forward0198.json", "packages/db/src/migration-forward0198.ts",
       "MIGRATION_FORWARD0198_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
       "previous.manifestSha256", "migration.sha256", "identity.wish_report_mail(uuid,uuid,uuid,integer,text)", "identity.request_owner_matches",
       "debateai_billing_runtime", "debateai_rls_all_accounts", "debateai_data_export_worker", "REPORT_MAIL_WISH_OWNER_UNABLE", "email_report",
@@ -1501,9 +1501,57 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and where each report on a public debate stands (0195, below) the eighty-fifth, and the report by email (0198, below) the eighty-sixth. A step is added");
+      "and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and the report by email (0198, below) the eighty-seventh. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
     for (const needle of ["(after 0198: 0198, `report-mail-wish-forward0198.json`, and", "0131 to 0198 keep 0130's"]) expect(flat, needle).toContain(needle);
+  });
+
+  it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name: the report by email (0198) follows it.
+    const at = names.indexOf("0196_dig_step_attempts.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0195_public_report_states.sql", "0196_dig_step_attempts.sql", "0198_report_mail_wish.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const amendments = [
+      { step: "0137_public_debates.sql", field: "function_definition", functions: ["identity.guard_public_debate_record()"] },
+      { step: "0138_tree_updates.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"], relations: ["identity.path_update_turn"],
+        columns: ["attempt"], constraints: ["path_update_turn_attempt_check", "path_update_turn_once"] },
+      { step: "0139_passage_retention.sql", field: "function_definition", functions: ["identity.debate_nothing_runs(uuid)"] },
+      { step: "0147_public_tree.sql", field: "function_definition", functions: ["identity.read_public_checks_passed(integer)"] },
+      { step: "0149_public_report_team_month.sql", field: "function_definition", functions: ["identity.debate_nothing_runs(uuid)"] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/dig-step-attempts-forward0196.json")).toString("utf8"))).toEqual({
+      version: "dig-step-attempts-forward0196-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0195_public_report_states.sql", manifestSha256: sha256(await bytesOf("lineage/public-report-states-forward0195.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0196_dig_step_attempts.sql", sha256: sha256(await bytesOf("0196_dig_step_attempts.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/dig-step-attempts-forward0196.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // The guard still reads no setting (0171's F4a).
+    expect(step.sql).not.toContain("current_setting");
+    const lines = step.sql.split("\n");
+    expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A dig's last step gets another try (0196)"));
+    expect(section.startsWith("## A dig's last step gets another try (0196)")).toBe(true);
+    for (const needle of ["0195", "0196_dig_step_attempts.sql", "dig-step-attempts-forward0196.json", "packages/db/src/migration-forward0196.ts",
+      "MIGRATION_FORWARD0196_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "identity.dig_attempt", "identity.dig_attempt_end", "path_update_turn_once",
+      "debateai_rls_all_accounts", "debateai_billing_runtime", "debateai_staff_security_owner", "tests/integration/dig-step-attempts-0196.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    // The step after it (0198) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    expect(readme.replace(/\s+/gu, " ")).toContain("(0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth");
   });
 
   // The release before refuses, at its restart on a database ahead of it, an amendment recorded by a step it does not

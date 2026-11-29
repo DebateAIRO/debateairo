@@ -8942,6 +8942,9 @@ function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig
  * contribution that stood still this long.
  */
 export const CONTRIBUTION_DELAYED_AFTER_MS = 20 * 60_000;
+/** 0196: the most attempts a dig's last step has, and how far back the runner's release sweep opens another (public-contribution.ts DIG_ATTEMPTS). */
+const DIG_ATTEMPTS_MOST = 3;
+const DIG_ATTEMPTS_LOOK_BACK_MS = 14 * 24 * 60 * 60_000;
 
 /**
  * Decision 13's line for the digger, true in each case (0157, gap 5): a review that kept it private or holds it off the page says so; its check is not blamed.
@@ -8949,16 +8952,24 @@ export const CONTRIBUTION_DELAYED_AFTER_MS = 20 * 60_000;
  * CONTRIBUTION_DELAYED_AFTER_MS is DELAYED (the runner keeps it for a later try); one that ended UNAVAILABLE (no rewrite stored, or no check could run, for
  * good) is NOT_FINISHED, never "did not pass the check". Absent: read as before.
  */
-export function contributionStateOf(contribution: PublicContributionRead, own?: Readonly<{ state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null }>,
-  now: Date = new Date()): import("@debateai/contract").AnswerContribution["state"] {
+export function contributionStateOf(contribution: PublicContributionRead, own?: Readonly<{ state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null;
+  failureCode?: string | null; attempts?: number; attemptOpen?: boolean }>, now: Date = new Date()): import("@debateai/contract").AnswerContribution["state"] {
   if (contribution.removed_after_review === true) return "REMOVED_AFTER_REVIEW";
   if (contribution.kept_private_after_review === true) return "KEPT_PRIVATE_BY_REVIEW";
   if (contribution.outcome === null) {
+    // 0196: a later attempt runs: what failed before is being done again.
+    if (own?.attemptOpen === true) return "DELAYED";
     const since = own?.since === null || own?.since === undefined ? Number.NaN : Date.parse(own.since);
     return (own?.state === "WRITING" || own?.state === "READY") && Number.isFinite(since) && now.getTime() - since >= CONTRIBUTION_DELAYED_AFTER_MS ? "DELAYED" : "CHECKING";
   }
-  // UNAVAILABLE: no check could run, for good (a refusal is REFUSED): ours, never "did not pass the check".
-  if (contribution.outcome === "UNAVAILABLE" && own !== undefined) return "NOT_FINISHED";
+  // UNAVAILABLE: no check could run, for good (a refusal is REFUSED): ours, never "did not pass the check". 0196: while another attempt may
+  // still come (an attempt left, in the 14 days the release sweep looks back, a failure a later attempt can get past) it is DELAYED.
+  if (contribution.outcome === "UNAVAILABLE" && own !== undefined) {
+    const checkedAt = contribution.checked_at === null ? Number.NaN : Date.parse(contribution.checked_at);
+    const another = own.state !== "NONE" && (own.attempts ?? DIG_ATTEMPTS_MOST) < DIG_ATTEMPTS_MOST && Number.isFinite(checkedAt) && now.getTime() - checkedAt < DIG_ATTEMPTS_LOOK_BACK_MS
+      && !/(?:_ENVELOPE_EXHAUSTED|_MATERIAL_TOO_LARGE|_DOSSIER_TOO_LARGE|_INPUT_EMPTY)$/u.test(own.failureCode ?? "");
+    return another ? "DELAYED" : "NOT_FINISHED";
+  }
   if (contribution.outcome !== "ALLOWED") return "KEPT_PRIVATE";
   return contribution.off_for_review === true ? "OFF_THE_PAGE_FOR_REVIEW" : "ON_THE_PAGE";
 }

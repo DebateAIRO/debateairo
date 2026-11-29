@@ -5,7 +5,7 @@ import {
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
-  DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
+  DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
   type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicPageOwed, type PublicPageUpdateRead,
   type PublicReportCopyRead, type WebSealed
 } from "@debateai/db";
@@ -381,7 +381,8 @@ export async function pressPublicReport(input: Readonly<{ ownerRef: string; publ
 export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId: string): Promise<NonNullable<AnswerContribution["rewrite"]> | null> {
   try {
     const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(parentRunId);
-    const own = (line ?? []).find((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase());
+    // 0196: the newest attempt's row is the dig's rewrite.
+    const own = (line ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
     if (own === undefined || own.entry_id === null || own.content === null || (own.state !== "READY" && own.state !== "READY_WITH_RESERVATION")) return null;
     const copy = pathCopyOf(await openUnder(pool, digRunId, PATH_UPDATE_CARRIER, own.entry_id, own.content), { ownRewrite: false, writtenAt: new Date(0).toISOString(), onRef: null });
     return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed] });
@@ -395,14 +396,24 @@ export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId:
  * kept for a later try), READY (its rewrite stored), FAILED (stored as failed, for good); `since` when the turn was taken, or the row written. Read from the parent's
  * line, the dig's own turn only; nothing is opened. Never throws: NONE when unread.
  */
-export type OwnDigStanding = Readonly<{ state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null }>;
+export type OwnDigStanding = Readonly<{
+  state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null;
+  /** 0196: the newest turn's failure code, when it ended FAILED. */
+  failureCode?: string | null;
+  /** 0196: how many attempts the dig's last step had (1 when none was opened after the first), and whether the newest is still open. */
+  attempts?: number;
+  attemptOpen?: boolean;
+}>;
 export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId: string): Promise<OwnDigStanding> {
   try {
     const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(parentRunId);
-    const own = (line ?? []).find((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase());
-    if (own === undefined) return Object.freeze({ state: "NONE", since: null });
-    if (own.state === "WRITING") return Object.freeze({ state: "WRITING", since: own.taken_at });
-    return Object.freeze({ state: own.state === "FAILED" ? "FAILED" : "READY", since: own.recorded_at ?? own.taken_at });
+    // 0196: the newest attempt's turn is the dig's; an earlier attempt's is history.
+    const own = (line ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
+    const later = await new PostgresDigAttemptRunnerRepository(pool).read(digRunId).catch(() => []);
+    const attempts = { attempts: 1 + later.length, attemptOpen: later.length > 0 };
+    if (own === undefined) return Object.freeze({ state: "NONE", since: null, failureCode: null, ...attempts });
+    if (own.state === "WRITING") return Object.freeze({ state: "WRITING", since: own.taken_at, failureCode: null, ...attempts });
+    return Object.freeze({ state: own.state === "FAILED" ? "FAILED" : "READY", since: own.recorded_at ?? own.taken_at, failureCode: own.failure_code, ...attempts });
   } catch {
     return Object.freeze({ state: "NONE", since: null });
   }
