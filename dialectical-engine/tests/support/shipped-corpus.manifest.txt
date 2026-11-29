@@ -452,6 +452,7 @@ apps/runner/src/owner-command.ts
 apps/runner/src/owner-recovery-cli.ts
 apps/runner/src/owner-recovery-custody.ts
 apps/runner/src/owner-recovery-material.ts
+apps/runner/src/panel-path-batch.ts
 apps/runner/src/passage-record.ts
 apps/runner/src/passage-sweep.ts
 apps/runner/src/path-climb-sources.ts
