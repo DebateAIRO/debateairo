@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { createHash } from "node:crypto";
 import { act, StrictMode } from "react";
 import { isValidElement } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
@@ -44,9 +43,9 @@ describe("S01 removal notice", () => {
     const html = notice();
     expect(new Set(STABLE_CRISIS_COUNTRY_OPTIONS.map((option) => option.code)))
       .toEqual(new Set(Object.keys(CRISIS_LINES)));
-    expect(html).toContain('class="crisisSupportCountry"');
+    expect(html).toContain('data-part="country"');
     expect(html).toMatch(/<option value="US" selected="">/);
-    expect(html).toContain('class="crisisSupportLines"');
+    expect(html).toContain('data-part="lines"');
   });
 
   it("prints localized country names in the server markup", () => {
@@ -147,23 +146,25 @@ describe("S01 removal notice", () => {
     const html = notice();
     const phrases = ["We deleted this debate",
       "It is gone from the service, and it cannot be restored, unless we restore the whole service from a backup that still holds it.",
-      'class="crisisSupportCountry"', "Only this debate was deleted.",
+      'data-part="country"', "Only this debate was deleted.",
       "Our automatic check of its conclusion found", "This decision was made by an automated tool",
-      "Ground: our Terms of Service", "To complain, write to office@dezbatere.ro", ">Close</button>"];
+      "Ground: our Terms of Service", "To complain, write to ", 'href="mailto:office@dezbatere.ro"', ">Close</button>"];
     let previous = -1;
     for (const phrase of phrases) {
       const at = html.indexOf(phrase);
       expect(at).toBeGreaterThan(previous);
       previous = at;
     }
-    expect(html).toContain('class="removalNoticeReasons"');
+    // The redesign (CheckRemovalNotice): the reasons are fact cards, the complaint's on the orange tint (the person may act).
+    expect(html).toContain('data-part="removal-reasons"');
+    expect(html).toMatch(/data-reason="complain"><span class="tile ask sm"/u);
   });
 
   it("contains no crisis screen small print or Back button", () => {
     const html = notice();
     expect(html).not.toContain("We did not start a debate");
     expect(html).not.toContain("Back to my question");
-    expect(html).toContain('class="crisisSupportBack"');
+    expect(html).toContain('data-part="removal-close"');
   });
 
   it("calls onClose from Close", () => {
@@ -172,7 +173,7 @@ describe("S01 removal notice", () => {
     document.body.append(node);
     const root = createRoot(node);
     act(() => root.render(<CheckRemovalNotice catalog={home} locale="en" countryHint="US" onClose={onClose} />));
-    act(() => node.querySelector<HTMLButtonElement>(".crisisSupportBack")?.click());
+    act(() => node.querySelector<HTMLButtonElement>('[data-part="removal-close"]')?.click());
     expect(onClose).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
     node.remove();
@@ -187,7 +188,7 @@ describe("S01 removal notice", () => {
     await act(async () => { root.render(<StrictMode><RemovalNoticeTake catalog={home} locale="en" countryHint="US" /></StrictMode>); });
     expect(browserTake).toHaveBeenCalledTimes(1);
     expect(node.querySelector('[data-dialog="removal-notice"]')).not.toBeNull();
-    act(() => node.querySelector<HTMLButtonElement>(".crisisSupportBack")?.click());
+    act(() => node.querySelector<HTMLButtonElement>('[data-part="removal-close"]')?.click());
     expect(node.querySelector('[data-dialog="removal-notice"]')).toBeNull();
     act(() => root.unmount());
     node.remove();
@@ -216,9 +217,17 @@ describe("S01 removal notice", () => {
     expect(takeNotice).not.toHaveBeenCalled();
   });
 
-  it("keeps the crisis dialog's existing markup byte for byte after number extraction", () => {
+  // The redesign (25-gates CrisisHelp) changed the dialog's markup, so the old byte-for-byte hash went; what it guarded is
+  // the order Design Document v2 (20b) set: the emergency line first, then the country, its helplines, the link to find
+  // one elsewhere, the small print and the way back.
+  it("keeps the crisis dialog's order after number extraction: the emergency line first", () => {
     const markup = renderToStaticMarkup(<CrisisSupportDialog catalog={home} locale="en" countryHint="US" onBack={() => {}} />);
-    // Design Document v2 (20b): the emergency line now comes first, above the country and its helplines; nothing else moved.
-    expect(createHash("sha256").update(markup).digest("hex")).toBe("813764ec0f1c9f9128e226105a6a6326a95595b0d978dcba0a3419abaf591fc0");
+    const parts = ['data-part="emergency"', 'data-part="country"', 'data-part="lines"', 'data-part="elsewhere"', 'data-part="fine"', 'data-part="back"'];
+    let previous = -1;
+    for (const part of parts) {
+      const at = markup.indexOf(part);
+      expect(at, part).toBeGreaterThan(previous);
+      previous = at;
+    }
   });
 });

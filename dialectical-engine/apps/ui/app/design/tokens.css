@@ -1,0 +1,50 @@
+/* The design system of the redesign, copied from the design sources (build/landing/hero.css for the colour tokens,
+   build/app/app.css for the rest). The theme follows the system unless the reader chose one: data-mode="chamber" is
+   dark and data-mode="terracotta" is light (the mode names are kept because storage keys on them). */
+:root{
+  --bg:#F3F5F9; --surface:#FFFFFF; --raised:#EEF1F6;
+  --ink:#121826; --text-2:#4A5468; --muted:#5E6779;
+  --line:#E3E7EF; --line-strong:#D3D9E4;
+  --pro:#2350D8; --pro-bg:#E5EAFA;
+  --con:#E8701A; --con-text:#A84B05; --con-bg:#FCEEE4;
+  --cta:#FF8A2A; --on-cta:#121826;
+  --shine:#FFFFFF;
+  --thread-alpha:.42; --thread-fade:.012; --thread-blend:source-over; --thread-glow:10; --thread-corner:.5;
+  --map-bg:var(--raised); --map-card:var(--surface); --hatch:rgba(94,103,121,.16);
+  --f-display:var(--f-head);
+  --f-text:var(--f-ui);
+  --ease:cubic-bezier(.23,1,.32,1);
+  --gut:40px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-mode="terracotta"]){
+    --bg:#0E131D; --surface:#171E2B; --raised:#232C3C;
+    --ink:#EEF2F8; --text-2:#A7B1C2; --muted:#8B95A8;
+    --line:#263042; --line-strong:#34405A;
+    --pro:#7C9DFF; --pro-bg:#27324D;
+    --con:#FF9A45; --con-text:#FF9A45; --con-bg:#3C322F;
+    --cta:#FF9A45; --on-cta:#0E131D;
+    --shine:#FFD6A8;
+    --thread-alpha:.36; --thread-fade:.012; --thread-blend:lighter; --thread-glow:16; --thread-corner:.46;
+    --map-bg:var(--surface); --map-card:var(--raised); --hatch:rgba(139,149,168,.13);
+    color-scheme:dark;
+  }
+}
+:root[data-mode="chamber"]{
+  --bg:#0E131D; --surface:#171E2B; --raised:#232C3C;
+  --ink:#EEF2F8; --text-2:#A7B1C2; --muted:#8B95A8;
+  --line:#263042; --line-strong:#34405A;
+  --pro:#7C9DFF; --pro-bg:#27324D;
+  --con:#FF9A45; --con-text:#FF9A45; --con-bg:#3C322F;
+  --cta:#FF9A45; --on-cta:#0E131D;
+  --shine:#FFD6A8;
+  --thread-alpha:.36; --thread-fade:.012; --thread-blend:lighter; --thread-glow:16; --thread-corner:.46;
+    --map-bg:var(--surface); --map-card:var(--raised); --hatch:rgba(139,149,168,.13);
+  color-scheme:dark;
+}
+
+:root{
+  --f-head:var(--font-piazzolla),"Noto Serif","Noto Serif Arabic","Noto Serif Hebrew",Georgia,serif;
+  --f-ui:var(--font-fira),"Noto Sans","Noto Sans Arabic","Noto Sans Hebrew","Noto Sans Devanagari","Noto Sans SC","Noto Sans JP","Noto Sans KR",system-ui,-apple-system,"Segoe UI",sans-serif;
+}

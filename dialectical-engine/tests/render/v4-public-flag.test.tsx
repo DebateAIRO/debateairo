@@ -168,7 +168,9 @@ describe("Report a problem: the reporter's line is true in each case (DSA Art 16
 });
 
 describe("Report a problem: where it sits and how its form opens (public-f4)", () => {
-  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/public/debate/[id]/public-lane.css"), "utf8");
+  // The redesign (18-public-help.js, PublicDebateReport): the form is the design's dialog on its cover (app.css .scrim/.dlg),
+  // held to the screen by the page's own rules (18-public-help.css).
+  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/18-public-help.css"), "utf8");
   it("at the foot of a path, the form already names that path, and the person can still change it", async () => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -178,7 +180,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     await act(async () => { toggle().click(); });
     const where = host.querySelector<HTMLInputElement>("input[name=where]")!;
     expect(where.value).toBe("Better service first");
-    expect(toggle().getAttribute("aria-controls")).toBe(host.querySelector(".v4PubFlagPanel")!.id);
+    expect(toggle().getAttribute("aria-controls")).toBe(host.querySelector(".pd-flag")!.id);
     await act(async () => { set(host!.querySelector<HTMLTextAreaElement>("textarea[name=claim]")!, "It names a private person's home."); goodFaith().click(); });
     await act(async () => { host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(send).toHaveBeenCalledWith(REF, { where: "Better service first", claim: "It names a private person's home.", good_faith: true });
@@ -187,18 +189,20 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     expect(host.querySelector<HTMLInputElement>("input[name=where]")!.value).toBe("Better service first");
   });
 
-  it("the form is a window held to its link on a computer and a sheet from the bottom on a phone, styled, never loose lines", async () => {
+  it("the form is the design's dialog on a cover fixed to the screen, styled, never loose lines", async () => {
     await mount(true);
-    const panel = host!.querySelector(".v4PubFlagPanel")!;
+    const panel = host!.querySelector(".pd-flag")!;
     // ACCESS-12: a dialog, named, with the page behind covered (its own test is below).
     expect(panel.getAttribute("role")).toBe("dialog");
-    expect(panel.querySelector("form.v4PubFlagForm")).not.toBeNull();
-    expect(panel.querySelectorAll(".v4PubText")).toHaveLength(2);
-    expect(css).toMatch(/\.v4PubFlagPanel \{[^}]*position: absolute;[^}]*box-shadow: var\(--shadow-pop\);/u);
-    const phone = css.slice(css.indexOf("@media (max-width: 767px)"));
-    expect(phone).toMatch(/\.v4PubFlagPanel, \.v4PubFlag-foot \.v4PubFlagPanel \{[^}]*position: fixed;[^}]*bottom: 0;/u);
-    // Nothing moves: the window and the sheet appear at once.
-    expect(css.slice(css.indexOf("public-f4: \"Report a problem\" in the top bar"))).not.toMatch(/animation|transition|@keyframes/u);
+    expect(panel.classList.contains("dlg")).toBe(true);
+    expect(panel.closest(".scrim.pd-scrim")).not.toBeNull();
+    expect(panel.querySelector("form[data-public-flag-form]")).not.toBeNull();
+    expect(panel.querySelectorAll(".field .input, .field .textarea")).toHaveLength(2);
+    expect(css).toMatch(/\.pd-scrim,\.cn-scrim\{position:fixed;z-index:60;overflow-y:auto\}/u);
+    // Nothing moves: the cover and the dialog appear at once.
+    const own = [...css.matchAll(/[^{}]*\.pd-(?:flag|scrim)[A-Za-z]*[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0]).join("\n");
+    expect(own.length).toBeGreaterThan(0);
+    expect(own).not.toMatch(/animation|transition/u);
   });
 
   it("in the top bar, a phone folds the link into the bar's menu; Escape closes an open form first, then the menu", async () => {
@@ -223,11 +227,6 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     await act(async () => { toggle().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(menu.getAttribute("data-open")).toBe("false");
     expect(document.activeElement).toBe(button);
-    // On a computer the button is hidden and the link sits in the bar; on a phone the link waits in the menu.
-    expect(css).toMatch(/\.v4PubTopMenuButton \{ display: none; \}/u);
-    const phone = css.slice(css.indexOf("@media (max-width: 767px)"));
-    expect(phone).toMatch(/\.v4PubTopMenuItems \{ display: none; \}/u);
-    expect(phone).toMatch(/\.v4PubTopMenu\[data-open="true"\] \.v4PubTopMenuItems \{/u);
   });
 
   describe("ACCESS-12 (the wave-2 checks): the form is a dialog, in the top bar's menu and at the foot of a question", () => {
@@ -251,7 +250,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
       toggle().focus();
       await act(async () => { toggle().click(); });
       await act(async () => { for (let turn = 0; turn < 4; turn += 1) await Promise.resolve(); });
-      return host.querySelector<HTMLElement>(".v4PubFlagPanel")!;
+      return host.querySelector<HTMLElement>(".pd-flag")!;
     }
     const tab = async (shift = false): Promise<void> => {
       await act(async () => {
@@ -270,11 +269,14 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
         // The page behind is hidden from screen readers while it is open.
         expect(host!.querySelector("[data-before]")!.getAttribute("aria-hidden")).toBe("true");
         expect(host!.querySelector("[data-after]")!.getAttribute("aria-hidden")).toBe("true");
-        // Tab past Cancel comes back to the first box; Shift+Tab from it goes to Cancel: focus never leaves the form.
+        // Tab past Cancel comes back to the dialog's first control (the redesign: its Close in the head, before the first box);
+        // Shift+Tab from it goes to Cancel: focus never leaves the form.
         const cancel = [...panel.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.flag.cancel"])!;
+        const first = panel.querySelector<HTMLButtonElement>(".pd-flagH button")!;
+        expect(first.getAttribute("aria-label")).toBe(V4["v4.dig.close"]);
         cancel.focus();
         await tab();
-        expect(document.activeElement).toBe(where);
+        expect(document.activeElement).toBe(first);
         await tab(true);
         expect(document.activeElement).toBe(cancel);
         expect(panel.contains(document.activeElement)).toBe(true);
@@ -283,18 +285,18 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
       it(`${placement}: Escape, Cancel or a click on the cover beside it closes it and gives focus back to the link; the page comes back`, async () => {
         let panel = await open(placement);
         await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-        expect(host!.querySelector(".v4PubFlagPanel")).toBeNull();
+        expect(host!.querySelector(".pd-flag")).toBeNull();
         expect(document.activeElement).toBe(toggle());
         expect(toggle().getAttribute("aria-expanded")).toBe("false");
         expect(host!.querySelector("[data-before]")!.hasAttribute("aria-hidden")).toBe(false);
         // A click on the cover beside it (the page behind cannot be pressed while it is open).
         toggle().focus();
         await act(async () => { toggle().click(); });
-        panel = host!.querySelector<HTMLElement>(".v4PubFlagPanel")!;
+        panel = host!.querySelector<HTMLElement>(".pd-flag")!;
         expect(panel).not.toBeNull();
         const scrim = host!.querySelector<HTMLElement>("[data-public-flag-scrim]")!;
         await act(async () => { scrim.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); scrim.click(); });
-        expect(host!.querySelector(".v4PubFlagPanel")).toBeNull();
+        expect(host!.querySelector(".pd-flag")).toBeNull();
         expect(document.activeElement).toBe(toggle());
         // In the top bar's menu the cover is inside the menu, so the menu stays open with focus on the link.
         const menu = host!.querySelector("[data-public-top-menu]");
@@ -318,11 +320,6 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
       expect(menu.getAttribute("data-open")).toBe("true");
     });
 
-    it("the cover dims the page behind the phone's sheet and is clear beside the computer's window; nothing moves", () => {
-      expect(css).toMatch(/\.v4PubFlagScrim \{ position: fixed; inset: 0; z-index: 59; background: transparent; \}/u);
-      const phone = css.slice(css.indexOf("@media (max-width: 767px)"));
-      expect(phone).toMatch(/\.v4PubFlagScrim \{ background: var\(--scrim\); \}/u);
-    });
   });
 
   it("ACCESS-12 (the wave-2 checks): the bar's menu also closes on a click outside it and when focus moves out of it", async () => {
@@ -363,8 +360,8 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
  * the room (lib/v4/useOpenSide.ts), in both reading directions.
  */
 describe("RC-1 / RC-2: the top bar's menu and Copy link's line open toward the room, at every width and in both directions", () => {
-  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/public/debate/[id]/public-lane.css"), "utf8");
-  const phone = css.slice(css.indexOf("@media (max-width: 767px)"));
+  // The redesign: the page's head lays out its own actions (18-public-help.css); the menu's own look went with public-lane.css.
+  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/18-public-help.css"), "utf8");
   const innerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")!;
   afterEach(() => { Object.defineProperty(window, "innerWidth", innerWidth); });
   const rect = (left: number, width: number): DOMRect =>
@@ -414,15 +411,6 @@ describe("RC-1 / RC-2: the top bar's menu and Copy link's line open toward the r
     expect(menu.getAttribute("data-side")).toBe("end");
   });
 
-  it("the phone's open box has no fixed side of its own: it takes the measured one, within the window's gutters", () => {
-    const open = /\.v4PubTopMenu\[data-open="true"\] \.v4PubTopMenuItems \{([^}]*)\}/u.exec(phone)![1]!;
-    expect(open).toMatch(/position: absolute;/u);
-    expect(open).not.toMatch(/inset-inline-(?:start|end)/u);
-    expect(open).toMatch(/max-width: calc\(100vw - 2 \* var\(--v4-gutter\)\);/u);
-    expect(phone).toMatch(/\.v4PubTopMenu\[data-side="start"\] \.v4PubTopMenuItems \{ inset-inline-start: 0; \}/u);
-    expect(phone).toMatch(/\.v4PubTopMenu\[data-side="end"\] \.v4PubTopMenuItems \{ inset-inline-end: 0; \}/u);
-  });
-
   it.each([
     // [window width, Copy link's left edge, direction, the edge its line is held to]
     [1280, 982, "ltr", "end"],
@@ -447,15 +435,10 @@ describe("RC-1 / RC-2: the top bar's menu and Copy link's line open toward the r
   });
 
   it("on a computer the line sits under the link and wraps within the window: never one long line past its edge", () => {
-    const wide = css.slice(css.indexOf("@media (min-width: 768px)"), css.indexOf("@media (max-width: 767px)"));
-    const said = /\.v4PubCopyLink > \.v4PublicMarkCopied \{([^}]*)\}/u.exec(wide)![1]!;
-    expect(said).toMatch(/position: absolute;/u);
-    expect(said).not.toMatch(/nowrap|inset-inline-(?:start|end)/u);
-    expect(said).toMatch(/width: max-content;/u);
-    expect(said).toMatch(/max-width: min\(26rem, calc\(100vw - 2 \* var\(--v4-gutter\)\)\);/u);
-    // It lies over the header's foot only: a click there still reaches what is under it.
-    expect(said).toMatch(/pointer-events: none;/u);
-    expect(wide).toMatch(/\.v4PubCopyLink > \.v4PublicMarkCopied\[data-side="start"\] \{ inset-inline-start: 0; \}/u);
-    expect(wide).toMatch(/\.v4PubCopyLink > \.v4PublicMarkCopied\[data-side="end"\] \{ inset-inline-end: 0; \}/u);
+    // The redesign: the line takes a row of its own under the head's actions and wraps there; empty, it takes no room.
+    expect(css).toMatch(/\.pd-acts > \.pd-copied,[^{]*\{flex-basis:100%;order:3\}/u);
+    expect(css).toMatch(/\.pd-copied:empty\{display:none\}/u);
+    const rules = [...css.matchAll(/[^{}]*\.pd-copied[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0]).join("\n");
+    expect(rules).not.toMatch(/nowrap/u);
   });
 });

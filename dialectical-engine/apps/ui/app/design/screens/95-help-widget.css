@@ -1,0 +1,132 @@
+/* The help widget (build/app/screens/95-help-widget.js, the canvas row "Help widget", approved 28 Nov 2026): the AI
+   support assistant's mark in the window's corner and the panel that springs out of it. It is the engine's own voice, so
+   it wears both threads: the mark is a ring of the two threads around a core in both tints, the panel carries the crest
+   and the two lights. The ring is made of threads, so it may move by itself: it drifts at rest and turns fast while a
+   reply is really being written. On the canvas a press opens the panel; here SupportWidget's data-widget-state does. */
+
+/* ---------- the dock: fixed in the window's corner, the panel over the button ---------- */
+.sw-dock{position:absolute;right:24px;bottom:24px;z-index:45;display:flex;flex-direction:column;align-items:flex-end;gap:14px;pointer-events:none}
+.supportWidget.sw-dock{position:fixed}
+.sw-dock > *{pointer-events:auto}
+
+/* ---------- the mark: a ring of the two threads around a core in both tints ---------- */
+@property --sw-arc{syntax:"<percentage>";inherits:true;initial-value:36%}
+.sw-orb{position:relative;flex:none;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%}
+.sw-orb::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 205deg,var(--pro) 0 var(--sw-arc),transparent var(--sw-arc) 50%,var(--con) 50% calc(50% + var(--sw-arc)),transparent calc(50% + var(--sw-arc)));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:turn 26s linear infinite}
+.sw-orb::after{content:"";position:absolute;inset:-6px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--pro) 26%,transparent),transparent),radial-gradient(closest-side,color-mix(in srgb,var(--con) 24%,transparent),transparent);background-position:-9px -6px,9px 6px;background-repeat:no-repeat;opacity:.75;transition:opacity .3s var(--ease)}
+/* a reply is really being written: the ring turns fast */
+.sw-orb.run::before{animation-duration:2.6s}
+.sw-core{position:relative;z-index:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--pro-bg) 0 50%,var(--con-bg) 50% 100%);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent),0 4px 10px -6px rgba(0,0,0,.5);transition:transform .45s var(--spring)}
+.sw-mark{grid-area:1 / 1;display:grid;place-items:center;transition:transform .45s var(--spring),opacity .2s var(--ease)}
+.sw-mark svg{width:16px;height:16px}
+.sw-shut{opacity:0;transform:rotate(-90deg) scale(.4)}
+.sw-orb.lg{width:48px;height:48px}
+.sw-orb.lg .sw-core{width:34px;height:34px}
+.sw-orb.lg .sw-mark svg{width:18px;height:18px}
+/* a reply came while the panel was shut: an orange dot (you are asked to look), it calls three times and rests */
+.sw-dot{position:absolute;top:0;right:0;z-index:2;width:12px;height:12px;border-radius:50%;background:var(--con);box-shadow:0 0 0 2px var(--surface)}
+.sw-dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--con);animation:sw-ping 1.8s var(--ease) 3 both}
+@keyframes sw-ping{from{transform:scale(1);opacity:.7}to{transform:scale(2.8);opacity:0}}
+
+/* ---------- the button in the corner: an object that floats, lit by the two threads, leaning to the hand ---------- */
+.sw-launch{--mx:50%;--my:50%;--px:0;--py:0;position:relative;display:inline-flex;align-items:center;height:56px;padding:0 22px 0 8px;border:1px solid var(--line-strong);border-radius:999px;background-color:var(--surface);background-image:radial-gradient(120% 150% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 62%),radial-gradient(120% 150% at 100% 100%,color-mix(in srgb,var(--con) var(--glow-b),transparent),transparent 62%);color:var(--ink);font:inherit;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:var(--depth),var(--shadow),-12px 14px 30px -20px color-mix(in srgb,var(--pro) 80%,transparent),12px 14px 30px -20px color-mix(in srgb,var(--con) 80%,transparent);transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease),padding .4s var(--ease),--sw-arc .5s var(--ease)}
+/* under the hand the two threads close into one ring, the button lifts and leans, a light follows the pointer */
+.sw-launch:is(:hover,:focus-visible,.is-hot){--sw-arc:50%;transform:perspective(700px) translateY(-3px) rotateX(calc(var(--py) * -6deg)) rotateY(calc(var(--px) * 6deg));border-color:color-mix(in srgb,var(--ink) 38%,var(--line-strong));background-image:radial-gradient(110px circle at var(--mx) var(--my),color-mix(in srgb,var(--ink) 7%,transparent),transparent 72%),radial-gradient(120% 150% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 62%),radial-gradient(120% 150% at 100% 100%,color-mix(in srgb,var(--con) var(--glow-b),transparent),transparent 62%);box-shadow:var(--depth),var(--shadow-lift),-16px 20px 36px -18px color-mix(in srgb,var(--pro) 95%,transparent),16px 20px 36px -18px color-mix(in srgb,var(--con) 95%,transparent)}
+.sw-launch:is(:hover,:focus-visible,.is-hot) .sw-core{transform:scale(1.08)}
+.sw-launch:is(:hover,:focus-visible,.is-hot) .sw-orb::after{opacity:1}
+.sw-launch:active{transform:scale(.96);transition-duration:.1s}
+.sw-launch:focus-visible{border-radius:999px}
+.sw-word{display:inline-block;max-width:160px;margin-left:12px;overflow:hidden;transition:max-width .4s var(--ease),margin .4s var(--ease),opacity .2s var(--ease)}
+/* open: the button draws in to its mark, and the mark turns into the close mark */
+.supportWidget[data-widget-state="expanded"] .sw-launch{padding:0 8px}
+.supportWidget[data-widget-state="expanded"] .sw-word{max-width:0;margin-left:0;opacity:0}
+.supportWidget[data-widget-state="expanded"] .sw-launch .sw-chat{opacity:0;transform:rotate(90deg) scale(.4)}
+.supportWidget[data-widget-state="expanded"] .sw-launch .sw-shut{opacity:1;transform:none}
+
+/* ---------- the panel: it springs out of the mark's corner; the crest's two threads run in and meet ---------- */
+.sw-panel{position:relative;display:flex;flex-direction:column;width:408px;max-width:calc(100vw - 32px);border:1px solid var(--line-strong);border-radius:24px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow),-18px 26px 60px -40px color-mix(in srgb,var(--pro) 75%,transparent),18px 26px 60px -40px color-mix(in srgb,var(--con) 75%,transparent);transform-origin:calc(100% - 28px) calc(100% + 42px)}
+.sw-panel[hidden]{display:none}
+/* a long conversation scrolls inside the panel, which stays within seventy percent of the window */
+.supportWidget .sw-panel{max-height:min(70vh,calc(100vh - 112px))}
+.supportWidget[data-widget-state="expanded"] .sw-panel{animation:sw-in .55s var(--spring) both}
+.supportWidget[data-widget-state="closing"] .sw-panel{animation:sw-out .18s var(--ease) both}
+@keyframes sw-in{from{opacity:0;transform:translateY(12px) scale(.9)}to{opacity:1;transform:none}}
+@keyframes sw-out{to{opacity:0;transform:translateY(10px) scale(.96)}}
+.supportWidget[data-widget-state="expanded"] .sw-panel.crest::before{transform-origin:left;animation:grow .7s var(--ease) .12s backwards}
+.supportWidget[data-widget-state="expanded"] .sw-panel.crest::after{transform-origin:right;animation:grow .7s var(--ease) .12s backwards}
+.supportWidget[data-widget-state="expanded"] .sw-flow > *{animation:rise .5s var(--ease) .08s backwards}
+.supportWidget[data-widget-state="expanded"] .sw-flow > :nth-child(2){animation-delay:.14s}
+.supportWidget[data-widget-state="expanded"] .sw-flow > :nth-child(n+3){animation-delay:.2s}
+/* the head: the mark, who is answering, the close button; threads run through it and meet at the mark */
+.sw-head{flex:none;display:flex;align-items:center;gap:14px;padding:16px 12px 16px 18px;border-bottom:1px solid var(--line);border-radius:23px 23px 0 0}
+.sw-id{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sw-name{display:flex;align-items:center;gap:10px}
+.sw-name .aiBadge{font-size:.875rem;line-height:1.45}
+.sw-sub{font-size:.875rem;line-height:1.45;color:var(--text-2)}
+/* the conversation lies in a well, so a reply is a real surface on it. Before the first question it opens at its top,
+   where the AI notice is; once there is a conversation, at its newest line (and it keeps following it). */
+.sw-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;background:var(--well)}
+.sw-body:has(.sw-turns > li){flex-direction:column-reverse}
+.sw-flow{display:flex;flex-direction:column;gap:12px;padding:14px}
+.hp-tell.sw-tell{gap:6px;padding:14px 16px}
+.sw-tell .aiBadge{background:var(--surface)}
+.sw-turns{display:flex;flex-direction:column;gap:12px}
+/* what you asked: your own words, on the right */
+.sw-me{align-self:flex-end;max-width:88%;padding:10px 16px;border-radius:18px 18px 6px 18px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line-strong),var(--depth)}
+.sw-me .q{font-size:1rem;line-height:1.4;overflow-wrap:anywhere}
+.sw-ans{position:relative;display:flex;flex-direction:column;gap:10px;padding:14px 16px 16px;border-radius:18px 18px 18px 6px;overflow-wrap:anywhere}
+.panel.sw-ans{padding:14px 16px 16px}
+.sw-ans.crest::before{left:18px}.sw-ans.crest::after{right:18px}
+.hp-foot.sw-srcs{gap:6px;margin-top:0;padding-left:2px}
+.sw-srcs > .sm.mut{padding-left:4px}
+.card.tight.hp-src.sw-src{width:100%;padding:10px 12px}
+.sw-src .cardGo,.sw-sug .cardGo{width:28px;height:28px}
+.sw-src .cardGo svg,.sw-sug .cardGo svg{width:14px;height:14px}
+/* a suggested question: a living card under an orange mark; a press asks it */
+.sw-sugs{display:flex;flex-direction:column;gap:8px}
+.card.tight.sw-sug{flex-direction:row;align-items:center;gap:12px;width:100%;padding:10px 12px;font:inherit;cursor:pointer}
+.sw-lbl{padding-left:4px}
+/* a reply that is being written: the beam travels its edge */
+.sw-ans.sw-wr{gap:8px}
+/* support could not answer: the red notice lies in the conversation where the reply would be */
+.sw-ai > .note.bad{overflow-wrap:anywhere}
+/* the composer: one field with its send button inside, set into the panel's foot */
+.sw-foot{flex:none;display:flex;flex-direction:column;gap:12px;padding:14px;border-top:1px solid var(--line);border-radius:0 0 23px 23px}
+.sw-send{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 16px;border:1px solid var(--line-strong);border-radius:24px;background:var(--bg);box-shadow:inset 0 2px 5px -3px rgba(0,0,0,.35);transition:border-color .2s var(--ease),box-shadow .2s var(--ease)}
+/* the field's focus is drawn on its rounded line, as an outline like every field's (it survives forced colours) */
+.sw-send:focus-within{border-color:var(--pro);outline:2px solid var(--pro);outline-offset:1px;box-shadow:0 0 0 4px color-mix(in srgb,var(--pro) 18%,transparent)}
+.sw-input{flex:1 1 0;min-width:0;height:36px;padding:0;border:0;background:none;color:var(--ink);font:inherit;line-height:1.4}
+.sw-input::placeholder{color:var(--muted);opacity:1}
+.sw-input:focus-visible{outline:0}
+.sw-go{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:var(--ink);color:var(--surface);cursor:pointer;transition:transform .4s var(--spring),opacity .2s var(--ease)}
+.sw-go svg{width:16px;height:16px;transition:transform .45s var(--spring)}
+.sw-go:hover{transform:translateY(-1px)}
+.sw-go:hover svg{transform:translate(1px,-1px) rotate(-8deg)}
+.sw-go:active{transform:scale(.94)}
+.sw-go:focus-visible{outline:2px solid var(--pro);outline-offset:2px;border-radius:50%}
+.sw-go:disabled{opacity:.38;cursor:default;transform:none}
+.sw-ways{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.sw-human[aria-expanded="true"]{border-color:var(--ink);background:var(--raised)}
+.sw-addr{padding:12px 14px;font-size:.875rem;line-height:1.45;animation:rise .45s var(--ease) both}
+
+/* ---------- a phone: the mark alone in the corner; the panel is as wide as the screen allows ---------- */
+@media (max-width:759px){.supportWidget.sw-dock{right:16px;bottom:16px}}
+@media (max-width:759px){
+  .supportWidget.sw-dock{left:16px}
+  .sw-dock .sw-launch{padding:0 8px}
+  .sw-dock .sw-word{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .sw-panel{width:100%;max-width:none}
+  .sw-head{gap:12px;padding:14px 8px 14px 14px}
+  .sw-src .cardGo{display:none}
+}
+/* the map on a phone keeps a bar of its own at the window's foot (V4BottomStack, its height in --v4-stack-room): the
+   widget sits above it. Under the cookie notice that bar is not fixed, and the notice's own rule lifts the widget. */
+.appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget{bottom:calc(16px + var(--v4-stack-room,0px))}
+.appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget .sw-panel{max-height:min(70vh,calc(100vh - 112px - var(--v4-stack-room,0px)))}
+@media print{.supportWidget{display:none!important}}
+@media (prefers-reduced-motion: reduce){
+  .sw-orb::before,.sw-dot::after{animation:none}
+  .sw-launch,.sw-word,.sw-mark,.sw-core,.sw-go,.sw-go svg{transition:none}
+  .sw-launch:is(:hover,:focus-visible,.is-hot){transform:none}
+  .supportWidget[data-widget-state] .sw-panel,.supportWidget[data-widget-state] .sw-panel.crest::before,.supportWidget[data-widget-state] .sw-panel.crest::after,.supportWidget[data-widget-state] .sw-flow > *,.sw-addr{animation:none}
+}

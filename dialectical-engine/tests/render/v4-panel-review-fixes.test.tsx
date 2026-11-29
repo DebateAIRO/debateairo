@@ -121,8 +121,12 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const groupsOf = (node: ParentNode) => [...node.querySelectorAll<HTMLDetailsElement>("details.v4PanelGroup")]
-  .map((group) => ({ word: group.className.split(" ")[1]!.replace("v4PanelGroup", ""), open: group.hasAttribute("open") }));
+// The redesign: each group is the kit's fold (.fold, .open when open).
+const groupsOf = (node: ParentNode) => [...node.querySelectorAll<HTMLElement>(".fold.m4PanelGroup")]
+  .map((group) => ({
+    word: [...group.classList].find((name) => name.startsWith("m4PanelGroup") && name !== "m4PanelGroup")!.replace("m4PanelGroup", ""),
+    open: group.classList.contains("open") && group.querySelector(":scope > .foldH")?.getAttribute("aria-expanded") === "true"
+  }));
 const buttonsNamed = (node: ParentNode, name: string) =>
   [...node.querySelectorAll("button")].filter((button) => button.textContent?.replace(/\s+/g, " ").trim() === name);
 
@@ -155,23 +159,34 @@ describe("map-f1: the first findings group that has findings opens", () => {
 });
 
 describe("map-f18: on the phone only the pinned dig button", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-debate.css"), "utf8");
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+  const panelCss = css.slice(css.indexOf("/* ---------- the panel beside the map ---------- */"), css.indexOf("/* ---------- end of the panel beside the map ---------- */"));
 
   it("hides the panel's own dig button of a path and of an open question at phone width, and nothing else", () => {
-    const at = css.indexOf("map-f18");
-    expect(at).toBeGreaterThanOrEqual(0);
-    const rule = css.slice(css.indexOf(".v4DebLayout-phone", at), css.indexOf("}", at) + 1);
-    expect(rule).toMatch(/\.v4DebLayout-phone \.v4Panel-path \.v4PanelDigBtn,\s*\.v4DebLayout-phone \.v4Panel-open \.v4PanelDigBtn \{ display: none; \}/u);
+    // The redesign: the panel marks itself (mp-pBarDigs) where the phone's pinned bar carries the dig; one rule hides the
+    // button row of its foot (.mp-go: the dig button and the share beside it, which the bar says), nothing else.
+    expect(panelCss).toMatch(/\.mp-pBarDigs \.mp-pFoot \.mp-go\{display:none\}/u);
+    expect([...panelCss.matchAll(/display:none/gu)]).toHaveLength(1 + [...panelCss.matchAll(/@media print\{[^}]*display:none/gu)].length);
+    const phone = (map: V4Map, selected: V4Selection, extra: Extra = {}) => {
+      const container = document.createElement("div");
+      container.innerHTML = renderToStaticMarkup(<V4Panel {...element(map, selected, extra).props} digStartingAtTop />);
+      return container;
+    };
+    const map = mapWith([], [path("a", { open: [open("p:x", "a")] })]);
+    expect(phone(map, "path:a").querySelector(".mp-panel.mp-pBarDigs")).not.toBeNull();
+    expect(phone(map, "open:p:x").querySelector(".mp-panel.mp-pBarDigs")).not.toBeNull();
     // A dig's panel keeps its buttons (the pinned bar has none there), and so do wider screens.
-    expect(css).not.toMatch(/\.v4Panel-dig \.v4PanelDigBtn/u);
-    expect(css).not.toMatch(/\.v4DebLayout-(?:desktop|mid)[^{]*\.v4PanelDigBtn[^{]*\{ display: none/u);
+    expect(phone(map, "dig:d1", { digs: [dig("d1", "DONE", ["p:x"])] }).querySelector(".mp-pBarDigs")).toBeNull();
+    expect(render(map, "path:a").querySelector(".mp-pBarDigs")).toBeNull();
+    expect(render(map, "path:a").querySelector(".mp-pBarDigs .m4PanelDigBtn")).toBeNull();
+    expect(phone(map, "path:a").querySelector(".mp-pFoot .mp-go > .btn.cta.m4PanelDigBtn")).not.toBeNull();
   });
 
   it("keeps the panel's dig block (Quick look / Thorough and the button) in the page for the phone rule to act on", () => {
     const map = mapWith([], [path("a", { open: [open("p:x", "a")] })]);
-    expect(render(map, "path:a").querySelector(".v4Panel-path .v4PanelDig .v4PanelDigBtn")).not.toBeNull();
-    expect(render(map, "open:p:x").querySelector(".v4Panel-open .v4PanelDig .v4PanelDigBtn")).not.toBeNull();
-    expect(render(map, "path:a").querySelector(".v4PanelModes")).not.toBeNull();
+    expect(render(map, "path:a").querySelector(".m4Panel-path .m4PanelDig .m4PanelDigBtn")).not.toBeNull();
+    expect(render(map, "open:p:x").querySelector(".m4Panel-open .m4PanelDig .m4PanelDigBtn")).not.toBeNull();
+    expect(render(map, "path:a").querySelector(".m4PanelModes")).not.toBeNull();
   });
 });
 
@@ -221,7 +236,7 @@ describe("dig-f24: Skip to the dig button", () => {
     const [skip, ...others] = buttonsNamed(page, skipWords);
     expect(skip).toBeDefined();
     expect(others).toHaveLength(0);
-    const list = page.querySelector(".v4Sugs")!;
+    const list = page.querySelector(".m4Sugs")!;
     expect(skip!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(buttonsNamed(render(withSuggestions(2), "path:a"), skipWords)).toHaveLength(1);
     expect(buttonsNamed(render(withSuggestions(5), "path:a", { choice: choiceOf({ canDig: false }) }), skipWords)).toHaveLength(0);
@@ -230,21 +245,23 @@ describe("dig-f24: Skip to the dig button", () => {
   it("moves the keyboard's focus to the dig button, and to its block while the button cannot take it", async () => {
     let page = await mount(withSuggestions(4), "path:a");
     await act(async () => buttonsNamed(page, skipWords)[0]!.click());
-    expect(document.activeElement).toBe(page.querySelector(".v4PanelDigBtn"));
+    expect(document.activeElement).toBe(page.querySelector(".m4PanelDigBtn"));
     await act(async () => root?.unmount());
     host?.remove();
 
     page = await mount(withSuggestions(4), "path:a", { digBusy: true });
     await act(async () => buttonsNamed(page, skipWords)[0]!.click());
-    expect(document.activeElement).toBe(page.querySelector("section.v4PanelDig"));
-    expect(page.querySelector("section.v4PanelDig")?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(page.querySelector("section.m4PanelDig"));
+    expect(page.querySelector("section.m4PanelDig")?.getAttribute("tabindex")).toBe("-1");
   });
 
   it("stays out of sight until it has focus, and keeps a 44px target when it shows", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map.css"), "utf8");
-    const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`), css.indexOf("}", css.indexOf(`${selector} {`)));
-    expect(rule(".v4PanelSkip:not(:focus)")).toMatch(/clip: rect\(0 0 0 0\)/u);
-    expect(rule(".v4PanelSkip")).toMatch(/min-height: 44px/u);
+    // The redesign: the panel's own rules for its .mp-pSkip button (12-map.css).
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    const rule = (selector: string) => css.slice(css.indexOf(`${selector}{`), css.indexOf("}", css.indexOf(`${selector}{`)));
+    expect(rule(".mp-pSkip:not(:focus)")).toMatch(/clip:rect\(0 0 0 0\)/u);
+    expect(rule(".mp-pSkip")).toMatch(/min-height:44px/u);
+    expect(render(withSuggestions(3), "path:a").querySelector("button.mp-pSkip.m4PanelSkip")).not.toBeNull();
   });
 });
 
@@ -363,15 +380,19 @@ describe("map-f16 + r2-11: the missing short answer's line says only what is tru
 });
 
 describe("journey-d1: the shared motion base (chat answer \"Six moves\")", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-base.css"), "utf8");
+  // The redesign (28 Nov 2026): the motion tokens and the highlight moved from the retired app/v4/v4-base.css to
+  // app/design/base.css (its "the V4 pages' motion" part), on :root and on the V4 pages' root.
+  const sheet = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/base.css"), "utf8");
+  const css = sheet.slice(sheet.indexOf("the V4 pages' motion")).replace(/\/\*[\s\S]*?\*\//gu, "");
   const MOVES = ["fold", "clear", "snap", "fly", "roll", "turn"] as const;
   const reducedAt = css.indexOf("@media (prefers-reduced-motion: reduce)");
   const normal = css.slice(0, reducedAt);
-  const reduced = css.slice(reducedAt, css.indexOf("}\n}", reducedAt) + 3);
+  const reduced = css.slice(reducedAt, css.indexOf("\n}", reducedAt) + 2);
 
   it("gives each of the six moves a token under half a second", () => {
+    expect(normal).toMatch(/:root,\.v4Root\{/u);
     for (const move of MOVES) {
-      const value = new RegExp(`--v4-move-${move}: (\\d+)ms;`, "u").exec(normal)?.[1];
+      const value = new RegExp(`--v4-move-${move}:(\\d+)ms;`, "u").exec(normal)?.[1];
       expect(value, move).toBeDefined();
       expect(Number(value), move).toBeLessThan(500);
       expect(Number(value), move).toBeGreaterThan(0);
@@ -380,19 +401,19 @@ describe("journey-d1: the shared motion base (chat answer \"Six moves\")", () =>
 
   it("makes every move instant under reduced motion, and leaves the highlight alone there", () => {
     expect(reducedAt).toBeGreaterThanOrEqual(0);
-    for (const move of MOVES) expect(reduced, move).toMatch(new RegExp(`--v4-move-${move}: 0\\.01ms;`, "u"));
+    for (const move of MOVES) expect(reduced, move).toMatch(new RegExp(`--v4-move-${move}:0\\.01ms[;}]`, "u"));
     expect(reduced).not.toMatch(/highlight/u);
   });
 
   it("offers a 1-second soft terracotta highlight that leaves nothing behind", () => {
-    expect(normal).toMatch(/--v4-highlight: var\(--con-bg\);/u);
-    expect(normal).toMatch(/--v4-highlight-time: 1s;/u);
-    const rule = css.slice(css.indexOf(".v4Highlight {"), css.indexOf("}", css.indexOf(".v4Highlight {")));
-    expect(rule).toMatch(/animation: v4Highlight var\(--v4-highlight-time\) ease-out 1;/u);
+    expect(normal).toMatch(/--v4-highlight:var\(--con-bg\);/u);
+    expect(normal).toMatch(/--v4-highlight-time:1s[;}]/u);
+    const rule = css.slice(css.indexOf(".v4Highlight{"), css.indexOf("}", css.indexOf(".v4Highlight{")));
+    expect(rule).toMatch(/animation:v4Highlight var\(--v4-highlight-time\) ease-out 1/u);
     // No fill mode: after 1 s the element's own background and shadow are back.
     expect(rule).not.toMatch(/forwards|both/u);
-    const frames = css.slice(css.indexOf("@keyframes v4Highlight"), css.indexOf("} }", css.indexOf("@keyframes v4Highlight")) + 3);
-    expect(frames).toMatch(/from \{/u);
-    expect(frames).not.toMatch(/to \{|100%/u);
+    const frames = css.slice(css.indexOf("@keyframes v4Highlight"), css.indexOf("}}", css.indexOf("@keyframes v4Highlight")) + 2);
+    expect(frames).toMatch(/from\{/u);
+    expect(frames).not.toMatch(/to\{|100%/u);
   });
 });

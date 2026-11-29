@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Vad skulle vända detta",
   "misc.model.houseUnavailable": "Skapare ej registrerad",
   "misc.model.noRecordedHouse": "Ingen skapare har registrerats för det här argumentet.",
-  "misc.scoring.unavailable": "Gränssnittet för poängsättning är inte tillgängligt."
+  "misc.scoring.unavailable": "Gränssnittet för poängsättning är inte tillgängligt.",
+  "misc.staff.onThisPage": "På den här sidan",
+  "misc.staff.yourAccess": "Din åtkomst",
+  "misc.staff.whoMayBuy": "Vem får köpa",
+  "misc.staff.openBelow": "Öppen nedan",
+  "misc.staff.queue": "Väntande förfrågningar, äldst först",
+  "misc.staff.auditEvent": "Händelse",
+  "misc.staff.auditWhen": "När",
+  "misc.staff.auditNotification": "Avisering"
 }

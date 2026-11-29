@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "別の回答…",
   "newDebate.askText.otherLabel": "ご自身の補足説明",
   "newDebate.askText.matters": "回答同士が食い違うとき、私にとって一番大事なのは：{matters}",
-  "newDebate.freePublicNotice": "無料プランでは、お客様の質問とそのディベートは公開されます。個人情報を含めないでください。"
+  "newDebate.freePublicNotice": "無料プランでは、お客様の質問とそのディベートは公開されます。個人情報を含めないでください。",
+  "newDebate.redirectingToLogIn": "ログイン画面に移動しています…",
+  "newDebate.continueToLogIn": "ログインに進む"
 }

@@ -201,16 +201,16 @@ async function key(target: EventTarget, init: KeyboardEventInit): Promise<void> 
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4AskJust")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4StartBarJust");
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4AskJust")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const noteText = (): string => note()?.querySelector(".v4UndoText")?.textContent ?? "";
 const undoButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo .v4UndoBtn");
-const firstCard = (): HTMLElement => host!.querySelector<HTMLElement>(".v4MapRoot")!;
+const firstCard = (): HTMLElement => host!.querySelector<HTMLElement>(".m4MapRoot")!;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const before = (first: Element, second: Element): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -218,7 +218,7 @@ const before = (first: Element, second: Element): boolean => (first.compareDocum
 async function toStepTwo(): Promise<HTMLDivElement> {
   const page = await mount();
   await click(nextButton());
-  expect(host!.querySelector(".v4AskReadTitle")).not.toBeNull();
+  expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
   return page;
 }
 
@@ -252,7 +252,7 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -270,7 +270,7 @@ function placeCards(): void {
   Object.defineProperty(Element.prototype, "getBoundingClientRect", {
     configurable: true, writable: true,
     value(this: Element) {
-      const rect = this.matches(".v4AskCard") ? CARD_RECT : this.matches(".v4MapRoot") ? FIRST_CARD_RECT : { left: 0, top: 0, width: 0, height: 0 };
+      const rect = this.matches(".a4AskCard") ? CARD_RECT : this.matches(".m4MapRoot") ? FIRST_CARD_RECT : { left: 0, top: 0, width: 0, height: 0 };
       return { ...rect, x: rect.left, y: rect.top, right: rect.left + rect.width, bottom: rect.top + rect.height, toJSON: () => rect };
     }
   });
@@ -287,7 +287,7 @@ describe("the Undo window", () => {
     await toReady();
     vi.useFakeTimers();
     await click(startButton());
-    expect(noteText()).toContain("Starting your question · about 18% of today");
+    expect(noteText()).toContain("Starting your question, about 18% of today");
     await wait(START_UNDO_MS - 1);
     expect(server.createDebate).not.toHaveBeenCalled();
     await wait(1);
@@ -305,7 +305,7 @@ describe("the Undo window", () => {
     await toReady();
     vi.useFakeTimers();
     await click(startButton());
-    expect(noteText()).toContain("Starting your question · about 16% of this month");
+    expect(noteText()).toContain("Starting your question, about 16% of this month");
   });
 
   it("answer Q11: the map at once (the question, five paths being looked into, the note under the question), no step-2 box, focus on Undo", async () => {
@@ -316,15 +316,15 @@ describe("the Undo window", () => {
     await click(startButton());
     expect(firstCard().textContent).toContain("Which region? The north.");
     expect(firstCard().textContent).toContain(Q);
-    const cards = [...host!.querySelectorAll(".v4PathCard")];
+    const cards = [...host!.querySelectorAll(".m4PathCard")];
     expect(cards).toHaveLength(5);
     for (const card of cards) expect(card.textContent).toContain("Looking into it");
-    expect(host!.querySelector(".v4MapRootExtra .v4Undo")).not.toBeNull();
-    expect(host!.querySelector(".v4AskCard")).toBeNull();
+    expect(host!.querySelector(".m4MapRootExtra .v4Undo")).not.toBeNull();
+    expect(host!.querySelector(".a4AskCard")).toBeNull();
     expect(host!.querySelector("textarea")).toBeNull();
-    expect(host!.querySelector(".v4StartBar")).toBeNull();
+    expect(host!.querySelector(".a4StartBar")).toBeNull();
     // r2-22: the shared note's quiet shrinking line, and one line read out once.
-    expect(note()!.querySelector(".v4UndoLine .v4UndoLineFill")).not.toBeNull();
+    expect(note()!.querySelector(".v4UndoLine.v4UndoLineFill")).not.toBeNull(); // the design's one line (.mp-undoLine), shrinking itself
     expect(note()!.querySelector('[role="status"]')?.textContent).toBe(ANNOUNCE);
     expect(document.activeElement).toBe(undoButton());
     expect(server.createDebate).not.toHaveBeenCalled();
@@ -344,7 +344,7 @@ describe("the Undo window", () => {
     expect(document.activeElement).toBe(startButton());
     expect(startButton().textContent).toBe("Start investigating");
     expect(host!.textContent).toContain(CANCELLED);
-    expect(before(host!.querySelector(".v4Undo")!, host!.querySelector(".v4StartBar")!)).toBe(true);
+    expect(before(host!.querySelector(".v4Undo")!, host!.querySelector(".a4StartBar")!)).toBe(true);
     await wait(15_000);
     expect(server.createDebate).not.toHaveBeenCalled();
   });
@@ -372,8 +372,8 @@ describe("the Undo window", () => {
     expect(rows()).toHaveLength(4);
     vi.useFakeTimers();
     await click(startButton());
-    expect(host!.querySelector(".v4AskBack")).toBeNull();
-    expect(host!.querySelectorAll(".v4PathCard")).toHaveLength(4);
+    expect(host!.querySelector(".a4AskBack")).toBeNull();
+    expect(host!.querySelectorAll(".m4PathCard")).toHaveLength(4);
     await key(document, { key: "z", ctrlKey: true });
     await key(document, { key: "z", metaKey: true });
     await click(undoButton()!);
@@ -403,10 +403,10 @@ describe("the Undo window", () => {
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(box().value).toBe(NORTH);
     expect(rows()).toHaveLength(5);
-    const line = host!.querySelector(".v4AskRefusal")!;
+    const line = host!.querySelector(".a4AskRefusal")!;
     expect(line).not.toBeNull();
     expect((line.textContent ?? "").length).toBeGreaterThan(0);
-    expect(before(line, host!.querySelector(".v4StartBar")!)).toBe(true);
+    expect(before(line, host!.querySelector(".a4StartBar")!)).toBe(true);
     expect(startButton().disabled).toBe(false);
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -414,13 +414,13 @@ describe("the Undo window", () => {
   it("a path still being written when the Undo window ends: the note waits for it, then one send right after it is written", async () => {
     await toStepTwo();
     await toReady();
-    const suggestion = [...host!.querySelectorAll(".v4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
+    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
     await click(buttonNamed("Combine", suggestion)!);
     expect(server.combines).toHaveLength(1);
     vi.useFakeTimers();
     await click(startButton());
     // Task 33b's note: a path still being written is drawn with the combined tag.
-    expect([...host!.querySelectorAll(".v4PathTag")].map((tag) => tag.textContent)).toContain(CATALOG["v4.paths.tag.COMBINED"]);
+    expect([...host!.querySelectorAll(".m4PathTag")].map((tag) => tag.textContent)).toContain(CATALOG["v4.paths.tag.COMBINED"]);
     await wait(START_UNDO_MS);
     expect(noteText()).toContain(WRITING);
     expect(server.createDebate).not.toHaveBeenCalled();
@@ -476,8 +476,8 @@ describe("the Undo window", () => {
     await toReady();
     vi.useFakeTimers();
     await click(justLink()!);
-    expect(noteText()).toContain("Starting your question · about 18% of today");
-    expect(host!.querySelectorAll(".v4PathCard")).toHaveLength(5);
+    expect(noteText()).toContain("Starting your question, about 18% of today");
+    expect(host!.querySelectorAll(".m4PathCard")).toHaveLength(5);
     await wait(START_UNDO_MS - 1);
     expect(server.createDebate).not.toHaveBeenCalled();
     await wait(1);
@@ -493,9 +493,9 @@ describe("the Undo window", () => {
     expect(host!.textContent).toContain("This question uses about 6% of today.");
     vi.useFakeTimers();
     await click(stepOneJust());
-    expect(noteText()).toContain("Starting your question · about 6% of today");
-    expect(host!.querySelector(".v4RunChoosing")?.textContent).toBe(CATALOG["v4.paths.choosing"]);
-    expect(host!.querySelectorAll(".v4PathCard")).toHaveLength(0);
+    expect(noteText()).toContain("Starting your question, about 6% of today");
+    expect(host!.querySelector(".a4RunChoosing")?.textContent).toBe(CATALOG["v4.paths.choosing"]);
+    expect(host!.querySelectorAll(".m4PathCard")).toHaveLength(0);
     expect(host!.querySelector("textarea")).toBeNull();
     await click(undoButton()!);
     expect(host!.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(Q);
@@ -536,9 +536,9 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     vi.useFakeTimers();
     await click(startButton());
     expect(consent.asked).toBe(2);
-    const line = host!.querySelector(".v4AskDeclined")!;
+    const line = host!.querySelector(".a4AskDeclined")!;
     expect(line.textContent).toContain(DECLINED);
-    expect(before(line, host!.querySelector(".v4StartBar")!)).toBe(true);
+    expect(before(line, host!.querySelector(".a4StartBar")!)).toBe(true);
     expect(note()).toBeNull();
     await wait(20_000);
     expect(server.createDebate).not.toHaveBeenCalled();
@@ -598,7 +598,7 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     expect(server.roomReads).toBe(3);
     const line = [...host!.querySelectorAll("p")].find((one) => one.textContent === PLAN_UNKNOWN)!;
     expect(line).toBeDefined();
-    expect(before(line, host!.querySelector(".v4StartBar")!)).toBe(true);
+    expect(before(line, host!.querySelector(".a4StartBar")!)).toBe(true);
     expect(note()).toBeNull();
     expect(startButton().textContent).toBe("Start investigating");
     await wait(20_000);
@@ -638,10 +638,10 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     await click(startButton());
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
-    expect(host!.querySelector(".v4AskCard")).not.toBeNull();
+    expect(host!.querySelector(".a4AskCard")).not.toBeNull();
     expect(host!.querySelectorAll('.roomNotice[data-room="ALREADY_WAITING"]')).toHaveLength(1);
     expect(host!.textContent).not.toContain(CATALOG["v4.askError.alreadyWaiting"]);
-    expect(host!.querySelector(".v4AskRefusal")).toBeNull();
+    expect(host!.querySelector(".a4AskRefusal")).toBeNull();
     expect(startButton().disabled).toBe(true);
   });
 });
@@ -659,10 +659,10 @@ describe("choose-f19: the card folds into the map's first card, and back on Undo
     expect(firstCard().style.transform).toBe("none");
     expect(firstCard().classList.contains("v4FoldMoving")).toBe(true);
     // The path cards and the note appear at once.
-    for (const card of host!.querySelectorAll<HTMLElement>(".v4PathCard")) expect(card.style.transform).toBe("");
+    for (const card of host!.querySelectorAll<HTMLElement>(".m4PathCard")) expect(card.style.transform).toBe("");
     await wait(START_UNDO_MS / 2);
     await click(undoButton()!);
-    const card = host!.querySelector<HTMLElement>(".v4AskCard")!;
+    const card = host!.querySelector<HTMLElement>(".a4AskCard")!;
     expect(card.style.transform).toBe("translate(0px, -180px) scale(1, 0.2)");
     await nextFrame();
     expect(card.style.transform).toBe("none");
@@ -684,7 +684,7 @@ describe("choose-f19: the card folds into the map's first card, and back on Undo
     await wait(1_000);
     expect(firstCard().classList.contains("v4Highlight")).toBe(false);
     await click(undoButton()!);
-    expect(host!.querySelector<HTMLElement>(".v4AskCard")!.style.transform).toBe("");
+    expect(host!.querySelector<HTMLElement>(".a4AskCard")!.style.transform).toBe("");
   });
 });
 

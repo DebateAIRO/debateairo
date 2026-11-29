@@ -4,6 +4,15 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from "re
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import authEnglish from "@/messages/en/auth.json";
+import { BrandMark } from "@/components/TopBar";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ModeToggle } from "@/components/ModeToggle";
+import { ReportProblemLink } from "@/components/BetaNotice";
+import { Tile, type IconName } from "@/components/ui/kit";
+import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
+import { t } from "@/lib/i18n/translate";
+import { COMPANY } from "@/lib/legal/pages";
 
 /**
  * The reader's `auth` catalogue for the client-only auth routes (/enroll-mfa and
@@ -29,9 +38,14 @@ export function useSelectedAuthCatalog(locale: LocaleCode): MessageCatalog {
   );
 }
 
-/* The design document's auth card (Turn 7 · 7a/7b, Turn 8 · 8a-8c): a 540px
-   card on a dotted ground, holding a brand mark, the eyebrow/headline/lede
-   block, and a shell-around-core bezel panel that carries the form. */
+/*
+ * The sign-in shell of the redesign (build/app/kit.js shells.auth, build/app/screens/30-auth.js): the form on the left,
+ * the threads on the right. The bar and the one-line footer step back (data-own-chrome): the shell has its own top row
+ * (the wordmark, the language and the theme) and its own foot line. The right-hand side is hidden on a phone and from
+ * screen readers, so nothing a person needs is put there; it carries one large sentence (`say`, by default the screen's
+ * eyebrow, which the design moved there). The screen's head is the design's (k.head in 30-auth.js): a tile of both colours
+ * when `icon` is given, the title, and the lede.
+ */
 export function AuthShell({
   eyebrow,
   lang,
@@ -39,7 +53,9 @@ export function AuthShell({
   description,
   children,
   footer,
-  focusTitle = false
+  focusTitle = false,
+  icon,
+  say
 }: Readonly<{
   eyebrow: string;
   lang?: string;
@@ -49,32 +65,43 @@ export function AuthShell({
   footer: ReactNode;
   /** Moves focus to the headline when the screen opens (it replaced a form whose control had focus). */
   focusTitle?: boolean;
+  /** The head's tile (both colours: the engine itself, which claims nothing). */
+  icon?: IconName;
+  /** The large sentence on the threads' side; absent: the eyebrow. */
+  say?: string;
 }>) {
   const headline = useRef<HTMLHeadingElement>(null);
+  const { catalog } = useChromeI18n();
   useEffect(() => {
     if (focusTitle) headline.current?.focus();
   }, [focusTitle]);
   return (
-    <section lang={lang} className="authScreen scroll" aria-labelledby="auth-title">
-      <div className="authCard">
-        <div className="authCardInner">
-          <div className="authBrand">
-            <span className="authBrandMark" aria-hidden="true">
-              <span className="authBrandDiamond" />
-            </span>
-            <span className="authBrandName">Dialectical <span className="authBrandAccent">Engine</span></span>
+    <div className="auth" data-own-chrome="">
+      <div className="authMain">
+        <div className="authTop">
+          <BrandMark href="/" />
+          <span className="row g8"><LanguageSwitcher /><ModeToggle /></span>
+        </div>
+        <section lang={lang} className="authBody" aria-labelledby="auth-title">
+          <div className="au-flow rise">
+            <div className="stack g12 au-head">
+              {icon === undefined ? null : <Tile icon={icon} kind="pair" size="lg" />}
+              <h1 className="h-page" id="auth-title" ref={headline} tabIndex={focusTitle ? -1 : undefined}>{title}</h1>
+              {description ? <p className="lead">{description}</p> : null}
+            </div>
+            {children}
+            {footer === null ? null : <div className="au-foot">{footer}</div>}
           </div>
-          <header className="authIntro">
-            <p className="authEyebrow">{eyebrow}</p>
-            <h1 className="authHeadline" id="auth-title" ref={headline} tabIndex={focusTitle ? -1 : undefined}>{title}</h1>
-            <p className="authLede">{description}</p>
-          </header>
-          <div className="authPanel">
-            <div className="authPanelCore">{children}</div>
-          </div>
-          {footer === null ? null : <footer className="authFooter">{footer}</footer>}
+        </section>
+        <div className="authFoot">
+          <span>{`© ${new Date().getFullYear()} ${COMPANY.legalName}`}</span>
+          <a href="/legal">{t(catalog, "chrome.legalPages")}</a>
+          <ReportProblemLink />
         </div>
       </div>
-    </section>
+      <ThreadsHost as="aside" className="authSide" density={0.5} aria-hidden="true">
+        <p className="h-big authSay" data-quiet="" data-flow-focus="">{say ?? eyebrow}</p>
+      </ThreadsHost>
+    </div>
   );
 }

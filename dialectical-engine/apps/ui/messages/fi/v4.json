@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Yhdistä",
   "v4.digPaths.keepApart": "Pidä erillään",
   "v4.digPaths.full": "Syväluotaus tutkii enintään 7 polkua. Yhdistä kaksi valintaasi tai poista yksi.",
-  "v4.digPaths.ownTooLong": "Näkemyksesi on liian pitkä polulle. Pidä se alle 1 000 merkin mittaisena."
+  "v4.digPaths.ownTooLong": "Näkemyksesi on liian pitkä polulle. Pidä se alle 1 000 merkin mittaisena.",
+  "v4.report.onThisPage": "Tällä sivulla",
+  "v4.report.asideLabel": "Tämä raportti",
+  "v4.investigation.versionWrittenLine": "Versio {n}, kirjoitettu {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Enintään {percent} % tämän päivän kiintiöstä. Voit yhä viimeistellä raporttisi.",
+  "v4.dig.shareLine.PERSON_WEEK": "Enintään {percent} % tämän viikon kiintiöstä. Voit yhä viimeistellä raporttisi.",
+  "v4.dig.shareLine.PERSON_MONTH": "Enintään {percent} % tämän kuukauden kiintiöstä. Voit yhä viimeistellä raporttisi.",
+  "v4.public.ownKnowledge": "Perustuu tekoälymallien omaan tietoon, toinen tekoälymalli tarkisti",
+  "v4.public.signedOut.logIn": "Kirjaudu sisään",
+  "v4.public.source.opens": "Avautuu uuteen välilehteen",
+  "v4.public.openQuestions": "Avoimet kysymykset"
 }

@@ -1057,5 +1057,15 @@
   "v4.digPaths.overlapCombine": "Spojiť",
   "v4.digPaths.keepApart": "Nechať oddelené",
   "v4.digPaths.full": "Prehĺbenie skúma najviac 7 ciest. Spojte dva zo svojich výberov alebo jeden odstráňte.",
-  "v4.digPaths.ownTooLong": "Váš názor je pre cestu príliš dlhý. Skráťte ho na menej ako 1 000 znakov."
+  "v4.digPaths.ownTooLong": "Váš názor je pre cestu príliš dlhý. Skráťte ho na menej ako 1 000 znakov.",
+  "v4.report.onThisPage": "Na tejto stránke",
+  "v4.report.asideLabel": "Táto správa",
+  "v4.investigation.versionWrittenLine": "Verzia {n}, napísaná {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Najviac {percent} % z dnešnej kvóty. Svoju správu môžete ešte dokončiť.",
+  "v4.dig.shareLine.PERSON_WEEK": "Najviac {percent} % z kvóty na tento týždeň. Svoju správu môžete ešte dokončiť.",
+  "v4.dig.shareLine.PERSON_MONTH": "Najviac {percent} % z kvóty na tento mesiac. Svoju správu môžete ešte dokončiť.",
+  "v4.public.ownKnowledge": "Z vlastných znalostí modelov AI, overil druhý model AI",
+  "v4.public.signedOut.logIn": "Prihlásiť sa",
+  "v4.public.source.opens": "Otvorí sa na novej karte",
+  "v4.public.openQuestions": "Otvorené otázky"
 }

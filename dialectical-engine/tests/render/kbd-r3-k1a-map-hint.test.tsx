@@ -40,9 +40,6 @@ const choiceOf = (canDig: boolean): V4DigChoice => ({
 const piecesOf = (extra: Partial<MapPiecesProps> = {}): MapPiecesProps =>
   ({ map: MAP, digs: [], selected: "root", changed: new Set(), picked: new Set(), onSelect: noop, onTogglePick: noop, catalog, ...extra });
 
-const read = (file: string): string => readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4", file), "utf8")
-  .replace(/\/\*[\s\S]*?\*\//g, "");
-
 let mounted: Root | null = null;
 let host: HTMLDivElement | null = null;
 afterEach(async () => {
@@ -86,7 +83,7 @@ describe("V4B-M1: the map and the outline say how their keys work", () => {
       const outside = document.createElement("button");
       document.body.append(outside);
       await mount(draw());
-      const hint = host!.querySelector<HTMLElement>(".v4MapKeysHint")!;
+      const hint = host!.querySelector<HTMLElement>(".m4MapKeysHint")!;
       expect(hint).not.toBeNull();
       expect(hint.id).not.toBe("");
       expect(hint.textContent).toBe(catalog["v4.map.keysHint"]);
@@ -130,10 +127,11 @@ describe("V4B-M1: the map and the outline say how their keys work", () => {
     });
   }
 
-  it("the line shows only while a row of the map or the outline shows the keyboard's ring", () => {
-    const css = `${read("v4-map.css")}\n${read("v4-map-looks.css")}`;
-    expect(css).toMatch(/\.v4MapKeysHint\s*\{[^}]*display:\s*none/);
-    expect(css).toMatch(/\.v4Map:has\(\.v4MapCanvas \[data-rove\]:focus-visible\) \.v4MapKeysHint/);
-    expect(css).toMatch(/\.v4Out:has\(\.v4OutTree \[data-rove\]:focus-visible\) \.v4MapKeysHint/);
+  // The redesign (12-map.js legend, "What the marks mean"): the line saying how the keys work is part of the legend and
+  // always shows; nothing in the design's map css hides it.
+  it("the line is part of the design's legend and always shows", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(css).not.toMatch(/m4MapKeysHint/u);
+    for (const rule of css.match(/[^{}]*\.mp-legend[^{}]*\{[^}]*\}/gu) ?? []) expect(rule).not.toMatch(/display:\s*none/u);
   });
 });

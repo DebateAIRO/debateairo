@@ -148,7 +148,7 @@ describe("BUG-02 rendered refresh behaviour", () => {
 
   it("renders loading, then a served answer after terminal SSE without manual refresh", async () => {
     await mount();
-    expect(document.querySelector(".progressFillIndeterminate")).not.toBeNull();
+    expect(document.querySelector('[data-progress="indeterminate"]')).not.toBeNull();
     expect(document.body.textContent).not.toContain("The position claim under test.");
     expect(mocks.emit).toBeTypeOf("function");
 
@@ -159,7 +159,7 @@ describe("BUG-02 rendered refresh behaviour", () => {
     });
 
     expect(document.body.textContent).toContain("The position claim under test.");
-    expect(document.querySelector(".progressFillIndeterminate")).toBeNull();
+    expect(document.querySelector('[data-progress="indeterminate"]')).toBeNull();
     expect(mocks.readRunAnswer).toHaveBeenCalledTimes(1);
     // MUT-BUG02-B1-DISABLE-SSE-REFRESH: disable consumer refresh wiring -> RED.
   });
@@ -167,7 +167,7 @@ describe("BUG-02 rendered refresh behaviour", () => {
   it("keeps a server-rendered answer authoritative over a lagging RUNNING projection", async () => {
     await mount(answer);
     expect(document.body.textContent).toContain("The position claim under test.");
-    expect(document.querySelector(".progressFillIndeterminate")).toBeNull();
+    expect(document.querySelector('[data-progress="indeterminate"]')).toBeNull();
     // MUT-BUG02-ANSWER-AUTHORITY: clear a held answer on a loading refresh -> RED.
   });
 
@@ -179,12 +179,14 @@ describe("BUG-02 rendered refresh behaviour", () => {
       hold_until: null
     });
     await mount();
-    expect(document.body.textContent).toContain(
-      "This debate could not start because the AI models it needs were unavailable. Please try again in a while."
+    // The failed page leads with what happened and says what to do under it (design 15-classic ClassicFailed).
+    expect(document.querySelector('[role="alert"] h2')?.textContent).toBe(
+      "This debate could not start because the AI models it needs were unavailable."
     );
+    expect(document.querySelector('[role="alert"] .t2')?.textContent).toBe("Please try again in a while.");
     expect(document.body.textContent).not.toContain("RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM");
     expect(document.body.textContent).not.toContain("RUNNER_EXECUTION_FAILED");
-    expect(document.querySelector(".progressFillIndeterminate")).toBeNull();
+    expect(document.querySelector('[data-progress="indeterminate"]')).toBeNull();
     // MUT-BUG02-B4-DELETE-CLIENT-FAILED: treat FAILED as loading -> RED.
   });
 

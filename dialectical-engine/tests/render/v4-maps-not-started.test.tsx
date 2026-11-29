@@ -45,7 +45,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/components/AuthGate", () => ({ AuthGate: ({ children }: { children: (marker: string) => ReactNode }) => children("cookie-session") }));
 // The real header; its quota circle and account button read the account, stood in.
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("@/lib/api", async () => {
   const { createContractClient } = await import("@debateai/contract");
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
@@ -131,18 +130,22 @@ async function wait(ms: number): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const notStarted = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4NotStarted");
-const listed = (): string[] => [...(notStarted()?.querySelectorAll(".v4NotStartedQuestion") ?? [])].map((one) => one.textContent ?? "");
+// The redesign (build/app/screens/20-lists-report.js, MyQuestions): "Not started yet" is a tray beside the list (the split's
+// second column), each kept question a small card with its day, Pick up and Delete.
+const notStarted = (): HTMLElement | null => host!.querySelector<HTMLElement>("[data-not-started]");
+const listed = (): string[] => [...(notStarted()?.querySelectorAll("[data-saved-line] h3") ?? [])].map((one) => one.textContent ?? "");
 const lineOf = (question: string): HTMLElement =>
-  [...notStarted()!.querySelectorAll<HTMLElement>(".v4NotStartedItem")].find((one) => one.textContent?.includes(question))!;
+  [...notStarted()!.querySelectorAll<HTMLElement>("[data-saved-line]")].find((one) => one.textContent?.includes(question))!;
+const page = (): HTMLElement => host!.querySelector<HTMLElement>("#page-content")!;
+const mapCards = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".mq-card .cardLink")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const deletes = (): NetCall[] => net.calls.filter((call) => call.method === "DELETE");
 const listReads = (): NetCall[] => net.calls.filter((call) => call.method === "GET" && call.path === SAVED);
 
 describe("'Not started yet' on My questions (Design Document v2, 18b)", () => {
-  it("closes the page under the list and 'Show more': the title, then each saved question with Pick up and Delete, newest first", async () => {
+  it("stands beside the list and 'Show more': the title, then each saved question with Pick up and Delete, newest first", async () => {
     await mount();
-    expect(host!.querySelector(".v4ShelfCard")).not.toBeNull();
+    expect(mapCards().length).toBeGreaterThan(0);
     expect(listReads()).toHaveLength(1);
     expect(notStarted()?.querySelector("h2")?.textContent).toBe("Not started yet");
     expect(listed()).toEqual([B.question, C.question]);
@@ -150,11 +153,15 @@ describe("'Not started yet' on My questions (Design Document v2, 18b)", () => {
       expect(buttonNamed("Pick up", lineOf(one.question))).toBeDefined();
       expect(buttonNamed("Delete", lineOf(one.question))).toBeDefined();
     }
-    // The page's blocks in order: the title's row, the list, "Show more", then the block, last.
-    const main = host!.querySelector(".v4MapsMain")!;
-    const blocks = [...main.children];
-    expect(blocks.at(-1)).toBe(notStarted());
-    expect(blocks.indexOf(main.querySelector(".v4MapsMore")!.parentElement!)).toBe(blocks.length - 2);
+    // The page's blocks in order: the title's row, then the list with "Show more" and, beside it (after it in reading order),
+    // the block, last.
+    const blocks = [...page().children];
+    expect(blocks[0]!.classList.contains("pageHead")).toBe(true);
+    const split = blocks[1]!;
+    expect(split.classList.contains("split")).toBe(true);
+    expect([...split.children].at(-1)).toBe(notStarted());
+    expect(split.children[0]!.contains(page().querySelector("[data-maps-more]"))).toBe(true);
+    expect(split.children[0]!.querySelector(".mq-card")).not.toBeNull();
     // The header's and the list's links are as they were: the block adds none.
     expect(notStarted()!.querySelector("a")).toBeNull();
   });
@@ -162,10 +169,10 @@ describe("'Not started yet' on My questions (Design Document v2, 18b)", () => {
   it("with no 'Show more' the block still comes after the list", async () => {
     shelf.more = false;
     await mount();
-    expect(host!.querySelector(".v4MapsMore")).toBeNull();
-    const blocks = [...host!.querySelector(".v4MapsMain")!.children];
+    expect(host!.querySelector("[data-maps-more]")).toBeNull();
+    const blocks = [...page().querySelector(".split")!.children];
     expect(blocks.at(-1)).toBe(notStarted());
-    expect(blocks.at(-2)!.querySelector(".v4ShelfCard")).not.toBeNull();
+    expect(blocks.at(-2)!.querySelector(".mq-card")).not.toBeNull();
   });
 
   it("nothing shows with no saved question, nor when the read fails", async () => {
@@ -177,7 +184,7 @@ describe("'Not started yet' on My questions (Design Document v2, 18b)", () => {
     net.list = [B, C];
     net.answer = (call) => call.method === "GET" ? net.json(503, { error: "SAVED_QUESTIONS_UNAVAILABLE", message: "SAVED_QUESTIONS_UNAVAILABLE" }) : undefined;
     await mount();
-    expect(host!.querySelector(".v4ShelfCard")).not.toBeNull();
+    expect(mapCards().length).toBeGreaterThan(0);
     expect(notStarted()).toBeNull();
     expect(note()).toBeNull();
   });
@@ -212,9 +219,9 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     const undo = buttonNamed("Undo", note()!);
     expect(undo).toBeDefined();
     expect(document.activeElement).toBe(undo);
-    // As on the ask page: the note is in the page's column, right after "Not started yet".
-    expect(notStarted()!.nextElementSibling).toBe(note());
-    expect(note()!.parentElement).toBe(host!.querySelector(".v4MapsMain"));
+    // As on the ask page: the note is in the page's column, right after the list and "Not started yet" beside it.
+    expect(notStarted()!.closest(".split")!.nextElementSibling).toBe(note());
+    expect(note()!.parentElement).toBe(page());
     await wait(DIG_UNDO_MS - 1);
     expect(deletes()).toEqual([]);
     await wait(1);
@@ -330,7 +337,7 @@ describe("a Delete's note that ends its window with the keyboard on it hands foc
     await click(buttonNamed("Delete", lineOf(B.question))!);
     await wait(DIG_UNDO_MS);
     expect(notStarted()).toBeNull();
-    expect(document.activeElement).toBe(host!.querySelector(".v4MapsMore"));
+    expect(document.activeElement).toBe(host!.querySelector("[data-maps-more]"));
   });
 
   it("with no 'Show more', focus is on the last map instead", async () => {
@@ -341,15 +348,15 @@ describe("a Delete's note that ends its window with the keyboard on it hands foc
     await click(buttonNamed("Delete", lineOf(B.question))!);
     await wait(DIG_UNDO_MS);
     expect(notStarted()).toBeNull();
-    const cards = host!.querySelectorAll(".v4ShelfCard");
-    expect(document.activeElement).toBe(cards[cards.length - 1]);
+    expect(document.activeElement).toBe(mapCards().at(-1));
   });
 
   it("focus moved on before the window ended: it stays where the person put it", async () => {
     vi.useFakeTimers();
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
-    const elsewhere = host!.querySelector<HTMLElement>(".v4MapsNew")!;
+    // The redesign has no "New" beside the title: the first map's card stands in for somewhere else on the page.
+    const elsewhere = mapCards()[0]!;
     act(() => elsewhere.focus());
     await wait(DIG_UNDO_MS);
     expect(listed()).toEqual([C.question]);

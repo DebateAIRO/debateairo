@@ -3,13 +3,11 @@
   "consent.settings.hint": "Este navegador guarda apenas o que o Dialectical Engine precisa para funcionar. Consulte aqui a lista completa a qualquer momento.",
   "consent.settings.button": "O que guardamos",
   "consent.bar.label": "Aviso sobre cookies",
-  "consent.bar.eyebrow": "OS SEUS DADOS, COM TOTAL TRANSPARÊNCIA",
   "consent.bar.title": "Guardamos apenas o necessário para manter o tribunal em funcionamento.",
   "consent.bar.body": "13 cookies e 8 itens no armazenamento do seu navegador, cada um necessário para o Dialectical Engine funcionar. Nada opcional, nada partilhado com mais ninguém.",
   "consent.bar.acknowledge": "Entendi",
   "consent.bar.whatWeStore": "O que guardamos",
   "consent.link.cookiePolicy": "Política de Cookies",
-  "consent.preferences.eyebrow": "O QUE GUARDAMOS",
   "consent.preferences.title": "Cookies e armazenamento do navegador",
   "consent.preferences.lede": "21 itens, cada um necessário para o serviço funcionar. Nada aqui é opcional e nada é partilhado com mais ninguém.",
   "consent.preferences.privacyNotice": "Aviso de privacidade",
@@ -17,5 +15,8 @@
   "consent.policy.questions": "Perguntas:",
   "consent.policy.gateHint": "Desloque-se até ao fim da política para continuar.",
   "consent.policy.gateOpened": "Chegou ao fim. Já pode continuar.",
-  "consent.policy.acknowledge": "Li a política"
+  "consent.policy.acknowledge": "Li a política",
+  "consent.preferences.factCount": "21 itens, cada um necessário para o serviço funcionar.",
+  "consent.preferences.factNothing": "Nada aqui é opcional e nada é partilhado com mais ninguém.",
+  "consent.preferences.lasts": "Duração"
 }

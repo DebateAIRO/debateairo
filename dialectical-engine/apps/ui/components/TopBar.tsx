@@ -1,184 +1,289 @@
 "use client";
 
-import { AccountMenu } from "@/components/AccountMenu";
+/*
+ * The app's one top bar (the redesign, build/app/kit.js `top`). Today's three headers (the site bar, the bare bar on
+ * sign-in pages and the V4 pages' own) are one bar: the wordmark, the places a person goes (My questions, Library,
+ * Help), how much of the quota is used, the one button that asks a question, and the account. Signed out it offers
+ * Pricing, Help, the language, the theme and Log in.
+ *
+ * A page that draws its own chrome (the landing page, the sign-in shell, a bare page) marks itself `data-own-chrome`
+ * and the bar steps back (app/design/shell.css). A page whose design shows no quota ring marks itself `data-no-quota`.
+ */
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type JSX, type MouseEvent } from "react";
+import { AccountMenu } from "@/components/AccountMenu";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ModeToggle, currentMode, switchMode } from "@/components/ModeToggle";
+import { ReportProblemLink } from "@/components/BetaNotice";
+import { I, Tile } from "@/components/ui/kit";
+import { V4QuotaPill } from "@/components/v4/V4QuotaPill";
+import { allMapsHref } from "@/components/v4/V4MapShelf";
 import { contractClient } from "@/lib/api";
-import { ModeToggle } from "@/components/ModeToggle";
 import { useRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
-import { t } from "@/lib/i18n/translate";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { safeReturnPath } from "@/lib/returnPath";
-
-const SCREEN_TITLES: Record<string, string> = {
-  "/": "chrome.library",
-  "/new": "chrome.newDebate",
-  "/settings": "chrome.account",
-  "/settings/security": "chrome.security",
-  "/ai-transparency": "chrome.aiTransparency",
-  "/admin/workers": "chrome.workers",
-  "/legal": "chrome.legalPages",
-  "/terms": "chrome.legalPages",
-  "/terms/versions": "chrome.legalPages",
-  "/privacy": "chrome.legalPages",
-  "/privacy/us-health-data": "chrome.legalPages",
-  "/cookies": "chrome.legalPages",
-  "/providers": "chrome.legalPages",
-  "/privacy/versions": "chrome.legalPages"
-};
-
-/**
- * Design Document v2 (3a): what the identity pill shows — a round face and a name. The name is the account's own
- * pseudonym when the account read carries one, and the face its first letter; without one the pill says the generic
- * word and the face shows the first letter or digit of the account's address (nothing else of the address is shown).
- * Until the read answers, and if it fails, the face is plain. `onPseudonym` tells the bar the name, for the button's own.
- */
-function IdentityPill({ fallback, onPseudonym }: { fallback: string; onPseudonym: (pseudonym: string | null) => void }) {
-  const [identity, setIdentity] = useState<{ initial: string | null; pseudonym: string | null }>({ initial: null, pseudonym: null });
-  useEffect(() => {
-    let active = true;
-    const firstOf = (text: string) => Array.from(text).find((character) => /[\p{L}\p{N}]/u.test(character))?.toLocaleUpperCase() ?? null;
-    void Promise.resolve()
-      .then(() => contractClient.readAccountEmail())
-      .then((account) => {
-        if (!active) return;
-        const pseudonym = account.pseudonym ?? null;
-        setIdentity({ initial: firstOf(pseudonym ?? account.email.split("@", 1)[0] ?? ""), pseudonym });
-        onPseudonym(pseudonym);
-      })
-      .catch(() => { if (active) { setIdentity({ initial: null, pseudonym: null }); onPseudonym(null); } });
-    return () => { active = false; };
-  }, [onPseudonym]);
-  return (
-    <>
-      <span className="topBarIdentityFace" aria-hidden="true">{identity.initial}</span>
-      <span className="topBarIdentityName">{identity.pseudonym ?? fallback}</span>
-    </>
-  );
-}
-
-const AUTH_PATHS = new Set(["/login", "/sign-up", "/verify-email", "/enroll-mfa"]);
-
-/**
- * Design Document v2 (19a Pricing, 19b Checkout): the pages of the paid plans wear the public bar's brand — the
- * wordmark with the page's address beside it. The bar's actions stay the site's own (spec 2026-10-05 §2.18).
- */
-function isPublicPlansPage(pathname: string | null): boolean {
-  return pathname === "/pricing" || pathname === "/checkout" || (pathname?.startsWith("/checkout/") ?? false);
-}
 
 /** The V4 pages: the ask page (/v4) and everything under it (a debate's map, its report). */
 export function isV4Page(pathname: string | null): boolean {
   return pathname === "/v4" || (pathname?.startsWith("/v4/") ?? false);
 }
 
-export function BrandMark({
-  href = "/",
-  homeNavigationAvailable = true,
-  wordmarkAddress
-}: {
-  href?: string;
-  homeNavigationAvailable?: boolean;
-  /** Design Document v2: draw the public bar's wordmark, with this address beside it, instead of the diamond mark. */
+/** The wordmark and the Beta mark (kit.brand). Signed in it leads to the ask page, signed out to the home page. */
+export function BrandMark({ href = "/", homeNavigationAvailable = true, onClick }: {
+  href?: string; homeNavigationAvailable?: boolean; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** Accepted and unused: the redesign has one wordmark everywhere. */
   wordmarkAddress?: string;
-}) {
+}): JSX.Element {
   const { catalog } = useChromeI18n();
-  const wordmark = wordmarkAddress !== undefined;
-  const mark = wordmark ? (
+  const mark = (
     <>
-      <span className="brandWordmark">
-        Dialectical <span className="brandWordmarkAccent">Engine</span>
-      </span>
-      <span className="brandDomain">{wordmarkAddress}</span>
-    </>
-  ) : (
-    <>
-      <span className="brandDiamond" aria-hidden>
-        <span className="brandDiamondCore" />
-      </span>
-      <span className="brandText">
-        <span className="brandName">Dialectical Engine</span>
-        <span className="brandDomain">dezbatere.ro</span>
-      </span>
+      <span className="wm">Dialectical Engine</span>
+      <span className="beta">{t(catalog, "chrome.beta.badge")}</span>
     </>
   );
-  const brand = wordmark ? "wordmark" : undefined;
-
-  if (href === "/" && !homeNavigationAvailable) {
-    return (
-      <span className="brand" data-brand={brand} aria-label={t(catalog, "chrome.brandHome")} aria-disabled="true">
-        {mark}
-      </span>
-    );
+  if (!homeNavigationAvailable) {
+    return <span className="brand" aria-label={t(catalog, "chrome.brandHome")} aria-disabled="true">{mark}</span>;
   }
+  return <Link className="brand" href={href} aria-label={t(catalog, "chrome.brandHome")} onClick={onClick}>{mark}</Link>;
+}
 
+/**
+ * A page that would lose something when its own address is opened afresh asks first (the ask page, Task 76c: "Leave this
+ * page? The paths the AIs suggested will be lost."). It registers its handler here (V4Header's onBrandClick), and the
+ * bar's links to that page, the wordmark and the Ask button, call it before they navigate; the handler may call
+ * event.preventDefault() to keep the page where it is. No page registered: the plain links they always were.
+ */
+type LeaveGuard = (event: MouseEvent<HTMLAnchorElement>) => void;
+let leaveGuard: LeaveGuard | null = null;
+export function useTopBarLeaveGuard(guard: LeaveGuard | undefined): void {
+  const latest = useRef(guard);
+  useEffect(() => { latest.current = guard; });
+  const wanted = guard !== undefined;
+  useEffect(() => {
+    if (!wanted) return undefined;
+    const run: LeaveGuard = (event) => latest.current?.(event);
+    leaveGuard = run;
+    return () => { if (leaveGuard === run) leaveGuard = null; };
+  }, [wanted]);
+}
+const guardLeave: LeaveGuard = (event) => leaveGuard?.(event);
+
+export type SessionState = "CHECKING" | "IN" | "OUT";
+
+/**
+ * Whether a person is signed in, read once and again when a staff session ends or a sign-in changes it. `hint` is what the
+ * server saw (the layout: a session cookie or none), so the first paint already draws the right bar; the read confirms it.
+ * Without a hint the bar waits for the read and shows neither the account nor Log in, so neither flashes.
+ */
+export function useSessionState(hint?: "IN" | "OUT"): SessionState {
+  const [state, setState] = useState<SessionState>(hint ?? "CHECKING");
+  useEffect(() => {
+    let active = true;
+    const check = (): void => {
+      void Promise.resolve()
+        .then(() => contractClient.readSession())
+        .then(() => { if (active) setState("IN"); }, () => { if (active) setState("OUT"); });
+    };
+    check();
+    const changed = (event: Event): void => {
+      if (event instanceof CustomEvent && event.detail?.ended === true) setState("OUT");
+      else check();
+    };
+    window.addEventListener("debateai:staff-session-ended", changed);
+    window.addEventListener("debateai:session-changed", changed);
+    return () => {
+      active = false;
+      window.removeEventListener("debateai:staff-session-ended", changed);
+      window.removeEventListener("debateai:session-changed", changed);
+    };
+  }, []);
+  return state;
+}
+
+/** The first letter or digit of the account's pseudonym (or of its address), for the round account button. */
+function useIdentity(signedIn: boolean): { initial: string | null; name: string | null } {
+  const [identity, setIdentity] = useState<{ initial: string | null; name: string | null }>({ initial: null, name: null });
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    let active = true;
+    const firstOf = (text: string): string | null =>
+      Array.from(text).find((character) => /[\p{L}\p{N}]/u.test(character))?.toLocaleUpperCase() ?? null;
+    void Promise.resolve()
+      .then(() => contractClient.readAccountEmail())
+      .then((account) => {
+        if (active) setIdentity({ initial: firstOf(account.pseudonym ?? account.email.split("@", 1)[0] ?? ""), name: account.pseudonym ?? null });
+      }, () => { if (active) setIdentity({ initial: null, name: null }); });
+    return () => { active = false; };
+  }, [signedIn]);
+  return identity;
+}
+
+/** What marks a page whose design shows no quota ring, or a page that draws its own chrome (the bar steps back there). */
+const NO_QUOTA = "[data-no-quota], [data-own-chrome]";
+const pageShowsNoQuota = (): boolean => typeof document !== "undefined" && document.querySelector(NO_QUOTA) !== null;
+
+/**
+ * journey-f19 (review F8): a page that shows no quota ring (it marks itself `data-no-quota`: the report, My questions, a
+ * public page) reads no usage at all, and a page that draws its own chrome neither. The page's markup is in the document
+ * when the bar first renders in a browser (hydration, or a client render after the page's), so the first read is already
+ * the right one; a later page (a client navigation) is watched for. The ring's held place is drawn the same either way,
+ * so the server's markup and the first client render agree.
+ */
+function useNoQuota(): boolean {
+  const [none, setNone] = useState(pageShowsNoQuota);
+  useEffect(() => {
+    const look = (): void => setNone(pageShowsNoQuota());
+    look();
+    const observer = new MutationObserver(look);
+    observer.observe(document.getElementById("main-content") ?? document.body, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ["data-no-quota", "data-own-chrome"]
+    });
+    return () => observer.disconnect();
+  }, []);
+  return none;
+}
+
+type Place = "questions" | "library" | "help" | "pricing" | "login" | "ask" | "";
+
+function placeOf(pathname: string | null, maps: string | null, signedIn: boolean): Place {
+  if (pathname === "/v4") return maps === "all" ? "questions" : "ask";
+  if (pathname === "/" && signedIn) return "library";
+  if (pathname === "/help" || pathname?.startsWith("/help/")) return "help";
+  if (pathname === "/pricing") return "pricing";
+  if (pathname === "/login") return "login";
+  return "";
+}
+
+/** The account's round button and its menu (kit.accountMenu): My questions, Language, Light or dark, Settings, Report a
+ *  problem, Log out. */
+function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; initial: string | null; name: string | null }): JSX.Element {
+  const slot = useRef<HTMLSpanElement>(null);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const closeLanguage = useCallback((returnFocus: boolean) => {
+    setLanguageOpen(false);
+    if (returnFocus) slot.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, []);
   return (
-    <Link className="brand" data-brand={brand} href={href} aria-label={t(catalog, "chrome.brandHome")}>{mark}</Link>
+    <span className="topAccount" ref={slot}>
+      <AccountMenu
+        catalog={catalog}
+        authenticated
+        look={{
+          // The button's name holds the pseudonym it stands for, after the generic words (the face shows only its letter).
+          trigger: {
+            className: "av",
+            label: name === null ? t(catalog, "chrome.yourAccount") : `${t(catalog, "chrome.yourAccount")}: ${name}`,
+            // An address whose name has no letter or digit (or one that cannot be read) shows a plain person mark, never a
+            // guessed letter.
+            content: initial === null ? <I.user /> : <span aria-hidden="true">{initial}</span>
+          },
+          logoutLabel: t(catalog, "chrome.logout"),
+          items: (close) => (
+            <>
+              {/* who is logged in, as a small head with a tile of both colours (25-gates AccountMenuOpen) */}
+              {name === null ? null : (
+                <div className="menuWho"><Tile icon="user" kind="pair" size="sm" /><p className="sm b">{name}</p></div>
+              )}
+              <a role="menuitem" href={allMapsHref()} onClick={() => close(false)}><I.map />{t(catalog, "chrome.myQuestions")}</a>
+              <button role="menuitem" type="button" aria-haspopup="dialog" data-menu="language"
+                onClick={() => { close(false); window.setTimeout(() => setLanguageOpen(true), 0); }}>
+                <I.globe />{t(catalog, "chrome.language")}
+              </button>
+              {/* Its name says what a press does, after the words it shows (WCAG 2.5.3: "Light or dark: switch to dark"). */}
+              <button role="menuitem" type="button" data-menu="mode"
+                aria-label={t(catalog, currentMode() === "chamber" ? "chrome.lightOrDarkToLight" : "chrome.lightOrDarkToDark")}
+                onClick={(event) => { const source = event.currentTarget; close(); switchMode(source, { instant: true }); }}>
+                <I.moon />{t(catalog, "chrome.lightOrDark")}
+              </button>
+              <a role="menuitem" href="/settings" onClick={() => close(false)}><I.gear />{t(catalog, "chrome.settings")}</a>
+              <ReportProblemLink role="menuitem" onPress={() => close(false)}><I.mail />{t(catalog, "chrome.beta.report")}</ReportProblemLink>
+            </>
+          )
+        }}
+      />
+      <LanguageSwitcher opener={{ open: languageOpen, onClose: closeLanguage, anchor: slot }} />
+    </span>
   );
 }
 
-export function TopBar() {
+export function TopBar({ sessionHint, pricing = false }: Readonly<{
+  /** What the server saw of the session (the root layout reads the session cookie); absent: the bar waits for its read. */
+  sessionHint?: "IN" | "OUT";
+  /**
+   * Whether billing is on (the root layout's plans read, as the one-line footer's): the signed-out bar's Pricing link is
+   * drawn only then, since the pricing page is "not found" while billing is off (spec §2.2 rule 1).
+   */
+  pricing?: boolean;
+}> = {}): JSX.Element {
   const { catalog } = useChromeI18n();
   const pathname = usePathname();
+  const search = useSearchParams();
   const recoveryAcknowledgementPending = useRecoveryAcknowledgementPending();
-  // Design Document v2 (3a): the account's pseudonym, once the identity pill has read it.
-  const [pseudonym, setPseudonym] = useState<string | null>(null);
+  const session = useSessionState(sessionHint);
+  const signedIn = session === "IN";
+  const { initial, name } = useIdentity(signedIn);
+  const noQuota = useNoQuota();
+  const place = placeOf(pathname, search?.get("maps") ?? null, signedIn);
+  // Log in brings the visitor back to this page as it is, its query too (the ask page's `/v4?topic=...`), when sign-in may
+  // return there (lib/returnPath.ts keeps only an allowed way back, and the sign-in page checks it again); the fragment is
+  // never passed on. The ask page's step-1 sign-in links carry the same address (lib/signInWayBack.ts).
+  const query = search?.toString() ?? "";
+  const wayBack = safeReturnPath(`${pathname ?? ""}${query === "" ? "" : `?${query}`}`);
 
-  // The debate view renders its own contextual chrome — and a published debate
-  // is that same view, so the public route suppresses this bar for the same
-  // reason the private one does.
-  if (pathname?.startsWith("/debate/") || pathname?.startsWith("/public/debate/")) return null;
-  // V4 screen review (ask-f5, 3 Nov 2026): the V4 pages have one header row, their own (V4Header, with the account menu);
-  // the cookie and legal links stay in the footer.
-  if (isV4Page(pathname)) return null;
-
-  if (pathname !== null && AUTH_PATHS.has(pathname)) {
-    return (
-      <header className="authTopBar">
-        <BrandMark homeNavigationAvailable={!recoveryAcknowledgementPending} />
-        <ModeToggle />
-      </header>
-    );
-  }
-
-  const titleKey = SCREEN_TITLES[pathname ?? "/"];
-  const title = titleKey === undefined ? "" : t(catalog, titleKey);
-  const publicPlans = isPublicPlansPage(pathname);
+  const link = (name: Place, href: string, text: string): JSX.Element => (
+    <a className={`topLink${place === name ? " on" : ""}`} href={href} aria-current={place === name ? "page" : undefined}>{text}</a>
+  );
+  // "Ask a question", and on a phone "Ask" (kit.top: Ask<span class="hideS"> a question</span>), as two whole phrases so
+  // every language keeps its own word order.
+  const askWords = (
+    <span><span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span></span>
+  );
+  const ask = place === "ask"
+    ? <Link className="btn out sm" href="/v4" aria-current="page" onClick={guardLeave}>{askWords}</Link>
+    : signedIn
+      ? <Link className="btn cta sm" href="/v4" onClick={guardLeave}>{askWords}</Link>
+      : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/v4")}`}>{askWords}</a>;
 
   return (
-    <header className="topBar" data-chrome={publicPlans ? "public" : undefined}>
-      <BrandMark
-        homeNavigationAvailable={!recoveryAcknowledgementPending}
-        wordmarkAddress={publicPlans ? `dezbatere.ro${pathname ?? ""}` : undefined}
-      />
-      {title ? (
-        <div className="topBarContext">
-          <span className="topBarDivider" aria-hidden />
-          <span className="topBarTitle">{title}</span>
-        </div>
-      ) : (
-        <div className="topBarContext" />
-      )}
-      <div className="topBarActions">
-        {/* Design Document v2 (3a): "+ New debate", the identity pill, the mode switch, the gear. The language
-            switcher the bar used to hold is in the page's footer (SiteFooter), on every page this bar is on. */}
-        <Link className="btn btnDark" href="/new">
-          <span className="topBarNewLabel">+ {t(catalog, "chrome.newDebate")}</span>
-        </Link>
-        {/* Its own class: the phone layout hides the bar's other plain buttons but keeps this one. */}
-        <AccountMenu catalog={catalog} signInHref={`/login?next=${encodeURIComponent(safeReturnPath(pathname))}`} signInClassName="btn topBarSignIn"
-          look={{ trigger: {
-            className: "topBarIdentity",
-            // The button's name holds the name it shows (the pseudonym), after the generic word.
-            label: pseudonym === null ? t(catalog, "chrome.account") : `${t(catalog, "chrome.account")}: ${pseudonym}`,
-            content: <IdentityPill fallback={t(catalog, "chrome.account")} onPseudonym={setPseudonym} />
-          } }}
-        />
-        <ModeToggle />
-        <Link className="topBarGear" href="/settings" aria-label={t(catalog, "chrome.settings")}>
-          <span aria-hidden="true">⚙</span>
-        </Link>
+    <header className="topbar" data-session={session.toLowerCase()}>
+      <div className="topIn">
+        <BrandMark href={signedIn ? "/v4" : "/"} homeNavigationAvailable={!recoveryAcknowledgementPending} onClick={guardLeave} />
+        <nav className="topNav" aria-label={t(catalog, "chrome.navLabel")}>
+          {session === "CHECKING" ? null : signedIn ? (
+            <>
+              <span className="hideS row g8 nowrap">
+                {link("questions", allMapsHref(), t(catalog, "chrome.myQuestions"))}
+                {link("library", "/", t(catalog, "chrome.library"))}
+                {link("help", "/help", t(catalog, "chrome.help"))}
+              </span>
+              <span className="topQuota"><V4QuotaPill catalog={catalog} wanted={!noQuota} hold /></span>
+              {ask}
+              <AccountButton catalog={catalog} initial={initial} name={name} />
+            </>
+          ) : (
+            <>
+              <span className="hideS row g8 nowrap">
+                {pricing ? link("pricing", "/pricing", t(catalog, "chrome.footer.pricing")) : null}
+                {link("help", "/help", t(catalog, "chrome.help"))}
+              </span>
+              {/* Owner, 28 Nov 2026: the language and the theme are in this bar at every width, a phone's too (the footers
+                  no longer hold them); on a phone they draw as their marks alone (shell.css .topPrefs). */}
+              <span className="row g8 nowrap topPrefs">
+                <LanguageSwitcher />
+                <ModeToggle />
+              </span>
+              {/* On a phone "Log in" draws as a person mark (shell.css .topLogIn), so the bar keeps the language and the
+                  theme; its words stay its name. */}
+              <a className={`topLink topLogIn${place === "login" ? " on" : ""}`} href={`/login?next=${encodeURIComponent(wayBack)}`}
+                aria-current={place === "login" ? "page" : undefined}>
+                <span className="topLogInWords">{t(catalog, "chrome.logIn")}</span><I.user className="ic topLogInMark" />
+              </a>
+              {ask}
+            </>
+          )}
+        </nav>
       </div>
     </header>
   );

@@ -1057,5 +1057,15 @@
   "v4.digPaths.overlapCombine": "Объединить",
   "v4.digPaths.keepApart": "Оставить раздельно",
   "v4.digPaths.full": "Один разбор охватывает до 7 путей. Объедините два выбранных пути или уберите один.",
-  "v4.digPaths.ownTooLong": "Ваше мнение слишком длинное для пути. Уложитесь в 1000 знаков."
+  "v4.digPaths.ownTooLong": "Ваше мнение слишком длинное для пути. Уложитесь в 1000 знаков.",
+  "v4.report.onThisPage": "На этой странице",
+  "v4.report.asideLabel": "Этот отчёт",
+  "v4.investigation.versionWrittenLine": "Версия {n}, написана {date}",
+  "v4.dig.shareLine.PERSON_DAY": "До {percent}% сегодняшней квоты. Отчёт всё ещё можно закончить.",
+  "v4.dig.shareLine.PERSON_WEEK": "До {percent}% квоты на эту неделю. Отчёт всё ещё можно закончить.",
+  "v4.dig.shareLine.PERSON_MONTH": "До {percent}% квоты на этот месяц. Отчёт всё ещё можно закончить.",
+  "v4.public.ownKnowledge": "Из собственных знаний моделей ИИ, проверено второй моделью ИИ",
+  "v4.public.signedOut.logIn": "Войти",
+  "v4.public.source.opens": "Откроется в новой вкладке",
+  "v4.public.openQuestions": "Открытые вопросы"
 }

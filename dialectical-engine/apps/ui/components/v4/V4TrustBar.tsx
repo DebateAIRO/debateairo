@@ -8,15 +8,16 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "@/lib/v4/types";
  * (decision 6); they are only named in words.
  * V4 screen review (3 Nov): map-f28 drops the number captions ("3 sure · 6 sure for the case named · …"): the bar's words
  * are map-f8's "How sure" sentence, built only from the trust words. dig-d4 B: every word keeps its slot (an empty one
- * has no width), so when a dig moves the shares the bar on a map card slides to the new ones (v4-map-looks.css).
+ * has no width), so when a dig moves the shares the bar on a map card slides to the new ones (app/design/screens/12-map.css).
  * V4 start step, Task 61: a chosen path's bar also says its one trust word ("How sure: Sure"), worked out from its points.
  */
 
+/** The design's four shades (kit.mix): each word's class, beside its hook. */
 const SEGMENT_CLASS: Readonly<Record<TrustWord, string>> = {
-  SURE: "v4BarSure",
-  SURE_FOR_CASE: "v4BarCase",
-  STILL_ARGUED: "v4BarArgued",
-  DIDNT_HOLD: "v4BarFell"
+  SURE: "sh-sure m4BarSure",
+  SURE_FOR_CASE: "sh-case m4BarCase",
+  STILL_ARGUED: "sh-argued m4BarArgued",
+  DIDNT_HOLD: "sh-fell m4BarFell"
 };
 
 /** "2 sure · 4 sure for the case named": only the words that have points; the "nothing checked" line when none do. */
@@ -50,20 +51,31 @@ export function V4TrustBar(props: Readonly<{
   const word = props.word ?? null;
   const said = t(catalog, "v4.bar.label", { counts: sentence });
   const label = word === null ? said : `${said} ${t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}`;
-  return (
-    <span className={`v4Bar ${size === "large" ? "v4BarLarge" : "v4BarSmall"}`}>
-      <span className={total === 0 ? "v4BarTrack v4BarEmpty" : "v4BarTrack"} role="img" aria-label={label}>
-        {TRUST_WORDS.map((word) => (
-          <span
-            key={word}
-            className={counts[word] > 0 ? `v4BarSeg ${SEGMENT_CLASS[word]}` : "v4BarSlot"}
-            style={{ flexGrow: counts[word] }}
-          />
-        ))}
-      </span>
-      {props.showCounts === true
-        ? <span className="v4BarCounts" aria-hidden="true">{t(catalog, "v4.panel.confidence")} {sentence}</span>
-        : null}
+  // The redesign (build/app/kit.js mix and howSure): the bar is the design's `.mix`; a word with no point keeps its slot in the
+  // markup (dig-d4 B) but takes no room. The large bar with its words is the design's `.howSure`: "How sure:" muted, the
+  // sentence in ink, the bar under it.
+  const bar = (
+    <span className={`mix m4BarTrack${total === 0 ? " mp-mixEmpty m4BarEmpty" : ""}`} role="img" aria-label={label}>
+      {TRUST_WORDS.map((word) => (
+        <span
+          key={word}
+          className={counts[word] > 0 ? `${SEGMENT_CLASS[word]} m4BarSeg` : "m4BarSlot"}
+          style={{ flexGrow: counts[word] }}
+        />
+      ))}
     </span>
   );
+  if (props.showCounts === true || size === "large") {
+    return (
+      <span className="howSure m4Bar m4BarLarge">
+        {props.showCounts === true ? (
+          <span className="sm m4BarCounts" aria-hidden="true">
+            <span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{sentence}</span>
+          </span>
+        ) : null}
+        {bar}
+      </span>
+    );
+  }
+  return <span className="mp-shades m4Bar m4BarSmall">{bar}</span>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode, RefObject } from "react";
 import { nodeGenerations } from "@/lib/api";
 import type {
@@ -12,7 +12,7 @@ import type {
   NodeScoringError,
   NodeScoringPayload
 } from "@/lib/types";
-import { ROLE_PALETTES, roleLabel, roleOf } from "@/lib/debatePresentation";
+import { roleOf } from "@/lib/debatePresentation";
 import { isAbandonedArgumentStatus } from "@/lib/debateTreeUtils";
 import {
   formatRecommendationAction,
@@ -27,9 +27,7 @@ import type { Answer } from "@debateai/contract";
 import { DEBATE_SHAPE_MARKS, ENGINE_MARKS } from "@debateai/kernel";
 import type { ContractNode } from "@/lib/v3/adapter";
 import type { V3NodeScoreAbsence } from "@/lib/v3/adapter";
-import {
-  v3NodeHonestyRows, v3NodeScoreState, v3RoundedScoreRows, v3ScoreAbsenceOf, wayOfKnowingLabel
-} from "@/lib/v3/adapter";
+import { v3NodeHonestyRows, v3NodeScoreState, v3ScoreAbsenceOf, wayOfKnowingLabel } from "@/lib/v3/adapter";
 import { abstentionKindLabel, markLabelFromRecords } from "@/lib/v3/labels";
 import { formatScorePercent, formatStrengthPill } from "@/lib/scoringFormat";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
@@ -40,6 +38,8 @@ import debateChromeEnglish from "@/messages/en/debateChrome.json";
 import composeEnglish from "@/messages/en/compose.json";
 import { useDialogSurface } from "@/components/dialogSurface";
 import { useDebateTextLang } from "@/components/debateTextLang";
+import { I, Note, cx } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
 
 function isSetAsidePath(node: DebateNode): boolean {
   const pathStatus = node.path_status?.trim().toLowerCase();
@@ -86,6 +86,15 @@ function decisionKindLabel(catalog: MessageCatalog, decision: string): string {
   return key ? t(catalog, key) : decision;
 }
 
+/** A catalogue line that joins its parts with " · " (the design writes no middle dots): its parts, side by side. */
+function Parts({ text, className, ...hooks }: { text: string; className?: string } & { [hook: `data-${string}`]: string | boolean | undefined }) {
+  return (
+    <p className={cx("cl-parts", className)} {...hooks}>
+      {text.split(/\s+·\s+/u).map((part, index) => <span key={index}>{part}</span>)}
+    </p>
+  );
+}
+
 /**
  * W5a: honest causality phrasing for a node's latest lifecycle decision.
  * childSpawnCount > 0 is the ground truth for "this decision caused growth"
@@ -107,23 +116,30 @@ function pathDecisionCopy(catalog: MessageCatalog, decision: LifecycleDecision):
     : t(catalog, "debateDrawers.node.pathNoted", { kind });
 }
 
+/**
+ * The argument drawer (design 15-classic `pointDrawer`): a band across its top with a tile that wears the point's side
+ * (blue For, orange Against, grey for a position), who made it and how it is known, and the claim; then the argument,
+ * Challenge, and the technical record as folds. The drawer holds still; its body is what scrolls, a Tab stop of its own.
+ * Removed with the redesign (they never worked): Regenerate (always switched off), the scoring feedback's UP and DOWN
+ * (switched off), and the history line that always said there was none. The history still shows when there is one.
+ */
 export function NodeDetailDrawer({
   node,
   v3,
   scoreAbsence,
   scoring,
   scoringError,
-  feedbackSummary,
-  currentUserFeedback,
+  feedbackSummary: _feedbackSummary,
+  currentUserFeedback: _currentUserFeedback,
   lifecycleDecision,
   token,
   onClose,
   onChallenge,
   onFocusRecommendationNode,
   canFocusRecommendationNode,
-  onQueued,
-  onError,
-  onAuthRejected,
+  onQueued: _onQueued,
+  onError: _onError,
+  onAuthRejected: _onAuthRejected,
   catalog = debateDrawersEnglish,
   miscCatalog = miscEnglish,
   debateChromeCatalog = debateChromeEnglish,
@@ -148,7 +164,9 @@ export function NodeDetailDrawer({
   scoreAbsence?: V3NodeScoreAbsence;
   scoring?: NodeScoringPayload;
   scoringError?: NodeScoringError;
+  /** Kept for the page's call; the switched-off feedback buttons that showed it are gone with the redesign. */
   feedbackSummary?: NodeFeedbackSummary;
+  /** Kept for the page's call; the switched-off feedback buttons that showed it are gone with the redesign. */
   currentUserFeedback?: CurrentUserFeedbackVote;
   lifecycleDecision?: LifecycleDecision;
   token: string | null;
@@ -156,13 +174,16 @@ export function NodeDetailDrawer({
   onChallenge?: (anchor: HTMLElement, text: string) => void;
   onFocusRecommendationNode: (targetClaimId: string) => boolean;
   canFocusRecommendationNode: (targetClaimId: string) => boolean;
+  /** Kept for the page's call: Regenerate, which reported here, never worked and is gone with the redesign. */
   onQueued: () => void;
+  /** Kept for the page's call (see onQueued). */
   onError: (message: string) => void;
+  /** Kept for the page's call (see onQueued). */
   onAuthRejected: () => void;
   catalog?: MessageCatalog;
   /** The interface locale's `misc` catalogue, for the model identity lines and the scoring fallback. */
   miscCatalog?: MessageCatalog;
-  /** The interface locale's `debateChrome` catalogue: role label, condition and abstention labels. */
+  /** The interface locale's `debateChrome` catalogue: condition and abstention labels. */
   debateChromeCatalog?: MessageCatalog;
   /** The interface locale's `compose` catalogue: way of knowing, V3 honesty rows, recommendations, model family. */
   composeCatalog?: MessageCatalog;
@@ -193,15 +214,15 @@ export function NodeDetailDrawer({
     if (bodyRef.current !== null) bodyRef.current.scrollTop = 0;
     dialog.focus();
   }, [node.id, dialogRef]);
-  const { locale } = useChromeI18n();
+  const { locale, catalog: chromeCatalog } = useChromeI18n();
   const textLang = useDebateTextLang();
   // The question card is never a scored node, whatever the page has loaded; any other card's reason is the page's to give.
   const noScoreReason = scoreAbsence ?? (node.node_type === "ROOT_CLAIM" ? v3ScoreAbsenceOf(v3NodeScoreState(node, null)) : undefined);
   const role = roleOf(node);
-  const pal = role === "root" ? ROLE_PALETTES.pov : ROLE_PALETTES[role];
   const generation = node.active_generation;
   const isAbandoned = isAbandonedArgumentStatus(node.status);
   const stoppingReason = (node.stopping_reason_human ?? node.stopping_reason)?.trim();
+  const claimIsAi = node.node_type === "ROOT_CLAIM" ? undefined : "true";
 
   const [history, setHistory] = useState<Generation[]>([]);
   const [selectedVersion, setSelectedVersion] = useState(0);
@@ -242,10 +263,10 @@ export function NodeDetailDrawer({
     const targetClaimId = recommendationTargetClaimId(recommendation);
     const canFocusTarget = Boolean(targetClaimId && canFocusRecommendationNode(targetClaimId));
     return (
-      <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
+      <span className="stack g4">
         <button
           type="button"
-          className="linkBtn"
+          className="btn out sm"
           disabled={!targetClaimId || !canFocusTarget}
           aria-label={t(catalog, canFocusTarget
             ? "debateDrawers.node.openRecommendedTargetClaim"
@@ -264,12 +285,12 @@ export function NodeDetailDrawer({
             : "debateDrawers.recommendations.targetUnavailable")}
         </button>
         {targetClaimId && !canFocusTarget ? (
-          <span className="muted" role="status">
+          <span className="sm mut" role="status">
             {t(catalog, "debateDrawers.node.targetNotVisible")}
           </span>
         ) : null}
         {targetClaimId && focusFailedTargetNodeId === targetClaimId ? (
-          <span className="muted" role="status">
+          <span className="sm mut" role="status">
             {t(catalog, "debateDrawers.node.targetFocusFailed")}
           </span>
         ) : null}
@@ -278,80 +299,87 @@ export function NodeDetailDrawer({
   }
 
   const current = history[selectedVersion];
+  // The tile on a point's own drawer wears its side, as its label does: blue For, orange Against, grey for a position.
+  const sideTile = role === "pro" ? "cl-tFor" : role === "con" ? "cl-tCon" : "";
+  const sideWord = role === "pro"
+    ? <span className="stance pro">{t(chromeCatalog, "debateViews.sideFor")}</span>
+    : role === "con"
+      ? <span className="stance con">{t(chromeCatalog, "debateViews.sideAgainst")}</span>
+      : null;
+  const dialogName = t(catalog, "debateDrawers.node.argumentDetail");
 
   return (
     <>
-      <div className="drawerScrim" data-drawer-scrim onClick={onClose} />
+      <div className="scrim cl-over" data-drawer-scrim onClick={onClose} />
       <aside
-        className="drawer scroll"
+        className="drawer cl-d"
         data-drawer-panel
-        data-design-turn="5"
         ref={dialogRef}
         tabIndex={-1}
         role="dialog"
         aria-modal
-        aria-label={t(catalog, "debateDrawers.node.argumentDetail")}
-        style={{ width: "min(440px, 100vw)", boxSizing: "border-box", background: "var(--core)" }}
+        aria-label={dialogName}
       >
-        <div className="drawerHead">
-          <div className="drawerHeadMeta">
-            <span className="roleBadge" style={{ color: pal.text, background: pal.bg, borderColor: pal.border }}>
-              {pal.arrow} {roleLabel(node, debateChromeCatalog)}
-            </span>
-            {generation || node.maker !== undefined ? (
-              <ModelMetaLine
-                modelId={generation?.model_id ?? null}
-                maker={node.maker}
-                className="modelPill metaLine"
-                catalog={miscCatalog}
-                composeCatalog={composeCatalog}
-              />
-            ) : null}
-          </div>
-          <button type="button" className="iconBtn" onClick={onClose} aria-label={t(catalog, "debateDrawers.common.close")}>
-            ×
-          </button>
-        </div>
-
         {/* A Tab stop of its own: the body is what scrolls (keyboard audit 2026-11-12). */}
-        <div className="drawerBody" ref={bodyRef} tabIndex={0} role="region" aria-label={t(catalog, "debateDrawers.node.argumentDetail")}>
-          <div className="drawerIntro">
-          {v3 ? (
-            <div className="nodeEyebrow drawerWayOfKnowing" data-drawer-way-of-knowing>
-              {t(catalog, "debateDrawers.node.wayOfKnowing", { way: wayOfKnowingLabel(v3.way_of_knowing, composeCatalog).toUpperCase() })}
+        <div className="stack g24 cl-dBody" data-drawer-body ref={bodyRef} tabIndex={0} role="region" aria-label={dialogName}>
+          <header className="cl-dh top">
+            <span className={cx("tile", sideTile)} aria-hidden="true"><I.chat /></span>
+            <div className="stack g4 grow">
+              <div className="cl-ptTop">
+                {sideWord}
+                {generation || node.maker !== undefined ? (
+                  <ModelMetaLine
+                    modelId={generation?.model_id ?? null}
+                    maker={node.maker}
+                    className="sm mut"
+                    catalog={miscCatalog}
+                    composeCatalog={composeCatalog}
+                  />
+                ) : null}
+                {v3 ? <span className="tag" data-drawer-way-of-knowing>{wayOfKnowingLabel(v3.way_of_knowing, composeCatalog)}</span> : null}
+              </div>
+              <h2 className="q" {...textLang} data-ai-generated={claimIsAi}>{node.claim}</h2>
             </div>
-          ) : (
-            <div className="nodeEyebrow">{t(catalog, "debateDrawers.node.argument")}</div>
-          )}
+            <button type="button" className="ibtn bare" onClick={onClose} aria-label={t(catalog, "debateDrawers.common.close")}>
+              <I.x />
+            </button>
+          </header>
+
           {isAbandoned || isSetAsidePath(node) ? (
-            <div className="drawerAbandonedBanner" role="status">
-              <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.stoppedPath")}</div>
-              <p>{t(catalog, "debateDrawers.node.stoppedPathExplanation")}</p>
-              {isSetAsidePath(node) && stoppingReason ? (
-                <p>{t(catalog, "debateDrawers.node.setAsideReason", { reason: stoppingReason })}</p>
-              ) : null}
+            <div role="status">
+              <Note kind="quiet" title={t(catalog, "debateDrawers.node.stoppedPath")}>
+                <p className="t2">{t(catalog, "debateDrawers.node.stoppedPathExplanation")}</p>
+                {isSetAsidePath(node) && stoppingReason ? (
+                  <p className="t2">{t(catalog, "debateDrawers.node.setAsideReason", { reason: stoppingReason })}</p>
+                ) : null}
+              </Note>
             </div>
           ) : null}
           {lifecycleDecision ? (
-            <div className="drawerPathDecision" role="status">
-              <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.pathDecision")}</div>
-              <p>{pathDecisionCopy(catalog, lifecycleDecision)}</p>
+            <div role="status">
+              <Note kind="quiet" title={t(catalog, "debateDrawers.node.pathDecision")}>
+                {pathDecisionCopy(catalog, lifecycleDecision)}
+              </Note>
             </div>
           ) : null}
-          <div className="drawerClaim" {...textLang} data-ai-generated={node.node_type === "ROOT_CLAIM" ? undefined : "true"}>{node.claim}</div>
+
           {generation?.argument ? (
-            <div className="drawerProse" {...textLang} data-ai-generated={node.node_type === "ROOT_CLAIM" ? undefined : "true"} data-challenge-prose={node.id} onMouseUp={onChallenge ? selectProse : undefined}>
+            <p className="t2 read" {...textLang} data-ai-generated={claimIsAi} data-challenge-prose={node.id} onMouseUp={onChallenge ? selectProse : undefined}>
               {generation.argument}
-            </div>
+            </p>
           ) : (
-            <div className="muted" style={{ marginTop: 12 }}>
-              {t(catalog, "debateDrawers.node.noArgumentText")}
-            </div>
+            <p className="t2">{t(catalog, "debateDrawers.node.noArgumentText")}</p>
           )}
-          {generation?.argument && onChallenge ? (
-            <div className="drawerSelectHint">▲ {t(catalog, "debateDrawers.node.selectToChallenge")}</div>
+
+          {onChallenge ? (
+            <div className="stack g8">
+              <button type="button" className="btn out" onClick={(event) => onChallenge(event.currentTarget, "")}>
+                {t(catalog, "debateDrawers.node.challenge")}
+              </button>
+              {/* The hint belongs to prose that exists: absence never invites a selection of text that is not there. */}
+              {generation?.argument ? <p className="sm mut">{t(catalog, "debateDrawers.node.selectToChallenge")}</p> : null}
+            </div>
           ) : null}
-          </div>
 
           {v3 ? <NodeHonestyDetails
               v3={v3}
@@ -362,97 +390,74 @@ export function NodeDetailDrawer({
               composeCatalog={composeCatalog}
               locale={locale}
             /> : noScoreReason !== undefined ? (
-              // The card's "no score" pill gives its reason only in a tooltip (keyboard audit 2026-11-12).
-              <p className="drawerFindingText">{t(catalog, NO_SCORE_KEYS[noScoreReason])}</p>
+              // The card's "no score" pill gave its reason only in a tooltip (keyboard audit 2026-11-12).
+              <p className="sm t2" data-no-score-reason>{t(catalog, NO_SCORE_KEYS[noScoreReason])}</p>
             ) : null}
 
-          <div className="drawerActions drawerReferenceActions">
-            {onChallenge ? (
-              <button
-                type="button"
-                className="btn btnChallenge"
-                onClick={(event) => onChallenge(event.currentTarget, "")}
-              >
-                ⚐ {t(catalog, "debateDrawers.node.challenge")}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn"
-              disabled
-              aria-disabled="true"
-              title={t(catalog, "debateDrawers.node.regenerationUnavailable")}
-            >
-              ↻ {t(catalog, "debateDrawers.node.regenerate")}
-            </button>
-          </div>
-
-          <div className="drawerHistoryHead">
-            <span>{t(catalog, "debateDrawers.node.generationHistory")}</span>
-            <span className="drawerHistoryRule" aria-hidden />
-            {history.length > 1 ? (
-              <button type="button" className="linkBtn" onClick={() => setCompareOn((value) => !value)}>
-                {t(catalog, compareOn ? "debateDrawers.node.hideCompare" : "debateDrawers.node.compareVersions")}
-              </button>
-            ) : null}
-          </div>
-
-          {compareOn && current ? (
-            <div className="compareRow">
-              <div className="compareCell current">
-                <div className="compareCellHead">
-                  <span className="compareTag">{t(catalog, "debateDrawers.node.current")}</span>
-                  {generation || node.maker !== undefined ? (
-                    <ModelMetaLine modelId={generation?.model_id ?? null} maker={node.maker} className="modelPill metaLine" catalog={miscCatalog} composeCatalog={composeCatalog} />
+          {token && history.length > 0 ? (
+            <div className="cl-folds">
+              <Fold head={t(catalog, "debateDrawers.node.generationHistory")}>
+                <div className="stack g12">
+                  {history.length > 1 ? (
+                    <button type="button" className="btn quiet sm" onClick={() => setCompareOn((value) => !value)}>
+                      {t(catalog, compareOn ? "debateDrawers.node.hideCompare" : "debateDrawers.node.compareVersions")}
+                    </button>
                   ) : null}
+                  {compareOn && current ? (
+                    <div className="grid2 cl-compare">
+                      <div className="stack g8">
+                        <div className="row g8">
+                          <span className="tag ink">{t(catalog, "debateDrawers.node.current")}</span>
+                          {generation || node.maker !== undefined ? (
+                            <ModelMetaLine modelId={generation?.model_id ?? null} maker={node.maker} className="sm mut" catalog={miscCatalog} composeCatalog={composeCatalog} />
+                          ) : null}
+                        </div>
+                        <p className="sm" {...textLang} data-ai-generated={claimIsAi}>{node.claim}</p>
+                      </div>
+                      <div className="stack g8">
+                        <div className="row g8">
+                          <ModelMetaLine modelId={current.model_id} className="tag" catalog={miscCatalog} composeCatalog={composeCatalog} />
+                        </div>
+                        <p className="sm t2" data-ai-generated="true">{current.argument.slice(0, 200)}</p>
+                      </div>
+                    </div>
+                  ) : null}
+                  <ul className="rows sm cl-recs">
+                    {history.map((item, index) => {
+                      const selected = index === selectedVersion;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            className={cx("rowLink cl-hist", selected && "on")}
+                            aria-pressed={selected}
+                            onClick={() => {
+                              setSelectedVersion(index);
+                              setCompareOn(false);
+                            }}
+                          >
+                            <span className="stack g4 grow">
+                              <span className="row g8">
+                                <ModelMetaLine modelId={item.model_id} className="sm mut" catalog={miscCatalog} composeCatalog={composeCatalog} />
+                                <span className="tag">{t(catalog, item.is_active ? "debateDrawers.node.active" : "debateDrawers.node.archived")}</span>
+                              </span>
+                              <span className="sm t2" {...textLang} data-ai-generated="true">{item.argument}</span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-                <div className="compareClaim" {...textLang} data-ai-generated={node.node_type === "ROOT_CLAIM" ? undefined : "true"}>{node.claim}</div>
-              </div>
-              <div className="compareCell">
-                <div className="compareCellHead">
-                  <ModelMetaLine modelId={current.model_id} className="compareTag metaLine" catalog={miscCatalog} composeCatalog={composeCatalog} />
-                </div>
-                <div className="compareClaim muted" data-ai-generated="true">{current.argument.slice(0, 200)}</div>
-              </div>
+              </Fold>
             </div>
           ) : null}
 
-          <div className="historyList">
-            {!token ? (
-              <div className="muted">{t(catalog, "debateDrawers.node.unlockHistory")}</div>
-            ) : history.length === 0 ? (
-              <div className="muted">{t(catalog, "debateDrawers.node.noPreviousGenerations")}</div>
-            ) : (
-              history.map((item, index) => {
-                const selected = index === selectedVersion;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`historyCard${selected ? " selected" : ""}`}
-                    onClick={() => {
-                      setSelectedVersion(index);
-                      setCompareOn(false);
-                    }}
-                  >
-                    <div className="historyCardHead">
-                      <ModelMetaLine modelId={item.model_id} className="modelPill metaLine" catalog={miscCatalog} composeCatalog={composeCatalog} />
-                      <span className="historyTag">{t(catalog, item.is_active ? "debateDrawers.node.active" : "debateDrawers.node.archived")}</span>
-                    </div>
-                    <div className="historyCardBody" {...textLang} data-ai-generated="true">{item.argument}</div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {scoring || scoringError || feedbackSummary || currentUserFeedback ? (
+          {scoring || scoringError ? (
             <ScoringErrorBoundary catalog={miscCatalog}>
               <NodeScoringDetails
                 scoring={scoring}
                 scoringError={scoringError}
-                feedbackSummary={feedbackSummary}
-                currentUserFeedback={currentUserFeedback}
                 recommendationTargetButton={recommendationTargetButton}
                 catalog={catalog}
                 debateChromeCatalog={debateChromeCatalog}
@@ -468,9 +473,11 @@ export function NodeDetailDrawer({
 }
 
 /**
- * UI-01 additive: V3 per-node honesty in the drawer's own section language.
- * Every line is a served contract value or a typed absence — no invented
- * numbers, no defaults.
+ * UI-01 additive: V3 per-node honesty, as the design's two folds: the second opinion (its reviewer named in the head,
+ * the reviewer's reasons inside), and how the point was checked (way of knowing, replay, restatement, defeaters, judge
+ * disagreement, freshness, abstention). The condition marks follow as quiet notes. Every line is a served contract value
+ * or a typed absence, no invented numbers and no defaults. The two percentages (base score, final strength) are not shown:
+ * the product shows no numbers about a debate.
  */
 function NodeHonestyDetails({
   v3,
@@ -496,62 +503,68 @@ function NodeHonestyDetails({
       : v3.review?.outcome === "cannot-assess"
         ? t(catalog, "debateDrawers.node.reviewCouldNotAssess")
         : null;
-  const rows = v3NodeHonestyRows(v3, composeCatalog, locale);
-  const scoreCellIsAi = (row: (typeof rows)[number]) => row.key === "BASE SCORE" || row.key === "FINAL STRENGTH";
-  // A rounded percentage says how it was rounded only in its cell's tooltip, so the drawer says it under the table
-  // (keyboard audit 2026-11-12); an exact one adds nothing.
-  const roundedScoreRows = v3RoundedScoreRows(v3, composeCatalog, locale);
+  // v3NodeHonestyRows puts the base score and the final strength first: the design shows no numbers, so the record
+  // starts at the replay.
+  const [, , replay, restatement, defeaters, disagreement] = v3NodeHonestyRows(v3, composeCatalog, locale);
+  const rows: { key: string; value: string }[] = [
+    { key: t(catalog, "debateDrawers.node.wayOfKnowing"), value: wayOfKnowingLabel(v3.way_of_knowing, composeCatalog) },
+    { key: t(catalog, "debateDrawers.node.check.replay"), value: replay!.value },
+    { key: t(catalog, "debateDrawers.node.check.restatement"), value: restatement!.value },
+    { key: t(catalog, "debateDrawers.node.check.defeaters"), value: defeaters!.value },
+    { key: t(catalog, "debateDrawers.node.check.judgeDisagreement"), value: disagreement!.value }
+  ];
   const textLang = useDebateTextLang();
 
   return (
-    <section aria-label={t(catalog, "debateDrawers.node.honestyAriaLabel")} className="drawerHonesty">
-      <div className="drawerFindingText drawerFreshness">
-        {t(catalog, "debateDrawers.node.freshness", { state: v3.staleness_state, date: v3.relevant_as_of })}
-      </div>
-
-      <div className="drawerReviewLine" data-node-review={v3.review?.outcome ?? "absent"} data-ai-generated={v3.review === null ? undefined : "true"}>
-        {reviewLabel === null ? (
-          <span className="drawerFindingText">
-            {t(catalog, "debateDrawers.node.noCompletedReview")}
-          </span>
-        ) : (
-          <>
-            <span
-              className={`drawerReviewLabel ${v3.review?.outcome === "agree" ? "agree" : "dispute"}`}
-              data-review-label
-            >
-              {reviewLabel}
+    <>
+      <section aria-label={t(catalog, "debateDrawers.node.honestyAriaLabel")} className="cl-folds">
+        <Fold
+          defaultOpen
+          head={
+            <span data-node-review={v3.review?.outcome ?? "absent"}>
+              {reviewLabel === null ? t(catalog, "debateDrawers.node.noSecondOpinion") : (
+                <>
+                  <span data-review-label>{reviewLabel}</span>{" "}
+                  <ModelMetaLine
+                    modelId={v3.review?.reviewer_lineage.model_id ?? null}
+                    maker={v3.review?.reviewer_lineage.maker ?? null}
+                    className="sm mut cl-w4"
+                    catalog={miscCatalog}
+                    composeCatalog={composeCatalog}
+                  />
+                </>
+              )}
             </span>
-            <ModelMetaLine
-              modelId={v3.review?.reviewer_lineage.model_id ?? null}
-              maker={v3.review?.reviewer_lineage.maker ?? null}
-              className="modelPill metaLine"
-              catalog={miscCatalog}
-              composeCatalog={composeCatalog}
-            />
-          </>
-        )}
-      </div>
-      {v3.review === null ? null : <div className="drawerFindingText" {...textLang} data-ai-generated="true">{v3.review.reasons.join(" ")}</div>}
-
-      <table className="drawerRecordTable" data-drawer-section-table>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key} data-drawer-section-row>
-              <th scope="row" data-drawer-section-key>{row.key}</th>
-              <td data-drawer-section-value title={row.title}
-                data-ai-generated={scoreCellIsAi(row) ? "true" : undefined}
-              >{row.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {roundedScoreRows.map((row) => (
-        <div key={row.key} className="drawerFindingText" data-ai-generated={scoreCellIsAi(row) ? "true" : undefined}>{row.title}</div>
-      ))}
-
+          }
+        >
+          {v3.review === null ? (
+            <p className="sm t2">{t(catalog, "debateDrawers.node.noCompletedReview")}</p>
+          ) : (
+            <p className="sm t2" data-review-reasons {...textLang} data-ai-generated="true">{v3.review.reasons.join(" ")}</p>
+          )}
+        </Fold>
+        <Fold head={t(catalog, "debateDrawers.node.howChecked")}>
+          <div className="stack g12">
+            <dl className="kv cl-kv sm" data-drawer-section-table>
+              {rows.map((row) => (
+                <div key={row.key} data-drawer-section-row>
+                  <dt data-drawer-section-key>{row.key}</dt>
+                  <dd data-drawer-section-value>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <Parts className="sm t2" data-drawer-freshness text={t(catalog, "debateDrawers.node.freshness", { state: v3.staleness_state, date: v3.relevant_as_of })} />
+            {v3.abstention !== null ? (
+              <Parts className="sm t2" text={t(catalog, "debateDrawers.node.abstention", {
+                kind: abstentionKindLabel(v3.abstention.kind, debateChromeCatalog),
+                condition: v3.abstention.unlock_condition
+              })} />
+            ) : null}
+          </div>
+        </Fold>
+      </section>
       {v3.condition_marks.length > 0 ? (
-        <div className="drawerConditionPills">
+        <div className="stack g8">
           {v3.condition_marks.map((mark) => {
             const shape = SHAPE_MARKS.has(mark);
             const engineTone = Object.hasOwn(ENGINE_MARK_TONES, mark) ? ENGINE_MARK_TONES[mark] : undefined;
@@ -565,98 +578,24 @@ function NodeHonestyDetails({
                     ? "gold"
                     : "dispute";
             return (
-              <span key={mark} className={`drawerConditionPill ${tone}`} data-condition-pill data-mark={tone} title={shape || engineTone !== undefined ? undefined : mark}>
-                {markLabelFromRecords(mark, conditionRecords, debateChromeCatalog)}
-              </span>
+              <div key={mark} data-condition-pill data-mark={tone} title={shape || engineTone !== undefined ? undefined : mark}>
+                <Note kind="quiet">{markLabelFromRecords(mark, conditionRecords, debateChromeCatalog)}</Note>
+              </div>
             );
           })}
         </div>
       ) : null}
-      {v3.abstention !== null ? (
-        <p style={{ marginTop: 8 }}>
-          {t(catalog, "debateDrawers.node.abstention", {
-            kind: abstentionKindLabel(v3.abstention.kind, debateChromeCatalog),
-            condition: v3.abstention.unlock_condition
-          })}
-        </p>
-      ) : null}
-    </section>
+    </>
   );
 }
 
-function ScoringFeedbackControls({
-  summary,
-  currentVote,
-  catalog
-}: {
-  summary?: NodeFeedbackSummary;
-  currentVote?: CurrentUserFeedbackVote["vote"];
-  catalog: MessageCatalog;
-}) {
-  const upLabel = summary
-    ? t(catalog, "debateDrawers.node.feedbackUpCount", { count: summary.up })
-    : t(catalog, "debateDrawers.node.feedbackUp");
-  const downLabel = summary
-    ? t(catalog, "debateDrawers.node.feedbackDownCount", { count: summary.down })
-    : t(catalog, "debateDrawers.node.feedbackDown");
-  // The buttons are switched off; their reason is the line under them, not only their tooltip.
-  const unavailableId = useId();
-
-  return (
-    <section
-      className="drawerScoringRationale"
-      aria-label={t(catalog, "debateDrawers.node.feedbackAriaLabel")}
-      data-scoring-feedback="user-feedback"
-    >
-      <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.yourFeedback")}</div>
-      <p>{t(catalog, "debateDrawers.node.feedbackQuestion")}</p>
-      <div
-        role="group"
-        aria-label={t(catalog, "debateDrawers.node.feedbackAriaLabel")}
-        style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}
-      >
-        <button
-          type="button"
-          className="nodeCtrl"
-          aria-pressed={currentVote === "up"}
-          disabled
-          aria-disabled="true"
-          aria-describedby={unavailableId}
-          title={t(catalog, "debateDrawers.node.scoringFeedbackUnavailable")}
-        >
-          {upLabel}
-        </button>
-        <button
-          type="button"
-          className="nodeCtrl"
-          aria-pressed={currentVote === "down"}
-          disabled
-          aria-disabled="true"
-          aria-describedby={unavailableId}
-          title={t(catalog, "debateDrawers.node.scoringFeedbackUnavailable")}
-        >
-          {downLabel}
-        </button>
-      </div>
-      <div className="drawerHintMuted" id={unavailableId}>{t(catalog, "debateDrawers.node.scoringFeedbackUnavailable")}</div>
-      {currentVote ? (
-        <div className="drawerHintMuted" role="status">
-          {t(catalog, "debateDrawers.node.previousFeedback", {
-            feedback: t(catalog, currentVote === "up"
-              ? "debateDrawers.node.useful"
-              : "debateDrawers.node.notUseful")
-          })}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
+/**
+ * The per-node scoring record, which the current engine never sends (kept for its data): each part a fold that
+ * shows only when its data exists. The scoring feedback's UP and DOWN, switched off for want of a resource, are gone.
+ */
 function NodeScoringDetails({
   scoring,
   scoringError,
-  feedbackSummary,
-  currentUserFeedback,
   recommendationTargetButton,
   catalog,
   debateChromeCatalog,
@@ -665,8 +604,6 @@ function NodeScoringDetails({
 }: {
   scoring?: NodeScoringPayload;
   scoringError?: NodeScoringError;
-  feedbackSummary?: NodeFeedbackSummary;
-  currentUserFeedback?: CurrentUserFeedbackVote;
   recommendationTargetButton: (
     recommendation: NodeScoringPayload["recommended_investigations"][number]
   ) => ReactNode;
@@ -676,9 +613,8 @@ function NodeScoringDetails({
   locale: string;
 }) {
   const rationaleShort = scoring?.rationale?.short?.trim();
-  // The card's strength and uncertainty pills explain themselves only in a tooltip, so the drawer says it: the
-  // strength sentence, and the uncertainty's drivers joined as the pill joins them (its "UNC 48 · heuristic" suffix is
-  // an abbreviation and a raw source name, so it stays in the tooltip).
+  // The card's strength and uncertainty pills explained themselves only in a tooltip, so the drawer says it: the
+  // strength sentence, and the uncertainty's drivers joined as the pill joined them.
   const uncertaintyDrivers = (scoring?.uncertainty_drivers ?? []).map((driver) => driver.label).join("; ");
   const pillTitles = scoring?.scores
     ? [
@@ -695,17 +631,17 @@ function NodeScoringDetails({
   function manualInvestigationButton(recommendation: NodeScoringPayload["recommended_investigations"][number]) {
     const manualInvestigationState = manualInvestigationActionState(recommendation.action, { runFlowWired: false }, composeCatalog);
     return (
-      <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
+      <span className="stack g4">
         <button
           type="button"
-          className="linkBtn"
+          className="btn out sm"
           disabled={manualInvestigationState.disabled}
           aria-label={manualInvestigationState.label}
         >
           {manualInvestigationState.label}
         </button>
         {manualInvestigationState.status === "unavailable" && manualInvestigationState.reason ? (
-          <span className="muted" role="status">
+          <span className="sm mut" role="status">
             {manualInvestigationState.reason}
           </span>
         ) : null}
@@ -714,108 +650,108 @@ function NodeScoringDetails({
   }
 
   return (
-    <>
+    <div className="cl-folds">
       {scoringError ? (
-        <section className="drawerScoringUnavailable" aria-label={t(catalog, "debateDrawers.node.scoringUnavailable")}>
-          <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.scoringUnavailable")}</div>
-          <p>{scoringError.reason}</p>
+        <section aria-label={t(catalog, "debateDrawers.node.scoringUnavailable")}>
+          <Fold head={t(catalog, "debateDrawers.node.scoringUnavailable")}>
+            <p className="sm t2">{scoringError.reason}</p>
+          </Fold>
         </section>
       ) : null}
 
       {rationaleShort || pillTitles.length > 0 ? (
-        <section className="drawerScoringRationale" aria-label={t(catalog, "debateDrawers.node.scoringRationale")}>
-          <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.scoringRationale")}</div>
-          {rationaleShort ? <p>{rationaleShort}</p> : null}
-          {pillTitles.map((title) => <p key={title}>{title}</p>)}
+        <section aria-label={t(catalog, "debateDrawers.node.scoringRationale")} data-scoring-rationale>
+          <Fold head={t(catalog, "debateDrawers.node.scoringRationale")}>
+            <div className="stack g4">
+              {rationaleShort ? <p className="sm t2">{rationaleShort}</p> : null}
+              {pillTitles.map((title) => <p key={title} className="sm t2">{title}</p>)}
+            </div>
+          </Fold>
         </section>
       ) : null}
 
-      <ScoringFeedbackControls
-        summary={feedbackSummary}
-        currentVote={currentUserFeedback?.vote}
-        catalog={catalog}
-      />
-
       {hasScoringFindings ? (
-        <section className="drawerScoringFindings" aria-label={t(catalog, "debateDrawers.node.scoringFindingsAria")}>
-          <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.scoringFindings")}</div>
-          {fatalFlags.length > 0 ? (
-            <div className="drawerFindingGroup">
-              <div className="drawerFindingGroupTitle">{t(catalog, "debateDrawers.node.fatalFlags")}</div>
-              <ul className="drawerFindingList">
-                {fatalFlags.map((flag, index) => (
-                  <li key={`${flag.type}-${index}`} className="drawerFindingItem fatal">
-                    <div className="drawerFindingMeta">
-                      <span>{flag.severity}</span>
-                      <span>{flag.type}</span>
-                    </div>
-                    <div className="drawerFindingText">{flag.description}</div>
-                  </li>
-                ))}
-              </ul>
+        <section aria-label={t(catalog, "debateDrawers.node.scoringFindingsAria")}>
+          <Fold head={t(catalog, "debateDrawers.node.scoringFindings")}>
+            <div className="stack g12">
+              {fatalFlags.length > 0 ? (
+                <div className="stack g4">
+                  <p className="b sm">{t(catalog, "debateDrawers.node.fatalFlags")}</p>
+                  <ul className="rows sm cl-recs">
+                    {fatalFlags.map((flag, index) => (
+                      <li key={`${flag.type}-${index}`}>
+                        <span className="cl-parts mut"><span>{flag.severity}</span><span>{flag.type}</span></span>
+                        <p className="t2">{flag.description}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {holes.length > 0 ? (
+                <div className="stack g4">
+                  <p className="b sm">{t(catalog, "debateDrawers.node.holes")}</p>
+                  <ul className="rows sm cl-recs">
+                    {holes.map((hole, index) => (
+                      <li key={`${hole.type}-${index}`}>
+                        <span className="cl-parts mut">
+                          <span>{hole.severity}</span>
+                          <span>{hole.type}</span>
+                          {hole.source ? <span>{hole.source}</span> : null}
+                        </span>
+                        <p className="t2">{hole.description}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
-          ) : null}
-          {holes.length > 0 ? (
-            <div className="drawerFindingGroup">
-              <div className="drawerFindingGroupTitle">{t(catalog, "debateDrawers.node.holes")}</div>
-              <ul className="drawerFindingList">
-                {holes.map((hole, index) => (
-                  <li key={`${hole.type}-${index}`} className="drawerFindingItem">
-                    <div className="drawerFindingMeta">
-                      <span>{hole.severity}</span>
-                      <span>{hole.type}</span>
-                      {hole.source ? <span>{hole.source}</span> : null}
-                    </div>
-                    <div className="drawerFindingText">{hole.description}</div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          </Fold>
         </section>
       ) : null}
 
       {scoring ? (
-        <section className="drawerScoringRecommendation" aria-label={t(catalog, "debateDrawers.node.topRecommendation")}>
-          <div className="drawerSectionTitle">{t(catalog, "debateDrawers.node.topRecommendation")}</div>
-          {topRecommendation ? (
-            <>
-              <div className="drawerFindingMeta">
-                <span>{formatRecommendationAction(topRecommendation.action, composeCatalog)}</span>
-                <span>{t(catalog, "debateDrawers.recommendations.priority", { priority: topRecommendation.priority })}</span>
-                {recommendationTargetButton(topRecommendation)}
-                {manualInvestigationButton(topRecommendation)}
+        <section aria-label={t(catalog, "debateDrawers.node.topRecommendation")}>
+          <Fold head={t(catalog, "debateDrawers.node.topRecommendation")}>
+            {topRecommendation ? (
+              <div className="stack g12">
+                <span className="cl-parts sm mut">
+                  <span>{formatRecommendationAction(topRecommendation.action, composeCatalog)}</span>
+                  <span>{t(catalog, "debateDrawers.recommendations.priority", { priority: topRecommendation.priority })}</span>
+                </span>
+                <p className="sm t2" data-ai-generated="true">{topRecommendation.reason}</p>
+                <div className="row g8 top">
+                  {recommendationTargetButton(topRecommendation)}
+                  {manualInvestigationButton(topRecommendation)}
+                </div>
+                {additionalRecommendations.length > 0 ? (
+                  <details className="cl-more">
+                    <summary className="link sm">
+                      {tPlural(catalog, "debateDrawers.recommendations.more", additionalRecommendations.length, locale)}
+                    </summary>
+                    <ul className="rows sm cl-recs">
+                      {additionalRecommendations.map((recommendation, index) => (
+                        <li key={`${recommendation.action}-${recommendation.priority}-${index}`}>
+                          <span className="cl-parts mut">
+                            <span>{formatRecommendationAction(recommendation.action, composeCatalog)}</span>
+                            <span>{t(catalog, "debateDrawers.recommendations.priority", { priority: recommendation.priority })}</span>
+                          </span>
+                          <p className="t2" data-ai-generated="true">{recommendation.reason}</p>
+                          <div className="row g8 top">
+                            {recommendationTargetButton(recommendation)}
+                            {manualInvestigationButton(recommendation)}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
               </div>
-              <p data-ai-generated="true">{topRecommendation.reason}</p>
-              {additionalRecommendations.length > 0 ? (
-                <details>
-                  <summary className="linkBtn">
-                    {tPlural(catalog, "debateDrawers.recommendations.more", additionalRecommendations.length, locale)}
-                  </summary>
-                  <ul className="drawerFindingList">
-                    {additionalRecommendations.map((recommendation, index) => (
-                      <li
-                        key={`${recommendation.action}-${recommendation.priority}-${index}`}
-                        className="drawerFindingItem"
-                      >
-                        <div className="drawerFindingMeta">
-                          <span>{formatRecommendationAction(recommendation.action, composeCatalog)}</span>
-                          <span>{t(catalog, "debateDrawers.recommendations.priority", { priority: recommendation.priority })}</span>
-                          {recommendationTargetButton(recommendation)}
-                          {manualInvestigationButton(recommendation)}
-                        </div>
-                        <div className="drawerFindingText" data-ai-generated="true">{recommendation.reason}</div>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
-            </>
-          ) : (
-            <p>{t(catalog, "debateDrawers.node.noScoringRecommendation")}</p>
-          )}
+            ) : (
+              <p className="sm t2">{t(catalog, "debateDrawers.node.noScoringRecommendation")}</p>
+            )}
+          </Fold>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }

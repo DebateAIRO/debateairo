@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { V4ShareChange } from "@/components/v4/V4ShareChange";
+import { I } from "@/components/ui/kit";
+import { noArrow, unDot } from "@/components/v4/V4MapUndoNote";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
@@ -85,7 +87,7 @@ function usePauseLineOnPage(reason: string | null): string | null {
   const [id, setId] = useState<string | null>(null);
   useBrowserLayoutEffect(() => {
     const line = reason === null ? undefined
-      : [...document.querySelectorAll<HTMLElement>(".v4Pause .v4PauseLine[id]")].find((element) => element.textContent === reason);
+      : [...document.querySelectorAll<HTMLElement>(".m4Pause .m4PauseLine[id]")].find((element) => element.textContent === reason);
     const found = line?.id ?? null;
     setId((previous) => (previous === found ? previous : found));
   });
@@ -98,7 +100,7 @@ function usePauseLineOnPage(reason: string | null): string | null {
  */
 function showPauseLine(line: HTMLElement, stack: HTMLElement | null): void {
   const box = line.getBoundingClientRect();
-  const pinned = document.querySelector<HTMLElement>(".v4WhereBar")?.getBoundingClientRect().bottom ?? 0;
+  const pinned = document.querySelector<HTMLElement>(".m4WhereBar")?.getBoundingClientRect().bottom ?? 0;
   const stackTop = stack?.getBoundingClientRect().top ?? 0;
   const bottom = stackTop > 0 ? Math.min(window.innerHeight, stackTop) : window.innerHeight;
   const seen = box.top >= Math.max(0, pinned) && box.bottom <= bottom;
@@ -217,8 +219,9 @@ export function V4BottomStack(props: Readonly<{
   const pauseLineId = usePauseLineOnPage(phone ? pauseReason : null);
 
   if (!phone) {
+    // A computer: the toasts bottom-left at the page column's edge (MapDigUndo), the tray after them.
     return (
-      <div ref={ref} className="v4Stack v4StackWide">
+      <div ref={ref} className="mp-sStack mp-sStackWide m4Stack m4StackWide">
         {props.notes}
         {props.tray}
       </div>
@@ -239,32 +242,36 @@ export function V4BottomStack(props: Readonly<{
       {t(catalog, "v4.rail.writeReport")}
     </button>
   ));
+  // A phone (MapPhone): one surface pinned at the window's foot, what is above the bar scrolls, the bar is the design's
+  // `.mp-bar`: the outlined Map button and the one job beside it.
   return (
-    <div ref={ref} className={`v4Stack v4StackPhone${aside ? " v4StackAside" : ""}`} data-keyboard={aside ? "open" : undefined}>
-      <div className="v4StackTop">
+    <div ref={ref} className={`mp-sStack mp-sStackPhone m4Stack m4StackPhone${aside ? " mp-sAside m4StackAside" : ""}`} data-keyboard={aside ? "open" : undefined}>
+      <div className="mp-sStackTop m4StackTop">
         {showGoodTime ? (
-          <div className="v4StackGoodTime" role="note">
-            <p className="v4StackGoodText">{t(catalog, "v4.bar.goodTime")}</p>
+          // dig-f17: it asks the person to act, so the orange notice (COLOUR.md), the report's document mark beside it.
+          <div className="note ask mp-sGood m4StackGoodTime" role="note">
+            <I.doc />
+            <p className="b m4StackGoodText">{t(catalog, "v4.bar.goodTime")}</p>
             {/* CSS-8 (keyboard audit 2026-11-12): in the order they are seen, so Tab reaches the × before the button under it. */}
             <button
               type="button"
-              className="v4StackGoodClose"
+              className="ibtn bare mp-sGoodClose m4StackGoodClose"
               aria-label={t(catalog, "v4.bar.goodTimeClose")}
               onClick={() => setGoodTimeClosed(true)}
             >
-              <span aria-hidden="true">×</span>
+              <I.x />
             </button>
-            {job.kind === "report" ? null : writeReport("v4Btn v4BtnPrimary v4StackGoodReport", props.goodTimeReportRef)}
+            {job.kind === "report" ? null : writeReport("btn sm mp-sGoodReport m4Btn m4BtnPrimary m4StackGoodReport", props.goodTimeReportRef)}
           </div>
         ) : null}
         {props.strip}
         {props.notes}
         {props.onOpenPicks !== undefined ? (
-          <div className="v4StackPicks">
-            <button ref={props.picksButtonRef} type="button" className="v4StackPicksToggle" aria-haspopup="dialog" onClick={props.onOpenPicks}>
-              <span>{t(catalog, "v4.bar.yourPicks")}</span>
-              <span className="v4StackPicksArrow" aria-hidden="true">▸</span>
-              {props.trayTitle === undefined ? null : <span className="v4StackPicksPath">{props.trayTitle}</span>}
+          <div className="m4StackPicks">
+            <button ref={props.picksButtonRef} type="button" className="btn out sm mp-sPicks m4StackPicksToggle" aria-haspopup="dialog" onClick={props.onOpenPicks}>
+              <span>{noArrow(t(catalog, "v4.bar.yourPicks"))}</span>
+              <I.right className="ic m4StackPicksArrow" />
+              {props.trayTitle === undefined ? null : <span className="mut mp-sPicksPath m4StackPicksPath">{props.trayTitle}</span>}
             </button>
           </div>
         ) : null}
@@ -274,21 +281,21 @@ export function V4BottomStack(props: Readonly<{
       {/* journey-f14 (the wave-2 checks, 4 Nov): the greyed button's reason is a visible line right above it, never only
           for screen readers (a dig that waits; a paused dig only where the page's pause block does not say it). */}
       {why !== null ? (
-        <p key={whyReplay} id={reasonId} className={`v4PanelHint v4Muted v4DebPhoneWhy${whyReplay > 0 ? " v4Highlight" : ""}`} data-bar-why="">
+        <p key={whyReplay} id={reasonId} className={`sm t2 mp-sWhy m4PanelHint m4Muted m4DebPhoneWhy${whyReplay > 0 ? " v4Highlight" : ""}`} data-bar-why="">
           {why}
         </p>
       ) : null}
-      <div className="v4DebPhoneBar">
-        <button ref={props.mapButtonRef} type="button" className="v4Btn v4DebPhoneMap" onClick={props.onMap} aria-haspopup="dialog">
-          {t(catalog, "v4.debate.mapButton")}
+      <div className="mp-sBar m4DebPhoneBar">
+        <button ref={props.mapButtonRef} type="button" className="btn out m4Btn m4DebPhoneMap" onClick={props.onMap} aria-haspopup="dialog">
+          <I.map />{t(catalog, "v4.debate.mapButton")}
         </button>
         {job.kind === "dig" ? (
           <>
             <button
               ref={props.jobRef as RefObject<HTMLButtonElement | null> | undefined}
               type="button"
-              // Design Document v2: the bar's dig button is the orange call to action (.v4Cta, v4-base.css).
-              className={`v4Btn v4Cta v4DebPhoneDig${job.waiting === true ? " v4DigWaiting" : ""}`}
+              // The panel's dig button is the orange one in the design (MapPhone's bar carries the same job).
+              className={`btn cta grow m4Btn m4Cta m4DebPhoneDig${job.waiting === true ? " off mp-sPress m4DigWaiting" : ""}`}
               aria-disabled={job.waiting === true ? "true" : undefined}
               aria-describedby={job.waiting === true && job.reason !== undefined ? reasonId : undefined}
               onClick={() => {
@@ -296,43 +303,40 @@ export function V4BottomStack(props: Readonly<{
                 job.onDig();
               }}
             >
-              {job.label}
+              {unDot(job.label)}
             </button>
             {/* journey-f8: a changed share in grey for 2 seconds, here too (the panel's own mark is hidden on a phone). */}
             {job.waiting === true ? null : <V4ShareChange share={job.share ?? null} subject={job.place ?? null} />}
           </>
         ) : null}
         {job.kind === "paused" ? (
-          <p className="v4DebPhonePaused" role="status">
-            <span className="v4DebPhonePausedWord">{job.label}</span>
+          <p className="row g8 nowrap grow mp-sPausedJob m4DebPhonePaused" role="status">
+            <span className="state wait"><i aria-hidden="true" /><span className="m4DebPhonePausedWord">{job.label}</span></span>
             {job.continueLabel !== null || job.untilLabel !== null ? (
-              <>
-                {" · "}
-                {/* Question 19 A: one button in one place, greyed "Continue on 1 December" before the reset (a press sends
-                    nothing and highlights the pause sentence where it is said, focus stays), the live Continue after it. */}
-                <button
-                  ref={props.jobRef as RefObject<HTMLButtonElement | null> | undefined}
-                  type="button"
-                  className={`v4Btn v4BtnPrimary v4DebPhoneDig${job.continueLabel === null ? " v4DigWaiting" : ""}`}
-                  // W2L-4: it keeps its focus while the press is on its way (never natively disabled); a press then does nothing.
-                  aria-disabled={job.continueLabel === null || job.busy ? "true" : undefined}
-                  aria-busy={job.continueLabel !== null && job.busy ? "true" : undefined}
-                  aria-describedby={job.continueLabel !== null ? undefined : pauseLineId ?? (why !== null ? reasonId : undefined)}
-                  onClick={() => {
-                    if (job.continueLabel !== null) {
-                      if (!job.busy) job.onContinue();
-                      return;
-                    }
-                    const line = pauseLineId === null ? null : document.getElementById(pauseLineId);
-                    if (line === null) setWhyReplay((count) => count + 1);
-                    else showPauseLine(line, ref.current);
-                  }}
-                  onFocus={pausedHandOff.onFocus}
-                  onBlur={pausedHandOff.onBlur}
-                >
-                  {job.continueLabel ?? job.untilLabel}
-                </button>
-              </>
+              // Question 19 A: one button in one place, greyed "Continue on 1 December" before the reset (a press sends
+              // nothing and highlights the pause sentence where it is said, focus stays), the live Continue after it.
+              <button
+                ref={props.jobRef as RefObject<HTMLButtonElement | null> | undefined}
+                type="button"
+                className={`btn grow m4Btn m4BtnPrimary m4DebPhoneDig${job.continueLabel === null ? " off mp-sPress m4DigWaiting" : ""}`}
+                // W2L-4: it keeps its focus while the press is on its way (never natively disabled); a press then does nothing.
+                aria-disabled={job.continueLabel === null || job.busy ? "true" : undefined}
+                aria-busy={job.continueLabel !== null && job.busy ? "true" : undefined}
+                aria-describedby={job.continueLabel !== null ? undefined : pauseLineId ?? (why !== null ? reasonId : undefined)}
+                onClick={() => {
+                  if (job.continueLabel !== null) {
+                    if (!job.busy) job.onContinue();
+                    return;
+                  }
+                  const line = pauseLineId === null ? null : document.getElementById(pauseLineId);
+                  if (line === null) setWhyReplay((count) => count + 1);
+                  else showPauseLine(line, ref.current);
+                }}
+                onFocus={pausedHandOff.onFocus}
+                onBlur={pausedHandOff.onBlur}
+              >
+                {job.continueLabel ?? job.untilLabel}
+              </button>
             ) : null}
           </p>
         ) : null}
@@ -340,10 +344,10 @@ export function V4BottomStack(props: Readonly<{
           <button
             ref={props.jobRef as RefObject<HTMLButtonElement | null> | undefined}
             type="button"
-            className="v4Btn v4BtnPrimary v4DebPhoneDig v4DebPhoneChoose"
+            className="btn grow m4Btn m4BtnPrimary m4DebPhoneDig m4DebPhoneChoose"
             onClick={job.onChoose}
           >
-            {job.label}
+            <span>{noArrow(job.label)}</span><I.right />
           </button>
         ) : null}
         {job.kind === "report" && !hasStrip && job.waiting === true ? (
@@ -351,7 +355,7 @@ export function V4BottomStack(props: Readonly<{
           <button
             ref={props.jobRef as RefObject<HTMLButtonElement | null> | undefined}
             type="button"
-            className="v4Btn v4BtnPrimary v4DebPhoneDig v4DebPhoneReport v4DigWaiting"
+            className="btn grow off mp-sPress m4Btn m4BtnPrimary m4DebPhoneDig m4DebPhoneReport m4DigWaiting"
             aria-disabled="true"
             aria-describedby={job.reason !== undefined ? reasonId : undefined}
             onClick={() => setWhyReplay((count) => count + 1)}
@@ -359,11 +363,13 @@ export function V4BottomStack(props: Readonly<{
             {t(catalog, "v4.rail.writeReport")}
           </button>
         ) : null}
-        {job.kind === "report" && !hasStrip && job.waiting !== true ? writeReport("v4Btn v4BtnPrimary v4DebPhoneDig v4DebPhoneReport", props.jobRef) : null}
+        {job.kind === "report" && !hasStrip && job.waiting !== true ? writeReport("btn grow m4Btn m4BtnPrimary m4DebPhoneDig m4DebPhoneReport", props.jobRef) : null}
         {job.kind === "status" ? (
-          <p className="v4DebPhoneStatus" data-bar-status="">
-            {job.working ? <span className="v4WaitDot v4WaitDot-PULSE" aria-hidden="true" /> : null}
-            <span>{job.text}</span>
+          <p className="grow mp-sBarStatus m4DebPhoneStatus" data-bar-status="">
+            <span className={`state ${job.working ? "run" : "done"}`}>
+              {job.working ? <i className="m4WaitDot m4WaitDot-PULSE" aria-hidden="true" /> : null}
+              <span>{job.text}</span>
+            </span>
           </p>
         ) : null}
       </div>

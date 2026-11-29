@@ -30,7 +30,7 @@ import { V4LoadingOutline, V4LoadingPage, V4SignInAgain } from "@/components/v4/
 import { V4PicksClearedNote } from "@/components/v4/V4PicksClearedNote";
 import {
   digFor, digsUnder, firstCardQuestion, openCount, pathIdOf, pathTitle, resolveSelection, resolveSelectionNear, rootPanelOpen, selectionIdOf,
-  shortText, TitleText, V4MapTree
+  NewDot, shortText, TitleText, V4MapTree
 } from "@/components/v4/V4MapTree";
 import { V4MainAnswer } from "@/components/v4/V4MainAnswer";
 import { CARRY_ON_REPORT_POLL_MS, runIsRunning, V4RunRoot } from "@/components/v4/V4RunPaths";
@@ -49,6 +49,7 @@ import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
 import { useMapView } from "@/components/v4/useMapView";
 import { useStoppedContinue } from "@/components/v4/useStoppedContinue";
 import { V4Steps } from "@/components/v4/V4Steps";
+import { I, Says, State } from "@/components/ui/kit";
 import { useV4Ready } from "@/components/v4/useV4Ready";
 import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
@@ -239,7 +240,7 @@ export type V4DebateClientProps = Readonly<{
  * V4 start step, Task 76i (the review session's note "the map header remounts while loading"): every screen of the page (the
  * outline, the hand-off, the status screens and the map) holds its header in the wrapper with this key, so React keeps the one
  * header element from the first look to the map, wherever the wrapper sits among the screen's other parts. The wrapper adds no
- * box of its own (`.v4DebBehind`), so on the screens before the map it holds the header alone.
+ * box of its own (`.m4DebBehind`), so on the screens before the map it holds the header alone.
  */
 const HEADER_FRAME = "header-frame";
 
@@ -1562,6 +1563,14 @@ function V4Debate({
     </V4Header>
   );
 
+  // wait-f14: the screens before the map hold the header in the same frame as the map's head (12-map.js .mp-head, its
+  // first part empty here), so the header element stays the same one when the map takes over.
+  const heldHeader = (
+    <div key={HEADER_FRAME} className="m4DebBehind">
+      <header className="mp-head">{null}<div className="mp-headEnd">{header}</div></header>
+    </div>
+  );
+
   // wait-f4: the tab title's state word ("Looking into it", "Ready", "(1) changed"), read by DocumentTitle.
   const tabPrefix = ready.tabPrefix === "" ? {} : { [TAB_PREFIX_ATTRIBUTE]: ready.tabPrefix };
   // Keyboard audit 2026-11-12 (V4B-F6, V4B-F7): a screen before the map (couldn't load, stopped, the R22 first card) is swapped
@@ -1582,12 +1591,12 @@ function V4Debate({
         focusInScreen.current = false;
         return;
       }
-      focusInScreen.current = event.target.closest(".v4DebCentre") !== null;
+      focusInScreen.current = event.target.closest(".m4DebCentre") !== null;
     };
     // A press with a pointer outside the screen: the person has left it, whether or not the press focused anything.
     const left = (event: PointerEvent): void => {
       pointer = true;
-      if (!(event.target instanceof Element) || event.target.closest(".v4DebCentre") === null) focusInScreen.current = false;
+      if (!(event.target instanceof Element) || event.target.closest(".m4DebCentre") === null) focusInScreen.current = false;
     };
     const key = (): void => {
       pointer = false;
@@ -1606,7 +1615,7 @@ function V4Debate({
     if (shownScreen.current === screen) return;
     shownScreen.current = screen;
     if (screen === "outline" || !focusInScreen.current || !focusIsLost()) return;
-    const title = document.querySelector<HTMLElement>(".v4DebCentre h1");
+    const title = document.querySelector<HTMLElement>(".m4DebCentre h1");
     if (title !== null && !title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1");
     (title ?? firstCardHeading() ?? headingRef.current)?.focus();
   }, [screen]);
@@ -1621,8 +1630,8 @@ function V4Debate({
       // The content's start itself (a press on plain text, the skip link) is no item of the area. Only a map or outline row
       // and the panel have a counterpart in the other layout; anything else that goes (the mid strip, the phone's bar) is
       // left to the site's focus guard, which keeps the place (wave-3 fix round, A6).
-      const inArea = event.target.id !== "page-content" && event.target.closest(".v4DebBehind") !== null
-        && (event.target.closest(".v4DebMapCol [data-row]") !== null || event.target.closest(".v4DebPanelCol") !== null);
+      const inArea = event.target.id !== "page-content" && event.target.closest(".m4DebBehind") !== null
+        && (event.target.closest(".m4DebMapCol [data-row]") !== null || event.target.closest(".m4DebPanelCol") !== null);
       layoutFocus.current = { inArea, row: inArea ? event.target.closest("[data-row]")?.getAttribute("data-row") ?? null : null };
     };
     document.addEventListener("focusin", note);
@@ -1636,9 +1645,9 @@ function V4Debate({
     if (!inArea || !focusIsLost()) return;
     // The outline names a row by its place too (`path:b1@root`): the item is the part before the "@".
     const item = row?.split("@")[0];
-    const same = item === undefined ? undefined : [...document.querySelectorAll<HTMLElement>(".v4DebMapCol [data-row]")]
+    const same = item === undefined ? undefined : [...document.querySelectorAll<HTMLElement>(".m4DebMapCol [data-row]")]
       .find((one) => one.getAttribute("data-row")?.split("@")[0] === item);
-    (same ?? document.querySelector<HTMLElement>(".v4DebMapCol [aria-current='true']") ?? headingRef.current)?.focus();
+    (same ?? document.querySelector<HTMLElement>(".m4DebMapCol [aria-current='true']") ?? headingRef.current)?.focus();
   }, [layout]);
   // Keyboard audit round 4 (B2): on a phone the waiting card's "Your paths" list goes when the debate finishes, and the same
   // paths come back as the question screen's rows (V4PathList). When focus was lost from a path of the old list, it goes to
@@ -1648,7 +1657,7 @@ function V4Debate({
   useEffect(() => {
     const note = (event: FocusEvent): void => {
       if (!(event.target instanceof Element) || isFocusParked(event.target)) return;
-      runListFocus.current = event.target.closest(".v4RunPhonePaths [data-path-card]")?.getAttribute("data-path-card") ?? null;
+      runListFocus.current = event.target.closest(".m4RunPhonePaths [data-path-card]")?.getAttribute("data-path-card") ?? null;
     };
     const left = (event: FocusEvent): void => {
       const from = event.target;
@@ -1670,14 +1679,15 @@ function V4Debate({
     const path = runListFocus.current;
     runListFocus.current = null;
     if (path === null || !focusIsLost()) return;
-    [...document.querySelectorAll<HTMLElement>(".v4PathList [data-path]")].find((row) => row.getAttribute("data-path") === path)?.focus();
+    [...document.querySelectorAll<HTMLElement>(".m4PathList [data-path]")].find((row) => row.getAttribute("data-path") === path)?.focus();
   }, [runWaits]);
   if (loadProblem === "SIGNED_OUT" && map === null) {
-    // wait-f1: the sign-in ended (on the waiting card, or before the first read): sign in again, and come back here.
+    // wait-f1: the sign-in ended (on the waiting card, or before the first read): sign in again, and come back here. The
+    // redesign: a page that says one thing (12-map.js .mp-one), its statement card centred.
     return (
-      <div className="v4DebPage">
-        <div key={HEADER_FRAME} className="v4DebBehind">{header}</div>
-        <div className="v4DebCentre" id="page-content" tabIndex={-1}>
+      <div className="mp-stage m4DebPage">
+        {heldHeader}
+        <div className="mp-one mp-mid m4DebCentre" id="page-content" tabIndex={-1}>
           <V4SignInAgain
             questionLine={load?.kind === "RUN" ? load.run.question_line : null}
             signInHref={signInHrefHere()}
@@ -1688,28 +1698,37 @@ function V4Debate({
     );
   }
   if (map === null && load === null && loadProblem === null) {
-    // map-f6: the page's grey outline until there is something to show. Task 76i
-    // (wait-f14): after Start, never the outline: the question and its paths, each being looked into, until the first read answers.
+    // map-f6: the page's grey outline until there is something to show (12-map.js MapLoading). Task 76i (wait-f14): after
+    // Start, never the outline: the question and its paths, each being looked into, until the first read answers.
     return (
-      <div className="v4DebPage">
-        <div key={HEADER_FRAME} className="v4DebBehind">{header}</div>
+      <div className="mp-stage m4DebPage">
+        {heldHeader}
         {handOff !== null && load === null
           ? <HandOffMap handOff={handOff} catalog={catalog} locale={locale} />
-          : <div className="v4DebMain" id="page-content" tabIndex={-1}><V4LoadingOutline catalog={catalog} /></div>}
+          : <div className="mp-main m4DebMain" id="page-content" tabIndex={-1} aria-busy="true"><V4LoadingOutline catalog={catalog} /></div>}
       </div>
     );
   }
   // Task 62 (wait-d1, journey-d2): an R22 run read is the map's first card alone, the question and the waiting card under it,
   // in place of the progress screen; a path debate's run read draws the map below (`drawn`).
   if (map === null && runMap === null) {
+    // The redesign (12-map.js MapPaused, MapFailed, MapNotFound): a page that says one thing, in the narrow column (.mp-one):
+    // the four steps, the question it is about, then the statement card. A page that cannot be shown is centred.
+    const status = load === null || load.kind !== "RUN";
+    const outline = status && loadProblem !== "NOT_FOUND" && loadProblem !== "UNREACHABLE";
     return (
-      <div className="v4DebPage" {...tabPrefix}>
+      <div className="mp-stage m4DebPage" {...tabPrefix}>
         {ready.announcer}
-        <div key={HEADER_FRAME} className="v4DebBehind">{header}</div>
-        {/* journey-f18 / read-f25: the waiting, paused and failed screens are on the map's step of the four. */}
-        {load?.kind === "RUN" ? <div className="v4StepsTop"><V4Steps current="map" shape="line" catalog={catalog} /></div> : null}
+        {heldHeader}
         {/* UI-4: the layout already holds the page's one <main>. */}
-        <div className="v4DebCentre" id="page-content" tabIndex={-1}>
+        <div
+          className={outline ? "mp-main m4DebCentre" : status ? "mp-one mp-mid m4DebCentre" : "mp-one m4DebCentre"}
+          id="page-content"
+          tabIndex={-1}
+          aria-busy={outline ? "true" : undefined}
+        >
+          {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four. */}
+          {load?.kind === "RUN" && load.run.state !== "FAILED" ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}
@@ -1737,10 +1756,12 @@ function V4Debate({
               homeCatalog={homeCatalog}
             />
           ) : (
-            <section className="v4Card v4DebStatus v4DebProgress v4DebFirstCard">
-              <p className="v4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
-              {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
-              <h1 className="v4Serif v4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+            <section className="stack g24 m4DebStatus m4DebProgress m4DebFirstCard">
+              <div className="stack g8">
+                <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
+                {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
+                <h1 className="q big m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+              </div>
               {/* Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place. */}
               <V4RunRoot
                 map={null}
@@ -1992,18 +2013,22 @@ function V4Debate({
   // open; with the question open the map takes the width. After the answer, today's layout.
   const panelShown = !runPhase || layout === "phone" || shownSelection !== "root";
   const mapPieces = layout !== "phone" && runRoot !== null ? { ...pieces, rootExtra: runRoot } : pieces;
-  const pageClass = `v4DebPage v4DebLayout-${layout}${hasTray ? " v4DebHasTray" : ""}${sheetOpen ? " v4DebSheetOpen" : ""}`
-    + `${panelShown ? "" : " v4DebNoPanel"}`;
+  const pageClass = `mp-stage m4DebPage m4DebLayout-${layout}${hasTray ? " m4DebHasTray" : ""}${sheetOpen ? " m4DebSheetOpen" : ""}`
+    + `${panelShown ? "" : " mp-noPanel m4DebNoPanel"}`;
+  // The redesign (12-map.js Map / MapRunning): the head row (the four steps, the question on one line and its share, the one
+  // report button or the strip that asks for it), then the answer on the dark slab, then the map (the rounds line, the tree,
+  // what the marks mean) with the opened item beside it.
+  const headerExtras = header;
   return (
     <div className={pageClass} {...tabPrefix}>
       {/* The tab title follows this heading (DocumentTitle): the person's own words, not the added lines. R2TIME-9: it
           sits outside the inert wrapper, so the title stays while the phone map is open. wait-f4: the state word above
           (data-tab-prefix) and the one live region sit outside it too. */}
-      <h1 className="v4SrOnly">{ownWords(view.question)}</h1>
+      <h1 className="sr">{ownWords(view.question)}</h1>
       {ready.announcer}
       {/* Task 62 (map-f4): a path that filled in between two reads, said once, politely (the title marked as AI text only when
           an AI wrote it). */}
-      <p className="v4SrOnly" role="status" aria-live="polite" data-paths-filled="">
+      <p className="sr" role="status" aria-live="polite" data-paths-filled="">
         {filledTitles.map((title, at) => {
           const [before = "", after = ""] = t(catalog, "v4.paths.filled", { title: FILLED_SLOT }).split(FILLED_SLOT);
           return (
@@ -2015,13 +2040,30 @@ function V4Debate({
         })}
       </p>
       {/* UI-6: while the phone map is open, everything behind it is inert (the sheet is a real modal). */}
-      <div key={HEADER_FRAME} className="v4DebBehind" inert={sheetOpen}>
-        {header}
-        {/* map-f9: the top bar's question on one line and what this question has used (the phone: below and in its bar). */}
-        {layout === "phone" ? null : <V4TopLine question={ownWords(view.question)} share={questionShare} catalog={catalog} />}
-        {layout === "mid" ? rail("strip") : null}
+      <div key={HEADER_FRAME} className={`mp-main m4DebBehind${runPhase ? " mp-mainRun" : ""}`} inert={sheetOpen}>
+        <header className={`mp-head${report.headerStrip !== null ? " mp-headStrip" : ""}`}>
+          <div className={runPhase ? "stack g16" : "stack g12"}>
+            {/* journey-f18: the four steps, the same on every V4 page (a phone shows the name of the one it is on). */}
+            <V4Steps
+              current="map"
+              shape="line"
+              hrefs={{ report: reportHref }}
+              reportMark={ready.reportDot ? <NewDot catalog={catalog} /> : null}
+              catalog={catalog}
+            />
+            {/* map-f9: the question on one line and what this question has used. While the AIs look into it, the question is
+                the page's large title (12-map.js MapRunning). */}
+            {runPhase
+              ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{ownWords(view.question)}</p>
+              // map-f9: on a phone, away from the question's own screen, the pinned bar says the share instead (said once).
+              : <V4TopLine question={ownWords(view.question)} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
+          </div>
+          <div className="mp-headEnd">{headerExtras}</div>
+        </header>
         {/* map-f7 / map-d3 B: on the phone, where you are stays pinned under the header, with the live minimap. */}
-        {layout === "phone" && !storyWait ? (
+        {/* The question's own screen is the design's phone page (its steps and its line above); every other place says where
+            it is in this bar. */}
+        {layout === "phone" && !storyWait && !rootShown ? (
           <V4WhereBar
             map={view}
             digs={digs}
@@ -2029,21 +2071,19 @@ function V4Debate({
             onSelect={select}
             onOpenMap={sheetFocus.openFromHere}
             position={position}
-            // journey-f18: on a phone the four steps are small dots in the pinned top, beside the breadcrumb.
-            steps={<V4Steps current="map" shape="dots" hrefs={{ report: reportHref }} catalog={catalog} />}
             catalog={catalog}
           />
         ) : null}
-        <div className="v4DebMain" id="page-content" tabIndex={-1}>
+        <div className={`mp-arrive${runPhase ? "" : " rise"} m4DebMain`} id="page-content" tabIndex={-1}>
           {parent !== null ? (
-            <Link className="v4DebBack" href={levelHref(`/v4/debate/${encodeURIComponent(parent.runId)}`, null)}>
-              <span aria-hidden="true">‹</span>{" "}
+            <Link className="link sm mp-back m4DebBack" href={levelHref(`/v4/debate/${encodeURIComponent(parent.runId)}`, null)}>
+              <I.left />
               {parent.question.length > 0 ? (
-                <>
+                <span>
                   {t(catalog, "v4.debate.backTo")}{" "}
-                  <span className="v4DebBackQuestion">{parent.question}</span>
-                </>
-              ) : t(catalog, "v4.debate.backToEarlier")}
+                  <span className="m4DebBackQuestion">{parent.question}</span>
+                </span>
+              ) : <span>{t(catalog, "v4.debate.backToEarlier")}</span>}
             </Link>
           ) : null}
           {/* W4-6: a dig's map says where it sits; the top of every map, how many paths changed since the answer. */}
@@ -2054,9 +2094,9 @@ function V4Debate({
           <V4ContributionNote contribution={served?.answer.contribution} catalog={catalog} />
           {/* Task 62 (wait-f9): while an old debate's short answer is written, the map's first card stands above the answer. */}
           {storyWait ? (
-            <section className="v4Card v4DebFirstCard" aria-label={t(catalog, "v4.debate.yourQuestion")}>
-              <p className="v4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
-              <p className="v4Serif v4DebStatusQuestion">{firstCardQuestion(view)}</p>
+            <section className="stack g8 m4DebFirstCard" aria-label={t(catalog, "v4.debate.yourQuestion")}>
+              <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
+              <p className="q big m4DebStatusQuestion">{firstCardQuestion(view)}</p>
             </section>
           ) : null}
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). */}
@@ -2096,32 +2136,29 @@ function V4Debate({
             />
           )}
           {/* W3-4: the deepest level offers no dig anywhere on its map; this line says so once, at the top. */}
-          {canDig ? null : <p className="v4DebNote v4DebDeepest" role="note">{t(catalog, "v4.nest.deepest")}</p>}
-          {/* map-f9: on the phone, "This question: …" on the question's own screen, and the borrow notices on every other
-              screen too (the question's screen has them in its notes). */}
-          {layout === "phone" && rootShown ? <V4QuestionShareLine share={questionShare} catalog={catalog} /> : null}
+          {canDig ? null : (
+            <div className="note quiet m4DebNote m4DebDeepest" role="note"><I.info /><p className="t2">{t(catalog, "v4.nest.deepest")}</p></div>
+          )}
+          {/* map-f9: on the phone, the borrow notices on every screen but the question's own (it has them in its notes). */}
           {layout === "phone" && !rootShown && borrowed.length > 0 ? (
-            <div className="v4DebRailUsage v4DebPhoneUsage" role="status">
-              {borrowLines(borrowed).map((note) => <p key={note.key} className="v4DebRailUsageNote">{t(catalog, note.key, note.values)}</p>)}
+            <div className="note quiet m4DebRailUsage m4DebPhoneUsage" role="status">
+              <I.info />
+              <div>{borrowLines(borrowed).map((note) => <p key={note.key} className="t2 m4DebRailUsageNote">{t(catalog, note.key, note.values)}</p>)}</div>
             </div>
           ) : null}
 
-          {/* map-f23: on the phone's "Your question", the paths looked into come right under the answer. Task 62: during the
-              wait they are the waiting card's "Your paths" (in the question's screen), so not here as well. */}
+          {/* map-f23: on the phone's "Your question", the paths looked into come right under the answer (12-map.js .mp-ph).
+              Task 62: during the wait they are the waiting card's "Your paths" (in the question's screen), so not here as well. */}
           {layout === "phone" && rootShown && !runPhase && !storyWait ? (
-            <>
-              <V4PathList map={view} onSelect={select} catalog={catalog} />
-              {rail("notes")}
-            </>
+            <V4PathList map={view} onSelect={select} catalog={catalog}>{rail("notes")}</V4PathList>
           ) : null}
 
           {storyWait ? null : (
-          <div className="v4DebGrid">
-            {layout === "desktop" ? <div className="v4DebRailCol">{rail("column")}</div> : null}
-            {layout === "laptop" ? <div className="v4DebRailCol v4DebRailMarksCol">{rail("marks")}</div> : null}
+          <div className={`mp-cols m4DebGrid${panelShown ? "" : " mp-colsOne"}`}>
             {layout !== "phone" ? (
-              <section className="v4DebMapCol" aria-label={t(catalog, "v4.debate.mapRegion")}>
-                {layout === "laptop" ? rail("notes") : null}
+              <section className={`mp-map${runPhase ? " mp-run" : ""} m4DebMapCol`} aria-label={t(catalog, "v4.debate.mapRegion")}>
+                {/* The rounds and the one count, a line above the map (the steps are at the top of the page). */}
+                {runPhase ? null : rail("column")}
                 {/* map-f10: past the map in one step, to the answer of the question open in the panel. */}
                 {/* Task 62: during the wait, with the question open, there is no panel to skip to. */}
                 {panelShown ? <V4SkipToAnswer onSkip={() => headingRef.current?.focus()} catalog={catalog} /> : null}
@@ -2132,12 +2169,12 @@ function V4Debate({
             <section
               ref={panelColRef}
               id="v4-deb-panel"
-              className="v4DebPanelCol"
+              className="mp-panelCol m4DebPanelCol"
               aria-label={t(catalog, "v4.debate.panelRegion")}
               {...(layout === "phone" ? swipe : {})}
             >
               {/* Task 62 (map-f4): what was open left the map, so the part right above it opened; said until the next selection. */}
-              {movedShown ? <p className="v4PanelHint v4DebMoved" role="status" data-moved="">{t(catalog, "v4.paths.movedUp")}</p> : null}
+              {movedShown ? <p className="sm t2 m4PanelHint m4DebMoved" role="status" data-moved="">{t(catalog, "v4.paths.movedUp")}</p> : null}
               <V4Panel
                 map={view}
                 digs={digs}
@@ -2252,10 +2289,14 @@ function V4Debate({
 function HandOffMap({ handOff, catalog, locale }: Readonly<{ handOff: StartHandOff; catalog: MessageCatalog; locale: string }>) {
   const map = useMemo(() => buildV4PendingMap({ questionLine: handOff.questionLine, paths: handOff.paths }), [handOff]);
   return (
-    <div className="v4DebMain" id="page-content" tabIndex={-1}>
+    <div className="mp-main m4DebMain" id="page-content" tabIndex={-1}>
+      <div className="stack g16">
+        <V4Steps current="map" shape="line" catalog={catalog} />
+        <p className="q big mp-runQ">{ownWords(handOff.questionLine)}</p>
+      </div>
       <V4PendingMap
         map={map}
-        rootExtra={<p className="v4DebNote v4Muted" role="status">{t(catalog, "v4.ask.starting")}</p>}
+        rootExtra={<State kind="wait" role="status" className="state wait m4DebNote">{t(catalog, "v4.ask.starting")}</State>}
         catalog={catalog}
         locale={locale}
       />
@@ -2264,13 +2305,13 @@ function HandOffMap({ handOff, catalog, locale }: Readonly<{ handOff: StartHandO
 }
 
 /**
- * Task 76i: the session check's view after Start (AuthGate's `checkingView`): the outline's held header bar (V4LoadingPage's,
- * the real header's size, so nothing moves when the header comes) over the hand-off's map. The generic check keeps its own look.
+ * Task 76i: the session check's view after Start (AuthGate's `checkingView`): the hand-off's map, its steps and question where
+ * the map's head draws them (the redesign: the site's top bar is the shell's and always there, so no held header bar is
+ * needed for nothing to move). The generic check keeps its own look.
  */
 function HandOffPage(props: Readonly<{ handOff: StartHandOff; catalog: MessageCatalog; locale: string }>) {
   return (
-    <div className="v4DebPage">
-      <div className="v4Hdr v4DebOutlineHdr" aria-hidden="true"><span className="v4DebOutlineBrand" /></div>
+    <div className="mp-stage m4DebPage">
       <HandOffMap {...props} />
     </div>
   );
@@ -2281,7 +2322,7 @@ function HandOffPage(props: Readonly<{ handOff: StartHandOff; catalog: MessageCa
  * focus, it goes to the question it was under (the first card's heading, or the map's question card), found on the page.
  */
 function firstCardHeading(): HTMLElement | null {
-  const heading = document.querySelector<HTMLElement>(".v4DebFirstCard .v4DebStatusQuestion, .v4DebMapCol .v4MapRoot, .v4Panel-root .v4PanelH2");
+  const heading = document.querySelector<HTMLElement>(".m4DebFirstCard .m4DebStatusQuestion, .m4DebMapCol .m4MapRoot, .m4Panel-root .m4PanelH2");
   if (heading !== null && heading.tagName !== "BUTTON" && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
   return heading;
 }
@@ -2293,21 +2334,31 @@ function StatusScreen({ problem, onRetry, askHref, catalog }: Readonly<{
   catalog: MessageCatalog;
 }>) {
   if (problem === "NOT_FOUND") {
+    // 12-map.js MapNotFound: the statement card, centred.
     return (
-      <section className="v4Card v4DebStatus">
-        <h1 className="v4Serif v4DebStatusTitle">{t(catalog, "v4.debate.notFoundTitle")}</h1>
-        <p className="v4Muted">{t(catalog, "v4.debate.notFoundBody")}</p>
-        <Link className="v4Btn" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
-      </section>
+      <Says
+        icon="search"
+        cls="mid m4Card m4DebStatus"
+        tag="h1"
+        h="h-page"
+        title={<span className="m4DebStatusTitle">{t(catalog, "v4.debate.notFoundTitle")}</span>}
+        text={t(catalog, "v4.debate.notFoundBody")}
+        acts={<Link className="btn cta m4Btn" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>}
+      />
     );
   }
   if (problem === "UNREACHABLE") {
     return (
-      <section className="v4Card v4DebStatus">
-        <h1 className="v4Serif v4DebStatusTitle">{t(catalog, "v4.debate.loadFailedTitle")}</h1>
-        <p className="v4Muted">{t(catalog, "v4.debate.loadFailedBody")}</p>
-        <button type="button" className="v4Btn" onClick={onRetry}>{t(catalog, "v4.common.retry")}</button>
-      </section>
+      <Says
+        icon="refresh"
+        kind="bad"
+        cls="mid m4Card m4DebStatus"
+        tag="h1"
+        h="h-page"
+        title={<span className="m4DebStatusTitle">{t(catalog, "v4.debate.loadFailedTitle")}</span>}
+        text={t(catalog, "v4.debate.loadFailedBody")}
+        acts={<button type="button" className="btn m4Btn" onClick={onRetry}>{t(catalog, "v4.common.retry")}</button>}
+      />
     );
   }
   // map-f6: the page's grey outline, never a bare "Loading…" line.
@@ -2357,26 +2408,26 @@ function OutlineSheet({ onClose, footer, catalog, children }: Readonly<{
   return (
     <div
       ref={sheetRef}
-      className="v4DebSheet"
+      className="mp-sheet m4DebSheet"
       role="dialog"
       aria-modal="true"
       aria-labelledby="v4-deb-sheet-title"
       onKeyDown={onKeyDown}
     >
-      <div className="v4DebSheetHead">
-        <h2 id="v4-deb-sheet-title" className="v4Serif v4DebSheetTitle">{t(catalog, "v4.debate.mapTitle")}</h2>
+      <div className="row between g12 nowrap mp-sheetHead m4DebSheetHead">
+        <h2 id="v4-deb-sheet-title" className="h-sec m4DebSheetTitle">{t(catalog, "v4.debate.mapTitle")}</h2>
         <button
           ref={closeRef}
           type="button"
-          className="v4Btn v4DebSheetClose"
+          className="ibtn m4Btn m4DebSheetClose"
           onClick={onClose}
           aria-label={t(catalog, "v4.debate.closeMap")}
         >
-          <span aria-hidden="true">✕</span>
+          <I.x />
         </button>
       </div>
-      <div className="v4DebSheetBody">{children}</div>
-      <div className="v4DebSheetFoot">{footer}</div>
+      <div className="stack g16 mp-sheetBody m4DebSheetBody">{children}</div>
+      <div className="stack g8 mp-sheetFoot m4DebSheetFoot">{footer}</div>
     </div>
   );
 }

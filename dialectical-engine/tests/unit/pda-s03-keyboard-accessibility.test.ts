@@ -70,7 +70,10 @@ const expectedTabs = [
   { label: "Public debates", href: "/?tab=public" }
 ] as const;
 
-const globalStyles = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
+// The stylesheets the layout loads since the redesign (app/layout.tsx): the design's tokens and app.css, the app's glue, and
+// the library's own screen CSS (build/app/screens/20-lists-report.js).
+const globalStyles = ["tokens.css", "app.css", "base.css", "shell.css", "screens/20-lists-report.css"]
+  .map((name) => readFileSync(resolve(process.cwd(), "apps/ui/app/design", name), "utf8")).join("\n");
 
 function accessibleName(element: Element, document: Document): string {
   const labelledBy = element.getAttribute("aria-labelledby")?.trim();
@@ -122,6 +125,26 @@ function applyGlobalStyles(document: Document): void {
   document.head.append(style);
 }
 
+/**
+ * The declared value of `property` on `element` from the stylesheets' plain rules, the later rule winning (the design's
+ * rules for one part come base first, then its states). jsdom resolves no var(), so the computed colours of the design's
+ * tokens would all read as unset; the declarations are what the browser cascades.
+ */
+function declared(element: Element, property: string): string {
+  let value = "";
+  for (const sheet of [...element.ownerDocument.styleSheets]) {
+    for (const rule of [...sheet.cssRules]) {
+      const style = (rule as CSSStyleRule).style;
+      if ((rule as CSSStyleRule).selectorText === undefined || style === undefined) continue;
+      let matches = false;
+      try { matches = element.matches((rule as CSSStyleRule).selectorText); } catch { matches = false; }
+      const next = style.getPropertyValue(property);
+      if (matches && next !== "") value = next;
+    }
+  }
+  return value;
+}
+
 describe("public debate navigation keyboard accessibility", () => {
   beforeEach(() => {
     serverMocks.sessionCookie = "pda-s03-render-test-token-00000000000000000";
@@ -137,13 +160,14 @@ describe("public debate navigation keyboard accessibility", () => {
     // blacklist, not proof the controls are exposed to a real user or
     // assistive technology; browser and assistive-technology exposure remain out of scope.
     const document = await renderHomePage(selected);
-    const navigation = document.querySelector('.sectionHead[aria-label="Debate library"]');
+    // The redesign (20-lists-report.js, Library): the design's two tabs, named "Debate library", then the count.
+    const navigation = document.querySelector('.lb-bar .tabs[aria-label="Debate library"]');
     expect(navigation).not.toBeNull();
     expect(navigation!.getAttribute("role"), "navigation must not claim tablist semantics").not.toBe("tablist");
 
     const links = [...navigation!.querySelectorAll("a")];
     expect(links).toHaveLength(2);
-    expect(navigation!.querySelector(".count")?.textContent?.trim(), "rendered row count").toBe("0 TOTAL");
+    expect(document.querySelector(".lb-bar [data-library-count]")?.textContent?.trim(), "rendered row count").toBe("0 total");
 
     for (const expected of expectedTabs) {
       const matches = links.filter((link) => link.textContent?.trim() === expected.label);
@@ -171,9 +195,10 @@ describe("public debate navigation keyboard accessibility", () => {
     const hero = document.querySelector('[data-landing-section="hero"]');
     const toggle = document.querySelector('[data-landing-section="chrome"] [data-mode-toggle]');
 
-    expect(document.querySelector('.sectionHead[aria-label="Debate library"]') === null).toBe(true);
+    expect(document.querySelector('.lb-bar .tabs[aria-label="Debate library"]') === null).toBe(true);
     expect(document.querySelector(".tabEmptyHint") === null).toBe(true);
-    expect(hero?.textContent).toContain("See what holds up.");
+    // The landing's hero is the landing's (its words: t9-landing.test.tsx); here it only has to be the landing, not the library.
+    expect(hero?.textContent?.trim()).not.toBe("");
     expect(toggle?.tagName, "mode control native element").toBe("BUTTON");
     expect((toggle as HTMLButtonElement | null)?.tabIndex, "mode control keyboard tab order").toBe(0);
     expect(toggle?.hasAttribute("disabled"), "mode control native disabled state").toBe(false);
@@ -193,12 +218,13 @@ describe("public debate navigation keyboard accessibility", () => {
       const document = await renderHomePage(selected);
       applyGlobalStyles(document);
 
-      const navigation = document.querySelector<HTMLElement>('.sectionHead[aria-label="Debate library"]');
+      const navigation = document.querySelector<HTMLElement>('.lb-bar .tabs[aria-label="Debate library"]');
+      const bar = document.querySelector<HTMLElement>(".lb-bar");
       const active = navigation?.querySelector<HTMLElement>('a[aria-current="page"]');
       const inactive = [...(navigation?.querySelectorAll<HTMLElement>("a") ?? [])].find(
         (link) => link !== active
       );
-      const count = navigation?.querySelector<HTMLElement>(".count");
+      const count = bar?.querySelector<HTMLElement>("[data-library-count]");
 
       expect(navigation, "debate navigation").not.toBeNull();
       expect(active, "current link").not.toBeNull();
@@ -207,23 +233,26 @@ describe("public debate navigation keyboard accessibility", () => {
 
       const view = document.defaultView!;
       const navigationStyle = view.getComputedStyle(navigation!);
+      const barStyle = view.getComputedStyle(bar!);
       const activeStyle = view.getComputedStyle(active!);
       const inactiveStyle = view.getComputedStyle(inactive!);
-      const countStyle = view.getComputedStyle(count!);
 
-      expect.soft(navigationStyle.justifyContent, "tabs stay grouped").toBe("flex-start");
+      // The design's tabs (app.css .tabs, .tab, .tab.on): one pill holding both links, the count at the bar's far end.
+      expect.soft(navigationStyle.display, "tabs stay grouped").toBe("inline-flex");
       expect.soft(navigationStyle.gap, "group spacing").not.toBe("");
-      expect.soft(countStyle.marginLeft, "count remains at the far edge").toBe("auto");
-      // Design Document v2 (screen 3a): both tabs are weight 700. The current tab is told apart by
-      // the background, foreground and shadow checked below, never by weight.
-      expect.soft(inactiveStyle.fontWeight, "inactive link control weight").toBe("700");
+      expect.soft(navigationStyle.backgroundColor, "one shared ground").not.toBe("");
+      expect.soft(barStyle.justifyContent, "count remains at the far edge").toBe("space-between");
+      expect.soft(count!.previousElementSibling, "the count follows the tabs").toBe(navigation);
+      // The current tab is told apart by its background, foreground and shadow checked below (and its weight), never
+      // by colour alone.
+      expect.soft(activeStyle.fontWeight, "current link weight").not.toBe(inactiveStyle.fontWeight);
       expect.soft(inactiveStyle.padding, "inactive link control padding").not.toBe("0");
       expect.soft(inactiveStyle.borderRadius, "inactive link control shape").not.toBe("");
-      expect.soft(activeStyle.backgroundColor, "current-state background").not.toBe(inactiveStyle.backgroundColor);
-      expect.soft(activeStyle.color, "current-state foreground").not.toBe(inactiveStyle.color);
-      expect.soft(activeStyle.boxShadow, "current-state non-colour channel").not.toBe(inactiveStyle.boxShadow);
-      expect.soft(activeStyle.boxShadow, "current-state shadow exists").not.toBe("");
-      expect.soft(activeStyle.boxShadow, "current-state shadow is enabled").not.toBe("none");
+      expect.soft(declared(active!, "background"), "current-state background").not.toBe(declared(inactive!, "background"));
+      expect.soft(declared(active!, "color"), "current-state foreground").not.toBe(declared(inactive!, "color"));
+      expect.soft(declared(active!, "box-shadow"), "current-state non-colour channel").not.toBe(declared(inactive!, "box-shadow"));
+      expect.soft(declared(active!, "box-shadow"), "current-state shadow exists").not.toBe("");
+      expect.soft(declared(active!, "box-shadow"), "current-state shadow is enabled").not.toBe("none");
     }
   );
 });

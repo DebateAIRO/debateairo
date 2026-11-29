@@ -148,12 +148,15 @@ describe("the Italy approval box (S01-C6, P20)", () => {
     expect(label().textContent).not.toContain("§");
   });
 
-  it("B5 the stylesheet rules that match the rendered list lay it out as V's measured grid, numbers bold and tabular", async () => {
+  // 2026-11-28 redesign: the clause list is drawn as the design draws it (build/app/screens/30-auth.js italy, its CSS
+  // in app/design/screens/30-auth.css): one row per clause, each a grid of the number column and the title, the
+  // number bold (.b) and tabular (.num). It replaces V's measured grid of the old stylesheet (app/globals.css).
+  it("B5 the stylesheet rules that match the rendered list lay it out as the design's rows, numbers bold and tabular", async () => {
     await render();
-    // Render tests have no CSS: the app's stylesheet is read through jsdom's CSSOM, and only the rules that
+    // Render tests have no CSS: the app's stylesheets are read through jsdom's CSSOM, and only the rules that
     // match the rendered elements count (the auth-ui-styling idiom).
     const style = document.createElement("style");
-    style.textContent = readFileSync(join(REPO, "apps/ui/app/globals.css"), "utf8");
+    style.textContent = ["apps/ui/app/design/app.css", "apps/ui/app/design/screens/30-auth.css"].map((path) => readFileSync(join(REPO, path), "utf8")).join("\n");
     document.head.append(style);
     const rules = [...style.sheet!.cssRules].filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
     const declared = (element: Element, property: string): string[] => rules
@@ -162,14 +165,14 @@ describe("the Italy approval box (S01-C6, P20)", () => {
       .filter(Boolean);
     try {
       const list = label().querySelector(".consentClauseList")!;
-      expect(declared(list, "display")).toEqual(["grid"]);
-      expect(declared(list, "grid-template-columns")).toEqual(["max-content minmax(0, 1fr)"]);
-      expect(declared(list, "column-gap")).toEqual(["6px"]);
-      expect(declared(list, "row-gap").map((value) => value.replace(/px$/, ""))).toEqual(["0"]);
-      expect(declared(list, "margin-top")).toEqual(["5px"]);
-      for (const clause of list.querySelectorAll(".consentClause")) expect(declared(clause, "display")).toEqual(["contents"]);
+      expect(declared(list, "display")).toEqual(["flex"]);
+      expect(declared(list, "flex-direction")).toEqual(["column"]);
+      for (const clause of list.querySelectorAll(".consentClause")) {
+        expect(declared(clause, "display")).toEqual(["grid"]);
+        expect(declared(clause, "grid-template-columns").map((value) => value.replace(/\s+/g, ""))).toEqual(["2.4chminmax(0,1fr)"]);
+      }
       const number = list.querySelector(".consentClauseNumber")!;
-      expect(declared(number, "font-weight")).toEqual(["700"]);
+      expect(declared(number, "font-weight")).toEqual(["600"]);
       expect(declared(number, "font-variant-numeric")).toEqual(["tabular-nums"]);
       expect(declared(list.querySelector(".consentClauseTitle")!, "font-weight")).toEqual([]);
     } finally {

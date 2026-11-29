@@ -163,7 +163,7 @@ describe("S04-R06 blocked storage: every D2 member completes", () => {
     const ended = vi.fn();
     await act(async () => root!.render(<SessionControls client={client} onSessionEnded={ended} />));
     await settle();
-    await click("Sign out");
+    await click("Log out");
     expect(client.logout).toHaveBeenCalledTimes(1);
     expect(ended).toHaveBeenCalledTimes(1);
   });

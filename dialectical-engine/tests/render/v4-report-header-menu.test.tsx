@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /*
  * The owner's answers of 5 Nov 2026 (OPEN-OWNER-QUESTIONS-2026-11-04.md, "Your answers"):
  *   question 12 B  "Open in the classic view" is in the account menu only (journey-f19, "nowhere else"): the report page's
- *                  foot link and its small link under "Ask a new question" went, and the report header's round account
- *                  button now carries it, once, just above "Sign out".
- *   level ruling   the reading level is fixed for a debate: the account menu's links carry no ?level= (the report's ways
- *                  back to its own map keep it until the server names the debate's level; v4-report-versions covers those).
- * The real account menu, inside the report's own header row.
+ *                  foot link and its small link under "Ask a new question" went. Since every debate became a V4 one the
+ *                  report handed its menu no classic view at all (v4-report-versions pins "no classic view anywhere").
+ *   level ruling   the reading level is fixed for a debate: no link of the report's controls carries a ?level=.
+ * The redesign (build/app/screens/22-report.js, 28 Nov 2026): the report draws no header row and no account button of its
+ * own. The app's one top bar (components/TopBar.tsx, the shell's, with its own tests) holds the account menu above every
+ * page; the report's own controls are its side column's parts: the way back, Share and Print, and the steps. Here: those
+ * parts carry no account menu, no classic view and no level, and Share's list behaves as a menu does.
  */
 vi.mock("@/lib/api", () => ({
   contractClient: {
@@ -24,7 +26,7 @@ vi.mock("@/lib/api", () => ({
   }
 }));
 
-import { V4ReportHeader } from "../../apps/ui/components/v4/V4ReportHeader.js";
+import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "../../apps/ui/components/v4/V4ReportHeader.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
@@ -33,7 +35,7 @@ const RUN = "11111111-1111-4111-8111-111111111111";
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 beforeEach(() => {
-  window.history.replaceState(null, "", `/v4/debate/${RUN}/report`);
+  window.history.replaceState(null, "", `/v4/debate/${RUN}/report?level=expert`);
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
@@ -43,12 +45,26 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function mount(props: Partial<Parameters<typeof V4ReportHeader>[0]> = {}): Promise<HTMLDivElement> {
+const chosen: string[] = [];
+const SHARE: readonly ReportShareItem[] = [
+  { id: "print", label: "Print", onSelect: () => { chosen.push("print"); } },
+  { id: "copy", label: "Copy link (only you can open it)", onSelect: () => { chosen.push("copy"); } }
+];
+
+async function mount(): Promise<HTMLDivElement> {
+  chosen.length = 0;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(
-    <V4ReportHeader catalog={CATALOG} backHref={`/v4/debate/${RUN}`} level="plain" onLevel={() => undefined} share={[]} status={null} {...props} />
+    <>
+      <aside>
+        <ReportBack catalog={CATALOG} href={`/v4/debate/${RUN}`} />
+        <ReportShare catalog={CATALOG} share={SHARE} status={null} />
+      </aside>
+      <ReportSteps catalog={CATALOG} mapHref={`/v4/debate/${RUN}`} />
+      <button type="button" id="elsewhere">Elsewhere</button>
+    </>
   ));
   await act(async () => {
     for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
@@ -56,47 +72,53 @@ async function mount(props: Partial<Parameters<typeof V4ReportHeader>[0]> = {}):
   return host;
 }
 
-const menuItems = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[role=menu] [role=menuitem]")];
-async function openMenu(): Promise<void> {
-  await act(async () => document.querySelector<HTMLButtonElement>(".v4HdrAccountButton")!.click());
-  expect(document.querySelector("[role=menu]")).not.toBeNull();
-}
+const shareButton = (node: ParentNode) => node.querySelector<HTMLButtonElement>("[data-report-share-button]")!;
+const choices = (node: ParentNode) => [...node.querySelectorAll<HTMLButtonElement>("[data-report-share] [data-share]")];
 
-describe("the report header's account menu (owner 5 Nov)", () => {
-  it("question 12 B: holds 'Open in the classic view' once, just above Sign out, to the debate's classic page", async () => {
-    const node = await mount({ classicHref: `/debate/${RUN}` });
-    // Nowhere in the whole header (its row, the steps under it, the status line) until the menu opens...
+describe("the report's own controls (the redesign: the account menu is the top bar's)", () => {
+  it("question 12 B and the level ruling: no account button, no classic view, and no link carries ?level=", async () => {
+    const node = await mount();
+    expect(node.querySelector("button.av, [role=menu]")).toBeNull();
     expect(node.querySelectorAll(`a[href="/debate/${RUN}"]`)).toHaveLength(0);
-    await openMenu();
-    // ...and then once on the whole page: the menu's own item.
-    expect(document.querySelectorAll(`a[href="/debate/${RUN}"]`)).toHaveLength(1);
-    const classic = [...document.querySelectorAll("[data-v4-menu=classic]")];
-    expect(classic).toHaveLength(1);
-    expect(classic[0]!.textContent).toBe(CATALOG["v4.common.classicView"]);
-    expect(classic[0]!.getAttribute("href")).toBe(`/debate/${RUN}`);
-    const items = menuItems();
-    expect(items.at(-2)).toBe(classic[0]);
-    expect(items.at(-1)!.textContent).toBe(CATALOG["v4.header.menu.signOut"]);
-  });
-
-  it("a header given no classic view (a report that cannot be found, or a caller that passes none) keeps the menu without it", async () => {
-    await mount();
-    await openMenu();
-    expect(document.querySelector("[data-v4-menu=classic]")).toBeNull();
-    await act(async () => root!.unmount());
-    root = null;
-    host?.remove();
-    document.body.replaceChildren();
-    await mount({ classicHref: null });
-    await openMenu();
-    expect(document.querySelector("[data-v4-menu=classic]")).toBeNull();
-  });
-
-  it("the level ruling: no menu link carries ?level=, whatever level the header still shows", async () => {
-    await mount({ classicHref: `/debate/${RUN}`, level: "expert" });
-    await openMenu();
-    const hrefs = menuItems().map((item) => item.getAttribute("href")).filter((href): href is string => href !== null);
-    expect(hrefs.length).toBeGreaterThan(0);
+    await act(async () => shareButton(node).click());
+    expect(node.querySelectorAll(`a[href="/debate/${RUN}"]`)).toHaveLength(0);
+    const hrefs = [...node.querySelectorAll("a[href]")].map((link) => link.getAttribute("href")!);
+    // The way back and the steps' "The map", to the debate's own map.
+    expect(hrefs).toEqual([`/v4/debate/${RUN}`, `/v4/debate/${RUN}`]);
     expect(hrefs.filter((href) => href.includes("level="))).toEqual([]);
+  });
+
+  it("Share opens its list on its first choice; Escape closes it and gives focus back to Share", async () => {
+    const node = await mount();
+    const share = shareButton(node);
+    expect(share.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => share.click());
+    expect(share.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(choices(node)[0]);
+    await act(async () => choices(node)[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(choices(node)).toHaveLength(0);
+    expect(document.activeElement).toBe(share);
+  });
+
+  it("a choice closes the list, gives focus back to Share and does what it says; Print is a pill of its own too", async () => {
+    const node = await mount();
+    await act(async () => shareButton(node).click());
+    await act(async () => choices(node)[1]!.click());
+    expect(chosen).toEqual(["copy"]);
+    expect(choices(node)).toHaveLength(0);
+    expect(document.activeElement).toBe(shareButton(node));
+    await act(async () => node.querySelector<HTMLButtonElement>("[data-report-print]")!.click());
+    expect(chosen).toEqual(["copy", "print"]);
+  });
+
+  it("a press outside, or focus leaving it, closes the list", async () => {
+    const node = await mount();
+    await act(async () => shareButton(node).click());
+    await act(async () => document.getElementById("elsewhere")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(choices(node)).toHaveLength(0);
+    await act(async () => shareButton(node).click());
+    expect(choices(node)).toHaveLength(2);
+    await act(async () => document.getElementById("elsewhere")!.focus());
+    expect(choices(node)).toHaveLength(0);
   });
 });

@@ -76,7 +76,6 @@ vi.mock("@/components/v4/V4AskGate", () => ({
 }));
 // The real header (its brand link and the page's onBrandClick); its quota pill and account button read the account, stood in.
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => consent.yes, declined: false, dialog: null })
@@ -293,11 +292,11 @@ const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonEle
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
 const buttonsNamed = (name: string, within: ParentNode = document): HTMLButtonElement[] =>
   [...within.querySelectorAll("button")].filter((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskQuestion textarea")!;
-const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
+const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
 const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("a.v4HdrBrand")!;
 const leaveDialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[role='alertdialog']");
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
@@ -307,10 +306,10 @@ const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.start
 const writes = (method: "POST" | "PUT"): NetCall[] => accountCalls().filter((call) => call.method === method);
 const deletes = (): NetCall[] => accountCalls().filter((call) => call.method === "DELETE");
 /** "Not started yet" on step 1: its block, and each line's question. */
-const notStarted = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4NotStarted");
-const listed = (): string[] => [...(notStarted()?.querySelectorAll(".v4NotStartedQuestion") ?? [])].map((one) => one.textContent ?? "");
+const notStarted = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4NotStarted");
+const listed = (): string[] => [...(notStarted()?.querySelectorAll(".a4NotStartedQuestion") ?? [])].map((one) => one.textContent ?? "");
 const lineOf = (question: string): HTMLElement =>
-  [...notStarted()!.querySelectorAll<HTMLElement>(".v4NotStartedItem")].find((one) => one.textContent?.includes(question))!;
+  [...notStarted()!.querySelectorAll<HTMLElement>(".a4NotStartedItem")].find((one) => one.textContent?.includes(question))!;
 // Review (wave 16): the owner's answer Q5 B (5 Nov): every English page writes the day first ("20 Oct"), whichever English.
 const dayOf = (iso: string): string => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(iso));
 

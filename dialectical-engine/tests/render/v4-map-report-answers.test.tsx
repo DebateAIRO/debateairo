@@ -74,7 +74,7 @@ async function mount(node: ReactNode): Promise<HTMLDivElement> {
   return host;
 }
 const header = (): HTMLElement => host!.querySelector<HTMLElement>(".probeHeader")!;
-const waitLine = (): HTMLElement | null => host!.querySelector<HTMLElement>("[data-report-wait] .v4DebReportWaitLine");
+const waitLine = (): HTMLElement | null => host!.querySelector<HTMLElement>("[data-report-wait] .m4DebReportWaitLine");
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -153,25 +153,29 @@ describe("question 2 A: the report button's place before the first report check 
     // The label sits in an attribute the CSS draws, invisibly, so the place is as wide as the button that comes (same
     // classes, same font) and nothing is read out or found as text.
     expect(hold.dataset.holdLabel).toBe(CATALOG["v4.rail.writeReport"]);
-    expect(hold.classList.contains("v4Btn")).toBe(true);
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-debate.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-    expect(css).toMatch(/\.v4DebReportHold::before \{[^}]*content: attr\(data-hold-label\);[^}]*\}/u);
-    expect(css).toMatch(/\.v4DebReportHold \{[^}]*visibility: hidden;[^}]*\}/u);
+    expect(hold.classList.contains("m4Btn")).toBe(true);
+    // The redesign's rules (12-map.css): the design's button classes, the label drawn from the attribute, invisibly.
+    expect(hold.classList.contains("btn")).toBe(true);
+    expect(hold.classList.contains("mp-reportHold")).toBe(true);
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(css).toMatch(/\.mp-reportHold::before\{[^}]*content:attr\(data-hold-label\)[^}]*\}/u);
+    expect(css).toMatch(/\.btn\.mp-reportHold\{[^}]*visibility:hidden[^}]*\}/u);
     // No guessed width any more.
-    expect(css).not.toMatch(/\.v4DebReportHold \{[^}]*inline-size/u);
+    expect(css).not.toMatch(/\.mp-reportHold\{[^}]*inline-size/u);
   });
 
   it("the w6 browser check: the place and the button that comes are both as wide as the wider of the two labels, so nothing moves", async () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-debate.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
     reads.load = () => new Promise(() => undefined);
     await mount(<Probe input={{}} />);
     const hold = header().querySelector<HTMLElement>("[data-report-hold]")!;
     // The place draws "Write my report" and "See my report" in one cell, invisibly: as wide as the wider of the two.
     expect(hold.dataset.holdLabel).toBe(CATALOG["v4.rail.writeReport"]);
     expect(hold.dataset.holdOther).toBe(CATALOG["v4.rail.seeReport"]);
-    expect(css).toMatch(/\.v4DebReportHold::after \{[^}]*content: attr\(data-hold-other\);[^}]*\}/u);
-    expect(css).toMatch(/\.v4DebReportHold::before, \.v4DebReportHold::after \{[^}]*grid-area: 1 \/ 1;[^}]*\}/u);
-    expect(css).toMatch(/\.v4DebReportHold \{[^}]*display: inline-grid;[^}]*\}/u);
+    expect(css).toMatch(/\.mp-reportHold::after\{[^}]*content:attr\(data-hold-other\)[^}]*\}/u);
+    expect(css).toMatch(/\.mp-reportHold::before\{[^}]*grid-area:1\/1[^}]*\}/u);
+    expect(css).toMatch(/\.mp-reportHold::after\{[^}]*grid-area:1\/1[^}]*\}/u);
+    expect(css).toMatch(/\.btn\.mp-reportHold\{[^}]*display:inline-grid[^}]*\}/u);
     // The button that comes ("See my report" once a report is asked for) draws both labels too, invisibly, behind its own
     // words, so it is never narrower than the place was. Its words stay the only text in the page.
     act(() => root?.unmount());
@@ -180,39 +184,42 @@ describe("question 2 A: the report button's place before the first report check 
     host = undefined;
     reads.load = async () => investigation("CLOSED", [waiting(0)], 0);
     await mount(<Probe input={{}} />);
-    const link = header().querySelector<HTMLElement>(".v4DebReportLink")!;
+    const link = header().querySelector<HTMLElement>(".m4DebReportLink")!;
     expect(flat(link)).toBe(CATALOG["v4.rail.seeReport"]);
-    const label = link.querySelector<HTMLElement>(".v4DebReportLabel")!;
+    const label = link.querySelector<HTMLElement>(".m4DebReportLabel")!;
     expect(label.dataset.sizeWrite).toBe(CATALOG["v4.rail.writeReport"]);
     expect(label.dataset.sizeSee).toBe(CATALOG["v4.rail.seeReport"]);
-    expect(css).toMatch(/\.v4DebReportLabel \{[^}]*display: inline-grid;[^}]*\}/u);
-    expect(css).toMatch(/\.v4DebReportLabel > span, \.v4DebReportLabel::before, \.v4DebReportLabel::after \{[^}]*grid-area: 1 \/ 1;[^}]*\}/u);
-    expect(css).toMatch(/\.v4DebReportLabel::before \{[^}]*content: attr\(data-size-write\);[^}]*visibility: hidden;[^}]*\}/u);
-    expect(css).toMatch(/\.v4DebReportLabel::after \{[^}]*content: attr\(data-size-see\);[^}]*visibility: hidden;[^}]*\}/u);
+    expect(label.classList.contains("mp-reportLabel")).toBe(true);
+    expect(css).toMatch(/\.mp-reportLabel\{[^}]*display:inline-grid[^}]*\}/u);
+    expect(css).toMatch(/\.mp-reportLabel > span,\.mp-reportLabel::before,\.mp-reportLabel::after\{[^}]*grid-area:1\/1[^}]*\}/u);
+    expect(css).toMatch(/\.mp-reportLabel::before\{[^}]*content:attr\(data-size-write\);[^}]*visibility:hidden[^}]*\}/u);
+    expect(css).toMatch(/\.mp-reportLabel::after\{[^}]*content:attr\(data-size-see\);[^}]*visibility:hidden[^}]*\}/u);
   });
 });
 
 describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-debate.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
 
   it("while the bottom shows it, the header's report button is marked to step aside on a phone; absent or false, it is not", async () => {
     await mount(<Probe input={{}} />);
-    const today = header().querySelector(".v4DebReportLink")!;
-    expect(today.classList.contains("v4DebReportAtBottom")).toBe(false);
+    const today = header().querySelector(".m4DebReportLink")!;
+    expect(today.classList.contains("m4DebReportAtBottom")).toBe(false);
     await mount(<Probe input={{ bottomShowsReport: false }} />);
-    expect(header().querySelector(".v4DebReportLink")!.classList.contains("v4DebReportAtBottom")).toBe(false);
+    expect(header().querySelector(".m4DebReportLink")!.classList.contains("m4DebReportAtBottom")).toBe(false);
     await mount(<Probe input={{ bottomShowsReport: true }} />);
-    const link = header().querySelector(".v4DebReportLink")!;
-    expect(link.classList.contains("v4DebReportAtBottom")).toBe(true);
+    const link = header().querySelector(".m4DebReportLink")!;
+    expect(link.classList.contains("m4DebReportAtBottom")).toBe(true);
+    expect(link.classList.contains("mp-atBottom")).toBe(true);
     // Still in the page (a computer keeps it, and the money rule's link is there): only a phone's width hides it.
     expect(flat(link)).toBe(CATALOG["v4.rail.writeReport"]);
   });
 
   it("the CSS hides it below 768 px only; a computer always keeps it", () => {
-    const phone = [...css.matchAll(/@media \(max-width: 767px\) \{([\s\S]*?)\n\}/gu)].map((block) => block[1]!).join("\n");
-    expect(phone).toMatch(/\.v4DebReportAtBottom[^{]*\{[^}]*display: none;[^}]*\}/u);
-    const outside = css.replace(/@media \(max-width: 767px\) \{[\s\S]*?\n\}/gu, "");
-    expect(outside).not.toMatch(/v4DebReportAtBottom/u);
+    // The redesign's rule (12-map.css): the button carries the design's mp-atBottom beside the hook.
+    const phone = [...css.matchAll(/@media \(max-width:767px\)\{([\s\S]*?)\n\}/gu)].map((block) => block[1]!).join("\n");
+    expect(phone).toMatch(/\.mp-atBottom[^{]*\{[^}]*display:none[^}]*\}/u);
+    const outside = css.replace(/@media \(max-width:767px\)\{[\s\S]*?\n\}/gu, "");
+    expect(outside).not.toMatch(/mp-atBottom/u);
   });
 
   it("the bottom stack says whether it shows \"Write my report\": the bar's own button, the slim line, or the strip grown from the bar", async () => {
@@ -228,7 +235,7 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
     // dig-f17's slim line carries it, until the person closes it with ×.
     await mount(stack({ kind: "none" }, { goodTime: true }));
     expect(shown.at(-1)).toBe(true);
-    await act(async () => host!.querySelector<HTMLButtonElement>(".v4StackGoodClose")!.click());
+    await act(async () => host!.querySelector<HTMLButtonElement>(".m4StackGoodClose")!.click());
     expect(shown.at(-1)).toBe(false);
     // report-d1: the strip grown up from the bar (the report's write step is at the bottom).
     await mount(stack({ kind: "none" }, { strip: <div data-report-strip="bottom" /> }));
@@ -247,12 +254,12 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
       expect(shown.at(-1)).toBe(true);
       // A text box takes focus on a phone (dig-f16: its keyboard is open): the stack is hidden, so the bottom shows nothing.
       await act(async () => box.focus());
-      expect(host!.querySelector(".v4StackAside")).not.toBeNull();
+      expect(host!.querySelector(".m4StackAside")).not.toBeNull();
       expect(shown.at(-1)).toBe(false);
       // The keyboard closes: the bottom carries it again.
       await act(async () => box.blur());
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-      expect(host!.querySelector(".v4StackAside")).toBeNull();
+      expect(host!.querySelector(".m4StackAside")).toBeNull();
       expect(shown.at(-1)).toBe(true);
     } finally {
       box.remove();
@@ -277,7 +284,7 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
   it("a top-bar report button that has focus when it steps aside hands focus to the bar's job, without scrolling", async () => {
     reads.load = async () => investigation("OPEN", [], 0);
     await mount(<Probe input={{ bottomShowsReport: false }} />);
-    const top = header().querySelector<HTMLElement>(".v4DebReportLink")!;
+    const top = header().querySelector<HTMLElement>(".m4DebReportLink")!;
     top.focus();
     expect(document.activeElement).toBe(top);
     const focus = vi.spyOn(HTMLElement.prototype, "focus");

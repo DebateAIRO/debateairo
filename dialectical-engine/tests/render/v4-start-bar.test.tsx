@@ -23,7 +23,8 @@ import { NUCLEAR_MENU, START_FIXTURE_QUESTION } from "../support/v4-start-menu.j
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+// The redesign (2026-11-28): the bar is drawn by app/design/screens/10-ask.css (comments left out).
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
 const NOTICE = "Made-up public notice.";
 
 type Props = Parameters<typeof V4StartBar>[0];
@@ -110,11 +111,11 @@ afterEach(() => {
 });
 
 const text = (): string => host!.textContent ?? "";
-const bar = (): HTMLElement => host!.querySelector<HTMLElement>(".v4StartBar")!;
+const bar = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartBar")!;
 const buttons = (within: ParentNode = host!): HTMLButtonElement[] => [...within.querySelectorAll("button")];
 const buttonNamed = (name: string, within: ParentNode = host!): HTMLButtonElement | undefined =>
   buttons(within).find((one) => one.textContent?.trim() === name);
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (within: ParentNode = host!): HTMLButtonElement | undefined => buttonNamed(CATALOG["v4.ask.justAnswer"]!, within);
 const follows = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 const press = async (element: HTMLElement): Promise<void> => {
@@ -168,15 +169,15 @@ describe("one share line, its roll and its grey change", () => {
 
   it("the number rolls to its new value, and never rolls with reduced motion", async () => {
     await mount(props());
-    expect(host!.querySelector(".v4StartRoll")).toBeNull();
+    expect(host!.querySelector(".a4StartRoll")).toBeNull();
     await rerender(props({ sharePercent: 22, shareDelta: 4 }));
-    expect(host!.querySelector(".v4StartRoll")?.textContent).toBe("22");
+    expect(host!.querySelector(".a4StartRoll")?.textContent).toBe("22");
     act(() => root?.unmount());
     host?.remove();
     reducedMotion = true;
     await mount(props());
     await rerender(props({ sharePercent: 22, shareDelta: 4 }));
-    expect(host!.querySelector(".v4StartRoll")).toBeNull();
+    expect(host!.querySelector(".a4StartRoll")).toBeNull();
     expect(text()).toContain("about 22% of today");
   });
 });
@@ -295,11 +296,13 @@ describe("the carry-on box and the ready note", () => {
     expect(calls.onCarryOn).toHaveBeenCalledWith(true);
   });
 
-  it("'Your paths are ready ↓' is a button that takes the person to path 1", async () => {
+  // The design's words carry no arrows, so the catalogue's "↓" is not drawn.
+  it("'Your paths are ready' is a button that takes the person to path 1", async () => {
+    expect(CATALOG["v4.start.readyNote"]).toBe("Your paths are ready ↓");
     await mount(props());
-    expect(buttonNamed("Your paths are ready ↓")).toBeUndefined();
+    expect(buttonNamed("Your paths are ready")).toBeUndefined();
     await rerender(props({ readyNote: true }));
-    await press(buttonNamed("Your paths are ready ↓")!);
+    await press(buttonNamed("Your paths are ready")!);
     expect(calls.onReadyNote).toHaveBeenCalledTimes(1);
   });
 });
@@ -324,93 +327,62 @@ describe("the public notice, the lines above, the keyboard and the cookie bar", 
 
   it("a focused text box puts the bar in the page (read-f9), and the CSS says so", async () => {
     await mount(props({ textFocused: true }));
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(true);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
     await rerender(props({ textFocused: false }));
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(false);
-    expect(CSS).toMatch(/\.v4StartBar--aside\s*\{[^}]*position:\s*static;/u);
-    expect(CSS).toMatch(/\.v4StartBar\s*\{[^}]*position:\s*sticky;/u);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
+    expect(bar().hasAttribute("data-aside")).toBe(false);
+    expect(CSS).toContain(".ap-start[data-aside]{position:static}");
+    expect(CSS).toMatch(/\.ap-start\{position:sticky;/u);
   });
 
   it("ask-d2: the cookie bar puts the new bar in the page too", () => {
-    expect(CSS).toMatch(/\.appShell:has\(\.consentBar\) \.v4StartBar \{ position: static; \}/u);
+    expect(CSS).toContain(".appShell:has(.consentBar) .ap-start{position:static}");
   });
 });
 
-describe("on a phone: two pinned lines and the Options sheet (read-d5, choose-f16)", () => {
-  it("the pinned element holds line 1 and Start, nothing else", async () => {
+/*
+ * The redesign (2026-11-28, 10-ask.js AskPathsPhone): a phone draws the same slab as a computer, its parts one under the
+ * other; the two pinned lines and the Options sheet are gone with the old look.
+ */
+describe("on a phone: the same slab as on a computer", () => {
+  it("the pinned element holds what the computer's bar holds: You'll get, the share, How wide, the mode, the box, Start and the link", async () => {
     await mount(props({ narrow: true, carryOnOffered: true }));
-    expect(bar().children).toHaveLength(2);
-    expect(bar().children[1]!.contains(startButton())).toBe(true);
-    expect(bar().children[0]!.textContent).toContain("5 paths · Quick look · about 18% of today");
-    expect(justLink()).toBeUndefined();
-    expect(text()).not.toContain("You'll get");
+    const slab = bar().querySelector(".a4StartBarBody")!;
+    expect(slab.textContent).toContain("You'll get: a plain answer from 5 paths.");
+    expect(slab.querySelector('[aria-label="How wide"]')).not.toBeNull();
+    expect(buttonNamed("Thorough", slab)).toBeDefined();
+    expect(slab.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(slab.contains(startButton())).toBe(true);
+    expect(follows(startButton(), justLink(slab)!)).toBe(true);
+    expect(optionsButton()).toBeUndefined();
+    expect(sheet()).toBeNull();
   });
 
-  it("Free's line 1 has no mode word", async () => {
+  it("Free: no width, no mode, the month's share", async () => {
     await mount(props({ narrow: true, freePlan: true, widths: { options: [3], default: 3 }, width: 3, pathCount: 3, sharePercent: 16 }));
-    expect(host!.querySelector(".v4StartBarLineText")!.textContent).toBe("3 paths · about 16% of this month");
+    expect(bar().querySelector('[aria-label="How wide"]')).toBeNull();
+    expect(buttonNamed("Thorough")).toBeUndefined();
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toContain("about 16% of this month");
   });
 
-  it("Options opens a sheet with what the computer's bar holds; Done closes it and focus goes back to Options", async () => {
-    await mount(props({ narrow: true, carryOnOffered: true }));
-    expect(sheet()).toBeNull();
-    await act(async () => { optionsButton()!.focus(); });
-    await press(optionsButton()!);
-    const open = sheet()!;
-    expect(accessibleName(open)).toBe("Options");
-    expect(open.textContent).toContain("You'll get: a plain answer from 5 paths.");
-    expect(open.querySelector('[aria-label="How wide"]')).not.toBeNull();
-    expect(buttonNamed("Thorough", open)).toBeDefined();
-    expect(open.querySelector('input[type="checkbox"]')).not.toBeNull();
-    expect(justLink(open)).toBeDefined();
-    expect(open.classList.contains("v4Highlight")).toBe(true);
-    await press(buttonNamed("Done", open)!);
-    expect(sheet()).toBeNull();
-    expect(document.activeElement).toBe(optionsButton());
-  });
-
-  // Keyboard audit 2026-11-12 (V4A-11): the sheet is aria-modal, so Tab and Shift+Tab stay inside it; Escape closes it.
-  it("the sheet holds the keyboard: Tab past Done and Shift+Tab from the top stay inside; Escape gives focus back to Options", async () => {
-    await mount(props({ narrow: true, carryOnOffered: true }));
-    await act(async () => { optionsButton()!.focus(); });
-    await press(optionsButton()!);
-    const open = sheet()!;
-    const tab = async (shiftKey = false): Promise<void> => {
-      await act(async () => {
-        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
-      });
-    };
-    expect(document.activeElement).toBe(open);
-    await tab(true);
-    expect(document.activeElement).toBe(buttonNamed("Done", open));
-    await tab();
-    expect(open.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).not.toBe(startButton());
-    await act(async () => {
-      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
-    expect(sheet()).toBeNull();
-    expect(document.activeElement).toBe(optionsButton());
-  });
-
-  it("the combine line sits above a slimmer Start bar", async () => {
+  it("the combine line sits right above the slab, before Start", async () => {
     await mount(props({ narrow: true, combineLine: <p className="made-up-combine">Made-up combine line.</p> }));
-    expect(bar().classList.contains("v4StartBar--slim")).toBe(true);
     const line = host!.querySelector(".made-up-combine")!;
     expect(bar().contains(line)).toBe(true);
+    expect(bar().querySelector(".a4StartBarBody")!.contains(line)).toBe(false);
     expect(follows(line, startButton())).toBe(true);
   });
 });
 
 /*
  * Keyboard audit 2026-11-12 (V4A-16): the pinned bar publishes its measured height on the page root (--v4-start-bar-room, as
- * the map page's stack publishes --v4-stack-room), which v4-ask.css keeps free at the window's foot while the bar is pinned.
+ * the map page's stack publishes --v4-stack-room), which app/design/screens/10-ask.css keeps free at the window's foot while the bar is pinned.
  */
 describe("the bar's room at the window's foot (V4A-16)", () => {
   const room = (): string => document.documentElement.style.getPropertyValue("--v4-start-bar-room");
   const measured = (): void => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const height = this.classList.contains("v4StartBar") ? 187.2 : 0;
+      const height = this.classList.contains("a4StartBar") ? 187.2 : 0;
       return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) } as DOMRect;
     });
   };
@@ -448,7 +420,6 @@ describe("words the bar never says (r2-2, chat answers)", () => {
       seen.push(text());
     }
     await rerender(props({ narrow: true, carryOnOffered: true }));
-    await press(optionsButton()!);
     seen.push(document.body.textContent ?? "");
     expect(seen.filter((words) => /allowance|left after|let the ais choose|starting as soon as/iu.test(words))).toEqual([]);
   });
@@ -485,42 +456,45 @@ describe("job NEXT: step 1's Next in the same bar (Task 75b)", () => {
 
   afterEach(() => onNext.mockClear());
 
-  it("phone: one pinned element holds Next, the link and the grey line, in that order; the lines above sit before it", async () => {
+  // The redesign (10-ask.js Ask and AskPhone): one row in the page at every width, no pinned bar.
+  const goRow = (): HTMLElement => bar().querySelector<HTMLElement>(".ak-go")!;
+
+  it("phone: the same row as on a computer: Next and the link, then the grey line; the lines above after it", async () => {
     await mount(nextProps({ narrow: true }));
-    expect([...bar().children].map((child) => child.textContent)).toEqual(["Next", CATALOG["v4.ask.justAnswer"], QUOTA]);
+    expect(bar().classList.contains("a4StartBar--next")).toBe(true);
+    expect([...goRow().children].map((child) => child.textContent)).toEqual(["Next", CATALOG["v4.ask.justAnswer"]]);
+    expect(goRow().nextElementSibling!.textContent).toBe(QUOTA);
     const above = host!.querySelector(".made-up-above")!;
     expect(bar().contains(above)).toBe(false);
-    expect(follows(above, bar())).toBe(true);
+    expect(follows(bar(), above)).toBe(true);
     expect(text()).not.toContain("You'll get");
     expect(text()).not.toContain(CATALOG["v4.start.options"]);
     await press(nextButton());
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("phone, Free: the public notice comes first inside it; a declined consent's line sits right before it, outside", async () => {
+  it("phone, Free: the public notice comes right before the row; a declined consent's line sits right under the row", async () => {
     const declined = <p className="made-up-declined">Made-up declined line.</p>;
     await mount(nextProps({ narrow: true, freePlan: true, publicNotice: <p className="made-up-notice">{NOTICE}</p>, declined }));
-    expect(bar().children[0]!.classList.contains("made-up-notice")).toBe(true);
-    const line = host!.querySelector(".made-up-declined")!;
-    expect(bar().contains(line)).toBe(false);
-    expect(line.nextElementSibling).toBe(bar());
+    expect(bar().previousElementSibling!.classList.contains("made-up-notice")).toBe(true);
+    expect(goRow().nextElementSibling!.classList.contains("made-up-declined")).toBe(true);
   });
 
   it("the keyboard puts it in the page", async () => {
     await mount(nextProps({ narrow: true, textFocused: true }));
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(true);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
   });
 
-  it("computer: one plain row, the declined line right under Next and before the link, the lines above after the row", async () => {
+  it("computer: one plain row, the declined line right under the row of Next and the link, the lines above after the row", async () => {
     const declined = <p className="made-up-declined">Made-up declined line.</p>;
     await mount(nextProps({ declined }));
-    expect(bar().classList.contains("v4StartBar--next")).toBe(true);
+    expect(bar().classList.contains("a4StartBar--next")).toBe(true);
     const line = host!.querySelector(".made-up-declined")!;
     expect(bar().contains(line)).toBe(true);
-    expect(follows(nextButton(), line)).toBe(true);
-    expect(follows(line, justLink()!)).toBe(true);
+    expect(goRow().nextElementSibling).toBe(line);
+    expect(follows(justLink()!, line)).toBe(true);
     expect(follows(bar(), host!.querySelector(".made-up-above")!)).toBe(true);
-    expect(CSS).toMatch(/\.v4StartBar--next\s*\{[^}]*position:\s*static;/u);
+    expect(CSS).not.toMatch(/\.(?:ak-go|a4StartBar--next)[^{]*\{[^}]*position:\s*(?:sticky|fixed)/u);
   });
 
   it("a greyed Next and link do nothing; crisis words keep both pressable (ask-f3)", async () => {

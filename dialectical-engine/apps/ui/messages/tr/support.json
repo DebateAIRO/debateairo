@@ -71,5 +71,12 @@
   "support.aiBanner": "Yanıtlar yapay zekâ tarafından üretilir, makinece okunabilir biçimde işaretlenir ve yanlış olabilir.",
   "support.cookiePreferences": "Sakladığımız çerezler",
   "support.recoverAccount": "Hesabınızı kurtarın",
-  "support.countryUnavailable": "Dialectical Engine henüz ülkenizde kullanılamıyor."
+  "support.countryUnavailable": "Dialectical Engine henüz ülkenizde kullanılamıyor.",
+  "support.docsGuide": "Belgeler, ürün kılavuzu",
+  "support.youAsked": "Sorunuz:",
+  "support.viewSourceNamed": "Kaynağı görüntüle: {source}",
+  "support.helpUnavailableTitle": "Yardım yüklenemedi.",
+  "support.helpUnavailableText": "Yeniden denemek için sayfayı yenileyin.",
+  "support.writing": "Yanıt yazılıyor",
+  "support.replyWaiting": "Sizi bekleyen bir yanıt var"
 }

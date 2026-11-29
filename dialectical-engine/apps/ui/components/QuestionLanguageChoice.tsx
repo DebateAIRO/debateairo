@@ -4,6 +4,7 @@ import * as React from "react";
 import type { QuestionLanguageOffer } from "@debateai/contract";
 import { backdropCloseHandler, useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
+import { Tile } from "@/components/ui/kit";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
@@ -104,10 +105,12 @@ function QuestionLanguageChoiceDialog({
     language: languageName(offer.main_language, locale)
   });
 
+  // The design's QuestionLanguage (25-gates): orange, the person is asked to choose; the version offered is the sentence
+  // they would accept, so it sits on the orange tint, in its own language and direction, marked as AI text.
   return (
-    <div className="policyScrim" ref={scrimRef} onClick={(event) => backdropCloseHandler(scrimRef.current, edit)(event)}>
+    <div className="scrim gt-scrim rise gt-in" ref={scrimRef} onClick={(event) => backdropCloseHandler(scrimRef.current, edit)(event)}>
       <div
-        className="policyBezel sensitiveConsent questionLanguage"
+        className="dlg gt-dlg gt-w crest lit"
         role="dialog"
         aria-modal="true"
         aria-labelledby="question-language-title"
@@ -115,40 +118,33 @@ function QuestionLanguageChoiceDialog({
         data-dialog="question-language"
         ref={(node) => { dialogRef.current = node; }}
       >
-        <div className="policyCore">
-          <span className="policyTab" aria-hidden="true" />
-          <div className="policyHead">
-            <div className="policyHeadText">
-              <h2 id="question-language-title" className="policyTitle">{t(catalog, "newDebate.languageCheck.title")}</h2>
-              <p id="question-language-body" className="policyLede">{body}</p>
-            </div>
+        <div className="gt-head">
+          <Tile icon="globe" kind="ask" size="lg" />
+          <div className="stack g4">
+            <h2 id="question-language-title" className="h-sec">{t(catalog, "newDebate.languageCheck.title")}</h2>
           </div>
-          {/* The consent screen's body and statement styles: the proposal reads as the one thing to weigh. */}
-          <div className="sensitiveConsentBody">
-            {/* The label keeps the page's language; only the rewrite is in its own (and lines up by its own direction). */}
-            <blockquote
-              className="sensitiveConsentStatement questionLanguageProposal"
-              aria-label={t(catalog, "newDebate.languageCheck.proposalLabel")}
-            >
-              <bdi lang={offer.main_language.code} dir="auto" data-ai-generated="true">{offer.proposed_question}</bdi>
-            </blockquote>
-          </div>
-          <div className="policyFoot">
-            <button
-              type="button"
-              className="policyPrimary"
-              onClick={() => onAnswer("USE")}
-              ref={(node) => { primaryRef.current = node; }}
-            >
-              {t(catalog, "newDebate.languageCheck.use")}
-            </button>
-            <button type="button" className="sensitiveConsentDecline questionLanguageKeep" onClick={() => onAnswer("KEEP")}>
-              {t(catalog, "newDebate.languageCheck.keep")}
-            </button>
-            <button type="button" className="sensitiveConsentDecline questionLanguageEdit" onClick={edit}>
-              {backLabel ?? t(catalog, "newDebate.languageCheck.edit")}
-            </button>
-          </div>
+        </div>
+        <p id="question-language-body" className="t2">{body}</p>
+        {/* The label keeps the page's language; only the rewrite is in its own (and lines up by its own direction). */}
+        <blockquote className="say q" aria-label={t(catalog, "newDebate.languageCheck.proposalLabel")}>
+          <bdi lang={offer.main_language.code} dir="auto" data-ai-generated="true">{offer.proposed_question}</bdi>
+        </blockquote>
+        <div className="gt-acts">
+          <button
+            type="button"
+            className="btn"
+            data-part="use"
+            onClick={() => onAnswer("USE")}
+            ref={(node) => { primaryRef.current = node; }}
+          >
+            {t(catalog, "newDebate.languageCheck.use")}
+          </button>
+          <button type="button" className="btn out" data-part="keep" onClick={() => onAnswer("KEEP")}>
+            {t(catalog, "newDebate.languageCheck.keep")}
+          </button>
+          <button type="button" className="btn quiet" data-part="edit" onClick={edit}>
+            {backLabel ?? t(catalog, "newDebate.languageCheck.edit")}
+          </button>
         </div>
       </div>
     </div>

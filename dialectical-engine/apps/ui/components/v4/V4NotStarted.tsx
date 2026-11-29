@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
+import { CardGo, Tile } from "@/components/ui/kit";
 import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { DIG_UNDO_MS } from "@/lib/v4/digUndo";
@@ -40,31 +41,38 @@ export function V4NotStarted(props: Readonly<{
   useEffect(() => {
     if (!all || !showedAll.current) return;
     showedAll.current = false;
-    list.current?.querySelectorAll<HTMLElement>(".v4NotStartedPickUp")[SAVED_QUESTION_LIMITS.shown]?.focus();
+    list.current?.querySelectorAll<HTMLElement>(".a4NotStartedPickUp")[SAVED_QUESTION_LIMITS.shown]?.focus();
   }, [all]);
   if (items.length === 0) return null;
   const shown = all ? items : items.slice(0, SAVED_QUESTION_LIMITS.shown);
+  // The redesign (10-ask.js, Ask): a question typed and left is an open slot (.card.dash); Pick up is the card's stretched
+  // press, Delete its own button on top of it. The a4NotStarted* classes are hooks (useSavedQuestion, tests), styled by nothing.
   return (
-    <section className="v4NotStarted" aria-labelledby={`${ids}-title`}>
-      <h2 id={`${ids}-title`} className="v4NotStartedTitle">{t(catalog, "v4.saved.title")}</h2>
-      <ul ref={list} className="v4NotStartedList">
+    <section className="stack g12 a4NotStarted" aria-labelledby={`${ids}-title`}>
+      <h2 id={`${ids}-title`} className="h-sec ak-head a4NotStartedTitle"><Tile icon="pencil" kind="ask" size="sm" />{t(catalog, "v4.saved.title")}</h2>
+      <ul ref={list} className="cards a4NotStartedList">
         {shown.map((item, at) => (
-          <li key={item.id} className="v4NotStartedItem" data-saved-id={item.id}>
-            <span id={`${ids}-q${at}`} className="v4NotStartedQuestion" dir="auto" title={item.question}>{item.question}</span>
-            <span className="v4NotStartedDay v4Muted">{dayOf(item.saved_at, locale)}</span>
-            <span className="v4NotStartedActions">
-              <button type="button" className="v4Link v4NotStartedPickUp" aria-describedby={`${ids}-q${at}`} onClick={() => props.onPickUp(item.id)}>
-                {t(catalog, "v4.saved.pickUp")}
-              </button>
-              <button type="button" className="v4Link v4NotStartedDelete" aria-describedby={`${ids}-q${at}`} onClick={() => props.onDelete(item)}>
-                {t(catalog, "v4.saved.delete")}
-              </button>
+          <li key={item.id} className="card tight dash ak-ns a4NotStartedItem" data-saved-id={item.id} data-saved-line="">
+            <span className="row between top nowrap g16">
+              <span id={`${ids}-q${at}`} className="q grow ak-q2 a4NotStartedQuestion" dir="auto" title={item.question}>{item.question}</span>
+              <CardGo />
+            </span>
+            <span className="row between g8">
+              <span className="sm mut a4NotStartedDay">{dayOf(item.saved_at, locale)}</span>
+              <span className="ak-rowL sm">
+                <button type="button" className="link cardLink a4NotStartedPickUp" data-saved-pick-up="" aria-describedby={`${ids}-q${at}`} onClick={() => props.onPickUp(item.id)}>
+                  {t(catalog, "v4.saved.pickUp")}
+                </button>
+                <button type="button" className="link ak-del a4NotStartedDelete" data-saved-delete="" aria-describedby={`${ids}-q${at}`} onClick={() => props.onDelete(item)}>
+                  {t(catalog, "v4.saved.delete")}
+                </button>
+              </span>
             </span>
           </li>
         ))}
       </ul>
       {all || items.length <= SAVED_QUESTION_LIMITS.shown ? null : (
-        <button type="button" className="v4Link v4NotStartedAll" onClick={() => {
+        <button type="button" className="link sm ak-linkBtn a4NotStartedAll" onClick={() => {
           showedAll.current = true;
           setAll(true);
         }}>

@@ -33,7 +33,7 @@ import {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 const PLUS: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] });
 
 type Stage = Readonly<{ plan: PathPlan; menu?: StartMenu; wider?: Readonly<{ percent: number; delta: number }> | null }>;
@@ -162,11 +162,11 @@ function planAfter(start: PathPlan, ...steps: readonly PathPlanAction[]): PathPl
   }, start);
 }
 
-const card = (): HTMLElement => host!.querySelector<HTMLElement>(".v4StartCard")!;
-const rows = (): HTMLElement[] => [...card().querySelectorAll<HTMLElement>(".v4StartRow")];
-const row = (key: string): HTMLElement => card().querySelector<HTMLElement>(`.v4StartRow[data-path-key="${key}"]`)!;
-const named = (): string[] => rows().filter((one) => one.classList.contains("v4StartRow--named")).map((one) => one.dataset.pathKey ?? "");
-const notice = (): string | null => card().querySelector<HTMLElement>(".v4StartNotice p")?.textContent ?? null;
+const card = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartCard")!;
+const rows = (): HTMLElement[] => [...card().querySelectorAll<HTMLElement>(".a4StartRow")];
+const row = (key: string): HTMLElement => card().querySelector<HTMLElement>(`.a4StartRow[data-path-key="${key}"]`)!;
+const named = (): string[] => rows().filter((one) => one.classList.contains("a4StartRow--named")).map((one) => one.dataset.pathKey ?? "");
+const notice = (): string | null => card().querySelector<HTMLElement>(".a4StartNotice p")?.textContent ?? null;
 /** The element an element's aria-labelledby names, its words. */
 const nameOf = (element: Element): string =>
   (element.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
@@ -191,7 +191,7 @@ const press = async (element: HTMLElement): Promise<void> => {
 const key = async (target: EventTarget, name: string): Promise<void> => {
   await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
 };
-const opener = (): HTMLButtonElement => card().querySelector<HTMLButtonElement>(".v4StartMoreOpen")!;
+const opener = (): HTMLButtonElement => card().querySelector<HTMLButtonElement>(".a4StartMoreOpen")!;
 const openDrawer = async (): Promise<HTMLElement> => {
   await press(opener());
   const found = drawer();
@@ -200,16 +200,16 @@ const openDrawer = async (): Promise<HTMLElement> => {
 };
 /** A drawer section by its heading. */
 const section = (dialog: HTMLElement, heading: string): HTMLElement | null =>
-  [...dialog.querySelectorAll<HTMLElement>(".v4StartMoreSection")].find((one) => one.querySelector(".v4StartMoreSectionTitle")?.textContent === heading) ?? null;
+  [...dialog.querySelectorAll<HTMLElement>(".a4StartMoreSection")].find((one) => one.querySelector(".a4StartMoreSectionTitle")?.textContent === heading) ?? null;
 const ideaTitles = (within: ParentNode): string[] =>
-  [...within.querySelectorAll<HTMLElement>(".v4StartMoreIdeaTitle")].map((one) => one.textContent ?? "");
+  [...within.querySelectorAll<HTMLElement>(".a4StartMoreIdeaTitle")].map((one) => one.textContent ?? "");
 /** An idea of a drawer section, by its title. */
 const idea = (within: HTMLElement, title: string): HTMLElement =>
-  [...within.querySelectorAll<HTMLElement>(".v4StartMoreIdea")].find((one) => one.querySelector(".v4StartMoreIdeaTitle")?.textContent === title)!;
-const way = (cardId: string): HTMLElement => card().querySelector<HTMLElement>(`.v4StartWay[data-card-id="${cardId}"]`)!;
-const suggestion = (id: string): HTMLElement | null => card().querySelector<HTMLElement>(`.v4StartSuggestion[data-suggestion-id="${id}"]`);
-const shownSuggestions = (): string[] => [...card().querySelectorAll<HTMLElement>(".v4StartSuggestion")].map((one) => one.dataset.suggestionId ?? "");
-const chipsOf = (element: HTMLElement): string[] => [...element.querySelectorAll<HTMLElement>(".v4StartChip")].map((one) => one.textContent ?? "");
+  [...within.querySelectorAll<HTMLElement>(".a4StartMoreIdea")].find((one) => one.querySelector(".a4StartMoreIdeaTitle")?.textContent === title)!;
+const way = (cardId: string): HTMLElement => card().querySelector<HTMLElement>(`.a4StartWay[data-card-id="${cardId}"]`)!;
+const suggestion = (id: string): HTMLElement | null => card().querySelector<HTMLElement>(`.a4StartSuggestion[data-suggestion-id="${id}"]`);
+const shownSuggestions = (): string[] => [...card().querySelectorAll<HTMLElement>(".a4StartSuggestion")].map((one) => one.dataset.suggestionId ?? "");
+const chipsOf = (element: HTMLElement): string[] => [...element.querySelectorAll<HTMLElement>(".a4StartChip")].map((one) => one.textContent ?? "");
 const hover = async (element: Element): Promise<void> => {
   await act(async () => { element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body })); });
 };
@@ -219,17 +219,19 @@ const leave = async (element: Element): Promise<void> => {
 const FULL_LINE = "All 5 paths are in use. Add it to a path where it fits, swap it for one of them, or look wider: 7 paths (about 24%, +6%).";
 
 describe("where the parts sit (spec §2 items 4 and 5; row D §4)", () => {
-  it("'Another way to see it' and the suggestions come before the first path row; '+ N more to explore' after the list", async () => {
+  // The redesign (10-ask.js AskPaths): the suggestions sit before the first path row; after the list comes the row of
+  // "N more to explore" (its plus drawn as an icon), then, after a dashed hairline, "Another way to see it".
+  it("the suggestions come before the first path row; 'N more to explore' after the list, then 'Another way to see it'", async () => {
     await ready();
     const ways = [...card().querySelectorAll<HTMLElement>("section")].find((one) => nameOf(one) === "Another way to see it");
     expect(ways).toBeDefined();
     const first = rows()[0]!;
-    expect(ways!.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(suggestion("sg1")!.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(ways!.compareDocumentPosition(suggestion("sg1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const list = card().querySelector(".v4StartList")!;
+    const list = card().querySelector(".a4StartList")!;
     expect(list.compareDocumentPosition(opener()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(opener().textContent).toBe("+ 4 more to explore");
+    expect(opener().compareDocumentPosition(ways!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(opener().querySelector("svg")).not.toBeNull();
+    expect(opener().textContent).toBe("4 more to explore");
   });
 
   it("each part is null when it has nothing: no cards, no suggestion, nothing in more", async () => {
@@ -258,7 +260,7 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     expect(opener().getAttribute("aria-expanded")).toBe("true");
     expect(dialog.contains(document.activeElement)).toBe(true);
     // A computer: the panel at the end side, not the sheet.
-    expect(dialog.classList.contains("v4StartMore--sheet")).toBe(false);
+    expect(dialog.classList.contains("a4StartMore--sheet")).toBe(false);
     await key(document.activeElement!, "Escape");
     expect(drawer()).toBeNull();
     expect(document.activeElement).toBe(opener());
@@ -267,7 +269,7 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
   it("at 600 px or less: a full-screen sheet with Done, which closes it and gives focus back", async () => {
     await mount({ plan: pathPlanFromMenu(NUCLEAR_MENU, 5, false) }, 375);
     const dialog = await openDrawer();
-    expect(dialog.classList.contains("v4StartMore--sheet")).toBe(true);
+    expect(dialog.classList.contains("a4StartMore--sheet")).toBe(true);
     await press(buttonIn(dialog, "Done"));
     expect(drawer()).toBeNull();
     expect(document.activeElement).toBe(opener());
@@ -276,18 +278,18 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
   it("the three sections: 'Most useful first' is all of more (four), 'All, by area' groups it, no direction at width 5", async () => {
     await ready();
     const dialog = await openDrawer();
-    expect([...dialog.querySelectorAll(".v4StartMoreSectionTitle")].map((one) => one.textContent)).toEqual(["Most useful first", "All, by area"]);
+    expect([...dialog.querySelectorAll(".a4StartMoreSectionTitle")].map((one) => one.textContent)).toEqual(["Most useful first", "All, by area"]);
     expect(ideaTitles(section(dialog, "Most useful first")!)).toEqual(["Falling prices", "Building delays", "Waste for centuries", "Jobs in the regions"]);
     expect(section(dialog, "Other directions")).toBeNull();
-    const groups = [...section(dialog, "All, by area")!.querySelectorAll<HTMLElement>(".v4StartMoreGroup")]
-      .map((group) => [group.querySelector(".v4StartMoreGroupTitle")?.textContent, ideaTitles(group)]);
+    const groups = [...section(dialog, "All, by area")!.querySelectorAll<HTMLElement>(".a4StartMoreGroup")]
+      .map((group) => [group.querySelector(".a4StartMoreGroupTitle")?.textContent, ideaTitles(group)]);
     expect(groups).toEqual([
       ["The case against", ["Building delays", "Waste for centuries"]],
       ["Costs to households", ["Falling prices"]],
       ["The wider energy plan", ["Jobs in the regions"]]
     ]);
-    // Every idea has its "+ Look into this", and nothing on the drawer says allowance or what would be left.
-    expect(buttonsIn(dialog, "+ Look into this")).toHaveLength(8);
+    // Every idea has its "Look into this", and nothing on the drawer says allowance or what would be left.
+    expect(buttonsIn(dialog, "Look into this")).toHaveLength(8);
     expect(dialog.textContent).not.toMatch(/allowance|left after/iu);
   });
 
@@ -295,7 +297,7 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     const plan = pathPlanFromMenu(SIXTEEN_PATH_MENU, 5, false);
     expect(plan.more).toHaveLength(11);
     await ready(plan, { menu: SIXTEEN_PATH_MENU });
-    expect(opener().textContent).toBe("+ 11 more to explore");
+    expect(opener().textContent).toBe("11 more to explore");
     const dialog = await openDrawer();
     expect(ideaTitles(section(dialog, "Most useful first")!)).toEqual(plan.more.slice(0, 10).map((path) => path.title));
   });
@@ -303,7 +305,7 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
   it("width 3: 'Other directions' holds one idea per area no path touches", async () => {
     await ready(pathPlanFromMenu(NUCLEAR_MENU, 3, false));
     const dialog = await openDrawer();
-    expect([...dialog.querySelectorAll(".v4StartMoreSectionTitle")].map((one) => one.textContent))
+    expect([...dialog.querySelectorAll(".a4StartMoreSectionTitle")].map((one) => one.textContent))
       .toEqual(["Most useful first", "Other directions", "All, by area"]);
     expect(ideaTitles(section(dialog, "Other directions")!)).toEqual(["Unproven designs and risk", "Using less power first"]);
   });
@@ -314,13 +316,13 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     const plan = planAfter(own, { type: "ADD_FROM_MORE", key: "kp05", intoPathKey: null, swapWithKey: ownKey });
     await ready(plan);
     const dialog = await openDrawer();
-    const groups = [...section(dialog, "All, by area")!.querySelectorAll<HTMLElement>(".v4StartMoreGroup")]
-      .map((group) => group.querySelector(".v4StartMoreGroupTitle")?.textContent);
+    const groups = [...section(dialog, "All, by area")!.querySelectorAll<HTMLElement>(".a4StartMoreGroup")]
+      .map((group) => group.querySelector(".a4StartMoreGroupTitle")?.textContent);
     expect(groups).toEqual(["The case against", "Costs to households", "The wider energy plan", "Added by you"]);
     const mine = idea(section(dialog, "All, by area")!, "Fish in the Danube");
     // The person's own words carry no AI mark.
     expect(mine.querySelector("[data-ai-generated]")).toBeNull();
-    expect(idea(section(dialog, "All, by area")!, "Falling prices").querySelector(".v4StartMoreIdeaTitle")?.getAttribute("data-ai-generated")).toBe("true");
+    expect(idea(section(dialog, "All, by area")!, "Falling prices").querySelector(".a4StartMoreIdeaTitle")?.getAttribute("data-ai-generated")).toBe("true");
   });
 
   it("a late revision's idea is marked new", async () => {
@@ -329,18 +331,18 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     const dialog = await openDrawer();
     const useful = section(dialog, "Most useful first")!;
     expect(ideaTitles(useful).at(-1)).toBe("Cooling water in hot summers");
-    expect(idea(useful, "Cooling water in hot summers").querySelector(".v4StartMoreNew")?.textContent).toBe("new");
-    expect(idea(useful, "Falling prices").querySelector(".v4StartMoreNew")).toBeNull();
+    expect(idea(useful, "Cooling water in hot summers").querySelector(".a4StartMoreNew")?.textContent).toBe("new");
+    expect(idea(useful, "Falling prices").querySelector(".a4StartMoreNew")).toBeNull();
   });
 
   it("'+ Look into this' with room adds the idea as a path and says so; the idea leaves the drawer", async () => {
     await ready(planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { type: "REMOVE", key: "kp05" }));
     const dialog = await openDrawer();
-    await press(buttonIn(idea(section(dialog, "Most useful first")!, "Building delays"), "+ Look into this"));
+    await press(buttonIn(idea(section(dialog, "Most useful first")!, "Building delays"), "Look into this"));
     expect(actions.at(-1)).toEqual({ type: "ADD_FROM_MORE", key: "kp07", intoPathKey: null });
     expect(latest!.paths.at(-1)!.title).toBe("Building delays");
     expect(ideaTitles(drawer()!)).not.toContain("Building delays");
-    expect(drawer()!.querySelector(".v4StartMoreStatus")?.textContent).toBe("Added as a path ✓");
+    expect(drawer()!.querySelector(".a4StartMoreStatus")?.textContent).toBe("Added as a path ✓");
     expect(drawer()!.contains(document.activeElement)).toBe(true);
   });
 
@@ -349,12 +351,12 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     await ready(full);
     let dialog = await openDrawer();
     const jobs = idea(section(dialog, "Most useful first")!, "Jobs in the regions");
-    await press(buttonIn(jobs, "+ Look into this"));
+    await press(buttonIn(jobs, "Look into this"));
     // The model answered PATHS_FULL: nothing changed.
     expect(actions).toEqual([{ type: "ADD_FROM_MORE", key: "kp09", intoPathKey: null }]);
     expect(latest).toBe(full);
-    const choice = jobs.querySelector<HTMLElement>(".v4StartFull")!;
-    expect(choice.querySelector(".v4StartFullLine")?.textContent).toBe(FULL_LINE);
+    const choice = jobs.querySelector<HTMLElement>(".a4StartFull")!;
+    expect(choice.querySelector(".a4StartFullLine")?.textContent).toBe(FULL_LINE);
     expect(["Add to a path…", "Swap for a path…", "Look wider: 7 paths (about 24%, +6%)", "Cancel"]
       .map((name) => buttonsIn(choice, name).length)).toEqual([1, 1, 1, 1]);
     // Look wider: widening brings two ideas up; "Jobs in the regions" takes the last one's place, so the list is exactly seven.
@@ -365,7 +367,7 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     ]);
     expect(latest!.width).toBe(7);
     expect(latest!.paths.map((path) => path.title).slice(5)).toEqual(["Falling prices", "Jobs in the regions"]);
-    expect(drawer()!.querySelector(".v4StartMoreStatus")?.textContent).toBe("Added as a path ✓");
+    expect(drawer()!.querySelector(".a4StartMoreStatus")?.textContent).toBe("Added as a path ✓");
 
     // Swap for a path…: in the place of path 5, which goes to the front of more.
     act(() => root?.unmount());
@@ -373,7 +375,7 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     actions = [];
     await ready(full);
     dialog = await openDrawer();
-    await press(buttonIn(idea(section(dialog, "Most useful first")!, "Falling prices"), "+ Look into this"));
+    await press(buttonIn(idea(section(dialog, "Most useful first")!, "Falling prices"), "Look into this"));
     const falling = idea(section(drawer()!, "Most useful first")!, "Falling prices");
     await press(buttonIn(falling, "Swap for a path…"));
     await press(buttonIn(falling, "Path 5: Unproven designs and risk"));
@@ -382,24 +384,24 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     expect(latest!.more[0]!.title).toBe("Unproven designs and risk");
 
     // Add to a path…: its viewpoints into path 1, no extra path.
-    await press(buttonIn(idea(section(drawer()!, "Most useful first")!, "Building delays"), "+ Look into this"));
+    await press(buttonIn(idea(section(drawer()!, "Most useful first")!, "Building delays"), "Look into this"));
     const delays = idea(section(drawer()!, "Most useful first")!, "Building delays");
     await press(buttonIn(delays, "Add to a path…"));
     await press(buttonIn(delays, "Path 1: Whole-system costs"));
     expect(actions.at(-1)).toEqual({ type: "ADD_FROM_MORE", key: "kp07", intoPathKey: "kp01" });
     expect(latest!.paths[0]!.viewpoints.map((viewpoint) => viewpoint.title)).toEqual(["Whole-system costs", "Building delays"]);
-    expect(drawer()!.querySelector(".v4StartMoreStatus")?.textContent).toBe("Added to path 1 ✓");
+    expect(drawer()!.querySelector(".a4StartMoreStatus")?.textContent).toBe("Added to path 1 ✓");
   });
 
   it("look wider on the first idea of more: widening alone brings it up", async () => {
     await ready();
     const dialog = await openDrawer();
     const falling = idea(section(dialog, "Most useful first")!, "Falling prices");
-    await press(buttonIn(falling, "+ Look into this"));
+    await press(buttonIn(falling, "Look into this"));
     await press(buttonIn(falling, "Look wider: 7 paths (about 24%, +6%)"));
     expect(actions.slice(1)).toEqual([{ type: "SET_WIDTH", width: 7 }]);
     expect(latest!.paths.map((path) => path.title)).toContain("Falling prices");
-    expect(drawer()!.querySelector(".v4StartMoreStatus")?.textContent).toBe("Added as a path ✓");
+    expect(drawer()!.querySelector(".a4StartMoreStatus")?.textContent).toBe("Added as a path ✓");
   });
 
   it("Cancel closes the full-list choice and changes nothing", async () => {
@@ -407,9 +409,9 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
     await ready(full);
     const dialog = await openDrawer();
     const falling = idea(section(dialog, "Most useful first")!, "Falling prices");
-    await press(buttonIn(falling, "+ Look into this"));
+    await press(buttonIn(falling, "Look into this"));
     await press(buttonIn(falling, "Cancel"));
-    expect(falling.querySelector(".v4StartFull")).toBeNull();
+    expect(falling.querySelector(".a4StartFull")).toBeNull();
     expect(latest).toBe(full);
   });
 });
@@ -417,13 +419,13 @@ describe("'+ N more to explore' (spec §2 item 5, choose-f18)", () => {
 describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => {
   it("each card says its kind and the AI's sentence, and offers what fits it", async () => {
     await ready();
-    expect(way("cd1").querySelector(".v4StartWayKind")?.textContent).toBe("A choice you may not have weighed");
-    expect(way("cd1").querySelector(".v4StartWaySentence")?.textContent)
+    expect(way("cd1").querySelector(".a4StartWayKind")?.textContent).toBe("A choice you may not have weighed");
+    expect(way("cd1").querySelector(".a4StartWaySentence")?.textContent)
       .toBe("Keep the reactors Romania already has running longer; it is often far cheaper than building new ones.");
-    expect(way("cd1").querySelector(".v4StartWaySentence")?.getAttribute("data-ai-generated")).toBe("true");
-    expect(way("cd2").querySelector(".v4StartWayKind")?.textContent).toBe("What would change the answer");
-    // cd1 fits no path: "+ Look into this" and, with a question of its own, "Make this my question".
-    expect([...way("cd1").querySelectorAll("button")].map((one) => one.textContent)).toEqual(["+ Look into this", "Make this my question"]);
+    expect(way("cd1").querySelector(".a4StartWaySentence")?.getAttribute("data-ai-generated")).toBe("true");
+    expect(way("cd2").querySelector(".a4StartWayKind")?.textContent).toBe("What would change the answer");
+    // cd1 fits no path: "Look into this" and, with a question of its own, "Make this my question".
+    expect([...way("cd1").querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Look into this", "Make this my question"]);
     // cd2 fits path 1, and has no question of its own.
     expect([...way("cd2").querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Add to path 1, no extra path", "Add as its own path"]);
   });
@@ -439,12 +441,12 @@ describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => 
     await press(buttonIn(way("cd2"), "Add to path 1, no extra path"));
     expect(actions).toEqual([{ type: "USE_CARD", cardId: "cd2", intoPathKey: "kp01" }]);
     expect(chipsOf(rows()[0]!)).toEqual(["Whole-system costs", "Cheaper storage"]);
-    const added = way("cd2").querySelector<HTMLElement>(".v4StartWayAdded")!;
+    const added = way("cd2").querySelector<HTMLElement>(".a4StartWayAdded")!;
     expect(added.textContent).toBe("Added to path 1 ✓");
     expect(document.activeElement).toBe(added);
     expect(way("cd2").querySelectorAll("button")).toHaveLength(0);
     await press(buttonIn(card(), "Undo"));
-    expect(way("cd2").querySelector(".v4StartWayAdded")).toBeNull();
+    expect(way("cd2").querySelector(".a4StartWayAdded")).toBeNull();
     expect(buttonsIn(way("cd2"), "Add as its own path")).toHaveLength(1);
   });
 
@@ -453,21 +455,21 @@ describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => 
     await press(buttonIn(way("cd2"), "Add as its own path"));
     expect(actions).toEqual([{ type: "USE_CARD", cardId: "cd2", intoPathKey: null }]);
     expect(latest!.paths.at(-1)!.title).toBe("Cheaper storage");
-    expect(way("cd2").querySelector(".v4StartWayAdded")?.textContent).toBe("Added as a path ✓");
+    expect(way("cd2").querySelector(".a4StartWayAdded")?.textContent).toBe("Added as a path ✓");
   });
 
   it("'+ Look into this' on a full list offers the full-list choice under the card", async () => {
     const full = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
     await ready(full);
-    await press(buttonIn(way("cd1"), "+ Look into this"));
+    await press(buttonIn(way("cd1"), "Look into this"));
     expect(actions).toEqual([{ type: "USE_CARD", cardId: "cd1", intoPathKey: null }]);
     expect(latest).toBe(full);
-    expect(way("cd1").querySelector(".v4StartFullLine")?.textContent).toBe(FULL_LINE);
+    expect(way("cd1").querySelector(".a4StartFullLine")?.textContent).toBe(FULL_LINE);
     await press(buttonIn(way("cd1"), "Add to a path…"));
     await press(buttonIn(way("cd1"), "Path 3: Security and weapons risks"));
     expect(actions.at(-1)).toEqual({ type: "USE_CARD", cardId: "cd1", intoPathKey: "kp03" });
-    expect(way("cd1").querySelector(".v4StartWayAdded")?.textContent).toBe("Added to path 3 ✓");
-    expect(way("cd1").querySelector(".v4StartFull")).toBeNull();
+    expect(way("cd1").querySelector(".a4StartWayAdded")?.textContent).toBe("Added to path 3 ✓");
+    expect(way("cd1").querySelector(".a4StartFull")).toBeNull();
   });
 
   it("cd1 'Make this my question': the model keeps the words read at Next as path 1, the page puts the card's question in the box", async () => {
@@ -478,13 +480,13 @@ describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => 
     expect(onMakeMyQuestion).toHaveBeenCalledWith("cd1");
     expect(latest!.questionSwap?.cardId).toBe("cd1");
     expect(latest!.paths[0]!.question).toBe(START_FIXTURE_QUESTION);
-    expect(way("cd1").querySelector(".v4StartWaySwapped")?.textContent)
+    expect(way("cd1").querySelector(".a4StartWaySwapped")?.textContent)
       .toBe("Your question is now this one. Your earlier question is kept as path 1.");
     expect(buttonsIn(way("cd1"), "Make this my question")).toEqual([]);
     // The list was full: the bottom path the AI wrote made room.
     expect(notice()).toBe("“Unproven designs and risk” moved to more to explore, to make room.");
     await press(buttonIn(card(), "Undo"));
-    expect(way("cd1").querySelector(".v4StartWaySwapped")).toBeNull();
+    expect(way("cd1").querySelector(".a4StartWaySwapped")).toBeNull();
     expect(buttonsIn(way("cd1"), "Make this my question")).toHaveLength(1);
   });
 
@@ -498,14 +500,13 @@ describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => 
     expect(actions).toEqual([{ type: "MAKE_MY_QUESTION", cardId: "cd1", originalQuestion: START_FIXTURE_QUESTION }]);
     expect(latest).toBe(mine);
     expect(onMakeMyQuestion).not.toHaveBeenCalled();
-    expect(way("cd1").querySelector(".v4StartWayNoRoom")?.textContent)
+    expect(way("cd1").querySelector(".a4StartWayNoRoom")?.textContent)
       .toBe("Your earlier question needs a place on the list. Remove or combine a path first.");
   });
 
-  it("is a row of cards that snap on a phone (CSS)", () => {
-    expect(CSS).toMatch(/\.v4StartWays\s*\{[^}]*scroll-snap-type:\s*inline mandatory/u);
-    expect(CSS).toContain(".v4StartWay { flex: 1 1 0; min-width: 0;");
-    expect(CSS).toContain("@media (max-width: 600px) { .v4StartWay { flex: 0 0 85%; } }");
+  it("is the design's grid of two cards, one column on a phone (CSS)", () => {
+    expect(CSS).toContain(".ap-alt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}");
+    expect(CSS).toMatch(/@media \(max-width:759px\)\{\.ap-alt\{grid-template-columns:minmax\(0,1fr\)\}/u);
   });
 });
 
@@ -520,20 +521,20 @@ describe("focus after the cards' and the drawer's presses (V4A-7, V4A-8)", () =>
     const mine = buttonIn(way("cd1"), "Make this my question");
     await act(async () => { mine.focus(); });
     await press(mine);
-    const swapped = way("cd1").querySelector<HTMLElement>(".v4StartWaySwapped")!;
+    const swapped = way("cd1").querySelector<HTMLElement>(".a4StartWaySwapped")!;
     expect(swapped.getAttribute("tabindex")).toBe("-1");
     expect(document.activeElement).toBe(swapped);
   });
 
   it("on a card: 'Add to a path…' and 'Swap for a path…' focus Path 1; Cancel focuses the button that opened the choice", async () => {
     await ready(pathPlanFromMenu(NUCLEAR_MENU, 5, false));
-    const look = buttonIn(way("cd1"), "+ Look into this");
+    const look = buttonIn(way("cd1"), "Look into this");
     await act(async () => { look.focus(); });
     await press(look);
     await press(buttonIn(way("cd1"), "Add to a path…"));
     expect(document.activeElement).toBe(buttonIn(way("cd1"), "Path 1: Whole-system costs"));
     await press(buttonIn(way("cd1"), "Cancel"));
-    expect(way("cd1").querySelector(".v4StartFull")).toBeNull();
+    expect(way("cd1").querySelector(".a4StartFull")).toBeNull();
     expect(document.activeElement).toBe(look);
     await press(look);
     await press(buttonIn(way("cd1"), "Swap for a path…"));
@@ -544,7 +545,7 @@ describe("focus after the cards' and the drawer's presses (V4A-7, V4A-8)", () =>
     await ready(pathPlanFromMenu(NUCLEAR_MENU, 5, false));
     const dialog = await openDrawer();
     const falling = idea(section(dialog, "Most useful first")!, "Falling prices");
-    const look = buttonIn(falling, "+ Look into this");
+    const look = buttonIn(falling, "Look into this");
     await act(async () => { look.focus(); });
     await press(look);
     await press(buttonIn(falling, "Add to a path…"));
@@ -571,15 +572,15 @@ describe("the cards' row scrolls from the keyboard on a phone (V4A-20)", () => {
 
   it("phone: the row is a Tab stop named 'Another way to see it'; the added card in it has no button of its own", async () => {
     await ways(true);
-    const strip = host!.querySelector<HTMLElement>(".v4StartWays")!;
+    const strip = host!.querySelector<HTMLElement>(".a4StartWays")!;
     expect(strip.getAttribute("tabindex")).toBe("0");
     expect(nameOf(strip)).toBe("Another way to see it");
-    expect(host!.querySelector('.v4StartWay[data-card-id="cd2"] button')).toBeNull();
+    expect(host!.querySelector('.a4StartWay[data-card-id="cd2"] button')).toBeNull();
   });
 
   it("computer: no Tab stop on the row", async () => {
     await ways(false);
-    expect(host!.querySelector(".v4StartWays")!.hasAttribute("tabindex")).toBe(false);
+    expect(host!.querySelector(".a4StartWays")!.hasAttribute("tabindex")).toBe(false);
   });
 });
 
@@ -587,11 +588,11 @@ describe("the one-tap suggestions (spec §2 item 5; choose-f6)", () => {
   it("say the two sentences, at most two at a time", async () => {
     await ready();
     expect(shownSuggestions()).toEqual(["sg1", "sg2"]);
-    expect(suggestion("sg1")!.querySelector(".v4StartSuggestionLine")?.textContent).toBe(
+    expect(suggestion("sg1")!.querySelector(".a4StartSuggestionLine")?.textContent).toBe(
       "“Keeping the lights on in a calm winter week” and “Using less power first”: Both ask how to get through the hardest weeks. Combine them? It frees a path."
     );
     expect([...suggestion("sg1")!.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Combine", "Keep apart"]);
-    expect(suggestion("sg2")!.querySelector(".v4StartSuggestionLine")?.textContent).toBe("“Falling prices” fits path 1. Add it there, no extra path.");
+    expect(suggestion("sg2")!.querySelector(".a4StartSuggestionLine")?.textContent).toBe("“Falling prices” fits path 1. Add it there, no extra path.");
     expect([...suggestion("sg2")!.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Add to path 1", "Not now"]);
     // The AIs' words are marked as AI text.
     expect([...suggestion("sg1")!.querySelectorAll("[data-ai-generated='true']")].map((one) => one.textContent)).toEqual([
@@ -624,11 +625,11 @@ describe("the one-tap suggestions (spec §2 item 5; choose-f6)", () => {
     await press(buttonIn(suggestion("sg1")!, "Keep apart"));
     expect(actions).toEqual([{ type: "DISMISS_SUGGESTION", suggestionId: "sg1" }]);
     expect(shownSuggestions()).toEqual(["sg2", "sg3"]);
-    expect(suggestion("sg3")!.querySelector(".v4StartSuggestionLine")?.textContent).toBe("“Building delays” fits path 5. Add it there, no extra path.");
+    expect(suggestion("sg3")!.querySelector(".a4StartSuggestionLine")?.textContent).toBe("“Building delays” fits path 5. Add it there, no extra path.");
     expect(named()).toEqual([]);
     expect(rows()).toHaveLength(5);
     // Focus stays among the suggestions.
-    expect(card().querySelector(".v4StartSuggest")!.contains(document.activeElement)).toBe(true);
+    expect(card().querySelector(".a4StartSuggest")!.contains(document.activeElement)).toBe(true);
   });
 
   it("Add to path 1 adds the chip; Not now dismisses; Combine puts the two paths together", async () => {
@@ -644,7 +645,7 @@ describe("the one-tap suggestions (spec §2 item 5; choose-f6)", () => {
     expect(actions.at(-1)).toEqual({ type: "APPLY_SUGGESTION", suggestionId: "sg1" });
     expect(rows()).toHaveLength(4);
     expect(chipsOf(rows()[1]!)).toEqual(["A calm winter week", "Using less power first"]);
-    expect(card().querySelector(".v4StartSuggest")).toBeNull();
+    expect(card().querySelector(".a4StartSuggest")).toBeNull();
     expect(row("kp02")).toBeNull();
   });
 
@@ -656,24 +657,21 @@ describe("the one-tap suggestions (spec §2 item 5; choose-f6)", () => {
 });
 
 describe("the CSS (Task 77's rules, ahead of time)", () => {
-  const at = CSS.indexOf("/* ---- V4 start step — P3: more to explore, another way to see it, suggestions (Task 74");
-  const block = at < 0 ? "" : CSS.slice(at);
-  const end = block.indexOf("/* ---- ", 10);
-  const own = (end < 0 ? block : block.slice(0, end)).replace(/\/\*[\s\S]*?\*\//gu, "");
+  // The redesign (2026-11-28): the drawer and the offers are drawn by 10-ask.css; what the app adds keeps Task 77's rules.
+  const own = CSS.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const added = CSS.slice(CSS.indexOf("/* ---- what the app needs")).replace(/\/\*[\s\S]*?\*\//gu, "")
+    .replace(".ap-meter{margin-right:0;margin-inline-end:10px}", "");
 
-  it("holds the drawer's phone rule word for word: a full-screen sheet at 600 px or less", () => {
-    expect(own).toContain("@media (max-width: 600px) { .v4StartMore { inset: 0; width: 100%; } }");
-    expect(own).toMatch(/\.v4StartRow--named\s*\{/u);
+  it("holds the drawer's phone rule: a full-screen sheet; a named row shows its edge", () => {
+    expect(own).toContain(".ap-drawer.ap-sheet{inset:0;width:100%;border-inline-start:0}");
+    expect(own).toMatch(/\.a4StartRow--named\{/u);
   });
 
-  it("logical properties only, no px value above 44 outside the media queries, dashed only on the two offers", () => {
-    expect(own.length).toBeGreaterThan(100);
-    expect(own).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
-    expect(own).not.toMatch(/text-align:\s*(?:left|right)|float:/u);
-    // Design Document v2 (16b): another way to see it and a suggestion are offers, drawn with a dashed edge. Nothing else is dashed.
+  it("what the app adds uses logical properties only; the offers are drawn as the design's facts and notes, not dashed", () => {
+    expect(added.length).toBeGreaterThan(100);
+    expect(added).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
+    expect(added).not.toMatch(/text-align:\s*(?:left|right)|float:/u);
     const dashed = [...own.matchAll(/([^{}]+)\{[^{}]*dashed[^{}]*\}/gu)].map((match) => match[1]!.trim());
-    expect(dashed).toEqual([".v4StartWay", ".v4StartSuggestion"]);
-    const px = [...own.replace(/@media\s*\([^)]*\)/gu, "").matchAll(/(\d+(?:\.\d+)?)px/gu)].map((match) => Number(match[1]));
-    expect(px.filter((value) => value > 44)).toEqual([]);
+    expect(dashed).toEqual([".ak-open", ".ap-pill.as", ".ap-ghost"]);
   });
 });

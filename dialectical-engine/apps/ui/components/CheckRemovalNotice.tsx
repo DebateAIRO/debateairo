@@ -4,6 +4,7 @@ import * as React from "react";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { CrisisHelpNumbers } from "@/components/CrisisSupport";
+import { Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import { contractClient } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
@@ -26,34 +27,55 @@ export function useCrisisCountryHint(): string | null {
   return React.useContext(CrisisCountryHintContext);
 }
 
+const REASONS = [
+  ["reach", "user", "tell"], ["facts", "search", "tell"], ["automatic", "gear", "tell"], ["ground", "doc", "tell"], ["complain", "mail", "ask"]
+] as const satisfies readonly (readonly [string, IconName, TileKind])[];
+const EMAIL = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/u;
+
+/** The address in a reason (the complaint's) is a link that writes to it; the rest stays the sentence. */
+function withMailLink(text: string): React.ReactNode {
+  const parts = text.split(EMAIL);
+  if (parts.length === 1) return text;
+  return parts.map((part, index) => index % 2 === 1
+    ? <a key={index} className="link" href={`mailto:${part}`}>{part}</a>
+    : <React.Fragment key={index}>{part}</React.Fragment>);
+}
+
+/*
+ * The redesign (build/app/screens/18-public-help.js, CheckRemovalNotice): of the crisis dialog's family, with no threads on
+ * it and one calm blue light (cn-calm). The head is the bin on the blue tint (we tell), the title and what happened; then
+ * the help numbers as the crisis dialog draws them; then what it states as fact cards, blue where we tell and orange where
+ * the person may act (the complaint, its address a link); then Close.
+ */
 export function CheckRemovalNotice({ catalog, locale, countryHint, onClose }: NoticeProps & { onClose?: () => void }) {
   const dialogRef = React.useRef<HTMLElement | null>(null);
   const titleRef = React.useRef<HTMLElement | null>(null);
   const close = onClose ?? (() => window.location.assign("/?tab=yours"));
   useHideOutside(dialogRef);
   useModalSurface(true, { containerRef: dialogRef, initialFocusRef: titleRef, onClose: close });
-  return <div className="policyScrim">
-    <div className="policyBezel crisisSupport" role="dialog" aria-modal="true"
+  return <div className="scrim cn-scrim">
+    <div className="dlg cn-dlg cn-calm" role="dialog" aria-modal="true"
       aria-labelledby="removal-notice-title" aria-describedby="removal-notice-what"
       data-dialog="removal-notice" ref={(node) => { dialogRef.current = node; }}>
-      <div className="policyCore">
-        <span className="policyTab" aria-hidden="true" />
-        <div className="policyHead"><div className="policyHeadText">
-          <h2 id="removal-notice-title" className="policyTitle" tabIndex={-1}
+      <div className="cn-head">
+        <Tile icon="trash" kind="tell" size="lg" />
+        <div className="stack g8">
+          <h2 id="removal-notice-title" className="h-sec" tabIndex={-1}
             ref={(node) => { titleRef.current = node; }}>{t(catalog, "home.removal.title")}</h2>
-          <p id="removal-notice-what" className="crisisSupportLede">{t(catalog, "home.removal.what")}</p>
-        </div></div>
-        <div className="crisisSupportBody">
-          <CrisisHelpNumbers catalog={catalog} locale={locale} countryHint={countryHint} />
-          <div className="removalNoticeReasons">
-            {(["reach", "facts", "automatic", "ground", "complain"] as const).map((reason) =>
-              <p key={reason}>{t(catalog, `home.removal.${reason}`)}</p>)}
-          </div>
+          <p id="removal-notice-what" className="t2">{t(catalog, "home.removal.what")}</p>
         </div>
-        <div className="policyFoot">
-          <span className="policyFootSpacer" />
-          <button type="button" className="crisisSupportBack" onClick={close}>{t(catalog, "home.removal.close")}</button>
-        </div>
+      </div>
+      <CrisisHelpNumbers catalog={catalog} locale={locale} countryHint={countryHint} />
+      <ul className="facts" data-part="removal-reasons">
+        {REASONS.map(([reason, icon, kind]) => (
+          <li className="fact" key={reason} data-reason={reason}>
+            <Tile icon={icon} kind={kind} size="sm" />
+            <div><p>{withMailLink(t(catalog, `home.removal.${reason}`))}</p></div>
+          </li>
+        ))}
+      </ul>
+      <div className="row g8">
+        <button type="button" className="btn" data-part="removal-close" onClick={close}>{t(catalog, "home.removal.close")}</button>
       </div>
     </div>
   </div>;

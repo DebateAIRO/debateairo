@@ -46,7 +46,7 @@ function localized(locale: "en" | "ro" | "ja",component: ReactNode) {
 }
 async function render(component: ReactNode) { await act(async () => root!.render(component)); }
 async function submit(text: string) {
-  const form = document.querySelector<HTMLFormElement>("form.supportComposer")!;
+  const form = document.querySelector<HTMLFormElement>("form[data-support-composer]")!;
   const input = form.querySelector<HTMLInputElement>('input[name="support-message"]')!;
   await act(async () => {
     input.value = text;
@@ -82,10 +82,13 @@ describe("SUP-01 /help assistant",() => {
     const html = renderToStaticMarkup(localized("en",<Assistant fullPage signedIn={false} client={client()} />));
     const page = new DOMParser().parseFromString(html,"text/html");
     expect(page.querySelector("[data-support-desk] [data-support-header]")).not.toBeNull();
-    expect(page.querySelector('[aria-label="Browse by topic"]')?.querySelectorAll("button")).toHaveLength(6);
-    expect(page.querySelector(".supportRating,.supportEscalation button")).toBeNull();
-    expect(page.querySelector(".supportMetadata")?.textContent).not.toContain(supportEn["support.reference"]);
-    expect(page.querySelector('.supportEscalation a[href="mailto:support@dezbatere.ro"]')).not.toBeNull();
+    // The redesign: the topics are a list under the heading "Browse by topic" (it names the list).
+    const topics = page.querySelector("[data-support-topics]")!;
+    expect(page.getElementById(topics.getAttribute("aria-labelledby")!)?.textContent).toBe("Browse by topic");
+    expect(topics.querySelectorAll("button")).toHaveLength(6);
+    expect(page.querySelector(".supportRating,[data-support-escalation] button")).toBeNull();
+    expect(page.querySelector("[data-support-metadata]")?.textContent).not.toContain(supportEn["support.reference"]);
+    expect(page.querySelector('[data-support-escalation] a[href="mailto:support@dezbatere.ro"]')).not.toBeNull();
   });
   it("keeps the verified shortcuts and opens cookie preferences",async () => {
     await render(localized("en",<Assistant fullPage signedIn client={client()} />));
@@ -101,7 +104,7 @@ describe("SUP-01 /help assistant",() => {
   it("sends a suggestion immediately rather than leaving it in the composer",async () => {
     const transport = client();
     await render(localized("en",<Assistant fullPage signedIn={false} client={transport} />));
-    const button = [...document.querySelectorAll<HTMLButtonElement>(".supportSuggestions button")][0]!;
+    const button = [...document.querySelectorAll<HTMLButtonElement>("[data-support-suggestions] button")][0]!;
     await act(async () => { button.click(); await Promise.resolve(); });
     expect(transport.sendMessage).toHaveBeenCalledWith(button.textContent,"en");
     expect(document.querySelector<HTMLInputElement>('[name="support-message"]')?.value).toBe("");
@@ -111,16 +114,24 @@ describe("SUP-01 /help assistant",() => {
     await render(localized("en",<Assistant fullPage signedIn={false} client={transport} />));
     await submit("Question one");
     expect(document.body.textContent).toContain("Answer one");
-    await act(async () => document.querySelector<HTMLButtonElement>(".supportNewConversation")!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-support-new]")!.click());
     expect(document.body.textContent).not.toContain("Question one");
     expect(document.body.textContent).not.toContain("Answer one");
-    expect(document.querySelector(".supportConversation")?.firstElementChild?.textContent).toBe(supportEn["support.notice"]);
+    // The redesign: the notice stands above the conversation (on the blue tint), and the conversation is empty again.
+    const conversation = document.querySelector("[data-support-conversation]")!;
+    expect(conversation.children).toHaveLength(0);
+    const notice = document.querySelector("[data-support-notice]")!;
+    expect(notice.textContent).toContain(supportEn["support.notice"]);
+    expect(notice.compareDocumentPosition(conversation) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
   it("renders the notice before the first message in both page surfaces",() => {
     for (const fullPage of [false,true]) {
       const html = renderToStaticMarkup(localized("en",<Assistant fullPage={fullPage} client={client()} />));
       const page = new DOMParser().parseFromString(html,"text/html");
-      expect(page.querySelector(".supportConversation")?.firstElementChild?.textContent).toBe(supportEn["support.notice"]);
+      // The redesign: the notice is on the blue tint above the conversation, before its first turn.
+      const notice = page.querySelector("[data-support-notice]")!;
+      expect(notice.textContent).toContain(supportEn["support.notice"]);
+      expect(notice.compareDocumentPosition(page.querySelector("[data-support-conversation]")!) & 4).not.toBe(0);
     }
   });
   it("renders response text literally and drops an external response link",async () => {
@@ -128,15 +139,15 @@ describe("SUP-01 /help assistant",() => {
       outcome: "NO_SOURCE",text: "<script>alert(1)</script>",link: "https://elsewhere.test"
     })} />));
     await submit("Question");
-    expect(document.querySelector(".supportMessage--assistant p")?.textContent).toBe("<script>alert(1)</script>");
-    expect(document.querySelector(".supportMessage--assistant script,.supportCitation a")).toBeNull();
+    expect(document.querySelector("[data-role=assistant] [data-support-text]")?.textContent).toBe("<script>alert(1)</script>");
+    expect(document.querySelector("[data-role=assistant] script,[data-support-citation] a")).toBeNull();
   });
   it("keeps a verified first-party recovery link",async () => {
     await render(localized("en",<Assistant signedIn={false} client={client({
       outcome: "REFUSE_INJECTION",text: "Recover your account",link: "/recover"
     })} />));
     await submit("Recovery");
-    expect(document.querySelector('.supportMessage--assistant a[href="/recover"]')).not.toBeNull();
+    expect(document.querySelector('[data-role=assistant] a[href="/recover"]')).not.toBeNull();
   });
   it("reads a structured 429 reply as a rate limit",async () => {
     vi.stubGlobal("fetch",vi.fn(async () => json({ outcome: "RATE_LIMITED",text: "Wait a few minutes" },429)));
@@ -148,7 +159,7 @@ describe("SUP-01 /help assistant",() => {
     const transport = { sendMessage: vi.fn(async () => { throw new Error("offline"); }) };
     await render(localized("en",<Assistant signedIn={false} client={transport} />));
     await submit("Question");
-    expect(document.querySelector(".supportMessage--assistant p")?.textContent).toBe(supportEn["support.unavailable"]);
+    expect(document.querySelector("[data-role=assistant] [data-support-text]")?.textContent).toBe(supportEn["support.unavailable"]);
   });
   it("posts the exact message body through the same-origin CSRF boundary",async () => {
     document.cookie = `__Host-debateai-csrf=${"A".repeat(43)}; path=/`;

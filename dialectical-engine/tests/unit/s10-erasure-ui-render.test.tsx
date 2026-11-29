@@ -53,7 +53,11 @@ async function flush():Promise<void> {
 }
 
 async function confirmCurrentSecurityAction():Promise<void> {
-  await flush();await act(async()=>button("Password").click());await flush();
+  await flush();
+  // The delete dialog offers the ways as radios (the redesign, 15-classic ClassicDelete): the password-and-code one.
+  const way=[...document.querySelectorAll("label.rad")].find((candidate)=>candidate.textContent?.startsWith("Password"))?.querySelector("input");
+  if (!(way instanceof dom.window.HTMLInputElement)) throw new Error("RADIO_NOT_FOUND:Password");
+  await act(async()=>way.click());await flush();
   const password=document.querySelector<HTMLInputElement>('[name="security-password"]')!,code=document.querySelector<HTMLInputElement>('[name="security-code"]')!;
   await act(async()=>{password.value="correct horse battery staple";code.value="123456";password.form!.dispatchEvent(new dom.window.Event("submit",{bubbles:true,cancelable:true}));});
   await flush();
@@ -171,7 +175,8 @@ describe("S10 rendered erasure boundaries",()=>{
       root=createRoot(document.getElementById("root")!);
       await act(async ()=>{ root!.render(<Control client={client as never} />); });
       await flush();
-      const hint=document.querySelector(".setCardHint");
+      // The design's Delete account: the explanation is the first line of its words (40-settings deleteSec).
+      const hint=document.querySelector("#delete .stack.t2 > p:first-child");
       expect(hint?.textContent).toBe(`${settingsEnglish["settings.erasure.hint"]} ${line}`);
       expect(document.body.textContent?.split(line).length).toBe(2);
     });

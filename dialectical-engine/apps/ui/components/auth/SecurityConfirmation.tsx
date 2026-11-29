@@ -8,6 +8,7 @@ import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/secur
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode } from '@/lib/sixDigitCode';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
+import { I } from '@/components/ui/kit';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
 export type SecurityConfirmationClient = Partial<Pick<ContractClient, 'authMethods' | 'beginPasskeyStepUp' | 'completePasskeyStepUp' | 'stepUp' | 'beginSocialStepUp' | 'readAccountEmail'>>;
@@ -22,9 +23,17 @@ export interface SecurityConfirmationProps {
     onCancel?: () => void;
     onError?: (failure: unknown) => void;
     onBeforeProviderRedirect?: (context: {authorization: StepUpAuthorizationRequest; isCurrent: () => boolean}) => void | boolean | Promise<void | boolean>;
+    /**
+     * How the ways to confirm are drawn. "buttons" (default): the account pages' identity check (40-settings checkFirst /
+     * checkCode), a wide button per way. "radios": the classic debate page's delete dialog (15-classic ClassicDelete), the
+     * ways as a radio group, the fields under the chosen one, and Cancel before Confirm at the end of the row.
+     */
+    look?: 'buttons' | 'radios';
+    /** What is confirmed cannot be undone: Confirm is drawn red (the design's .btn.danger). */
+    destructive?: boolean;
 }
 /** Exact action/target proof. Callback executes with the current rotated cookie/CSRF pair. */
-export function SecurityConfirmation({ authorization, catalog, client = contractClient, browser: provided, initialProof, disabled = false, onConfirmed, onCancel, onError, onBeforeProviderRedirect }: SecurityConfirmationProps) {
+export function SecurityConfirmation({ authorization, catalog, client = contractClient, browser: provided, initialProof, disabled = false, onConfirmed, onCancel, onError, onBeforeProviderRedirect, look = 'buttons', destructive = false }: SecurityConfirmationProps) {
     const enabled = useRef(!disabled);
     enabled.current = !disabled;
     const usedInitial = useRef<string | null>(null);
@@ -45,6 +54,8 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
     // Set when the session behind this check has ended: the sign-in link that brings the person back here.
     const [signInAgain, setSignInAgain] = useState<string | null>(null);
     const [passwordMode, setPasswordMode] = useState(false);
+    // The radio look only: the passkey is the chosen way, and Confirm starts it.
+    const [passkeyChosen, setPasskeyChosen] = useState(false);
     const announcer = useFormAnnouncer();
     // Keyboard audit 2026-11-12: a refused password + code disabled both fields while it ran, so focus fell to
     // <body>. Bumped on a refusal; the effect runs once the fields are enabled again.
@@ -198,7 +209,10 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             setError(t(catalog, "auth.social.unavailable"));
         }
     }
-    const cancelButton = onCancel ? <button type="button" className="setBtn setBtnQuiet" onClick={() => {
+    // The design's identity check (40-settings checkFirst / checkCode): the ways to confirm as wide buttons, one under
+    // the other; once "Password, 6-digit authentication code" is open, the passkey steps back to an outline, a rule
+    // parts it from the open form, and the refusal sits on the red tint over the two fields.
+    const cancel = (className: string) => onCancel ? <button type="button" className={className} onClick={() => {
                 sequence.current++;
                 browser.cancel();
                 flight.current = false;
@@ -209,10 +223,49 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
                 setCode('');
                 onCancel();
             }}>{t(catalog, "auth.security.cancel")}</button> : null;
+    const passwordOpen = !!methods?.available_step_up_methods.includes('password_totp') && passwordMode;
+    const hasPasskey = !!methods?.available_step_up_methods.includes('passkey');
+    const refusal = error ? <div className="note bad" role="alert"><I.warn /><div><p className="t2">{error}{signInAgain ? <> <a className="link" href={signInAgain}>{t(catalog, "auth.signUp.logIn")}</a></> : null}</p></div></div> : null;
+    // The catalogue joins the two words with a middle dot; the design shows them with a comma.
+    const passwordWords = t(catalog, "auth.security.passwordMethod").split(/\s+·\s+/u).join(", ");
+    const confirmClass = destructive ? "btn danger" : "btn";
+    const hasPassword = !!methods?.available_step_up_methods.includes('password_totp');
+    const passwordForm = (
+ <form className="stack" method="post" action="/settings/security" noValidate onSubmit={e => {
+                        e.preventDefault();
+                        const data = new FormData(e.currentTarget);
+                        const secret = String(data.get('security-password') ?? ''), typed = readSixDigitCode(String(data.get('security-code') ?? ''));
+                        // Keyboard audit round 4: Confirm stays in the Tab order while something is missing (aria-disabled);
+                        // a press, or Enter in a box, goes to the first of the two that is not complete.
+                        if (!secret) { passwordField.current?.focus(); return; }
+                        if (!typed.complete) { codeField.current?.focus(); return; }
+                        void passwordProof(typed.digits, secret);
+                    }}>
+ <div className="field"><label className="label" htmlFor={`${id}-password`}>{t(catalog, "auth.password")}</label><input ref={passwordField} className="input" id={`${id}-password`} name="security-password" type="password" autoComplete="current-password" value={password} disabled={busy || disabled} onChange={e => {
+                        setPassword(e.target.value);
+                        attempt.current.edited();
+                    }}/></div>
+ <div className={codeError ? "field bad" : "field"}><label className="label" htmlFor={`${id}-code`}>{t(catalog, "auth.login.authenticationCodeLabel")}</label><input ref={codeField} className="input code" id={`${id}-code`} name="security-code" autoComplete="one-time-code" inputMode="numeric" value={code} disabled={busy || disabled} aria-invalid={!!codeError} aria-describedby={codeError ? `${id}-code-error` : undefined} onChange={e => {
+                        const typed = readSixDigitCode(e.target.value);
+                        const shown = typed.valid ? typed.digits : e.target.value;
+                        if (shown !== code)
+                            attempt.current.edited();
+                        setCode(shown);
+                        setCodeError(typed.valid ? null : t(catalog, "auth.login.codeFormat"));
+                        // Said once when the field turns invalid (a letter typed), not on every further key.
+                        if (!typed.valid && codeError === null)
+                            announcer.announce(t(catalog, "auth.login.codeFormat"));
+                        if (typed.complete)
+                            void passwordProof(typed.digits, String(e.currentTarget.form ? new FormData(e.currentTarget.form).get('security-password') ?? '' : password));
+                    }}/><InlineFieldMessage id={`${id}-code-error`} message={codeError}/></div>
+ {look === 'radios'
+ ? <div className="row end g8">{cancel("btn out")}<button type="submit" className={confirmClass} disabled={busy || disabled} aria-disabled={!password || !readSixDigitCode(code).complete || undefined}>{t(catalog, "auth.security.confirm")}</button></div>
+ : <div className="row g12"><button type="submit" className={confirmClass} disabled={busy || disabled} aria-disabled={!password || !readSixDigitCode(code).complete || undefined}>{t(catalog, "auth.security.confirm")}</button>{cancel("btn quiet")}</div>}
+ {announcer.region}
+ </form>);
     // tabIndex -1: a screen that opens this check away from the pressed button puts focus on it (PublicationControl).
-    return <section className="authSecurityConfirmation" tabIndex={-1} aria-label={t(catalog, "auth.security.title")}>
- {error ? <p className="authFieldError" role="alert">{error}{signInAgain ? <> <a href={signInAgain}>{t(catalog, "auth.signUp.logIn")}</a></> : null}</p> : null}
- {initialProof ? <button type="button" className="setBtn setBtnPrimary" disabled={busy || disabled} onClick={async () => {
+    return <section className="authSecurityConfirmation stack g12" tabIndex={-1} aria-label={t(catalog, "auth.security.title")}>
+ {initialProof ? <>{refusal}<div className="row g12"><button type="button" className="btn" disabled={busy || disabled} onClick={async () => {
                 const result = initialProof!;
                 if (!matchingSecurityGrant(result, authorization)) {
                     setError(t(catalog, "auth.security.unavailable"));
@@ -234,46 +287,39 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
                     flight.current = false;
                     setBusy(false);
                 }
-            }}>{t(catalog, "auth.security.confirm")}</button> : <>
- {methods?.available_step_up_methods.includes('passkey') ? <div className="authSecurityActions"><button type="button" className="setBtn" disabled={busy || disabled} onClick={() => void passkey()}>{t(catalog, "auth.passkey.use")}</button></div> : null}
- {methods?.available_step_up_methods.includes('provider') ? <div><p className="authFieldHint">{t(catalog, "auth.security.providerProof")}</p><div className="authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="setBtn" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
- {methods?.available_step_up_methods.includes('password_totp') ? <div className="authSecurityActions"><button type="button" className="setBtn" aria-expanded={passwordMode} aria-pressed={passwordMode} disabled={busy || disabled} onClick={() => {
+            }}>{t(catalog, "auth.security.confirm")}</button>{cancel("btn quiet")}</div></> : <>
+{look === 'radios' ? <>
+ {refusal}
+ {methods?.available_step_up_methods.includes('provider') ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
+ {methods && (hasPasskey || hasPassword) ? <div className="stack g8" role="radiogroup" aria-label={t(catalog, "auth.security.title")}>
+ {hasPasskey ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passkeyChosen} disabled={busy || disabled} onChange={() => { setPasskeyChosen(true); setPasswordMode(false); }}/><span className="radBox" aria-hidden="true"/><span>{t(catalog, "auth.passkey.use")}</span></label> : null}
+ {hasPassword ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passwordMode} disabled={busy || disabled} onChange={() => { browser.cancel(); setPasskeyChosen(false); setPasswordMode(true); }}/><span className="radBox" aria-hidden="true"/><span>{passwordWords}</span></label> : null}
+ </div> : null}
+ {passwordOpen ? passwordForm : methods ? <div className="row end g8">{cancel("btn out")}{passkeyChosen && hasPasskey ? <button type="button" className={confirmClass} disabled={busy || disabled} onClick={() => void passkey()}>{t(catalog, "auth.security.confirm")}</button> : null}</div> : null}
+ {!methods && !error ? <p className="t2" role="status">{t(catalog, "auth.login.checking")}</p> : null}
+ {!methods ? cancel("btn out") : null}
+ </> : <>
+ {passwordOpen ? null : refusal}
+ {methods?.available_step_up_methods.includes('provider') ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
+ {methods ? <div className="stack g8 authSecurityActions">
+ {hasPasskey ? <button type="button" className={passwordOpen ? "btn out wide" : "btn wide"} disabled={busy || disabled} onClick={() => void passkey()}><I.key />{t(catalog, "auth.passkey.use")}</button> : null}
+ {methods.available_step_up_methods.includes('password_totp') && !passwordOpen ? <button type="button" className="btn out wide" aria-expanded={false} aria-pressed={false} disabled={busy || disabled} onClick={() => {
                     browser.cancel();
-                    setPasswordMode(!passwordMode);
-                }}>{t(catalog, "auth.security.passwordMethod")}</button></div> : null}
- {methods?.available_step_up_methods.includes('password_totp') && passwordMode ? <form className="authForm" method="post" action="/settings/security" noValidate onSubmit={e => {
-                        e.preventDefault();
-                        const data = new FormData(e.currentTarget);
-                        const secret = String(data.get('security-password') ?? ''), typed = readSixDigitCode(String(data.get('security-code') ?? ''));
-                        // Keyboard audit round 4: Confirm stays in the Tab order while something is missing (aria-disabled);
-                        // a press, or Enter in a box, goes to the first of the two that is not complete.
-                        if (!secret) { passwordField.current?.focus(); return; }
-                        if (!typed.complete) { codeField.current?.focus(); return; }
-                        void passwordProof(typed.digits, secret);
-                    }}>
- <div className="setField authField"><label htmlFor={`${id}-password`}>{t(catalog, "auth.password")}</label><input ref={passwordField} id={`${id}-password`} name="security-password" type="password" autoComplete="current-password" placeholder={t(catalog, "auth.password")} value={password} disabled={busy || disabled} onChange={e => {
-                        setPassword(e.target.value);
-                        attempt.current.edited();
-                    }}/></div>
- <div className="setField authField"><label htmlFor={`${id}-code`}>{t(catalog, "auth.login.authenticationCodeLabel")}</label><input ref={codeField} id={`${id}-code`} name="security-code" autoComplete="one-time-code" inputMode="numeric" placeholder={t(catalog, "auth.login.authenticationCodeLabel")} value={code} disabled={busy || disabled} aria-invalid={!!codeError} aria-describedby={codeError ? `${id}-code-error` : undefined} onChange={e => {
-                        const typed = readSixDigitCode(e.target.value);
-                        const shown = typed.valid ? typed.digits : e.target.value;
-                        if (shown !== code)
-                            attempt.current.edited();
-                        setCode(shown);
-                        setCodeError(typed.valid ? null : t(catalog, "auth.login.codeFormat"));
-                        // Said once when the field turns invalid (a letter typed), not on every further key.
-                        if (!typed.valid && codeError === null)
-                            announcer.announce(t(catalog, "auth.login.codeFormat"));
-                        if (typed.complete)
-                            void passwordProof(typed.digits, String(e.currentTarget.form ? new FormData(e.currentTarget.form).get('security-password') ?? '' : password));
-                    }}/><InlineFieldMessage id={`${id}-code-error`} message={codeError}/></div>
- <button type="submit" className="setBtn setBtnPrimary" disabled={busy || disabled} aria-disabled={!password || !readSixDigitCode(code).complete || undefined}>{t(catalog, "auth.security.confirm")}</button>
- {cancelButton}
- {announcer.region}
- </form> : null}
- {!methods && !error ? <p role="status">{t(catalog, "auth.login.checking")}</p> : null}
+                    setPasswordMode(true);
+                }}>{passwordWords}</button> : null}
+ {passwordOpen ? null : cancel("btn quiet wide")}
+ </div> : null}
+ {passwordOpen ? <>
+ {hasPasskey ? <hr className="hr" /> : null}
+ <button type="button" className="b st-lb" aria-expanded={true} aria-pressed={true} disabled={busy || disabled} onClick={() => {
+                    browser.cancel();
+                    setPasswordMode(false);
+                }}>{passwordWords}</button>
+ {refusal}
+ {passwordForm}</> : null}
+ {!methods && !error ? <p className="t2" role="status">{t(catalog, "auth.login.checking")}</p> : null}
+ {!methods ? cancel("btn quiet") : null}
  </>}
- {cancelButton && !(methods?.available_step_up_methods.includes('password_totp') && passwordMode) ? <div>{cancelButton}</div> : null}
+ </>}
  </section>;
 }

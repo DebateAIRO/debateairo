@@ -8,7 +8,7 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";
 import { focusIsLost, isFocusParked } from "../lib/focusGuard.js";
-import "./StaffAccessPanel.css";
+import { AskBox, Btn, Failed, Field, Hd, LogPanel, LogRow, Outcome, Plain, Select, Tray } from "./staff/StaffParts";
 
 type Member = TeamAllowancePage["members"][number];
 type LogEntry = TeamAllowancePage["log"][number];
@@ -167,58 +167,49 @@ export function TeamAllowancePanel({ client, catalog = staffEnglish, locale = "e
   const locked = busy || pending !== null;
   const withoutOne = members.filter(member => member.allowance === null);
 
-  return <div className="setInner staffAccess teamLimitPanel" data-team-allowance-panel aria-busy={busy}>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamAllowance.title")}</h2>
-      <p className="setCardHint">{t(catalog, "staff.teamAllowance.hint")}</p>
-      <ul className="staffAuditList" data-team-allowance-members>
-        {members.map(member => <li key={member.staff_id} data-team-allowance-member={member.staff_id}>
-          <strong>{nameOf(member)}</strong>
-          {member.allowance === null ? <span className="setCardHint">{t(catalog, "staff.teamAllowance.none")}</span> : <>
-            <span>{t(catalog, "staff.teamAllowance.line", { spent: dollars(member.allowance.spent_micros), amount: dollars(member.allowance.amount_micros),
-              day: dollars(member.allowance.day_micros), week: dollars(member.allowance.week_micros), ends: formatDate(locale, member.allowance.expires_at, { dateStyle: "medium" }) })}</span>
-            <div className="staffActions"><button className="setBtn" type="button" disabled={locked} onClick={() => { setMessage(null); ask({ kind: "takeBack", member, grantId: member.allowance!.grant_id }); }}>{t(catalog, "staff.teamAllowance.takeBack")}</button></div>
-          </>}
-        </li>)}
-      </ul>
-    </section>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamAllowance.give")}</h2>
-      {withoutOne.length === 0 ? <p className="setCardHint">{t(catalog, "staff.teamAllowance.nobody")}</p> : <>
-        <p className="setCardHint" data-team-allowance-most>{t(catalog, "staff.teamAllowance.most", { amount: dollars(limits.maximum_grant_micros), day: dollars(limits.maximum_day_micros), week: dollars(limits.maximum_week_micros), days: String(maxDays) })}</p>
-        <form className="teamLimitForm" data-team-allowance-form key={`give-${formGeneration}`} onSubmit={askGive}><fieldset disabled={locked}>
-          <div className="staffField"><label htmlFor="team-allowance-person">{t(catalog, "staff.teamAllowance.person")}</label><select id="team-allowance-person" name="person" required defaultValue="">
-            <option value="" disabled>{t(catalog, "staff.teamAllowance.choose")}</option>
-            {withoutOne.map(member => <option key={member.staff_id} value={member.staff_id}>{nameOf(member)}</option>)}
-          </select></div>
-          <div className="staffField"><label htmlFor="team-allowance-amount">{t(catalog, "staff.teamAllowance.amount")}</label><input id="team-allowance-amount" name="amount" inputMode="decimal" autoComplete="off" required maxLength={20}/></div>
-          <div className="staffField"><label htmlFor="team-allowance-day">{t(catalog, "staff.teamAllowance.day")}</label><input id="team-allowance-day" name="day" inputMode="decimal" autoComplete="off" required maxLength={20}/></div>
-          <div className="staffField"><label htmlFor="team-allowance-week">{t(catalog, "staff.teamAllowance.week")}</label><input id="team-allowance-week" name="week" inputMode="decimal" autoComplete="off" required maxLength={20}/></div>
-          <div className="staffField"><label htmlFor="team-allowance-days">{t(catalog, "staff.teamAllowance.days")}</label><input id="team-allowance-days" name="days" inputMode="numeric" autoComplete="off" required maxLength={3} defaultValue={String(maxDays)}/></div>
-          <div className="staffActions"><button className="setBtn setBtnPrimary" type="submit">{t(catalog, "staff.teamAllowance.give")}</button></div>
-        </fieldset></form>
-      </>}
-      {message !== null ? <p className={message.good ? "staffNotice" : "setError"} role="status">{t(catalog, message.key)}</p> : null}
-      {pending !== null ? <div className="staffMutation" data-team-allowance-confirm={pending.kind}>
-        <p>{pendingLine(pending)}</p>
-        <p className="setCardHint">{t(catalog, "staff.teamAllowance.passkey")}</p>
-        <div className="staffActions">
-          <button className="setBtn setBtnPrimary" type="button" ref={confirmButton} disabled={busy} onClick={() => { void go(pending); }}>{t(catalog, "staff.teamAllowance.confirm")}</button>
-          <button className="setBtn" type="button" disabled={busy} onClick={() => { backToAsker.current = true; setPending(null); }}>{t(catalog, "staff.teamAllowance.cancel")}</button>
-        </div>
-      </div> : null}
-    </section>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamAllowance.log.title")}</h2>
-      {page.log.length === 0 ? <p className="setCardHint">{t(catalog, "staff.teamAllowance.log.empty")}</p> : <ul className="staffAuditList" data-team-allowance-log>
-        {page.log.map((entry, index) => <li key={`${entry.at}-${entry.kind}-${index}`}>
-          <strong>{logLine(entry, catalog, locale)}</strong>
-          <time dateTime={entry.at}>{formatDate(locale, entry.at, { dateStyle: "medium", timeStyle: "short" })}</time>
-          <span className="setCardHint">{entry.actor_staff_id === null ? t(catalog, "staff.teamAllowance.log.automatic") : t(catalog, "staff.teamAllowance.log.by", { name: staffName(entry.actor_staff_id) })}</span>
-          {entry.notice === "WAITING" ? <span className="setCardHint">{t(catalog, "staff.teamAllowance.notice.WAITING")}</span> : null}
-          {entry.notice === "FAILED" ? <p className="setError teamLimitNoticeFailed">{t(catalog, "staff.teamAllowance.notice.FAILED")}</p> : null}
-        </li>)}
-      </ul>}
-    </section>
-  </div>;
+  const confirmBox = (change: Pending) => <AskBox attrs={{ "data-team-allowance-confirm": change.kind }} line={pendingLine(change)} keyLine={t(catalog, "staff.teamAllowance.passkey")}
+    confirm={t(catalog, "staff.teamAllowance.confirm")} cancel={t(catalog, "staff.teamAllowance.cancel")} confirmRef={confirmButton} confirmDisabled={busy} cancelDisabled={busy}
+    onConfirm={() => { void go(change); }} onCancel={() => { backToAsker.current = true; setPending(null); }}/>;
+
+  return <Tray id="quotas" icon="user" title={t(catalog, "staff.teamAllowance.title")} hint={t(catalog, "staff.teamAllowance.hint")} busy={busy} attrs={{ "data-team-allowance-panel": "" }}>
+    <div className="grid2">
+      <div className="sf-pile">
+        <div className="panel"><ul className="rows" data-team-allowance-members>
+          {members.map(member => <li className="sf-line col" key={member.staff_id} data-team-allowance-member={member.staff_id}>
+            <div className="stack g4"><p className="b sf-id">{nameOf(member)}</p>
+              <p className="sm t2">{member.allowance === null ? t(catalog, "staff.teamAllowance.none") : t(catalog, "staff.teamAllowance.line", { spent: dollars(member.allowance.spent_micros), amount: dollars(member.allowance.amount_micros),
+                day: dollars(member.allowance.day_micros), week: dollars(member.allowance.week_micros), ends: formatDate(locale, member.allowance.expires_at, { dateStyle: "medium" }) })}</p></div>
+            {member.allowance !== null ? <Plain cls="out sm" disabled={locked} onClick={() => { setMessage(null); ask({ kind: "takeBack", member, grantId: member.allowance!.grant_id }); }}>{t(catalog, "staff.teamAllowance.takeBack")}</Plain> : null}
+            {pending?.kind === "takeBack" && pending.member.staff_id === member.staff_id ? confirmBox(pending) : null}
+          </li>)}
+        </ul></div>
+        <LogPanel title={t(catalog, "staff.teamAllowance.log.title")} empty={t(catalog, "staff.teamAllowance.log.empty")} attrs={{ "data-team-allowance-log": "" }}>
+          {page.log.map((entry, index) => <LogRow key={`${entry.at}-${entry.kind}-${index}`} what={logLine(entry, catalog, locale)} at={entry.at}
+            when={formatDate(locale, entry.at, { dateStyle: "medium", timeStyle: "short" })}
+            who={entry.actor_staff_id === null ? t(catalog, "staff.teamAllowance.log.automatic") : t(catalog, "staff.teamAllowance.log.by", { name: staffName(entry.actor_staff_id) })}>
+            {entry.notice === "WAITING" ? <p className="sm t2">{t(catalog, "staff.teamAllowance.notice.WAITING")}</p> : null}
+            {entry.notice === "FAILED" ? <Failed>{t(catalog, "staff.teamAllowance.notice.FAILED")}</Failed> : null}
+          </LogRow>)}
+        </LogPanel>
+      </div>
+      <div className="panel stack g16">
+        <Hd icon="plus"><div className="stack g4"><h3 className="sf-h">{t(catalog, "staff.teamAllowance.give")}</h3>
+          {withoutOne.length > 0 ? <p className="sm t2" data-team-allowance-most>{t(catalog, "staff.teamAllowance.most", { amount: dollars(limits.maximum_grant_micros), day: dollars(limits.maximum_day_micros), week: dollars(limits.maximum_week_micros), days: String(maxDays) })}</p> : null}</div></Hd>
+        {withoutOne.length === 0 ? <p className="t2">{t(catalog, "staff.teamAllowance.nobody")}</p>
+          : <form className="sf-contents" data-team-allowance-form key={`give-${formGeneration}`} onSubmit={askGive}><fieldset className="sf-fs stack g16" disabled={locked}>
+            <Select id="team-allowance-person" name="person" required defaultValue="" label={t(catalog, "staff.teamAllowance.person")}>
+              <option value="" disabled>{t(catalog, "staff.teamAllowance.choose")}</option>
+              {withoutOne.map(member => <option key={member.staff_id} value={member.staff_id}>{nameOf(member)}</option>)}
+            </Select>
+            <Field id="team-allowance-amount" name="amount" inputMode="decimal" autoComplete="off" required maxLength={20} label={t(catalog, "staff.teamAllowance.amount")}/>
+            <Field id="team-allowance-day" name="day" inputMode="decimal" autoComplete="off" required maxLength={20} label={t(catalog, "staff.teamAllowance.day")}/>
+            <Field id="team-allowance-week" name="week" inputMode="decimal" autoComplete="off" required maxLength={20} label={t(catalog, "staff.teamAllowance.week")}/>
+            <Field id="team-allowance-days" name="days" inputMode="numeric" autoComplete="off" required maxLength={3} defaultValue={String(maxDays)} label={t(catalog, "staff.teamAllowance.days")}/>
+            <Btn type="submit" cls="out" disabled={locked}>{t(catalog, "staff.teamAllowance.give")}</Btn>
+          </fieldset></form>}
+        {message !== null ? <Outcome good={message.good} text={t(catalog, message.key)}/> : null}
+        {pending !== null && pending.kind === "give" ? confirmBox(pending) : null}
+      </div>
+    </div>
+  </Tray>;
 }

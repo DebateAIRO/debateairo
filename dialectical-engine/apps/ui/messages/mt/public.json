@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Dibattitu pubbliku · minn {author} · ippubblikat {date}",
   "public.badges.heading": "Distintivi",
   "public.residualObjections.heading": "Oġġezzjonijiet residwi",
   "public.overview.verdictUnavailable": "IL-VERDETT MHUX DISPONIBBLI",
@@ -306,5 +305,6 @@
   "public.moderation.place.SNAPSHOT": "Fid-dibattitu nnifsu, f’{pointer}",
   "public.moderation.place.UPDATE": "F’kontribut, f’{pointer}",
   "public.moderation.place.REPORT": "F’rapport, f’{pointer}",
-  "public.moderation.routes": "Biex tikkontesta din id-deċiżjoni, wieġeb għall-email tagħna jew ikteb lil office@dezbatere.ro fi żmien sitt xhur: persuna li ma kinitx involuta se tirrieżaminaha. Tista’ wkoll tressaqha quddiem korp iċċertifikat għas-soluzzjoni tat-tilwim barra mill-qorti, jew quddiem qorti."
+  "public.moderation.routes": "Biex tikkontesta din id-deċiżjoni, wieġeb għall-email tagħna jew ikteb lil office@dezbatere.ro fi żmien sitt xhur: persuna li ma kinitx involuta se tirrieżaminaha. Tista’ wkoll tressaqha quddiem korp iċċertifikat għas-soluzzjoni tat-tilwim barra mill-qorti, jew quddiem qorti.",
+  "public.header.byline": "Dibattitu pubbliku, minn {author}, ippubblikat {date}"
 }

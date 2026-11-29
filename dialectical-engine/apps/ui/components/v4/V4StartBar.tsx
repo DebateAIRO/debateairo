@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { StartStepRoom } from "@debateai/contract";
-import { useModalSurface } from "@/components/consent/modalSemantics";
+import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { SHARE_DELTA_SHOW_MS, shareDeltaLine, startPathsShareLine } from "@/lib/v4/money";
 import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
@@ -23,7 +23,7 @@ import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
  *  - Phone (`narrow`): two pinned lines only, "5 paths · Quick look · about 11% of today  Options ⌃" and a full-width Start;
  *    "Options" opens a sheet with the rest. A computer keeps the full bar in one card.
  *  - The lines above the bar (`above`: the room and error lines) sit before it, outside its sticky box (read-f9); a focused
- *    text box (`textFocused`) puts the bar in the page, so the keyboard never covers the words (v4-ask.css).
+ *    text box (`textFocused`) puts the bar in the page, so the keyboard never covers the words (app/design/screens/10-ask.css).
  * Task 75b (owner's evening card "Steps aside", ask-d2 A; journey-d3 A, r2-4, ask-f8): step 1 draws Next through the same
  * bar (`job: "NEXT"`). On a phone one pinned element holds the Free notice, Next, "Just answer it" and the grey line under
  * them; the lines above and a declined consent's line sit right before it (journey-d3 keeps the bar to about a quarter of the
@@ -182,7 +182,7 @@ function useShareDelta(percent: number | null, delta: number | null): number | n
 
 /**
  * Keyboard audit 2026-11-12 (V4A-16, WCAG 2.4.11): the bar's real height on the page root (--v4-start-bar-room, as the map
- * page's stack publishes --v4-stack-room). While the bar is pinned, v4-ask.css keeps that much of the window's foot free, so
+ * page's stack publishes --v4-stack-room). While the bar is pinned, app/design/screens/10-ask.css keeps that much of the window's foot free, so
  * a control the keyboard reaches is scrolled clear of the bar, never under it.
  */
 function useBarRoom(ref: RefObject<HTMLDivElement | null>, narrow: boolean): void {
@@ -217,24 +217,12 @@ function StartBar(props: V4StartBarProps) {
   const reduced = useReducedMotion();
   const changes = useShareChanges(sharePercent);
   const delta = useShareDelta(sharePercent, shareDelta);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const optionsButton = useRef<HTMLButtonElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
   const barBox = useRef<HTMLDivElement>(null);
   useBarRoom(barBox, narrow);
-  const closeSheet = (): void => setSheetOpen(false);
-  // Keyboard audit round 4 (A5): "Your paths are ready ↓" stays while it has focus, past its 4 seconds, and goes once focus
+  // Keyboard audit round 4 (A5): "Your paths are ready" stays while it has focus, past its 4 seconds, and goes once focus
   // has left it, so it never vanishes under the person. Anyone not on it sees it go on time, as before.
   const [readyHeld, setReadyHeld] = useState(false);
   useEffect(() => setReadyHeld(false), [narrow]);
-
-  // The sheet takes focus when it opens and gives it back to "Options" when it closes (Done or Escape). Keyboard audit
-  // 2026-11-12 (V4A-11): it is aria-modal, so the shared modal surface also keeps Tab and Shift+Tab inside it.
-  useModalSurface(sheetOpen, { containerRef: sheet, initialFocusRef: sheet, onClose: closeSheet, returnFocusRef: optionsButton });
-  // A computer has no sheet: one left open when the page widens is closed.
-  useEffect(() => {
-    if (!narrow) setSheetOpen(false);
-  }, [narrow]);
 
   const shareLine = startPathsShareLine(sharePercent, freePlan);
   const share: ReactNode = (() => {
@@ -242,11 +230,11 @@ function StartBar(props: V4StartBarProps) {
     const words = t(catalog, shareLine.key, { ...shareLine.values, percent: NUMBER_MARK });
     const at = words.indexOf(NUMBER_MARK);
     if (at < 0) return t(catalog, shareLine.key, shareLine.values);
-    const moved = changes === 0 ? "" : reduced ? " v4Highlight" : " v4StartRoll";
+    const moved = changes === 0 ? "" : reduced ? " v4Highlight" : " ap-roll a4StartRoll";
     return (
       <>
         {words.slice(0, at)}
-        <span key={changes} className={`v4StartShareNumber${moved}`}>{sharePercent}</span>
+        <span key={changes} className={`a4StartShareNumber${moved}`}>{sharePercent}</span>
         {words.slice(at + NUMBER_MARK.length)}
       </>
     );
@@ -254,17 +242,14 @@ function StartBar(props: V4StartBarProps) {
   const deltaLine = delta === null ? null : shareDeltaLine(delta);
   // ACCESS-14 (as V4ShareChange): "+4%" keeps its sign before the number on right-to-left pages; the share itself says the new figure.
   const deltaMark = deltaLine === null ? null
-    : <span key={`${sharePercent}:${delta}`} className="v4ShareChange v4Highlight" aria-hidden="true" dir="ltr">{t(catalog, deltaLine.key, deltaLine.values)}</span>;
+    : <span key={`${sharePercent}:${delta}`} className="ap-delta a4ShareChange" aria-hidden="true" dir="ltr">{t(catalog, deltaLine.key, deltaLine.values)}</span>;
 
-  const youGetWords = pathCount === null ? t(catalog, "v4.read.youGet")
+  const youGet = pathCount === null ? t(catalog, "v4.read.youGet")
     : tPlural(catalog, level === "expert" ? "v4.start.youGetExpert" : "v4.start.youGet", pathCount, locale);
-  // Design Document v2: the line's lead ("You'll get:") is bold; the words are the catalogue's, unchanged.
-  const leadEnd = youGetWords.indexOf(":");
-  const youGet: ReactNode = leadEnd < 0 ? youGetWords : <><b>{youGetWords.slice(0, leadEnd + 1)}</b>{youGetWords.slice(leadEnd + 1)}</>;
   // The share's meter (a picture of the number beside it, so hidden from screen readers).
   const meter = sharePercent === null ? null : (
-    <span className="v4StartBarMeter" aria-hidden="true">
-      <span className="v4StartBarMeterFill" style={{ "--v4-share": `${Math.min(100, Math.max(0, sharePercent))}%` } as CSSProperties} />
+    <span className="ap-meter a4StartBarMeter" aria-hidden="true">
+      <i style={{ width: `${Math.min(100, Math.max(0, sharePercent))}%` } as CSSProperties} />
     </span>
   );
 
@@ -279,7 +264,7 @@ function StartBar(props: V4StartBarProps) {
     <button
       id={startId}
       type="button"
-      className="v4Btn v4BtnPrimary v4Cta v4StartBarStart"
+      className={pressable ? "btn cta lg a4StartBarStart" : "btn cta lg off a4StartBarStart"}
       disabled={!pressable}
       aria-busy={!helpFirst && (state === "SENDING" || state === "WRITING_WAIT" || state === "CHECKING_PLAN")}
       onClick={() => {
@@ -287,11 +272,6 @@ function StartBar(props: V4StartBarProps) {
       }}
     >
       {startWords}
-      {pressable ? (
-        <svg className="v4StartBarArrow" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M5 12h14M13 6l6 6-6 6" />
-        </svg>
-      ) : null}
     </button>
   );
 
@@ -299,7 +279,7 @@ function StartBar(props: V4StartBarProps) {
   const justLink = justAnswer.shown ? (
     <button
       type="button"
-      className="v4Link v4AskJust v4StartBarJust"
+      className="link sm ak-linkBtn a4AskJust a4StartBarJust"
       aria-disabled={justReady ? undefined : "true"}
       aria-describedby={justReady ? undefined : startId}
       onClick={() => {
@@ -310,134 +290,87 @@ function StartBar(props: V4StartBarProps) {
     </button>
   ) : null;
 
+  // The design's two choices on the slab (10-ask.js startBar): a label and a segmented row of pressed buttons each.
   const widthOptions = freePlan || widths === null ? [] : widths.options;
   const howWide = widthOptions.length > 1 ? (
-    <div className="v4StartBarWidths" role="group" aria-label={t(catalog, "v4.start.howWide")}>
-      <span className="v4StartBarLabel" aria-hidden="true">{t(catalog, "v4.start.howWide")}</span>
-      <div className="v4StartBarSeg">
+    <div className="ap-opt a4StartBarWidths">
+      <span className="sm mut" aria-hidden="true">{t(catalog, "v4.start.howWide")}</span>
+      <span className="ap-seg" role="group" aria-label={t(catalog, "v4.start.howWide")}>
         {widthOptions.map((option) => (
-          <button key={option} type="button" className="v4Chip" aria-pressed={option === width} onClick={() => onWidth(option)}>
+          <button key={option} type="button" className={option === width ? "on" : undefined} aria-pressed={option === width} onClick={() => onWidth(option)}>
             {tPlural(catalog, "v4.start.pathCount", option, locale)}
           </button>
         ))}
-      </div>
+      </span>
     </div>
   ) : null;
 
   // Owner N13: Free has no Quick look / Thorough choice (askConfig sends every Free ask as a quick look).
   const modeSwitch = freePlan ? null : (
-    <div className="v4AskMode" role="group" aria-label={t(catalog, "v4.read.modeLabel")}>
-      {DIG_MODES.map((option) => (
-        <button key={option} type="button" aria-pressed={mode === option} onClick={() => onMode(option)}>
-          {t(catalog, `v4.digMode.${option}`)}
-        </button>
-      ))}
+    <div className="ap-opt a4AskMode">
+      <span className="sm mut" aria-hidden="true">{t(catalog, "v4.read.modeLabel")}</span>
+      <span className="ap-seg" role="group" aria-label={t(catalog, "v4.read.modeLabel")}>
+        {DIG_MODES.map((option) => (
+          <button key={option} type="button" className={mode === option ? "on" : undefined} aria-pressed={mode === option} onClick={() => onMode(option)}>
+            {t(catalog, `v4.digMode.${option}`)}
+          </button>
+        ))}
+      </span>
     </div>
   );
 
+  // The design's ticked box on the slab (a real check box, hidden, with the drawn box).
   const carryOnBox = carryOnOffered ? (
-    <label className="v4StartBarCarryOn">
-      <input type="checkbox" checked={carryOn} onChange={(event) => onCarryOn(event.target.checked)} />
-      <span>{t(catalog, "v4.start.carryOn")}</span>
+    <label className={carryOn ? "chk on a4StartBarCarryOn" : "chk a4StartBarCarryOn"}>
+      <input type="checkbox" className="sr" checked={carryOn} onChange={(event) => onCarryOn(event.target.checked)} />
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      <span className="sm t2">{t(catalog, "v4.start.carryOn")}</span>
     </label>
   ) : null;
 
   const readyButton = readyNote || readyHeld ? (
-    <button type="button" className="v4Link v4StartBarReady" onClick={onReadyNote}
+    <button type="button" className="link sm ak-linkBtn a4StartBarReady" onClick={onReadyNote}
       onFocus={() => setReadyHeld(true)} onBlur={() => { if (document.hasFocus()) setReadyHeld(false); }}>
-      {t(catalog, "v4.start.readyNote")}
+      {withoutArrow(t(catalog, "v4.start.readyNote"))}
     </button>
   ) : null;
 
-  const aside = textFocused ? " v4StartBar--aside" : "";
-
-  if (!narrow) {
-    return (
-      <>
-        {above}
-        <div ref={barBox} className={`v4StartBar${aside}`}>
-          {combineLine}
-          {readyButton}
-          {publicNotice}
-          <div className="v4StartBarBody">
-            <div className="v4StartBarInfo">
-              <p className="v4StartBarGet">{youGet}</p>
-              {share === null ? null : (
-                <div className="v4StartBarShareRow">
-                  {meter}
-                  <p className="v4StartBarShare">{share}{deltaMark === null ? null : <>{" "}{deltaMark}</>}</p>
-                </div>
-              )}
-            </div>
-            <div className="v4StartBarSide">
-              {howWide === null && modeSwitch === null ? null : <div className="v4StartBarRow">{howWide}{modeSwitch}</div>}
-              <div className="v4StartBarGo">
-                {startButton}
-                {justLink}
-              </div>
-            </div>
-          </div>
-          {carryOnBox}
-        </div>
-      </>
-    );
-  }
-
-  // Phone: line 1 says the count, the mode (not on Free) and the share, joined as the page's other short lines are.
-  const lineParts: ReactNode[] = [
-    pathCount === null ? null : tPlural(catalog, "v4.start.pathCount", pathCount, locale),
-    freePlan ? null : t(catalog, `v4.digMode.${mode}`),
-    share
-  ].filter((part) => part !== null);
-  const slim = combineLine !== null;
-
+  // The redesign (10-ask.js, AskPaths): the start bar is the page's foot at every width, a dark slab that sticks to the bottom
+  // of the window: what the person gets and the share with its meter, the carry-on box, "How wide", "How deep to look" and
+  // Start, with "Just answer it" under it. The lines above it (the room and error lines) sit before it, outside its sticky box (read-f9); the combine line,
+  // "Your paths are ready" and the Free notice sit right above the slab. A focused text box puts the bar in the page.
   return (
     <>
       {above}
-      <div ref={barBox} className={`v4StartBar v4StartBar--phone${slim ? " v4StartBar--slim" : ""}${aside}`}>
-        {publicNotice}
-        {slim ? <div className="v4StartBarCombine">{combineLine}</div> : (
-          <div className="v4StartBarLine">
-            {readyButton}
-            <span className="v4StartBarLineText">
-              {lineParts.map((part, at) => <span key={at}>{at === 0 ? null : " · "}{part}</span>)}
-            </span>
-            {deltaMark}
-            <button
-              ref={optionsButton}
-              type="button"
-              className="v4Link v4StartBarOptions"
-              aria-haspopup="dialog"
-              aria-expanded={sheetOpen}
-              onClick={() => setSheetOpen(true)}
-            >
-              {t(catalog, "v4.start.options")}<span aria-hidden="true">{" ⌃"}</span>
-            </button>
+      <div ref={barBox} className={textFocused ? "ap-start a4StartBar a4StartBar--aside" : "ap-start a4StartBar"} {...(textFocused ? { "data-aside": "" } : {})}>
+        <div className="ap-startAbove">
+          {combineLine}
+          {readyButton}
+          {publicNotice}
+        </div>
+        <div className="slab ap-startIn a4StartBarBody">
+          <div className="stack g8 a4StartBarInfo">
+            <p className="b a4StartBarGet">{youGet}</p>
+            {share === null ? null : (
+              <p className="sm t2 a4StartBarShare">{meter}{share}{deltaMark}</p>
+            )}
+            {carryOnBox}
           </div>
-        )}
-        <div className="v4StartBarGo">{startButton}</div>
-      </div>
-      {sheetOpen ? (
-        // The sheet appears at once (sliding is not one of the six moves), with the 1-second highlight.
-        <div
-          ref={sheet}
-          className="v4StartSheet v4Highlight"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={`${ids}-sheet`}
-          tabIndex={-1}
-        >
-          <h2 id={`${ids}-sheet`} className="v4StartSheetTitle">{t(catalog, "v4.start.options")}</h2>
-          <p className="v4StartBarGet">{youGet}</p>
           {howWide}
           {modeSwitch}
-          {carryOnBox}
-          {justLink}
-          <button type="button" className="v4Btn v4StartSheetDone" onClick={closeSheet}>{t(catalog, "v4.start.optionsDone")}</button>
+          {startButton}
+          {/* "Just answer it" stays under Start (answers Q9, Q10): the slab's last line, at its end, so the design's columns keep
+              their widths. */}
+          {justLink === null ? null : <div className="ap-just a4StartBarGo">{justLink}</div>}
         </div>
-      ) : null}
+      </div>
     </>
   );
+}
+
+/** The design's words carry no arrows: one at the end of a catalogue line ("Your paths are ready ↓") is left out. */
+function withoutArrow(words: string): string {
+  return words.replace(/\s*[\u2190-\u21FF\u2303]\s*$/u, "");
 }
 
 /** The step-1 link or button of the NEXT job: a link to sign in when signed out (ask-d1 A), else a button. */
@@ -481,38 +414,29 @@ function NextBar(props: V4NextBarProps) {
   const barBox = useRef<HTMLDivElement>(null);
   useBarRoom(barBox, narrow);
   // ask-f3: crisis words keep Next and the link pressable, for the help screen alone, whatever greys them.
+  const nextPressable = helpFirst || !next.disabled;
   const nextButton = (
-    <NextPress press={next} className="v4Btn v4BtnPrimary v4Cta v4StartBarNext" pressable={helpFirst || !next.disabled} linkRef={next.linkRef}>
+    <NextPress press={next} className={nextPressable ? "btn lg a4StartBarNext" : "btn lg off a4StartBarNext"} pressable={nextPressable} linkRef={next.linkRef}>
       {next.label}
     </NextPress>
   );
+  const justPressable = helpFirst || justAnswer.ready;
   const justLink = justAnswer.shown ? (
-    <NextPress press={justAnswer} className="v4Link v4AskJust" pressable={helpFirst || justAnswer.ready}>
+    <NextPress press={justAnswer} className={justAnswer.href === undefined ? "link sm ak-linkBtn a4AskJust" : "link sm a4AskJust"} pressable={justPressable}>
       {justAnswer.label ?? t(catalog, "v4.ask.justAnswer")}
     </NextPress>
   ) : null;
-  const aside = textFocused ? " v4StartBar--aside" : "";
-  if (narrow) {
-    return (
-      <>
-        {above}
-        {declined}
-        <div ref={barBox} className={`v4StartBar v4StartBar--phone v4StartBar--nextPhone v4AskActions${aside}`}>
-          {publicNotice}
-          {nextButton}
-          {justLink}
-          {under}
-        </div>
-      </>
-    );
-  }
+  // The redesign (10-ask.js, Ask and AskPhone): at every width Next and "Just answer it" are one row in the page, under the
+  // level choice, with the declined line right under them, then the grey line; the late lines come after.
   return (
     <>
       {publicNotice}
-      <div ref={barBox} className={`v4StartBar v4StartBar--next v4AskActions${aside}`}>
-        {nextButton}
+      <div ref={barBox} className={`stack g12 a4StartBar a4StartBar--next a4AskActions${textFocused ? " a4StartBar--aside" : ""}`}>
+        <div className="ak-go">
+          {nextButton}
+          {justLink}
+        </div>
         {declined}
-        {justLink}
         {under}
       </div>
       {above}

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach,describe,expect,it,vi } from "vitest";
 import { setPathname } from "next/navigation";
@@ -19,6 +20,14 @@ function linkByText(document:Document,label:string): HTMLAnchorElement | undefin
     .find(link => link.textContent?.replace(/\s+/gu," ").trim() === label);
 }
 
+/*
+ * The redesign (build/app/kit.js `top`) has one top bar for the whole app. Before the session is read it shows the
+ * wordmark and nothing of an account: no synthetic identity, no role chip, nothing fetched while it renders. The
+ * sign-in pages draw their own chrome (the auth shell marks itself data-own-chrome and the bar steps back), and the
+ * debate pages, private and public, now carry the same bar as every other page (their designs' shell is "app").
+ */
+const shellCss = readFileSync(`${process.cwd()}/apps/ui/app/design/shell.css`, "utf8");
+
 describe("Support-visible global Account navigation",() => {
   const fetchMock = vi.fn();
 
@@ -27,39 +36,34 @@ describe("Support-visible global Account navigation",() => {
     vi.stubGlobal("fetch",fetchMock);
   });
 
-  it("retains new-debate navigation and removes synthetic identity",() => {
+  it("shows the wordmark and no synthetic identity before the session is read",() => {
     const document = render("/");
-    expect(linkByText(document,"+ New debate")?.getAttribute("href")).toBe("/new");
+    expect(document.querySelectorAll("header.topbar").length).toBe(1);
+    expect(document.querySelector("header.topbar a.brand")).not.toBeNull();
     expect(document.querySelector(".roleChip")).toBeNull();
-    // Design Document v2 (screen 3a): the bar ends with a round gear to the settings. The stylesheet
-    // shows it only beside the account menu, so a signed-out visitor is not offered settings.
-    const gear = document.querySelector<HTMLAnchorElement>('a[aria-label="Settings"]');
-    expect(gear?.getAttribute("href")).toBe("/settings");
-    expect(gear?.classList.contains("topBarGear")).toBe(true);
-    expect(document.querySelectorAll('a[href="/settings"]').length).toBe(1);
+    expect(document.querySelector("button.av")).toBeNull();
+    expect(linkByText(document,"Log in")).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each(["/login","/sign-up","/verify-email","/enroll-mfa"])(
-    "retains the minimal auth top bar on %s",
+    "offers no account controls on %s, and steps back for the page's own chrome",
     pathname => {
       const document = render(pathname);
 
-      expect(document.querySelector(".authTopBar")).not.toBeNull();
-      expect(document.querySelector(".topBar")).toBeNull();
-      expect(linkByText(document,"Account")).toBeUndefined();
-      expect(linkByText(document,"+ New debate")).toBeUndefined();
+      expect(document.querySelector("button.av")).toBeNull();
       expect(document.querySelector(".roleChip")).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
+      expect(shellCss).toMatch(/\.appShell:has\(\[data-own-chrome\]\) > \.topbar,\s*\.appShell:has\(\[data-own-chrome\]\) > \.footl\{display:none\}/u);
     }
   );
 
   it.each(["/debate/11111111-1111-4111-8111-111111111111","/public/debate/11111111-1111-4111-8111-111111111111"])(
-    "continues suppressing the global bar on %s",
+    "draws the one bar on %s too",
     pathname => {
       const document = render(pathname);
 
-      expect(document.body.innerHTML).toBe("");
+      expect(document.querySelectorAll("header.topbar").length).toBe(1);
       expect(fetchMock).not.toHaveBeenCalled();
     }
   );

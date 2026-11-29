@@ -36,8 +36,6 @@ vi.mock("@/lib/serverApi", async (importOriginal) => ({
 }));
 // journey-f19 (review F8): a signed-in visitor has a quota to show, but a public page's note never shows it nor reads it.
 vi.mock("@/lib/billing/usage", () => ({ readBillingUsage: mocks.readBillingUsage }));
-// ask-d6 A: the V4 header's account button reads the session; its own test is v4-header-account.
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const V4 = v4English as Record<string, string>;
@@ -96,8 +94,8 @@ describe("a debate that cannot be shown", () => {
     const page = await mount(element);
     const note = page.querySelector("[data-public-note=could-not-load]")!;
     expect(note.querySelector("[role=status]")!.textContent).toBe("We couldn't load this debate just now.");
-    expect(page.querySelector(".v4Hdr")).not.toBeNull();
-    expect(page.querySelector(".v4HdrQuotaCircle, .v4HdrQuotaHold")).toBeNull();
+    // The redesign: the site's one top bar is the layout's; the note marks its page so the bar shows no quota ring.
+    expect(page.querySelector(".main.narrow[data-no-quota]")?.contains(note)).toBe(true);
     expect(mocks.readBillingUsage).not.toHaveBeenCalled();
     const retry = [...note.querySelectorAll("button")].find((button) => button.textContent === V4["v4.common.retry"])!;
     await act(async () => { retry.click(); });
@@ -114,8 +112,9 @@ describe("a debate that cannot be shown", () => {
     const page = new DOMParser().parseFromString(html, "text/html");
     const note = page.querySelector(`[data-public-note=${kind}]`)!;
     expect(note.querySelector("[role=status]")!.textContent).toBe(line);
-    expect(page.querySelector("header.v4Hdr a.v4HdrBrand")!.getAttribute("href")).toBe("/v4");
-    const ways = [...note.querySelectorAll(".v4PubNoteWays a")].map((link) => [link.textContent, link.getAttribute("href")]);
+    // The redesign: the note is the statement card in the page's column under the site's bar (the layout's), its ways on its buttons.
+    expect(page.querySelector(".main.narrow[data-no-quota]")?.contains(note)).toBe(true);
+    const ways = [...note.querySelectorAll(".saysA a")].map((link) => [link.textContent, link.getAttribute("href")]);
     expect(ways).toEqual([["See other public debates", "/?tab=public"], ["Ask your own question", "/v4"]]);
     expect(page.querySelector('meta[name="robots"]')!.getAttribute("content")).toBe("noindex");
     // Nothing of the debate is shown.
@@ -131,7 +130,7 @@ describe("a debate that cannot be shown", () => {
     const html = renderToStaticMarkup((await pageFor(failure)).element);
     const page = new DOMParser().parseFromString(html, "text/html");
     const note = page.querySelector(`[data-public-note=${kind}]`)!;
-    const ways = [...note.querySelectorAll(".v4PubNoteWays a")].map((link) => [link.textContent, link.getAttribute("href")]);
+    const ways = [...note.querySelectorAll(".saysA a")].map((link) => [link.textContent, link.getAttribute("href")]);
     expect(ways).toEqual([["Ask your own question", "/v4"]]);
     expect(html).not.toContain("/?tab=public");
   });
@@ -188,7 +187,7 @@ describe("W2L-4 (RC-3, the checks of the last fixes): Try again while the page a
       return <><CouldNotLoadRetry catalog={V4} /><Suspense fallback={<p data-fallback="">…</p>}>{asked ? <Read /> : null}</Suspense></>;
     }
     const page = await mount(<Page />);
-    const retry = page.querySelector<HTMLButtonElement>(".v4PubRetry")!;
+    const retry = page.querySelector<HTMLButtonElement>("[data-public-retry]")!;
     expect(retry.textContent).toBe(V4["v4.common.retry"]);
     retry.focus();
     await act(async () => { retry.click(); });
@@ -216,13 +215,14 @@ describe("while a public debate loads", () => {
     const outline = page.querySelector("[data-public-loading]")!;
     expect(outline.getAttribute("aria-busy")).toBe("true");
     expect(outline.textContent).toBe("");
-    expect(outline.querySelector(".v4PubSkelHeader")).not.toBeNull();
-    expect(outline.querySelectorAll(".v4PubSkelTitle").length).toBeGreaterThan(0);
-    expect(outline.querySelectorAll(".v4PubSkelCard")).toHaveLength(1);
-    expect(outline.querySelectorAll(".v4PubSkelRow")).toHaveLength(3);
+    // The redesign: the design's grey bars (.sk) for the title, the answer's well and three path cards; the bar is the layout's.
+    expect(outline.querySelector(".pd-skHead .sk")).not.toBeNull();
+    expect(outline.querySelectorAll(".pd-skAnswer")).toHaveLength(1);
+    expect(outline.querySelectorAll(".pd-skRow")).toHaveLength(3);
     expect(outline.querySelector("[role=progressbar], svg, img")).toBeNull();
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/public/debate/[id]/public-lane.css"), "utf8");
-    const skeleton = css.split("\n").filter((line) => line.includes(".v4PubSkel")).join("\n");
+    const css = [readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/18-public-help.css"), "utf8"),
+      readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8")].join("\n");
+    const skeleton = [...css.matchAll(/[^{}]*\.(?:sk|pd-sk[A-Za-z]*)\b[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0]).join("\n");
     expect(skeleton.length).toBeGreaterThan(0);
     expect(skeleton).not.toMatch(/animation|transition|@keyframes/u);
   });

@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Verejná debata · autor: {author} · zverejnené {date}",
   "public.badges.heading": "Odznaky",
   "public.residualObjections.heading": "Pretrvávajúce námietky",
   "public.overview.verdictUnavailable": "VERDIKT NIE JE K DISPOZÍCII",
@@ -305,5 +304,6 @@
   "public.moderation.place.SNAPSHOT": "V samotnej debate, na mieste {pointer}",
   "public.moderation.place.UPDATE": "V príspevku, na mieste {pointer}",
   "public.moderation.place.REPORT": "V správe, na mieste {pointer}",
-  "public.moderation.routes": "Ak chcete toto rozhodnutie napadnúť, odpovedzte na náš e-mail alebo napíšte na office@dezbatere.ro do šiestich mesiacov: posúdi ho človek, ktorý sa na rozhodnutí nepodieľal. Môžete sa obrátiť aj na certifikovaný orgán mimosúdneho riešenia sporov alebo na súd."
+  "public.moderation.routes": "Ak chcete toto rozhodnutie napadnúť, odpovedzte na náš e-mail alebo napíšte na office@dezbatere.ro do šiestich mesiacov: posúdi ho človek, ktorý sa na rozhodnutí nepodieľal. Môžete sa obrátiť aj na certifikovaný orgán mimosúdneho riešenia sporov alebo na súd.",
+  "public.header.byline": "Verejná debata, autor: {author}, zverejnené {date}"
 }

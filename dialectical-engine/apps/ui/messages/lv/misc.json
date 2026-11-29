@@ -112,5 +112,13 @@
   "misc.scoring.unavailable": "Vērtēšanas saskarne nav pieejama.",
   "misc.answerHonesty.allGraphItems.zero": "Visu {count} grafa elementu stāvoklis: {state}",
   "misc.answerHonesty.executedLedgerEntries.zero": "{count} izpildītu žurnāla ierakstu.",
-  "misc.answerHonesty.modelAttemptsConsumed.zero": "Izmantoto modeļa mēģinājumu skaits: {count}"
+  "misc.answerHonesty.modelAttemptsConsumed.zero": "Izmantoto modeļa mēģinājumu skaits: {count}",
+  "misc.staff.onThisPage": "Šajā lapā",
+  "misc.staff.yourAccess": "Jūsu piekļuve",
+  "misc.staff.whoMayBuy": "Kas drīkst pirkt",
+  "misc.staff.openBelow": "Atvērts zemāk",
+  "misc.staff.queue": "Gaidošie pieprasījumi, vecākie vispirms",
+  "misc.staff.auditEvent": "Notikums",
+  "misc.staff.auditWhen": "Kad",
+  "misc.staff.auditNotification": "Paziņojums"
 }

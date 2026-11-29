@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Annat svar…",
   "newDebate.askText.otherLabel": "Eget extra förtydligande",
   "newDebate.askText.matters": "Om svaren pekar åt olika håll är det viktigast för mig: {matters}",
-  "newDebate.freePublicNotice": "Med det kostnadsfria abonnemanget är din fråga och dess debatt offentliga. Ta inte med personuppgifter."
+  "newDebate.freePublicNotice": "Med det kostnadsfria abonnemanget är din fråga och dess debatt offentliga. Ta inte med personuppgifter.",
+  "newDebate.redirectingToLogIn": "Öppnar inloggningen…",
+  "newDebate.continueToLogIn": "Fortsätt till inloggning"
 }

@@ -126,12 +126,13 @@ describe("Turn 5 reference drawer", () => {
     expect(container.querySelector('[role="dialog"][aria-label="Argument detail"][data-drawer-panel]')).not.toBeNull();
     expect(container.querySelector("[data-drawer-scrim]")).not.toBeNull();
     expect(container.textContent).toContain(debateNode.claim);
-    expect(container.textContent).toContain("WAY OF KNOWING · REASONING");
+    // The redesign (15-classic pointDrawer) names the way of knowing as a plain tag beside the side and the model.
+    expect(container.querySelector("[data-drawer-way-of-knowing]")?.textContent).toBe("Reasoning");
   });
 
   it.each([
-    ["agree", "REVIEW AGREED BY:"],
-    ["dispute", "REVIEW DISPUTED BY:"]
+    ["agree", "Second opinion: agrees"],
+    ["dispute", "Second opinion: disagrees"]
   ] as const)("renders the full %s review line with the recorded reviewer", async (outcome, label) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const container = await renderDrawer(scoredNode(outcome));
@@ -147,24 +148,27 @@ describe("Turn 5 reference drawer", () => {
     const container = await renderDrawer(scoredNode(null));
 
     expect(container.querySelector('[data-node-review="absent"]')).not.toBeNull();
-    expect(container.textContent).not.toContain("REVIEW AGREED BY:");
-    expect(container.textContent).not.toContain("REVIEW DISPUTED BY:");
+    expect(container.textContent).not.toContain("Second opinion: agrees");
+    expect(container.textContent).not.toContain("Second opinion: disagrees");
   });
 
-  it("renders exactly six positional key/value rows with non-empty live values", async () => {
+  it("renders exactly five positional key/value rows with non-empty live values, and no score about the debate", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const container = await renderDrawer(scoredNode());
     const rows = [...container.querySelectorAll<HTMLElement>("[data-drawer-section-row]")];
+    // The redesign shows no numbers about the debate: the base score and the final strength rows are gone, the
+    // checks stay, under "How this point was checked".
     const expectedKeys = [
-      "BASE SCORE",
-      "FINAL STRENGTH",
-      "REPLAY",
-      "RESTATEMENT",
-      "DEFEATERS",
-      "JUDGE DISAGREEMENT"
+      "Way of knowing",
+      "Replay",
+      "Restatement",
+      "Defeaters",
+      "Judge disagreement"
     ];
 
-    expect(rows).toHaveLength(6);
+    expect(container.textContent).toContain("How this point was checked");
+    expect(container.textContent).not.toMatch(/base score|final strength/i);
+    expect(rows).toHaveLength(5);
     expectedKeys.forEach((expectedKey, index) => {
       const key = rows[index]!.querySelector<HTMLElement>("[data-drawer-section-key]");
       const value = rows[index]!.querySelector<HTMLElement>("[data-drawer-section-value]");

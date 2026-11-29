@@ -306,5 +306,6 @@
   "runFailure.SET_ASIDE": "Seda väitlust ei õnnestunud meie poolel tehtud uuenduse tõttu lõpuni viia. See ei kulutanud teie kvooti. Palun esitage oma küsimus uuesti.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "See väitlus maksaks rohkem, kui see sait ühe väitluse jaoks lubab.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinaator lükkas taotluse tagasi: ühe väitluse ülesande jaoks pole praegu ühtegi kättesaadavat tehisintellektimudelit. Proovige hiljem uuesti.",
-  "debateChrome.condition.backupModelUsed": "Kui kavandatud tehisintellektimudelit ei saanud kasutada, asendas selle teine"
+  "debateChrome.condition.backupModelUsed": "Kui kavandatud tehisintellektimudelit ei saanud kasutada, asendas selle teine",
+  "debateChrome.aiNoticeLine": "Kõik selles väitluses, argumendid, hinnangud, hinded ja otsus, on loodud tehisintellektimudelitega, masinloetavalt märgistatud ning võivad olla ebatäpsed. See ei ole meditsiini-, psühholoogia-, õigus-, finants- ega muu kutsealane nõuanne."
 }

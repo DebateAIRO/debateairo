@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "Unisci",
   "v4.digPaths.keepApart": "Tienili separati",
   "v4.digPaths.full": "Un approfondimento esamina fino a 7 percorsi. Unisci due delle tue scelte, oppure rimuovine una.",
-  "v4.digPaths.ownTooLong": "Il tuo punto di vista è troppo lungo per un percorso. Non superare i 1.000 caratteri."
+  "v4.digPaths.ownTooLong": "Il tuo punto di vista è troppo lungo per un percorso. Non superare i 1.000 caratteri.",
+  "v4.report.onThisPage": "In questa pagina",
+  "v4.report.asideLabel": "Questo rapporto",
+  "v4.investigation.versionWrittenLine": "Versione {n}, scritta il {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Fino al {percent}% della quota di oggi. Puoi comunque completare il tuo rapporto.",
+  "v4.dig.shareLine.PERSON_WEEK": "Fino al {percent}% della quota di questa settimana. Puoi comunque completare il tuo rapporto.",
+  "v4.dig.shareLine.PERSON_MONTH": "Fino al {percent}% della quota di questo mese. Puoi comunque completare il tuo rapporto.",
+  "v4.public.ownKnowledge": "Dalla conoscenza propria dei modelli di IA, verificato da un secondo modello di IA",
+  "v4.public.signedOut.logIn": "Accedi",
+  "v4.public.source.opens": "Si apre in una nuova scheda",
+  "v4.public.openQuestions": "Domande aperte"
 }

@@ -16,6 +16,8 @@ import { SecurityEnrollment } from './SecurityEnrollment';
 import { clearStoredSupportConversation } from '../support/conversation';
 import { useFormAnnouncer } from './InlineFieldMessage';
 import { useDeadlineWarning, useStepFocus } from './timedStep';
+import { AuthAlert, RouteRow, Ways, questionAndAction } from './AuthParts';
+import { I } from '@/components/ui/kit';
 /** The password-reset link's name in the reader's language, served by the layout of /recover; English when none was served. */
 function PasswordResetLinkText() {
     const served = useMfaRecoveryCatalog()[PASSWORD_RESET_LINK_KEY];
@@ -140,12 +142,15 @@ export function RecoveryFlow({ catalog, locale, client = contractClient, onAuthe
         }
     }
     const invalid = (field: 'email' | 'code') => error !== null && errorField === field;
-    return <AuthShell eyebrow={t(catalog, "auth.login.recoveryAccess")} title={t(catalog, "auth.recovery.title")} description={t(catalog, "auth.recovery.description")} focusTitle={moved} footer={!proof&&!token?<p><a href="/reset-password"><PasswordResetLinkText/></a> · <KnownPasswordRecoveryLink/></p>:null}>
+    /* "No saved recovery code? Ask for help": the question as text, the way as a link (30-auth.js Recover). */
+    const [askQuestion, askAction] = questionAndAction(t(catalog, 'auth.recoveryHelp.askLink'), locale);
+    const askForHelp = <p className="sm t2">{askQuestion ? <>{askQuestion} </> : null}<a className="link" href="/recover/help" aria-label={askQuestion ? t(catalog, 'auth.recoveryHelp.askLink') : undefined}>{askAction}</a></p>;
+    return <AuthShell eyebrow={t(catalog, "auth.login.recoveryAccess")} say={t(catalog, "auth.signUp.title")} icon="key" title={t(catalog, "auth.recovery.title")} description={t(catalog, "auth.recovery.description")} focusTitle={moved} footer={null}>
  {announcer.region}
- {error ? <div className="authAlert" id="recover-error" role="alert">{error}</div> : null}
+ {error ? <AuthAlert id="recover-error">{error}</AuthAlert> : null}
  {/* Always mounted, so the expiry is announced as a change; focus lands here when the proof runs out. */}
- <div ref={expiredMessage} tabIndex={-1} className={expired ? 'authAlert' : 'srOnly'} role="alert">{expired ? t(catalog, "auth.recovery.restart") : null}</div>
- {warning ? <p className="authFinePrint">{t(catalog, 'auth.security.expiresSoon')}</p> : null}
+ <div ref={expiredMessage} tabIndex={-1} className={expired ? 'note bad' : 'srOnly'} role="alert">{expired ? <><I.warn/><p>{t(catalog, "auth.recovery.restart")}</p></> : null}</div>
+ {warning ? <div className="note ask"><I.clock/><div><p className="b">{t(catalog, 'auth.security.expiresSoon')}</p></div></div> : null}
  {proof ? ready ? <SecurityEnrollment catalog={catalog} client={client} authority={{ kind: 'recovery', token: proof.recovery_capability, expiresAt: proof.expires_at, availableMethods: proof.available_methods, totpUnavailableReason: proof.totp_unavailable_reason }} onAuthenticated={() => {
                 setProof(null);
                 onAuthenticated();
@@ -154,12 +159,13 @@ export function RecoveryFlow({ catalog, locale, client = contractClient, onAuthe
                 setReady(false);
                 expiryFocus.current = true;
                 setExpired(true);
-            }}/> : <OnboardingEvidence catalog={catalog} locale={locale} client={client} authority={{ kind: 'recovery', token: proof.recovery_capability }} onReady={() => setReady(true)}/> : token ? <><form className="authForm" method="post" action="/recover" noValidate onSubmit={e => {
+            }}/> : <OnboardingEvidence catalog={catalog} locale={locale} client={client} authority={{ kind: 'recovery', token: proof.recovery_capability }} onReady={() => setReady(true)}/> : token ? <div className="stack g16"><form className="stack g16 authForm" method="post" action="/recover" noValidate onSubmit={e => {
                 e.preventDefault();
                 void prove(e.currentTarget);
-            }}><div className="authField"><label htmlFor="recover-code">{t(catalog, "auth.login.recoveryCodeLabel")}</label><input className="authRecoveryInput" id="recover-code" name="code" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} disabled={busy} aria-invalid={invalid('code')} aria-describedby={invalid('code') ? 'recover-error' : undefined}/></div><button type="submit" className="authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form><p className="authFinePrint"><a href="/recover/help">{t(catalog, 'auth.recoveryHelp.askLink')}</a></p></> : sent ? <p className="authFinePrint" role="status">{t(catalog, "auth.recovery.sent")}</p> : <><form className="authForm" method="post" action="/recover" noValidate onSubmit={e => {
+            }}><div className={invalid('code') ? "field bad authField" : "field authField"}><label className="label" htmlFor="recover-code">{t(catalog, "auth.login.recoveryCodeLabel")}</label><input className="input authRecoveryInput" id="recover-code" name="code" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} disabled={busy} aria-invalid={invalid('code')} aria-describedby={invalid('code') ? 'recover-error' : undefined}/></div><button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>{askForHelp}</div> : sent ? <p className="t2 authFinePrint" role="status">{t(catalog, "auth.recovery.sent")}</p> : <div className="stack g16"><form className="stack g16 authForm" method="post" action="/recover" noValidate onSubmit={e => {
                 e.preventDefault();
                 void start(e.currentTarget);
-            }}><div className="authField"><label htmlFor="recover-email">{t(catalog, "auth.email")}</label><input id="recover-email" name="email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} aria-invalid={invalid('email')} aria-describedby={invalid('email') ? 'recover-error' : undefined}/></div><button type="submit" className="authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form><p className="authFinePrint"><a href="/recover/help">{t(catalog, 'auth.recoveryHelp.askLink')}</a></p></>}
+            }}><div className={invalid('email') ? "field bad authField" : "field authField"}><label className="label" htmlFor="recover-email">{t(catalog, "auth.email")}</label><input className="input" id="recover-email" name="email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} aria-invalid={invalid('email')} aria-describedby={invalid('email') ? 'recover-error' : undefined}/></div><button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>{askForHelp}</div>}
+ {!proof && !token ? <Ways><RouteRow href="/reset-password" text={<PasswordResetLinkText/>}/><KnownPasswordRecoveryLink/></Ways> : null}
  </AuthShell>;
 }

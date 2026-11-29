@@ -299,5 +299,6 @@
   "runFailure.SET_ASIDE": "저희 쪽 사이트 업데이트로 이 토론을 끝내지 못했습니다. 이 토론은 할당량에 포함되지 않았습니다. 질문을 다시 해 주세요.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "이 토론은 이 사이트가 토론 한 건에 허용하는 비용을 넘게 됩니다.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "조정자가 요청을 거부했습니다. 토론의 작업 중 하나에 지금 연결할 수 있는 AI 모델이 없습니다. 나중에 다시 시도하세요.",
-  "debateChrome.condition.backupModelUsed": "계획된 AI 모델을 사용할 수 없었던 곳에서는 다른 모델이 대신했습니다"
+  "debateChrome.condition.backupModelUsed": "계획된 AI 모델을 사용할 수 없었던 곳에서는 다른 모델이 대신했습니다",
+  "debateChrome.aiNoticeLine": "이 토론의 논거, 검토, 점수, 판정은 모두 AI 모델이 생성하고 기계 판독 가능 표시가 있으며 부정확할 수 있습니다. 이는 의료, 심리, 법률, 금융 또는 그 밖의 전문적 자문이 아닙니다."
 }

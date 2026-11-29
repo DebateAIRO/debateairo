@@ -299,5 +299,6 @@
   "runFailure.SET_ASIDE": "Debat ini tidak dapat diselesaikan karena ada pembaruan di pihak kami. Debat ini tidak mengurangi kuota Anda. Silakan ajukan pertanyaan Anda lagi.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Debat ini akan memakan biaya lebih besar daripada yang diizinkan situs ini untuk satu debat.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinator menolak permintaan tersebut: salah satu tugas debat tidak memiliki model AI yang dapat dijangkau saat ini. Coba lagi nanti.",
-  "debateChrome.condition.backupModelUsed": "Jika model AI yang direncanakan tidak dapat digunakan, model lain menggantikannya"
+  "debateChrome.condition.backupModelUsed": "Jika model AI yang direncanakan tidak dapat digunakan, model lain menggantikannya",
+  "debateChrome.aiNoticeLine": "Semua isi debat ini, yaitu argumen, tinjauan, skor, dan putusan, dihasilkan oleh model AI, diberi penanda yang dapat dibaca mesin, dan mungkin tidak akurat. Ini bukan nasihat medis, psikologis, hukum, atau keuangan, maupun nasihat profesional lainnya."
 }

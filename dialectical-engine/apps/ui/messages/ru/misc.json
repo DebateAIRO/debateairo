@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} выполненные записи журнала.",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} выполненных записей журнала.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "Использовано {count} попытки модели",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "Использовано {count} попыток модели"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "Использовано {count} попыток модели",
+  "misc.staff.onThisPage": "На этой странице",
+  "misc.staff.yourAccess": "Ваш доступ",
+  "misc.staff.whoMayBuy": "Кто может покупать",
+  "misc.staff.openBelow": "Открыто ниже",
+  "misc.staff.queue": "Ожидающие запросы, сначала самые старые",
+  "misc.staff.auditEvent": "Событие",
+  "misc.staff.auditWhen": "Когда",
+  "misc.staff.auditNotification": "Уведомление"
 }

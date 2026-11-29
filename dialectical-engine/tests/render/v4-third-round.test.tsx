@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  *    the first screen's link to it becomes "All my questions" (both the owner's words).
  * And, not one of the owner's answers: V4Header takes an optional onBrandClick, called when the brand link is pressed (the
  * start-step session asked for it and will pass it); without it the brand is the plain link to /v4 it always was.
+ * The redesign: the brand is the app's one top bar's (components/TopBar.tsx, above every page); V4Header hands the page's
+ * handler to the bar (useTopBarLeaveGuard), so these press the bar's brand under a V4Header. Signed in, it leads to /v4.
  * Made-up texts only.
  */
 vi.mock("@/lib/api", () => ({
@@ -41,6 +43,7 @@ vi.mock("@/lib/v4/mapShelf", async (original) => ({
 
 import { DocumentTitle } from "../../apps/ui/components/DocumentTitle.js";
 import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { V4MapShelf } from "../../apps/ui/components/v4/V4MapShelf.js";
 
@@ -91,7 +94,7 @@ describe("the third round: the page behind 'My questions' is called 'My question
       />
     );
     expect(shelf.querySelector("h2")!.textContent).toBe("My questions");
-    const all = shelf.querySelector<HTMLAnchorElement>(".v4ShelfAll")!;
+    const all = shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")!;
     expect(all.textContent).toBe("All my questions");
     expect(all.getAttribute("href")).toBe("/v4?maps=all");
     expect(shelf.textContent).not.toMatch(/\b(?:Your|All my) maps\b/u);
@@ -110,9 +113,12 @@ describe("V4Header's optional onBrandClick (asked for by the start-step session,
   async function pressBrand(onBrandClick?: (event: MouseEvent<HTMLAnchorElement>) => void): Promise<boolean> {
     window.history.replaceState(null, "", "/v4/debate/made-up");
     const page = await mount(
-      <V4Header catalog={CATALOG} showQuota={false} session="OUT" {...(onBrandClick === undefined ? {} : { onBrandClick })} />
+      <>
+        <TopBar sessionHint="IN" />
+        <V4Header catalog={CATALOG} showQuota={false} session="OUT" {...(onBrandClick === undefined ? {} : { onBrandClick })} />
+      </>
     );
-    const brand = page.querySelector<HTMLAnchorElement>("a.v4HdrBrand")!;
+    const brand = page.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
     expect(brand.getAttribute("href")).toBe("/v4");
     prevented.length = 0;
     document.addEventListener("click", settleClick);

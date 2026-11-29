@@ -9,7 +9,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  * follow-up 4, review F1). Each variant reads only its own sentence.
  */
 const VARIANT_KEYS = {
-  strip: "home.aiStrip",
+  // the design's wording (kit.js aiNote): the same sentence without the long dash, in every language
+  strip: "home.landing.aiNote",
   pill: "home.aiPill",
   block: "home.aiBlock"
 } as const;
@@ -23,14 +24,20 @@ export function AiNotice({
 }) {
   const copy = body ?? t(catalog, VARIANT_KEYS[variant]);
   return (
+    // The design's AI line (build/app/kit.js aiNote): the small "AI" badge, the sentence and its link. The block keeps its
+    // heading, as the page that shows it (the AI transparency page) has it in its design.
     <section className={`aiNotice aiNotice--${variant}`} aria-label={t(catalog, variant === "block" ? "chrome.aiTransparency" : "home.aiDisclosure")}>
-      {variant === "block" ? <h2>{t(catalog, "home.aiTransparency")}</h2> : <span className="aiNoticeBadge" aria-hidden="true">AI</span>}
-      <p>
-        {copy}
-        {variant === "strip" || variant === "block" ? <>{" "}<a
-          href="/ai-transparency" target="_blank" rel="noopener noreferrer"
-          aria-label={t(catalog, "home.aiLinkLabel")}
-        >{t(catalog, "home.aiLink")}</a></> : null}
+      {variant === "block" ? <h2 className="h-sec">{t(catalog, "home.aiTransparency")}</h2> : null}
+      <p className="ainote">
+        {variant === "block" ? null : <span className="aiBadge" aria-hidden="true">AI</span>}
+        <span>
+          {copy}
+          {variant === "strip" || variant === "block" ? <>{" "}<a
+            className="link"
+            href="/ai-transparency" target="_blank" rel="noopener noreferrer"
+            aria-label={t(catalog, "home.aiLinkLabel")}
+          >{t(catalog, "home.aiLink")}</a></> : null}
+        </span>
       </p>
     </section>
   );
@@ -45,10 +52,9 @@ export function AiNotice({
 export function AiBanner({ catalog }: { catalog?: MessageCatalog }) {
   return (
     <section className="aiNotice aiNotice--banner" aria-label={t(catalog, "support.aiDisclosure")}>
-      <span className="aiNoticeBadge" aria-hidden="true">AI</span>
-      <p>
-        <strong>{t(catalog, "support.bannerLead")}</strong>{" "}
-        {t(catalog, "support.aiBanner")}
+      <p className="ainote">
+        <span className="aiBadge" aria-hidden="true">AI</span>
+        <span><strong className="b">{t(catalog, "support.bannerLead")}</strong>{" "}{t(catalog, "support.aiBanner")}</span>
       </p>
     </section>
   );

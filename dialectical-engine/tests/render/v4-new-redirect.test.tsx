@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * to `/v4`, a topic handed in by a link going along (`/v4?topic=…`, the first one, cut at 4000 like the ask page's own
  * cut); "Open in the classic view" leaves the ask page; old debates' classic pages still open, and the header can still
  * offer a classic view when a page hands it one (the map and report pages hand none).
+ * The redesign: the account menu is the app's one top bar's (components/TopBar.tsx, above every page, kit.accountMenu),
+ * which offers no classic view. No page handed the header a classic address before the redesign either (V4Header's
+ * classicHref had no caller), so the row that pinned the header's own classic item is gone; an old debate's classic page
+ * still opens at its own address (the last row).
  */
 const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT" }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: string) => ReactNode }) => children(gate.session) }));
@@ -45,7 +49,7 @@ import NewDebatePage from "../../apps/ui/app/new/page.js";
 import V4AskPage from "../../apps/ui/app/v4/page.js";
 import DebatePage from "../../apps/ui/app/debate/[id]/page.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
-import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { readNotFoundCalls, readRedirects, resetNotFoundCalls, resetRedirects } from "./stubs/next-navigation.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,6 +57,7 @@ import { readNotFoundCalls, readRedirects, resetNotFoundCalls, resetRedirects } 
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const CATALOG = messages("v4");
 const CLASSIC = CATALOG["v4.common.classicView"]!;
+const CHROME = messages("chrome");
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 
 let root: Root | null = null;
@@ -71,9 +76,9 @@ async function mount(element: React.ReactElement): Promise<HTMLDivElement> {
   return host;
 }
 
-/** Opens the header's round account button and returns the menu's items. */
+/** Opens the top bar's round account button and returns the menu's items. */
 async function menuItems(page: HTMLElement): Promise<HTMLElement[]> {
-  const button = page.querySelector<HTMLButtonElement>(".v4HdrAccountButton");
+  const button = page.querySelector<HTMLButtonElement>("header.topbar button.av");
   expect(button).not.toBeNull();
   await act(async () => button!.click());
   const menu = document.querySelector<HTMLElement>("[role=menu]");
@@ -138,20 +143,25 @@ describe("the ask page starts with the words /new carried", () => {
     const url = new URL(address!, "https://ask.example.invalid");
     expect(url.pathname).toBe("/v4");
     expect(url.searchParams.getAll("topic")).toHaveLength(1);
-    const element = await V4AskPage({ searchParams: Promise.resolve({ topic: url.searchParams.get("topic")! }) });
-    expect((element.props as { initialQuestion?: unknown }).initialQuestion).toBe(expected);
+    const page = await V4AskPage({ searchParams: Promise.resolve({ topic: url.searchParams.get("topic")! }) });
+    // The page is the ask client, then the help widget beside it (95-help-widget.js).
+    const [element] = (page.props as { children: readonly { props: { initialQuestion?: unknown } }[] }).children;
+    expect(element!.props.initialQuestion).toBe(expected);
   });
 });
 
 describe("Open in the classic view leaves the ask page", () => {
   it("the ask page's account menu has no classic view, and nothing on the page links to it", async () => {
     const page = await mount(
-      <V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={messages("newDebate")} billingCatalog={{}}
-        locale="en" crisisCountryHint={null} initialQuestion="Should the city fund the tram line?" initialLevel="plain" />
+      <>
+        <TopBar sessionHint="IN" />
+        <V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={messages("newDebate")} billingCatalog={{}}
+          locale="en" crisisCountryHint={null} initialQuestion="Should the city fund the tram line?" initialLevel="plain" />
+      </>
     );
     const items = await menuItems(page);
-    // The menu is the real one, open (Sign out is in it), and it holds no classic view.
-    expect(items.map((item) => item.textContent)).toContain(CATALOG["v4.header.menu.signOut"]);
+    // The menu is the real one, open (Log out is in it), and it holds no classic view.
+    expect(items.map((item) => item.textContent)).toContain(CHROME["chrome.logout"]);
     expect(items.map((item) => item.textContent)).not.toContain(CLASSIC);
     expect(document.querySelector("[data-v4-menu=classic]")).toBeNull();
     const links = [...document.querySelectorAll<HTMLAnchorElement>("a")];
@@ -162,12 +172,6 @@ describe("Open in the classic view leaves the ask page", () => {
 });
 
 describe("old debates keep their classic view", () => {
-  it("the same header, handed a debate's classic address, still offers it in its menu", async () => {
-    const page = await mount(<V4Header catalog={CATALOG} readingLevel="plain" classicHref={`/debate/${RUN_ID}`} session="IN" />);
-    const classic = (await menuItems(page)).filter((item) => item.textContent === CLASSIC);
-    expect(classic.map((item) => item.getAttribute("href"))).toEqual([`/debate/${RUN_ID}`]);
-  });
-
   it("an old debate's classic page still opens: no redirect, no not-found", async () => {
     const element = await DebatePage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({ starting: "1" }) });
     expect(element).not.toBeNull();

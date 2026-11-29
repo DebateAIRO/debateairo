@@ -86,7 +86,7 @@ describe("the updated-Terms screen's first focus", () => {
     expect(document.activeElement).toBe(heading());
     expect(heading().getAttribute("tabindex")).toBe("-1");
     // The heading is not a Tab stop of its own: the first control follows it.
-    const first = document.querySelector<HTMLElement>(".screenInner button:not([disabled]), .screenInner a[href]");
+    const first = document.querySelector<HTMLElement>('[data-screen="legal-gate"] button:not([disabled]), [data-screen="legal-gate"] a[href]');
     expect(first?.textContent).toBe(newDebateEnglish["newDebate.legalGate.readTerms"]);
   });
 

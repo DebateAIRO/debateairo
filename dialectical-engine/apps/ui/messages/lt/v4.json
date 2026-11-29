@@ -1057,5 +1057,15 @@
   "v4.digPaths.overlapCombine": "Sujungti",
   "v4.digPaths.keepApart": "Palikti atskirai",
   "v4.digPaths.full": "Gilinimasis apima iki 7 krypčių. Sujunkite du savo pasirinkimus arba vieną pašalinkite.",
-  "v4.digPaths.ownTooLong": "Jūsų požiūris per ilgas, kad taptų kryptimi. Neviršykite 1 000 simbolių."
+  "v4.digPaths.ownTooLong": "Jūsų požiūris per ilgas, kad taptų kryptimi. Neviršykite 1 000 simbolių.",
+  "v4.report.onThisPage": "Šiame puslapyje",
+  "v4.report.asideLabel": "Ši ataskaita",
+  "v4.investigation.versionWrittenLine": "{n} versija, parašyta {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Iki {percent}% šiandienos kvotos. Ataskaitą vis tiek galėsite užbaigti.",
+  "v4.dig.shareLine.PERSON_WEEK": "Iki {percent}% šios savaitės kvotos. Ataskaitą vis tiek galėsite užbaigti.",
+  "v4.dig.shareLine.PERSON_MONTH": "Iki {percent}% šio mėnesio kvotos. Ataskaitą vis tiek galėsite užbaigti.",
+  "v4.public.ownKnowledge": "Iš pačių DI modelių žinių, patikrino antrasis DI modelis",
+  "v4.public.signedOut.logIn": "Prisijungti",
+  "v4.public.source.opens": "Atsidaro naujame skirtuke",
+  "v4.public.openQuestions": "Atviri klausimai"
 }

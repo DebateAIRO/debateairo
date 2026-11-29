@@ -103,10 +103,12 @@ describe("a claim whose text has not arrived", () => {
     );
     const page = new DOMParser().parseFromString(html, "text/html");
     expect(page.querySelector("h1")?.textContent).toBe(QUESTION);
-    expect(page.querySelector(".nodeClaim.root")?.textContent).toBe(QUESTION);
-    const pending = [...page.querySelectorAll(".nodePending")];
+    // The Tree's root point (15-classic `rootPt`) says the question; a slot still waiting (15-classic `wait`) is a still
+    // box whose place and "Loading…" a screen reader hears.
+    expect(page.querySelector('[data-node-state="root"] .q')?.textContent).toBe(QUESTION);
+    const pending = [...page.querySelectorAll('[data-node-state="pending"]')];
     expect(pending).toHaveLength(2);
-    for (const card of pending) expect(card.querySelector(".srOnly")?.textContent).toBe(LOADING);
+    for (const card of pending) expect(card.querySelector(".srOnly:not([role])")?.textContent).toBe(LOADING);
     expect(html).not.toContain(NO_ARGUMENT);
   });
 
@@ -125,9 +127,10 @@ describe("a claim whose text has not arrived", () => {
       />
     );
     const page = new DOMParser().parseFromString(html, "text/html");
-    const pending = [...page.querySelectorAll(".nodePending")];
+    // A slot still waiting (15-classic `wait`): a still box whose place and "Loading…" a screen reader hears.
+    const pending = [...page.querySelectorAll('[data-node-state="pending"]')];
     expect(pending).toHaveLength(2);
-    for (const card of pending) expect(card.querySelector(".srOnly")?.textContent).toBe(LOADING);
+    for (const card of pending) expect(card.querySelector(".srOnly:not([role])")?.textContent).toBe(LOADING);
     expect(html).not.toContain(NO_ARGUMENT);
   });
 });

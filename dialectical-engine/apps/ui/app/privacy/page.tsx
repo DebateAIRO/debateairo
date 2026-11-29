@@ -1,5 +1,6 @@
 import { LegalDocumentBody } from "@/components/legal/LegalBodies";
 import { LegalPageLayout } from "@/components/legal/LegalPageLayout";
+import { CardGo, Tile } from "@/components/ui/kit";
 import { siteFooterBilling } from "@/lib/billing/footerBilling";
 import { t } from "@/lib/i18n/translate";
 import { legalPageMetadata, loadLegalPageCatalogs } from "@/lib/legal/pageCatalogs";
@@ -22,9 +23,13 @@ export default async function PrivacyPage({searchParams}:{searchParams?:Promise<
       billing={await siteFooterBilling()}
     >
       <LegalDocumentBody document={document} />
-      <p className="legalIntro">
-        <a href="/privacy/versions">{t(legalCatalog, "legal.privacyVersions.link")}</a>
-      </p>
+      <div className="lg-last">
+        <a className="card tight lg-verC" href="/privacy/versions">
+          <Tile icon="clock" kind="tell" size="sm" />
+          <span className="grow b">{t(legalCatalog, "legal.privacyVersions.link")}</span>
+          <CardGo />
+        </a>
+      </div>
     </LegalPageLayout>
   );
 }

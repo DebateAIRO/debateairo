@@ -177,7 +177,7 @@ const DOORS: Door[] = [
       </>
     ),
     opener: () => {
-      const found = [...document.querySelectorAll<HTMLElement>("button.legalAction")].filter(
+      const found = [...document.querySelectorAll<HTMLElement>(".lg-acts button")].filter(
         (button) => button.textContent?.trim() === legal["legal.cookies.change"]
       );
       expect(found.length, "exactly one /cookies control").toBe(1);
@@ -210,10 +210,10 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
 
       const dialogs = document.querySelectorAll('[role="dialog"]');
       expect(dialogs.length, "one dialog").toBe(1);
-      const rows = [...dialogs[0]!.querySelectorAll<HTMLElement>(".consentCatRow")];
+      const rows = [...dialogs[0]!.querySelectorAll<HTMLElement>(".cc-item")];
       expect(rows.length, "twenty-one rows").toBe(21);
-      expect(rows.map((row) => row.querySelector(".consentTag-kind")?.textContent), "kinds").toEqual(EN_KIND);
-      expect(rows.map((row) => row.querySelector(".consentCatDetail")?.textContent), "lifetimes").toEqual(EN_LIFE);
+      expect(rows.map((row) => row.querySelector(".cc-what .tag")?.textContent), "kinds").toEqual(EN_KIND);
+      expect(rows.map((row) => row.querySelector(".cc-lasts > span:last-child")?.textContent), "lifetimes").toEqual(EN_LIFE);
 
       pressEscape();
 
@@ -224,16 +224,17 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
     }
   );
 
-  it("labels every door, the Settings hint and the card's eyebrow, title and lede with none of preference, choose, choice, save, change, decide", () => {
+  it("labels every door, the Settings hint and the card's title and two facts with none of preference, choose, choice, save, change, decide", () => {
     // PROPERTY (R07, en): no door promises a choice the product does not offer.
     const banned = /preference|choose|choice|save|change|decide/i;
     const values: [string, string | undefined][] = [
       ["consent.bar.whatWeStore", consent["consent.bar.whatWeStore"]],
       ["consent.settings.button", consent["consent.settings.button"]],
       ["consent.settings.hint", consent["consent.settings.hint"]],
-      ["consent.preferences.eyebrow", consent["consent.preferences.eyebrow"]],
+      // The redesign's card (70-consent.js CookieCard) draws no eyebrow and shows its lede as two facts.
       ["consent.preferences.title", consent["consent.preferences.title"]],
-      ["consent.preferences.lede", consent["consent.preferences.lede"]],
+      ["consent.preferences.factCount", consent["consent.preferences.factCount"]],
+      ["consent.preferences.factNothing", consent["consent.preferences.factNothing"]],
       ["chrome.footer.cookiePreferences", chrome["chrome.footer.cookiePreferences"]],
       ["legal.cookies.change", legal["legal.cookies.change"]]
     ];

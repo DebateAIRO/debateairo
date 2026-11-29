@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Egyesítés",
   "v4.digPaths.keepApart": "Maradjanak külön",
   "v4.digPaths.full": "Egy vizsgálat legfeljebb 7 útvonalat néz meg. Egyesítsen két kijelölést, vagy távolítson el egyet.",
-  "v4.digPaths.ownTooLong": "A nézőpontja túl hosszú egy útvonalhoz. Kérjük, 1000 karakter alatt maradjon."
+  "v4.digPaths.ownTooLong": "A nézőpontja túl hosszú egy útvonalhoz. Kérjük, 1000 karakter alatt maradjon.",
+  "v4.report.onThisPage": "Ezen az oldalon",
+  "v4.report.asideLabel": "Ez a jelentés",
+  "v4.investigation.versionWrittenLine": "{n}. változat, megírva: {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Legfeljebb a mai keret {percent}%-a. A jelentését továbbra is befejezheti.",
+  "v4.dig.shareLine.PERSON_WEEK": "Legfeljebb a heti keret {percent}%-a. A jelentését továbbra is befejezheti.",
+  "v4.dig.shareLine.PERSON_MONTH": "Legfeljebb a havi keret {percent}%-a. A jelentését továbbra is befejezheti.",
+  "v4.public.ownKnowledge": "Az MI-modellek saját tudásából, egy második MI-modell ellenőrizte",
+  "v4.public.signedOut.logIn": "Bejelentkezés",
+  "v4.public.source.opens": "Új lapon nyílik meg",
+  "v4.public.openQuestions": "Nyitott kérdések"
 }

@@ -53,9 +53,10 @@ async function unlocked() {
 describe("SET-12 the team access panel (guard)", () => {
   it("Verify security key: focus waits on the access card, whose heading now says verified", async () => {
     await unlocked();
-    const summary = document.querySelector<HTMLElement>("section.staffAccessSummary");
+    const summary = document.querySelector<HTMLElement>("section#sf-access");
     expect(summary?.querySelector("h2")?.textContent).toBe(S["staff.verified"]);
-    expectParkedOn(summary);
+    // The redesign (60-staff.js): the access group holds its two panels in one grid, the element that held Verify.
+    expectParkedOn(summary?.querySelector(":scope > .grid2"));
   });
 
   it("opening a member's form keeps focus on its button; Cancel parks it on the member, next to that button", async () => {
@@ -92,7 +93,7 @@ describe("SET-12 the team access panel (guard)", () => {
     await wait(1_700);
     await guardWait();
     expect(document.querySelector("[role=status]")?.textContent).toBe(S["staff.denied"]);
-    expectParkedOn(document.querySelector(".staffAccess"));
+    expectParkedOn(document.querySelector("[data-staff-column]"));
     expect(nextTabStop()).toBe(button(S["staff.elevate"]!));
   });
 });
@@ -104,9 +105,10 @@ describe("SET-17 the staff invitation (guard)", () => {
     const form = document.querySelector<HTMLFormElement>("[data-invitation-accept]")!;
     form.querySelector<HTMLInputElement>("[name=confirmed]")!.checked = true;
     await press(button(S["staff.accept"]!));
-    const card = document.querySelector<HTMLElement>("section.setCard");
+    const card = document.querySelector<HTMLElement>("section.says");
     expect(card?.querySelector("[role=status]")?.textContent).toBe(S["staff.accepted"]);
-    expectParkedOn(card);
+    // The redesign (60-staff.js): the card says one thing; its words, where the form was, keep the place.
+    expectParkedOn(card?.querySelector(".saysT"));
   });
 });
 
@@ -154,7 +156,7 @@ describe("SET-13 the team limit panel", () => {
     const { client } = await asked();
     await press(button(S["staff.teamLimit.confirm"]!));
     expect(client.setLimit).toHaveBeenCalledOnce();
-    const card = document.querySelector<HTMLElement>("[data-team-limit-form=limit]")!.closest("section");
+    const card = document.querySelector<HTMLElement>("[data-team-limit-form=limit]")!.closest<HTMLElement>(".panel");
     expect(card?.querySelector("[role=status]")?.textContent).toBe(S["staff.teamLimit.done"]);
     expectParkedOn(card);
   });
@@ -202,7 +204,7 @@ describe("SET-14, SET-15 the team allowance panel", () => {
     const client = await asked();
     await press(button(S["staff.teamAllowance.confirm"]!));
     expect(client.give).toHaveBeenCalledOnce();
-    const card = document.querySelector<HTMLElement>("[data-team-allowance-form]")!.closest("section");
+    const card = document.querySelector<HTMLElement>("[data-team-allowance-form]")!.closest<HTMLElement>(".panel");
     expect(card?.querySelector("[role=status]")?.textContent).toBe(S["staff.teamAllowance.done"]);
     expectParkedOn(card);
   });

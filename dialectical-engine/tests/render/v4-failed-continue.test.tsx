@@ -84,14 +84,14 @@ describe("the stopped page's words (Task 57g)", () => {
     harness.run = failedRun(runId, { quota_used: "SOME", continuable: true });
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(1);
-    expect(continueButton().className).toContain("v4BtnPrimary");
+    expect(continueButton().className).toContain("m4BtnPrimary");
     expect(text()).toContain(LINE);
     expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
     expect(linkHref(CHANGE)).toBe(`/v4?again=${runId}`);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBeNull();
     // Beside the primary button, "Change the question" is the plain one.
     const change = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CHANGE)!;
-    expect(change.className).not.toContain("v4BtnPrimary");
+    expect(change.className).not.toContain("m4BtnPrimary");
     expect(stopped.press).not.toHaveBeenCalled();
   });
 
@@ -150,8 +150,8 @@ describe("the owner's question 41 A (7 Nov): the grey line under 'Change the que
     const runId = crypto.randomUUID();
     harness.run = failedRun(runId, { quota_used: "SOME", continuable: true });
     await mountMap(1600, runId);
-    const change = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CHANGE)!;
-    expect(change.nextElementSibling?.textContent).toBe(BOTH_WAYS);
+    // The redesign (MapFailed): the grey line is one of the short facts above the way on (k.facts), the line's own words.
+    expect([...page().querySelectorAll(".m4DebFailed .fact .m4DebFailedNote")].map((line) => line.textContent)).toContain(BOTH_WAYS);
     expect(text()).not.toContain(CATALOG["v4.debate.askAgainNoteQuestion"]);
     expect(text()).not.toContain(CATALOG["v4.debate.askAgainNote"]);
   });
@@ -227,7 +227,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     harness.run = failedRun(runId, { quota_used: "SOME", continuable: true });
     await mountMap(1600, runId);
     await click(continueButton());
-    const note = page().querySelector(".v4Undo-counting");
+    const note = page().querySelector(".m4Undo-counting");
     expect(note).not.toBeNull();
     expect(note!.textContent).toContain(CATALOG["v4.start.undo.noteNoShare"]);
     // Focus moves to Undo, as with Start's note.
@@ -258,8 +258,8 @@ describe("the press: the shared Undo window, then one Continue", () => {
     await settle(10);
     expect(stopped.press).toHaveBeenCalledTimes(1);
     expect(stopped.press).toHaveBeenCalledWith(runId);
-    expect(page().querySelector(".v4DebFailed")).toBeNull();
-    expect(page().querySelector(".v4DebProgress")).not.toBeNull();
+    expect(page().querySelector(".m4DebFailed")).toBeNull();
+    expect(page().querySelector(".m4DebProgress")).not.toBeNull();
     expect(window.location.pathname).toBe(`/v4/debate/${runId}`);
   });
 
@@ -272,7 +272,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     await advance(START_UNDO_MS);
     await settle(10);
     expect(stopped.press).toHaveBeenCalledTimes(1);
-    expect(page().querySelector(".v4DebFailed")).not.toBeNull();
+    expect(page().querySelector(".m4DebFailed")).not.toBeNull();
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBe(`/v4?again=${runId}`);
   });
@@ -304,7 +304,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     await settle(10);
     expect(text()).toContain(CATALOG["v4.money.continueFailed"]);
     await click(continueButton());
-    expect(page().querySelector(".v4Undo-counting")).not.toBeNull();
+    expect(page().querySelector(".m4Undo-counting")).not.toBeNull();
     await advance(START_UNDO_MS);
     await settle(10);
     expect(stopped.press).toHaveBeenCalledTimes(2);
@@ -315,7 +315,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     harness.run = failedRun(runId, { quota_used: "SOME", continuable: true });
     handOffContinue(runId, Date.now());
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4Undo-counting")).not.toBeNull();
+    expect(page().querySelector(".m4Undo-counting")).not.toBeNull();
     expect(stopped.press).not.toHaveBeenCalled();
     await advance(START_UNDO_MS);
     await settle(10);
@@ -324,7 +324,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     // The hand-off is used up: the page opened again starts nothing by itself.
     await unmountMap();
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4Undo-counting")).toBeNull();
+    expect(page().querySelector(".m4Undo-counting")).toBeNull();
   });
 
   it("a hand-off for a debate that cannot continue starts nothing, and is dropped", async () => {
@@ -332,11 +332,11 @@ describe("the press: the shared Undo window, then one Continue", () => {
     harness.run = failedRun(runId, { quota_used: "SOME" });
     handOffContinue(runId, Date.now());
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4Undo")).toBeNull();
+    expect(page().querySelector(".m4Undo")).toBeNull();
     await unmountMap();
     harness.run = failedRun(runId, { quota_used: "SOME", continuable: true });
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4Undo")).toBeNull();
+    expect(page().querySelector(".m4Undo")).toBeNull();
     await advance(START_UNDO_MS);
     expect(stopped.press).not.toHaveBeenCalled();
   });
@@ -384,7 +384,8 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     harness.run = failedRun(runId, { quota_used: "SOME", keeps_failing: true });
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
-    const lines = [...page().querySelectorAll(".v4DebFailed > p")].map((line) => line.textContent);
+    // The redesign (MapFailed): the reason and its lines are the statement card's sentences (k.says), in this order.
+    const lines = [...page().querySelectorAll(".m4DebFailed .saysT > p")].map((line) => line.textContent);
     expect(lines.indexOf(KEEPS_FAILING_DEBATE)).toBe(lines.indexOf(CATALOG["v4.failed.continueReason.STOPPED"]!) + 1);
     expect(lines.indexOf(KEEPS_FAILING_DEBATE)).toBeGreaterThan(0);
     expect(text()).not.toContain(HOME["runFailure.STOPPED"]);
@@ -393,8 +394,8 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     expect(linkHref(CHANGE)).toBe(`/v4?again=${runId}`);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBeNull();
     const change = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CHANGE)!;
-    expect(change.className).toContain("v4BtnPrimary");
-    expect(change.nextElementSibling?.textContent).toBe(CATALOG["v4.debate.askAgainNoteQuestion"]);
+    expect(change.className).toContain("m4BtnPrimary");
+    expect([...page().querySelectorAll(".m4DebFailed .fact .m4DebFailedNote")].map((line) => line.textContent)).toContain(CATALOG["v4.debate.askAgainNoteQuestion"]);
     expect(text()).not.toContain(BOTH_WAYS);
     expect(stopped.press).not.toHaveBeenCalled();
   });
@@ -436,7 +437,7 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     harness.run = failedRun(runId, { quota_used: "SOME", keeps_failing: true });
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
-    const lines = [...page().querySelectorAll(".v4DebFailed > p")].map((line) => line.textContent);
+    const lines = [...page().querySelectorAll(".m4DebFailed .saysT > p")].map((line) => line.textContent);
     expect(lines).toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
     expect(lines).not.toContain(KEEPS_FAILING_DEBATE);
     expect(text()).not.toContain(CATALOG["v4.debate.digFailedBackNote"]);

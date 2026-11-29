@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Ühendage",
   "v4.digPaths.keepApart": "Hoidke eraldi",
   "v4.digPaths.full": "Süvauuring uurib kuni 7 suunda. Ühendage kaks oma valikut või eemaldage üks.",
-  "v4.digPaths.ownTooLong": "Teie seisukoht on suuna jaoks liiga pikk. Jääge alla 1000 tähemärgi."
+  "v4.digPaths.ownTooLong": "Teie seisukoht on suuna jaoks liiga pikk. Jääge alla 1000 tähemärgi.",
+  "v4.report.onThisPage": "Sellel lehel",
+  "v4.report.asideLabel": "See aruanne",
+  "v4.investigation.versionWrittenLine": "Versioon {n}, kirjutatud {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Kuni {percent}% tänasest kvoodist. Saate oma aruande ikka lõpetada.",
+  "v4.dig.shareLine.PERSON_WEEK": "Kuni {percent}% selle nädala kvoodist. Saate oma aruande ikka lõpetada.",
+  "v4.dig.shareLine.PERSON_MONTH": "Kuni {percent}% selle kuu kvoodist. Saate oma aruande ikka lõpetada.",
+  "v4.public.ownKnowledge": "Tehisintellektide enda teadmistest, kontrollinud teine tehisintellekt",
+  "v4.public.signedOut.logIn": "Logi sisse",
+  "v4.public.source.opens": "Avaneb uuel vahelehel",
+  "v4.public.openQuestions": "Lahtised küsimused"
 }

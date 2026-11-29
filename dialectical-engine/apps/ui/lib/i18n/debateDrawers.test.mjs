@@ -26,6 +26,43 @@ const readEnglish = () => existsSync(englishPath)
   ? JSON.parse(readFileSync(englishPath, "utf8"))
   : {};
 
+// Keys the redesign (build/app/screens/15-classic.js) no longer reads: the argument drawer's Regenerate control, its
+// feedback buttons and its empty generation history (controls that never worked), its "Argument" eyebrow, and the
+// guide's eyebrow and its out-of-date fourth row. They stay in the 35 catalogues until the catalogue owner removes them
+// (catalogue files are never edited by hand); no source may read them again.
+// The answer tray (15-classic `answerRunning`) retired the Synthesis panel's subtitle, its "Verdict" heading, the "Leans"
+// bar and the strongest pro / con cards (the design shows no numbers about a debate), and the withheld-verdict line
+// with a long dash, which `debateDrawers.synthesis.verdictWithheld` says without one.
+const retiredKeys = new Set([
+  "debateDrawers.synthesis.leanDialecticalTitle",
+  "debateDrawers.synthesis.leanStructuralTitle",
+  "debateDrawers.synthesis.leans",
+  "debateDrawers.synthesis.strongestCon",
+  "debateDrawers.synthesis.strongestPro",
+  "debateDrawers.synthesis.subtitle",
+  "debateDrawers.synthesis.verdict",
+  "debateDrawers.synthesis.verdictWithheldNoEvidence",
+  "debateDrawers.guide.compareBody",
+  "debateDrawers.guide.compareTitle",
+  "debateDrawers.guide.eyebrow",
+  "debateDrawers.node.argument",
+  "debateDrawers.node.feedbackAriaLabel",
+  "debateDrawers.node.feedbackDown",
+  "debateDrawers.node.feedbackDownCount",
+  "debateDrawers.node.feedbackQuestion",
+  "debateDrawers.node.feedbackUp",
+  "debateDrawers.node.feedbackUpCount",
+  "debateDrawers.node.noPreviousGenerations",
+  "debateDrawers.node.notUseful",
+  "debateDrawers.node.previousFeedback",
+  "debateDrawers.node.regenerate",
+  "debateDrawers.node.regenerationUnavailable",
+  "debateDrawers.node.scoringFeedbackUnavailable",
+  "debateDrawers.node.unlockHistory",
+  "debateDrawers.node.useful",
+  "debateDrawers.node.yourFeedback"
+]);
+
 const visibleAttributes = new Set(["alt", "aria-label", "placeholder", "title"]);
 const allowedCodeTokens = new Set([
   "abandon",
@@ -54,7 +91,19 @@ const allowedCodeTokens = new Set([
   "suppressed_no_evidence",
   "unavailable",
   "unsupported",
-  "working"
+  "working",
+  // The redesign's kit names (15-classic): icon names, tile kinds and the side tile's classes, never shown as words.
+  "ask",
+  "chat",
+  "cl-tCon",
+  "cl-tFor",
+  "pair",
+  "pencil",
+  "refresh",
+  "search",
+  "true",
+  "users",
+  "warn"
 ]);
 
 function visibleEnglish(path, source) {
@@ -78,6 +127,8 @@ function visibleEnglish(path, source) {
   const structuralString = (node) => {
     const value = node.text;
     if (value.startsWith(`${namespace}.`)) return true;
+    // The side words (For, Against) come from the chrome catalogue's debateViews namespace, as on the views.
+    if (value.startsWith("debateViews.")) return true;
     if (value.startsWith("var(--")) return true;
     if (allowedCodeTokens.has(value)) return true;
     if (node.parent && ts.isImportDeclaration(node.parent)) return true;
@@ -140,10 +191,11 @@ test("all drawer components default to the English drawer catalogue and every us
     .filter((key) => !pluralRoots.has(key))
     .concat([...pluralRoots].flatMap((root) => [`${root}.one`, `${root}.other`]))
     .sort();
+  for (const key of retiredKeys) assert.ok(!usedKeys.has(key), `${key} is retired and read by no drawer`);
   assert.deepEqual(
-    Object.keys(english).sort(),
+    Object.keys(english).filter((key) => !retiredKeys.has(key)).sort(),
     expectedKeys,
-    "the English catalogue exactly matches every drawer translation key"
+    "the English catalogue exactly matches every drawer translation key, apart from the retired ones"
   );
   assert.equal(t(english, "debateDrawers.node.argument"), "Argument");
   assert.equal(
@@ -182,15 +234,13 @@ test("drawer sources contain no hard-coded user-visible English", () => {
   assert.deepEqual(sourceEntries.flatMap(([path, source]) => visibleEnglish(path, source)), []);
 });
 
-test("the Turn 5 drawer keeps its reference hierarchy after localisation", () => {
+test("the argument drawer keeps the redesign's hierarchy after localisation", () => {
+  // build/app/screens/15-classic.js `pointDrawer`: a head band, the claim, the prose, Challenge, and the record in folds.
   const drawer = read("components/NodeDetailDrawer.tsx");
-  const css = read("app/globals.css");
-  assert.match(drawer, /data-design-turn="5"/);
-  assert.match(drawer, /className="drawerIntro"/);
-  assert.match(drawer, /className="drawerReviewLine"/);
-  assert.match(drawer, /className="drawerActions drawerReferenceActions"/);
-  assert.match(drawer, /className="drawerHistoryRule"/);
-  assert.match(css, /\.drawer\[data-drawer-panel\] \{[\s\S]*?width: min\(440px, 100vw\);/);
-  assert.match(css, /\.drawerRecordTable \{[\s\S]*?border-radius: 12px;[\s\S]*?background: var\(--shell\);/);
-  assert.match(css, /\.historyCardBody \{[\s\S]*?-webkit-line-clamp: 2;/);
+  assert.match(drawer, /<header className="cl-dh top">/);
+  assert.match(drawer, /<h2 className="q" \{\.\.\.textLang\}/);
+  assert.match(drawer, /data-node-review=/);
+  assert.match(drawer, /className="cl-folds"/);
+  assert.match(drawer, /t\(catalog, "debateDrawers\.node\.howChecked"\)/);
+  assert.match(drawer, /<dl className="kv cl-kv sm" data-drawer-section-table>/);
 });

@@ -10,10 +10,21 @@ const NOT_THE_PAGE_HEADING = `[hidden], [inert], [aria-hidden='true']:not([${HID
 /** A page's state word for its tab (V4 wait-f4: "Looking into it", "Ready", "(1) changed"), already in the reader's language. */
 export const TAB_PREFIX_ATTRIBUTE = "data-tab-prefix";
 
+/**
+ * The heading's words as a screen reader hears them: a part inside it marked aria-hidden is drawn, not said (the
+ * landing's headline holds the sentence once for screen readers and twice more letter by letter for its animation).
+ */
+function spokenText(heading: HTMLElement): string {
+  if (heading.querySelector("[aria-hidden='true']") === null) return heading.textContent ?? "";
+  const copy = heading.cloneNode(true) as HTMLElement;
+  for (const drawn of copy.querySelectorAll("[aria-hidden='true']")) drawn.remove();
+  return copy.textContent ?? "";
+}
+
 function pageHeadingText(): string {
   for (const heading of document.querySelectorAll<HTMLElement>(PAGE_HEADING)) {
     if (heading.closest(NOT_THE_PAGE_HEADING) !== null) continue;
-    const text = (heading.textContent ?? "").replace(/\s+/g, " ").trim();
+    const text = spokenText(heading).replace(/\s+/g, " ").trim();
     if (text !== "") return text;
   }
   return "";

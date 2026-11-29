@@ -20,7 +20,8 @@ const paths = {
   presentation: "apps/ui/lib/debatePresentation.ts",
   scrutiny: "apps/ui/lib/scrutiny.ts",
   synthesis: "apps/ui/components/SynthesisPanel.tsx",
-  css: "apps/ui/app/globals.css"
+  // The redesigned classic page draws its sides with the design's classes (build/app/screens/15-classic.js).
+  classicCss: "apps/ui/app/design/screens/15-classic.css"
 } as const;
 
 type SourceName = keyof typeof paths;
@@ -60,36 +61,6 @@ const localizedAnchors: Readonly<Record<string, LocalizedAnchor>> = {
     catalog: "debateViews",
     key: "debateViews.opposes",
     english: "Opposes"
-  },
-  "Guide live-generation icon": {
-    catalog: "debateDrawers",
-    key: "debateDrawers.guide.liveGenerationTitle",
-    english: "Live generation"
-  },
-  "Guide stance icon fill": {
-    catalog: "debateDrawers",
-    key: "debateDrawers.guide.attributionTitle",
-    english: "Who said what, and which side"
-  },
-  "Guide reasoning icon": {
-    catalog: "debateDrawers",
-    key: "debateDrawers.guide.attributionTitle",
-    english: "Who said what, and which side"
-  },
-  "Guide challenge icon fill": {
-    catalog: "debateDrawers",
-    key: "debateDrawers.guide.challengeTitle",
-    english: "Challenge a flaw anywhere"
-  },
-  "Guide challenge icon text": {
-    catalog: "debateDrawers",
-    key: "debateDrawers.guide.challengeTitle",
-    english: "Challenge a flaw anywhere"
-  },
-  "Guide compare/switch/export icon": {
-    catalog: "debateDrawers",
-    key: "debateDrawers.guide.compareTitle",
-    english: "Compare, switch, export"
   }
 };
 
@@ -138,156 +109,56 @@ const roles = {
 } as const;
 
 const expected: RoleExpectation[] = [
-  {
-    surface: "DebateMap empty-state arc",
-    role: "state surface",
-    actual: capturedToken("map", /renderStateOf\(node\) === "empty"\) return "var\((--[\w-]+)\)"/),
-    family: roles.stateSurface
-  },
-  {
-    surface: "DebateMap pro arcs",
-    role: "pro stance",
-    actual: capturedToken("map", /role === "pro"\) return "var\((--[\w-]+)\)"/),
-    family: roles.pro
-  },
-  {
-    surface: "DebateMap con arcs",
-    role: "con stance",
-    actual: capturedToken("map", /role === "con"\) return "var\((--[\w-]+)\)"/),
-    family: roles.con
-  },
-  {
-    surface: "DebateMap reasoning arcs",
-    role: "reasoning accent",
-    actual: capturedToken("map", /return "var\((--reasoning[\w-]*)\)";\n}/),
-    family: roles.reasoning
-  },
+  // The redesign (28 Nov 2026, build/app/screens/15-classic.js `map`) draws the Map as boxes, not a sunburst: the
+  // arcs and the hub are gone, a box's side is its class (for, con) coloured in app/design/screens/15-classic.css,
+  // and only the legend's two marks are bound in the component.
   {
     surface: "DebateMap Supports legend",
     role: "pro stance",
-    actual: capturedToken("map", /mapLegendSwatch" style=\{\{ background: "var\((--[\w-]+)\)" \}\} \/>\n\s*\{t\(catalog, "debateViews\.supports"\)\}/),
+    actual: capturedToken("map", /<i style=\{\{ background: "var\((--[\w-]+)\)" \}\} \/>\{t\(catalog, "debateViews\.supports"\)\}/),
     family: roles.pro
   },
   {
     surface: "DebateMap Opposes legend",
     role: "con stance",
-    actual: capturedToken("map", /mapLegendSwatch" style=\{\{ background: "var\((--[\w-]+)\)" \}\} \/>\n\s*\{t\(catalog, "debateViews\.opposes"\)\}/),
+    actual: capturedToken("map", /<i style=\{\{ background: "var\((--[\w-]+)\)" \}\} \/>\{t\(catalog, "debateViews\.opposes"\)\}/),
     family: roles.con
   },
+  // The redesign (28 Nov 2026, 15-classic.js `tree`): the canvas's cards are the design's tree, a card's side is its class
+  // (for, con) and 15-classic.css colours it; the stance tabs, the state card's ground, the review marks, the guide's icon
+  // tiles and the adaptive-depth meter no longer bind a token inline (the guide's tiles are the kit's Tile, the review and
+  // depth marks the design's tags), so those rows have no binding left to check.
   {
-    surface: "DebateMap root hub",
-    role: "reasoning accent",
-    actual: capturedToken("map", /r=\{HUB_R}\s+fill="var\((--[\w-]+)\)"/),
-    family: roles.reasoning
-  },
-  {
-    surface: "DebateCanvas pro stance tab",
+    surface: "DebateCanvas pro side",
     role: "pro stance",
-    actual: capturedToken("canvas", /case "pro":\s+stanceLine = "var\((--[\w-]+)\)"/),
+    actual: /role === "pro" \? "for"/.test(sources.canvas)
+      ? capturedToken("classicCss", /\.cl-tree li\.for::before[^{]*\{color:var\((--[\w-]+)\)\}/)
+      : "<unbound>",
     family: roles.pro
   },
   {
-    surface: "DebateCanvas con stance tab",
+    surface: "DebateCanvas con side",
     role: "con stance",
-    actual: capturedToken("canvas", /case "con":\s+stanceLine = "var\((--[\w-]+)\)"/),
+    actual: /role === "con" \? "con"/.test(sources.canvas)
+      ? capturedToken("classicCss", /\.cl-tree li\.con::before[^{]*\{color:var\((--[\w-]+)\)\}/)
+      : "<unbound>",
     family: roles.con
   },
   {
-    surface: "DebateCanvas reasoning stance tab",
-    role: "reasoning accent (not Terracotta gold)",
-    actual: capturedToken("canvas", /case "reasoning":\s+stanceLine = "var\((--[\w-]+)\)"/),
-    family: roles.reasoning
-  },
-  {
-    surface: "DebateCanvas empty/abandoned/failed card",
-    role: "state surface",
-    actual: capturedToken("canvas", /state === "empty" \|\| state === "abandoned" \|\| state === "failed"[\s\S]*?background: "var\((--[\w-]+)\)"/),
-    family: roles.stateSurface
-  },
-  {
-    surface: "DebateCanvas agreed review mark",
-    role: "agreed review verdict",
-    actual: capturedToken("canvas", /compactReview === "agreed"\s+\? "var\((--[\w-]+)\)"/),
-    family: roles.agree
-  },
-  {
-    surface: "DebateCanvas disputed review mark",
-    role: "disputed review verdict",
-    actual: capturedToken("canvas", /compactReview === "disputed"\s+\? "var\((--[\w-]+)\)"/),
-    family: roles.dispute
-  },
-  {
-    surface: "Guide live-generation icon",
-    role: "generation state",
-    actual: objectToken("guide", 'titleKey: "debateDrawers.guide.liveGenerationTitle"', "iconBg"),
-    family: roles.generation
-  },
-  {
-    surface: "Guide stance icon fill",
+    surface: "Classic map pro cell",
     role: "pro stance",
-    actual: objectToken("guide", 'titleKey: "debateDrawers.guide.attributionTitle"', "iconBg"),
+    actual: capturedToken("classicCss", /\.cl-cell\.for\{border-color:var\((--[\w-]+)\)/),
     family: roles.pro
   },
   {
-    surface: "Guide reasoning icon",
-    role: "reasoning accent (not Terracotta gold)",
-    actual: objectToken("guide", 'titleKey: "debateDrawers.guide.attributionTitle"', "iconColor"),
-    family: roles.reasoning
-  },
-  {
-    surface: "Guide challenge icon fill",
-    role: "score uncertainty chrome",
-    actual: objectToken("guide", 'titleKey: "debateDrawers.guide.challengeTitle"', "iconBg"),
-    family: roles.uncertainty
-  },
-  {
-    surface: "Guide challenge icon text",
-    role: "score uncertainty chrome",
-    actual: objectToken("guide", 'titleKey: "debateDrawers.guide.challengeTitle"', "iconColor"),
-    family: roles.uncertainty
-  },
-  {
-    surface: "Guide compare/switch/export icon",
-    role: "state surface",
-    actual: objectToken("guide", 'titleKey: "debateDrawers.guide.compareTitle"', "iconBg"),
-    family: roles.stateSurface
-  },
-  {
-    surface: "Adaptive-depth expand chip",
-    role: "score strength state",
-    actual: capturedToken("page", /item\.expansion_hint === "expand" \? "var\((--[\w-]+)\)"/),
-    family: roles.strength
-  },
-  {
-    surface: "Adaptive-depth meter track",
-    role: "state surface",
-    actual: capturedToken("page", /className="adaptiveDepthMeter"[\s\S]*?background: "var\((--[\w-]+)\)"/),
-    family: roles.stateSurface
-  },
-  {
-    surface: "Adaptive-depth high-pressure meter",
-    role: "disputed/high-risk state",
-    actual: capturedToken("page", /item\.pressure === "high"\s+\? "var\((--[\w-]+)\)"/),
-    family: roles.dispute
-  },
-  {
-    surface: "Adaptive-depth medium-pressure meter",
-    role: "generation/intermediate state",
-    actual: capturedToken("page", /item\.pressure === "medium"\s+\? "var\((--[\w-]+)\)"/),
-    family: roles.generation
-  },
-  {
-    surface: "Adaptive-depth low-pressure meter",
-    role: "agreed/healthy state",
-    actual: capturedToken("page", /item\.pressure === "medium"[\s\S]*?: "var\((--[\w-]+)\)"\s*\n\s*}\}/),
-    family: roles.agree
-  },
-  {
-    surface: "Synthesis verdict label",
-    role: "gold verdict treatment",
-    actual: capturedToken("css", /\.synthCardLabel\.verdict\s*\{[\s\S]*?color:\s*var\((--[\w-]+)\)/),
-    family: roles.goldVerdict
+    surface: "Classic map con cell",
+    role: "con stance",
+    actual: capturedToken("classicCss", /\.cl-cell\.con\{border-color:var\((--[\w-]+)\)/),
+    family: roles.con
   }
+  // The synthesis verdict label's gold (the old `.synthCardLabel.verdict` in app/globals.css) is gone with the redesign: the
+  // classic page's answer is the design's dark slab (15-classic.js, `slab cl-ans`), with no label of its own, and the
+  // design's palette has no gold (app/design/tokens.css). Gold stays reserved: no surface below may bind it.
 ];
 
 for (const [palette, family, role] of [

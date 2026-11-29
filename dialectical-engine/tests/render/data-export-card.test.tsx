@@ -70,8 +70,9 @@ it("U-1 places a plain export card after Privacy and before Delete account", () 
   expect(privacy).toBeGreaterThan(-1);
   expect(exportCard).toBeGreaterThan(privacy);
   expect(deletion).toBeGreaterThan(exportCard);
-  expect(html.slice(exportCard - 40, exportCard)).toContain("setCard");
-  expect(html.slice(exportCard - 40, exportCard)).not.toContain("setCardDanger");
+  // A plain section of the design (40-settings `sec`), not the red, set-apart Delete account.
+  expect(html.slice(exportCard - 60, exportCard)).toContain("panel lg st-sec");
+  expect(html.slice(exportCard - 60, exportCard)).not.toContain("st-apart");
 });
 it("U-2 shows checking and no request button before status resolves", async () => {
   const pending = deferred<typeof NONE>(); const stub = client(); stub.readDataExportStatus.mockReturnValue(pending.promise);
@@ -82,7 +83,8 @@ it("U-2 shows checking and no request button before status resolves", async () =
 it("U-3 shows the title, explanation and enabled request in NONE", async () => {
   await mount(<DataExportCard catalog={settings} locale="en" client={client() as never} />);
   expect(host?.textContent).toContain(settings["settings.export.title"]);
-  expect(host?.textContent).toContain(settings["settings.export.hint"]);
+  // The design splits the explanation into its lead and two facts (40-settings exportSec).
+  for (const key of ["settings.export.lead", "settings.export.factEmail", "settings.export.factWindow"] as const) expect(host?.textContent).toContain(settings[key]);
   expect(button(settings["settings.export.request"]).disabled).toBe(false);
 });
 it("U-4 opens EXPORT_DATA confirmation and Cancel returns to idle without a request", async () => {
@@ -247,7 +249,7 @@ it("U-10 maps each refusal to a visible status then preserves the next read stat
       expect(status).toContain(expectedTime);
       expect(status).not.toMatch(/\b(AM|PM)\b/u);
     }
-    expect(host?.textContent).toContain(settings["settings.export.hint"]);
+    for (const key of ["settings.export.lead", "settings.export.factEmail", "settings.export.factWindow"] as const) expect(host?.textContent).toContain(settings[key]);
     await act(async () => root!.unmount()); root = null; host?.remove(); host = null;
   }
 });
@@ -323,8 +325,9 @@ it("U-12 has a Security link and no confirmation when no proof method exists", a
   await mount(<DataExportCard catalog={settings} locale="en" client={stub as never} />); await click(settings["settings.export.request"]);
   expect(host?.textContent).toContain(settings["settings.export.noMethod"]);
   expect(host?.querySelector('a[href="/settings/security"]')).not.toBeNull();
-  expect(host?.querySelector('p.setStatus a[href="/settings/security"]')).toBeNull();
-  expect(host?.querySelector('.setCardRow a[href="/settings/security"]')).not.toBeNull();
+  // The link is a button of its own beside the reason, never a link inside the reason's sentence.
+  expect(host?.querySelector('[role="status"] a[href="/settings/security"]')).toBeNull();
+  expect(host?.querySelector('a.btn[href="/settings/security"]')).not.toBeNull();
   expect(host?.querySelector(".authSecurityConfirmation")).toBeNull();
 });
 it("FIX-UI U-N13 leaves Export data enabled while confirmation is open", async () => {

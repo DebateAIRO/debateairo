@@ -92,13 +92,13 @@ async function twoDigsFinish(width: MapWidth): Promise<void> {
   await settle(200);
 }
 
-const tourNext = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4TourBar .v4TourNext");
-const tourDone = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4TourBar .v4TourDone");
+const tourNext = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4TourBar .m4TourNext");
+const tourDone = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4TourBar .m4TourDone");
 
 describe.each([375, 800, 1600] as const)("B1 at %ipx: the changes tour keeps focus on its own buttons", (width) => {
   it("Show me leaves focus on Next; Next leaves it on Done at the last stop", async () => {
     await twoDigsFinish(width);
-    const note = page().querySelector<HTMLElement>(".v4ReadyNote");
+    const note = page().querySelector<HTMLElement>(".m4ReadyNote");
     expect(note).not.toBeNull();
     await press(buttonNamed(CATALOG["v4.ready.showMe"]!, note!));
     expect(tourNext()).not.toBeNull();

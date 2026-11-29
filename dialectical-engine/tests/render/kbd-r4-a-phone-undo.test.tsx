@@ -200,16 +200,16 @@ async function key(target: EventTarget, init: KeyboardEventInit): Promise<void> 
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4AskJust")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4StartBarJust");
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4AskJust")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const noteText = (): string => note()?.querySelector(".v4UndoText")?.textContent ?? "";
 const undoButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo .v4UndoBtn");
-const firstCard = (): HTMLElement => host!.querySelector<HTMLElement>(".v4MapRoot")!;
+const firstCard = (): HTMLElement => host!.querySelector<HTMLElement>(".m4MapRoot")!;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const before = (first: Element, second: Element): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -217,7 +217,7 @@ const before = (first: Element, second: Element): boolean => (first.compareDocum
 async function toStepTwo(): Promise<HTMLDivElement> {
   const page = await mount();
   await click(nextButton());
-  expect(host!.querySelector(".v4AskReadTitle")).not.toBeNull();
+  expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
   return page;
 }
 
@@ -251,7 +251,7 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -269,7 +269,7 @@ function placeCards(): void {
   Object.defineProperty(Element.prototype, "getBoundingClientRect", {
     configurable: true, writable: true,
     value(this: Element) {
-      const rect = this.matches(".v4AskCard") ? CARD_RECT : this.matches(".v4MapRoot") ? FIRST_CARD_RECT : { left: 0, top: 0, width: 0, height: 0 };
+      const rect = this.matches(".a4AskCard") ? CARD_RECT : this.matches(".m4MapRoot") ? FIRST_CARD_RECT : { left: 0, top: 0, width: 0, height: 0 };
       return { ...rect, x: rect.left, y: rect.top, right: rect.left + rect.width, bottom: rect.top + rect.height, toJSON: () => rect };
     }
   });
@@ -287,20 +287,20 @@ function phone(): void {
   });
 }
 
-const options = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4StartBarOptions");
-
-describe("A4: on a phone, Undo after the sheet's 'Just answer it' focuses Options", () => {
+/*
+ * The redesign (10-ask.js AskPathsPhone): a phone draws the whole start bar in the page, "Just answer it" under Start, and
+ * the Options sheet is gone. A4's rule stays: Undo (or Escape) gives focus back to the way to what was pressed, which is now
+ * "Just answer it" itself, never Start.
+ */
+describe("A4: on a phone, Undo after 'Just answer it' focuses 'Just answer it'", () => {
   for (const how of ["Undo", "Escape"] as const) {
     it(`${how}`, async () => {
       phone();
       await toStepTwo();
       await toReady();
-      expect(options(), "the phone bar has Options").not.toBeNull();
-      expect(justLink(), "no 'Just answer it' outside the sheet").toBeNull();
-      options()!.focus();
-      await click(options()!);
-      const just = host!.querySelector<HTMLButtonElement>(".v4StartSheet .v4StartBarJust")!;
-      expect(just).not.toBeNull();
+      expect(host!.querySelector(".a4StartBarOptions"), "no Options on the phone bar").toBeNull();
+      const just = justLink()!;
+      expect(just, "'Just answer it' shows in the bar").not.toBeNull();
       just.focus();
       vi.useFakeTimers();
       await click(just);
@@ -309,7 +309,7 @@ describe("A4: on a phone, Undo after the sheet's 'Just answer it' focuses Option
       else await key(document.activeElement ?? document.body, { key: "Escape" });
       expect(host!.textContent).toContain(CANCELLED);
       expect(server.createDebate).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(options());
+      expect(document.activeElement).toBe(justLink());
     });
   }
 });

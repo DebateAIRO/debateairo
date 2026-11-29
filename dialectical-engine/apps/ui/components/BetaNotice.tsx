@@ -42,7 +42,7 @@ export function reportProblemHref(catalog: MessageCatalog, pageAddress: string |
 /** The small "Beta" mark that sits beside the site's name. */
 export function BetaBadge({ className = "" }: Readonly<{ className?: string }>) {
   const { catalog } = useChromeI18n();
-  return <span className={`betaBadge ${className}`.trim()}>{t(catalog, "chrome.beta.badge")}</span>;
+  return <span className={`beta ${className}`.trim()}>{t(catalog, "chrome.beta.badge")}</span>;
 }
 
 /**
@@ -74,12 +74,13 @@ export function ReportProblemLink({ className, role, children, onPress }: Readon
 export function BetaNote({ className = "" }: Readonly<{ className?: string }>) {
   const { catalog } = useChromeI18n();
   return (
-    <p className={`betaNote ${className}`.trim()} role="note">
-      <BetaBadge />
+    // The design's Beta line (build/app/kit.js betaNote): the small badge and the sentence, with its link.
+    <p className={`ainote betaNote ${className}`.trim()} role="note">
+      <span className="aiBadge">{t(catalog, "chrome.beta.badge")}</span>
       <span>
         {t(catalog, "chrome.beta.note")}{" "}
         {t(catalog, "chrome.beta.tellUsLead")}{" "}
-        <ReportProblemLink className="betaNoteLink">{t(catalog, "chrome.beta.tellUs")}</ReportProblemLink>
+        <ReportProblemLink className="link">{t(catalog, "chrome.beta.tellUs")}</ReportProblemLink>
       </span>
     </p>
   );

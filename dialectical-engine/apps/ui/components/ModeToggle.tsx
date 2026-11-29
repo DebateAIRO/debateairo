@@ -5,12 +5,16 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { transitionDocumentMode, type Mode } from "./modeTransition";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t } from "@/lib/i18n/translate";
+import { I } from "@/components/ui/kit";
 
 export type { Mode } from "./modeTransition";
 
 /** The mode the page shows now. */
 export function currentMode(): Mode {
-  return document.documentElement.dataset.mode === "chamber" ? "chamber" : "terracotta";
+  const chosen = document.documentElement.dataset.mode;
+  if (chosen === "chamber" || chosen === "terracotta") return chosen;
+  // No choice kept: the page follows the system's theme (app/design/tokens.css).
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "chamber" : "terracotta";
 }
 
 /**
@@ -41,7 +45,7 @@ export function ModeToggle({ compact = false }: { compact?: boolean } = {}): JSX
   const [mode, setMode] = useState<Mode>("terracotta");
 
   useEffect(() => {
-    setMode(document.documentElement.dataset.mode === "chamber" ? "chamber" : "terracotta");
+    setMode(currentMode());
   }, []);
 
   const chamber = mode === "chamber";
@@ -53,14 +57,14 @@ export function ModeToggle({ compact = false }: { compact?: boolean } = {}): JSX
   return (
     <button
       type="button"
-      className={`modeToggle${compact ? " compact" : ""}`}
+      className={`ibtn modeToggle${compact ? " compact" : ""}`}
       data-mode-toggle
       aria-pressed={chamber}
       aria-label={t(catalog, chamber ? "chrome.switchToLight" : "chrome.switchToDark")}
       onClick={toggleMode}
     >
-      {/* The sun/moon glyph is the whole visible control (V 2026-09-26): no theme name is shown. */}
-      {chamber ? "☀" : "☾"}
+      {/* The design's theme button (build/app/kit.js tgl) shows the moon in both themes; its name says what a press does. */}
+      <I.moon />
     </button>
   );
 }

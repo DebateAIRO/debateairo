@@ -3,13 +3,11 @@
   "consent.settings.hint": "यह ब्राउज़र केवल वही रखता है जिसकी Dialectical Engine को काम करने के लिए ज़रूरत है। पूरी सूची यहाँ कभी भी देखें।",
   "consent.settings.button": "हम क्या संग्रहीत करते हैं",
   "consent.bar.label": "कुकी सूचना",
-  "consent.bar.eyebrow": "आपके डेटा का स्पष्ट अभिलेख",
   "consent.bar.title": "हम केवल वही संग्रहीत करते हैं जो सेवा चलाने के लिए आवश्यक है।",
   "consent.bar.body": "13 कुकी और आपके ब्राउज़र के स्टोरेज में 8 आइटम, हर एक Dialectical Engine के काम करने के लिए ज़रूरी। कुछ भी वैकल्पिक नहीं, किसी और के साथ कुछ भी साझा नहीं।",
   "consent.bar.acknowledge": "ठीक है",
   "consent.bar.whatWeStore": "हम क्या संग्रहीत करते हैं",
   "consent.link.cookiePolicy": "कुकी नीति",
-  "consent.preferences.eyebrow": "हम क्या संग्रहीत करते हैं",
   "consent.preferences.title": "कुकी और ब्राउज़र स्टोरेज",
   "consent.preferences.lede": "21 आइटम, हर एक सेवा के काम करने के लिए ज़रूरी। यहाँ कुछ भी वैकल्पिक नहीं है, और किसी और के साथ कुछ भी साझा नहीं किया जाता।",
   "consent.preferences.privacyNotice": "गोपनीयता सूचना",
@@ -17,5 +15,8 @@
   "consent.policy.questions": "प्रश्न:",
   "consent.policy.gateHint": "जारी रखने के लिए नीति के अंत तक नीचे जाएँ।",
   "consent.policy.gateOpened": "आप अंत तक पहुँच गए हैं। अब आप आगे बढ़ सकते हैं।",
-  "consent.policy.acknowledge": "मैंने इसे पढ़ लिया है"
+  "consent.policy.acknowledge": "मैंने इसे पढ़ लिया है",
+  "consent.preferences.factCount": "21 आइटम, हर एक सेवा के काम करने के लिए ज़रूरी।",
+  "consent.preferences.factNothing": "यहाँ कुछ भी वैकल्पिक नहीं है, और किसी और के साथ कुछ भी साझा नहीं किया जाता।",
+  "consent.preferences.lasts": "अवधि"
 }

@@ -8,6 +8,8 @@ import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/secur
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { SecurityConfirmation, type SecurityConfirmationClient } from './auth/SecurityConfirmation';
 import { PhoneField } from './auth/PhoneField';
+import { Sec, StDialog } from './settings/SettingsFrame';
+import { I } from './ui/kit';
 export type SecurityResume = { authorization: StepUpAuthorizationRequest; initialProof: ConfirmedSecurityAction };
 export type PhoneProfileClient = Pick<ContractClient, 'phoneProfile' | 'revealPhoneProfile' | 'updatePhoneProfile'> & SecurityConfirmationClient;
 export function PhoneProfileCard({ client = contractClient, catalog, authCatalog, resume, onUpdated }: {
@@ -32,6 +34,8 @@ export function PhoneProfileCard({ client = contractClient, catalog, authCatalog
     const flight = useRef(false);
     const active = useRef(true);
     const seen = useRef<string | null>(null);
+    // A dialog nothing on the card opened (a resumed check), or whose opener is gone, gives focus back to the heading.
+    const heading = useRef<HTMLHeadingElement>(null);
     const id = useId();
     const pathname = usePathname();
     useEffect(() => {
@@ -89,20 +93,22 @@ export function PhoneProfileCard({ client = contractClient, catalog, authCatalog
         } catch { if (active.current && generation === sequence.current) { setError(t(catalog, 'settings.email.actionFailed')); setAction(null); } }
         finally { if (active.current && generation === sequence.current) { flight.current = false; setBusy(false); } }
     }
-    return <section className="setList" aria-labelledby={`${id}-title`}>
-        <div className="setSessionRow"><div className="setSessionMain">
-        <h2 className="setSessionDevice" id={`${id}-title`}>{t(authCatalog, 'auth.phone.label')}</h2>
-        <p className="setSessionSeen">{t(catalog, 'settings.phone.purpose')}</p>
-        <p className="setSessionSeen">{t(authCatalog, 'auth.phone.hint')}</p>
-        <p className="setSessionLine">{full ?? profile?.phone_masked ?? '—'}</p>
-        </div>{full ? <button type="button" className="setBtn setBtnQuiet" onClick={() => setFull(null)}>{t(authCatalog, 'auth.password.hide')}</button> : null}</div>
-        {error ? <p className="setError" role="alert">{error}</p> : null}
-        {!action ? <div className="setListActions">
-            {profile?.phone_present ? <button type="button" className="setBtn" disabled={busy} onClick={() => choose('READ_PHONE_PROFILE')}>{t(catalog, 'settings.phone.reveal')}</button> : null}
-            <button type="button" className="setBtn" disabled={busy} onClick={() => choose('CHANGE_PHONE_PROFILE')}>{t(catalog, 'settings.phone.change')}</button>
-        </div> : <>
+    const number = full ?? profile?.phone_masked ?? null;
+    const sub = t(authCatalog, 'auth.security.title');
+    // The design's Phone section (40-settings `phone`): what the number is for, the number with its buttons, the format.
+    // Reveal and Change open the identity check as a dialog over the page, the new number's field above it.
+    return <Sec id="phone" headingId={`${id}-title`} title={t(authCatalog, 'auth.phone.label')} icon="phone" headingFocusable headingRef={heading}>
+        <p className="t2 read">{t(catalog, 'settings.phone.purpose')}</p>
+        <div className="row between st-phoneRow">{number ? <p className="b num">{number}</p> : <span />}<div className="row g8">
+            {full ? <button type="button" className="btn out sm" onClick={() => setFull(null)}>{t(authCatalog, 'auth.password.hide')}</button> : null}
+            {profile?.phone_present ? <button type="button" className={busy ? 'btn out sm off' : 'btn out sm'} disabled={busy} onClick={() => choose('READ_PHONE_PROFILE')}>{t(catalog, 'settings.phone.reveal')}</button> : null}
+            <button type="button" className={busy ? 'btn out sm off' : 'btn out sm'} disabled={busy} onClick={() => choose('CHANGE_PHONE_PROFILE')}>{t(catalog, 'settings.phone.change')}</button>
+        </div></div>
+        <p className="sm mut">{t(authCatalog, 'auth.phone.hint')}</p>
+        {error ? <div className="note bad"><I.warn /><div><p className="t2" role="alert">{error}</p></div></div> : null}
+        {action ? <StDialog titleId={`${id}-check`} title={t(catalog, action.action === 'READ_PHONE_PROFILE' ? 'settings.phone.reveal' : 'settings.phone.change')} sub={sub} icon={action.action === 'CHANGE_PHONE_PROFILE' ? 'phone' : 'lock'} onClose={cancel} returnFocusRef={heading}>
             {action.action === 'CHANGE_PHONE_PROFILE' ? <PhoneField id={`${id}-phone`} value={phone} onChange={value => { setPhone(value); setPhoneError(undefined); }} catalog={authCatalog} error={phoneError} disabled={busy}/> : null}
-            {held ? <div className="setListActions"><button type="button" className="setBtn setBtnPrimary" data-resumed-confirm disabled={busy} onClick={() => void execute(held)}>{t(authCatalog, 'auth.security.confirm')}</button><button type="button" className="setBtn setBtnQuiet" onClick={cancel}>{t(authCatalog, 'auth.security.cancel')}</button></div> : <SecurityConfirmation catalog={authCatalog} client={client} authorization={action} disabled={busy || (action.action === 'CHANGE_PHONE_PROFILE' && !normalized)} onConfirmed={execute} onCancel={cancel}/>}
-        </>}
-    </section>;
+            {held ? <div className="row g12"><button type="button" className="btn" data-resumed-confirm disabled={busy} onClick={() => void execute(held)}>{t(authCatalog, 'auth.security.confirm')}</button><button type="button" className="btn quiet" onClick={cancel}>{t(authCatalog, 'auth.security.cancel')}</button></div> : <SecurityConfirmation catalog={authCatalog} client={client} authorization={action} disabled={busy || (action.action === 'CHANGE_PHONE_PROFILE' && !normalized)} onConfirmed={execute} onCancel={cancel}/>}
+        </StDialog> : null}
+    </Sec>;
 }

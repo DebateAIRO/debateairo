@@ -65,11 +65,11 @@ function v2Answer(runId: string): Answer {
 }
 
 const cardButton = (id: string): HTMLButtonElement =>
-  page().querySelector<HTMLButtonElement>(`[data-path-card="${id}"] .v4PathCardMain`)!;
+  page().querySelector<HTMLButtonElement>(`[data-path-card="${id}"] .m4PathCardMain`)!;
 /** The main question's "Where to dig from here", in the panel. */
-const whereToDig = (): HTMLElement => [...panel().querySelectorAll<HTMLElement>(".v4PanelSection")]
-  .find((section) => flat(section.querySelector(".v4PanelH3")) === CATALOG["v4.panel.whereToDig"])!;
-const rowTitles = (section: HTMLElement): string[] => [...section.querySelectorAll(".v4PanelRowTitle")].map((title) => flat(title).replace(/^★ /u, ""));
+const whereToDig = (): HTMLElement => [...panel().querySelectorAll<HTMLElement>(".m4PanelSection")]
+  .find((section) => flat(section.querySelector(".m4PanelH3")) === CATALOG["v4.panel.whereToDig"])!;
+const rowTitles = (section: HTMLElement): string[] => [...section.querySelectorAll(".m4PanelRowTitle")].map((title) => flat(title).replace(/^★ /u, ""));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -89,9 +89,9 @@ describe("digging deeper into a chosen path (journey-f13, r2-22)", () => {
     await click(cardButton("b2"));
     await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
     // The shared Undo note with its quiet shrinking line.
-    const note = page().querySelector(".v4Undo")!;
+    const note = page().querySelector(".m4Undo")!;
     expect(note).not.toBeNull();
-    expect(note.querySelector(".v4UndoLine")).not.toBeNull();
+    expect(note.querySelector(".m4UndoLine")).not.toBeNull();
     await advance(DIG_UNDO_MS - 500);
     expect(harness.submit).not.toHaveBeenCalled();
     await advance(600);
@@ -105,10 +105,11 @@ describe("a \"+ N more to explore\" item (wait-d1)", () => {
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);
     await mountMap(1600, runId);
-    await click(buttonNamed(`+ ${MORE_TITLES.length} more to explore`));
-    expect(panel().classList.contains("v4Panel-more")).toBe(true);
+    // The design draws the catalogue's leading "+" as a plus mark (10-ask "more"), so the button's words start at the count.
+    await click(buttonNamed(`${MORE_TITLES.length} more to explore`));
+    expect(panel().classList.contains("m4Panel-more")).toBe(true);
     await click(buttonsNamed(CATALOG["v4.paths.digThis"]!, panel())[1]!);
-    expect(page().querySelector(".v4Undo .v4UndoLine")).not.toBeNull();
+    expect(page().querySelector(".m4Undo .m4UndoLine")).not.toBeNull();
     expect(harness.submit).not.toHaveBeenCalled();
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);
@@ -127,8 +128,8 @@ describe("the main answer's trust word (Task 61's line, placed by the page)", ()
     harness.answer = v2Answer(runId);
     await mountMap(1600, runId);
     const line = CATALOG["v4.paths.mainTrust"]!.replace("{word}", CATALOG["v4.trust.SURE"]!);
-    expect(flat(page().querySelector(".v4AnswerCard"))).toContain(line);
-    expect(page().querySelectorAll(".v4MainAnswerTrust")).toHaveLength(1);
+    expect(flat(page().querySelector(".m4AnswerCard"))).toContain(line);
+    expect(page().querySelectorAll(".m4MainAnswerTrust")).toHaveLength(1);
   });
 });
 
@@ -137,14 +138,14 @@ describe("the main question offers the left-out paths first (spec §2.5)", () =>
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);
     await mountMap(1600, runId);
-    expect(panel().classList.contains("v4Panel-root")).toBe(true);
+    expect(panel().classList.contains("m4Panel-root")).toBe(true);
     const section = whereToDig();
     expect(rowTitles(section).slice(0, MORE_TITLES.length)).toEqual(MORE_TITLES);
-    const box = section.querySelector<HTMLInputElement>(".v4MorePick input[type=checkbox]")!;
+    const box = section.querySelector<HTMLInputElement>(".m4MorePick input[type=checkbox]")!;
     await click(box);
     expect(box.checked).toBe(true);
-    await click(panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!);
-    expect(page().querySelector(".v4Undo .v4UndoLine")).not.toBeNull();
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    expect(page().querySelector(".m4Undo .m4UndoLine")).not.toBeNull();
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect(harness.submit.mock.calls[0]![3]).toEqual({
@@ -158,7 +159,7 @@ describe("the main question offers the left-out paths first (spec §2.5)", () =>
     harness.answer = seededAnswer(runId);
     await mountMap(1600, runId);
     const section = whereToDig();
-    expect(section.querySelector(".v4MorePick")).toBeNull();
+    expect(section.querySelector(".m4MorePick")).toBeNull();
     expect(rowTitles(section).some((title) => MORE_TITLES.includes(title))).toBe(false);
   });
 });

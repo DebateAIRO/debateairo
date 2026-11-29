@@ -1,6 +1,5 @@
 {
   "public.export.filename": "публичные-дебаты-{publicRef}.json",
-  "public.header.summary": "Публичные дебаты · автор: {author} · опубликовано {date}",
   "public.badges.heading": "Метки",
   "public.residualObjections.heading": "Неразрешённые возражения",
   "public.overview.verdictUnavailable": "ВЕРДИКТ НЕДОСТУПЕН",
@@ -305,5 +304,6 @@
   "public.moderation.place.SNAPSHOT": "В самих дебатах, в месте {pointer}",
   "public.moderation.place.UPDATE": "Во вкладе, в месте {pointer}",
   "public.moderation.place.REPORT": "В отчёте, в месте {pointer}",
-  "public.moderation.routes": "Чтобы оспорить это решение, ответьте на наше письмо или напишите на office@dezbatere.ro в течение шести месяцев: его рассмотрит человек, не участвовавший в принятии решения. Вы также можете обратиться в сертифицированный орган по внесудебному урегулированию споров или в суд."
+  "public.moderation.routes": "Чтобы оспорить это решение, ответьте на наше письмо или напишите на office@dezbatere.ro в течение шести месяцев: его рассмотрит человек, не участвовавший в принятии решения. Вы также можете обратиться в сертифицированный орган по внесудебному урегулированию споров или в суд.",
+  "public.header.byline": "Публичные дебаты, автор: {author}, опубликовано {date}"
 }

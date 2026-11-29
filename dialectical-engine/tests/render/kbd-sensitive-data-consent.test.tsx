@@ -96,7 +96,7 @@ async function escape(): Promise<void> {
 }
 
 const dialog = () => document.querySelector("[data-dialog='sensitive-data-consent']");
-const declineButton = () => dialog()?.querySelector<HTMLButtonElement>(".sensitiveConsentDecline");
+const declineButton = () => dialog()?.querySelector<HTMLButtonElement>('[data-part="decline"]');
 
 async function openFromHomeStart(): Promise<HTMLElement> {
   const catalog = Object.freeze({ ...catalogue("en", "home"), ...catalogue("en", "chrome") });
@@ -104,7 +104,7 @@ async function openFromHomeStart(): Promise<HTMLElement> {
     <LibraryComposer catalog={catalog} newDebateCatalog={catalogue("en", "newDebate")} locale="en" />
   );
   await type(container.querySelector<HTMLTextAreaElement>("#library-claim")!, QUESTION);
-  const start = container.querySelector<HTMLButtonElement>(".libStart")!;
+  const start = container.querySelector<HTMLButtonElement>("[data-library-start]")!;
   await press(start);
   expect(dialog(), "the screen is open").not.toBeNull();
   expect(start.disabled, "Start is disabled while the screen is up").toBe(true);

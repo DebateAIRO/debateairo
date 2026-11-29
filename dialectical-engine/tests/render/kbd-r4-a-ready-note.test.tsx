@@ -55,7 +55,7 @@ async function render(given: Props): Promise<void> {
   await act(async () => root!.render(<V4StartBar {...given} />));
 }
 
-const ready = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4StartBarReady");
+const ready = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarReady");
 
 describe("A5: the ready line stays while it has focus", () => {
   for (const narrow of [false, true]) {
@@ -67,7 +67,7 @@ describe("A5: the ready line stays while it has focus", () => {
       await render(props({ narrow, readyNote: false }));
       expect(ready(), "still there under focus").toBe(button);
       expect(document.activeElement).toBe(button);
-      await act(async () => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!.focus());
+      await act(async () => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!.focus());
       expect(ready(), "gone once focus has left").toBeNull();
     });
 
@@ -93,7 +93,7 @@ describe("A5: the ready line stays while it has focus", () => {
   it("focus that left before the 4 seconds were over does not keep it", async () => {
     await render(props({ readyNote: true }));
     await act(async () => ready()!.focus());
-    await act(async () => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!.focus());
+    await act(async () => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!.focus());
     expect(ready(), "still within its 4 seconds").not.toBeNull();
     await render(props({ readyNote: false }));
     expect(ready()).toBeNull();

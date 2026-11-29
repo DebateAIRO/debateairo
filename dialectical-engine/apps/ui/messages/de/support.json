@@ -71,5 +71,12 @@
   "support.aiBanner": "Antworten werden von KI erzeugt, maschinenlesbar gekennzeichnet und können fehlerhaft sein.",
   "support.cookiePreferences": "Gespeicherte Cookies",
   "support.recoverAccount": "Konto wiederherstellen",
-  "support.countryUnavailable": "Dialectical Engine ist in Ihrem Land noch nicht verfügbar."
+  "support.countryUnavailable": "Dialectical Engine ist in Ihrem Land noch nicht verfügbar.",
+  "support.docsGuide": "Dokumentation, Produktleitfaden",
+  "support.youAsked": "Sie haben gefragt:",
+  "support.viewSourceNamed": "Quelle anzeigen: {source}",
+  "support.helpUnavailableTitle": "Die Hilfeinhalte konnten nicht geladen werden.",
+  "support.helpUnavailableText": "Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "support.writing": "Antwort wird geschrieben",
+  "support.replyWaiting": "Eine Antwort wartet auf Sie"
 }

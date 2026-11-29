@@ -107,12 +107,12 @@ async function pressStart(): Promise<void> {
 }
 
 const labels = (page: HTMLDivElement): readonly (string | null)[] =>
-  [...page.querySelectorAll('.v4AskBlock[role="group"] .v4AskLabel')].map((label) => label.textContent);
+  [...page.querySelectorAll('.a4AskBlock[role="group"] .a4AskLabel')].map((label) => label.textContent);
 const chipsOf = (page: HTMLDivElement, question: string): readonly string[] => {
-  const block = [...page.querySelectorAll('.v4AskBlock[role="group"]')].find((one) => one.querySelector(".v4AskLabel")?.textContent === question);
-  return [...(block?.querySelectorAll(".v4Chip") ?? [])].map((chip) => chip.textContent?.trim() ?? "");
+  const block = [...page.querySelectorAll('.a4AskBlock[role="group"]')].find((one) => one.querySelector(".a4AskLabel")?.textContent === question);
+  return [...(block?.querySelectorAll(".ap-pill") ?? [])].map((chip) => chip.textContent?.trim() ?? "");
 };
-const boxText = (page: HTMLDivElement): string => page.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")?.value ?? "";
+const boxText = (page: HTMLDivElement): string => page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")?.value ?? "";
 const boxLines = (page: HTMLDivElement): readonly string[] => boxText(page).split("\n\n")[1]?.split("\n") ?? [];
 
 describe("the care question (Q4)", () => {
@@ -150,8 +150,8 @@ describe("the care question (Q4)", () => {
     const others = [...page.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Other…");
     expect(others).toHaveLength(4);
     await act(async () => others.at(-1)!.click());
-    const typed = page.querySelector(".v4AskInline input") as HTMLInputElement;
-    expect(typed.closest('.v4AskBlock[role="group"]')?.querySelector(".v4AskLabel")?.textContent).toBe("What do you care about most?");
+    const typed = page.querySelector(".a4AskInline input") as HTMLInputElement;
+    expect(typed.closest('.a4AskBlock[role="group"]')?.querySelector(".a4AskLabel")?.textContent).toBe("What do you care about most?");
     expect(document.activeElement).toBe(typed);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(typed, "Lower bills");
@@ -171,7 +171,7 @@ describe("the care question (Q4)", () => {
     await press("To vote");
     expect(boxLines(page)).toHaveLength(3);
     for (const name of ["Keeping bills low", "Keeping the lights on", "Less harm to the climate", "Other…"]) {
-      const chip = [...page.querySelectorAll('.v4AskBlock[role="group"]')].at(-1)!;
+      const chip = [...page.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
       const button = [...chip.querySelectorAll("button")].find((one) => one.textContent?.trim() === name)!;
       expect(button.getAttribute("aria-disabled"), name).toBe("true");
       expect(button.disabled, name).toBe(false);

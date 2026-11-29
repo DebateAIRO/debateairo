@@ -349,7 +349,8 @@ describe("the envelope mark is worded by its record's reason (fix round 2)", () 
         debateChromeCatalog={chromeEn}
       />
     );
-    const pill = /<span class="drawerConditionPill [a-z]+"[^>]*title="ENVELOPE_EXHAUSTED"[^>]*>([^<]*)<\/span>/u.exec(markup)?.[1];
+    // The redesign draws a pill as a quiet note (15-classic pointDrawer): its words are the note's text.
+    const pill = /<div data-condition-pill="true"[^>]*title="ENVELOPE_EXHAUSTED"[^>]*>.*?<p class="t2">([^<]*)<\/p>/u.exec(markup)?.[1];
     expect(pill).toBe(NEUTRAL);
     expect(visible(markup)).not.toContain(BUDGET);
     expect(visible(markup)).not.toContain(SERVICE);

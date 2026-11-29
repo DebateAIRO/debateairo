@@ -71,5 +71,12 @@
   "support.aiBanner": "Is é IS a ghineann na freagraí, marcáiltear iad ar bhealach atá inléite ag meaisín, agus d’fhéadfadh siad a bheith mícheart.",
   "support.cookiePreferences": "Na fianáin a stórálaimid",
   "support.recoverAccount": "Aisghabh do chuntas",
-  "support.countryUnavailable": "Níl Dialectical Engine ar fáil i do thír fós."
+  "support.countryUnavailable": "Níl Dialectical Engine ar fáil i do thír fós.",
+  "support.docsGuide": "Doiciméadú, treoir an táirge",
+  "support.youAsked": "D’fhiafraigh tú:",
+  "support.viewSourceNamed": "Féach ar an bhfoinse: {source}",
+  "support.helpUnavailableTitle": "Níorbh fhéidir an t-ábhar cabhrach a luchtú.",
+  "support.helpUnavailableText": "Athluchtaigh an leathanach chun triail eile a bhaint as.",
+  "support.writing": "Freagra á scríobh",
+  "support.replyWaiting": "Tá freagra ag fanacht"
 }

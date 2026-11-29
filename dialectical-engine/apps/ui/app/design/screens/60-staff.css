@@ -1,0 +1,191 @@
+/* the staff pages' wrapper (app/admin/layout.tsx): no box of its own; it scopes the rules below that name only shared parts */
+.sf-scope{display:contents}
+/* The design code of build/app/screens/60-staff.js, copied exactly: the classes its screens use (StaffInvitation, StaffInvitationNoLink, StaffInvitationSignedOut, StaffInvitationFailed, StaffInvitationAccepted, StaffTeamVerify, StaffTeamSetup, StaffTeam, StaffTeamReview, StaffTeamHide, StaffTeamDebate, StaffTeamEmpty, StaffTeamForms, StaffWorkers, StaffReviews, StaffReviewsRefuse, StaffReviewsQueue, StaffReviewsEmpty, StaffReviewsNotVerified).
+   The module's three css blocks (BASE, TEAM = BASE + the team page's, RV = BASE + the reviews page's) merged into one:
+   BASE once, then the team page's rules, then the reviews page's. The app's own additions are at the end. */
+/* ---- BASE: every staff screen ---- */
+.sf-tags{display:flex;flex-wrap:wrap;gap:6px}
+.sf-h{font-weight:600;line-height:1.4;color:var(--ink)}
+.sf-id{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+/* a head: the tile, then the words; one line of words sits level with the tile's middle */
+.sf-hd{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.sf-hdT{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:32px}
+.sf-hd.md{gap:14px}
+.sf-hd.md > .sf-hdT{min-height:44px}
+/* a page that says one thing and has nothing under its sentence: the sentence sits level with the mark */
+.says.sf-one{align-items:center}
+.says.sf-one > .saysT{padding-top:0}
+.saysT .sf-status{display:flex;flex-direction:column;gap:6px;max-width:58ch}
+.saysT .sf-pick{margin-top:10px}
+@media (max-width:759px){.says.sf-one{align-items:flex-start}}
+/* a control that changes who may do what, or what the public sees: colour answers the hand, nothing lifts or springs */
+.btn.sf-plain{transition:background-color .2s var(--ease),border-color .2s var(--ease)}
+.btn.sf-plain:hover,.btn.sf-plain:active{transform:none}
+.btn.sf-plain:not(.out,.danger,.quiet):hover{background:color-mix(in srgb,var(--ink) 84%,var(--surface))}
+.btn.sf-plain.danger:hover{background:var(--bad-bg)}
+/* a fold at the top or the foot of a panel: the panel's own edge is its line */
+.sf-scope .panel > .fold:first-child{margin-top:-14px;border-top:0}
+.sf-scope .panel > .fold:last-child{margin-bottom:-14px;border-bottom:0}
+/* a fold may hold fields and buttons: room for their focus ring, which the fold's body would cut off */
+.sf-scope .foldB > *{margin-inline:-6px;padding-inline:6px}
+.sf-foldHint{font-weight:400}
+.sf-ask p + p{margin-top:4px}
+.sf-ask .sf-askActs{margin-top:14px}
+/* on the tint the outlined button keeps an edge that can be seen */
+.sf-scope .note.ask .btn.out{border-color:color-mix(in srgb,var(--ink) 34%,transparent)}
+/* the confirm box that holds a form: one outline, the question tinted at its top, the form plain under it */
+.sf-askBox{border:1px solid color-mix(in srgb,var(--con) 32%,var(--line-strong));border-radius:16px}
+.sf-askBox > .note{border:0;border-radius:15px 15px 0 0}
+.sf-askIn{display:flex;flex-direction:column;gap:14px;padding:18px 16px 16px 48px}
+.sf-askIn .sf-askActs{margin-top:2px}
+@media (max-width:759px){.sf-askIn{padding-left:16px}}
+
+/* ---- TEAM: /admin/team ---- */
+.sf-nav{position:sticky;top:24px}
+/* "On this page": one thread down the side, and a knot of ink where the reader is */
+@media (min-width:760px){
+  .sf-nav .menu{gap:0;border-left:1px solid var(--line-strong)}
+  .sf-nav .menu a{margin-left:-1px;padding:8px 6px 8px 12px;border-left:2px solid transparent;border-radius:0 10px 10px 0;transition:color .2s var(--ease),border-color .2s var(--ease)}
+  .sf-nav .menu a:hover{border-left-color:var(--muted)}
+  .sf-nav .menu a.on{border-left-color:var(--ink);background:none}
+}
+/* a member's details: a quiet fold in the member's own row, with no lines of its own */
+.fold.sf-fm{border:0}
+.sf-fm > .foldH{justify-content:flex-start;gap:8px;padding:5px 0}
+.sf-fm.open > .foldB > *{padding:2px 6px 0}
+/* a fold inside a fold (the Owner's set-up), the last thing in its panel */
+.fold.sf-fin{border-bottom:0}
+.sf-fin.open > .foldB > *{padding-bottom:0}
+.sf-setup{padding-top:20px;border-top:1px solid var(--line)}
+/* living rows in a panel (a report, a hidden debate): the list gives back the rows' own room at its two ends */
+.sf-live{margin-block:-10px}
+.hr + .sf-live{margin-top:-4px}
+.sf-scope .rowLink[aria-current="true"]{background:var(--raised)}
+.sf-scope .rowLink .err{margin-top:2px}
+/* a row whose words stay words: its one button is stretched over it, so the button's name is what a press does */
+.sf-rowS{position:relative;align-items:flex-start}
+.sf-rowS:focus-within{background:var(--raised);transform:translateX(4px)}
+.sf-rowS .cardLink:focus-visible{outline-offset:2px}
+/* what the reporter wrote sits above the stretched link, so a staff member can still select and copy it */
+.sf-rowS .pr-words{position:relative;z-index:1}
+@media (prefers-reduced-motion:reduce){.sf-rowS:focus-within{transform:none}}
+.sf-col{display:flex;flex-direction:column;gap:24px;min-width:0}
+.sf-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 24px;padding:12px 14px 8px}
+.sf-top > .sf-hd{flex:1 1 auto}
+.sf-hint{max-width:76ch}
+.sf-fact{margin-top:6px}
+/* a group with nothing in it: an open slot, not a card, so the eye passes to what can be done */
+.sf-none{padding:18px 27px;border:1px dashed color-mix(in srgb,var(--muted) 50%,transparent);border-radius:20px;color:var(--text-2)}
+/* the audit table is an object like the panels beside it, and its columns are named */
+.sf-audit{box-shadow:var(--depth)}
+.sf-audit thead th{background:color-mix(in srgb,var(--raised) 55%,transparent)}
+/* the one member, address or text a change is about, set apart from the form around it */
+.sf-target{padding:12px 16px;border-radius:12px}
+.sf-askIn .pr-why{margin:0;padding:0;border-top:0}
+.sf-scope .tray .grid2,.sf-pile{gap:8px}
+.sf-pile{display:flex;flex-direction:column;min-width:0}
+.sf-pile > :last-child{flex:1 1 auto}
+.sf-topActs{flex:none}
+.sf-cap{padding:16px 16px 12px}
+.sf-more{padding:4px 6px 6px}
+.sf-figs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 24px}
+.sf-figs dt,.sf-facts dt{font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.sf-figs dd{margin-top:2px;font-size:1.125rem;font-weight:600;line-height:1.4;font-variant-numeric:tabular-nums}
+.sf-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 24px}
+.sf-facts dd{font-weight:500;font-variant-numeric:tabular-nums}
+.sf-mem{display:grid;grid-template-columns:232px minmax(0,1fr) auto;gap:12px 24px;align-items:start;padding:20px 0}
+.sf-mem:first-child{padding-top:0}
+.sf-mem:last-child{padding-bottom:0}
+.sf-wide{grid-column:1 / -1}
+.sf-inplace{grid-column:1 / -1;padding-top:20px;border-top:1px dashed var(--line-strong)}
+.sf-form{display:flex;flex-direction:column;gap:16px;max-width:560px}
+.sf-form > .btn{align-self:flex-start}
+.sf-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.sf-inline{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;max-width:560px}
+.sf-yn{grid-template-columns:minmax(0,1fr) auto}
+.sf-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:14px 0}
+.sf-line:first-child{padding-top:0}
+.sf-line:last-child{padding-bottom:0}
+.sf-line.col{grid-template-columns:minmax(0,1fr)}
+.sf-line.col > .btn{justify-self:start}
+.sf-logRow{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 24px;padding:14px 0}
+.sf-logRow:first-child{padding-top:0}
+.sf-logRow:last-child{padding-bottom:0}
+.sf-logRow > div{flex:1 1 300px}
+.sf-flat td:first-child,.sf-flat th:first-child{width:44%}
+.sf-figs.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sf-receipts .sf-line:first-child{padding-top:8px}
+.sf-receipts .mut{display:inline-block;width:24px}
+.pr-why{display:flex;flex-direction:column;gap:14px;margin:14px 0 12px;padding:16px 0 4px;border:0;border-top:1px solid var(--line);min-width:0}
+.pr-why legend{float:left;width:100%;padding:0}
+.pr-rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.pr-why .field{max-width:560px}
+.pr-piece{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:start;padding:14px 0}
+.pr-piece:first-child{padding-top:0}
+.pr-piece:last-child{padding-bottom:0}
+.pr-piece del{color:var(--muted)}
+.pr-edit{max-width:560px;margin-top:8px}
+.pr-dig{padding:18px 0}
+.pr-dig:first-child{padding-top:0}
+.pr-dig:last-child{padding-bottom:0}
+.pr-change{margin-top:12px;padding-left:16px;border-left:1px solid var(--line-strong)}
+.pr-rep{display:flex;flex-direction:column;gap:2px;padding:2px 0 16px}
+.pr-rep:last-child{padding-bottom:10px}
+.pr-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px}
+.pr-go{display:flex;align-items:center;gap:12px;margin-top:6px}
+.pr-go .cardLink{width:auto}
+.pr-acts{min-height:36px}
+@media (max-width:999px){
+  .sf-nav{position:static}
+  .sf-figs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sf-facts{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:759px){
+  .sf-top{flex-direction:column}
+  .sf-figs,.sf-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sf-mem,.sf-checks,.sf-inline,.pr-rules,.pr-piece,.sf-line{grid-template-columns:minmax(0,1fr)}
+  .pr-top{flex-direction:column}
+}
+
+/* ---- RV: /admin/reviews ---- */
+.rv-split{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start}
+.rv-list{display:flex;flex-direction:column;gap:8px}
+.rv-more{padding:8px 12px 6px}
+.rv-side{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center}
+.rv-bars{display:flex;flex-direction:column;gap:10px}
+.rv-bars .sk{display:block;height:12px;background:color-mix(in srgb,var(--ink) 16%,transparent)}
+.rv-count{text-align:right}
+@media (max-width:999px){.rv-split{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:759px){
+  .rv-side{grid-template-columns:minmax(0,1fr) auto}
+  .rv-side .stance{grid-column:1 / -1}
+  .rv-acts .btn.quiet{flex:1 0 100%;justify-content:flex-start;padding:0}
+}
+
+/* ---- the app's own: what the real pages need that the design does not draw ---- */
+/* a form that holds parts the design lays out as the parent's own (the invitation's tick and its buttons) */
+.sf-contents{display:contents}
+/* a fieldset that switches a form off while a change is sent: no frame of its own, it lays out as the form it holds */
+.sf-fs{min-width:0;margin:0;padding:0;border:0}
+/* the real checkbox and radio stay for the form and the keyboard; the drawn box shows their state and their focus */
+.chk:has(> .sf-in),.rad:has(> .sf-in){position:relative}
+.chk > .sf-in,.rad > .sf-in{position:absolute;top:0;left:0;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.chk:has(> .sf-in:checked) .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}
+.rad:has(> .sf-in:checked) .radBox{border-color:var(--ink)}
+.rad:has(> .sf-in:checked) .radBox::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.chk > .sf-in:focus-visible + .chkBox,.rad > .sf-in:focus-visible + .radBox{outline:2px solid var(--pro);outline-offset:2px}
+.chk:has(> .sf-in:disabled),.rad:has(> .sf-in:disabled){cursor:default}
+/* a question or a link pasted whole (no space to break at) still wraps on a narrow screen */
+.rv-split .q,#sf-open .q{overflow-wrap:anywhere}
+/* a member's permissions are a list inside the row's chips */
+.sf-tags > ul.sf-contents > li{display:contents}
+/* the confirm box's sentence is one block (focus lands on it); the line under it keeps the design's distance */
+.sf-ask .sf-askLine + p{margin-top:4px}
+.sf-askLine:focus{outline:none}
+.sf-askLine:focus-visible{outline:2px solid var(--pro);outline-offset:3px;border-radius:4px}
+/* a button that is the last thing in a laid-out-as-parent form keeps its own width in a column */
+.sf-contents > .btn:not(.wide){align-self:flex-start}
+/* what the AIs wrote, opened under a review, wraps whatever it holds */
+.rv-split [data-review-detail] p{overflow-wrap:anywhere}
+/* a long button name in a staff form wraps on a phone instead of running past the page's edge */
+@media (max-width:759px){.sf-form .btn{max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}}

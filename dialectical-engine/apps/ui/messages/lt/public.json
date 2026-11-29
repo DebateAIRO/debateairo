@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Vieši debatai · autorius {author} · paskelbta {date}",
   "public.badges.heading": "Ženkleliai",
   "public.residualObjections.heading": "Likę prieštaravimai",
   "public.overview.verdictUnavailable": "VERDIKTAS NEPASIEKIAMAS",
@@ -305,5 +304,6 @@
   "public.moderation.place.SNAPSHOT": "Pačiuose debatuose, vietoje {pointer}",
   "public.moderation.place.UPDATE": "Indėlyje, vietoje {pointer}",
   "public.moderation.place.REPORT": "Ataskaitoje, vietoje {pointer}",
-  "public.moderation.routes": "Norėdami užginčyti šį sprendimą, per šešis mėnesius atsakykite į mūsų el. laišką arba parašykite adresu office@dezbatere.ro: jį peržiūrės žmogus, kuris nedalyvavo priimant sprendimą. Taip pat galite kreiptis į sertifikuotą neteisminio ginčų sprendimo įstaigą arba į teismą."
+  "public.moderation.routes": "Norėdami užginčyti šį sprendimą, per šešis mėnesius atsakykite į mūsų el. laišką arba parašykite adresu office@dezbatere.ro: jį peržiūrės žmogus, kuris nedalyvavo priimant sprendimą. Taip pat galite kreiptis į sertifikuotą neteisminio ginčų sprendimo įstaigą arba į teismą.",
+  "public.header.byline": "Vieši debatai, autorius {author}, paskelbta {date}"
 }

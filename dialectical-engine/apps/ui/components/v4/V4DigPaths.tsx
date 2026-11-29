@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { StartCombineMember, StartCombineResponse, StartPaths } from "@debateai/contract";
 import { contractClient } from "@/lib/api";
+import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { digNewPickRefusal, digOverlaps, digPairKey, digPathPlanOf, digPathPlanWithPicks, digStartPaths } from "@/lib/v4/digPathPlan";
 import {
@@ -140,7 +141,7 @@ export function V4DigPaths(props: V4DigPathsProps) {
       if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
       if (event.key.toLowerCase() !== "z" || typing(event.target)) return;
       const rows = rowsRef.current;
-      const scope = rows?.closest(".v4DebPanelCol") ?? rows;
+      const scope = rows?.closest(".m4DebPanelCol") ?? rows;
       const target = event.target;
       if (scope === null || scope === undefined || !(target instanceof Node)) return;
       if (!scope.contains(target) && !target.contains(scope)) return;
@@ -165,24 +166,27 @@ export function V4DigPaths(props: V4DigPathsProps) {
     onRefusal(refusal, action);
   };
   return (
-    <div ref={rowsRef} className="v4StartRows v4DigPaths" aria-busy={writing.size > 0 ? "true" : undefined}>
+    <div ref={rowsRef} className="m4StartRows m4DigPaths" aria-busy={writing.size > 0 ? "true" : undefined}>
       {overlap === null || first === undefined || second === undefined || first === second ? null : (
-        <ul className="v4StartSuggest v4DigOverlap" aria-label={t(catalog, "v4.start.suggest.label")}>
-          <li className="v4StartSuggestion">
-            <p className="v4StartSuggestionLine">{overlapLine(catalog, first, second)}</p>
-            <div className="v4StartSuggestionActions">
-              <button type="button" className="v4Btn" onClick={() => combineOverlap(first, second)}>{t(catalog, "v4.digPaths.overlapCombine")}</button>
-              <button type="button" className="v4Btn" onClick={() => onKeepApart(overlap.a, overlap.b)}>{t(catalog, "v4.digPaths.keepApart")}</button>
+        <ul className="mp-pRows m4StartSuggest m4DigOverlap" aria-label={t(catalog, "v4.start.suggest.label")}>
+          <li className="note quiet m4StartSuggestion">
+            <I.info />
+            <div className="stack g8">
+              <p className="m4StartSuggestionLine">{overlapLine(catalog, first, second)}</p>
+              <div className="row g8 m4StartSuggestionActions">
+                <button type="button" className="btn out sm m4Btn" onClick={() => combineOverlap(first, second)}>{t(catalog, "v4.digPaths.overlapCombine")}</button>
+                <button type="button" className="btn quiet sm m4Btn" onClick={() => onKeepApart(overlap.a, overlap.b)}>{t(catalog, "v4.digPaths.keepApart")}</button>
+              </div>
             </div>
           </li>
         </ul>
       )}
       <V4StartCombineBar {...parts} />
       <V4StartList {...parts} />
-      {notice === null ? null : <div className="v4StartNotice" role="status"><p>{notice}</p></div>}
+      {notice === null ? null : <div className="note quiet m4StartNotice" role="status"><I.info /><p className="t2">{notice}</p></div>}
       {plan.undo.length > 0 ? (
-        <div className="v4StartTools">
-          <button type="button" className="v4Btn v4StartUndo" onClick={() => { dispatch({ type: "UNDO" }); }}>{t(catalog, "v4.start.undo")}</button>
+        <div className="row g8 m4StartTools">
+          <button type="button" className="btn out sm m4Btn m4StartUndo" onClick={() => { dispatch({ type: "UNDO" }); }}>{t(catalog, "v4.start.undo")}</button>
         </div>
       ) : null}
     </div>

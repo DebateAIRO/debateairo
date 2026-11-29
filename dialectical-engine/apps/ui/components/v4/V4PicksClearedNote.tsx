@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import { PICKS_UNDO_MS } from "@/lib/v4/usePicksUndo";
-import { V4UndoNote } from "./V4UndoNote";
+import { V4MapUndoNote } from "./V4MapUndoNote";
 
 /*
  * "Picks cleared [Undo]" for the Undo window after "Clear", where the tray was. It is the shared Undo note (V4UndoNote):
@@ -49,8 +49,8 @@ export function V4PicksClearedNote(props: Readonly<{
     };
   }, []);
   return (
-    <div ref={rootRef} className="v4PicksCleared">
-      <V4UndoNote
+    <div ref={rootRef} className="mp-sPicksCleared m4PicksCleared">
+      <V4MapUndoNote
         state="counting"
         label={words}
         sendsAt={props.endsAt ?? fallbackEnd}

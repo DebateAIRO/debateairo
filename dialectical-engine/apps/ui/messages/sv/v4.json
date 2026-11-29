@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Slå ihop",
   "v4.digPaths.keepApart": "Håll isär",
   "v4.digPaths.full": "En fördjupning undersöker upp till 7 spår. Slå ihop två av dina val, eller ta bort ett.",
-  "v4.digPaths.ownTooLong": "Din synpunkt är för lång för ett spår. Använd färre än 1 000 tecken."
+  "v4.digPaths.ownTooLong": "Din synpunkt är för lång för ett spår. Använd färre än 1 000 tecken.",
+  "v4.report.onThisPage": "På den här sidan",
+  "v4.report.asideLabel": "Den här rapporten",
+  "v4.investigation.versionWrittenLine": "Version {n}, skriven {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Upp till {percent} % av dagens kvot. Du kan fortfarande slutföra din rapport.",
+  "v4.dig.shareLine.PERSON_WEEK": "Upp till {percent} % av den här veckans kvot. Du kan fortfarande slutföra din rapport.",
+  "v4.dig.shareLine.PERSON_MONTH": "Upp till {percent} % av månadens kvot. Du kan fortfarande slutföra din rapport.",
+  "v4.public.ownKnowledge": "Från AI-modellernas egna kunskaper, granskad av en andra AI-modell",
+  "v4.public.signedOut.logIn": "Logga in",
+  "v4.public.source.opens": "Öppnas i en ny flik",
+  "v4.public.openQuestions": "Öppna frågor"
 }

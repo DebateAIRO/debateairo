@@ -33,7 +33,7 @@ import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 const PLUS: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] });
 
 let root: Root | null = null;
@@ -125,10 +125,10 @@ function planAfter(start: PathPlan, ...steps: ReadonlyArray<PathPlanAction | ((p
 }
 
 const text = (): string => host!.textContent ?? "";
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartRow")];
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartRow")];
 const row = (n: number): HTMLElement => rows()[n - 1]!;
-const rowButton = (n: number): HTMLButtonElement => row(n).querySelector<HTMLButtonElement>(".v4StartRowButton")!;
-const chips = (n: number): HTMLButtonElement[] => [...row(n).querySelectorAll<HTMLButtonElement>(".v4StartChip")];
+const rowButton = (n: number): HTMLButtonElement => row(n).querySelector<HTMLButtonElement>(".a4StartRowButton")!;
+const chips = (n: number): HTMLButtonElement[] => [...row(n).querySelectorAll<HTMLButtonElement>(".a4StartChip")];
 const chipNamed = (n: number, name: string): HTMLButtonElement => chips(n).find((chip) => chip.textContent?.trim() === name)!;
 const menu = (): HTMLElement | null => host!.querySelector<HTMLElement>('[role="menu"]');
 const menuItems = (): string[] => [...(menu()?.querySelectorAll('[role="menuitem"]') ?? [])].map((item) => item.textContent?.trim() ?? "");
@@ -138,7 +138,7 @@ const label = (element: Element): string => element.getAttribute("aria-label") ?
 /** Buttons on the page outside any ⋯ menu, by their visible words. */
 const pageButtons = (name: string, within: ParentNode = host!): HTMLButtonElement[] =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].filter((one) => one.closest('[role="menu"]') === null && one.textContent?.trim() === name);
-const combineBar = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4StartCombineBar");
+const combineBar = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4StartCombineBar");
 /** Every tick box on the page (a native one, or anything with its role), and one row's. */
 const boxes = (): HTMLInputElement[] => [...host!.querySelectorAll<HTMLInputElement>('[role="checkbox"], input[type="checkbox"]')];
 const box = (n: number): HTMLInputElement => row(n).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -170,25 +170,26 @@ const tabStops = (within: Element): HTMLElement[] =>
     .filter((one) => one.tabIndex >= 0 && !one.hasAttribute("disabled"));
 
 describe("clean rows: a tick box, number, words, chips and tag", () => {
-  it("five rows; path 3 holds its two chips and 'put together by us · Split'; the AIs' words are marked; no 'raised by'", async () => {
+  it("five rows; path 3 holds its two chips and 'put together by us' with Split; the AIs' words are marked; no 'raised by'", async () => {
     await mount();
     expect(rows()).toHaveLength(5);
-    expect(rows().map((one) => one.querySelector(".v4StartRowNumber")?.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(rows().map((one) => one.querySelector(".a4StartRowNumber")?.textContent)).toEqual(["1", "2", "3", "4", "5"]);
     const third = row(3);
-    expect(third.querySelector(".v4StartRowTitle")?.textContent).toBe("Security and weapons risks");
-    expect(third.querySelector(".v4StartRowQuestion")?.textContent).toBe("Do imports and weapons risks make new plants less safe for Romania?");
+    expect(third.querySelector(".a4StartRowTitle")?.textContent).toBe("Security and weapons risks");
+    expect(third.querySelector(".a4StartRowQuestion")?.textContent).toBe("Do imports and weapons risks make new plants less safe for Romania?");
     expect(third.textContent).toContain("2 viewpoints together:");
     expect(chips(3).map((chip) => chip.textContent?.trim())).toEqual(["Imports of fuel and minerals", "Weapons spread and sabotage"]);
-    expect(third.querySelector(".v4StartRowTag")?.textContent).toBe("put together by us · Split");
+    // The redesign (10-ask.js): the tag is a chip and Split a link beside it, with no middle dot between them.
+    expect([...third.querySelector(".a4StartRowTag")!.children].map((part) => part.textContent)).toEqual(["put together by us", "Split"]);
     expect(pageButtons("Split", third)).toHaveLength(1);
     // The AIs' words carry the AI text mark: the title, the question and each chip.
-    for (const one of [third.querySelector(".v4StartRowTitle")!, third.querySelector(".v4StartRowQuestion")!, ...chips(3)]) {
+    for (const one of [third.querySelector(".a4StartRowTitle")!, third.querySelector(".a4StartRowQuestion")!, ...chips(3)]) {
       expect(one.getAttribute("data-ai-generated"), one.textContent ?? "").toBe("true");
     }
     // A path of one viewpoint is that viewpoint: no chip line; a path of the AIs' with no tag shows no tag line.
     expect(chips(1)).toEqual([]);
     expect(row(1).textContent).not.toContain("together");
-    expect(row(1).querySelector(".v4StartRowTag")).toBeNull();
+    expect(row(1).querySelector(".a4StartRowTag")).toBeNull();
     expect(text()).not.toMatch(/raised by/iu);
     // Design Document v2 (16b): one tick box per row, the first thing in it, none ticked.
     expect(boxes()).toHaveLength(5);
@@ -204,12 +205,16 @@ describe("clean rows: a tick box, number, words, chips and tag", () => {
       { type: "ADD_OWN", text: "Fish in the Danube", intoPathKey: null });
     plan = { ...plan, paths: plan.paths.map((one) => one.key === "kp05" ? { ...one, isNew: true } : one) };
     await mount(plan);
-    expect(rows().map((one) => one.querySelector(".v4StartRowTag")?.textContent ?? null)).toEqual([
-      "combined by you · Split", "put together by us · Split", "Added when you widened", "Added when you widened · new", "added by you"
+    const tagParts = (one: Element): string | null => {
+      const line = one.querySelector(".a4StartRowTag");
+      return line === null ? null : [...line.children].map((part) => part.textContent).join(" + ");
+    };
+    expect(rows().map(tagParts)).toEqual([
+      "combined by you + Split", "put together by us + Split", "Added when you widened", "Added when you widened + new", "added by you"
     ]);
     // The person's own words carry no AI text mark.
-    expect(row(5).querySelector(".v4StartRowTitle")?.hasAttribute("data-ai-generated")).toBe(false);
-    expect(row(5).querySelector(".v4StartRowQuestion")?.hasAttribute("data-ai-generated")).toBe(false);
+    expect(row(5).querySelector(".a4StartRowTitle")?.hasAttribute("data-ai-generated")).toBe(false);
+    expect(row(5).querySelector(".a4StartRowQuestion")?.hasAttribute("data-ai-generated")).toBe(false);
   });
 });
 
@@ -222,7 +227,7 @@ describe("keyboard and screen reader", () => {
       "Viewpoint 1 of 2 in path 3, Imports of fuel and minerals, not selected",
       "Viewpoint 2 of 2 in path 3, Weapons spread and sabotage, not selected"
     ]);
-    expect(label(row(3).querySelector(".v4StartRowMore")!)).toBe("More for path 3");
+    expect(label(row(3).querySelector(".a4StartRowMore")!)).toBe("More for path 3");
   });
 
   it("two tab stops per path, its tick box and the row's button; the arrows move between rows and into and out of the chips", async () => {
@@ -283,10 +288,10 @@ describe("keyboard and screen reader", () => {
     await keyDown(menu()!, "Escape");
     expect(document.activeElement).toBe(rowButton(1));
     // The ⋯ button opens the same menu.
-    await press(row(2).querySelector<HTMLButtonElement>(".v4StartRowMore")!);
+    await press(row(2).querySelector<HTMLButtonElement>(".a4StartRowMore")!);
     expect(label(menu()!)).toBe("More for path 2");
     // A second press shuts it; a tap on the row's button opens and shuts it the same way.
-    await press(row(2).querySelector<HTMLButtonElement>(".v4StartRowMore")!);
+    await press(row(2).querySelector<HTMLButtonElement>(".a4StartRowMore")!);
     expect(menu()).toBeNull();
     await press(rowButton(2));
     expect(label(menu()!)).toBe("More for path 2");
@@ -304,7 +309,7 @@ describe("keyboard and screen reader", () => {
     await openMenu(2);
     await press(menuItem("Split apart"));
     expect(actions.at(-1)).toEqual({ type: "SPLIT", key: "kp03" });
-    expect(rows().map((one) => one.querySelector(".v4StartRowTitle")?.textContent)).toEqual([
+    expect(rows().map((one) => one.querySelector(".a4StartRowTitle")?.textContent)).toEqual([
       "Whole-system costs", "Imports of fuel and minerals", "Weapons spread and sabotage", "Keeping the lights on in a calm winter week",
       "Using less power first"
     ]);
@@ -344,7 +349,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     expect(combineBar()!.textContent).toContain("Combine “Whole-system costs” with… Pick a path.");
     // Task 69's made-up Plus shares: five paths about 18%, four about 15%; the change in grey.
     expect(combineBar()!.textContent).toContain("Combining frees 1 path (about 15%, −3%)");
-    expect(combineBar()!.querySelector(".v4ShareChange")?.textContent).toBe("−3%");
+    expect(combineBar()!.querySelector(".a4ShareChange")?.textContent).toBe("−3%");
     expect(text()).not.toMatch(/stays/iu);
     expect(text()).not.toMatch(/allowance/iu);
     // The picked path's box is the one ticked: the boxes and "Combine with…" are one selection.
@@ -369,7 +374,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     await openMenu(4);
     await press(menuItem("Combine with…"));
     actions = [];
-    await press(row(5).querySelector<HTMLElement>(".v4StartRowQuestion")!);
+    await press(row(5).querySelector<HTMLElement>(".a4StartRowQuestion")!);
     expect(actions).toEqual([{ type: "SELECT", key: "kp05" }, { type: "COMBINE_SELECTED" }]);
     expect(latest!.paths.map((one) => one.wording)).toEqual(["AI", "AI", "AI", "WRITING"]);
   });
@@ -407,18 +412,18 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     await press(menuItem("Combine with…"));
     await press(rowButton(2));
     const key = latest!.paths[0]!.key;
-    expect(row(1).classList.contains("v4StartRow--snap")).toBe(false);
+    expect(row(1).classList.contains("a4StartRow--snap")).toBe(false);
     await act(async () => fromOutside!({ type: "COMBINE_WRITTEN", key, title: "Costs and calm winters", question: "What would it cost to keep the lights on?", combineRef: "cmb.sig" }));
-    expect(row(1).querySelector(".v4StartRowTitle")?.textContent).toBe("Costs and calm winters");
+    expect(row(1).querySelector(".a4StartRowTitle")?.textContent).toBe("Costs and calm winters");
     expect(row(1).textContent).not.toContain("Writing one question that covers them…");
-    expect(row(1).classList.contains("v4StartRow--snap")).toBe(true);
+    expect(row(1).classList.contains("a4StartRow--snap")).toBe(true);
     act(() => root?.unmount());
     host?.remove();
     reducedMotion = true;
     await mount();
     await openMenu(3);
     await press(menuItem("Split apart"));
-    expect(row(3).classList.contains("v4StartRow--snap")).toBe(false);
+    expect(row(3).classList.contains("a4StartRow--snap")).toBe(false);
     expect(row(3).classList.contains("v4Highlight")).toBe(true);
     expect(row(4).classList.contains("v4Highlight")).toBe(true);
   });
@@ -427,9 +432,9 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     await mount();
     await press(pageButtons("Split", row(3))[0]!);
     expect(actions).toEqual([{ type: "SPLIT", key: "kp03" }]);
-    expect(row(3).classList.contains("v4StartRow--snap")).toBe(true);
-    expect(row(4).classList.contains("v4StartRow--snap")).toBe(true);
-    expect(row(2).classList.contains("v4StartRow--snap")).toBe(false);
+    expect(row(3).classList.contains("a4StartRow--snap")).toBe(true);
+    expect(row(4).classList.contains("a4StartRow--snap")).toBe(true);
+    expect(row(2).classList.contains("a4StartRow--snap")).toBe(false);
   });
 });
 
@@ -448,7 +453,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(actions).toEqual([{ type: "SELECT", key: "kp02" }]);
     expect(latest!.selected).toEqual(["kp02"]);
     expect(ticked()).toEqual([2]);
-    expect(rows().map((one) => one.classList.contains("v4StartRow--picked"))).toEqual([false, true, false, false, false]);
+    expect(rows().map((one) => one.classList.contains("a4StartRow--picked"))).toEqual([false, true, false, false, false]);
     // The row's own name and menu are as they were; its state says it is picked.
     expect(label(rowButton(2))).toBe("Path 2 of 5, Keeping the lights on in a calm winter week, 1 viewpoint, picked to combine");
     // One box ticked is only a tick, as the design draws it: no line, and the other rows keep their own press.
@@ -464,28 +469,28 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(latest!.paths.map((one) => one.key)).toEqual(["kp01", "kp02", "kp03", "kp04", "kp05"]);
   });
 
-  it("two ticked: '2 picked · Combining frees 1 path (about 3% of today).' with Combine and Keep apart; the rows press as usual", async () => {
+  it("two ticked: '2 picked', then 'Combining frees 1 path (about 3% of today).', with Combine and Keep apart; the rows press as usual", async () => {
     await mount();
     await press(box(1));
     await press(box(4));
     expect(latest!.selected).toEqual(["kp01", "kp04"]);
     expect(ticked()).toEqual([1, 4]);
-    expect(rows().map((one) => one.classList.contains("v4StartRow--picked"))).toEqual([true, false, false, true, false]);
+    expect(rows().map((one) => one.classList.contains("a4StartRow--picked"))).toEqual([true, false, false, true, false]);
     const bar = combineBar()!;
-    expect(bar.querySelector(".v4StartCombineBarLine")?.textContent).toBe("2 picked · Combining frees 1 path (about 3% of today).");
-    expect(bar.querySelector(".v4StartCombineBarLine b")?.textContent).toBe("2 picked");
+    expect(bar.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 3% of today).");
+    expect(bar.querySelector(".a4StartCombineBarLine .b")?.textContent).toBe("2 picked");
     // The design's sentence names what combining frees; the grey "−3%" belongs to the "Combine with…" line.
-    expect(bar.querySelector(".v4ShareChange")).toBeNull();
+    expect(bar.querySelector(".a4ShareChange")).toBeNull();
     expect([...bar.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Combine", "Keep apart"]);
     expect(bar.textContent).not.toContain("Pick a path");
     expect(text()).not.toMatch(/allowance|stays/iu);
     // No row is "press to combine with it" now: a press on a row opens its ⋯, and combines nothing.
-    expect(rows().some((one) => one.classList.contains("v4StartRow--pickable"))).toBe(false);
+    expect(rows().some((one) => one.classList.contains("a4StartRow--pickable"))).toBe(false);
     expect(label(rowButton(2))).toBe("Path 2 of 5, Keeping the lights on in a calm winter week, 1 viewpoint, not selected");
     actions = [];
     await press(rowButton(2));
     expect(label(menu()!)).toBe("More for path 2");
-    await press(row(3).querySelector<HTMLElement>(".v4StartRowQuestion")!);
+    await press(row(3).querySelector<HTMLElement>(".a4StartRowQuestion")!);
     expect(actions).toEqual([]);
     expect(rows()).toHaveLength(5);
   });
@@ -557,7 +562,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     // Ticking a second box there shows Combine and Keep apart; unticking it goes back to "Pick a path".
     await press(box(5));
     expect(ticked()).toEqual([4, 5]);
-    expect(combineBar()!.querySelector(".v4StartCombineBarLine")?.textContent).toBe("2 picked · Combining frees 1 path (about 3% of today).");
+    expect(combineBar()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 3% of today).");
     await press(box(5));
     expect(ticked()).toEqual([4]);
     expect(combineBar()!.textContent).toContain("Pick a path.");
@@ -636,7 +641,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(rows()).toHaveLength(5);
     await press(box(5));
     expect(ticked()).toEqual([1, 2]);
-    expect(combineBar()!.querySelector(".v4StartCombineBarLine b")?.textContent).toBe("2 picked");
+    expect(combineBar()!.querySelector(".a4StartCombineBarLine .b")?.textContent).toBe("2 picked");
   });
 
   it("a refused Combine is reported with its action, nothing changes and the two stay ticked", async () => {
@@ -667,7 +672,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     await act(async () => root!.render(
       <V4StartCombineBar plan={plan} catalog={CATALOG} locale="en" dispatch={() => null} onRefusal={onRefusal} share={null} narrow={false} />
     ));
-    expect(combineBar()!.querySelector(".v4StartCombineBarLine")?.textContent).toBe("2 picked");
+    expect(combineBar()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked");
   });
 
   it("startCombineFrees: one path for 'Combine with…', one less than the paths ticked after that", () => {
@@ -686,7 +691,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     await openMenu(1);
     await press(menuItem("Combine with…"));
     expect(boxes()).toEqual([]);
-    expect(row(1).classList.contains("v4StartRow--picked")).toBe(true);
+    expect(row(1).classList.contains("a4StartRow--picked")).toBe(true);
     await press(rowButton(2));
     expect(rows()).toHaveLength(4);
   });
@@ -791,7 +796,7 @@ describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
   it("the inline editor saves the person's words; when the viewpoints change the row asks, and Keep my wording keeps them", async () => {
     await mount();
     await press(pageButtons("Rewrite", row(1))[0]!);
-    const editor = row(1).querySelector<HTMLFormElement>(".v4StartRewrite")!;
+    const editor = row(1).querySelector<HTMLFormElement>(".a4StartRewrite")!;
     expect([...editor.querySelectorAll("label")].map((one) => one.textContent)).toEqual(["Title", "Your wording for path 1"]);
     const title = editor.querySelector<HTMLInputElement>("input")!;
     const wording = editor.querySelector<HTMLTextAreaElement>("textarea")!;
@@ -801,10 +806,10 @@ describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
     await typeInto(wording, "What would new plants cost my family each month?");
     await press(pageButtons("Save", editor)[0]!);
     expect(actions).toEqual([{ type: "REWRITE", key: "kp01", title: "My family's costs", question: "What would new plants cost my family each month?" }]);
-    expect(row(1).querySelector(".v4StartRewrite")).toBeNull();
-    expect(row(1).querySelector(".v4StartRowTitle")?.textContent).toBe("My family's costs");
-    expect(row(1).querySelector(".v4StartRowTitle")?.hasAttribute("data-ai-generated")).toBe(false);
-    expect(row(1).querySelector(".v4StartRowQuestion")?.hasAttribute("data-ai-generated")).toBe(false);
+    expect(row(1).querySelector(".a4StartRewrite")).toBeNull();
+    expect(row(1).querySelector(".a4StartRowTitle")?.textContent).toBe("My family's costs");
+    expect(row(1).querySelector(".a4StartRowTitle")?.hasAttribute("data-ai-generated")).toBe(false);
+    expect(row(1).querySelector(".a4StartRowQuestion")?.hasAttribute("data-ai-generated")).toBe(false);
     expect(document.activeElement).toBe(rowButton(1));
     // A viewpoint moves in: the person's words stay, and the row asks.
     await focus(chipNamed(3, "Weapons spread and sabotage"));
@@ -812,12 +817,12 @@ describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
     await press(menuItem("Move to path 1"));
     expect(row(1).textContent).toContain("The viewpoints of this path changed.");
     expect(pageButtons("Rewrite it for me", row(1))).toHaveLength(1);
-    expect(row(1).querySelector(".v4StartRowTitle")?.textContent).toBe("My family's costs");
+    expect(row(1).querySelector(".a4StartRowTitle")?.textContent).toBe("My family's costs");
     actions = [];
     await press(pageButtons("Keep my wording", row(1))[0]!);
     expect(actions).toEqual([{ type: "KEEP_WORDING", key: "kp01" }]);
     expect(row(1).textContent).not.toContain("The viewpoints of this path changed.");
-    expect(row(1).querySelector(".v4StartRowTitle")?.textContent).toBe("My family's costs");
+    expect(row(1).querySelector(".a4StartRowTitle")?.textContent).toBe("My family's costs");
     expect(label(rowButton(1))).toBe("Path 1 of 5, My family's costs, 2 viewpoints, not selected");
   });
 
@@ -830,29 +835,31 @@ describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
     expect(row(1).textContent).toContain("Writing one question that covers them…");
     await openMenu(2);
     await press(menuItem("Rewrite"));
-    const editor = row(2).querySelector<HTMLFormElement>(".v4StartRewrite")!;
+    const editor = row(2).querySelector<HTMLFormElement>(".a4StartRewrite")!;
     expect(editor.querySelectorAll("label")[1]?.textContent).toBe("Your wording for path 2");
     await typeInto(editor.querySelector("textarea")!, "   ");
     await press(pageButtons("Save", editor)[0]!);
     expect(onRefusal).toHaveBeenCalledWith("EMPTY", {
       type: "REWRITE", key: "kp02", title: "Keeping the lights on in a calm winter week", question: "   "
     });
-    expect(row(2).querySelector(".v4StartRewrite")).not.toBeNull();
+    expect(row(2).querySelector(".a4StartRewrite")).not.toBeNull();
     await press(pageButtons("Cancel", row(2))[0]!);
-    expect(row(2).querySelector(".v4StartRewrite")).toBeNull();
+    expect(row(2).querySelector(".a4StartRewrite")).toBeNull();
     expect(document.activeElement).toBe(rowButton(2));
     await press(pageButtons("Rewrite", row(3))[0]!);
-    await keyDown(row(3).querySelector(".v4StartRewrite input")!, "Escape");
-    expect(row(3).querySelector(".v4StartRewrite")).toBeNull();
+    await keyDown(row(3).querySelector(".a4StartRewrite input")!, "Escape");
+    expect(row(3).querySelector(".a4StartRewrite")).toBeNull();
     expect(document.activeElement).toBe(rowButton(3));
   });
 });
 
 describe("on a phone (choose-f6)", () => {
-  it("no visible Rewrite button; Rewrite is first in ⋯; the title spans the row", async () => {
+  it("the design's Rewrite button stays on each row (a pointer's shortcut, out of the Tab order); Rewrite is first in ⋯; the title spans the row", async () => {
     await mount(pathPlanFromMenu(NUCLEAR_MENU, 5, false), true);
-    expect(pageButtons("Rewrite")).toEqual([]);
-    for (const one of rows()) expect(one.querySelector(".v4StartRowTitle")?.classList.contains("v4StartRowTitle--full")).toBe(true);
+    // The redesign (10-ask.js AskPathsPhone): the row's actions sit under its words, Rewrite among them.
+    expect(pageButtons("Rewrite")).toHaveLength(5);
+    for (const one of pageButtons("Rewrite")) expect(one.tabIndex).toBe(-1);
+    for (const one of rows()) expect(one.querySelector(".a4StartRowTitle")?.classList.contains("a4StartRowTitle--full")).toBe(true);
     await openMenu(1);
     expect(menuItems()[0]).toBe("Rewrite");
     // Each row keeps its tick box, before its words.
@@ -864,7 +871,7 @@ describe("on a phone (choose-f6)", () => {
   it("on a computer each row has its Rewrite button and the title does not take the class", async () => {
     await mount();
     expect(pageButtons("Rewrite")).toHaveLength(5);
-    expect(host!.querySelector(".v4StartRowTitle--full")).toBeNull();
+    expect(host!.querySelector(".a4StartRowTitle--full")).toBeNull();
   });
 });
 
@@ -898,26 +905,20 @@ describe("words and styles", () => {
     expect(rowKeys.filter((key) => /allowance|left after|raised by/iu.test(CATALOG[key]!))).toEqual([]);
   });
 
-  it("the choosing card's CSS: text may wrap anywhere, 44 px targets, logical properties only, the snap on its token", () => {
-    const start = CSS.indexOf("/* ---- V4 start step — P3: the choosing card");
-    expect(start).toBeGreaterThan(-1);
-    const next = CSS.indexOf("/* ---- ", start + 1);
-    const block = CSS.slice(start, next < 0 ? undefined : next);
-    expect(block).toContain("min-width: 0");
-    expect(block).toContain("overflow-wrap: anywhere");
-    expect(block).toContain("min-height: 44px");
-    expect(block).toMatch(/\.v4StartRow--snap\s*\{[^}]*var\(--v4-move-snap\)/u);
-    expect(block).toMatch(/\.v4StartChips\s*\{[^}]*flex-wrap: wrap/u);
-    expect(block).not.toMatch(/(?:^|[\s;{])(?:left|right)\s*:|-(?:left|right)\b|text-align:\s*(?:left|right)|float:|dashed/mu);
-    // Design Document v2 (16b): the tick box is the browser's own, 22 px square in the brand colour, inside a 44 px press area;
-    // a ticked row has the brand edge and shadow; the two-ticked line's Combine is filled with the surface colour.
-    expect(block).toMatch(/\.v4StartRowTick input\s*\{[^}]*inline-size: 22px; block-size: 22px;[^}]*accent-color: var\(--brand\)/u);
-    expect(block).toMatch(/\.v4StartRowTick\s*\{[^}]*inline-size: 44px; min-block-size: 44px;/u);
-    expect(block).toMatch(/\.v4StartRow--picked\s*\{\s*border-color: var\(--brand\); box-shadow: 0 3px 0 var\(--brand\);/u);
-    expect(block).toMatch(/\.v4StartCombineBarGo\s*\{[^}]*border: 2px solid var\(--surface\); background: var\(--surface\); color: var\(--hard\);/u);
-    // Tokens only: no colour written out.
-    expect(block.replace(/\/\*[\s\S]*?\*\//gu, "")).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/iu);
-    // Nothing is sized past a 44 px target in pixels, so the card fits a 320 px phone (Task 77's check, ahead of it).
-    expect([...block.matchAll(/(\d+(?:\.\d+)?)px/gu)].map((match) => Number(match[1])).filter((value) => value > 44)).toEqual([]);
+  it("the choosing card's CSS (the redesign, 10-ask.css): a living card, a real tick box drawn as the design's, ink when ticked", () => {
+    // The design's own rules for the path card, copied from build/app/screens/10-ask.js.
+    expect(CSS).toContain(".ap-path{display:grid;grid-template-columns:22px 18px 22px minmax(0,1fr) auto;");
+    expect(CSS).toContain(".ap-tick[aria-pressed=\"true\"] .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}");
+    // The app's real check box: hidden, its ticked state and its keyboard ring drawn on the design's box.
+    expect(CSS).toContain(".ap-tick:has(input:checked) .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}");
+    expect(CSS).toContain(".ap-tick:has(input:focus-visible) .chkBox{outline:2px solid var(--pro);outline-offset:2px}");
+    expect(CSS).toContain(".ap-path:has(> .ap-tick input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}");
+    // The snap and every press have a still twin; the app's own additions place by start and end, never left or right.
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^\n]*\.ap-snap/u);
+    // (The one exception undoes the design's own right margin on the share meter, for pages read right to left.)
+    const added = CSS.slice(CSS.indexOf("/* ---- what the app needs")).replace(".ap-meter{margin-right:0;margin-inline-end:10px}", "");
+    expect(added).not.toMatch(/(?:^|[;{])(?:left|right)\s*:|margin-(?:left|right)|padding-(?:left|right)|text-align:\s*(?:left|right)|float:/mu);
+    // Tokens only in the app's additions: no colour written out.
+    expect(added.replace(/\/\*[\s\S]*?\*\//gu, "")).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/iu);
   });
 });

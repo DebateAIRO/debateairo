@@ -41,11 +41,10 @@ const loads = vi.hoisted(() => [] as string[]);
 const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/v4", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 // The real header (its brand link and the page's onBrandClick); its quota pill and account button read the account, stood in.
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
@@ -89,6 +88,7 @@ vi.mock("@/lib/api", () => ({
   }
 }));
 
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
@@ -134,6 +134,7 @@ const recordClick = (event: MouseEvent): void => {
 };
 
 beforeEach(() => {
+  withBar = false;
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
@@ -167,13 +168,19 @@ async function settle(): Promise<void> {
   }
 }
 
+/** The app's top bar above the page, as the layout draws it: only the tests that press the logo (now the bar's) want it. */
+let withBar = false;
+
 async function mount(initialQuestion = Q): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(
-    <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
-      crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />
+    <>
+      {withBar ? <TopBar /> : null}
+      <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
+        crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />
+    </>
   ));
   await settle();
   return host;
@@ -212,14 +219,15 @@ async function browserMove(move: "back" | "forward"): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskQuestion textarea")!;
-const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
+const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const noteText = (): string => host!.querySelector(".v4Undo .v4UndoText")?.textContent ?? "";
-const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("a.v4HdrBrand")!;
+// The shared top bar's wordmark (the redesign's TopBar, which V4Header draws).
+const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
 const leaveDialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[role='alertdialog']");
 const entry = (): unknown => (window.history.state as { v4ask?: unknown } | null)?.v4ask;
 const brandClicks = (): Array<{ prevented: boolean }> => documentClicks.filter((one) => one.target === brand());
@@ -255,7 +263,7 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -318,7 +326,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
   it("the page's own Back goes back in the history too, so Forward brings step 2 back as held", async () => {
     await toStepTwo();
     await toReady();
-    await act(async () => { host!.querySelector<HTMLButtonElement>(".v4AskBack")!.click(); });
+    await act(async () => { host!.querySelector<HTMLButtonElement>(".a4AskBack")!.click(); });
     expect(onStepTwo()).toBe(false);
     await act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((done) => realImmediate(done)); });
     await settle();
@@ -329,26 +337,13 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(server.lists).toHaveLength(1);
   });
 
-  it("Back with the Options sheet open closes only the sheet, and step 2 stays with its entry", async () => {
-    phoneWidth();
-    await toStepTwo();
-    await toReady();
-    await click(host!.querySelector(".v4StartBarOptions")!);
-    expect(host!.querySelector(".v4StartSheet")).not.toBeNull();
-    await browserMove("back");
-    expect(host!.querySelector(".v4StartSheet")).toBeNull();
-    expect(onStepTwo()).toBe(true);
-    expect(entry()).toEqual({ step: "read", words: Q });
-    expect(window.location.search).toBe("?step=2");
-    // The next Back goes to step 1.
-    await browserMove("back");
-    expect(onStepTwo()).toBe(false);
-  });
+  // (The phone's Options sheet is gone with the redesign: 10-ask.js AskPathsPhone draws the whole start bar in the page, so
+  // "Back with the Options sheet open" has nothing left to close.)
 
   it("Back with a path's ⋯ menu open closes only the menu", async () => {
     await toStepTwo();
     await toReady();
-    await click(rows()[0]!.querySelector(".v4StartRowMore")!);
+    await click(rows()[0]!.querySelector(".a4StartRowMore")!);
     expect(host!.querySelector('[role="menu"]')).not.toBeNull();
     await browserMove("back");
     expect(host!.querySelector('[role="menu"]')).toBeNull();
@@ -400,6 +395,7 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
   });
 
   it("the logo with a shaped path: the page's own question; Stay keeps the page, Leave goes", async () => {
+    withBar = true;
     await toStepTwo();
     await toReady();
     await removePath(5);
@@ -414,12 +410,14 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
     await click(brand());
     await click(buttonNamed(CATALOG["v4.suggest.leaveGo"]!)!);
     expect(leaveDialog()).toBeNull();
-    expect(loads).toEqual([`${window.location.origin}/v4`]);
+    // Leave follows the logo's own address (the shared top bar's wordmark).
+    expect(loads).toEqual([brand().href]);
     // Leaving is not asked twice: the browser's own question stays away for that page load.
     expect(asksBeforeLeaving()).toBe(false);
   });
 
   it("the logo with nothing to lose goes at once, never for the question alone", async () => {
+    withBar = true;
     await toStepTwo();
     await toReady();
     await click(brand());
@@ -443,7 +441,7 @@ describe("Back during Start's Undo window and a started question", () => {
     await toReady();
     vi.useFakeTimers();
     await click(startButton());
-    expect(host!.querySelector(".v4AskCard")).toBeNull();
+    expect(host!.querySelector(".a4AskCard")).toBeNull();
     await wait(START_UNDO_MS / 2);
     await browserMove("back");
     expect(onStepTwo()).toBe(true);
@@ -502,7 +500,7 @@ describe("Back during Start's Undo window and a started question", () => {
     await mount();
     const entries = window.history.length;
     vi.useFakeTimers();
-    await click(host!.querySelector(".v4AskActions .v4AskJust")!);
+    await click(host!.querySelector(".a4AskActions .a4AskJust")!);
     // No entry is pushed during the Undo window.
     expect(window.history.length).toBe(entries);
     await wait(START_UNDO_MS);

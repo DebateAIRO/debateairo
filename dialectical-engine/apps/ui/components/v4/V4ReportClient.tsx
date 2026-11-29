@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
+import {
+  Beam, CardGo, HowSure, I, Mix, Says, ShadeKey, Spot, State, Tile, TrustWord as TrustChip, cx, type IconName, type TileKind
+} from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
+import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
-import { V4ReportHeader, type ReportShareItem } from "@/components/v4/V4ReportHeader";
+import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
-import { V4TrustBar } from "@/components/v4/V4TrustBar";
-import { V4WaitCard } from "@/components/v4/V4WaitCard";
+import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { isNotFound } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -18,7 +22,9 @@ import { pathTrustWord } from "@/lib/report/pathTrust";
 import { STORY_POLLING, unreadableStory } from "@/lib/v3/useAnswerStory";
 import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
 import { firstReportLeftOf, mayBeWaitedFor, reportWaitLineOf, waitingDigQuestionOf } from "@/lib/v4/reportWriting";
-import { ownViewLineKey, ownViewOf, versionPathGroups, versionPathWord, type OwnView, type VersionPath } from "@/lib/v4/reportPaths";
+import {
+  ownViewLineKey, ownViewOf, versionPathGroups, versionPathWord, type OwnView, type ReportPathGroup, type VersionPath
+} from "@/lib/v4/reportPaths";
 import { digLinksFor, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import {
   loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
@@ -32,8 +38,10 @@ import { replayHighlight } from "@/lib/v4/highlight";
 import { reportWaitLine } from "@/lib/v4/money";
 import { publicPageHref, usePublicStage } from "@/lib/v4/publicState";
 import { quotaChanged } from "@/lib/v4/quotaPulse";
+import { keepsGoing, stateWordText, whenText, type WaitState } from "@/lib/v4/stateWords";
 import {
-  basisKey, TRUST_WORDS, type DigLink, type DigView, type ReadingLevel, type TrustCounts, type TrustWord, type V4Map, type V4Path, type V4WebNote
+  basisKey, TRUST_WORDS, type DigLink, type DigView, type ReadingLevel, type TrustCounts, type TrustWord, type V4Map, type V4Path,
+  type V4Section, type V4WebNote
 } from "@/lib/v4/types";
 
 /*
@@ -721,161 +729,360 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     share.push({ id: "copy", label: t(catalog, publicRef !== null ? "v4.publicMark.copyLink" : "v4.report.copyLink"), onSelect: () => void copyLink() });
   }
   const status = shareNote === null ? null : shareNote === "PDF_FAILED" ? (
-    <span className="v4RepHdrStatusLine">
+    <span data-report-share-line="">
       {t(catalog, "v4.report.pdfFailed")}{" "}
-      <button type="button" className="v4Link" onClick={() => void savePdfNow()}>{t(catalog, "v4.common.retry")}</button>
+      <button type="button" className="link rp-plain" onClick={() => void savePdfNow()}>{t(catalog, "v4.common.retry")}</button>
     </span>
   ) : (
-    <span className="v4RepHdrStatusLine">
+    <span data-report-share-line="">
       {t(catalog, shareNote === "MAKING" ? "v4.report.pdfMaking" : shareNote === "COPIED" ? "v4.report.linkCopied" : "v4.report.copyFailed")}
     </span>
   );
-  const header = (
-    <V4ReportHeader
-      catalog={catalog}
-      backHref={load.kind === "NOT_FOUND" ? null : mapHref}
-      backKey={failed ? "v4.report.backToQuestion" : "v4.report.backToMap"}
-      level={level}
-      share={share}
-      status={status}
-      // No classic-view link: on the main site every debate is a V4 one, so the account menu does not offer the older workspace.
-      classicHref={null}
-    />
+  // The side column's first and last parts: the way back, then Share and Print with what a Share choice is doing.
+  const back = (
+    <ReportBack catalog={catalog} href={load.kind === "NOT_FOUND" ? null : mapHref} backKey={failed ? "v4.report.backToQuestion" : "v4.report.backToMap"} />
   );
+  const shareBlock = <ReportShare catalog={catalog} share={share} status={status} />;
+  const steps = <ReportSteps catalog={catalog} mapHref={load.kind === "NOT_FOUND" ? null : mapHref} />;
 
   if (load.kind !== "SERVED" || map === null || ownQuestion === null) {
     return (
-      <div className="v4RepPage">
-        {header}
-        <div className="v4RepState" id="page-content" tabIndex={-1}>
-          {load.kind === "LOADING" || (load.kind === "NOT_READY" && !notReadyShown)
-            ? <p role="status" className="v4Muted">{t(catalog, "v4.common.loading")}</p>
-            : null}
-          {load.kind === "ERROR" ? (
-            <>
-              <p role="alert">{t(catalog, "v4.report.loadFailed")}</p>
-              <button
-                type="button"
-                className="v4Btn"
-                onClick={() => {
-                  pageRetried.current = true;
-                  setAttempt((value) => value + 1);
-                }}
-              >
-                {t(catalog, "v4.common.retry")}
-              </button>
-            </>
-          ) : null}
-          {load.kind === "NOT_FOUND" ? (
-            <>
-              <p className="v4RepProse">{t(catalog, "v4.report.notFound")}</p>
-              <Link className="v4Btn v4BtnPrimary" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
-            </>
-          ) : null}
-          {notReadyShown && load.kind === "NOT_READY" && load.failed ? (
-            <>
-              <p className="v4RepProse">{t(catalog, "v4.report.failed")}</p>
-              {/* map-f30: back to the debate's own page, where "Ask this again" is; report-f10: Ask a new question. */}
-              <Link className="v4Btn v4BtnPrimary" href={mapHref}>{t(catalog, "v4.report.backToQuestion")}</Link>
-              <Link className="v4Btn" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
-            </>
-          ) : null}
-          {notReadyShown && load.kind === "NOT_READY" && !load.failed ? (
-            <>
-              <p className="v4RepProse">{t(catalog, "v4.report.notReady")}</p>
-              <Link className="v4Btn" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
-            </>
-          ) : null}
-        </div>
-      </div>
+      <ReportFrame catalog={catalog} back={back} share={shareBlock}>
+        <article className="rp-doc" id="page-content" tabIndex={-1} data-report-state="">
+          {steps}
+          <div className="rp-open">
+            {load.kind === "LOADING" || (load.kind === "NOT_READY" && !notReadyShown)
+              ? <p role="status" className="t2">{t(catalog, "v4.common.loading")}</p>
+              : null}
+            {load.kind === "ERROR" ? (
+              <Says icon="warn" kind="bad" h="h-sec" tag="p"
+                title={<span role="alert">{t(catalog, "v4.report.loadFailed")}</span>}
+                acts={(
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      pageRetried.current = true;
+                      setAttempt((value) => value + 1);
+                    }}
+                  >
+                    {t(catalog, "v4.common.retry")}
+                  </button>
+                )} />
+            ) : null}
+            {load.kind === "NOT_FOUND" ? (
+              <Says icon="search" kind="" h="h-sec" tag="p" title={t(catalog, "v4.report.notFound")}
+                acts={<Link className="btn cta" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>} />
+            ) : null}
+            {notReadyShown && load.kind === "NOT_READY" && load.failed ? (
+              <Says icon="warn" kind="bad" h="h-sec" tag="p" title={t(catalog, "v4.report.failed")}
+                acts={(
+                  <>
+                    {/* map-f30: back to the debate's own page, where "Ask this again" is; report-f10: Ask a new question. */}
+                    <Link className="btn" href={mapHref}>{t(catalog, "v4.report.backToQuestion")}</Link>
+                    <Link className="btn out" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
+                  </>
+                )} />
+            ) : null}
+            {notReadyShown && load.kind === "NOT_READY" && !load.failed ? (
+              <Says icon="clock" kind="pair" h="h-sec" tag="p" title={t(catalog, "v4.report.notReady")}
+                acts={<Link className="btn out" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>} />
+            ) : null}
+          </div>
+        </article>
+      </ReportFrame>
     );
   }
 
   if (!ready) {
     return (
-      <div className="v4RepPage">
-        {header}
-        <div className="v4RepDoc" id="page-content" tabIndex={-1}>
-          <div className="v4RepLoading" role="status">{t(catalog, "v4.report.loadingReport")}</div>
-        </div>
-      </div>
+      <ReportFrame catalog={catalog} back={back} share={shareBlock}>
+        <article className="rp-doc" id="page-content" tabIndex={-1}>
+          {steps}
+          <div className="tray rp-open rp-loading" role="status" data-report-loading="">
+            <p className="t2">{t(catalog, "v4.report.loadingReport")}</p>
+          </div>
+        </article>
+      </ReportFrame>
     );
   }
 
   const hasReport = current !== null;
   // A read that failed cannot say whether a report exists, so the first answer waits behind the same closed row.
   const firstFolded = hasReport || investigation.state.kind === "FAILED";
+  const firstIds = firstFolded ? "rp-f-" : "rp-";
   const first = (
-    <FirstAnswer map={map} level={level} locale={locale} catalog={catalog} language={language}
+    <FirstAnswer map={map} level={level} locale={locale} catalog={catalog} language={language} ids={firstIds} folded={firstFolded} mapHref={mapHref}
       digs={digs} digsReady={digsReady} storyPending={storyPending} retrying={retrying} />
+  );
+  const question = (
+    <>
+      <span className="sr">{t(catalog, "v4.report.titlePrefix")} </span>
+      <span {...ownProps(language)}>{ownQuestion}</span>
+    </>
   );
 
   return (
-    <div className="v4RepPage">
-      {header}
-      <article className="v4RepDoc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
-        <p className="v4RepPrintBrand" aria-hidden="true">Dialectical Engine</p>
-        <header className="v4RepTop">
-          <p className="v4Eyebrow v4RepMeta">{t(catalog, "v4.report.eyebrow")}</p>
-          <h1 id="v4-report-title" className="v4RepTitle">
-            <span className="v4SrOnly">{t(catalog, "v4.report.titlePrefix")} </span>
-            <span {...ownProps(language)}>{ownQuestion}</span>
-          </h1>
-        </header>
-        {/* journey-f20: a debate with a public page says so under its question, with its link (not on paper). */}
-        <V4PublicMark stage={publicStage} catalog={catalog} />
+    <ReportArea
+      runId={load.runId}
+      investigation={investigation}
+      runningDig={runningDig}
+      webNote={map.webNote}
+      publicToo={publicToo}
+      isPublic={publicStage?.kind === "PUBLIC"}
+      free={free}
+      pdfRefused={pdfCheck === "REFUSED"}
+      mapHref={mapHref}
+      locale={locale}
+      language={language}
+      catalog={catalog}
+      back={back}
+      share={shareBlock}
+      steps={steps}
+      question={question}
+      lead={(
+        <>
+          {/* On paper the document opens with the brand line. */}
+          <p className="rp-printBrand" aria-hidden="true">Dialectical Engine</p>
+          {/* journey-f20: a debate with a public page says so under its question, with its link (not on paper). */}
+          <V4PublicMark stage={publicStage} catalog={catalog} />
+          {/* A dig still in its Undo window (pressed on the map just before) is waited for. */}
+          <V4ReportDigWait runId={load.runId} catalog={catalog} />
+        </>
+      )}
+      first={first}
+      firstFolded={firstFolded}
+      firstToc={firstFolded ? [] : firstAnswerToc(map, level, digs, catalog)}
+    />
+  );
+}
 
-        {/* A dig still in its Undo window (pressed on the map just before) is waited for. */}
-        <V4ReportDigWait runId={load.runId} catalog={catalog} />
-        <ReportArea
-          runId={load.runId}
-          investigation={investigation}
-          runningDig={runningDig}
-          webNote={map.webNote}
-          publicToo={publicToo}
-          isPublic={publicStage?.kind === "PUBLIC"}
-          free={free}
-          pdfRefused={pdfCheck === "REFUSED"}
-          mapHref={mapHref}
-          locale={locale}
-          language={language}
-          catalog={catalog}
-        />
+/* ---------- the parts the report is drawn with (build/app/screens/22-report.js) ---------- */
 
-        {firstFolded ? null : (
-          <section className="v4RepFirstOpen" aria-labelledby="v4-report-first">
-            <h2 id="v4-report-first" className="v4RepH2">{t(catalog, "v4.report.firstAnswerNotReport")}</h2>
-            {first}
-          </section>
-        )}
+/** A place in the side column's "On this page": the section's id and its title. */
+type TocItem = Readonly<{ id: string; label: string }>;
 
-        <CheckedSection free={free} catalog={catalog} />
-
-        {firstFolded ? (
-          <details className="v4RepFirst">
-            <summary className="v4RepFirstSummary">{t(catalog, "v4.investigation.firstAnswer")}</summary>
-            <div className="v4RepFirstBody">{first}</div>
-          </details>
-        ) : null}
-      </article>
+/**
+ * The page: the side column (the way back, where the reader is, the versions, Share and Print) and the document. Marked
+ * `data-no-quota` (the design shows no quota ring on the report) and `data-rl-page` (a redesigned V4 page: the V4 wrapper's
+ * old colours step back, app/design/screens/20-lists-report.css).
+ */
+function ReportFrame({ catalog, back, share, contents = null, versions = null, children }: Readonly<{
+  catalog: MessageCatalog;
+  back: ReactNode;
+  share: ReactNode;
+  contents?: ReactNode;
+  versions?: ReactNode;
+  children: ReactNode;
+}>) {
+  return (
+    <div className="main wide" data-no-quota="" data-rl-page="">
+      <div className="side rp-wrap">
+        <aside className="rp-aside" aria-label={t(catalog, "v4.report.asideLabel")}>
+          {back}
+          {contents}
+          {versions}
+          {share}
+        </aside>
+        {children}
+      </div>
     </div>
   );
 }
 
-/** The first debate's own answer and parts: open before any report exists, behind a closed row once one does (report-f3). */
-function FirstAnswer({ map, level, locale, catalog, language, digs, digsReady, storyPending, retrying }: Readonly<{
+/**
+ * Where the reader is among the sections: one thread down the side, a knot a section. The section at the top of the screen
+ * is marked as the reader scrolls (the first one before that), and a press marks the one it leads to.
+ */
+function ReportToc({ items, label }: Readonly<{ items: readonly TocItem[]; label: string }>) {
+  const [on, setOn] = useState<string | null>(items[0]?.id ?? null);
+  const key = items.map((item) => item.id).join("|");
+  useEffect(() => {
+    setOn(items[0]?.id ?? null);
+    if (typeof IntersectionObserver === "undefined" || items.length === 0) return;
+    const seen = new Map<string, boolean>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) seen.set(entry.target.id, entry.isIntersecting);
+      const top = items.find((item) => seen.get(item.id) === true);
+      if (top !== undefined) setOn(top.id);
+    }, { rootMargin: "0px 0px -60% 0px" });
+    for (const item of items) {
+      const section = document.getElementById(item.id);
+      if (section !== null) observer.observe(section);
+    }
+    return () => observer.disconnect();
+    // The items are the same while their ids are.
+  }, [key]);
+  if (items.length === 0) return null;
+  return (
+    <nav className="rp-toc" aria-label={label}>
+      <ol>
+        {items.map((item) => (
+          <li key={item.id}>
+            <a href={`#${item.id}`} className={item.id === on ? "on" : undefined} aria-current={item.id === on ? "true" : undefined}
+              onClick={() => setOn(item.id)}>
+              <i aria-hidden="true" /><span>{item.label}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+/** A hanging title with the small tile that says what kind of section it is (grey; ink for the answer, which is settled). */
+function Head({ as: Tag, icon, kind = "", title, wide = false, id, ai }: Readonly<{
+  as: "h2" | "h3"; icon: IconName; kind?: TileKind; title: ReactNode; wide?: boolean; id?: string; ai?: AiProps;
+}>) {
+  return (
+    <Tag className={cx("q rp-hd", wide && "rp-wide")} id={id}>
+      <Tile icon={icon} kind={kind} size="sm" /><span {...ai}>{title}</span>
+    </Tag>
+  );
+}
+
+/** A section of running text: its title hangs on the left, the text keeps one readable column on the right. */
+function Row({ id, icon, kind, title, children }: Readonly<{ id: string; icon: IconName; kind?: TileKind; title: string; children: ReactNode }>) {
+  return (
+    <section className="rp-row rp-ch" id={id} aria-labelledby={`${id}-h`}>
+      <Head as="h2" icon={icon} kind={kind} title={title} id={`${id}-h`} />
+      {children}
+    </section>
+  );
+}
+
+/** The first sentence of a text (its lead, which the design sets larger), and what follows it. */
+function leadOf(text: string): readonly [string, string] {
+  const at = text.indexOf(". ");
+  return at < 0 ? [text, ""] : [text.slice(0, at + 1), text.slice(at + 2)];
+}
+
+/** What would change the answer: the hinge of the report, set apart in its own tray under the map's star. */
+function Hinge({ id, title, text, language }: Readonly<{ id: string; title: string; text: string; language: string | null }>) {
+  const [first, rest] = leadOf(text);
+  return (
+    <section className="tray rp-hinge" id={id} aria-labelledby={`${id}-h`}>
+      <div className="trayTop"><h2 className="h-sec row g8 nowrap" id={`${id}-h`}><span className="rp-star" aria-hidden="true">★</span><span>{title}</span></h2></div>
+      <div className="panel lg rp-hingeIn" {...aiProps(language)}>
+        <p className="q big">{first}</p>
+        {rest.length > 0 ? <p className="rp-text">{rest}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+/** A part made of things a person opens (the paths, the sources): its title large, then its cards. */
+function Part({ id, title, after, children }: Readonly<{ id: string; title: string; after?: ReactNode; children: ReactNode }>) {
+  return (
+    <section className="rp-part" id={id} aria-labelledby={`${id}-h`}>
+      <div className="rp-partTop"><h2 className="q big" id={`${id}-h`}>{title}</h2>{after}</div>
+      {children}
+    </section>
+  );
+}
+
+/** What the four shades mean, in the trust words (kit.key). */
+function Key({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  return (
+    <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
+  );
+}
+
+/** A trust word's chip (kit.tw) in its own shade. */
+const TW_KIND: Readonly<Record<TrustWord, "sure" | "case" | "argued" | "failed">> = {
+  SURE: "sure", SURE_FOR_CASE: "case", STILL_ARGUED: "argued", DIDNT_HOLD: "failed"
+};
+function Word({ word, catalog }: Readonly<{ word: TrustWord; catalog: MessageCatalog }>) {
+  return <TrustChip kind={TW_KIND[word]}><span data-report-word-chip={word}>{t(catalog, `v4.trust.${word}`)}</span></TrustChip>;
+}
+
+/** The four-shade bar (kit.mix) with its words for a screen reader: shades and words only, never a count (report-f18). */
+function Bar({ counts, unchecked = 0, catalog }: Readonly<{ counts: TrustCounts; unchecked?: number; catalog: MessageCatalog }>) {
+  return (
+    <>
+      <Mix sure={counts.SURE} cased={counts.SURE_FOR_CASE} argued={counts.STILL_ARGUED} fell={counts.DIDNT_HOLD} />
+      <span className="sr" data-report-bar="">{t(catalog, "v4.bar.label", { counts: howSureSentence(counts, catalog, unchecked) })}</span>
+    </>
+  );
+}
+
+/**
+ * What kind of section a story's titled part is, as the design marks it (its tile, and how its text is set: plain, with the
+ * name of each option leading its paragraph, or with the sentence that carries it standing larger). The story's titles are
+ * the AIs' own words, so a title the design does not name is a plain section with the document's tile.
+ */
+const STORY_MARKS: Readonly<Record<string, readonly [IconName, TileKind, "run" | "pull" | ""]>> = {
+  "What you are really deciding": ["chat", "", ""],
+  "Our answer in short": ["tick", "done", ""],
+  "The options we weighed": ["map", "", "run"],
+  "What the answer depends on": ["link", "", "pull"],
+  "What we could not find out": ["search", "", ""],
+  "What would change the answer and what to watch": ["eye", "", ""]
+};
+
+/** One titled part of the story (AI text, title and all). */
+function StoryChapter({ section, language }: Readonly<{ section: V4Section; language: string | null }>) {
+  const ai = aiProps(language);
+  const [icon, kind, how] = STORY_MARKS[section.title.trim()] ?? ["doc", "", ""];
+  if (how === "pull" && section.paragraphs.length > 0) {
+    const [first, rest] = leadOf(section.paragraphs[0]!);
+    const after = [rest, ...section.paragraphs.slice(1)].filter((paragraph) => paragraph.length > 0);
+    return (
+      <section className="rp-row rp-ch" {...ai}>
+        <Head as="h3" icon={icon} kind={kind} title={section.title} wide />
+        <p className="q big rp-pull rp-wide">{first}</p>
+        {after.length > 0 ? <div className="rp-text rp-col">{after.map((paragraph, at) => <p key={at}>{paragraph}</p>)}</div> : null}
+      </section>
+    );
+  }
+  return (
+    <section className="rp-row rp-ch" {...ai}>
+      <Head as="h3" icon={icon} kind={kind} title={section.title} />
+      <div className={cx("rp-text", how === "run" && "rp-opts")}>
+        {section.paragraphs.map((paragraph, at) => {
+          if (how !== "run") return <p key={at}>{paragraph}</p>;
+          const [first, rest] = leadOf(paragraph);
+          return <p key={at}><b className="rp-run">{first}</b>{rest.length > 0 ? ` ${rest}` : null}</p>;
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** The sections of the first answer as the side column lists them (only those it has). */
+function firstAnswerToc(map: V4Map, level: ReadingLevel, digs: readonly ReportDig[], catalog: MessageCatalog): readonly TocItem[] {
+  const items: TocItem[] = [{ id: "rp-first", label: t(catalog, "v4.report.firstAnswerNotReport") }];
+  if (map.why.length > 0) items.push({ id: "rp-why", label: t(catalog, "v4.report.whyHeading") });
+  if (map.wouldChange !== null) items.push({ id: "rp-change", label: t(catalog, "v4.report.changeHeading") });
+  if (map.objections.length > 0) items.push({ id: "rp-stand", label: t(catalog, "v4.report.objectionsHeading") });
+  if (map.paths.length > 0) items.push({ id: "rp-paths", label: t(catalog, "v4.report.pathsHeading") });
+  if (digs.length > 0) items.push({ id: "rp-digs", label: t(catalog, "v4.report.digsHeading") });
+  if (level === "expert" && map.sections.length > 0) items.push({ id: "rp-story", label: t(catalog, "v4.report.fullStoryHeading") });
+  items.push({ id: "rp-checked", label: t(catalog, "v4.report.checkedHeading") });
+  return items;
+}
+
+/**
+ * The first debate's own answer and parts: open before any report exists, behind a closed row once one does (report-f3).
+ * `ids` keeps the sections' ids apart from the report's when it sits in that row.
+ */
+function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHref, digs, digsReady, storyPending, retrying }: Readonly<{
   map: V4Map;
   level: ReadingLevel;
   locale: string;
   catalog: MessageCatalog;
   language: string | null;
+  ids: string;
+  /** Behind the closed row (a report stands, or whether one does is not known). */
+  folded: boolean;
+  mapHref: string;
   digs: readonly ReportDig[];
   digsReady: boolean;
   storyPending: boolean;
   retrying: boolean;
 }>) {
   const ai = aiProps(language);
-  const aiList = aiListProps(language);
   // report-f19: "How sure we are" at every reading level.
   const showConfidence = map.confidence !== null;
   const noShortAnswer = map.headline === null && map.summary === null;
@@ -889,127 +1096,117 @@ function FirstAnswer({ map, level, locale, catalog, language, digs, digsReady, s
       ? (storyPending ? t(catalog, "v4.report.fallbackWriting") : t(catalog, "v4.report.fallbackUnavailable"))
       : (storyPending ? t(catalog, "v4.report.storyWriting") : t(catalog, "v4.report.storyUnavailable"));
   const sent = addedLines(map.question).length > 0;
+  const confidenceLabel = t(catalog, "v4.report.confidenceLabel");
   return (
     <>
-      {sent ? (
-        <section className="v4RepSent" aria-labelledby="v4-report-sent">
-          <h2 id="v4-report-sent" className="v4Eyebrow v4RepSentLabel">{t(catalog, "v4.report.sentHeading")}</h2>
-          <p className="v4RepSentText" {...ownProps(language)}>{map.question}</p>
-        </section>
-      ) : null}
-
-      <section className="v4RepAnswer" aria-labelledby="v4-report-answer">
-        <h2 id="v4-report-answer" className="v4Eyebrow v4RepAnswerLabel">{t(catalog, "v4.report.answerHeading")}</h2>
-        {map.headline !== null ? <p className="v4RepHeadline" {...ai}>{map.headline}</p> : null}
-        {map.summary !== null ? <p className="v4RepProse" {...ai}>{map.summary}</p> : null}
-        {fallback.length > 0 ? (
-          <div className="v4RepFallback">
-            {fallback.map((part, at) => <p key={at} className="v4RepProse" {...ai}>{part}</p>)}
-          </div>
-        ) : null}
-        {/* RULES-1: V3's caveat for a READY_WITH_RESERVATION story; our own words, so not marked as AI text. */}
-        {map.reservation ? <p className="v4RepNote">{t(catalog, "v4.story.reservation")}</p> : null}
-        {noShortAnswer ? <p className="v4RepNote" role="status">{storyNote}</p> : null}
-        {showConfidence ? (
-          <p className="v4RepConfidence">
-            {/* The story's sentence may already open with these words; then the label is not repeated. */}
-            {startsWithLabel(map.confidence ?? "", t(catalog, "v4.report.confidenceLabel"))
-              ? null
-              : <><b>{t(catalog, "v4.report.confidenceLabel")}</b>{" "}</>}
-            <span {...ai}>{map.confidence}</span>
-          </p>
-        ) : null}
+      <section className="rp-row rp-ch rp-firstAnswer" id={`${ids}first`} aria-labelledby={`${ids}first-h`} data-report-first-answer="">
+        {/* Behind the closed row once a report stands, the row says what this is: the heading is the answer's own. */}
+        {folded ? <Head as="h2" icon="tick" title={t(catalog, "v4.report.answerHeading")} wide id={`${ids}first-h`} /> : (
+          <>
+            <Head as="h2" icon="tick" title={t(catalog, "v4.report.firstAnswerNotReport")} wide id={`${ids}first-h`} />
+            <h3 className="sr">{t(catalog, "v4.report.answerHeading")}</h3>
+          </>
+        )}
+        {map.headline !== null ? <p className="q big rp-hl rp-wide" {...ai}>{map.headline}</p> : null}
+        <div className="rp-text rp-col">
+          {map.summary !== null ? <p {...ai}>{map.summary}</p> : null}
+          {fallback.map((part, at) => <p key={at} {...ai}>{part}</p>)}
+          {/* RULES-1: V3's caveat for a READY_WITH_RESERVATION story; our own words, so not marked as AI text. */}
+          {map.reservation ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+          {noShortAnswer ? <p className="sm t2" role="status">{storyNote}</p> : null}
+          {showConfidence ? (
+            <p data-report-confidence="">
+              {/* The story's sentence may already open with these words; then the label is not repeated. */}
+              {startsWithLabel(map.confidence ?? "", confidenceLabel) ? null : <>{confidenceLabel}{" "}</>}
+              <span {...ai}>{map.confidence}</span>
+            </p>
+          ) : null}
+        </div>
       </section>
 
-      {map.why.length > 0 ? (
-        <section className="v4RepSection" aria-labelledby="v4-report-why">
-          <h2 id="v4-report-why" className="v4RepH2">{t(catalog, "v4.report.whyHeading")}</h2>
-          <ul className="v4RepList" {...aiList}>
-            {map.why.map((reason, at) => <li key={at} {...aiItemProps(language)}>{reason}</li>)}
-          </ul>
-        </section>
+      {sent ? (
+        <Row id={`${ids}sent`} icon="chat" title={t(catalog, "v4.report.sentHeading")}>
+          <p className="rp-text" data-report-sent="" {...ownProps(language)}>{map.question}</p>
+        </Row>
       ) : null}
 
-      {map.wouldChange !== null ? (
-        <section className="v4RepSection" aria-labelledby="v4-report-change">
-          <h2 id="v4-report-change" className="v4RepH2">{t(catalog, "v4.report.changeHeading")}</h2>
-          <p className="v4RepProse" {...ai}>{map.wouldChange}</p>
-        </section>
+      {map.why.length > 0 ? (
+        <Row id={`${ids}why`} icon="info" title={t(catalog, "v4.report.whyHeading")}>
+          <div className="rp-text" {...aiListProps(language)}>
+            {map.why.map((reason, at) => <p key={at} {...aiItemProps(language)}>{reason}</p>)}
+          </div>
+        </Row>
       ) : null}
+
+      {map.wouldChange !== null ? <Hinge id={`${ids}change`} title={t(catalog, "v4.report.changeHeading")} text={map.wouldChange} language={language} /> : null}
 
       {map.objections.length > 0 ? (
-        <section className="v4RepSection" aria-labelledby="v4-report-objections">
-          <h2 id="v4-report-objections" className="v4RepH2">{t(catalog, "v4.report.objectionsHeading")}</h2>
-          <ul className="v4RepList" {...aiList}>
+        <Row id={`${ids}stand`} icon="warn" title={t(catalog, "v4.report.objectionsHeading")}>
+          <ul className="rp-text rp-opens" {...aiListProps(language)}>
             {map.objections.map((objection, at) => <li key={at} {...aiItemProps(language)}>{objection}</li>)}
           </ul>
-        </section>
+        </Row>
       ) : null}
 
       {map.paths.length > 0 ? (
-        <section className="v4RepSection" aria-labelledby="v4-report-paths">
-          <h2 id="v4-report-paths" className="v4RepH2">{t(catalog, "v4.report.pathsHeading")}</h2>
+        <Part id={`${ids}paths`} title={t(catalog, "v4.report.pathsHeading")} after={<Key catalog={catalog} />}>
           <ReportWebNote note={map.webNote} catalog={catalog} />
-          <ol className="v4RepPaths">
+          <ol className="cards two rp-paths">
             {map.paths.map((path) => (
-              <ReportPath key={path.id} path={path} level={level} catalog={catalog} locale={locale} language={language}
+              <ReportPath key={path.id} path={path} level={level} catalog={catalog} locale={locale} language={language} mapHref={mapHref}
                 debateNote={map.webNote !== null && map.webNote !== undefined} />
             ))}
           </ol>
-        </section>
+        </Part>
       ) : null}
 
       {digs.length > 0 ? (
-        <section className="v4RepSection" aria-labelledby="v4-report-digs">
-          <h2 id="v4-report-digs" className="v4RepH2">{t(catalog, "v4.report.digsHeading")}</h2>
+        <Part id={`${ids}digs`} title={t(catalog, "v4.report.digsHeading")}>
           {digsReady ? (
-            <ul className="v4RepDigs">
+            <ul className="cards two rp-digs" data-report-digs="">
               {digs.map((dig) => <ReportDigItem key={dig.link.childRunId} dig={dig} catalog={catalog} language={language} />)}
             </ul>
-          ) : <p className="v4RepNote" role="status">{t(catalog, "v4.common.loading")}</p>}
-        </section>
+          ) : <p className="sm t2" role="status">{t(catalog, "v4.common.loading")}</p>}
+        </Part>
       ) : null}
 
       {level === "expert" && map.sections.length > 0 ? (
-        <section className="v4RepSection" aria-labelledby="v4-report-story">
-          <h2 id="v4-report-story" className="v4RepH2">{t(catalog, "v4.report.fullStoryHeading")}</h2>
-          <div className="v4RepStory">
-            {map.sections.map((section, at) => (
-              <div key={at} className="v4RepStoryPart">
-                <h3 className="v4RepH3" {...ai}>{section.title}</h3>
-                {section.paragraphs.map((paragraph, paragraphAt) => (
-                  <p key={paragraphAt} className="v4RepProse" {...ai}>{paragraph}</p>
-                ))}
-              </div>
-            ))}
-          </div>
-        </section>
+        <Part id={`${ids}story`} title={t(catalog, "v4.report.fullStoryHeading")}>
+          {map.sections.map((section, at) => <StoryChapter key={at} section={section} language={language} />)}
+        </Part>
       ) : null}
     </>
   );
 }
 
 /**
- * "How this was checked": what the four words mean. report-f18: no counts, in words only. report-f15: on Free only the
- * words that can appear there (Free never looks anything up, so its best word is "Sure, for the case named").
+ * "How this was checked": what the four words mean, each under its own shade of the bar. report-f18: no counts, in words
+ * only. report-f15: on Free only the words that can appear there (Free never looks anything up, so its best word is "Sure,
+ * for the case named").
  */
 function CheckedSection({ free, catalog }: Readonly<{ free: boolean; catalog: MessageCatalog }>) {
   const words = free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
   return (
-    <section className="v4RepSection" aria-labelledby="v4-report-checked">
-      <h2 id="v4-report-checked" className="v4RepH2">{t(catalog, "v4.report.checkedHeading")}</h2>
-      {/* Design Document v2: the two lines before the words are small and quiet (13.5px, the second text colour). */}
-      <p className="v4RepNote">{t(catalog, "v4.report.checkedSecondAi")}</p>
-      <p className="v4RepNote">{t(catalog, free ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p>
-      <ul className="v4RepWords">
-        {words.map((word) => (
-          <li key={word} className="v4RepWord">
-            <b>{t(catalog, `v4.trust.${word}`)}</b>
-            {/* W2-6: "Sure" now means a page this debate looked up, in the owner-approved words of its basis. */}
-            <span>{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED") : `v4.report.word.${word}`)}</span>
-          </li>
-        ))}
-      </ul>
+    <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
+      <div className="rp-row rp-ch rp-lead">
+        <h2 className="q big" id="rp-checked-h">{t(catalog, "v4.report.checkedHeading")}</h2>
+        <p className="rp-text">{t(catalog, "v4.report.checkedSecondAi")}</p>
+      </div>
+      <div className="tray rp-wordsTray">
+        <div className="trayTop"><p className="b">{t(catalog, free ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>
+        <dl className="rp-words" data-report-words="">
+          {words.map((word) => (
+            <div key={word} className="panel tight" data-report-word={word}>
+              <dt>
+                <Mix sure={word === "SURE" ? 1 : 0} cased={word === "SURE_FOR_CASE" ? 1 : 0} argued={word === "STILL_ARGUED" ? 1 : 0} fell={word === "DIDNT_HOLD" ? 1 : 0} />
+                <Word word={word} catalog={catalog} />
+              </dt>
+              {/* W2-6: "Sure" now means a page this debate looked up, in the owner-approved words of its basis. */}
+              <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED") : `v4.report.word.${word}`)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </section>
   );
 }
@@ -1019,60 +1216,62 @@ function CheckedSection({ free, catalog }: Readonly<{ free: boolean; catalog: Me
  * honest half, "Not checked on the web.".
  */
 function ReportWebNote({ note, catalog }: Readonly<{ note: V4WebNote | null | undefined; catalog: MessageCatalog }>) {
-  if (note !== "FREE") return <V4WebNoteLine note={note} catalog={catalog} className="v4RepNote" />;
+  if (note !== "FREE") return <V4WebNoteLine note={note} catalog={catalog} className="rp-web" />;
   return (
-    <p className="v4WebNote v4RepNote">
-      <span className="v4RepScreenOnly">{t(catalog, "v4.web.free")}</span>
-      <span className="v4RepPrintOnly">{t(catalog, "v4.web.freeOnPaper")}</span>
+    <p className="sm t2 rp-web" data-report-web="">
+      <span className="rp-screenOnly">{t(catalog, "v4.web.free")}</span>
+      <span className="rp-printOnly">{t(catalog, "v4.web.freeOnPaper")}</span>
     </p>
   );
 }
 
-/** The one trust word a path shows (r2-20), above its line, in the bar's colours. */
-function PathWord({ word, catalog }: Readonly<{ word: TrustWord | null; catalog: MessageCatalog }>) {
-  return word === null ? null : <span className="v4RepPathWord" data-trust={word}>{t(catalog, `v4.trust.${word}`)}</span>;
-}
-
-function ReportPath({ path, level, catalog, locale, language, debateNote }: Readonly<{
+/** A path of the first answer: a living card that opens the map, its one trust word (r2-20), its line and its bar. */
+function ReportPath({ path, level, catalog, locale, language, mapHref, debateNote }: Readonly<{
   path: V4Path;
   level: ReadingLevel;
   catalog: MessageCatalog;
   locale: string;
   language: string | null;
+  mapHref: string;
   /** W2-6: the debate's own web note is shown above the paths, so the paths do not repeat it. */
   debateNote: boolean;
 }>) {
   const ai = aiProps(language);
+  const word = pathTrustWord(path.fate, path.points.map((point) => point.trust));
   return (
-    <li className="v4RepPath">
-      <PathWord word={pathTrustWord(path.fate, path.points.map((point) => point.trust))} catalog={catalog} />
-      <p className="v4RepPathLine" {...ai}>{path.line}</p>
-      <div className="v4RepBar">
-        <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} size="small" />
+    <li className="card rp-path" data-report-path="">
+      <div className="row between top nowrap g16">
+        <h3 className="q" {...ai}><Link className="cardLink" href={mapHref} data-report-path-line="">{path.line}</Link></h3>
+        <CardGo />
       </div>
-      {path.web !== undefined && !debateNote ? <V4SearchNote search={path.web.search} catalog={catalog} className="v4RepNote" /> : null}
+      <Bar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
+      {path.web !== undefined && !debateNote ? <V4SearchNote search={path.web.search} catalog={catalog} /> : null}
+      <div className="row between rp-pathFoot">
+        {word === null ? <span /> : <Word word={word} catalog={catalog} />}
+        <span className="cardMore sm b">{t(catalog, "v4.phone.openMap")}</span>
+      </div>
       {/* report-f18: at the expert level every point is listed; one no second AI checked is shown in grey, never counted. */}
       {level === "expert" && path.points.length > 0 ? (
-        <ul className="v4RepPoints">
+        <ul className="rp-points">
           {path.points.map((point) => (
-            <li key={point.id} className="v4RepPoint" data-trust={point.trust ?? "UNCHECKED"}>
-              <span className="v4RepPointMark" aria-hidden="true" />
-              <div className="v4RepPointBody">
-                <span className="v4RepPointWord">{t(catalog, point.trust === null ? "v4.trust.unchecked" : `v4.trust.${point.trust}`)}</span>
-                <span {...ai}>{point.text}</span>
-                <V4SourceList sources={point.sources} catalog={catalog} locale={locale} />
-              </div>
+            <li key={point.id} className="rp-point" data-report-point={point.trust ?? "UNCHECKED"}>
+              {point.trust === null
+                ? <span className="tag line">{t(catalog, "v4.trust.unchecked")}</span>
+                : <Word word={point.trust} catalog={catalog} />}
+              <p className="sm" {...ai}>{point.text}</p>
+              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} />
             </li>
           ))}
         </ul>
       ) : null}
       {level === "expert" && path.web !== undefined
-        ? <V4OtherPages pages={path.web.otherPages} catalog={catalog} locale={locale} actions={false} headingClassName="v4RepSmallHead" />
+        ? <V4OtherPages pages={path.web.otherPages} catalog={catalog} locale={locale} actions={false} headingClassName="rp-smallHead" />
         : null}
     </li>
   );
 }
 
+/** One of the person's digs, as a card: its questions, how it was dug and where it stands, its answer, and its map once done. */
 function ReportDigItem({ dig, catalog, language }: Readonly<{
   dig: ReportDig;
   catalog: MessageCatalog;
@@ -1083,29 +1282,28 @@ function ReportDigItem({ dig, catalog, language }: Readonly<{
   const state = view === undefined
     ? t(catalog, "v4.common.loading")
     : view === null ? t(catalog, "v4.report.digUnknown") : t(catalog, `v4.report.digState.${view.state}`);
+  const kind = view === undefined || view === null ? "wait" : view.state === "DONE" ? "done" : view.state === "FAILED" ? "bad" : view.state === "RUNNING" ? "run" : "wait";
+  const done = view?.state === "DONE";
+  const href = `/v4/debate/${encodeURIComponent(dig.link.childRunId)}`;
   return (
-    <li className="v4RepDig">
-      <ul className="v4RepDigQuestions" {...aiListProps(language)}>
+    <li className="card rp-dig" data-report-dig="">
+      <ul className="rp-digQs" {...aiListProps(language)}>
         {dig.link.questions.map((question, at) => (
-          <li key={at} {...digItemProps(language, digQuestionIsAi({ link: dig.link, picks: view?.picks }, at))}>{question}</li>
+          <li key={at} className="q" {...digItemProps(language, digQuestionIsAi({ link: dig.link, picks: view?.picks }, at))}>
+            {at === 0 && done ? <Link className="cardLink" href={href}>{question}</Link> : question}
+          </li>
         ))}
       </ul>
-      <p className="v4RepDigMeta">
-        {/* A dig found again from the account list has no known mode: then only its state is shown. */}
-        {dig.link.mode !== null ? <>{t(catalog, `v4.digMode.${dig.link.mode}`)}{" · "}</> : null}
-        {state}
-      </p>
-      {view?.state === "DONE" && view.headline !== null ? (
-        <p className="v4RepProse" {...ai}>{view.headline}</p>
-      ) : null}
-      {view?.state === "DONE" && view.counts !== null ? (
-        <div className="v4RepBar"><V4TrustBar counts={view.counts} catalog={catalog} size="small" /></div>
-      ) : null}
-      {view?.state === "DONE" ? (
-        <Link className="v4Link v4RepDigLink" href={`/v4/debate/${encodeURIComponent(dig.link.childRunId)}`}>
-          {t(catalog, "v4.report.digOpenMap")}
-        </Link>
-      ) : null}
+      {view?.state === "DONE" && view.counts !== null ? <Bar counts={view.counts} catalog={catalog} /> : null}
+      {view?.state === "DONE" && view.headline !== null ? <p className="sm t2" {...ai}>{view.headline}</p> : null}
+      <div className="row between rp-pathFoot">
+        <State kind={kind}>
+          {/* A dig found again from the account list has no known mode: then only its state is shown. */}
+          {dig.link.mode !== null ? <>{t(catalog, `v4.digMode.${dig.link.mode}`)}{", "}</> : null}
+          {state}
+        </State>
+        {done ? <span className="cardMore sm b">{t(catalog, "v4.report.digOpenMap")}</span> : null}
+      </div>
     </li>
   );
 }
@@ -1129,6 +1327,12 @@ type PressNote = Readonly<{ kind: PressKind; checking: boolean; waits?: boolean 
 /** Task 56c: the id of the line that says when a report waiting for the reset can start (beside the write button, or the note). */
 const REPORT_WAITS_LINE = "v4-report-waits";
 
+/** A catalogue line in the design's two parts ("Version 2" and "4 November 2026 (current)"), split where it has " · ". */
+function twoParts(text: string): readonly [string, string] {
+  const at = text.indexOf(" · ");
+  return at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + 3)];
+}
+
 /**
  * R22 W5-1: the report over the investigation: its versions, the one shown, and "Write my report" / "Keep digging".
  * report-f2: a read that fails says so in this place, with Try again, and keeps Write my report.
@@ -1137,8 +1341,15 @@ const REPORT_WAITS_LINE = "v4-report-waits";
  * says the next report is not its first, and the person's room holds new starts: lib/v4/money.ts reportWaitLine), the write button
  * stays where it is, greyed but focusable, with "This report can start after 08:00." beside it; a press shows the line again and sends
  * nothing (journey-f14). A press refused anyway says the same line, never "We couldn't confirm your report started." and never Try again.
+ *
+ * The redesign (22-report.js): this draws the whole page around the versions, since the side column lists them and the sections
+ * of the version shown. A finished version opens with its cover (the question, the answer large on the dark slab, how sure,
+ * which version), then its text in hanging rows, what would change it in its own tray, the paths and the sources as living
+ * cards, and "Keep digging" in a panel under the engine's two-sided tile. A version being written is the card the threads run
+ * to. No report yet: the cover says so, with "Write my report".
  */
-function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog }: Readonly<{
+function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
+  back, share, steps, question, lead, first, firstFolded, firstToc }: Readonly<{
   runId: string;
   investigation: Investigation;
   runningDig: string | null;
@@ -1154,6 +1365,16 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   locale: string;
   language: string | null;
   catalog: MessageCatalog;
+  back: ReactNode;
+  share: ReactNode;
+  steps: ReactNode;
+  /** The h1's words: "Report:" for a screen reader, then the person's question. */
+  question: ReactNode;
+  /** What opens the document under the steps (the paper's brand line, the public line, a dig in its Undo window). */
+  lead: ReactNode;
+  first: ReactNode;
+  firstFolded: boolean;
+  firstToc: readonly TocItem[];
 }>) {
   const [chosen, setChosen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1234,20 +1455,18 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
 
   const noteLine = note === null ? null : note.waits === true ? (
     // Task 56c: refused until the reset: when it can start, never "We couldn't confirm" and never Try again.
-    <div className="v4RepPressNote">
-      <p id={REPORT_WAITS_LINE} className="v4RepNote" role="alert" data-report-waits="">{refusedText}</p>
+    <div className="rp-pressNote" data-report-press-note="">
+      <p id={REPORT_WAITS_LINE} className="sm" role="alert" data-report-waits="">{refusedText}</p>
     </div>
   ) : (
-    <div className="v4RepPressNote">
-      <p className="v4RepNote" role="alert">
-        {t(catalog, note.kind === "write" ? "v4.investigation.startUnconfirmed" : "v4.investigation.reopenUnconfirmed")}
+    <div className="rp-pressNote" data-report-press-note="">
+      <p className="err" role="alert">
+        <I.warn /><span>{t(catalog, note.kind === "write" ? "v4.investigation.startUnconfirmed" : "v4.investigation.reopenUnconfirmed")}</span>
       </p>
       {note.checking ? null : (
-        <div className="v4RepActions">
-          <button type="button" className="v4Btn" {...pressBusy} onClick={() => { if (!busy) void press(note.kind); }}>
-            {t(catalog, "v4.common.retry")}
-          </button>
-        </div>
+        <button type="button" className="btn out sm" {...pressBusy} onClick={() => { if (!busy) void press(note.kind); }}>
+          {t(catalog, "v4.common.retry")}
+        </button>
       )}
     </div>
   );
@@ -1255,9 +1474,9 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   // refused press's note, which says the same); a press shows the line again and sends nothing.
   const waiting = waitLine !== null;
   const lineShown = waiting || refusedWait;
-  const writeButton = (label: string) => (
+  const writeButton = (label: string, size: "lg" | "" = "") => (
     <>
-      <button type="button" className={`v4Btn v4BtnPrimary v4RepWrite${waiting ? " v4DigWaiting" : ""}`}
+      <button type="button" className={cx("btn", size, waiting && "off rp-waits")} data-report-write=""
         aria-disabled={waiting || busy ? "true" : undefined} aria-busy={busy ? "true" : undefined}
         aria-describedby={lineShown ? REPORT_WAITS_LINE : undefined}
         onClick={() => {
@@ -1268,75 +1487,110 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
           }
           void press("write");
         }}>{label}</button>
-      {waiting && !refusedWait ? <p id={REPORT_WAITS_LINE} className="v4RepNote v4DigWaitLine" data-report-waits="">{waitLine}</p> : null}
+      {waiting && !refusedWait ? <p id={REPORT_WAITS_LINE} className="sm rp-waitLine" data-report-waits="">{waitLine}</p> : null}
     </>
   );
   // report-f15: said before writing, right above the button.
   const publicLine = publicToo
-    ? <p className="v4RepNote v4RepPublicToo v4RepNoPrint" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
+    ? <p className="sm rp-noPrint" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
     : null;
+  const checked = <CheckedSection free={free} catalog={catalog} />;
+  const firstFold = firstFolded ? (
+    <div className="rp-first" data-report-first="">
+      <Fold head={<span className="row nowrap"><Tile icon="tick" size="sm" /><span>{t(catalog, "v4.investigation.firstAnswer")}</span></span>}>
+        {first}
+      </Fold>
+    </div>
+  ) : null;
+  const contentsLabel = t(catalog, "v4.report.onThisPage");
 
   const { state } = investigation;
   if (state.kind !== "READ") {
-    // LOADING never reaches here (the page holds its placeholder until the first read answers).
+    // LOADING never reaches here (the page holds its placeholder until the first read answers). report-f2: the versions could
+    // not be read: the cover says so, with Try again, and keeps Write my report.
     return (
-      <div className="v4RepCard v4RepNoPrint" ref={statusRef} tabIndex={-1}>
-        <p className="v4RepCardTitle" role="alert">{t(catalog, "v4.investigation.loadFailed")}</p>
-        {noteLine}
-        {publicLine}
-        <div className="v4RepActions">
-          <button
-            type="button"
-            className="v4Btn"
-            aria-disabled={investigation.retryBusy ? "true" : undefined}
-            aria-busy={investigation.retryBusy ? "true" : undefined}
-            onClick={() => {
-              if (investigation.retryBusy) return;
-              retried.current = true;
-              investigation.retry();
-            }}
-          >{t(catalog, "v4.common.retry")}</button>
-          {writeButton(t(catalog, "v4.rail.writeReport"))}
-        </div>
-      </div>
+      <ReportFrame catalog={catalog} back={back} share={share}>
+        <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
+          {steps}
+          {lead}
+          <div className="rp-open rise">
+            <section className="tray" aria-labelledby="v4-report-title">
+              <div className="slab rp-cov lit crest" ref={statusRef} tabIndex={-1} data-report-card="">
+                <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
+                <p className="h-sec rp-noPrint" role="alert">{t(catalog, "v4.investigation.loadFailed")}</p>
+                {noteLine}
+                {publicLine}
+                <div className="rp-writeRow rp-writeRowStart rp-noPrint">
+                  <button
+                    type="button"
+                    className="btn out"
+                    aria-disabled={investigation.retryBusy ? "true" : undefined}
+                    aria-busy={investigation.retryBusy ? "true" : undefined}
+                    onClick={() => {
+                      if (investigation.retryBusy) return;
+                      retried.current = true;
+                      investigation.retry();
+                    }}
+                  >{t(catalog, "v4.common.retry")}</button>
+                  {writeButton(t(catalog, "v4.rail.writeReport"))}
+                </div>
+              </div>
+            </section>
+          </div>
+          {checked}
+          {firstFold}
+        </article>
+      </ReportFrame>
     );
   }
 
   const read = state.read;
   const newest = read.versions.at(-1) ?? null;
   const current = read.current;
-  // The current version is shown first; before any, the newest (being written, or failed); any other is one click away.
-  const shownNumber = chosen ?? current ?? newest?.report_version ?? null;
+  // The current version is shown first; before any, the newest (failed, or being written). A newer version being written (or
+  // waiting for its digs) is shown first even when an earlier one stands (the design's ReportBeingWritten: its card and the
+  // threads; the version that stands is one press away in the list). Any other is one press away.
+  const shownNumber = chosen ?? (newest?.state === "WRITING" ? newest.report_version : current ?? newest?.report_version ?? null);
   const shown = read.versions.find((version) => version.report_version === shownNumber) ?? null;
   // The status line: the shown version's when it is not written, else a newer version being written or failed.
   const statusVersion = shown !== null && !finishedVersion(shown) ? shown : newest !== null && !finishedVersion(newest) ? newest : null;
   // "Write my report" while the investigation is open (a debate in none too), and again after a version that failed.
   const canWrite = read.state === "OPEN" || newest?.state === "FAILED";
   const canKeepDigging = read.state === "CLOSED" && finishedVersion(newest);
-  const actions = canWrite || canKeepDigging ? (
-    <>
-      {canWrite ? publicLine : null}
-      <div className="v4RepActions v4RepNoPrint">
-        {canWrite ? writeButton(t(catalog, newest?.state === "FAILED" ? "v4.investigation.writeAgain" : "v4.rail.writeReport")) : null}
-        {canKeepDigging ? (
-          <button type="button" className="v4Btn v4RepKeepDigging" {...pressBusy} onClick={() => { if (!busy) void press("reopen"); }}>
-            {t(catalog, "v4.investigation.keepDigging")}
-          </button>
-        ) : null}
-      </div>
-    </>
-  ) : null;
   // Browser check (4 Nov): a failed newer version's line says "You can write it again", so "Write it again" sits with
   // that line, not under the whole earlier version shown below it.
   const actionsWithFailure = statusVersion?.state === "FAILED";
+  const writeLabel = t(catalog, newest?.state === "FAILED" ? "v4.investigation.writeAgain" : "v4.rail.writeReport");
 
   if (read.versions.length === 0) {
+    // No report yet (what a first visit sees after a first answer): the cover says so, with Write my report.
     return (
-      <div className="v4RepCard v4RepNoPrint" ref={statusRef} tabIndex={-1}>
-        <p className="v4RepCardTitle">{t(catalog, "v4.report.notWrittenYet")}</p>
-        {noteLine}
-        {actions}
-      </div>
+      <ReportFrame catalog={catalog} back={back} share={share} contents={<ReportToc items={firstToc} label={contentsLabel} />}>
+        <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
+          {steps}
+          {lead}
+          <div className="rp-open rise">
+            <section className="tray" aria-labelledby="v4-report-title">
+              <div className="slab rp-cov lit crest" ref={statusRef} tabIndex={-1} data-report-card="">
+                <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
+                <div className="rp-writeRow rp-noPrint">
+                  <p className="rp-covH">{t(catalog, "v4.report.notWrittenYet")}</p>
+                  {canWrite || canKeepDigging ? (
+                    <div className="rp-writeGo">
+                      {canWrite ? publicLine : null}
+                      {canWrite ? writeButton(writeLabel, "lg") : null}
+                    </div>
+                  ) : null}
+                </div>
+                {noteLine}
+              </div>
+            </section>
+            {firstFolded ? null : first}
+          </div>
+          {checked}
+          {firstFold}
+        </article>
+      </ReportFrame>
     );
   }
 
@@ -1346,95 +1600,177 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
       n: version.report_version,
       date: formatDate(locale, versionDate(version), LONG_DATE)
     });
-  return (
-    <section className="v4RepSection v4RepInvestigation" aria-labelledby="v4-report-versions">
-      {/* report-f13: the list is for the screen; its heading goes with it on paper. */}
-      <h2 id="v4-report-versions" className="v4RepH2 v4RepNoPrint">{t(catalog, "v4.investigation.versions")}</h2>
-      <ul className="v4RepVersions v4RepNoPrint">
-        {[...read.versions].reverse().map((version) => (
-          <li key={version.report_version}>
-            <button
-              type="button"
-              className="v4Link v4RepVersion"
-              aria-pressed={version.report_version === shownNumber}
-              onClick={() => setChosen(version.report_version)}
-            >
-              {versionLabel(version)}
+  // report-f13: the list is for the screen.
+  const versions = (
+    <div className="rp-versBox rp-noPrint">
+      <h2 className="rp-lbl" id="v4-report-versions">{t(catalog, "v4.investigation.versions")}</h2>
+      <div className="rp-vers" role="group" aria-labelledby="v4-report-versions" data-report-versions="">
+        {[...read.versions].reverse().map((version) => {
+          const on = version.report_version === shownNumber;
+          const [name, rest] = twoParts(versionLabel(version));
+          const writing = version.state === "WRITING";
+          return (
+            <button key={version.report_version} type="button" className={cx("rowLink rp-ver", on && "on")} aria-pressed={on}
+              aria-label={versionLabel(version)} data-report-version={version.report_version} onClick={() => setChosen(version.report_version)}>
+              {on ? <Tile icon={writing ? "pencil" : version.state === "FAILED" ? "warn" : "doc"} kind={writing ? "pair" : version.state === "FAILED" ? "bad" : "done"} size="sm" /> : null}
+              <span className="rp-verT">
+                <span className="rp-verN">{name}</span>
+                {writing ? <State kind="run">{rest}</State> : <span className="sm">{rest}</span>}
+              </span>
+              {on ? null : <CardGo />}
             </button>
-          </li>
-        ))}
-      </ul>
-      <div className="v4RepStatusBox v4RepNoPrint" ref={statusRef} tabIndex={-1}>
-        {statusVersion !== null
-          ? <VersionStatus version={statusVersion} investigation={investigation} runningDig={runningDig} locale={locale} language={language} catalog={catalog} />
-          : null}
-        {noteLine}
-        {actionsWithFailure ? actions : null}
+          );
+        })}
       </div>
-      {shown !== null && finishedVersion(shown) ? (
-        <ReportVersion version={shown} isCurrent={shown.report_version === current} webNote={webNote} locale={locale} language={language} catalog={catalog} />
+    </div>
+  );
+
+  const finished = shown !== null && finishedVersion(shown) ? shown : null;
+  const statusPart = (
+    <div className="rp-status" ref={statusRef} tabIndex={-1} data-report-status="">
+      {statusVersion !== null ? (
+        <VersionStatus version={statusVersion} investigation={investigation} runningDig={runningDig} locale={locale} language={language}
+          catalog={catalog} question={finished === null ? question : null}
+          actions={actionsWithFailure ? <>{publicLine}{writeButton(writeLabel)}</> : null} />
       ) : null}
-      {pdfRefused && current !== null
-        ? <p className="v4RepNote v4RepNoPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>
-        : null}
-      {actionsWithFailure ? null : actions}
-      {/* report-f17: digging goes on from the map; this version stays as it is. */}
-      {canKeepDigging ? (
-        <div className="v4RepDigMore v4RepNoPrint">
-          <p className="v4RepNote">{t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}</p>
-          <Link className="v4Link v4RepDigMoreLink" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
+      {noteLine}
+    </div>
+  );
+  // The way on under a finished version: "Keep digging" (report-f17: digging goes on from the map, and this version stays as
+  // it is), or "Write my report" while the investigation is open again.
+  const keep = (canKeepDigging || (canWrite && !actionsWithFailure)) && finished !== null ? (
+    <div className="panel rp-keep rp-noPrint" data-report-keep="">
+      <div className="rp-keepT">
+        <Tile icon="map" kind="pair" />
+        <div className="stack g8">
+          {canKeepDigging ? (
+            <p className="sm t2">
+              {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}
+              <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
+            </p>
+          ) : null}
+          {canWrite ? publicLine : null}
         </div>
+      </div>
+      {canKeepDigging ? (
+        <button type="button" className="btn out" data-report-keep-digging="" {...pressBusy} onClick={() => { if (!busy) void press("reopen"); }}>
+          {t(catalog, "v4.investigation.keepDigging")}
+        </button>
       ) : null}
-    </section>
+      {canWrite ? <div className="rp-writeGo">{writeButton(writeLabel)}</div> : null}
+    </div>
+  ) : null;
+  // With no finished version shown (the first one being written, or failed), the way to write it again sits with its line.
+  const toc = finished === null ? firstToc : versionToc(finished, catalog);
+
+  return (
+    <ReportFrame catalog={catalog} back={back} share={share} versions={versions}
+      contents={<ReportToc items={toc} label={contentsLabel} />}>
+      <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
+        {steps}
+        {lead}
+        {statusPart}
+        {finished !== null ? (
+          <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
+            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog}
+            after={(
+              <>
+                {pdfRefused && current !== null
+                  ? <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>
+                  : null}
+                {keep}
+              </>
+            )} />
+        ) : (firstFolded ? null : <div className="rp-open">{first}</div>)}
+        {/* "How this was checked" explains what the document shows; with only a version being written above the closed row
+            (the design's ReportBeingWritten) there is nothing yet for it to explain. */}
+        {finished === null && firstFolded ? null : checked}
+        {firstFold}
+      </article>
+    </ReportFrame>
   );
 }
 
 /**
- * A version that is not written. Failed: its line. Waiting for digs or being written: journey-d2 A (owner, 3 Nov; built 9 Nov
- * after the start step), the shared waiting card, as the map's report wait (V4ReportStrip V4ReportWait): "Waiting" with the
- * line that names the dig (report-f7, question 23 A), or "Being written" with "Started 14:02" when this visit knows it
- * (review F1), the "taking longer" part with Check again after 15 minutes (report-f8), and "You can leave this page. It
- * keeps going.".
+ * A version that is not written. Failed: its line, with "Write it again". Waiting for digs or being written: journey-d2 A
+ * (owner, 3 Nov; built 9 Nov after the start step) drawn as the design's card the threads run to: "Waiting" with the line that
+ * names the dig (report-f7, question 23 A), or "Being written" with "Started 14:02" when this visit knows it (review F1), the
+ * "taking longer" part with Check again after 15 minutes (report-f8), and "You can leave this page. It keeps going.". With no
+ * finished version under it, the card stands in the tray with the question (the page's title) and the threads.
  */
-function VersionStatus({ version, investigation, runningDig, locale, language, catalog }: Readonly<{
+function VersionStatus({ version, investigation, runningDig, locale, language, catalog, question, actions }: Readonly<{
   version: Exclude<InvestigationReportVersion, FinishedReportVersion>;
   investigation: Investigation;
   runningDig: string | null;
   locale: string;
   language: string | null;
   catalog: MessageCatalog;
+  /** The page's title, when no finished version follows (the card then stands with it in the threads' tray). */
+  question: ReactNode | null;
+  /** "Write it again" (with the public line) beside a failed version's line. */
+  actions: ReactNode;
 }>) {
-  if (version.state === "FAILED") return <p className="v4RepNote" role="status">{t(catalog, "v4.investigation.failed")}</p>;
+  if (version.state === "FAILED") {
+    const failedCard = (
+      <div className="note bad rp-failed" data-report-failed="">
+        <I.warn />
+        <div className="stack g12">
+          <p className="t2" role="status">{t(catalog, "v4.investigation.failed")}</p>
+          {actions === null ? null : <div className="rp-writeGo">{actions}</div>}
+        </div>
+      </div>
+    );
+    return question === null ? failedCard : (
+      <section className="tray rp-loom rp-loomFailed" aria-labelledby="v4-report-title">
+        <h1 className="h-page rp-loomQ" id="v4-report-title">{question}</h1>
+        {failedCard}
+      </section>
+    );
+  }
   const waiting = version.waiting_for_digs;
   // report-f7: while a dig runs, only the line that says the report waits for it, by its question when it is the one. The
   // owner's 5 Nov answer 23 A: the same line as the map's (lib/v4/reportWriting.ts), and several digs carry no number.
   const line = waiting > 0 ? reportWaitLineOf(waiting, runningDig, catalog, locale) : null;
   // Review F1: the time only when this visit knows when writing started (`closed_at` is when the button was pressed).
   const since = waiting > 0 ? null : investigation.writingSince;
-  return (
-    <V4WaitCard
-      variant="inline"
-      state={waiting > 0 ? { kind: "WAITING", startsAfter: null } : { kind: "BEING_WRITTEN" }}
-      startedAt={since === null ? null : new Date(since).toISOString()}
-      catalog={catalog}
-      locale={locale}
-    >
-      {line === null ? null : (
-        // The review of 9 Nov: a status line, as before the card, so a change of the dig it names is read out.
-        <p className="v4RepNote" role="status" data-report-wait-line="">
-          {line.kind === "NAMED" ? <>{line.before}<span {...aiProps(language)}>{line.dig}</span>{line.after}</> : line.text}
-        </p>
-      )}
-      {line === null && investigation.slow ? (
-        // report-f8: never "we're still writing it", which the page cannot know.
-        <div className="v4RepSlow" role="status">
-          <p className="v4RepNote">{t(catalog, "v4.investigation.slow")}</p>
-          <div className="v4RepActions">
-            <button type="button" className="v4Btn" onClick={investigation.checkNow}>{t(catalog, "v4.investigation.checkAgain")}</button>
-          </div>
+  const wait: WaitState = waiting > 0 ? { kind: "WAITING", startsAfter: null } : { kind: "BEING_WRITTEN" };
+  const started = since === null ? null : whenText(since, locale);
+  const card = (
+    <div className="panel lit rp-loomCard" data-flow-focus="1" data-wait-block="" data-wait-state={wait.kind}>
+      {waiting > 0 ? null : <Beam />}
+      <div className="rp-loomIn">
+        <Spot icon="pencil" kind="pair" run={waiting === 0} />
+        <div className="stack g8">
+          <p role="status">
+            <State kind={waiting > 0 ? "wait" : "run"}
+              extra={started === null ? undefined : <span data-wait-started="">{t(catalog, "v4.wait.started", { time: started })}</span>}>
+              <span data-wait-word="">{stateWordText(wait, catalog, locale)}</span>
+            </State>
+          </p>
+          {line === null ? null : (
+            // The review of 9 Nov: a status line, so a change of the dig it names is read out.
+            <p className="sm t2" role="status" data-report-wait-line="">
+              {line.kind === "NAMED" ? <>{line.before}<span {...aiProps(language)}>{line.dig}</span>{line.after}</> : line.text}
+            </p>
+          )}
+          {keepsGoing(wait) ? <p className="t2" data-wait-leave="">{t(catalog, "v4.wait.leave")}</p> : null}
+          {line === null && investigation.slow ? (
+            // report-f8: never "we're still writing it", which the page cannot know.
+            <div className="stack g8" role="status" data-report-slow="">
+              <p className="sm t2">{t(catalog, "v4.investigation.slow")}</p>
+              <button type="button" className="btn out sm" onClick={investigation.checkNow}>{t(catalog, "v4.investigation.checkAgain")}</button>
+            </div>
+          ) : null}
         </div>
-      ) : null}
-    </V4WaitCard>
+      </div>
+    </div>
+  );
+  if (question === null) return card;
+  return (
+    <ThreadsHost as="section" className="tray rp-loom" density={0.45} aria-labelledby="v4-report-title">
+      <h1 className="h-page rp-loomQ" id="v4-report-title" data-quiet="1">{question}</h1>
+      {card}
+    </ThreadsHost>
   );
 }
 
@@ -1449,210 +1785,278 @@ const REASON_SLOT = "⁣⁣";
 
 /**
  * Task 55c (report-f4): "Your point of view" under a path that holds the person's own words, in the approved lines: the heading,
- * their words (theirs, never marked as AI text), the verdict line, the AI's reason, and that it stayed theirs. One look whatever
- * the verdict ("the same care"); with no verdict stored yet, the words and the last line only (no verdict is ever guessed).
+ * their words (theirs, never marked as AI text), the verdict line, that it stayed theirs, and the AI's reason (in the design's
+ * order). One look whatever the verdict ("the same care"); with no verdict stored yet, the words and the "as yours" line only (no
+ * verdict is ever guessed).
  */
 function VersionPathView({ view, language, catalog }: Readonly<{ view: OwnView; language: string | null; catalog: MessageCatalog }>) {
   const key = ownViewLineKey(view);
   const [before = "", after = ""] = t(catalog, "v4.view.why", { reason: REASON_SLOT }).split(REASON_SLOT);
   return (
-    <div className="v4RepView">
-      <h4 className="v4RepSmallHead">{t(catalog, "v4.view.heading")}</h4>
-      <ul className="v4RepViewWords" dir="auto">
-        {view.words.map((words, at) => <li key={at}><q>{words}</q></li>)}
+    <div className="rp-more" data-report-view="">
+      <h4>{t(catalog, "v4.view.heading")}</h4>
+      <ul className="rp-ownList" dir="auto">
+        {view.words.map((words, at) => <li key={at} className="rp-own"><q>{words}</q></li>)}
       </ul>
-      {key === null ? null : <p className="v4RepViewVerdict">{t(catalog, key)}</p>}
-      {view.reason === null ? null : <p className="v4RepViewWhy">{before}<span {...aiProps(language)}>{view.reason}</span>{after}</p>}
-      <p className="v4RepNote">{t(catalog, "v4.view.asYours")}</p>
+      {key === null ? null : <p className="sm b" data-report-verdict="">{t(catalog, key)}</p>}
+      <p className="sm t2">{t(catalog, "v4.view.asYours")}</p>
+      {view.reason === null ? null : <p className="sm t2" data-report-why="">{before}<span {...aiProps(language)}>{view.reason}</span>{after}</p>}
+    </div>
+  );
+}
+
+/** Task 55c: on a dig's first path, what the dig changed (AI text). */
+function VersionPathChanged({ changed, language, catalog }: Readonly<{ changed: readonly string[]; language: string | null; catalog: MessageCatalog }>) {
+  return (
+    <div className="rp-more" data-report-changed="">
+      <h4>{t(catalog, "v4.paths.whatChanged")}</h4>
+      <ul className="rp-list sm t2" {...aiListProps(language)}>
+        {changed.map((line, at) => <li key={at} {...aiItemProps(language)}>{line}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+/** A stored path's bar, when the version keeps its points (no counts, report-f18). */
+function versionBar(path: VersionPath): Readonly<{ counts: TrustCounts; unchecked: number }> | null {
+  const words = (path.points ?? []).map((point) => point.trust);
+  const counts = countsOf(words);
+  return TRUST_WORDS.some((word) => counts[word] > 0) ? { counts, unchecked: words.filter((word) => word === null).length } : null;
+}
+
+/** A path dug later, inside its first path's fold: its line, its one trust word, its bar, what changed, the person's view. */
+function DugPath({ path, language, catalog }: Readonly<{ path: VersionPath; language: string | null; catalog: MessageCatalog }>) {
+  const ai = aiProps(language);
+  const word = versionPathWord(path);
+  const bar = versionBar(path);
+  const view = ownViewOf(path);
+  const changed = path.dig?.changed ?? [];
+  return (
+    <div className="rp-dugPath" data-report-path="" data-level={Math.min(path.level, PATH_LEVEL_STEPS)}>
+      <div className="rp-more">
+        <h4 {...ai} data-report-path-line="">{path.line}</h4>
+        {path.summary !== null ? <p className="sm t2" {...ai} data-report-path-summary="">{path.summary}</p> : null}
+        {bar === null ? null : <Bar counts={bar.counts} unchecked={bar.unchecked} catalog={catalog} />}
+        {word === null ? null : <span className="rp-dugWord"><Word word={word} catalog={catalog} /></span>}
+      </div>
+      {changed.length > 0 ? <VersionPathChanged changed={changed} language={language} catalog={catalog} /> : null}
+      {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} /> : null}
     </div>
   );
 }
 
 /**
- * One stored path's row: its one trust word (r2-20), line, summary and, when the version keeps its points, its bar (no counts).
- * Task 55c: on a dig's first path, what the dig changed (AI text); on a path that holds the person's own words, their point of view.
+ * One group of a version's paths as a living card that opens the map: the first-level path's line, its bar when the version
+ * keeps its points, its summary, its one trust word (r2-20), and the person's own point of view on it. V4 start step, Task 55c
+ * (report-f4): the paths dug later under it sit in one fold, "Updated by your dig", closed by default so the card stays one
+ * glance long (the brief's ruling); open, the card takes the room the design gives it. Task 55f: the digs on the main
+ * question, with the paths dug from them, are the last card: no path of their own (the question is the page's title), their
+ * own fold, "Dug from your question".
  */
-function VersionPathRow({ path, as: Row, language, catalog }: Readonly<{
-  path: VersionPath;
-  /** A first-level row is its group's first part; a path dug later is an item of the group's fold. */
-  as: "div" | "li";
-  language: string | null;
-  catalog: MessageCatalog;
+function VersionPathCard({ group, mapHref, language, catalog }: Readonly<{
+  group: ReportPathGroup; mapHref: string; language: string | null; catalog: MessageCatalog;
 }>) {
+  const [open, setOpen] = useState(false);
   const ai = aiProps(language);
-  const words = (path.points ?? []).map((point) => point.trust);
-  const counts = countsOf(words);
-  const checked = TRUST_WORDS.some((word) => counts[word] > 0);
-  const changed = path.dig?.changed ?? [];
-  const view = ownViewOf(path);
+  const path = group.first;
+  const bar = path === null ? null : versionBar(path);
+  const word = path === null ? null : versionPathWord(path);
+  const view = path === null ? null : ownViewOf(path);
+  const changed = path?.dig?.changed ?? [];
   return (
-    <Row className="v4RepPath" data-level={Math.min(path.level, PATH_LEVEL_STEPS)}>
-      <PathWord word={versionPathWord(path)} catalog={catalog} />
-      <p className="v4RepPathLine" {...ai}>{path.line}</p>
-      {path.summary !== null ? <p className="v4RepPathSummary" {...ai}>{path.summary}</p> : null}
-      {checked ? (
-        <div className="v4RepBar">
-          <V4TrustBar counts={counts} unchecked={words.filter((word) => word === null).length} catalog={catalog} size="small" />
+    <li className={cx("card rp-path", group.dug.length > 0 && open && "rp-dug")} data-report-path-group="">
+      {path === null ? null : (
+        // The first path's own parts (one box that draws nothing: its parts lie in the card as the design lays them out).
+        <div className="rp-pathOwn" data-report-path="" data-level={Math.min(path.level, PATH_LEVEL_STEPS)}>
+          <div className="row between top nowrap g16">
+            <h3 className="q" {...ai}><Link className="cardLink" href={mapHref} data-report-path-line="">{path.line}</Link></h3>
+            <CardGo />
+          </div>
+          {bar === null ? null : <Bar counts={bar.counts} unchecked={bar.unchecked} catalog={catalog} />}
+          {path.summary !== null ? <p className="t2" {...ai} data-report-path-summary="">{path.summary}</p> : null}
+          <div className="row between rp-pathFoot">
+            {word === null ? <span /> : <Word word={word} catalog={catalog} />}
+            <span className="cardMore sm b">{t(catalog, "v4.phone.openMap")}</span>
+          </div>
+          {changed.length > 0 ? <VersionPathChanged changed={changed} language={language} catalog={catalog} /> : null}
+          {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} /> : null}
         </div>
-      ) : null}
-      {changed.length > 0 ? (
-        <div className="v4RepChanged">
-          <h4 className="v4RepSmallHead">{t(catalog, "v4.paths.whatChanged")}</h4>
-          <ul className="v4RepList" {...aiListProps(language)}>
-            {changed.map((line, at) => <li key={at} {...aiItemProps(language)}>{line}</li>)}
-          </ul>
-        </div>
-      ) : null}
-      {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} /> : null}
-    </Row>
+      )}
+      {group.dug.length === 0 ? null : (
+        <Fold open={open} onToggle={setOpen} className="rp-dugFold"
+          head={t(catalog, path === null ? "v4.investigation.updatedByQuestionDig" : "v4.investigation.updatedByDig")}>
+          {group.dug.map((dug, place) => <DugPath key={place} path={dug} language={language} catalog={catalog} />)}
+        </Fold>
+      )}
+    </li>
   );
 }
 
 /**
- * report-f3: a version's own paths as it was written over them, each with its one trust word (r2-20) and, when the version
- * keeps its points (the current one), its bar. A version written before R22 keeps no paths.
- * V4 start step, Task 55c (report-f4, the owner's "All in this build"): one item per first-level path, its row as before, with
- * "Your point of view" under it when the path holds the person's own words. The paths dug later sit under their first-level row
- * in one fold, "Updated by your dig", closed by default so the row stays one glance long, as the map's rows are (the brief's
- * ruling); each keeps its level's indent, and a dig's first path says what the dig changed. The PDF already prints all of it.
- * Task 55f: the digs on the main question, with the paths dug from them, are the last item: no row of their own (the question is
- * the page's title), their own closed fold, "Dug from your question".
+ * report-f3: a version's own paths as it was written over them. A version written before R22 keeps no paths ("This earlier
+ * version keeps only its written answer.").
  */
-function VersionPaths({ paths, isCurrent, language, catalog }: Readonly<{
+function VersionPaths({ paths, isCurrent, mapHref, language, catalog }: Readonly<{
   paths: readonly VersionPath[] | undefined;
   isCurrent: boolean;
+  mapHref: string;
   language: string | null;
   catalog: MessageCatalog;
 }>) {
-  if (paths === undefined) return isCurrent ? null : <p className="v4RepNote">{t(catalog, "v4.investigation.onlyAnswer")}</p>;
+  if (paths === undefined) {
+    return isCurrent ? null : (
+      <Row id="rp-paths" icon="map" title={t(catalog, "v4.investigation.heading.paths")}>
+        <p className="rp-text t2" data-report-only-answer="">{t(catalog, "v4.investigation.onlyAnswer")}</p>
+      </Row>
+    );
+  }
   if (paths.length === 0) return null;
   return (
-    <>
-      <h3 className="v4RepH3">{t(catalog, "v4.investigation.heading.paths")}</h3>
-      <ol className="v4RepPaths">
+    <Part id="rp-paths" title={t(catalog, "v4.investigation.heading.paths")} after={<Key catalog={catalog} />}>
+      <ol className="cards two rp-paths" data-report-paths="">
         {versionPathGroups(paths).map((group, at) => (
-          <li key={at} className="v4RepPathGroup">
-            {group.first === null ? null : <VersionPathRow path={group.first} as="div" language={language} catalog={catalog} />}
-            {group.dug.length === 0 ? null : (
-              <details className="v4RepDug">
-                <summary className="v4RepDugSummary">
-                  {t(catalog, group.first === null ? "v4.investigation.updatedByQuestionDig" : "v4.investigation.updatedByDig")}
-                </summary>
-                <ol className="v4RepPaths v4RepDugPaths">
-                  {group.dug.map((path, place) => <VersionPathRow key={place} path={path} as="li" language={language} catalog={catalog} />)}
-                </ol>
-              </details>
-            )}
-          </li>
+          <VersionPathCard key={at} group={group} mapHref={mapHref} language={language} catalog={catalog} />
         ))}
       </ol>
-    </>
+    </Part>
   );
 }
 
-function ReportVersion({ version, isCurrent, webNote, locale, language, catalog }: Readonly<{
+/** The sections of a finished version as the side column lists them (only those it has). */
+function versionToc(version: FinishedReportVersion, catalog: MessageCatalog): readonly TocItem[] {
+  const items: TocItem[] = [{ id: "rp-answer", label: t(catalog, "v4.investigation.heading.answer") }];
+  const story = version.story;
+  if (story !== null) {
+    items.push({ id: "rp-change", label: t(catalog, "v4.investigation.heading.wouldChange") });
+    if (story.how_it_went.length > 0) items.push({ id: "rp-went", label: t(catalog, "v4.investigation.heading.howItWent") });
+    if (story.still_open.length > 0) items.push({ id: "rp-open", label: t(catalog, "v4.investigation.heading.stillOpen") });
+  }
+  if (version.paths !== undefined && version.paths.length > 0) items.push({ id: "rp-paths", label: t(catalog, "v4.investigation.heading.paths") });
+  if (version.sources.length > 0) items.push({ id: "rp-sources", label: t(catalog, "v4.investigation.heading.sources") });
+  items.push({ id: "rp-checked", label: t(catalog, "v4.report.checkedHeading") });
+  return items;
+}
+
+/** The counts of a version's checked points, for its cover's "How sure" (only a version that keeps its points has them). */
+function versionCounts(version: FinishedReportVersion): Readonly<{ counts: TrustCounts; unchecked: number }> | null {
+  const words = (version.paths ?? []).flatMap((path) => (path.points ?? []).map((point) => point.trust));
+  const counts = countsOf(words);
+  return TRUST_WORDS.some((word) => counts[word] > 0) ? { counts, unchecked: words.filter((word) => word === null).length } : null;
+}
+
+/**
+ * A finished version as the owner's page shows it (report-f1: the report's whole answer always follows its short answer, as the
+ * PDF prints it). The cover: the question, which version this is and when it was written (on paper too, never today's date,
+ * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
+ * text, what would change it, how the investigation went, what is still open, the paths and the sources.
+ */
+function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after }: Readonly<{
   version: FinishedReportVersion;
   isCurrent: boolean;
   webNote: V4WebNote | null | undefined;
+  question: ReactNode;
+  mapHref: string;
   locale: string;
   language: string | null;
   catalog: MessageCatalog;
-}>) {
-  return (
-    <div className="v4RepVersionShown">
-      {/* report-f13: which version this is and when it was written, on paper too (never today's date). */}
-      <p className="v4RepVersionLine">
-        {t(catalog, "v4.investigation.versionWritten", { n: version.report_version, date: formatDate(locale, version.written_at, LONG_DATE) })}
-      </p>
-      {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
-      <FinishedReportBody
-        version={version}
-        state={version.state}
-        catalog={catalog}
-        language={language}
-        // Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed.
-        pathsPart={<VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} language={language} catalog={catalog} />}
-      />
-    </div>
-  );
-}
-
-/**
- * One finished report's text: the owner's page, and any version on a public page (decision 13), the same. report-f1: the
- * report's whole answer always follows its short answer, as the PDF prints it. `pathsPart` (the owner's page) sits before
- * the sources.
- */
-export function FinishedReportBody({ version, state, catalog, language = null, pathsPart = null }: Readonly<{
-  version: Pick<Extract<InvestigationReportVersion, { state: "READY" }>, "report_version" | "shortened" | "story" | "answer" | "sources">;
-  state: "READY" | "READY_WITH_RESERVATION";
-  catalog: MessageCatalog;
-  /** report-f14: the debate's language, when known. */
-  language?: string | null;
-  pathsPart?: ReactNode;
+  /** What follows the sources (the PDF line, Keep digging). */
+  after: ReactNode;
 }>) {
   const { story } = version;
   const ai = aiProps(language);
+  const sure = versionCounts(version);
+  const footed = sure !== null || webNote === "FREE" || version.shortened;
   return (
-    <div className="v4RepVersionBody" data-version={version.report_version}>
-      {version.shortened ? <p className="v4RepNote v4RepShortened">{t(catalog, "v4.investigation.shortened")}</p> : null}
-      <div className="v4RepAnswer">
-        <h3 className="v4Eyebrow v4RepAnswerLabel">{t(catalog, "v4.investigation.heading.answer")}</h3>
-        {story !== null
-          ? <p className="v4RepHeadline" {...ai}>{story.short_answer}</p>
-          // N14 (approved): no story this time; the report's whole answer stands in.
-          : <p className="v4RepNote v4RepNoStory" role="status">{t(catalog, "v4.investigation.noStory")}</p>}
-        <div className="v4RepAnswerText">
-          {version.answer.segments.map((segment, at) => <p key={at} className="v4RepProse" {...ai}>{segment}</p>)}
-        </div>
-        {state === "READY_WITH_RESERVATION" ? <p className="v4RepNote">{t(catalog, "v4.story.reservation")}</p> : null}
+    <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
+      <div className="rp-open rise">
+        <section className="tray" id="rp-answer" aria-labelledby="rp-answer-h">
+          <div className="slab rp-cov lit crest">
+            <div className="rp-covTop">
+              <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
+              <p className="sm mut" data-report-version-line="">
+                {t(catalog, "v4.investigation.versionWrittenLine", { n: version.report_version, date: formatDate(locale, version.written_at, LONG_DATE) })}
+              </p>
+            </div>
+            <div>
+              <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
+              {story !== null
+                ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
+                // N14 (approved): no story this time; the report's whole answer stands in.
+                : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
+            </div>
+            {footed ? (
+              <div className="rp-covFoot">
+                {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
+                {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
+                {sure === null ? null : (
+                  <>
+                    <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(sure.counts, catalog, sure.unchecked)}
+                      shares={{ sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD }} />
+                    <Key catalog={catalog} />
+                  </>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </section>
+        <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
+          <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
+          <div className="rp-text">
+            {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
+            {version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+          </div>
+        </section>
       </div>
       {story !== null ? (
         <>
-          <h3 className="v4RepH3">{t(catalog, "v4.investigation.heading.wouldChange")}</h3>
-          <p className="v4RepProse" {...ai}>{story.what_would_change}</p>
+          <Hinge id="rp-change" title={t(catalog, "v4.investigation.heading.wouldChange")} text={story.what_would_change} language={language} />
           {story.how_it_went.length > 0 ? (
-            <>
-              <h3 className="v4RepH3">{t(catalog, "v4.investigation.heading.howItWent")}</h3>
-              {story.how_it_went.map((entry) => (
-                <p key={entry.dig_run_id} className="v4RepProse" {...ai}>{entry.paragraph}</p>
-              ))}
-            </>
+            <Row id="rp-went" icon="clock" title={t(catalog, "v4.investigation.heading.howItWent")}>
+              <div className="rp-text">
+                {story.how_it_went.map((entry) => <p key={entry.dig_run_id} {...ai}>{entry.paragraph}</p>)}
+              </div>
+            </Row>
           ) : null}
           {story.still_open.length > 0 ? (
-            <>
-              <h3 className="v4RepH3">{t(catalog, "v4.investigation.heading.stillOpen")}</h3>
-              <ul className="v4RepList" {...aiListProps(language)}>
+            <Row id="rp-open" icon="help" title={t(catalog, "v4.investigation.heading.stillOpen")}>
+              <ul className="rp-text rp-opens" {...aiListProps(language)}>
                 {story.still_open.map((open, at) => <li key={at} {...aiItemProps(language)}>{open}</li>)}
               </ul>
-            </>
+            </Row>
           ) : null}
         </>
       ) : null}
-      {pathsPart}
+      {/* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */}
+      <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog} />
       {version.sources.length > 0 ? (
-        <>
-          <h3 className="v4RepH3">{t(catalog, "v4.investigation.heading.sources")}</h3>
-          <ul className="v4RepSources">
+        <Part id="rp-sources" title={t(catalog, "v4.investigation.heading.sources")}>
+          <ul className="cards three" data-report-sources="">
             {version.sources.map((source, at) => (
-              <li key={at} className="v4RepSource">
-                {source.link === null || source.link === undefined
-                  ? <span className="v4RepSourceSite">{source.site}</span>
-                  : (
-                    <a className="v4RepSourceSite v4Link" href={source.link} target="_blank" rel="noopener noreferrer nofollow">
-                      {source.site}
-                      {/* report-f16: a screen reader hears that the page opens in a new tab. */}
-                      <span className="v4SrOnly"> {t(catalog, "v4.common.newTab")}</span>
-                    </a>
-                  )}
-                {source.title !== null ? <b className="v4RepSourceTitle">{source.title}</b> : null}
+              <li key={at} className="card tight rp-src" data-report-source="">
+                <div className="row between nowrap g12">
+                  <p className="sm">
+                    {source.link === null || source.link === undefined
+                      ? <span className="rp-site">{source.site}</span>
+                      : (
+                        <a className="cardLink rp-site" href={source.link} target="_blank" rel="noopener noreferrer nofollow">
+                          {source.site}
+                          {/* report-f16: a screen reader hears that the page opens in a new tab. */}
+                          <span className="sr"> {t(catalog, "v4.common.newTab")}</span>
+                        </a>
+                      )}
+                  </p>
+                  {source.link === null || source.link === undefined ? null : <CardGo />}
+                </div>
+                {source.title !== null ? <h3 className="b">{source.title}</h3> : null}
                 {/* Reader 1's line about the page (owner F9) is the AI's; the quote is the page's own words. */}
-                {source.line !== null ? <p className="v4RepSourceLine" {...ai}>{source.line}</p> : null}
-                <blockquote className="v4RepSourceQuote" dir="auto">{source.quote}</blockquote>
+                {source.line !== null ? <p className="sm t2" {...ai}>{source.line}</p> : null}
+                <blockquote className="rp-quote" dir="auto"><p><q>{source.quote}</q></p></blockquote>
               </li>
             ))}
           </ul>
-        </>
+        </Part>
       ) : null}
+      {after}
     </div>
   );
 }

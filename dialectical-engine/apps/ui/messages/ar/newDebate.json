@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "إجابة أخرى…",
   "newDebate.askText.otherLabel": "توضيح إضافي بكلامك",
   "newDebate.askText.matters": "إذا تعارضت الإجابات، فما يهمني أكثر هو: {matters}",
-  "newDebate.freePublicNotice": "في الخطة المجانية، يكون سؤالك والمناظرة حوله علنيَّين. لا تُدرج أي تفاصيل شخصية."
+  "newDebate.freePublicNotice": "في الخطة المجانية، يكون سؤالك والمناظرة حوله علنيَّين. لا تُدرج أي تفاصيل شخصية.",
+  "newDebate.redirectingToLogIn": "جارٍ نقلك إلى تسجيل الدخول…",
+  "newDebate.continueToLogIn": "المتابعة إلى تسجيل الدخول"
 }

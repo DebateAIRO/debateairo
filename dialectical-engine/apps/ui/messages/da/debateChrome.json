@@ -306,5 +306,6 @@
   "runFailure.SET_ASIDE": "Vi kunne ikke afslutte denne debat på grund af en opdatering hos os. Denne debat tæller ikke med i din kvote. Stil venligst dit spørgsmål igen.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Denne debat ville koste mere, end dette websted tillader for én debat.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinatoren afviste anmodningen: en af debattens opgaver har ingen AI-model, den kan nå lige nu. Prøv igen senere.",
-  "debateChrome.condition.backupModelUsed": "Hvor en planlagt AI-model ikke kunne bruges, trådte en anden til"
+  "debateChrome.condition.backupModelUsed": "Hvor en planlagt AI-model ikke kunne bruges, trådte en anden til",
+  "debateChrome.aiNoticeLine": "Alt i denne debat, argumenter, gennemgange, bedømmelser og konklusionen, er genereret af AI-modeller, maskinlæsbart markeret og kan være unøjagtigt. Det er ikke lægelig, psykologisk, juridisk, finansiel eller anden professionel rådgivning."
 }

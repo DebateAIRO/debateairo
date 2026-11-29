@@ -112,5 +112,13 @@
   "misc.scoring.unavailable": "ממשק הציונים אינו זמין.",
   "misc.answerHonesty.allGraphItems.two": "כל {count} פריטי התרשים: {state}",
   "misc.answerHonesty.executedLedgerEntries.two": "בוצעו {count} רשומות יומן.",
-  "misc.answerHonesty.modelAttemptsConsumed.two": "נוצלו {count} ניסיונות מודל"
+  "misc.answerHonesty.modelAttemptsConsumed.two": "נוצלו {count} ניסיונות מודל",
+  "misc.staff.onThisPage": "בעמוד זה",
+  "misc.staff.yourAccess": "הגישה שלך",
+  "misc.staff.whoMayBuy": "מי רשאי לקנות",
+  "misc.staff.openBelow": "פתוח למטה",
+  "misc.staff.queue": "בקשות ממתינות, הישנות קודם",
+  "misc.staff.auditEvent": "אירוע",
+  "misc.staff.auditWhen": "מתי",
+  "misc.staff.auditNotification": "התראה"
 }

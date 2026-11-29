@@ -145,9 +145,11 @@ describe("a refusal that names a field still sends focus there (AUTH-5)", () => 
   });
 });
 
+// 2026-11-28 redesign: the alert is the design's `.note.bad` (app/design/app.css); its focus rule lives with the sign-in
+// screens' styles (app/design/screens/30-auth.css), app/globals.css having gone.
 it("a focused alert shows no control ring of its own (the parked-part ring still applies when the guard parks there)", () => {
-  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = /\.authAlert\[tabindex="-1"\]:focus:not\(\[data-focus-parked\]\)\s*\{([^}]*)\}/.exec(css);
+  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/30-auth.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = /\.note\.bad\[tabindex="-1"\]:focus:not\(\[data-focus-parked\]\)\s*\{([^}]*)\}/.exec(css);
   expect(rule, "the alert's focus rule").not.toBeNull();
   expect(rule![1]).toMatch(/outline:\s*none/);
 });

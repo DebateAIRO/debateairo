@@ -5,6 +5,7 @@ import { dismissLanguageOffer, languageOfferDismissed, subscribeLanguageOffer, w
 import type { LocaleCode, LocaleDefinition } from "@/lib/i18n/locales";
 import { languageNameIn, languageOfferLocale } from "@/lib/i18n/questionLocale";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { I } from "@/components/ui/kit";
 
 /**
  * A catalogue sentence with its placeholders filled as React nodes, so the
@@ -45,29 +46,35 @@ export function LanguageOfferStrip({
   const text = interfaceName === null
     ? fill(t(catalog, "chrome.languageOffer.textNative"), { language })
     : fill(t(catalog, "chrome.languageOffer.text"), { language, nativeName });
+  // Not drawn by the design: it takes the shared notice's look (a blue notice: we tell you) with the design's small
+  // buttons, the switch as the main one and "No, thanks" quiet.
   return (
-    <section className="languageOffer" aria-label={t(catalog, "chrome.languageOffer.label")}>
-      <p className="languageOfferText">{text}</p>
-      <div className="languageOfferActions">
-        <button
-          type="button"
-          className="languageOfferSwitch"
-          onClick={() => {
-            writeLocaleCookie(code);
-            window.location.reload();
-          }}
-        >
-          {fill(t(catalog, "chrome.languageOffer.switch"), { language })}
-        </button>
-        <button type="button" className="languageOfferDismiss" onClick={(event) => {
-          // Keyboard audit 2026-11-12: "No, thanks" takes the whole strip away, so focus goes on to what follows it on
-          // the page (the story strip, the views); with nothing after it, the site's focus guard keeps the place.
-          const next = nextFocusableAfter(event.currentTarget.closest(".languageOffer"));
-          if (document.activeElement === event.currentTarget) next?.focus();
-          dismissLanguageOffer(code);
-        }}>
-          {t(catalog, "chrome.languageOffer.dismiss")}
-        </button>
+    <section className="note tell gt-offer" data-part="language-offer" aria-label={t(catalog, "chrome.languageOffer.label")}>
+      <I.globe />
+      <div>
+        <p data-part="offer-text">{text}</p>
+        <div className="gt-acts">
+          <button
+            type="button"
+            className="btn sm"
+            data-part="offer-switch"
+            onClick={() => {
+              writeLocaleCookie(code);
+              window.location.reload();
+            }}
+          >
+            {fill(t(catalog, "chrome.languageOffer.switch"), { language })}
+          </button>
+          <button type="button" className="btn quiet sm" data-part="offer-dismiss" onClick={(event) => {
+            // Keyboard audit 2026-11-12: "No, thanks" takes the whole strip away, so focus goes on to what follows it on
+            // the page (the story strip, the views); with nothing after it, the site's focus guard keeps the place.
+            const next = nextFocusableAfter(event.currentTarget.closest("[data-part='language-offer']"));
+            if (document.activeElement === event.currentTarget) next?.focus();
+            dismissLanguageOffer(code);
+          }}>
+            {t(catalog, "chrome.languageOffer.dismiss")}
+          </button>
+        </div>
       </div>
     </section>
   );

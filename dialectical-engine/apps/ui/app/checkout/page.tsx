@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { currentDocument } from "@debateai/legal-manifest";
 import { CheckoutFlow, type CheckoutConsents } from "@/components/billing/CheckoutFlow";
 import { SiteFooter } from "@/components/SiteFooter";
+import { Says } from "@/components/ui/kit";
 import { ageConfirmationHref } from "@/lib/ageConfirmation";
 import { billingPageFooter } from "@/lib/billing/footerBilling";
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
@@ -48,20 +49,26 @@ export default async function CheckoutPage({
   // R3-2: the age gate's interstitial comes first, and its own return path brings the person back to this plan.
   if (await ageConfirmationOwed(sessionToken)) redirect(ageConfirmationHref(here));
   const billingCatalog = await loadNamespace(locale, "billing");
+  // The design (45-plans.js Checkout): the narrow column. The design draws the app's one-line footer under it; the full
+  // footer stays here because NETOPIA's shop approval asks for its logo and the card marks in the footer of the page
+  // that takes the payment too, not only under the button (the one-line footer never shows a mark).
+  const footer = <SiteFooter variant="full" billing={billingPageFooter()} />;
   if (planId === null) {
     return (
-      <div className="screen scroll billingPage">
-        <div className="billingInner narrow">
-          <p className="billingError" role="alert">{t(billingCatalog, "billing.checkout.unknownPlan")}</p>
-          <p><a className="btn" href="/pricing">{t(billingCatalog, "billing.checkout.pricingLink")}</a></p>
+      <>
+        <div className="main narrow">
+          <div className="rise" role="alert">
+            <Says icon="warn" kind="bad" tag="h1" title={t(billingCatalog, "billing.checkout.unknownPlan")}
+              acts={<a className="btn" href="/pricing">{t(billingCatalog, "billing.checkout.pricingLink")}</a>} />
+          </div>
         </div>
-        <SiteFooter variant="full" billing={billingPageFooter()} />
-      </div>
+        {footer}
+      </>
     );
   }
   return (
-    <div className="screen scroll billingPage">
-      <div className="billingInner narrow">
+    <>
+      <div className="main narrow">
         <CheckoutFlow
           planId={planId}
           locale={locale}
@@ -72,7 +79,7 @@ export default async function CheckoutPage({
           testMode={billing.testMode}
         />
       </div>
-      <SiteFooter variant="full" billing={billingPageFooter()} />
-    </div>
+      {footer}
+    </>
   );
 }

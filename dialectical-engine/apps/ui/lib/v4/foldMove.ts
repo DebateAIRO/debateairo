@@ -2,7 +2,7 @@
  * V4 start step, Task 76b (choose-f19, coordinator's ruling of 4 Nov night: "the fold", one of the six moves): at Start the
  * card folds into the map's first card, and Undo plays it backwards. The page measures where the card was and where the
  * first card is, puts the first card where the card was with one transform (origin at the top left, no transition), then
- * on the next frame lets it go to `none` under the fold's own token (`.v4FoldMoving`, v4-ask.css). Pure: no page is read here.
+ * on the next frame lets it go to `none` under the fold's own token (`.v4FoldMoving`, app/design/screens/10-ask.css). Pure: no page is read here.
  */
 
 /** A box on the screen, as getBoundingClientRect gives it. */

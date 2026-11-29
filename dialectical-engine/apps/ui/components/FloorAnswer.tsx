@@ -11,16 +11,19 @@ import type { FloorAnswerView } from "@/lib/v3/floorAnswer";
  * block carries the fixed words' language, and the statement its own.
  */
 export function FloorAnswer({ view, showLabel }: { view: FloorAnswerView; showLabel: boolean }): JSX.Element {
+  // The design draws no floor answer; it takes the answer's own look (build/app/screens/15-classic.js `story`): the label
+  // as the outlined tag, the lead in bold, the statement in the answer's face, the thin-basis line quiet. The old class
+  // names stay as hooks.
   return (
-    <div className="floorAnswer" lang={view.locale} dir={view.direction} data-floor-answer="true">
+    <div className="floorAnswer stack g8" lang={view.locale} dir={view.direction} data-floor-answer="true">
       {showLabel ? (
-        <span className="floorAnswerLabel" data-verdict={view.verdictState}>{view.labelWords}</span>
+        <span className="floorAnswerLabel tag line" data-verdict={view.verdictState}>{view.labelWords}</span>
       ) : null}
-      <p className="floorAnswerLead">{view.lead}</p>
-      <p className="floorAnswerStatement" lang={view.statementLocale} dir={view.statementDirection} data-ai-generated="true">
+      <p className="floorAnswerLead b">{view.lead}</p>
+      <p className="floorAnswerStatement q big" lang={view.statementLocale} dir={view.statementDirection} data-ai-generated="true">
         {view.statement}
       </p>
-      {view.thinBasis === null ? null : <p className="floorAnswerNote">{view.thinBasis}</p>}
+      {view.thinBasis === null ? null : <p className="floorAnswerNote sm mut">{view.thinBasis}</p>}
     </div>
   );
 }

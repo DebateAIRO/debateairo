@@ -27,6 +27,9 @@ vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harn
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
+/** The design's dig card (12-map.js digCard): "Your dig" on its own line, then the state's words, the catalogue's " · " cut. */
+const cardWords = (line: string): string => line.split(" · ").slice(1).join(" ") || line;
+
 /*
  * Owner review 3 Nov 2026 (OWNER-PICKS-2026-11-03.md) on the V4 map page:
  *  - wait-f11/map-f30: a debate that did not finish offers "Ask this again" (the ask step filled from this debate, by its
@@ -83,7 +86,7 @@ function linkHref(name: string): string | null {
 }
 
 async function openDig(index: number): Promise<void> {
-  await click(branch(index).querySelector<HTMLButtonElement>(".v4MapDig")!);
+  await click(branch(index).querySelector<HTMLButtonElement>(".m4MapDig")!);
 }
 
 beforeEach(() => {
@@ -108,10 +111,10 @@ describe("a debate that did not finish (wait-f11, map-f30)", () => {
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).not.toContain("tutors");
     expect(text()).toContain(CATALOG["v4.debate.askAgainNoteQuestion"]);
     const askNew = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CATALOG["v4.debate.askNew"])!;
-    expect(askNew.className).not.toContain("v4BtnPrimary");
+    expect(askNew.className).not.toContain("m4BtnPrimary");
     // A question's page names the question (a dig's page names the dig, below).
     expect(page().querySelector("h1")!.textContent).toBe(CATALOG["v4.debate.failedTitle"]);
-    expect(page().querySelector(".v4DebFailed .v4Eyebrow")!.textContent).toBe(CATALOG["v4.debate.yourQuestion"]);
+    expect(page().querySelector(".m4DebFailed .m4Eyebrow")!.textContent).toBe(CATALOG["v4.debate.yourQuestion"]);
     // The server did not say whether anything was taken: nothing is said.
     expect(text()).not.toContain(CATALOG["v4.debate.failedNothingTaken"]);
   });
@@ -164,7 +167,7 @@ describe("a debate that did not finish (wait-f11, map-f30)", () => {
     expect(text()).not.toContain(HOME["runFailure.MODELS_UNAVAILABLE"]);
     // The wave-4 browser check (5 Nov): the page names the dig too, in its heading (and so its tab) and the line above.
     expect(page().querySelector("h1")!.textContent).toBe(CATALOG["v4.debate.digFailedTitle"]);
-    expect(page().querySelector(".v4DebFailed .v4Eyebrow")!.textContent).toBe(CATALOG["v4.seed.yourDig"]);
+    expect(page().querySelector(".m4DebFailed .m4Eyebrow")!.textContent).toBe(CATALOG["v4.seed.yourDig"]);
     expect(text()).not.toContain(CATALOG["v4.debate.failedTitle"]);
   });
 
@@ -201,7 +204,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     recordDig(runId, child, ["path:n-mix"], "thorough");
     harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix") });
     await mountMap(1600, runId);
-    expect(branch(PATHS.mix).querySelector(".v4MapDig")!.textContent).toContain(CATALOG["v4.rewrite.digCard.FAILED"]);
+    expect(branch(PATHS.mix).querySelector(".m4MapDig")!.textContent).toContain(cardWords(CATALOG["v4.rewrite.digCard.FAILED"]!));
     await openDig(PATHS.mix);
     expect(panel().textContent).toContain(CATALOG["v4.panel.digState.FAILED"]);
     // Question 3 A (5 Nov): the reason is said about the dig, not in the question's words.
@@ -212,7 +215,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     // The page's own switch says Quick; the failed dig was Thorough, and is tried again as it was.
     await click(buttonNamed(CATALOG["v4.digFailed.retry"]!, panel()));
     // The shared dig Undo note (the undo-bottom track's V4UndoNote, journey-f21): the same note as any dig.
-    expect(page().querySelector(".v4Undo-counting")!.textContent).toContain(CATALOG["v4.dig.undo"]);
+    expect(page().querySelector(".m4Undo-counting")!.textContent).toContain(CATALOG["v4.dig.undo"]);
     await advance(DIG_UNDO_MS - 500);
     expect(harness.submit).not.toHaveBeenCalled();
     await advance(600);
@@ -252,7 +255,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     const root = createRoot(host);
     const rest = CATALOG["v4.reportWait.digsRest"]!;
     await act(async () => root.render(<V4DigFailed dig={dig} failed={failed} digBusy={false} rest={rest} catalog={CATALOG} />));
-    const button = host.querySelector<HTMLButtonElement>(".v4DigFailedRetry")!;
+    const button = host.querySelector<HTMLButtonElement>(".m4DigFailedRetry")!;
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     const line = host.querySelector<HTMLElement>("[data-dig-rest]")!;
@@ -264,7 +267,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     // Once digging opens again it digs, and no rest line is left.
     await act(async () => root.render(<V4DigFailed dig={dig} failed={failed} digBusy={false} rest={null} catalog={CATALOG} />));
     expect(host.querySelector("[data-dig-rest]")).toBeNull();
-    await act(async () => host.querySelector<HTMLButtonElement>(".v4DigFailedRetry")!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>(".m4DigFailedRetry")!.click());
     expect(onRetry).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
     host.remove();
@@ -277,7 +280,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     harness.investigation = writingReport(runId);
     await mountMap(1600, runId);
     await openDig(PATHS.mix);
-    const retry = panel().querySelector<HTMLButtonElement>(".v4DigFailedRetry")!;
+    const retry = panel().querySelector<HTMLButtonElement>(".m4DigFailedRetry")!;
     // The panel passes the report's rest down: focusable, never natively disabled, pointing at the line that says why.
     expect(retry.disabled).toBe(false);
     expect(retry.getAttribute("aria-disabled")).toBe("true");
@@ -295,19 +298,19 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix") });
     harness.investigation = writingReport(runId);
     await mountMap(1600, runId);
-    await click(branch(PATHS.renew).querySelector<HTMLButtonElement>(".v4MapPath")!);
-    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".v4Sugs input[type=checkbox]")];
+    await click(branch(PATHS.renew).querySelector<HTMLButtonElement>(".m4MapPath")!);
+    const boxes = [...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]")];
     await click(boxes[0]!);
     await click(boxes[1]!);
     await openDig(PATHS.mix);
-    const tray = page().querySelector<HTMLElement>(".v4DebTrayDock")!;
-    const trayDig = tray.querySelector<HTMLButtonElement>(".v4DebTrayActions .v4BtnPrimary")!;
+    const tray = page().querySelector<HTMLElement>(".m4DebTrayDock")!;
+    const trayDig = tray.querySelector<HTMLButtonElement>(".m4DebTrayActions .m4BtnPrimary")!;
     expect(trayDig.getAttribute("aria-disabled")).toBe("true");
-    const rest = panel().querySelector<HTMLElement>(".v4DigFailed [data-dig-rest]")!;
+    const rest = panel().querySelector<HTMLElement>(".m4DigFailed [data-dig-rest]")!;
     expect(rest.textContent).toBe(CATALOG["v4.reportWait.digsRest"]);
     expect(trayDig.getAttribute("aria-describedby")).toBe(rest.id);
     expect(tray.querySelector("[data-dig-rest]")).toBeNull();
-    const said = [...page().querySelectorAll(".v4DebPanelCol p")].filter((element) => element.textContent === CATALOG["v4.reportWait.digsRest"]);
+    const said = [...page().querySelectorAll(".m4DebPanelCol p")].filter((element) => element.textContent === CATALOG["v4.reportWait.digsRest"]);
     expect(said).toHaveLength(1);
   });
 
@@ -341,7 +344,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     await mountMap(1600, runId);
     await openDig(PATHS.mix);
     // The reason without the promise, so it does not disagree with "This keeps failing. Write your report; ...".
-    const lines = [...panel().querySelectorAll(".v4DigFailed p")].map((line) => line.textContent).join(" | ");
+    const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).join(" | ");
     expect(lines).toBe(`${CATALOG["v4.digFailed.unavailableKeepsFailing"]!} | ${CATALOG["v4.digFailed.keepsFailing"]!}`);
     expect(panel().textContent).not.toContain("try it again in a while");
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
@@ -360,11 +363,11 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     recordDig(runId, crypto.randomUUID(), ["path:n-mix"]);
     harness.digView = pausedDig(false);
     await mountMap(1600, runId);
-    const card = branch(PATHS.mix).querySelector(".v4MapDig")!;
-    expect(card.textContent).toContain(word("v4.pause.digCard", { date: day }));
-    expect(card.querySelector(".v4MapPulse")).toBeNull();
-    expect(card.querySelector(".v4PauseDot")).not.toBeNull();
-    const rail = page().querySelector(".v4DebRail")!.textContent ?? "";
+    const card = branch(PATHS.mix).querySelector(".m4MapDig")!;
+    expect(card.textContent).toContain(cardWords(word("v4.pause.digCard", { date: day })));
+    expect(card.querySelector(".m4MapPulse")).toBeNull();
+    expect(card.querySelector(".m4PauseDot")).not.toBeNull();
+    const rail = page().querySelector(".m4DebRail")!.textContent ?? "";
     expect(rail).toContain(word("v4.rail.digsPaused.one", { count: 1 }));
     // map-f28 (the map track): the rounds name their state instead of counting digs; a paused dig is not "looking into it".
     expect(rail).not.toContain(word("v4.rail.digsRunning.one", { count: 1 }));
@@ -395,16 +398,16 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     harness.search = `?dig=${child}`;
     await mountMap(375, runId);
     const sentence = word("v4.money.paused", { date });
-    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".v4DebPhoneBar")!;
-    const early = bar().querySelector<HTMLButtonElement>(".v4DebPhonePaused button")!;
+    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
+    const early = bar().querySelector<HTMLButtonElement>(".m4DebPhonePaused button")!;
     expect(early.textContent).toBe(word("v4.pause.continuesOn", { date: day }));
     expect(early.getAttribute("aria-disabled")).toBe("true");
-    expect(early.classList.contains("v4DigWaiting")).toBe(true);
+    expect(early.classList.contains("m4DigWaiting")).toBe(true);
     // wait-f5 and the owner's answer ("the one sentence stays as it is"): the panel's pause block says it, and the bar adds no
     // second copy; the bar's greyed button is named by that visible line (journey-f14).
     expect(text().split(sentence).length - 1).toBe(1);
     expect(page().querySelector("[data-bar-why]")).toBeNull();
-    const line = panel().querySelector<HTMLElement>(".v4Pause .v4PauseLine")!;
+    const line = panel().querySelector<HTMLElement>(".m4Pause .m4PauseLine")!;
     expect(line.textContent).toBe(sentence);
     expect(early.getAttribute("aria-describedby")).toBe(line.id);
     // A press sends nothing and adds no sentence: the panel's line gets the 1-second highlight, scrolled to only when it is
@@ -421,21 +424,21 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     await click(early);
     expect(harness.continueRun).not.toHaveBeenCalled();
     expect(text()).toBe(before);
-    expect(panel().querySelector(".v4Pause .v4PauseLine")!.classList.contains("v4Highlight")).toBe(true);
+    expect(panel().querySelector(".m4Pause .m4PauseLine")!.classList.contains("v4Highlight")).toBe(true);
     expect(scroll).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(bar().querySelector(".v4DebPhonePaused button"));
+    expect(document.activeElement).toBe(bar().querySelector(".m4DebPhonePaused button"));
     at(-400);
     await click(early);
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(harness.continueRun).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(bar().querySelector(".v4DebPhonePaused button"));
+    expect(document.activeElement).toBe(bar().querySelector(".m4DebPhonePaused button"));
     box.mockRestore();
     delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     // On the day it is the same button, live: "Paused · Continue", with no reason line.
     harness.digView = pausedDig(true);
     await advance(15_000);
     await settle(10);
-    const live = bar().querySelector<HTMLButtonElement>(".v4DebPhonePaused button")!;
+    const live = bar().querySelector<HTMLButtonElement>(".m4DebPhonePaused button")!;
     expect(live.textContent).toBe(CATALOG["v4.money.continue"]);
     expect(live.getAttribute("aria-disabled")).toBeNull();
     expect(live.getAttribute("aria-describedby")).toBeNull();
@@ -449,7 +452,7 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     recordDig(runId, child, ["path:n-mix"]);
     harness.digView = pausedDig(true);
     await mountMap(1600, runId);
-    expect(branch(PATHS.mix).querySelector(".v4MapDig")!.textContent).toContain(CATALOG["v4.pause.digCardReady"]);
+    expect(branch(PATHS.mix).querySelector(".m4MapDig")!.textContent).toContain(cardWords(CATALOG["v4.pause.digCardReady"]!));
     await openDig(PATHS.mix);
     expect(panel().textContent).toContain(CATALOG["v4.money.pausedReady"]);
     await click(buttonNamed(CATALOG["v4.money.continue"]!, panel()));
@@ -484,8 +487,8 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     harness.digView = running;
     await advance(15_000);
     await settle(10);
-    expect(panel().querySelector(".v4Pause")).toBeNull();
-    expect(document.activeElement).toBe(panel().querySelector(".v4PanelH2"));
+    expect(panel().querySelector(".m4Pause")).toBeNull();
+    expect(document.activeElement).toBe(panel().querySelector(".m4PanelH2"));
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });
@@ -497,15 +500,15 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     harness.digView = pausedDig(true);
     harness.search = `?dig=${child}`;
     await mountMap(375, runId);
-    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".v4DebPhoneBar")!;
-    const paused = bar().querySelector<HTMLElement>(".v4DebPhonePaused")!;
+    const bar = (): HTMLElement => page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
+    const paused = bar().querySelector<HTMLElement>(".m4DebPhonePaused")!;
     expect(paused.textContent).toContain(CATALOG["v4.money.continue"]);
-    const press = paused.querySelector<HTMLButtonElement>(".v4DebPhoneDig")!;
+    const press = paused.querySelector<HTMLButtonElement>(".m4DebPhoneDig")!;
     press.focus();
     await click(press);
     expect(harness.continueRun).toHaveBeenCalledWith(child);
     // It keeps its focus while the press is on its way: never natively disabled, but aria-disabled and aria-busy.
-    const busy = bar().querySelector<HTMLButtonElement>(".v4DebPhonePaused .v4DebPhoneDig")!;
+    const busy = bar().querySelector<HTMLButtonElement>(".m4DebPhonePaused .m4DebPhoneDig")!;
     expect(busy.disabled).toBe(false);
     expect(busy.getAttribute("aria-disabled")).toBe("true");
     expect(busy.getAttribute("aria-busy")).toBe("true");
@@ -518,10 +521,10 @@ describe("a dig paused at the month wall (wait-f2, public-f16, public-f17)", () 
     harness.digView = running;
     await advance(15_000);
     await settle(10);
-    expect(bar().querySelector(".v4DebPhonePaused")).toBeNull();
+    expect(bar().querySelector(".m4DebPhonePaused")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(bar().contains(document.activeElement)).toBe(true);
-    expect(document.activeElement!.matches(".v4DebPhoneDig, .v4DebPhoneMap")).toBe(true);
+    expect(document.activeElement!.matches(".m4DebPhoneDig, .m4DebPhoneMap")).toBe(true);
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });

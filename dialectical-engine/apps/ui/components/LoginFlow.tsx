@@ -9,6 +9,9 @@ import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
 import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFieldMessage';
 import { VerificationResend } from '@/components/auth/VerificationResend';
 import { useStepFocus } from '@/components/auth/timedStep';
+import { AuthAlert, Choice, RouteRow, questionAndAction } from '@/components/auth/AuthParts';
+import { Fold } from '@/components/ui/live';
+import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import { ageConfirmationHref, ageConfirmationRequired } from '@/lib/ageConfirmation';
 import { contractClient } from '@/lib/api';
@@ -39,6 +42,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     turnstile?: TurnstilePublicConfig;
 }) {
     const browser = useRef(provided ?? createConsumerWebAuthnBrowser()).current;
+    const { locale } = useChromeI18n();
     const flight = useRef(false);
     const dispatched = useRef(false);
     const [completing, setCompleting] = useState(false);
@@ -307,22 +311,22 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 backFromResend.current = true;
                 setResending(false);
             }}/>;
-    return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} title={continuation ? t(catalog, "auth.login.twoStepVerification") : t(catalog, "auth.login.backToGraph")} description={t(catalog, "auth.login.securityPolicy")} focusTitle={moved} footer={!dispatched.current ? <>
- {/* One way in for every recovery route, each with one plain sentence (auth UI repair, 2026-10-09). */}
- <details className="authHelp">
- <summary>{t(catalog, "auth.login.cantSignIn")}</summary>
- <ul className="authHelpList">
- <li><Link href="/reset-password" onClick={cancelConditional}>{t(catalog, "auth.login.help.passwordLink")}</Link><p>{t(catalog, "auth.login.help.passwordText")}</p></li>
- <li><Link href="/recover-authenticator" onClick={cancelConditional}>{t(catalog, "auth.login.help.authenticatorLink")}</Link><p>{t(catalog, "auth.login.help.authenticatorText")}</p></li>
- <li><Link href="/recover" onClick={cancelConditional}>{t(catalog, "auth.login.help.codeLink")}</Link><p>{t(catalog, "auth.login.help.codeText")}</p></li>
- </ul>
- </details>
- {continuation ? null : <p>{t(catalog, "auth.login.noAccountYet")} <Link href={signUpHref}>{t(catalog, "auth.login.createOne")}</Link></p>}
- </> : null}>
- {error ? <div className="authAlert" role="alert">{error}</div> : null}
- {continuation ? <div>
- {offered.includes('passkey') ? <div className="authAltMethods"><button type="button" className="authSecondary" disabled={busy} onClick={() => void passkey()}>{t(catalog, "auth.passkey.signIn")}</button></div> : null}
- {offered.includes('totp') || offered.includes('recovery_code') ? <form className="authForm authMfaForm" noValidate method="post" action="/login" onSubmit={e => {
+    const [resendQuestion, resendAction] = questionAndAction(t(catalog, "auth.login.resendVerification"), locale);
+    const passkeyChoice = <Choice icon="key" main text={t(catalog, "auth.passkey.signIn")} disabled={busy} onClick={() => void passkey()}/>;
+    /* "Can't sign in?": one way in for every recovery route, each with one plain sentence that says what it needs
+       (auth UI repair, 2026-10-09), drawn as the design's fold of living rows (30-auth.js cant). */
+    const cantSignIn = <div className="au-fold authHelp"><Fold head={t(catalog, "auth.login.cantSignIn")}><div className="au-routes">
+ <RouteRow href="/reset-password" onClick={cancelConditional} text={t(catalog, "auth.login.help.passwordLink")} hint={t(catalog, "auth.login.help.passwordText")}/>
+ <RouteRow href="/recover-authenticator" onClick={cancelConditional} text={t(catalog, "auth.login.help.authenticatorLink")} hint={t(catalog, "auth.login.help.authenticatorText")}/>
+ <RouteRow href="/recover" onClick={cancelConditional} text={t(catalog, "auth.login.help.codeLink")} hint={t(catalog, "auth.login.help.codeText")}/>
+ </div></Fold></div>;
+    const codeInvalid = !!codeError;
+    return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon={continuation ? "lock" : "user"} title={continuation ? t(catalog, "auth.login.twoStepVerification") : t(catalog, "auth.login.backToGraph")} description={t(catalog, "auth.login.securityPolicy")} focusTitle={moved} footer={null}>
+ {error ? <AuthAlert>{error}</AuthAlert> : null}
+ {continuation ? <>
+ {offered.includes('passkey') ? <><div className="au-pick">{passkeyChoice}</div><hr className="hr"/></> : null}
+ <div className="stack g16">
+ {offered.includes('totp') || offered.includes('recovery_code') ? <form className="stack g16 authForm authMfaForm" noValidate method="post" action="/login" onSubmit={e => {
                     e.preventDefault();
                     const digits = method === 'totp' ? sixDigitCodeToSend(code) : code;
                     if (digits === null) {
@@ -333,9 +337,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                     }
                     void submitCode(digits);
                 }} aria-busy={busy}>
- <div className="authField">
- <label htmlFor="login-code">{method === 'totp' ? t(catalog, "auth.login.authenticationCodeLabel") : t(catalog, "auth.login.recoveryCodeLabel")}</label>
- <input ref={codeField} className={method === 'totp' ? undefined : 'authRecoveryInput'} aria-invalid={!!codeError} aria-describedby={[method === 'totp' ? 'login-code-help' : '', codeError ? 'login-code-error' : ''].filter(Boolean).join(' ') || undefined} id="login-code" name="code" value={code} autoComplete="one-time-code" inputMode={method === 'totp' ? 'numeric' : 'text'} maxLength={method === 'totp' ? undefined : 128} disabled={busy} autoFocus onChange={e => {
+ <div className={codeInvalid ? "field bad authField" : "field authField"}>
+ <label className="label" htmlFor="login-code">{method === 'totp' ? t(catalog, "auth.login.authenticationCodeLabel") : t(catalog, "auth.login.recoveryCodeLabel")}</label>
+ <input ref={codeField} className={method === 'totp' ? 'input code' : 'input authRecoveryInput'} aria-invalid={codeInvalid} aria-describedby={[method === 'totp' ? 'login-code-help' : '', codeError ? 'login-code-error' : ''].filter(Boolean).join(' ') || undefined} id="login-code" name="code" value={code} autoComplete="one-time-code" inputMode={method === 'totp' ? 'numeric' : 'text'} maxLength={method === 'totp' ? undefined : 128} disabled={busy} autoFocus onChange={e => {
                     if (method !== 'totp') {
                         if (e.target.value !== code)
                             attempt.current.edited();
@@ -355,14 +359,14 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                     if (typed.complete)
                         void submitCode(typed.digits);
                 }}/>
+ <p className="help" id="login-code-help" hidden={method !== 'totp'}>{t(catalog, "auth.login.authenticatorInstruction")}</p>
  <InlineFieldMessage id="login-code-error" message={codeError}/>
- <p className="authFieldHint" id="login-code-help" hidden={method !== 'totp'}>{t(catalog, "auth.login.authenticatorInstruction")}</p>
  </div>
- <button className="authPrimary" type="submit" disabled={busy}>{t(catalog, "auth.continue")}</button>
+ <button className="btn wide" type="submit" disabled={busy}>{t(catalog, "auth.continue")}</button>
  {codeAnnouncer.region}
  </form> : null}
- <div className="authMfaAlternatives">
- {offered.includes('recovery_code') && method !== 'recovery_code' ? <button type="button" className="authTextButton" disabled={completing} onClick={() => {
+ <div className="row between authMfaAlternatives">
+ {offered.includes('recovery_code') && method !== 'recovery_code' ? <button type="button" className="link sm au-txt" disabled={completing} onClick={() => {
                         if (dispatched.current) return;
                         cancelConditional();
                         flight.current = false;
@@ -372,7 +376,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                         setCode('');
                         attempt.current.edited();
                     }}>{t(catalog, "auth.login.useRecoveryCode")}</button> : null}
- {offered.includes('totp') && method !== 'totp' ? <button type="button" className="authTextButton" disabled={completing} onClick={() => {
+ {offered.includes('totp') && method !== 'totp' ? <button type="button" className="link sm au-txt" disabled={completing} onClick={() => {
                         if (dispatched.current) return;
                         cancelConditional();
                         flight.current = false;
@@ -382,7 +386,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                         setCode('');
                         attempt.current.edited();
                     }}>{t(catalog, "auth.login.useAuthenticatorCode")}</button> : null}
- <button type="button" className="authTextButton authBackButton" disabled={busy} onClick={() => {
+ <button type="button" className="link sm au-txt authBackButton" disabled={busy} onClick={() => {
                 cancelConditional();
                 setContinuation(null);
                 setCode('');
@@ -390,30 +394,40 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 setCodeError(null);
             }}>{t(catalog, "auth.login.backToSignIn")}</button>
  </div>
- </div> : <>
- <div className="authAltMethods">
- <button type="button" className="authSecondary" disabled={busy} onClick={() => void passkey()}>{t(catalog, "auth.passkey.signIn")}</button>
+ </div>
+ {!dispatched.current ? cantSignIn : null}
+ </> : <>
+ <div className="au-pick even">
+ {passkeyChoice}
  <SocialProviderButtons disabled={completing} client={client} catalog={catalog} onBegin={cancelConditional}/>
  </div>
- <form className="authForm" noValidate method="post" action="/login" onSubmit={submitCredentials} aria-busy={busy}>
- <div className="authField"><label htmlFor="login-email">{t(catalog, "auth.email")}</label><input id="login-email" name="email" type="email" autoComplete="username webauthn" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
+ <hr className="hr"/>
+ <div className="stack g16">
+ <form className="stack g16 authForm" noValidate method="post" action="/login" onSubmit={submitCredentials} aria-busy={busy}>
+ <div className={emailError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-email">{t(catalog, "auth.email")}</label><input className="input" id="login-email" name="email" type="email" autoComplete="username webauthn" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
                 cancelConditional();
                 setEmail(e.target.value);
                 setEmailError(null);
             }} required aria-invalid={!!emailError} aria-describedby={emailError ? 'login-email-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-email-error" message={emailError}/></div>
- <div className="authField"><label htmlFor="login-password">{t(catalog, "auth.password")}</label><input id="login-password" name="password" type="password" autoComplete="current-password" value={password} onChange={e => {
+ <div className={passwordError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-password">{t(catalog, "auth.password")}</label><input className="input" id="login-password" name="password" type="password" autoComplete="current-password" value={password} onChange={e => {
                 cancelConditional();
                 setPassword(e.target.value);
                 setPasswordError(null);
             }} required aria-invalid={!!passwordError} aria-describedby={passwordError ? 'login-password-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-password-error" message={passwordError}/></div>
- <button type="submit" className="authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>
+ <button type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>
  {credentialsAnnouncer.region}
  </form>
- <p className="authResendEntry"><button type="button" className="authTextButton" ref={resendEntry} disabled={busy} onClick={() => {
+ {/* The question is said as text and the action as a link (30-auth.js); the button keeps the whole sentence as its name. */}
+ <p className="sm t2 authResendEntry">{resendQuestion ? <>{resendQuestion} </> : null}<button type="button" className="link au-txt" ref={resendEntry} disabled={busy} aria-label={resendQuestion ? t(catalog, "auth.login.resendVerification") : undefined} onClick={() => {
                 cancelConditional();
                 setError(null);
                 setResending(true);
-            }}>{t(catalog, "auth.login.resendVerification")}</button></p>
+            }}>{resendAction}</button></p>
+ </div>
+ {!dispatched.current ? <div className="stack g16">
+ {cantSignIn}
+ <p className="t2">{t(catalog, "auth.login.noAccountYet")} <Link className="link" href={signUpHref}>{t(catalog, "auth.login.createOne")}</Link></p>
+ </div> : null}
  </>}
  </AuthShell>;
 }

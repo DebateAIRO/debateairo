@@ -12,6 +12,8 @@ import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components
 import {useSelectedAuthCatalog} from '@/components/AuthShell';
 import type {ConfirmedSecurityAction} from '@/lib/securityConfirmation';
 import settingsEnglish from "@/messages/en/settings.json";
+import { I, Note } from "@/components/ui/kit";
+import { Sec, StDialog } from "@/components/settings/SettingsFrame";
 
 /**
  * The phrase the reader must type to schedule deletion, in the reader's locale
@@ -202,82 +204,86 @@ export function AccountErasureControls({
 
   const scheduled = status !== null && status.status !== "NONE" ? status : null;
 
+  // The design's Delete account (40-settings `deleteSec`): last and set apart, a red tile on its head, the three legal
+  // paragraphs, then the phrase and the red button; scheduled, the result is said on the red tint with the date in bold.
+  // It stays plain: no lift, no lean, no threads.
+  const statusLine = scheduled === null ? null : t(catalog, "settings.erasure.status", {
+    status: scheduled.status,
+    time: formatDate(locale, scheduled.execute_at, { dateStyle: "medium", timeStyle: "short" })
+  });
+  const scheduledNow = message === t(catalog, "settings.erasure.scheduled");
   return (
-    <section className="setCard setCardDanger" aria-labelledby="account-deletion-heading">
-      <h2 className="setCardTitle" id="account-deletion-heading" ref={heading} tabIndex={-1}>
-        {t(catalog, "settings.erasure.title")}
-      </h2>
-      <p className="setCardHint">
-        {t(catalog, "settings.erasure.hint")} {t(catalog, "settings.erasure.endsContract")}
-      </p>
-      <p className="setCardNote">
-        {t(catalog, "settings.erasure.dataWarning")}
-      </p>
-      {paidPlanLive ? (
-        <p className="setCardNote">
-          {t(catalog, "settings.erasure.paidPlan")}
-        </p>
-      ) : null}
+    <Sec id="delete" title={t(catalog, "settings.erasure.title")} icon="trash" kind="bad" cls="st-apart"
+      headingId="account-deletion-heading" headingRef={heading} headingFocusable>
+      <div className="stack g12 t2 read">
+        <p>{t(catalog, "settings.erasure.hint")} {t(catalog, "settings.erasure.endsContract")}</p>
+        <p data-erasure-data-warning="">{t(catalog, "settings.erasure.dataWarning")}</p>
+        {paidPlanLive ? <p data-erasure-paid-plan="">{t(catalog, "settings.erasure.paidPlan")}</p> : null}
+      </div>
       {status === null
-        ? <p className="setStatus">{t(catalog, "settings.erasure.checking")}</p>
+        ? <p className="t2">{t(catalog, "settings.erasure.checking")}</p>
         : null}
       {scheduled !== null ? (
-        <div>
-          <p className="setStatus" role="status">
-            {t(catalog, "settings.erasure.status", {
-              status: scheduled.status,
-              time: formatDate(locale, scheduled.execute_at, { dateStyle: "medium", timeStyle: "short" })
-            })}
-          </p>
-          {scheduled.status === "PROCESSING" ? (
-            <p className="setCardNote">
-              {t(catalog, "settings.erasure.processing")}
-            </p>
-          ) : (
-            <div className="setCardRow">
-              <button type="button" className="setBtn" disabled={busy} onClick={() => { void cancel(); }}>
-                {busy
-                  ? t(catalog, "settings.erasure.cancelling")
-                  : t(catalog, "settings.erasure.cancel")}
-              </button>
+        <>
+          <div className="note bad" role="status">
+            <I.clock />
+            <div>
+              {scheduledNow ? <p>{message}</p> : null}
+              <p className="b">{statusLine}</p>
             </div>
+          </div>
+          {scheduled.status === "PROCESSING" ? (
+            <p className="t2">{t(catalog, "settings.erasure.processing")}</p>
+          ) : (
+            <button type="button" className="btn" disabled={busy} onClick={() => { void cancel(); }}>
+              {busy
+                ? t(catalog, "settings.erasure.cancelling")
+                : t(catalog, "settings.erasure.cancel")}
+            </button>
           )}
-        </div>
+        </>
       ) : status !== null ? (
-        <div><form noValidate onSubmit={(event) => void schedule(event)}>
-          <div className="setCardRow">
-            <div className="setField setFieldDanger">
-              <label htmlFor="account-deletion-confirmation" id="account-deletion-confirmation-label">
+        <form className="stack" noValidate onSubmit={(event) => void schedule(event)}>
+          <div className="st-phrase">
+            <div className={mistyped ? "field bad" : "field"}>
+              <label className="label" htmlFor="account-deletion-confirmation" id="account-deletion-confirmation-label">
                 {t(catalog, "settings.erasure.typeConfirmation", { confirmation: confirmationPhrase })}
               </label>
               <input
                 id="account-deletion-confirmation"
+                className="input"
                 ref={confirmationBox}
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={t(catalog, "settings.erasure.typeConfirmation", { confirmation: confirmationPhrase })}
                 required aria-invalid={mistyped}
               />
             </div>
           </div>
-          <div className="setCardRow">
-            <button
-              type="submit"
-              className="setBtn setBtnDanger"
-              disabled={busy}
-              aria-disabled={!confirmed || undefined}
-            >
-              {busy
-                ? t(catalog, "settings.erasure.authorizing")
-                : t(catalog, "settings.erasure.schedule")}
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="btn danger"
+            disabled={busy}
+            aria-disabled={!confirmed || undefined}
+          >
+            {busy
+              ? t(catalog, "settings.erasure.authorizing")
+              : t(catalog, "settings.erasure.schedule")}
+          </button>
         </form>
-        {confirming?<SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'DELETE_ACCOUNT'}} disabled={!confirmed} onError={failure=>setMessage(failureMessage(failure,catalog))} onConfirmed={scheduleConfirmed} onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>:null}</div>
       ) : null}
-      {message ? <p className="setStatus" role="status">{message}</p> : null}
-    </section>
+      {confirming && scheduled === null && status !== null ? (
+        <StDialog title={t(catalog, "settings.erasure.schedule")} sub={t(authCatalog, "auth.security.title")} titleId="erasure-check-title"
+          returnFocusRef={heading} onClose={() => { returnFocus.current = true; setConfirming(false); }}>
+          <SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'DELETE_ACCOUNT'}} disabled={!confirmed}
+            onError={failure=>setMessage(failureMessage(failure,catalog))} onConfirmed={scheduleConfirmed}
+            onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>
+        </StDialog>
+      ) : null}
+      {message && !scheduledNow
+        ? <Note kind={message === t(catalog, "settings.erasure.cancelled") ? "tell" : "bad"} role="status">{message}</Note>
+        : null}
+    </Sec>
   );
 }

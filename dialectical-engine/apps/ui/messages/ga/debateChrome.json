@@ -327,5 +327,6 @@
   "runFailure.SET_ASIDE": "Níorbh fhéidir linn an díospóireacht seo a chríochnú mar gheall ar nuashonrú ar ár dtaobh. Níor laghdaigh an díospóireacht seo do chuóta. Cuir do cheist arís, le do thoil.",
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Chosnódh an díospóireacht seo níos mó ná mar a cheadaíonn an suíomh seo do dhíospóireacht amháin.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Dhiúltaigh an comhordaitheoir don iarratas: níl samhail IS ar bith ar fáil faoi láthair do cheann de thascanna na díospóireachta. Bain triail eile as níos déanaí.",
-  "debateChrome.condition.backupModelUsed": "Nuair nárbh fhéidir samhail IS phleanáilte a úsáid, tháinig ceann eile ina háit"
+  "debateChrome.condition.backupModelUsed": "Nuair nárbh fhéidir samhail IS phleanáilte a úsáid, tháinig ceann eile ina háit",
+  "debateChrome.aiNoticeLine": "Gineann samhlacha IS gach rud sa díospóireacht seo, argóintí, athbhreithnithe, scóir agus an breithiúnas, marcáiltear ar bhealach atá inléite ag meaisín é, agus d’fhéadfadh sé a bheith míchruinn. Ní comhairle leighis, síceolaíochta, dlí, airgeadais ná comhairle ghairmiúil eile é."
 }

@@ -81,7 +81,7 @@ beforeEach(() => {
   for (const key of METRIC_KEYS) {
     Object.defineProperty(HTMLElement.prototype, key, {
       configurable: true,
-      get(this: HTMLElement): number { return this.classList.contains("policyBody") ? metrics[key] : 0; }
+      get(this: HTMLElement): number { return this.classList.contains("lm-body") ? metrics[key] : 0; }
     });
   }
   mocks.validateSession.mockReset().mockResolvedValue(undefined);
@@ -134,7 +134,7 @@ describe("the blocking accept screen after sign-in (paid plans L4)", () => {
     await act(async () => { button("Read the Terms of Service").click(); });
     await settle();
     metrics.scrollTop = metrics.scrollHeight - metrics.clientHeight;
-    await act(async () => { document.querySelector(".policyBody")!.dispatchEvent(new Event("scroll")); });
+    await act(async () => { document.querySelector(".lm-body")!.dispatchEvent(new Event("scroll")); });
     await settle();
     await act(async () => { button("I have read it").click(); });
     await settle();
@@ -165,7 +165,7 @@ describe("the blocking accept screen after sign-in (paid plans L4)", () => {
     await act(async () => { button("Read the Terms of Service").click(); });
     await settle();
     metrics.scrollTop = metrics.scrollHeight - metrics.clientHeight;
-    await act(async () => { document.querySelector(".policyBody")!.dispatchEvent(new Event("scroll")); });
+    await act(async () => { document.querySelector(".lm-body")!.dispatchEvent(new Event("scroll")); });
     await settle();
     await act(async () => { button("I have read it").click(); });
     await settle();
@@ -204,7 +204,7 @@ describe("the blocking accept screen after sign-in (paid plans L4)", () => {
     // The account page (account deletion, consent withdrawal) is never behind this screen.
     expect(document.querySelector<HTMLAnchorElement>('a[href="/settings"]')?.textContent)
       .toBe("Manage or delete your account");
-    await act(async () => { button("Sign out").click(); });
+    await act(async () => { button("Log out").click(); });
     await settle();
     expect(client.logout).toHaveBeenCalledTimes(1);
     // DL3-F3, as SessionControls does: the support transcript does not outlive the session.
@@ -235,7 +235,7 @@ describe("the blocking accept screen after sign-in (paid plans L4)", () => {
     await act(async () => { button("Read the Terms of Service").click(); });
     await settle();
     metrics.scrollTop = metrics.scrollHeight - metrics.clientHeight;
-    await act(async () => { document.querySelector(".policyBody")!.dispatchEvent(new Event("scroll")); });
+    await act(async () => { document.querySelector(".lm-body")!.dispatchEvent(new Event("scroll")); });
     await settle();
     await act(async () => { button("I have read it").click(); });
     await settle();
@@ -273,7 +273,7 @@ describe("the blocking accept screen after sign-in (paid plans L4)", () => {
       <LegalAcceptGate catalog={newDebateEnglish} client={client} onSignedOut={onSignedOut}><p>inside</p></LegalAcceptGate>
     ));
     await settle();
-    await act(async () => { button("Sign out").click(); });
+    await act(async () => { button("Log out").click(); });
     await settle();
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("Signing out did not complete. Please try again.");
     expect(onSignedOut).not.toHaveBeenCalled();
@@ -303,7 +303,8 @@ describe("which signed-in pages the accept screen covers (paid plans L4)", () =>
     expect(mocks.client.readDataExportStatus).toHaveBeenCalledTimes(1);
     expect(document.querySelector("#consent-privacy-heading")?.textContent).toContain("Privacy");
     expect(document.querySelector("#active-sessions-heading")).not.toBeNull();
-    expect([...document.querySelectorAll("button")].filter((node) => node.textContent === "Sign out")).toHaveLength(1);
+    // The design's word: "Log out" (40-settings sessions).
+    expect([...document.querySelectorAll("button")].filter((node) => node.textContent === "Log out")).toHaveLength(1);
   });
 
   it("shows the age gate's one-time interstitial FIRST: no legal status read while the age check is owed (R3-2)", async () => {

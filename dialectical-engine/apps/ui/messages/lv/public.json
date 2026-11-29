@@ -1,6 +1,5 @@
 {
   "public.export.filename": "publiskas-debates-{publicRef}.json",
-  "public.header.summary": "Publiskas debates · autors {author} · publicēts {date}",
   "public.badges.heading": "Emblēmas",
   "public.residualObjections.heading": "Atlikušie iebildumi",
   "public.overview.verdictUnavailable": "SPRIEDUMS NAV PIEEJAMS",
@@ -304,5 +303,6 @@
   "public.moderation.place.SNAPSHOT": "Pašās debatēs, vietā {pointer}",
   "public.moderation.place.UPDATE": "Ieguldījumā, vietā {pointer}",
   "public.moderation.place.REPORT": "Pārskatā, vietā {pointer}",
-  "public.moderation.routes": "Lai apstrīdētu šo lēmumu, sešu mēnešu laikā atbildiet uz mūsu e-pastu vai rakstiet uz office@dezbatere.ro: to pārskatīs cilvēks, kurš nepiedalījās lēmuma pieņemšanā. Varat vērsties arī sertificētā ārpustiesas strīdu izšķiršanas iestādē vai tiesā."
+  "public.moderation.routes": "Lai apstrīdētu šo lēmumu, sešu mēnešu laikā atbildiet uz mūsu e-pastu vai rakstiet uz office@dezbatere.ro: to pārskatīs cilvēks, kurš nepiedalījās lēmuma pieņemšanā. Varat vērsties arī sertificētā ārpustiesas strīdu izšķiršanas iestādē vai tiesā.",
+  "public.header.byline": "Publiskas debates, autors {author}, publicēts {date}"
 }

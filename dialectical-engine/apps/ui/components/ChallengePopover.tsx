@@ -6,6 +6,15 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import debateDrawersEnglish from "@/messages/en/debateDrawers.json";
 import composeEnglish from "@/messages/en/compose.json";
 import { useDialogSurface } from "@/components/dialogSurface";
+import { Tile, type IconName } from "@/components/ui/kit";
+
+/** The design's tile for each way to challenge (15-classic `popover`): counter, fact-check, mark as weak, reinterpret. */
+const ACTION_ICONS: Readonly<Record<string, IconName>> = {
+  counter: "chat",
+  factcheck: "search",
+  weak: "warn",
+  reinterpret: "refresh"
+};
 
 /** `below`: the card hangs under its anchor (there was no room above it); else it sits above. */
 export type ChallengePopoverPlacement = { left: number; top: number; below: boolean };
@@ -75,58 +84,69 @@ export function ChallengePopover({
   }, keyReturnRef);
   const [partText, setPartText] = useState(part ?? "");
   const partId = useId();
-  const anchorRef = useRef<HTMLDivElement | null>(null);
   const [place, setPlace] = useState<ChallengePopoverPlacement | null>(null);
-  // Measured before paint, so the card never shows off-screen first.
+  // Measured before paint, so the card never shows off-screen first. The card is its own anchor: it is placed where
+  // the measure says, and drawn above (or below) that point by its own class (app/design/screens/15-classic.css).
   useLayoutEffect(() => {
-    const anchor = anchorRef.current;
+    const anchor = dialogRef.current;
     if (anchor === null) return;
     setPlace(placeChallengePopover(
       { x: state.x, top: state.y, bottom: anchorBottom ?? state.y + EDGE },
       { width: anchor.offsetWidth, height: anchor.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight }
     ));
-  }, [state.x, state.y, anchorBottom]);
+  }, [state.x, state.y, anchorBottom, dialogRef]);
   return (
     <>
-      <div className="popScrim" onClick={onClose} />
+      {/* A click beside the card closes it and leaves the page as it was; the design dims nothing under a popover. */}
+      <div className="cl-popCatch" data-challenge-scrim onClick={onClose} />
       <div
-        className="popAnchor"
-        ref={anchorRef}
+        ref={dialogRef}
+        tabIndex={-1}
+        className="pop cl-pop cl-popAt"
+        role="dialog"
+        aria-modal
+        aria-label={t(catalog, "debateDrawers.challenge.title")}
+        data-challenge-popover
         data-placement={place?.below ? "below" : "above"}
         style={{ left: place?.left ?? state.x, top: place?.top ?? state.y }}
       >
-        <div
-          ref={dialogRef}
-          tabIndex={-1}
-          className="popCard"
-          role="dialog"
-          aria-modal
-          aria-label={t(catalog, "debateDrawers.challenge.title")}
-        >
-          {part !== undefined ? (
-            <div className="popPart">
-              <label className="popPartLabel" htmlFor={partId}>{t(catalog, "debateDrawers.challenge.whichPart")}</label>
+        <div className="cl-popT">
+          <Tile icon="help" kind="ask" size="sm" />
+          <p className="b" aria-hidden="true">{t(catalog, "debateDrawers.challenge.title")}</p>
+        </div>
+        {part !== undefined ? (
+          <div className="cl-popF">
+            <div className="field">
+              <label className="label" htmlFor={partId}>{t(catalog, "debateDrawers.challenge.whichPart")}</label>
               <input
                 id={partId}
                 type="text"
-                className="popPartInput"
+                className="input"
                 value={partText}
                 onChange={(event) => setPartText(event.target.value)}
               />
             </div>
-          ) : state.text ? <div className="popQuote">“{state.text}”</div> : null}
-          <div className="popLabel" aria-hidden="true">{t(catalog, "debateDrawers.challenge.title")}</div>
-          {challengeActions(composeCatalog).map((action) => (
-            <button key={action.key} type="button" className="popAction" onClick={() => (part !== undefined ? onChoose(action.key, partText.trim()) : onChoose(action.key))}>
-              <span className="popActionIcon" aria-hidden="true">{action.icon}</span>
-              <span className="popActionText">
-                <span className="popActionLabel">{action.label}</span>
-                <span className="popActionSub">{action.sub}</span>
-              </span>
-            </button>
-          ))}
-        </div>
+          </div>
+        ) : state.text ? (
+          <div className="cl-popF">
+            <p className="say plain sm" data-challenge-quote>“{state.text}”</p>
+          </div>
+        ) : null}
+        {challengeActions(composeCatalog).map((action) => (
+          <button
+            key={action.key}
+            type="button"
+            data-challenge-action={action.key}
+            onClick={() => (part !== undefined ? onChoose(action.key, partText.trim()) : onChoose(action.key))}
+          >
+            <Tile icon={ACTION_ICONS[action.key] ?? "help"} size="sm" />
+            <span className="cl-ch">
+              <span className="b">{action.label}</span>
+              <span className="sm t2">{action.sub}</span>
+            </span>
+          </button>
+        ))}
       </div>
     </>
   );

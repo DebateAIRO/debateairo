@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Freagra eile…",
   "newDebate.askText.otherLabel": "Bhur soiléiriú breise féin",
   "newDebate.askText.matters": "Má tá na freagraí ag dul i dtreonna éagsúla, is é an rud is tábhachtaí dom: {matters}",
-  "newDebate.freePublicNotice": "Ar an bplean saor in aisce, tá do cheist agus an díospóireacht uirthi poiblí. Ná cuir sonraí pearsanta san áireamh."
+  "newDebate.freePublicNotice": "Ar an bplean saor in aisce, tá do cheist agus an díospóireacht uirthi poiblí. Ná cuir sonraí pearsanta san áireamh.",
+  "newDebate.redirectingToLogIn": "Do do thabhairt chuig an síniú isteach…",
+  "newDebate.continueToLogIn": "Lean ar aghaidh chuig an síniú isteach"
 }

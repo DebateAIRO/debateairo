@@ -7,32 +7,34 @@
  * old quarter; the notes keep room for one control; and the stack itself scrolls
  * if it still must, so nothing focused in it is pushed out of the window. jsdom does no layout: this reads the rules, and
  * a painted browser is measured as the report says.
+ * The redesign (28 Nov 2026): the stack is the design's phone bar (12-map.js MapPhone), and its rules moved from the retired
+ * app/v4/v4-undo.css to app/design/screens/12-map.css (.mp-sStackPhone, .mp-sStackTop), as one rule that holds the floor and
+ * the cap together. The bar now sits in the page at its end (sticky) rather than over it; the cap counts 192 px without the
+ * safe area.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const undo = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-undo.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+const map = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
 
 function body(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const found = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, "mu").exec(undo);
+  const found = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, "mu").exec(map);
   expect(found, `${selector} has a rule`).not.toBeNull();
   return found![1]!;
 }
 
 describe("B5: the phone's stack in a short window", () => {
-  it("keeps the old quarter-of-the-screen rule, and a later rule lets it grow to 192 px (or 75% of a shorter window)", () => {
-    expect(undo).toMatch(/\.v4StackPhone \{[^}]*max-height: 25vh; max-height: 25dvh;/u);
-    const room = body(".v4StackPhone:not(:has(.v4RepStrip-bottom))");
-    expect(room).toContain("max-height: max(25vh, min(75vh, calc(192px + var(--safe-b, 0px)), calc(100vh - var(--v4-where-room, 0px) - 64px)))");
-    expect(room).toContain("max-height: max(25dvh, min(75dvh, calc(192px + var(--safe-b, 0px)), calc(100dvh - var(--v4-where-room, 0px) - 64px)))");
-    expect(room).toContain("overflow-y: auto");
-    expect(undo.indexOf(".v4StackPhone:not(:has(.v4RepStrip-bottom))")).toBeGreaterThan(undo.indexOf(".v4StackPhone {"));
+  it("never goes under a quarter of the screen, and may grow to 192 px (or 75% of a shorter window); then it scrolls", () => {
+    const room = body(".mp-sStackPhone");
+    expect(room).toContain("max-height:max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px)))");
+    expect(room).toContain("max-height:max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px)))");
+    expect(room).toContain("overflow-y:auto");
   });
 
   it("the notes above the bar keep room for one control (44 px and its 8 px margin)", () => {
-    expect(body(".v4StackPhone > .v4StackTop:not(:empty)")).toContain("min-height: 56px");
+    expect(body(".mp-sStackPhone > .mp-sStackTop:not(:empty)")).toContain("min-height:56px");
   });
 
   it("the numbers: the page always keeps 64 px under the pinned where-bar; at 375 px and more the cap holds the tour's bar, the pinned bar and one note", () => {
@@ -53,11 +55,11 @@ describe("B5: the phone's stack in a short window", () => {
   });
 
   it("the report strip's 85% and the cookie bar's static stack still win (more specific)", () => {
-    expect(undo).toMatch(/\.v4StackPhone:has\(\.v4RepStrip-bottom\) \{ max-height: 85vh; max-height: 85dvh; \}/u);
-    expect(undo).toMatch(/\.appShell:has\(\.consentBar\) \.v4StackPhone \{ position: static; max-height: none; \}/u);
+    expect(map).toMatch(/\.mp-sStackPhone:has\(\.m4RepStrip-bottom\)\{max-height:85vh;max-height:85dvh\}/u);
+    expect(map).toMatch(/\.appShell:has\(\.consentBar\) \.mp-sStackPhone\{position:static;max-height:none\}/u);
   });
 
   it("adds no --v4-undo-* custom property", () => {
-    expect(undo).not.toMatch(/--v4-undo-[\w-]+:/u);
+    expect(map).not.toMatch(/--v4-undo-[\w-]+:/u);
   });
 });

@@ -106,5 +106,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Hal yang dapat membalikkan hasil ini",
   "misc.model.houseUnavailable": "Pembuat model tidak tercatat",
   "misc.model.noRecordedHouse": "Tidak ada pembuat model yang tercatat untuk argumen ini.",
-  "misc.scoring.unavailable": "Antarmuka penilaian tidak tersedia."
+  "misc.scoring.unavailable": "Antarmuka penilaian tidak tersedia.",
+  "misc.staff.onThisPage": "Di halaman ini",
+  "misc.staff.yourAccess": "Akses Anda",
+  "misc.staff.whoMayBuy": "Siapa yang boleh membeli",
+  "misc.staff.openBelow": "Terbuka di bawah",
+  "misc.staff.queue": "Permintaan yang menunggu, terlama lebih dulu",
+  "misc.staff.auditEvent": "Peristiwa",
+  "misc.staff.auditWhen": "Kapan",
+  "misc.staff.auditNotification": "Notifikasi"
 }

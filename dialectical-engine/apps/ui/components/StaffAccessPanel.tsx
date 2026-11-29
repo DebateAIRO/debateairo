@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from "react";
 import { ContractHttpError, type StaffActionIntent, type StaffAuditPage, type StaffElevationResponse, type StaffTeamPage } from "@debateai/contract";
 import { createStaffApiClient, type StaffApiClient } from "../lib/staffApi.js";
 import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
@@ -7,7 +7,10 @@ import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";
 import { OwnerPossessionPanel, type OwnerPossessionRecord } from "./OwnerPossessionPanel.js";
 import { focusIsLost } from "../lib/focusGuard.js";
-import "./StaffAccessPanel.css";
+import { cx, I, Note, Tile, type IconName } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
+import { Btn, Chk, Done, Failed, Field, Hd, None, Outcome, Plain, Tag, Tray, tm, withSlot } from "./staff/StaffParts";
+import { TeamNav } from "./staff/TeamNav";
 type Member = StaffTeamPage["members"][number];
 type MutationKind = "invite" | "grant" | "disable" | "compromise";
 const delegatedCapabilities = ["TEAM_READ", "AUDIT_READ", "EMERGENCY_DISABLE", "PUBLICATION_REVIEW", "THREAT_REPORT"] as const;
@@ -32,7 +35,12 @@ function memberDisplayName(member: Member, currentStaffId: string | undefined, c
     // the place changes with paging, and a disable or compromise form must name the same member every time.
     return generated ? t(catalog, "staff.memberTag", { tag: member.staff_id.replaceAll("-", "").slice(-6) }) : member.pseudonym;
 }
-function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onCancel }: {
+const MUTATION_ICON: Readonly<Record<MutationKind, IconName>> = { invite: "users", grant: "pencil", disable: "trash", compromise: "lock" };
+/**
+ * A change form that opens in place, under the button that asked: its head (bare inside the emergency card, which has its
+ * own), what it is about, the ticket, the confirmation tick, the submit (red where it removes or disables) and Cancel.
+ */
+function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onCancel, head = "sm" }: {
     kind: MutationKind;
     member?: Member;
     selectedName?: string;
@@ -40,30 +48,40 @@ function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onC
     catalog: MessageCatalog;
     onSubmit: (kind: MutationKind, data: FormData, member?: Member) => Promise<void>;
     onCancel: () => void;
+    head?: "sm" | "md" | "none";
 }) {
     const label = kind === "grant" ? "staff.grant" : kind === "disable" ? "staff.disable" : kind === "compromise" ? "staff.compromise" : "staff.invite";
     const prefix = `staff-${kind}-${member?.staff_id ?? "target"}`;
-    return <form className="staffMutation" data-staff-mutation={kind} onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); void onSubmit(kind, data, member); }}>
-      <fieldset disabled={busy}>
-        <legend>{t(catalog, `staff.action.${kind}`)}</legend>
-        <p className="setCardHint">{t(catalog, `staff.help.${kind}`)}</p>
-        {member !== undefined ? <p className="staffTarget">{t(catalog, "staff.selectedMember", { name: selectedName ?? member.pseudonym })}</p> : <>
-          <div className="staffField"><label htmlFor={`${prefix}-target`}>{t(catalog, kind === "invite" ? "staff.target" : "staff.targetStaff")}</label><input id={`${prefix}-target`} name="target_id" required aria-invalid="false" maxLength={36} aria-describedby={`${prefix}-target-help`}/><p className="setCardHint" id={`${prefix}-target-help`}>{t(catalog, kind === "invite" ? "staff.targetHint" : "staff.targetStaffHint")}</p></div>
-          {kind !== "invite" ? <div className="staffField"><label htmlFor={`${prefix}-revision`}>{t(catalog, "staff.inviteRevision")}</label><input id={`${prefix}-revision`} name="expected_revision" type="number" min="0" max={Number.MAX_SAFE_INTEGER} required aria-invalid="false"/></div> : null}
+    const danger = kind === "disable" || kind === "compromise";
+    const title = <div className="stack g4"><h3 className="sf-h" id={`${prefix}-title`}>{t(catalog, `staff.action.${kind}`)}</h3><p className="sm t2">{t(catalog, `staff.help.${kind}`)}</p></div>;
+    return <form data-staff-mutation={kind} onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); void onSubmit(kind, data, member); }}>
+      <fieldset className="sf-fs sf-form" disabled={busy} aria-labelledby={head === "none" ? undefined : `${prefix}-title`} aria-label={head === "none" ? t(catalog, `staff.action.${kind}`) : undefined}>
+        {head === "none" ? null : <Hd icon={MUTATION_ICON[kind]} kind={danger ? "bad" : ""} lead={head === "md"}>{title}</Hd>}
+        {member !== undefined ? <p className="say plain sf-target">{withSlot(catalog, "staff.selectedMember", "name", <span className="b">{selectedName ?? member.pseudonym}</span>)}</p> : <>
+          <Field id={`${prefix}-target`} name="target_id" required aria-invalid="false" maxLength={36} aria-describedby={`${prefix}-target-help`} helpId={`${prefix}-target-help`}
+            label={t(catalog, kind === "invite" ? "staff.target" : "staff.targetStaff")} help={t(catalog, kind === "invite" ? "staff.targetHint" : "staff.targetStaffHint")}/>
+          {kind !== "invite" ? <Field id={`${prefix}-revision`} name="expected_revision" type="number" min="0" max={Number.MAX_SAFE_INTEGER} required aria-invalid="false" style={{ maxWidth: 220 }} label={t(catalog, "staff.inviteRevision")}/> : null}
         </>}
-        {kind === "invite" || kind === "grant" ? <div className="staffPermissionChoices" role="group" aria-label={t(catalog, "staff.permissions")}>
-          {delegatedCapabilities.map((capability) => <label className="staffCheckbox" key={capability}><input type="checkbox" name="capabilities" value={capability} defaultChecked={member?.capabilities.includes(capability) ?? false}/><span>{capabilityLabel(catalog, capability)}</span></label>)}
+        {kind === "invite" || kind === "grant" ? <div className="sf-checks" role="group" aria-label={t(catalog, "staff.permissions")}>
+          {delegatedCapabilities.map((capability) => <Chk key={capability} name="capabilities" value={capability} defaultChecked={member?.capabilities.includes(capability) ?? false} label={capabilityLabel(catalog, capability)}/>)}
         </div> : null}
-        <div className="staffField"><label htmlFor={`${prefix}-ticket`}>{t(catalog, "staff.ticket")}</label><input id={`${prefix}-ticket`} name="ticket_ref" maxLength={128}/></div>
-        <label className="staffCheckbox staffConfirm"><input type="checkbox" name="confirmed" required aria-invalid="false"/><span>{t(catalog, "staff.confirm")}</span></label>
-        <div className="staffActions"><button className={`setBtn ${kind === "disable" || kind === "compromise" ? "setBtnDanger" : "setBtnPrimary"}`} type="submit">{t(catalog, label)}</button><button className="setBtn" type="button" onClick={onCancel}>{t(catalog, "staff.cancel")}</button></div>
+        <Field id={`${prefix}-ticket`} name="ticket_ref" maxLength={128} label={t(catalog, "staff.ticket")}/>
+        <Chk name="confirmed" required aria-invalid="false" label={t(catalog, "staff.confirm")}/>
+        <div className="row g8"><Plain type="submit" cls={danger ? "danger" : ""}>{t(catalog, label)}</Plain><Btn cls="out" onClick={onCancel}>{t(catalog, "staff.cancel")}</Btn></div>
       </fieldset>
     </form>;
 }
-export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en" }: {
+/** What happened, said where it happened (or at the top when that place is gone): done, or what went wrong. */
+function StatusNote({ statusKey, catalog }: { statusKey: string; catalog: MessageCatalog }): JSX.Element {
+    if (statusKey === "staff.complete") return <Done title={t(catalog, statusKey)}/>;
+    return statusKey === "staff.denied" || statusKey === "staff.signIn" ? <Note kind="tell" title={t(catalog, statusKey)}/> : <Note kind="bad" title={t(catalog, statusKey)}/>;
+}
+export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en", children }: {
     client?: StaffApiClient;
     catalog?: MessageCatalog;
     locale?: LocaleCode;
+    /** The page's other groups (the team's limit, quotas, buyers, recovery requests, public debates): they follow this panel's own in the page's column. */
+    children?: ReactNode;
 }) {
     const baseApi = useMemo(() => client ?? createStaffApiClient(), [client]);
     const generation = useRef(0);
@@ -80,7 +98,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
        card) or "emergency" (the emergency card): the place that was acted on, where focus is. Null: at the top. */
     const [statusPlace, setStatusPlace] = useState<string | null>(null);
     function setStatus(key: string | null, place: string | null = null) { setStatusKey(key); setStatusPlace(place); }
-    const topStatus = useRef<HTMLParagraphElement>(null);
+    const topStatus = useRef<HTMLDivElement>(null);
     const outcomeShown = useRef(false);
     const [credentialId, setCredentialId] = useState<string | null>(null);
     const [setupOpen, setSetupOpen] = useState(false);
@@ -300,9 +318,9 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     const placeShown = statusPlace === null ? false : statusPlace === "invite" ? membersCard && has("TEAM_INVITE")
         : statusPlace === "emergency" ? !has("TEAM_READ") && has("EMERGENCY_DISABLE")
         : has("TEAM_READ") && team !== null && team.members.some(row => row.staff_id === statusPlace);
-    const statusClass = status === "staff.complete" ? "staffNotice" : "setError";
     /* The outcome in the place acted on; only when that place has gone does it show at the top. */
-    const placed = (place: string) => status !== null && placeShown && statusPlace === place ? <p className={statusClass} role="status">{t(catalog, status)}</p> : null;
+    const placed = (place: string, wide = false) => status !== null && placeShown && statusPlace === place
+        ? <Outcome className={wide ? "sf-wide" : undefined} good={status === "staff.complete"} text={t(catalog, status)}/> : null;
     /* Shown at the top because the place acted on is gone (access ended): it takes focus when nothing real has it. */
     useEffect(() => {
         if (!outcomeShown.current || busy) return;
@@ -312,47 +330,140 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     const r = enrollment?.readiness;
     const eligible = r !== undefined && r.account_active && r.email_verified && r.totp_active && !r.security_hold;
     const yesNo = (value: boolean) => t(catalog, value ? "staff.yes" : "staff.no");
-    const form = (kind: MutationKind, member?: Member) => activeMutation?.kind === kind && activeMutation.staffId === member?.staff_id
-        ? <MutationForm kind={kind} {...(member === undefined ? {} : { member, selectedName: memberDisplayName(member, self?.staff_id, catalog) })} busy={busy} catalog={catalog} onSubmit={mutate} onCancel={() => setActiveMutation(null)}/>
+    const isOpen = (kind: MutationKind, member?: Member) => activeMutation?.kind === kind && activeMutation.staffId === member?.staff_id;
+    const form = (kind: MutationKind, member?: Member, head: "sm" | "md" | "none" = "sm") => isOpen(kind, member)
+        ? <MutationForm kind={kind} {...(member === undefined ? {} : { member, selectedName: memberDisplayName(member, self?.staff_id, catalog) })} busy={busy} catalog={catalog} onSubmit={mutate} onCancel={() => setActiveMutation(null)} head={head}/>
         : null;
-    const action = (kind: MutationKind, member?: Member) => <button className="setBtn" type="button" disabled={busy} aria-expanded={activeMutation?.kind === kind && activeMutation.staffId === member?.staff_id} onClick={() => setActiveMutation({ kind, ...(member === undefined ? {} : { staffId: member.staff_id }) })}>{t(catalog, `staff.action.${kind}`)}</button>;
-    return <div className="setInner staffAccess" aria-busy={busy || loading}>
-      <header className="staffHeading"><p className="setEyebrow">{t(catalog, "staff.eyebrow")}</p><h1 className="setTitle">{t(catalog, "staff.title")}</h1><p className="setLede">{t(catalog, "staff.intro")}</p></header>
-      {status !== null && !placeShown ? <p ref={topStatus} tabIndex={-1} className={statusClass} role="status">{t(catalog, status)}</p> : null}
-      {loading ? <p className="setStatus" role="status">{t(catalog, "staff.loading")}</p> : null}
-      <section className="setCard staffAccessSummary">
-        <div className="staffSectionHead"><h2 className="setCardTitle">{t(catalog, self === null ? "staff.unlockTitle" : "staff.verified")}</h2><span className="staffBadge" data-state={self === null ? "locked" : "active"}>{t(catalog, self === null ? "staff.lockedBadge" : "staff.verifiedBadge")}</span></div>
-        {self === null ? <><p className="setCardHint">{t(catalog, "staff.unlockHint")}</p><div className="staffActions"><button className="setBtn setBtnPrimary" type="button" disabled={!eligible || busy} onClick={() => { void elevate(); }}>{t(catalog, "staff.elevate")}</button></div>{r !== undefined && !eligible ? <p className="setCardHint">{t(catalog, "staff.notReady")}</p> : null}</> : <>
-          <p className="setCardHint">{t(catalog, "staff.expires", { date: formatDate(locale, self.expires_at, { dateStyle: "medium", timeStyle: "short" }) })}</p>
-          <ul className="staffPermissions" aria-label={t(catalog, "staff.permissions")}>{self.capabilities.map(capability => <li key={capability}>{capabilityLabel(catalog, capability)}</li>)}</ul>
-          {has("PUBLICATION_REVIEW") ? <div className="staffActions"><a className="setBtn setBtnQuiet" href="/admin/reviews">{t(catalog, "staff.reviews.link")}</a></div> : null}
-          <details className="staffDetails"><summary>{t(catalog, "staff.securityKeys")}</summary><p className="setCardHint">{t(catalog, "staff.addKeyHint")}</p><div className="staffActions"><button className="setBtn" type="button" disabled={busy} onClick={() => { void addKey(); }}>{t(catalog, "staff.addKey")}</button></div>{credentialId !== null ? <p className="staffIdentifier" role="status">{t(catalog, "staff.registered", { id: credentialId })}</p> : null}</details>
-        </>}
-        {r !== undefined ? <div className="staffReadiness"><p>{t(catalog, "staff.keys", { count: r.verified_credential_count })}</p><details className="staffDetails" data-staff-account-details><summary>{t(catalog, "staff.accountDetails")}</summary><p className="staffIdentifier">{t(catalog, "staff.accountId", { id: enrollment!.user_id })}</p>{self !== null ? <p className="staffIdentifier">{t(catalog, "staff.self", { id: self.staff_id })}</p> : null}<dl className="staffReadinessList">{([["staff.accountLabel", r.account_active], ["staff.emailLabel", r.email_verified], ["staff.totpLabel", r.totp_active], ["staff.holdLabel", r.security_hold], ["staff.ownerKeysLabel", r.owner_credential_requirement_met], ["staff.delegatedKeysLabel", r.delegated_credential_requirement_met]] as const).map(([key, value]) => <div key={key}><dt>{t(catalog, key)}</dt><dd>{yesNo(value)}</dd></div>)}</dl></details></div> : null}
-      </section>
-      {membersCard ? <section className="setCard">
-        <div className="staffSectionHead"><div><h2 className="staffSectionTitle">{t(catalog, "staff.members")}</h2><p className="setCardHint">{t(catalog, "staff.membersHint")}</p></div><div className="staffActions">{has("TEAM_READ") ? <button className="setBtn" type="button" disabled={busy} onClick={() => { void refresh(); }}>{t(catalog, "staff.refresh")}</button> : null}{has("TEAM_INVITE") ? action("invite") : null}</div></div>
-        {has("TEAM_INVITE") ? form("invite") : null}
-        {placed("invite")}
-        {has("TEAM_READ") && team !== null ? <div className="staffMemberList">{team.members.length === 0 ? <p className="setCardHint">{t(catalog, "staff.empty")}</p> : team.members.map((member) => {
-          const isSelf = member.staff_id === self?.staff_id;
-          const memberName = memberDisplayName(member, self?.staff_id, catalog);
-          return <article className="staffMember" data-staff-member key={member.staff_id}>
-            <div className="staffMemberHeading"><div><h3>{memberName}{isSelf ? <span className="staffYou">{t(catalog, "staff.you")}</span> : null}</h3><p className="staffMemberMeta">{t(catalog, "staff.keys", { count: member.credential_count })}</p></div><span className="staffBadge" data-state={member.status === "ACTIVE" ? "active" : "inactive"}>{t(catalog, `staff.memberStatus.${member.status}`)}</span></div>
-            <ul className="staffPermissions" aria-label={t(catalog, "staff.permissions")}>{member.capabilities.map(capability => <li key={capability}>{capabilityLabel(catalog, capability)}</li>)}</ul>
-            <div className="staffMemberFooter"><p className="staffDelivery" data-state={member.delivery_state}>{t(catalog, `staff.deliveryStatus.${member.delivery_state}`)}</p>{member.status === "ACTIVE" && !isSelf ? <div className="staffActions">{has("TEAM_GRANT") ? action("grant", member) : null}{has("TEAM_DISABLE") ? action("disable", member) : null}{has("EMERGENCY_DISABLE") ? action("compromise", member) : null}</div> : null}</div>
-            {member.status === "ACTIVE" && !isSelf ? <>{has("TEAM_GRANT") ? form("grant", member) : null}{has("TEAM_DISABLE") ? form("disable", member) : null}{has("EMERGENCY_DISABLE") ? form("compromise", member) : null}</> : null}
-            {placed(member.staff_id)}
-            <details className="staffDetails"><summary>{t(catalog, "staff.memberDetails")}</summary><p className="staffIdentifier">{t(catalog, "staff.memberReference", { name: member.pseudonym })}</p><p className="staffIdentifier">{t(catalog, "staff.memberId", { id: member.staff_id })}</p><p>{t(catalog, "staff.revision", { revision: member.grant_revision })}</p></details>
-          </article>;
-        })}</div> : null}
-        {team?.next_cursor != null ? <div className="staffActions"><button className="setBtn" type="button" disabled={busy} onClick={() => { void refresh(team.next_cursor!); }}>{t(catalog, "staff.more")}</button></div> : null}
-      </section> : null}
-      {!has("TEAM_READ") && has("EMERGENCY_DISABLE") ? <section className="setCard"><h2 className="setCardTitle">{t(catalog, "staff.emergency")}</h2><p className="setCardHint">{t(catalog, "staff.help.compromise")}</p><div className="staffActions">{action("compromise")}</div>{form("compromise")}{placed("emergency")}</section> : null}
-      {has("AUDIT_READ") && audit !== null ? <section className="setCard"><div className="staffSectionHead"><h2 className="staffSectionTitle">{t(catalog, "staff.audit")}</h2><button className="setBtn" type="button" disabled={busy} onClick={() => { void refresh(); }}>{t(catalog, "staff.auditRefresh")}</button></div>{audit.events.length === 0 ? <p className="setCardHint">{t(catalog, "staff.auditEmpty")}</p> : <ul className="staffAuditList">{audit.events.map(event => <li key={event.event_id}><strong>{t(catalog, `staff.event.${event.event}`)}</strong><time dateTime={event.recorded_at}>{formatDate(locale, event.recorded_at, { dateStyle: "medium", timeStyle: "short" })}</time>{"delivery_state" in event ? <span className="staffDelivery" data-state={event.delivery_state}>{t(catalog, `staff.deliveryStatus.${event.delivery_state}`)}</span> : null}</li>)}</ul>}{audit.next_cursor !== null ? <div className="staffActions"><button className="setBtn" type="button" disabled={busy} onClick={() => { void refresh(undefined, audit.next_cursor!); }}>{t(catalog, "staff.more")}</button></div> : null}</section> : null}
-      {self === null ? <details className="setCard staffAdvanced" open={setupOpen}><summary onClick={(event) => { event.preventDefault(); if (busy) return; setSetupOpen(!setupOpen); setOwnerSetupOpen(false); }}>{t(catalog, "staff.advanced")}</summary>{setupOpen ? <><p className="setCardHint">{t(catalog, "staff.advancedHint")}</p>
-        <section className="staffSetup"><h2 className="setCardTitle">{t(catalog, "staff.register")}</h2><p className="setCardHint">{t(catalog, "staff.registerHint")}</p><form className="staffMutation" data-staff-registration onSubmit={register}><fieldset disabled={!eligible || busy}><div className="staffField"><label htmlFor="staff-password">{t(catalog, "staff.password")}</label><input id="staff-password" name="password" type="password" autoComplete="current-password" maxLength={1024} required aria-invalid="false"/></div><div className="staffField"><label htmlFor="staff-code">{t(catalog, "staff.code")}</label><input id="staff-code" name="totp_code" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required aria-invalid="false"/></div><div className="staffActions"><button className="setBtn setBtnPrimary" type="submit">{t(catalog, "staff.register")}</button></div></fieldset></form>{credentialId !== null ? <p className="staffIdentifier" role="status">{t(catalog, "staff.registered", { id: credentialId })}</p> : null}</section>
-        <details className="staffDetails staffOwnerSetup" open={ownerSetupOpen}><summary onClick={(event) => { event.preventDefault(); if (busy) return; setOwnerSetupOpen(!ownerSetupOpen); }}>{t(catalog, "staff.ownerSetup")}</summary>{ownerSetupOpen ? <><p className="setCardHint">{t(catalog, "staff.recovery")}</p><OwnerPossessionPanel client={api} catalog={catalog} disabled={!eligible || busy} onAuthorityEnded={clearAuthority} onBusyChange={setBusy} record={ownerRecord} onRecordChange={setOwnerRecord}/></> : null}</details>
-      </> : null}</details> : null}
+    /* The three buttons that change a member, and Invite: Remove and Disable decide, so they stay still. A button whose form
+       is open stays on (focus stays on it; aria-expanded says the form is open under it). */
+    const action = (kind: MutationKind, member?: Member, cls = "out sm") => {
+        const Control = kind === "disable" || kind === "compromise" ? Plain : Btn;
+        return <Control cls={cls} disabled={busy} aria-expanded={isOpen(kind, member)} onClick={() => setActiveMutation({ kind, ...(member === undefined ? {} : { staffId: member.staff_id }) })}>{t(catalog, `staff.action.${kind}`)}</Control>;
+    };
+    const keys = (count: number) => <p className="sm t2">{t(catalog, "staff.keys", { count })}</p>;
+    const registered = credentialId !== null ? <div role="status"><Done text={withSlot(catalog, "staff.registered", "id", <span className="sf-id">{credentialId}</span>)}/></div> : null;
+    /* The six facts and the two ids of "Account details". */
+    const accountDetails = (open: boolean) => r === undefined ? null : <Fold head={t(catalog, "staff.accountDetails")} defaultOpen={open}>
+      <div className="stack g16" data-staff-account-details>
+        <p className="sm">{withSlot(catalog, "staff.accountId", "id", <span className="sf-id">{enrollment!.user_id}</span>)}</p>
+        {self !== null ? <p className="sm">{withSlot(catalog, "staff.self", "id", <span className="sf-id">{self.staff_id}</span>)}</p> : null}
+        <dl className="kv sf-yn">{([["staff.accountLabel", r.account_active], ["staff.emailLabel", r.email_verified], ["staff.totpLabel", r.totp_active], ["staff.holdLabel", r.security_hold], ["staff.ownerKeysLabel", r.owner_credential_requirement_met], ["staff.delegatedKeysLabel", r.delegated_credential_requirement_met]] as const)
+          .flatMap(([key, value]) => [<dt key={`${key}-t`}>{t(catalog, key)}</dt>, <dd key={`${key}-d`}>{yesNo(value)}</dd>])}</dl>
+      </div>
+    </Fold>;
+
+    /* Not verified: the key on the orange of "you are asked to act", since verifying is the one thing this page is for. */
+    const verifyPanel = <div className="panel lit crest stack g16">
+      <Hd icon="key" kind="ask" lead><div className="row g12"><h2 className="h-sec">{t(catalog, "staff.unlockTitle")}</h2><Tag kind="line">{t(catalog, "staff.lockedBadge")}</Tag></div></Hd>
+      <p className="t2">{t(catalog, "staff.unlockHint")}</p>
+      <Btn disabled={!eligible || busy} onClick={() => { void elevate(); }}><I.key/>{t(catalog, "staff.elevate")}</Btn>
+      {r !== undefined && !eligible ? <p className="sm t2">{t(catalog, "staff.notReady")}</p> : null}
+      {r !== undefined ? keys(r.verified_credential_count) : null}
+      {accountDetails(false)}
+    </div>;
+
+    /* Key set-up and recovery, shown only while not verified: one fold, and the Owner's fold inside it. */
+    const setup = <div className="panel"><Fold open={setupOpen} onToggle={() => { if (busy) return; setSetupOpen(!setupOpen); setOwnerSetupOpen(false); }}
+      head={<span className="sf-hd"><Tile icon="gear" size="sm"/><span className="stack g4"><span>{t(catalog, "staff.advanced")}</span><span className="sm t2 sf-foldHint">{t(catalog, "staff.advancedHint")}</span></span></span>}>
+      {setupOpen ? <div className="stack g24 sf-setup">
+        <div className="sf-form">
+          <Hd icon="key"><div className="stack g4"><h3 className="sf-h">{t(catalog, "staff.register")}</h3><p className="sm t2">{t(catalog, "staff.registerHint")}</p></div></Hd>
+          <form className="sf-contents" data-staff-registration onSubmit={register}><fieldset className="sf-fs sf-form" disabled={!eligible || busy}>
+            <Field id="staff-password" name="password" type="password" autoComplete="current-password" maxLength={1024} required aria-invalid="false" label={t(catalog, "staff.password")}/>
+            <Field id="staff-code" name="totp_code" className="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required aria-invalid="false" style={{ maxWidth: 220 }} label={t(catalog, "staff.code")}/>
+            <Btn type="submit" cls="out">{t(catalog, "staff.register")}</Btn>
+          </fieldset></form>
+          {registered}
+        </div>
+        <Fold className="sf-fin" head={t(catalog, "staff.ownerSetup")} open={ownerSetupOpen} onToggle={() => { if (busy) return; setOwnerSetupOpen(!ownerSetupOpen); }}>
+          {ownerSetupOpen ? <div className="stack g24">
+            <p className="t2 read">{t(catalog, "staff.recovery")}</p>
+            <OwnerPossessionPanel client={api} catalog={catalog} disabled={!eligible || busy} onAuthorityEnded={clearAuthority} onBusyChange={setBusy} record={ownerRecord} onRecordChange={setOwnerRecord}/>
+          </div> : null}
+        </Fold>
+      </div> : null}
+    </Fold></div>;
+
+    /* Verified: what the team page stands on. The crest and the two lights, and the key on the ink of "done". */
+    const accessPanels = self === null ? null : <div className="grid2">
+      <div className="panel lit crest stack g16">
+        <Hd icon="key" kind="done" lead><div className="row g12"><h2 className="h-sec">{t(catalog, "staff.verified")}</h2><Tag kind="ink">{t(catalog, "staff.verifiedBadge")}</Tag></div></Hd>
+        <p className="t2">{t(catalog, "staff.expires", { date: formatDate(locale, self.expires_at, { dateStyle: "medium", timeStyle: "short" }) })}</p>
+        <ul className="sf-tags" aria-label={t(catalog, "staff.permissions")}>{self.capabilities.map(capability => <li key={capability}><Tag>{capabilityLabel(catalog, capability)}</Tag></li>)}</ul>
+        {has("PUBLICATION_REVIEW") ? <p><a className="link" href="/admin/reviews">{t(catalog, "staff.reviews.link")}</a></p> : null}
+        {r !== undefined ? keys(r.verified_credential_count) : null}
+        <Fold head={t(catalog, "staff.securityKeys")} defaultOpen>
+          <div className="stack g12"><p className="sm t2">{t(catalog, "staff.addKeyHint")}</p><Btn cls="out sm" disabled={busy} onClick={() => { void addKey(); }}>{t(catalog, "staff.addKey")}</Btn>{registered}</div>
+        </Fold>
+      </div>
+      {r !== undefined ? <div className="panel">{accountDetails(true)}</div> : null}
+    </div>;
+
+    const members = has("TEAM_READ") && team !== null ? team.members : null;
+    const membersTray = !membersCard ? null : <Tray id="members" icon="users" title={t(catalog, "staff.members")} hint={t(catalog, "staff.membersHint")}
+      acts={<>{has("TEAM_READ") ? <Btn cls="out sm" disabled={busy} onClick={() => { void refresh(); }}><I.refresh/>{t(catalog, "staff.refresh")}</Btn> : null}{has("TEAM_INVITE") ? action("invite", undefined, "sm") : null}</>}>
+      {has("TEAM_INVITE") && isOpen("invite") ? <div className="panel">{form("invite", undefined, "md")}</div> : null}
+      {placed("invite")}
+      {members !== null ? <div className="panel">{members.length === 0 ? <p className="t2">{t(catalog, "staff.empty")}</p> : <ul className="rows">{members.map((member) => {
+        const isSelf = member.staff_id === self?.staff_id;
+        const memberName = memberDisplayName(member, self?.staff_id, catalog);
+        const changeable = member.status === "ACTIVE" && !isSelf;
+        const open = changeable ? (["grant", "disable", "compromise"] as const).find(kind => isOpen(kind, member)) : undefined;
+        return <li className="sf-mem" data-staff-member key={member.staff_id}>
+          <div className="stack g4"><h3 className="row g8"><span className="b sf-id">{memberName}</span>{isSelf ? <Tag kind="line">{t(catalog, "staff.you")}</Tag> : null}</h3><p className="sm t2">{t(catalog, "staff.keys", { count: member.credential_count })}</p></div>
+          <div className="sf-tags"><Tag kind={member.status === "ACTIVE" ? "ink" : "line"}>{t(catalog, `staff.memberStatus.${member.status}`)}</Tag>
+            <ul className="sf-contents" aria-label={t(catalog, "staff.permissions")}>{member.capabilities.map(capability => <li key={capability}><Tag>{capabilityLabel(catalog, capability)}</Tag></li>)}</ul></div>
+          {member.delivery_state === "FAILED" ? <div data-staff-delivery={member.delivery_state}><Failed>{t(catalog, `staff.deliveryStatus.${member.delivery_state}`)}</Failed></div>
+            : <p className="sm t2" data-staff-delivery={member.delivery_state}>{t(catalog, `staff.deliveryStatus.${member.delivery_state}`)}</p>}
+          {changeable && (has("TEAM_GRANT") || has("TEAM_DISABLE") || has("EMERGENCY_DISABLE")) ? <div className="sf-wide row g8">{has("TEAM_GRANT") ? action("grant", member) : null}{has("TEAM_DISABLE") ? action("disable", member) : null}{has("EMERGENCY_DISABLE") ? action("compromise", member) : null}</div> : null}
+          {placed(member.staff_id, true)}
+          <Fold className="sf-fm sf-wide" head={t(catalog, "staff.memberDetails")}>
+            <p className="sm t2">{t(catalog, "staff.memberReference", { name: member.pseudonym })}<br/>{withSlot(catalog, "staff.memberId", "id", <span className="sf-id">{member.staff_id}</span>)}<br/>{t(catalog, "staff.revision", { revision: member.grant_revision })}</p>
+          </Fold>
+          {open !== undefined && (open === "grant" ? has("TEAM_GRANT") : open === "disable" ? has("TEAM_DISABLE") : has("EMERGENCY_DISABLE")) ? <div className="sf-inplace">{form(open, member)}</div> : null}
+        </li>;
+      })}</ul>}</div> : null}
+      {team?.next_cursor != null ? <div className="sf-more"><Btn cls="out sm" disabled={busy} onClick={() => { void refresh(team.next_cursor!); }}>{t(catalog, "staff.more")}</Btn></div> : null}
+    </Tray>;
+
+    /* Only for a person who may disable compromised access but may not view the team: the Staff ID and revision are typed. */
+    const emergencyCard = !has("TEAM_READ") && has("EMERGENCY_DISABLE") ? <section className="tray" id="sf-emergency" aria-labelledby="sf-emergency-t" data-nav-section="emergency"><div className="panel"><div className="sf-form">
+      <Hd icon="warn" kind="bad" lead><div className="stack g4"><h2 className="sf-h" id="sf-emergency-t">{t(catalog, "staff.emergency")}</h2><p className="sm t2">{t(catalog, "staff.help.compromise")}</p></div></Hd>
+      {action("compromise")}
+      {form("compromise", undefined, "none")}
+      {placed("emergency")}
+    </div></div></section> : null;
+
+    const auditTray = has("AUDIT_READ") && audit !== null ? <Tray id="audit" icon="shield" kind="tell" title={t(catalog, "staff.audit")}
+      acts={<Btn cls="out sm" disabled={busy} onClick={() => { void refresh(); }}><I.refresh/>{t(catalog, "staff.auditRefresh")}</Btn>}>
+      {audit.events.length === 0 ? <None>{t(catalog, "staff.auditEmpty")}</None> : <div className="tblWrap sf-audit"><table className="tbl sf-flat">
+        <thead><tr><th scope="col">{tm(catalog, "misc.staff.auditEvent")}</th><th scope="col">{tm(catalog, "misc.staff.auditWhen")}</th><th scope="col">{tm(catalog, "misc.staff.auditNotification")}</th></tr></thead>
+        <tbody>{audit.events.map(event => <tr key={event.event_id} data-staff-audit-event={event.event}>
+          <td className="b">{t(catalog, `staff.event.${event.event}`)}</td>
+          <td className="num t2"><time dateTime={event.recorded_at}>{formatDate(locale, event.recorded_at, { dateStyle: "medium", timeStyle: "short" })}</time></td>
+          <td>{"delivery_state" in event ? <span data-staff-delivery={event.delivery_state}>{t(catalog, `staff.deliveryStatus.${event.delivery_state}`)}</span> : null}</td>
+        </tr>)}</tbody>
+      </table></div>}
+      {audit.next_cursor !== null ? <div className="sf-more"><Btn cls="out sm" disabled={busy} onClick={() => { void refresh(undefined, audit.next_cursor!); }}>{t(catalog, "staff.more")}</Btn></div> : null}
+    </Tray> : null;
+
+    const column = useRef<HTMLDivElement>(null);
+    /* Not verified: the narrow column, the verify panel and the set-up. Verified: the wide column, "On this page" beside the
+       groups. The column that holds the page's other groups stays the same element in both, so they are never mounted again. */
+    return <div className={cx("main", self === null ? "narrow" : "wide")} aria-busy={busy || loading}>
+      <div className="pageHead"><h1 className="h-page">{t(catalog, "staff.title")}</h1><p className="lead read">{t(catalog, "staff.intro")}</p></div>
+      <div className={self === null ? undefined : "side"}>
+        {self === null ? null : <TeamNav column={column} catalog={catalog}/>}
+        <div ref={column} className={self === null ? "stack g24" : "sf-col"} data-staff-column>
+          {status !== null && !placeShown ? <div ref={topStatus} tabIndex={-1} role="status"><StatusNote statusKey={status} catalog={catalog}/></div> : null}
+          {loading ? <p className="t2" role="status">{t(catalog, "staff.loading")}</p> : null}
+          {/* Your access: one group, the same element before and after the key is verified, so focus waiting on it stays there. */}
+          <section className="tray" id={self === null ? undefined : "sf-access"} aria-label={self === null ? undefined : tm(catalog, "misc.staff.yourAccess")} data-nav-section={self === null ? undefined : "access"}>
+            {self === null ? <>{verifyPanel}{setup}</> : accessPanels}
+          </section>
+          {self === null ? null : <>{membersTray}{emergencyCard}{auditTray}</>}
+          {children}
+        </div>
+      </div>
     </div>;
 }

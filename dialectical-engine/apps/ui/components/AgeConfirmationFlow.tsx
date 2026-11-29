@@ -4,10 +4,10 @@ import { FormEvent, useEffect, useState } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { checkDob, dobToIso, type DobErrorCode, type DobParts } from "@debateai/kernel";
 import { AgeRefusal } from "@/components/AgeRefusal";
-import { AuthShell } from "@/components/AuthShell";
 import { clearStoredSupportConversation } from "@/components/support/conversation";
 import { announceSessionChange } from "@/components/support/sessionChange";
 import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from "@/components/DateOfBirthField";
+import { I, Note, Tile } from "@/components/ui/kit";
 import { contractClient } from "@/lib/api";
 import { resolveDobLocale, type DobLocale } from "@/lib/dob/dobLocale";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -90,32 +90,33 @@ export function AgeConfirmationFlow({
 
   if (refused) return <AgeRefusal catalog={catalog} focusTitle={!refusedOnArrival} />;
 
+  // The design's AgeCheck (25-gates): a page of the app (the bar and the one-line footer around it, no quota ring), the form
+  // in the one lit panel, its head asking (orange), and the promise about the date as a blue notice under the fields.
   return (
-    <AuthShell
-      eyebrow={t(catalog, "auth.ageCheck.eyebrow")}
-      title={t(catalog, "auth.ageCheck.title")}
-      description={t(catalog, "auth.ageCheck.description")}
-      footer={null}
-    >
-      {error ? <div className="authAlert" role="alert">{error}</div> : null}
-      <form className="authForm" data-form="age-confirmation" aria-busy={busy} onSubmit={confirm}>
-        <div className="authField">
-          <DateOfBirthField
-            catalog={catalog}
-            locale={dobLocale}
-            value={dateOfBirth}
-            error={dateOfBirthError}
-            onChange={(next) => {
-              setDateOfBirth(next);
-              setDateOfBirthError(null);
-            }}
-            disabled={busy}
-          />
-        </div>
-        <button className="authPrimary" type="submit" disabled={busy}>
+    <div className="main slim" data-no-quota="">
+      <div className="pageHead"><h1 className="h-page">{t(catalog, "auth.ageCheck.title")}</h1></div>
+      {/* The design shows no small label above the heading; "One-time check" names the form for screen readers instead. */}
+      <form className="panel lg lit crest stack g24" data-form="age-confirmation" aria-label={t(catalog, "auth.ageCheck.eyebrow")}
+        aria-busy={busy} onSubmit={confirm}>
+        <DateOfBirthField
+          catalog={catalog}
+          locale={dobLocale}
+          value={dateOfBirth}
+          error={dateOfBirthError}
+          onChange={(next) => {
+            setDateOfBirth(next);
+            setDateOfBirthError(null);
+          }}
+          disabled={busy}
+          look="gate"
+          legend={<span className="gt-legend"><Tile icon="user" kind="ask" /><span className="h-sec">{t(catalog, "auth.dob.legend")}</span></span>}
+        />
+        <Note kind="tell" icon="lock"><p>{t(catalog, "auth.ageCheck.description")}</p></Note>
+        {error ? <p className="err" role="alert"><I.warn /><span>{error}</span></p> : null}
+        <button className="btn" type="submit" disabled={busy}>
           {busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.ageCheck.confirm")}
         </button>
       </form>
-    </AuthShell>
+    </div>
   );
 }

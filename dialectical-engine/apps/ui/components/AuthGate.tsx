@@ -6,6 +6,7 @@ import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { COOKIE_SESSION_MARKER, validateSession } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInHrefFor, currentReturnPath } from "@/lib/signInWayBack";
+import { Says } from "@/components/ui/kit";
 
 const SESSION_MARKER = COOKIE_SESSION_MARKER;
 
@@ -69,7 +70,7 @@ export function AuthGate({
   if (checking) {
     return checkingView !== undefined
       ? <>{checkingView}</>
-      : <div className="screen scroll"><div className="screenInner narrow"><p className="muted">{t(catalog, "newDebate.checkingSession")}</p></div></div>;
+      : <div className="main slim"><p className="t2">{t(catalog, "newDebate.checkingSession")}</p></div>;
   }
   if (authenticated) {
     // Paid plans L4: only reached once the session AND the age gate's one-time check have cleared.
@@ -78,12 +79,13 @@ export function AuthGate({
       : <>{children(SESSION_MARKER)}</>;
   }
 
+  // The design's gate (40-settings SettingsGate): a page that says one thing while it really is on its way, so the ring
+  // turns. A plain link: /login may send a signed-in visitor on to ?next as a full page load (W11 fix 1).
   return (
-    <div className="screen scroll">
-      <div className="screenInner narrow">
-        <p className="muted" role="status">{t(catalog, "newDebate.redirectingToSignIn")}</p>
-        {/* A plain link: /login may send a signed-in visitor on to ?next as a full page load (W11 fix 1). */}
-        <a href={signIn}>{t(catalog, "newDebate.continueToSignIn")}</a>
+    <div className="main slim">
+      <div className="st-gate" role="status">
+        <Says icon="lock" run tag="h1" cls="mid" title={t(catalog, "newDebate.redirectingToLogIn")}
+          acts={<a className="btn" href={signIn}>{t(catalog, "newDebate.continueToLogIn")}</a>} />
       </div>
     </div>
   );

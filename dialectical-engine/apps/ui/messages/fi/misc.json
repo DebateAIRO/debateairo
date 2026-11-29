@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Mikä kääntäisi tämän",
   "misc.model.houseUnavailable": "Mallin kehittäjää ei ole kirjattu",
   "misc.model.noRecordedHouse": "Tälle argumentille ei ole kirjattu mallin kehittäjää.",
-  "misc.scoring.unavailable": "Pisteytyskäyttöliittymä ei ole saatavilla."
+  "misc.scoring.unavailable": "Pisteytyskäyttöliittymä ei ole saatavilla.",
+  "misc.staff.onThisPage": "Tällä sivulla",
+  "misc.staff.yourAccess": "Käyttöoikeutesi",
+  "misc.staff.whoMayBuy": "Kuka saa ostaa",
+  "misc.staff.openBelow": "Avattu alla",
+  "misc.staff.queue": "Odottavat pyynnöt, vanhimmat ensin",
+  "misc.staff.auditEvent": "Tapahtuma",
+  "misc.staff.auditWhen": "Milloin",
+  "misc.staff.auditNotification": "Ilmoitus"
 }

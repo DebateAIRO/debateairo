@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Samenvoegen",
   "v4.digPaths.keepApart": "Gescheiden houden",
   "v4.digPaths.full": "Een verdieping onderzoekt tot 7 paden. Voeg twee van uw keuzes samen, of haal er één weg.",
-  "v4.digPaths.ownTooLong": "Uw standpunt is te lang voor een pad. Gebruik minder dan 1.000 tekens."
+  "v4.digPaths.ownTooLong": "Uw standpunt is te lang voor een pad. Gebruik minder dan 1.000 tekens.",
+  "v4.report.onThisPage": "Op deze pagina",
+  "v4.report.asideLabel": "Dit rapport",
+  "v4.investigation.versionWrittenLine": "Versie {n}, geschreven {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Tot {percent}% van vandaag. U kunt uw rapport nog afmaken.",
+  "v4.dig.shareLine.PERSON_WEEK": "Tot {percent}% van deze week. U kunt uw rapport nog afmaken.",
+  "v4.dig.shareLine.PERSON_MONTH": "Tot {percent}% van deze maand. U kunt uw rapport nog afmaken.",
+  "v4.public.ownKnowledge": "Uit de eigen kennis van de AI’s, nagegaan door een tweede AI",
+  "v4.public.signedOut.logIn": "Aanmelden",
+  "v4.public.source.opens": "Opent in een nieuw tabblad",
+  "v4.public.openQuestions": "Open vragen"
 }

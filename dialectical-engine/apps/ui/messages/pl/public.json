@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Debata publiczna · autor: {author} · opublikowano {date}",
   "public.badges.heading": "Plakietki",
   "public.residualObjections.heading": "Pozostałe zastrzeżenia",
   "public.overview.verdictUnavailable": "WERDYKT NIEDOSTĘPNY",
@@ -305,5 +304,6 @@
   "public.moderation.place.SNAPSHOT": "W samej debacie, w miejscu {pointer}",
   "public.moderation.place.UPDATE": "We wpisie, w miejscu {pointer}",
   "public.moderation.place.REPORT": "W raporcie, w miejscu {pointer}",
-  "public.moderation.routes": "Aby zakwestionować tę decyzję, odpowiedz na naszą wiadomość e-mail albo napisz na adres office@dezbatere.ro w ciągu sześciu miesięcy: sprawę rozpatrzy osoba, która nie brała udziału w decyzji. Możesz też zwrócić się do certyfikowanego organu pozasądowego rozstrzygania sporów lub do sądu."
+  "public.moderation.routes": "Aby zakwestionować tę decyzję, odpowiedz na naszą wiadomość e-mail albo napisz na adres office@dezbatere.ro w ciągu sześciu miesięcy: sprawę rozpatrzy osoba, która nie brała udziału w decyzji. Możesz też zwrócić się do certyfikowanego organu pozasądowego rozstrzygania sporów lub do sądu.",
+  "public.header.byline": "Debata publiczna, autor: {author}, opublikowano {date}"
 }

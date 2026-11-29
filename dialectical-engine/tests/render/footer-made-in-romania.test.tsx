@@ -12,41 +12,47 @@ const full = (): Element => markup(<SiteFooter variant="full" />).querySelector(
 const line = (): Element => markup(<SiteFooter variant="line" />).querySelector("footer.siteFooterLine")!;
 
 const MESSAGES = resolve(process.cwd(), "apps/ui/messages");
-const LEGAL_CSS = readFileSync(resolve(process.cwd(), "apps/ui/app/legal.css"), "utf8");
+const COPYRIGHT = `© ${new Date().getFullYear()} DMS Merchandise Shop S.R.L.`;
 
+/*
+ * The redesign (build/app/kit.js madeIn): "Made with", a drawn heart, "in Romania", a drawn flag, then the sentence a screen
+ * reader hears; in both footers, right after the copyright.
+ */
 describe("the made-in sentence in the site footer", () => {
   it("both footer shapes show it once, right after the copyright", () => {
     for (const root of [full(), line()]) {
-      const sentences = root.querySelectorAll(".siteFooterMadeIn");
+      const sentences = root.querySelectorAll(".madeIn");
       expect(sentences).toHaveLength(1);
-      expect(sentences[0]!.previousElementSibling?.className).toBe("siteFooterCopyright");
+      expect(sentences[0]!.previousElementSibling?.textContent).toBe(COPYRIGHT);
     }
   });
 
   it("a reader sees the words with a drawn heart and a drawn flag where the sentence puts them", () => {
     expect(chromeEnglish["chrome.footer.madeIn"]).toBe("Made with {heart} in Romania {flag}");
-    const seen = line().querySelector(".siteFooterMadeIn > [aria-hidden]")!;
-    expect(seen.textContent).toBe("Made with  in Romania ");
-    expect([...seen.childNodes].map((node) => (node.nodeType === 3 ? node.textContent : (node as Element).getAttribute("class")))).toEqual([
-      "Made with ",
-      "siteFooterMadeInHeart",
-      " in Romania ",
-      "siteFooterMadeInFlag"
+    const sentence = line().querySelector(".madeIn")!;
+    expect([...sentence.children].map((node) => (node.getAttribute("aria-hidden") === "true" && node.tagName === "SPAN" ? node.textContent : node.getAttribute("class")))).toEqual([
+      "Made with",
+      "heart",
+      "in Romania",
+      "flag",
+      "sr"
     ]);
   });
 
   it("the flag is Romania's: blue, yellow, red, in equal upright bands", () => {
-    const bands = [...line().querySelectorAll(".siteFooterMadeInFlag rect")];
+    const bands = [...line().querySelectorAll(".madeIn .flag rect")];
     expect(bands.map((band) => band.getAttribute("fill"))).toEqual(["#002B7F", "#FCD116", "#CE1126"]);
     expect(bands.map((band) => band.getAttribute("width"))).toEqual(["6", "6", "6"]);
   });
 
   it("a screen reader hears the plain sentence and none of the pictures", () => {
     for (const root of [full(), line()]) {
-      const sentence = root.querySelector(".siteFooterMadeIn")!;
-      expect(sentence.querySelector(".srOnly")?.textContent).toBe("Made with love in Romania");
+      const sentence = root.querySelector(".madeIn")!;
+      expect(sentence.querySelector(".sr")?.textContent).toBe("Made with love in Romania");
       expect(sentence.querySelectorAll("svg")).toHaveLength(2);
       for (const picture of sentence.querySelectorAll("svg")) expect(picture.closest("[aria-hidden]")).not.toBeNull();
+      // What is seen is hidden from a screen reader, so it hears the sentence once.
+      for (const words of sentence.querySelectorAll(":scope > span:not(.sr)")) expect(words.getAttribute("aria-hidden")).toBe("true");
     }
   });
 
@@ -62,30 +68,16 @@ describe("the made-in sentence in the site footer", () => {
     }
   });
 
-  /** The body of the first rule for `selector` that is written over several lines. */
-  const rule = (css: string, selector: string): string => {
-    const start = css.indexOf(`${selector} {\n`);
-    expect(start, selector).toBeGreaterThan(-1);
-    return css.slice(start, css.indexOf("}", start));
-  };
-
-  it("the sentence stays on one line, and on a phone it takes the row under the copyright", () => {
-    expect(LEGAL_CSS).toContain(".siteFooterMadeIn { font-size: 11px; color: var(--muted); white-space: nowrap; }");
-    const phone = LEGAL_CSS.slice(LEGAL_CSS.indexOf("@media (max-width: 760px)"));
-    expect(phone).toContain(".siteFooterBase { flex-wrap: wrap;");
-    expect(phone).toContain(".siteFooterMadeIn { flex-basis: 100%; white-space: normal; }");
-    const phoneLine = rule(phone, ".siteFooterLine .siteFooterMadeIn");
-    for (const declaration of ["display: block;", "flex: 0 0 100%;", "height: auto;", "overflow: visible;"]) {
-      expect(phoneLine).toContain(declaration);
-    }
-  });
-
-  it("on the one line it only uses room the links leave, so it never pushes them to a second row", () => {
-    const wide = LEGAL_CSS.slice(0, LEGAL_CSS.indexOf("@media (max-width: 760px)"));
-    const slot = rule(wide, ".siteFooterLine .siteFooterMadeIn");
-    for (const declaration of ["flex: 1 1 0;", "flex-wrap: wrap;", "min-width: 0;", "height: 15px;", "overflow: hidden;"]) {
-      expect(slot).toContain(declaration);
-    }
-    expect(wide).toContain('.siteFooterLine .siteFooterMadeIn::before { content: ""; height: 100%; }');
+  it("the sentence keeps its heart and flag with its words, and the footer rows wrap instead of running off a phone", () => {
+    const app = readFileSync(resolve(process.cwd(), "apps/ui/app/design/app.css"), "utf8");
+    // One unit: the words, the heart and the flag never part (an inline flex row).
+    expect(app).toContain(".madeIn{display:inline-flex;align-items:center;gap:6px}");
+    expect(app).toContain(".madeIn .heart{width:14px;height:14px;color:var(--con)}");
+    expect(app).toContain(".madeIn .flag{width:18px;height:12px;border-radius:2px}");
+    // The one line and the full footer's copyright line wrap whole items onto a new row on a narrow screen.
+    expect(app).toMatch(/\.footlIn\{[^}]*flex-wrap:wrap/);
+    expect(app).toMatch(/\.footMeta\{[^}]*flex-wrap:wrap/);
+    // The words a screen reader hears are the design's visually hidden text.
+    expect(app).toContain(".sr{position:absolute;width:1px;height:1px;");
   });
 });

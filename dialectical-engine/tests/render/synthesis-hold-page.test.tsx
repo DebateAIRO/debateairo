@@ -90,37 +90,24 @@ describe("S01 held debate page", () => {
     expect(readRunAnswer).not.toHaveBeenCalled();
   });
 
-  it("keeps the held question visible in a single mobile line above its status", () => {
+  it("keeps the held question visible as the page's heading, above its status, at every width", () => {
+    // The redesign's head row (build/app/screens/15-classic.js `head`) shows the whole question as the page title at
+    // every width, so the old extra mobile line (and its inset rules) is gone: the question stays in view above the card.
     const html = renderToStaticMarkup(<DebatePageClient id="run-1" initialDebate={held} initialPending
       timeCatalog={time} publicCatalog={publicCatalog} homeCatalog={home}
       storyLocale="en" storyCatalog={publicCatalog} />);
-    expect(html).toMatch(/class="heldMobileQuestion"[^>]*>Should the city change its plan\?<\/p>.*class="checkingNotice"/);
-    const css = readFileSync(`${process.cwd()}/apps/ui/app/globals.css`, "utf8");
-    expect(css).toMatch(/\.heldMobileQuestion\s*\{[^}]*display:\s*none/);
-    expect(css).toMatch(/@media\s*\(max-width:\s*920px\)[\s\S]*?\.heldMobileQuestion\s*\{[^}]*display:\s*block/);
+    expect(html).toMatch(/<h1 class="h-page"[^>]*>Should the city change its plan\?<\/h1>.*class="[^"]*\bcheckingNotice\b/);
   });
 
-  it("starts the held question line at the checking notice's inset at every width (REV-S01-p3 product N1, t_88cd6e3e)", () => {
-    // Property: from 601 to 920 px both lines sit 20 px in, and at 600 px and below both sit 12 px in.
-    const css = readFileSync(`${process.cwd()}/apps/ui/app/globals.css`, "utf8");
-    const inline = (block: string | undefined) => block?.match(/padding:\s*\S+\s+(\S+?);/)?.[1];
-    const notice = inline(css.match(/\n\.checkingNotice\s*\{([^}]*)\}/)?.[1]);
-    const held920 = inline(css.match(/@media\s*\(max-width:\s*920px\)\s*\{\s*\.heldMobileQuestion\s*\{([^}]*)\}/)?.[1]);
-    const narrow = css.match(/@media\s*\(max-width:\s*600px\)\s*\{([^\n]*)\}/)?.[1] ?? "";
-    expect(notice).toBe("20px");
-    expect(held920).toBe(notice);
-    expect(inline(narrow.match(/\.checkingNotice[^{]*\{([^}]*)\}/)?.[1])).toBe("12px");
-    expect(inline(narrow.match(/\.heldMobileQuestion[^{]*\{([^}]*)\}/)?.[1])).toBe("12px");
-  });
   it("shows only the question and checking notice on the first held server render", () => {
     const html = renderToStaticMarkup(<DebatePageClient id="run-1" initialDebate={held} initialPending
       timeCatalog={time} publicCatalog={publicCatalog} homeCatalog={home}
       storyLocale="en" storyCatalog={publicCatalog} />);
     expect(html).toContain("Should the city change its plan?");
-    expect(html).toContain('class="checkingNotice"');
+    expect(html).toMatch(/class="[^"]*\bcheckingNotice\b/);
     expect(html).toContain("Checking the debate…");
-    expect(html).toContain('<h1 class="srOnly"');
-    expect(html).toContain('class="debateTopDivider"');
+    expect(html).toContain('<h1 class="h-page"');
+    expect(html).toContain('class="cl-head"');
     expect(html).not.toContain("Publication controls");
     expect(html).not.toContain("The full story");
   });
@@ -182,8 +169,8 @@ describe("S01 held debate page", () => {
     expect(takeNotice).toHaveBeenCalledTimes(1);
     await act(async () => { await Promise.resolve(); });
     expect(node.querySelector('[data-dialog="removal-notice"]')).not.toBeNull();
-    expect(node.querySelector(".debateTopDivider")).not.toBeNull();
-    expect(node.querySelector(".debateTopClaim")).toBeNull();
+    expect(node.querySelector("header.cl-head")).not.toBeNull();
+    expect(node.querySelector("header.cl-head h1")).toBeNull();
     expect(node.textContent).not.toContain("Should the city change its plan?");
     expect(takeNotice).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
@@ -245,7 +232,10 @@ describe("S01 held debate page", () => {
     const node = document.createElement("div");
     node.innerHTML = renderToString(shown);
     document.body.append(node);
-    expect(node.querySelector("h1")?.textContent).toBe("404");
+    // The design's page for a debate that is not there (15-classic ClassicNotFound): "404" as the card's small label,
+    // the sentence as the page heading.
+    expect(node.querySelector(".says .sm.mut")?.textContent).toBe("404");
+    expect(node.querySelector("h1")?.textContent).toBe("This page could not be found.");
     // The server markup holds no notice: only the browser's take may show it.
     expect(node.querySelector('[data-dialog="removal-notice"]')).toBeNull();
     const recovered: unknown[] = [];

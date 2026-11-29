@@ -42,11 +42,11 @@ function reportLinks(): HTMLAnchorElement[] {
 
 /**
  * Every "Write my report" a person sees, link or button. The owner's answer 18 A (5 Nov): below 768 px the top bar's steps
- * aside (.v4DebReportAtBottom, v4-debate.css) while the bottom bar shows its own.
+ * aside (.m4DebReportAtBottom, app/design/screens/12-map.css) while the bottom bar shows its own.
  */
 function shownWriteReport(): Element[] {
   return [...page().querySelectorAll("a, button")]
-    .filter((element) => element.textContent?.trim() === CATALOG["v4.rail.writeReport"] && !element.classList.contains("v4DebReportAtBottom"));
+    .filter((element) => element.textContent?.trim() === CATALOG["v4.rail.writeReport"] && !element.classList.contains("m4DebReportAtBottom"));
 }
 
 function paused(runId: string, canContinue: boolean): RunProjection {
@@ -73,20 +73,21 @@ describe("before a dig: its share, on its own button (owner's screen review, 3 N
     // map-f22: the path's suggestions show once its leaves are unfolded (about 12 cards at once).
     await expandBranch(PATHS.renew);
     // dig-f4: the tray shows from the second pick; its button carries the picks' share ("Dig into these · up to 20%").
-    for (const box of branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")) await click(box);
+    for (const box of branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")) await click(box);
     expect(buttonsNamed(`${CATALOG["v4.dig.trayDigThese"]} · ${word("v4.undo.barShare", { percent: 20 })}`, tray()!)).toHaveLength(1);
     // On the picks' own path the panel's pinned button digs them, with the same share (dig-f5: "Dig into your picks").
     const picked = `${CATALOG["v4.dig.yourPicks.other"]} · ${word("v4.undo.barShare", { percent: 20 })}`;
     await openPath(PATHS.renew);
-    const block = panel().querySelector<HTMLElement>(".v4PanelDig")!;
+    const block = panel().querySelector<HTMLElement>(".m4PanelDig")!;
     expect(buttonsNamed(picked, block)).toHaveLength(1);
-    // public-d3 A: "of today · you can still finish your report", once, by the Quick look / Thorough switch.
-    expect(block.querySelector(".v4DigPeriod")?.textContent).toBe(CATALOG["v4.dig.period.PERSON_DAY"]);
-    expect(page().querySelectorAll(".v4DigPeriod")).toHaveLength(1);
+    // public-d3 A: the period once, now in the design's line beside the button ("Up to 20% of today. You can still finish
+    // your report.").
+    expect(block.querySelector(".mp-go .m4DigPeriod")?.textContent).toBe(word("v4.dig.shareLine.PERSON_DAY", { percent: 20 }));
+    expect(page().querySelectorAll(".m4DigPeriod")).toHaveLength(1);
     // dig-f5: the share is said once, on the button; the old sentence under it is gone.
     expect(text()).not.toContain("This dig uses about");
     // A share only: never a price (the AIs' own text may name money; the dig buttons never do).
-    for (const button of page().querySelectorAll(".v4PanelDigBtn, .v4DebTray button")) {
+    for (const button of page().querySelectorAll(".m4PanelDigBtn, .m4DebTray button")) {
       expect(button.textContent ?? "").not.toMatch(/[$€£¢]|\bcents?\b|\bdollars?\b/iu);
     }
   });
@@ -96,7 +97,7 @@ describe("before a dig: its share, on its own button (owner's screen review, 3 N
     await openPath(PATHS.renew);
     expect(text()).not.toContain("This dig uses about");
     expect(buttonsNamed(CATALOG["v4.panel.dig"]!, panel())).toHaveLength(1);
-    expect(panel().querySelector(".v4DigPeriod")).toBeNull();
+    expect(panel().querySelector(".m4DigPeriod")).toBeNull();
   });
 
   it("public-f14: on Free the period is the month's", async () => {
@@ -104,7 +105,7 @@ describe("before a dig: its share, on its own button (owner's screen review, 3 N
     harness.room = room({ plan_id: "FREE", dig_share_percent: 20 });
     await mountMap();
     await openPath(PATHS.smr);
-    expect(panel().querySelector(".v4DigPeriod")?.textContent).toBe(CATALOG["v4.dig.period.PERSON_MONTH"]);
+    expect(panel().querySelector(".m4DigPeriod")?.textContent).toBe(word("v4.dig.shareLine.PERSON_MONTH", { percent: 20 }));
     expect(buttonsNamed(`${CATALOG["v4.panel.dig"]} · ${word("v4.undo.barShare", { percent: 20 })}`, panel())).toHaveLength(1);
   });
 });
@@ -118,19 +119,23 @@ describe("new starts wait for the reset (new_starts: BLOCKED_UNTIL_RESET)", () =
     await openPath(PATHS.smr);
     const time = formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     expect(time).toMatch(/^\d{2}:\d{2}$/u);
-    const button = panel().querySelector<HTMLButtonElement>(".v4PanelDigBtn")!;
+    const button = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
     expect(button.textContent).toBe(`${CATALOG["v4.panel.dig"]} · ${word("v4.dig.after", { time })}`);
     expect(button.getAttribute("aria-disabled")).toBe("true");
-    const reason = panel().querySelector<HTMLElement>(".v4DigWaitLine")!;
+    const reason = panel().querySelector<HTMLElement>(".m4DigWaitLine")!;
     expect(reason.textContent).toBe(word("v4.dig.quotaDayUsed", { time }));
     expect(button.getAttribute("aria-describedby")).toBe(reason.id);
     // The same reset is not said twice beside the button, and no share or period shows while digs wait.
     expect(panel().textContent).not.toContain(word("v4.money.startsWait.PERSON_DAY", { time }));
-    expect(panel().querySelector(".v4DigPeriod")).toBeNull();
+    expect(panel().querySelector(".m4DigPeriod")).toBeNull();
+    // The redesign splits the button's words: "Dig here" on it, its reset time beside it (said once to screen readers, by
+    // the button).
+    expect(panel().querySelector(".m4DigAfter")?.textContent).toBe(word("v4.dig.after", { time }));
+    expect(panel().querySelector(".m4DigAfter")?.getAttribute("aria-hidden")).toBe("true");
     await click(button);
     await advance(DIG_UNDO_MS + 1_000);
     expect(harness.submit).not.toHaveBeenCalled();
-    expect(page().querySelectorAll(".v4Undo")).toHaveLength(0);
+    expect(page().querySelectorAll(".m4Undo")).toHaveLength(0);
     expect(reportLinks().length).toBeGreaterThan(0);
   });
 
@@ -138,14 +143,14 @@ describe("new starts wait for the reset (new_starts: BLOCKED_UNTIL_RESET)", () =
     harness.room = room({ room: "FULL", scope: "PERSON_DAY", resets_at: RESET, new_starts: "BLOCKED_UNTIL_RESET" });
     await mountMap();
     await expandBranch(PATHS.renew);
-    await click(branch(PATHS.renew).querySelector<HTMLButtonElement>(".v4MapLeafOpen .v4MapOpenMain")!);
-    expect(panel().classList.contains("v4Panel-open")).toBe(true);
+    await click(branch(PATHS.renew).querySelector<HTMLButtonElement>(".m4MapLeafOpen .m4MapOpenMain")!);
+    expect(panel().classList.contains("m4Panel-open")).toBe(true);
     const add = buttonNamed(CATALOG["v4.dig.addToTray"]!, panel());
     await click(add);
     expect(tray()).not.toBeNull();
     expect(buttonsNamed(CATALOG["v4.dig.addToTray"]!, panel())).toHaveLength(0);
     // ACCESS-5: the pressed button went, so focus stays at the dig button in the same place, never on the page's body.
-    expect(document.activeElement).toBe(panel().querySelector(".v4PanelDigBtn"));
+    expect(document.activeElement).toBe(panel().querySelector(".m4PanelDigBtn"));
     // The tray's one button waits too, with the reset time on it.
     const time = formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const trayDig = buttonNamed(`${CATALOG["v4.dig.yourPicks.one"]} · ${word("v4.dig.after", { time })}`, tray()!);
@@ -169,8 +174,8 @@ describe("new starts wait for the reset (new_starts: BLOCKED_UNTIL_RESET)", () =
     harness.room = room({ room: "FULL", scope: "PERSON_DAY", resets_at: RESET, new_starts: "BLOCKED_UNTIL_RESET" });
     await mountMap();
     await expandBranch(PATHS.renew);
-    await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".v4MapLeafSuggestion input[type=checkbox]")!);
-    expect(panel().classList.contains("v4Panel-root")).toBe(true);
+    await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")!);
+    expect(panel().classList.contains("m4Panel-root")).toBe(true);
     const time = formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     expect(panel().textContent).not.toContain(word("v4.dig.quotaDayUsed", { time }));
     const trayDig = [...tray()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.getAttribute("aria-disabled") === "true")!;
@@ -189,7 +194,7 @@ describe("new starts wait for the reset (new_starts: BLOCKED_UNTIL_RESET)", () =
     const date = formatDate("en", NEXT_MONTH, { day: "numeric", month: "long" });
     expect(panel().textContent).toContain(word("v4.money.startsWait.PERSON_MONTH", { date }));
     expect(CATALOG["v4.money.startsWait.PERSON_MONTH"]).toContain("You can still write your report.");
-    expect(panel().querySelector(".v4PanelDigBtn")?.textContent).toBe(`${CATALOG["v4.panel.dig"]} · ${word("v4.dig.on", { date })}`);
+    expect(panel().querySelector(".m4PanelDigBtn")?.textContent).toBe(`${CATALOG["v4.panel.dig"]} · ${word("v4.dig.on", { date })}`);
   });
 
   it("public-f24: a full person window reads the same V4 line under the older server switch (no new_starts)", async () => {
@@ -197,8 +202,8 @@ describe("new starts wait for the reset (new_starts: BLOCKED_UNTIL_RESET)", () =
     await mountMap();
     await openPath(PATHS.smr);
     const time = formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    expect(panel().querySelector(".v4DigWaitLine")?.textContent).toBe(word("v4.dig.quotaDayUsed", { time }));
-    expect(panel().querySelector(".v4PanelDigBtn")?.getAttribute("aria-disabled")).toBe("true");
+    expect(panel().querySelector(".m4DigWaitLine")?.textContent).toBe(word("v4.dig.quotaDayUsed", { time }));
+    expect(panel().querySelector(".m4PanelDigBtn")?.getAttribute("aria-disabled")).toBe("true");
   });
 });
 
@@ -210,7 +215,7 @@ describe("the borrowed notice in the usage area", () => {
       { scope: "PERSON_DAY", run_ref: "run-c", percent: 3, next_window_starts_at: RESET }
     ];
     await mountMap();
-    const notes = [...page().querySelectorAll(".v4DebRailUsageNote")].map((note) => note.textContent);
+    const notes = [...page().querySelectorAll(".m4DebRailUsageNote")].map((note) => note.textContent);
     expect(notes).toEqual([
       word("v4.money.borrowed.PERSON_DAY", { percent: 7 }),
       word("v4.money.borrowed.PERSON_WEEK", { percent: 2 })
@@ -219,7 +224,7 @@ describe("the borrowed notice in the usage area", () => {
 
   it("shows nothing when nothing was borrowed", async () => {
     await mountMap();
-    expect(page().querySelector(".v4DebRailUsage")).toBeNull();
+    expect(page().querySelector(".m4DebRailUsage")).toBeNull();
   });
 });
 
@@ -241,13 +246,13 @@ describe("a debate paused at the month wall", () => {
     expect(text()).not.toContain("This takes a while. You can leave this page. Your question will be under “My questions”.");
     expect(buttonsNamed(CATALOG["v4.money.continue"]!)).toEqual([]);
     expect(page().querySelector(".v4DebPulse")).toBeNull();
-    expect(page().querySelector(".v4PauseDot")).not.toBeNull();
+    expect(page().querySelector(".m4PauseDot")).not.toBeNull();
     // The greyed button, in the place Continue takes: focusable (never natively disabled), and named by the visible reason.
     const early = buttonNamed(word("v4.pause.continuesOn", { date: day }));
-    expect(early.closest(".v4Pause")).not.toBeNull();
+    expect(early.closest(".m4Pause")).not.toBeNull();
     expect(early.disabled).toBe(false);
     expect(early.getAttribute("aria-disabled")).toBe("true");
-    expect(early.classList.contains("v4DigWaiting")).toBe(true);
+    expect(early.classList.contains("m4DigWaiting")).toBe(true);
     const reason = document.getElementById(early.getAttribute("aria-describedby")!)!;
     expect(reason.textContent).toBe(word("v4.money.paused", { date }));
     expect(reason.classList.contains("v4Highlight")).toBe(false);
@@ -261,8 +266,8 @@ describe("a debate paused at the month wall", () => {
     expect(document.activeElement).toBe(early);
     // ask-f6 with the owner's 5 Nov answer 12 B: the classic view is in the header's account menu only (the page's own wiring,
     // Task 76j), so this card draws none. Merge with the start step (6 Nov): its page shows the pause in the first card of the
-    // map's step (V4RunRoot in .v4DebFirstCard), not in the old paused screen's card (since removed).
-    const card = page().querySelector(".v4DebFirstCard");
+    // map's step (V4RunRoot in .m4DebFirstCard), not in the old paused screen's card (since removed).
+    const card = page().querySelector(".m4DebFirstCard");
     expect(card).not.toBeNull();
     const classic = [...page().querySelectorAll("a")].filter((link) => link.textContent === CATALOG["v4.common.classicView"]);
     expect(classic).toEqual([]);
@@ -273,7 +278,7 @@ describe("a debate paused at the month wall", () => {
     harness.run = paused(runId, false);
     await mountMap(375, runId);
     const sentence = word("v4.money.paused", { date: formatDate("en", NEXT_MONTH, { day: "numeric", month: "long" }) });
-    expect(page().querySelector(".v4DebFirstCard")).not.toBeNull();
+    expect(page().querySelector(".m4DebFirstCard")).not.toBeNull();
     expect(text().split(sentence).length - 1).toBe(1);
   });
 
@@ -298,8 +303,8 @@ describe("a debate paused at the month wall", () => {
     harness.run = { ...paused(runId, true), month_pause: undefined } as typeof harness.run;
     await advance(5_000);
     await settle(10);
-    expect(page().querySelector(".v4Pause")).toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4DebProgress .v4DebStatusQuestion"));
+    expect(page().querySelector(".m4Pause")).toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4DebProgress .m4DebStatusQuestion"));
   });
 
   it("a Continue the server still refuses as too early says from when, and nothing changed", async () => {
@@ -325,22 +330,22 @@ describe("a debate paused at the month wall", () => {
     const runId = crypto.randomUUID();
     harness.run = paused(runId, false);
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4Pause.v4Highlight")).toBeNull();
+    expect(page().querySelector(".m4Pause.v4Highlight")).toBeNull();
     // The owner's answers of 5 Nov (question 19 A): the greyed button is the one that becomes the live Continue on the day,
     // so focus on it is never lost.
-    const early = page().querySelector<HTMLButtonElement>(".v4Pause button")!;
+    const early = page().querySelector<HTMLButtonElement>(".m4Pause button")!;
     early.focus();
     harness.run = paused(runId, true);
     await advance(5_000);
     expect(text()).toContain(CATALOG["v4.money.pausedReady"]);
-    expect(page().querySelector(".v4Pause.v4Highlight")).not.toBeNull();
+    expect(page().querySelector(".m4Pause.v4Highlight")).not.toBeNull();
     const live = buttonNamed(CATALOG["v4.money.continue"]!);
     expect(live).toBe(early);
     expect(document.activeElement).toBe(live);
     expect(live.getAttribute("aria-disabled")).toBeNull();
-    expect(live.classList.contains("v4DigWaiting")).toBe(false);
+    expect(live.classList.contains("m4DigWaiting")).toBe(false);
     await advance(1_000);
-    expect(page().querySelector(".v4Pause.v4Highlight")).toBeNull();
+    expect(page().querySelector(".m4Pause.v4Highlight")).toBeNull();
   });
 });
 

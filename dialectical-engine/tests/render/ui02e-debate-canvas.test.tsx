@@ -8,10 +8,10 @@ import {
 import type { DebateNode } from "../../apps/ui/lib/types.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import debateViewsEnglish from "../../apps/ui/messages/en/debateViews.json" with { type: "json" };
-import { tPlural } from "../../apps/ui/lib/i18n/translate.js";
 
 const noop = () => {};
-const IDENTITY = "OpenAI · GPT · gpt-5";
+// The redesign names a point's maker as the house and the exact model id (build/app/screens/15-classic.js).
+const IDENTITY = "OpenAI gpt-5";
 
 function renderedCanvas(): string {
   const answer = buildFairShapedAnswer();
@@ -105,66 +105,39 @@ function renderedCanvasWithIndependence(): string {
 }
 
 describe("UI-02e renders the real DebateCanvas gate surface", () => {
-  it("shows recorded evidence sourcing breadth on the card, and nothing when there is none", () => {
-    // PROPERTY: when a node records distinct evidence source-domain/method
-    // pairs, the card says how many, and the accessible name carries the
-    // honest caveat that this measures sourcing BREADTH and not accuracy.
-    // 2b670d30 deleted this render site outright; the helper
-    // (lib/scoringFormat.ts:120 formatIndependencePill), the node field and
-    // the wording all survived, so nothing named the loss and nothing failed.
+  it("shows no numbers about the debate on a card: no sources count, no score badges", () => {
+    // The redesign (28 Nov 2026, 15-classic): a point says its side, who made it and what the second opinion was.
+    // Sourcing breadth, BASE and FINAL stay in the record (the drawer, the export); none reaches the Tree.
     const html = renderedCanvasWithIndependence();
-
-    expect(html).toContain("sources: 2 distinct");
-    expect(html).toContain("2 distinct source-domain/method pairs");
-    expect(html).toContain("not verified accuracy or training-corpus independence");
-    // Exactly one card shows a pill: the zero-count node carries a record but
-    // no sources, and must stay silent rather than print "sources: 0 distinct".
-    expect(html.match(/sources: \d+ distinct/g)).toHaveLength(1);
-    expect(html).not.toContain("sources: 0");
-    // A card with no independence record at all is silent too.
-    expect(renderedCanvas()).not.toContain("sources:");
+    expect(html).not.toContain("sources:");
+    expect(html).not.toContain("distinct source-domain/method pairs");
+    expect(renderedCanvas()).not.toMatch(/BASE \d+%|FINAL \d+%|NO SCORE/);
+    expect(renderedCanvas()).not.toContain('data-v3-score="');
   });
 
-
-  it("DR-184 T28 renders the immutable four-term standing census in the sticky control", () => {
+  it("draws no census of the tree: the redesign counts nothing about a debate", () => {
     const html = renderedCanvas();
-    expect(html).toContain([
-      tPlural(debateViewsEnglish, "debateViews.claimCount", 3, "en", { count: 3 }),
-      debateViewsEnglish["debateViews.across"],
-      tPlural(debateViewsEnglish, "debateViews.levelCount", 1, "en", { count: 1 }),
-      "·",
-      tPlural(debateViewsEnglish, "debateViews.judgedCount", 1, "en", { count: 1 }),
-      "·",
-      tPlural(debateViewsEnglish, "debateViews.standingCount", 1, "en", { count: 1 }),
-      "·",
-      tPlural(debateViewsEnglish, "debateViews.setAsideCount", 1, "en", { count: 1 })
-    ].join(" "));
+    expect(html).not.toContain(debateViewsEnglish["debateViews.across"]);
+    expect(html).not.toContain("judged");
+    expect(html).not.toContain("standing on");
   });
+
   it("pins maker identity at both the empty-state and contentful-card call sites", () => {
     const html = renderedCanvas();
 
-    expect(html.match(new RegExp(IDENTITY, "g"))).toHaveLength(2);
+    expect(html.match(new RegExp(`>${IDENTITY}<`, "g"))).toHaveLength(2);
     expect(html.match(/data-maker="OpenAI"/g)).toHaveLength(2);
     expect(html).toContain(debateViewsEnglish["debateViews.noStrongArgument"]);
     expect(html).toContain("No strong argument found.");
     expect(html).toContain("The position claim under test.");
   });
 
-  it("pins V3 score badges as rendered percentage text", () => {
-    const html = renderedCanvas();
-
-    expect(html).toContain("BASE 62%");
-    expect(html).toContain("FINAL 41%");
-    expect(html).toContain('data-v3-score="base_score"');
-    expect(html).toContain('data-v3-score="final_strength"');
-  });
-
-  it("keeps typed maker and score absence visible instead of collapsing to silence", () => {
+  it("keeps typed maker absence visible instead of collapsing to silence", () => {
     const card = renderedCard(renderedCanvas(), "node:typed-absence");
 
-    expect(card.match(/>House unavailable<\/span>/g)).toHaveLength(2);
+    expect(card.match(/>House unavailable<\/span>/g)).toHaveLength(1);
     expect(card).toContain('aria-label="No recorded house is available for this argument."');
-    expect(card).toContain("NO SCORE");
-    expect(card).toContain("V3 has no recorded score for it.");
+    // With no completed review the card says so, and names no checking model.
+    expect(card).toContain(debateViewsEnglish["debateViews.noSecondOpinionYet"]);
   });
 });

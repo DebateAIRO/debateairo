@@ -249,7 +249,7 @@ async function mount(): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   watcher?.disconnect();
-  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".v4AskHeldRow").length ?? 0; });
+  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".a4AskHeldRow").length ?? 0; });
   watcher.observe(host, { childList: true, subtree: true });
   root = createRoot(host);
   await act(async () => root!.render(
@@ -294,16 +294,16 @@ async function browserBack(): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskQuestion textarea")!;
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.startsWith(SAVED));
 const callNames = (calls: readonly NetCall[]): string[] => calls.map((call) => `${call.method} ${call.path}`);
-const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".v4NotStarted")!)!;
+const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".a4NotStarted")!)!;
 function noAiCall(): void {
   expect(server.clarified).toEqual([]);
   expect(server.lists).toEqual([]);
@@ -313,7 +313,7 @@ function noAiCall(): void {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -321,16 +321,16 @@ async function removePath(n: number): Promise<void> {
 /** The page opened, then Pick up pressed on the one saved question. */
 async function pickedUp(): Promise<void> {
   await mount();
-  expect(host!.querySelector(".v4NotStarted")).not.toBeNull();
+  expect(host!.querySelector(".a4NotStarted")).not.toBeNull();
   await click(pickUp());
 }
 
 const SHOW_AGAIN = CATALOG["v4.ask.consentShowAgain"]!;
 const DECLINE = HOME["home.sensitiveConsent.decline"]!;
 const consentScreen = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-dialog="sensitive-data-consent"]');
-const declineButton = (): HTMLButtonElement => consentScreen()!.querySelector<HTMLButtonElement>(".sensitiveConsentDecline")!;
-const showAgain = (): HTMLButtonElement | undefined => host!.querySelector(".v4AskDeclined") === null ? undefined
-  : buttonNamed(SHOW_AGAIN, host!.querySelector(".v4AskDeclined")!);
+const declineButton = (): HTMLButtonElement => consentScreen()!.querySelector<HTMLButtonElement>('[data-part="decline"]')!;
+const showAgain = (): HTMLButtonElement | undefined => host!.querySelector(".a4AskDeclined") === null ? undefined
+  : buttonNamed(SHOW_AGAIN, host!.querySelector(".a4AskDeclined")!);
 
 describe("A2: step 2's declined line stays until consent is given", () => {
   it("after Pick up: Start, I don't agree, Show it again, I don't agree: focus is back on Show it again", async () => {
@@ -362,9 +362,9 @@ describe("A2: step 2's declined line stays until consent is given", () => {
     await press(startButton());
     await press(declineButton());
     await press(showAgain()!);
-    await press(consentScreen()!.querySelector<HTMLButtonElement>(".policyPrimary")!);
+    await press(consentScreen()!.querySelector<HTMLButtonElement>('[data-part="agree"]')!);
     expect(consentScreen()).toBeNull();
-    expect(host!.querySelector(".v4AskDeclined")).toBeNull();
+    expect(host!.querySelector(".a4AskDeclined")).toBeNull();
     expect(server.createDebate).toHaveBeenCalledTimes(1);
   });
 });

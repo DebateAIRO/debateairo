@@ -98,37 +98,37 @@ afterEach(async () => {
 describe("the map page across a breakpoint (V4B-M4)", () => {
   it("the first look at a narrow window moves no focus (the layout is read once mounted)", async () => {
     await mountAt(800);
-    expect(document.querySelector(".v4DebMapCol .v4Out [data-row]"), "the outline is drawn").not.toBeNull();
+    expect(document.querySelector(".m4DebMapCol .m4Out [data-row]"), "the outline is drawn").not.toBeNull();
     expect(document.activeElement).toBe(document.body);
   });
 
   it("a card focused on the wide map: at the tablet's width focus is on that same item in the outline", async () => {
     const page = await mountAt(1600);
-    const card = page.querySelector<HTMLElement>(".v4DebMapCol [data-row^='path:']")!;
+    const card = page.querySelector<HTMLElement>(".m4DebMapCol [data-row^='path:']")!;
     const id = rowId(card);
     expect(id, "a path card on the tree").toBeTruthy();
     focusByKeyboard(card);
     await resize(800);
-    expect(page.querySelector(".v4DebMapCol .v4MapBranch"), "the tree is gone").toBeNull();
+    expect(page.querySelector(".m4DebMapCol .m4MapBranch"), "the tree is gone").toBeNull();
     const focused = document.activeElement;
-    expect(focused?.closest(".v4DebMapCol"), "focus is in the outline").not.toBeNull();
+    expect(focused?.closest(".m4DebMapCol"), "focus is in the outline").not.toBeNull();
     expect(rowId(focused)).toBe(id);
   });
 
   it("the question's card focused at the tablet's width: back on the wide map, focus is on the question's card", async () => {
     const page = await mountAt(800);
-    const root = page.querySelector<HTMLElement>(".v4DebMapCol [data-row^='root']")!;
+    const root = page.querySelector<HTMLElement>(".m4DebMapCol [data-row^='root']")!;
     focusByKeyboard(root);
     await resize(1600);
-    expect(document.activeElement).toBe(page.querySelector(".v4DebMapCol .v4MapRoot"));
+    expect(document.activeElement).toBe(page.querySelector(".m4DebMapCol .m4MapRoot"));
   });
 
   it("to the phone, which has no map in the page: focus is on the panel's heading", async () => {
     const page = await mountAt(1600);
-    focusByKeyboard(page.querySelector<HTMLElement>(".v4DebMapCol [data-row^='path:']")!);
+    focusByKeyboard(page.querySelector<HTMLElement>(".m4DebMapCol [data-row^='path:']")!);
     await resize(375);
-    expect(page.querySelector(".v4DebMapCol")).toBeNull();
-    expect(document.activeElement?.closest(".v4DebPanelCol"), "focus is in the panel").not.toBeNull();
+    expect(page.querySelector(".m4DebMapCol")).toBeNull();
+    expect(document.activeElement?.closest(".m4DebPanelCol"), "focus is in the panel").not.toBeNull();
     expect(document.activeElement?.matches("h1, h2, h3, [tabindex='-1']")).toBe(true);
   });
 
@@ -152,7 +152,7 @@ describe("the map page across a breakpoint (V4B-M4)", () => {
   // without the "nothing holds focus" check the rule would send it to the map's open card.
   it("focus on a panel control that survives the change stays on it", async () => {
     const page = await mountAt(1600);
-    const panelRow = page.querySelector<HTMLElement>(".v4DebPanelCol .v4PanelRowBtn")!;
+    const panelRow = page.querySelector<HTMLElement>(".m4DebPanelCol .m4PanelRowBtn")!;
     expect(panelRow, "the panel draws a row button").not.toBeNull();
     focusByKeyboard(panelRow);
     await resize(1280);

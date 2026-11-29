@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type JSX, type ReactNode } from "react";
 import { contractClient } from "@/lib/api";
 import { ContractHttpError } from "@debateai/contract";
 import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState } from "@debateai/contract";
@@ -11,7 +11,9 @@ import {useChromeI18n} from '@/lib/i18n/I18nProvider';
 import type {ConfirmedSecurityAction} from '@/lib/securityConfirmation';
 import publicEnglish from "@/messages/en/public.json";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
+import { AgreeBox, PublicationReviewPanel, TwoStep, splitAtDash, splitFirstSentence, warningParts } from "@/components/PublicationReviewPanel";
+import { useDialogSurface } from "@/components/dialogSurface";
+import { Facts, Note, State, Tile, cx, type IconName, type TileKind } from "@/components/ui/kit";
 
 type Visibility = Readonly<{
   state: "PRIVATE" | "PUBLISHED";
@@ -25,12 +27,43 @@ type PublicationControlClient=Pick<ContractClient,
   "readRunVisibility"|"readPublicationReview"|"requestPublicationReview"|"publishRun"|"deletePrivateDebate"
 > & SecurityConfirmationClient;
 
-export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,client=contractClient,catalog=publicEnglish }: {
+/** "Private — only your account can read this debate." as the design draws it: a bold "Private:" and the rest. */
+function StatusLine({ text }: { text: string }): JSX.Element {
+  const parts = splitAtDash(text);
+  return parts === null ? <p>{text}</p> : <p><span className="b">{parts[0]}:</span> {parts[1]}</p>;
+}
+
+/** The delete form as the design's dialog (ClassicDelete): calm, with a red mark, over a dim. Escape is its Cancel, and
+ *  focus goes back to "Delete private debate…" when it closes. */
+function DeleteDialog({ titleId, onClose, children }: { titleId: string; onClose: () => void; children: ReactNode }): JSX.Element {
+  const dialog = useDialogSurface<HTMLDivElement>(onClose);
+  return (
+    <div className="scrim cl-delScrim">
+      <div ref={dialog} tabIndex={-1} className="dlg cl-delDlg" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The Visibility card (design build/app/screens/15-classic.js, `vis`): publishing on the left, deleting apart on the
+ * right. At rest it is a plain panel; while a publishing matter is open (the form, the ask for approval, the review, a
+ * refusal) it is what the person is dealing with, so it takes the crest and the two lights. It closes the page as a
+ * normal section: it is no longer pinned to the window's foot.
+ */
+export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,client=contractClient,catalog=publicEnglish,freePlanNotice=null }: {
   readonly runId:string;
   readonly onPrivateDeletion?:(status:PrivateDeletionStatus)=>void;
   readonly onRemovedByCheck?:()=>void;
   readonly client?:PublicationControlClient;
   readonly catalog?:MessageCatalog;
+  /**
+   * The Free-plan line ("On the Free plan your question and its debate are public. Don't include personal details.",
+   * `newDebate.freePublicNotice` in the reader's language), for a page that knows the owner is on the Free plan. A
+   * published debate shows it under "Open the public version" (design ClassicVisPublic); null shows nothing.
+   */
+  readonly freePlanNotice?:string|null;
 }) {
   const [visibility, setVisibility] = useState<Visibility | null>(null);
   const [review, setReview] = useState<PublicationReviewState | null | undefined>(undefined);
@@ -38,26 +71,27 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
   const {locale}=useChromeI18n(),authCatalog=useSelectedAuthCatalog(locale),[confirming,setConfirming]=useState<"publication"|"delete"|null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  // The card's one-line answer and what it is: an error is red, a request to act orange, the rest blue.
+  const [message, setMessage] = useState<Readonly<{ kind: "bad" | "ask" | "tell"; text: string }> | null>(null);
   const [statement, setStatement] = useState<PublicationRefusalStatement | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
   const [deleted, setDeleted] = useState(false);
-  // Every finished action bumps this, so the card can bring its answer into view (ui-B1): the card is height-capped and
-  // scrolls (globals.css, D-S02-24), and the owner scrolled it down to reach the button that produced the answer.
-  const [answered, setAnswered] = useState(0);
   const cardRef = useRef<HTMLElement>(null);
-  // Every control here swaps itself out (Publish… → its form → the public status, Delete… → its form, the security check's
-  // Cancel): after the swap, focus moves to what `focusNext` names, else to the card's heading — never to <body>.
+  // Every control here swaps itself out (Publish… → its form → the public status, Delete… → its dialog, the security
+  // check's Cancel): after the swap, focus moves to what `focusNext` names, else to the card's heading (the dialog's
+  // title while the delete dialog is open) — never to <body>.
   const heading = useRef<HTMLHeadingElement>(null);
+  const dialogHeading = useRef<HTMLHeadingElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const acknowledge = useRef<HTMLInputElement>(null);
   const deleteToggle = useRef<HTMLButtonElement>(null);
   const deleteAcknowledge = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const focusNext = useRef<(() => HTMLElement | null) | null>(null);
+  const dialogTitleId = useId();
   // The heading turns into a focus target (tabIndex -1) only once focus has to land on it, as AuthShell's
   // focusTitle does, so the card's first render stays as it was.
   const [headingFocus, setHeadingFocus] = useState(0);
@@ -70,50 +104,26 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
     else setHeadingFocus((count) => count + 1);
   });
   useEffect(() => {
-    if (headingFocus) heading.current?.focus();
+    if (headingFocus) (deleteOpen ? dialogHeading : heading).current?.focus();
+  // Only a new request for the heading moves focus; the dialog opening or closing does not.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [headingFocus]);
+  function say(text: string, kind: "bad" | "ask" | "tell"): void {
+    setMessage({ kind, text });
+  }
   function rememberOpener(): void {
     const focused = document.activeElement;
     opener.current = focused instanceof HTMLElement ? focused : null;
   }
-  // Keyboard audit 2026-11-12: the security check opens at the end of the card, past the form's Cancel and past
-  // "Delete private debate…", and the card scrolls. Focus goes to the check itself (a named region) when it opens, so it
-  // is read out and in view, and the next Tab is its first method.
+  // Keyboard audit 2026-11-12: the security check opens under the form, past its buttons. Focus goes to the check
+  // itself (a named region) when it opens, so it is read out and in view, and the next Tab is its first method.
   const securityCheck = (): HTMLElement | null => cardRef.current?.querySelector<HTMLElement>(".authSecurityConfirmation") ?? null;
-
-  useLayoutEffect(() => {
-    const card = cardRef.current;
-    const answer = card?.querySelector<HTMLElement>(':scope > [role="status"]');
-    if (answered === 0 || !card || !answer) return;
-    // Put the answer's top at the top of the card's visible box, whatever the owner's scroll position and whatever
-    // the browser's scroll anchoring did when the answer was inserted above the controls.
-    // The card's own window, not a global: the component also mounts where only window/document are installed.
-    const paddingTop = Number.parseFloat(card.ownerDocument.defaultView?.getComputedStyle(card).paddingTop ?? "") || 0;
-    card.scrollTop += answer.getBoundingClientRect().top - (card.getBoundingClientRect().top + card.clientTop + paddingTop);
-  }, [answered]);
-
-  // Keyboard audit round 4 (C8): on a phone and in a short window the page scrolls under this card, which sticks to the
-  // window's foot. The card says how tall it really is (globals.css keeps that much of the window clear when it scrolls a
-  // focused control into view); Chrome draws it at its least height, another browser may draw it taller.
-  useEffect(() => {
-    const card = cardRef.current;
-    if (card === null) return;
-    const root = card.ownerDocument.documentElement;
-    const set = (): void => root.style.setProperty("--visibility-card-room", `${Math.ceil(card.getBoundingClientRect().height)}px`);
-    set();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(set) : null;
-    observer?.observe(card);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty("--visibility-card-room");
-    };
-  }, [deleted]);
 
   useEffect(() => {
     let active = true;
     void client.readRunVisibility(runId)
       .then((next) => { if (active) setVisibility(next); })
-      .catch(() => { if (active) setMessage(t(catalog, "public.publication.statusUnavailable")); });
+      .catch(() => { if (active) setMessage({ kind: "bad", text: t(catalog, "public.publication.statusUnavailable") }); });
     return () => { active = false; };
   }, [catalog,client,runId]);
 
@@ -144,7 +154,7 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
       setConfirming(null);
       setAcknowledged(false);
       focusNext.current = () => toggle.current;
-      setMessage(t(catalog, "public.publication.publishedSuccess"));
+      say(t(catalog, "public.publication.publishedSuccess"), "tell");
     } catch (failure) {
       // Keyboard audit 2026-11-12: the refusal shows at the top of the card, while the check below has emptied itself:
       // focus goes to the card's heading, the answer just under it (the removed-by-check notice takes focus itself).
@@ -152,21 +162,20 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
       if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_REMOVED_BY_CHECK") {
         onRemovedByCheck?.();
       } else if (failure instanceof ContractHttpError && failure.serverCode === "PUBLICATION_APPROVAL_REQUIRED") {
-        setMessage(t(catalog, "public.publication.approvalRequired"));
+        say(t(catalog, "public.publication.approvalRequired"), "ask");
       } else if (failure instanceof ContractHttpError && failure.statement !== null) {
         setStatement(failure.statement);
       } else if (failure instanceof ContractHttpError && failure.serverCode === "PUBLICATION_CHECK_UNAVAILABLE") {
-        setMessage(t(catalog, "public.publication.contentCheck.unavailable"));
+        say(t(catalog, "public.publication.contentCheck.unavailable"), "bad");
       } else if (failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500) {
-        setMessage(t(catalog, "public.publication.changeUnauthorized"));
+        say(t(catalog, "public.publication.changeUnauthorized"), "bad");
       } else {
         // A 5xx, no answer, an unreadable answer or a step-up without a grant: the server did not refuse the
         // credentials, and whether the change happened is unknown — never the wrong-password sentence (sd-N4).
-        setMessage(t(catalog, "public.publication.statusUnavailable"));
+        say(t(catalog, "public.publication.statusUnavailable"), "bad");
       }
     } finally {
       setBusy(false);
-      setAnswered((count) => count + 1);
     }
   }
 
@@ -191,152 +200,227 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
       setDeleted(status === "CLEANED");
       setDeletePending(status === "PENDING");
       onPrivateDeletion?.(status);
-      setMessage(status === "CLEANED"
+      say(status === "CLEANED"
         ? t(catalog, "public.publication.deletedCleaned")
-        : t(catalog, "public.publication.deletionPending"));
+        : t(catalog, "public.publication.deletionPending"), "tell");
     } catch (failure) {
-      focusNext.current = () => null; // the heading, its refusal line just under it (as a refused publish)
+      focusNext.current = () => null; // the dialog's title, its refusal line just under it
       if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_MUST_BE_PRIVATE") {
-        setMessage(t(catalog, "public.publication.mustBePrivate"));
+        say(t(catalog, "public.publication.mustBePrivate"), "tell");
       } else if (failure instanceof ContractHttpError && failure.serverCode === "LEGACY_CONTENT_RETAINED") {
-        setMessage(t(catalog, "public.publication.legacyRetained"));
+        say(t(catalog, "public.publication.legacyRetained"), "bad");
       } else {
-        setMessage(t(catalog, "public.publication.deletionUnauthorized"));
+        say(t(catalog, "public.publication.deletionUnauthorized"), "bad");
       }
     } finally {
       setBusy(false);
-      setAnswered((count) => count + 1);
     }
   }
 
   function proofFailure(failure:unknown) {
-    if(confirming==='delete')setMessage(t(catalog,"public.publication.deletionUnauthorized"));
-    else if(failure instanceof ContractHttpError&&failure.status>=400&&failure.status<500)setMessage(t(catalog,"public.publication.changeUnauthorized"));
-    else setMessage(t(catalog,"public.publication.statusUnavailable"));
-    setAnswered(count=>count+1);
+    if(confirming==='delete')say(t(catalog, "public.publication.deletionUnauthorized"), "bad");
+    else if(failure instanceof ContractHttpError&&failure.status>=400&&failure.status<500)say(t(catalog, "public.publication.changeUnauthorized"), "bad");
+    else say(t(catalog, "public.publication.statusUnavailable"), "bad");
+  }
+  function closeDelete(): void {
+    if (busy) return;
+    setDeleteOpen(false);
+    setConfirming(null);
+    setMessage(null);
+    focusNext.current = () => deleteToggle.current;
   }
   const pendingReview = review?.flagged === true && review.state !== "APPROVED" ? review : null;
   // Security review F2: a dig is never published, so it is offered neither Publish… nor the review a flagged debate asks for before it; the
   // server refuses one anyway (409 DIG_NOT_PUBLISHABLE). Deleting it stays.
   const publishable = visibility !== null && visibility.dig !== true;
-
+  // A publishing matter is open: the card is what the screen is about, so it takes the crest and the two lights.
+  const live = publishable && visibility.state === "PRIVATE" && (action !== null || statement !== null || pendingReview !== null);
 
   if (deleted) {
     return (
-      <section className="card" aria-label={t(catalog, "public.publication.deletedAria")}>
-        <h2 ref={heading} tabIndex={headingFocus ? -1 : undefined}>{t(catalog, "public.publication.privateDeletedHeading")}</h2>
-        <p role="status">{t(catalog, "public.publication.tombstone")}</p>
+      <section className="panel lg cl-vis" aria-label={t(catalog, "public.publication.deletedAria")}>
+        <div className="row g16 nowrap top">
+          <Tile icon="trash" kind="done" />
+          <div className="stack g4 grow">
+            <h2 className="h-sec" ref={heading} tabIndex={headingFocus ? -1 : undefined}>{t(catalog, "public.publication.privateDeletedHeading")}</h2>
+            <p className="t2" role="status">{t(catalog, "public.publication.tombstone")}</p>
+          </div>
+        </div>
       </section>
     );
   }
 
-  return (
-    <section ref={cardRef} className="card publicationControl" data-support-primary-control aria-label={t(catalog, "public.publication.controlsAria")}>
-      <h2 ref={heading} tabIndex={headingFocus ? -1 : undefined}>{t(catalog, "public.publication.visibility")}</h2>
-      <p>
-        {visibility === null
-          ? t(catalog, "public.publication.checking")
-          : visibility.state === "PRIVATE"
-            ? t(catalog, "public.publication.privateStatus")
-            : t(catalog, "public.publication.publishedStatus")}
-      </p>
-      {visibility?.state === "PUBLISHED" && visibility.public_ref !== null ? (
-        <p><Link href={`/public/debate/${visibility.public_ref}`}>{t(catalog, "public.publication.openPublicVersion")}</Link></p>
-      ) : null}
-      {/* The card's answer to the last action sits above its controls: the card is height-capped and scrolls
-          (globals.css, D-S02-24), so anything below the form and the delete section starts out of view (pt-B2). */}
-      {statement !== null ? (
-        <PublicationStatement statement={statement} catalog={catalog}/>
-      ) : message ? <p role="status">{message}</p> : null}
-      {!publishable ? null : pendingReview !== null ? <PublicationReviewPanel runId={runId} state={pendingReview} client={client} catalog={catalog} onAsked={() => setReview((current) => current === null || current === undefined ? current : { ...current, state: "UNDER_REVIEW", may_ask: false, asks_used: current.asks_used === 0 ? 1 : 2 })} /> : review === undefined || visibility?.state !== "PRIVATE" ? null : action === null ? (
-        <button
-          ref={toggle}
-          type="button"
-          className="button"
-          onClick={() => {
-            setStatement(null);
-            setDeleteOpen(false);
-            setConfirming(null);
-            setAction("PUBLISH");
-            focusNext.current = () => acknowledge.current;
-          }}
-        >
-          {t(catalog, "public.publication.publishEllipsis")}
+  // The card's answer to the last action. It is the card's first content after its head, before every control; while
+  // the delete dialog is open it is the dialog's, as everything outside the dialog is hidden then.
+  const answer = statement !== null
+    ? <PublicationStatement statement={statement} catalog={catalog}/>
+    : message !== null && visibility !== null
+      ? <Note kind={message.kind} role="status">{message.text}</Note>
+      : null;
+
+  const head: Readonly<{ icon: IconName; kind: TileKind; line: ReactNode }> = visibility === null
+    ? { icon: "eye", kind: "", line: message !== null
+      ? <p className="t2" role="status">{message.text}</p>
+      : <State kind="run">{t(catalog, "public.publication.checking")}</State> }
+    : visibility.state === "PRIVATE"
+      ? { icon: "lock", kind: "tell", line: <StatusLine text={t(catalog, "public.publication.privateStatus")} /> }
+      : { icon: "globe", kind: "done", line: <StatusLine text={t(catalog, "public.publication.publishedStatus")} /> };
+
+  const warning = t(catalog, "public.publication.publishWarning");
+  const warningFacts = warningParts(warning);
+  const freePlan = freePlanNotice === null ? null : splitFirstSentence(freePlanNotice);
+
+  const publishForm = (
+    <form className="stack g16" noValidate onSubmit={(event) => void submit(event)}>
+      {/* The warning, a sentence a fact: who can read it (blue), that it is for good (red, it cannot be undone), what
+          erasing the account does (blue). The source keeps t(catalog, "public.publication.publishWarning"). */}
+      <Facts items={warningFacts === null
+        ? [{ icon: "warn", kind: "bad", text: <span className="b">{warning}</span> }]
+        : [
+          { icon: "globe", text: warningFacts[0] },
+          { icon: "warn", kind: "bad", text: <span className="b">{warningFacts[1]}</span> },
+          { icon: "user", text: warningFacts[2] }
+        ]} />
+      <AgreeBox checked={acknowledged} input={
+        <input
+          ref={acknowledge}
+          className="sr"
+          type="checkbox"
+          checked={acknowledged}
+          onChange={(event) => setAcknowledged(event.target.checked)}
+          required aria-invalid="false"
+        />
+      }>{t(catalog, "public.publication.acknowledgePublish")}</AgreeBox>
+      {/* While the security check is open its own buttons act; these stay in place, out of sight, for when it closes. */}
+      <div className={cx("row g8", confirming === "publication" && "gone")}>
+        <button className="btn" disabled={!acknowledged || busy}>
+          {busy
+            ? t(catalog, "public.publication.checkingDebate")
+            : t(catalog, "public.publication.publishPublicly")}
         </button>
-      ) : (
-        <form noValidate onSubmit={(event) => void submit(event)}>
-          <p><strong>{t(catalog, "public.publication.publishWarning")}</strong></p>
-          <label>
+        <button type="button" className="btn out" disabled={busy} onClick={() => { setStatement(null); setAction(null); setConfirming(null); focusNext.current = () => toggle.current; }}>{t(catalog, "public.publication.cancel")}</button>
+      </div>
+      {busy && confirming === "publication" ? <State kind="run">{t(catalog, "public.publication.checkingDebate")}</State> : null}
+    </form>
+  );
+
+  const main = !publishable ? null : visibility.state === "PUBLISHED" ? (
+    <>
+      {visibility.public_ref !== null ? (
+        <Link className="btn out" href={`/public/debate/${visibility.public_ref}`}>{t(catalog, "public.publication.openPublicVersion")}</Link>
+      ) : null}
+      {freePlan !== null ? <Note kind="tell" title={freePlan[0]}>{freePlan[2] === "" ? undefined : freePlan[2]}</Note> : null}
+    </>
+  ) : pendingReview !== null ? (
+    <PublicationReviewPanel runId={runId} state={pendingReview} client={client} catalog={catalog} onAsked={() => setReview((current) => current === null || current === undefined ? current : { ...current, state: "UNDER_REVIEW", may_ask: false, asks_used: current.asks_used === 0 ? 1 : 2 })} />
+  ) : review === undefined ? null : action === null ? (
+    <>
+      <p className="t2 read">{warning}</p>
+      <button
+        ref={toggle}
+        type="button"
+        className="btn"
+        onClick={() => {
+          setStatement(null);
+          setDeleteOpen(false);
+          setConfirming(null);
+          setAction("PUBLISH");
+          focusNext.current = () => acknowledge.current;
+        }}
+      >
+        {t(catalog, "public.publication.publishEllipsis")}
+      </button>
+    </>
+  ) : (
+    <>
+      {publishForm}
+      {confirming==='publication'&&action?<><hr className="hr" /><TwoStep title={t(authCatalog, "auth.security.title")}><SecurityConfirmation catalog={authCatalog} client={client} authorization={{action,target_run_id:runId}} disabled={!acknowledged} onError={proofFailure} onConfirmed={publishConfirmed} onCancel={()=>{focusNext.current=()=>opener.current;setConfirming(null);}}/></TwoStep></>:null}
+    </>
+  );
+
+  const deleteDialog = deleteOpen ? (
+    <DeleteDialog titleId={dialogTitleId} onClose={closeDelete}>
+      <div className="stack g16">
+        <div className="row g16 nowrap">
+          <Tile icon="trash" kind="bad" size="lg" />
+          <h2 className="h-sec grow" id={dialogTitleId} ref={dialogHeading} tabIndex={-1}>{t(catalog, "public.publication.deleteHeading")}</h2>
+        </div>
+        {answer}
+        <p className="sm t2">{t(catalog, "public.publication.deleteExplanation")}</p>
+        <form className="stack g16" noValidate onSubmit={(event) => void deletePrivate(event)}>
+          <AgreeBox checked={deleteAcknowledged} input={
             <input
-              ref={acknowledge}
+              ref={deleteAcknowledge}
+              className="sr"
               type="checkbox"
-              checked={acknowledged}
-              onChange={(event) => setAcknowledged(event.target.checked)}
+              checked={deleteAcknowledged}
+              onChange={(event) => setDeleteAcknowledged(event.target.checked)}
               required aria-invalid="false"
             />
-            {t(catalog, "public.publication.acknowledgePublish")}
-          </label>
-          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-            <button className="button" disabled={!acknowledged || busy}>
+          }>{t(catalog, "public.publication.deleteAcknowledgement")}</AgreeBox>
+          <div className={cx("row end g8", confirming === "delete" && "gone")}>
+            <button type="button" className="btn out" disabled={busy} onClick={closeDelete}>
+              {t(catalog, "public.publication.cancel")}
+            </button>
+            <button className="btn danger" disabled={busy || !deleteAcknowledged}>
               {busy
-                ? t(catalog, "public.publication.checkingDebate")
-                : t(catalog, "public.publication.publishPublicly")}
+                ? t(catalog, "public.publication.authorizing")
+                : t(catalog, "public.publication.permanentlyDelete")}
             </button>
-            <button type="button" className="button" disabled={busy} onClick={() => { setStatement(null); setAction(null); setConfirming(null); focusNext.current = () => toggle.current; }}>{t(catalog, "public.publication.cancel")}</button>
           </div>
+          {busy && confirming === "delete" ? <State kind="run">{t(catalog, "public.publication.authorizing")}</State> : null}
         </form>
-      )}
-      {visibility?.state === "PRIVATE" ? (
-        <div style={{ marginTop: 24 }}>
-          <h3>{t(catalog, "public.publication.deleteHeading")}</h3>
-          <p>
-            {t(catalog, "public.publication.deleteExplanation")}
-          </p>
-          {!deleteOpen ? (
-            <button
-              ref={deleteToggle}
-              type="button"
-              className="button"
-              disabled={busy || deletePending}
-              onClick={() => { setStatement(null); setAction(null); setConfirming(null); setDeleteOpen(true); focusNext.current = () => deleteAcknowledge.current; }}
-            >
-              {deletePending
-                ? t(catalog, "public.publication.deletionPendingShort")
-                : t(catalog, "public.publication.deletePrivateEllipsis")}
-            </button>
-          ) : (
-            <form noValidate onSubmit={(event) => void deletePrivate(event)}>
-              <label>
-                <input
-                  ref={deleteAcknowledge}
-                  type="checkbox"
-                  checked={deleteAcknowledged}
-                  onChange={(event) => setDeleteAcknowledged(event.target.checked)}
-                  required aria-invalid="false"
-                />
-                {t(catalog, "public.publication.deleteAcknowledgement")}
-              </label>
-              <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                <button className="button" disabled={busy || !deleteAcknowledged}>
-                  {busy
-                    ? t(catalog, "public.publication.authorizing")
-                    : t(catalog, "public.publication.permanentlyDelete")}
-                </button>
-                <button type="button" className="button" disabled={busy} onClick={() => {setDeleteOpen(false);setConfirming(null);focusNext.current = () => deleteToggle.current;}}>
-                  {t(catalog, "public.publication.cancel")}
-                </button>
-              </div>
-            </form>
-          )}
+        {confirming==='delete'?<><hr className="hr" /><TwoStep title={t(authCatalog, "auth.security.title")}><SecurityConfirmation look="radios" destructive catalog={authCatalog} client={client} authorization={{action:'DELETE_PRIVATE_DEBATE',target_run_id:runId}} disabled={!deleteAcknowledged} onError={proofFailure} onConfirmed={deleteConfirmed} onCancel={()=>{focusNext.current=()=>opener.current;setConfirming(null);}}/></TwoStep></>:null}
+      </div>
+    </DeleteDialog>
+  ) : null;
+
+  const aside = visibility?.state === "PRIVATE" ? (
+    <div className="cl-del stack g12">
+      <div className="row g12 nowrap"><Tile icon="trash" kind="bad" size="sm" /><h3 className="b">{t(catalog, "public.publication.deleteHeading")}</h3></div>
+      <p className="sm t2">{t(catalog, "public.publication.deleteExplanation")}</p>
+      <button
+        ref={deleteToggle}
+        type="button"
+        className="btn danger sm"
+        disabled={busy || deletePending}
+        onClick={() => { setStatement(null); setMessage(null); setAction(null); setConfirming(null); setDeleteOpen(true); focusNext.current = () => deleteAcknowledge.current; }}
+      >
+        {deletePending
+          ? t(catalog, "public.publication.deletionPendingShort")
+          : t(catalog, "public.publication.deletePrivateEllipsis")}
+      </button>
+      {deleteDialog}
+    </div>
+  ) : visibility?.state === "PUBLISHED" ? (
+    <div className="cl-del">
+      <ul className="facts">
+        <li className="fact"><Tile icon="trash" size="sm" /><div><p className="sm">{t(catalog, "public.publication.mustBePrivate")}</p></div></li>
+      </ul>
+    </div>
+  ) : null;
+
+  return (
+    <section ref={cardRef} className={cx("panel lg cl-vis publicationControl", live && "lit crest")} data-support-primary-control aria-label={t(catalog, "public.publication.controlsAria")}>
+      <div className="stack g16">
+        <div className="row g16 nowrap">
+          <Tile icon={head.icon} kind={head.kind} />
+          <div className="stack g4 grow">
+            <h2 className="h-sec" ref={heading} tabIndex={headingFocus ? -1 : undefined}>{t(catalog, "public.publication.visibility")}</h2>
+            {head.line}
+          </div>
         </div>
-      ) : null}
-      {confirming==='publication'&&action?<SecurityConfirmation catalog={authCatalog} client={client} authorization={{action,target_run_id:runId}} disabled={!acknowledged} onError={proofFailure} onConfirmed={publishConfirmed} onCancel={()=>{focusNext.current=()=>opener.current;setConfirming(null);}}/>:null}
-      {confirming==='delete'?<SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'DELETE_PRIVATE_DEBATE',target_run_id:runId}} disabled={!deleteAcknowledged} onError={proofFailure} onConfirmed={deleteConfirmed} onCancel={()=>{focusNext.current=()=>opener.current;setConfirming(null);}}/>:null}
+        {deleteOpen ? null : answer}
+        {main}
+      </div>
+      {aside}
     </section>
   );
 }
 
-/** Shared server refusal statement for ordinary and provider-resumed publication. */
+/** Shared server refusal statement for ordinary and provider-resumed publication. Every sentence stays, in its order:
+ *  what was decided (a fact), where and on what ground (the record, ruled off), who decided and what stays unchanged
+ *  (facts), and how to challenge it (plain text). */
 export function PublicationStatement({statement,catalog}:{statement:PublicationRefusalStatement;catalog:MessageCatalog}) {
   const partLabels: Record<PublicationPartKind, string> = {
     QUESTION: t(catalog, "public.publication.contentCheck.part.question"),
@@ -347,19 +431,25 @@ export function PublicationStatement({statement,catalog}:{statement:PublicationR
   };
 
   return (
-        <div role="status">
-          <h3>{t(catalog, "public.publication.contentCheck.refusedHeading")}</h3>
-          <p>{statement.outcome === "BLOCK"
-            ? t(catalog, "public.publication.contentCheck.refusedWhatBlock")
-            : t(catalog, "public.publication.contentCheck.refusedWhatUnsure")}</p>
-          <p>{t(catalog, "public.publication.contentCheck.partsIntro")}</p>
-          <ul>{statement.parts.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
-          <p>{t(catalog, "public.publication.contentCheck.groundTerms")}</p>
-          {statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL"
-            ? <p>{t(catalog, "public.publication.contentCheck.groundIllegal")}</p> : null}
-          <p>{t(catalog, "public.publication.contentCheck.automated")}</p>
-          <p>{t(catalog, "public.publication.contentCheck.stillPrivate")}</p>
-          <p>{t(catalog, "public.publication.contentCheck.appeal")}</p>
+        <div className="stack g16" role="status">
+          <div className="stack g12">
+            <h3 className="b">{t(catalog, "public.publication.contentCheck.refusedHeading")}</h3>
+            <Facts items={[{ icon: "search", text: statement.outcome === "BLOCK"
+              ? t(catalog, "public.publication.contentCheck.refusedWhatBlock")
+              : t(catalog, "public.publication.contentCheck.refusedWhatUnsure") }]} />
+          </div>
+          <div className="cl-rec stack g8">
+            <p className="t2">{t(catalog, "public.publication.contentCheck.partsIntro")}</p>
+            <ul className="cl-parts">{statement.parts.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
+            <p>{t(catalog, "public.publication.contentCheck.groundTerms")}</p>
+            {statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL"
+              ? <p>{t(catalog, "public.publication.contentCheck.groundIllegal")}</p> : null}
+          </div>
+          <Facts items={[
+            { icon: "user", text: t(catalog, "public.publication.contentCheck.automated") },
+            { icon: "lock", text: t(catalog, "public.publication.contentCheck.stillPrivate") }
+          ]} />
+          <p className="t2 read">{t(catalog, "public.publication.contentCheck.appeal")}</p>
         </div>
   );
 }

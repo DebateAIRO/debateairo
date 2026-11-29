@@ -67,7 +67,9 @@ async function walk(directory: string, files: { path: string; text: string }[]):
   for (const entry of entries) {
     const full = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
+      // Any Next.js build folder (".next", or a dev server's NEXT_DIST_DIR such as ".next-redesign") is generated, not
+      // shipped source (as s1-1-depth-contract and tiers-s02-rosters skip it).
+      if (SKIP_DIRS.has(entry.name) || entry.name.startsWith(".next")) continue;
       await walk(full, files);
       continue;
     }

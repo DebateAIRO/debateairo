@@ -1105,5 +1105,15 @@
   "v4.digPaths.overlapCombine": "ادمج",
   "v4.digPaths.keepApart": "أبقِهما منفصلين",
   "v4.digPaths.full": "يبحث التعمّق في 7 مسارات كحد أقصى. ادمج اثنين من اختياراتك، أو أزِل واحدًا.",
-  "v4.digPaths.ownTooLong": "وجهة نظرك أطول من أن تكون مسارًا. يُرجى ألا تتجاوز 1000 حرف."
+  "v4.digPaths.ownTooLong": "وجهة نظرك أطول من أن تكون مسارًا. يُرجى ألا تتجاوز 1000 حرف.",
+  "v4.report.onThisPage": "في هذه الصفحة",
+  "v4.report.asideLabel": "هذا التقرير",
+  "v4.investigation.versionWrittenLine": "النسخة {n}، كُتبت في {date}",
+  "v4.dig.shareLine.PERSON_DAY": "حتى {percent}% من حصة اليوم. لا يزال بإمكانك إكمال تقريرك.",
+  "v4.dig.shareLine.PERSON_WEEK": "حتى {percent}% من حصة هذا الأسبوع. لا يزال بإمكانك إكمال تقريرك.",
+  "v4.dig.shareLine.PERSON_MONTH": "حتى {percent}% من حصة هذا الشهر. لا يزال بإمكانك إكمال تقريرك.",
+  "v4.public.ownKnowledge": "من معرفة نماذج الذكاء الاصطناعي نفسها، تحقّق منه نموذج ذكاء اصطناعي ثانٍ",
+  "v4.public.signedOut.logIn": "تسجيل الدخول",
+  "v4.public.source.opens": "يُفتح في علامة تبويب جديدة",
+  "v4.public.openQuestions": "أسئلة مفتوحة"
 }

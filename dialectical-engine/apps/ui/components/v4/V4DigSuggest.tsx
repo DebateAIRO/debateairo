@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { DigSuggestion } from "@debateai/contract";
+import { cx, I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import type { MoneyLine } from "@/lib/v4/money";
@@ -36,6 +37,10 @@ import { V4DigPaths, type V4DigPathsProps } from "./V4DigPaths";
  * V4 start step, Task 79 (spec §4.4, dig-f35): on a path debate, with two picks or more that make paths, the dig's path rows
  * (V4DigPaths, the choosing step's own rows) are drawn under the picks; a pick box that would make one path too many is closed
  * with its line ("A dig looks into up to 7 paths. …"), and words past a path's 1,000 characters say so.
+ * The redesign (28 Nov 2026, build/app/screens/12-map.js): on the map a suggestion is the design's open-question card
+ * (`.card.tight.dash.mp-open`, its one button holding its words, the pick box laid over its foot with "Pick to dig"); in the
+ * panel each pick box is the design's drawn box (k.chk) beside its words; a dig button shows its words and the line beside
+ * it says its share ("Up to 3% of today. You can still finish your report."), the whole label still its name.
  */
 
 /** What the page lends the map pieces and the panel for choosing what to dig. */
@@ -117,6 +122,39 @@ export function refusalLine(refusal: PickRefusal, planTier: V4PlanTier, catalog:
   return lines[refusal]();
 }
 
+/** A sign no catalogue word holds, so a sentence splits around the place a value goes. */
+const WORD_SLOT = "\u2063\u2063";
+
+/** The design's visible "Pick to dig" beside a pick box (the box keeps its whole sentence as its name). */
+export function pickWord(catalog: MessageCatalog): string {
+  return (t(catalog, "v4.suggest.pick", { text: WORD_SLOT }).split(WORD_SLOT)[0] ?? "").replace(/[\s:：]+$/u, "");
+}
+
+/** A dig button's label ("Dig here · up to 3%") in the design's parts: the button's words, and what follows them. */
+export function labelParts(label: string): Readonly<{ words: string; rest: string | null }> {
+  const at = label.indexOf(" · ");
+  return at < 0 ? { words: label, rest: null } : { words: label.slice(0, at), rest: label.slice(at + 3) };
+}
+
+/**
+ * The design's line beside a dig button ("Up to 3% of today. You can still finish your report."), from the button's share and
+ * the period line the page lends ("of today · you can still finish your report"); null when either is not known.
+ */
+export function digShareLine(share: number | null, periodLine: string | null, catalog: MessageCatalog): string | null {
+  if (share === null || periodLine === null) return null;
+  const scope = (["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH"] as const).find((one) => t(catalog, `v4.dig.period.${one}`) === periodLine);
+  return scope === undefined ? null : t(catalog, `v4.dig.shareLine.${scope}`, { percent: share });
+}
+
+/**
+ * A dig button's words: the design shows the words alone on the button; the rest of its label (its share, or when it can
+ * start) stays in its name for screen readers, so the button is named and reads as before.
+ */
+export function DigButtonWords(props: Readonly<{ label: string }>): ReactNode {
+  const { words, rest } = labelParts(props.label);
+  return <>{words}{rest === null ? null : <span className="sr">{` · ${rest}`}</span>}</>;
+}
+
 /** Stands in for the path's label while the sentence around it is read from the catalogue (the label is AI text). */
 const PATH_SLOT = "\u0000path\u0000";
 
@@ -128,13 +166,13 @@ const PATH_SLOT = "\u0000path\u0000";
 export function V4PickReason(props: Readonly<{ reason: PickRefusal; choice: V4DigChoice; paths: readonly V4Path[]; catalog: MessageCatalog }>) {
   const { reason, choice, catalog } = props;
   if (reason !== "OTHER_PATH") {
-    return <p className="v4PickReason v4Highlight" role="note">{refusalLine(reason, choice.planTier, catalog, choice.pathsParent === true)}</p>;
+    return <p className="sm mut m4PickReason v4Highlight" role="note">{refusalLine(reason, choice.planTier, catalog, choice.pathsParent === true)}</p>;
   }
   const path = choice.draft.group === null ? undefined : props.paths.find((candidate) => candidate.id === choice.draft.group);
   const label = path === undefined ? "" : shortLine(cardLabel(path.line), 40);
   const [before = "", after = ""] = t(catalog, "v4.suggest.picksOn", { path: PATH_SLOT }).split(PATH_SLOT);
   return (
-    <p className="v4PickReason v4Highlight" role="note">
+    <p className="sm mut m4PickReason v4Highlight" role="note">
       {before}
       {label.length > 0
         ? <span data-ai-generated="true">{label}</span>
@@ -161,25 +199,28 @@ export function V4MorePickRows(props: Readonly<{ picks: readonly V4DigPick[]; ch
         const isPicked = picked.has(pick.key);
         const refusal = isPicked ? null : choice.refusalFor(null, true);
         return (
-          <li key={pick.key} className="v4PanelOpenRow v4MorePick">
-            <label className="v4PanelPick">
-              <input type="checkbox" checked={isPicked} disabled={refusal !== null} onChange={() => toggle(pick)} />
-              <span className="v4SrOnly">
+          <li key={pick.key} className="mp-pOpen m4PanelOpenRow m4MorePick">
+            <label className={cx("chk m4PanelPick", isPicked && "on")}>
+              <input type="checkbox" className="sr" checked={isPicked} disabled={refusal !== null} onChange={() => toggle(pick)} />
+              <span className="chkBox" aria-hidden="true"><I.tick /></span>
+              <span className="sr">
                 {t(catalog, "v4.map.pick", { question: shortLine(pick.more.title) })}
                 {refusal === null ? null : ` ${refusalLine(refusal, choice.planTier, catalog, choice.pathsParent === true)}`}
               </span>
             </label>
-            <span className="v4MorePickBody">
-              <span className="v4PanelRowTitle" data-ai-generated="true">{pick.more.title}</span>
-              {pick.more.isNew ? <span className="v4MoreNew">{t(catalog, "v4.paths.moreNew")}</span> : null}
-              <span className="v4MapNote" data-ai-generated="true">{shortLine(pick.more.question, 120)}</span>
+            <span className="mp-pOpenB m4MorePickBody">
+              <span className="row g8">
+                <span className="b m4PanelRowTitle" data-ai-generated="true">{pick.more.title}</span>
+                {pick.more.isNew ? <span className="tag m4MoreNew">{t(catalog, "v4.paths.moreNew")}</span> : null}
+              </span>
+              <span className="sm t2 m4MapNote" data-ai-generated="true">{shortLine(pick.more.question, 120)}</span>
             </span>
           </li>
         );
       })}
       {/* Task 79: the main question's picks as path rows, right under them. */}
       {choice.digPaths !== undefined && choice.draft.group === null && choice.draft.picks.some((pick) => pick.kind === "MORE") ? (
-        <li className="v4PanelOpenRow v4DigPathsRow">
+        <li className="mp-pRowWide m4PanelOpenRow m4DigPathsRow">
           <V4DigPaths {...choice.digPaths} catalog={catalog} />
         </li>
       ) : null}
@@ -238,23 +279,29 @@ export function shownSuggestions(path: V4Path, choice: V4DigChoice): Readonly<{ 
   return { shown, more: all.length - shown.length, closed };
 }
 
-/** A pick box for one suggestion. Closed (with its reason read aloud) when it cannot join the draft. */
+/**
+ * A pick box for one suggestion, drawn as the design's box (k.chk) over a real, visually hidden checkbox. Closed (with its
+ * reason read aloud) when it cannot join the draft. `word`: the design's visible "Pick to dig" beside the box (on the map).
+ */
 function SuggestionBox(props: Readonly<{
-  path: V4Path; suggestion: DigSuggestion; choice: V4DigChoice; catalog: MessageCatalog; className: string;
+  path: V4Path; suggestion: DigSuggestion; choice: V4DigChoice; catalog: MessageCatalog; className: string; word?: boolean;
 }>) {
   const { path, suggestion, choice, catalog } = props;
   const picked = pickedSuggestionIds(choice.draft).has(suggestion.suggestion_id);
   const refusal = picked ? null : choice.canDig ? choice.refusalFor(path.id, true) : null;
   const closed = !choice.canDig || refusal !== null;
   return (
-    <label className={props.className}>
+    <label className={cx("chk", picked && "on", props.className)}>
       <input
         type="checkbox"
+        className="sr"
         checked={picked}
         disabled={closed}
         onChange={() => choice.onToggleSuggestion(path.id, suggestion)}
       />
-      <span className="v4SrOnly">
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      {props.word === true ? <span className="sm" aria-hidden="true">{pickWord(catalog)}</span> : null}
+      <span className="sr">
         {t(catalog, "v4.suggest.pick", { text: shortLine(suggestion.text) })}
         {refusal !== null ? ` ${refusalLine(refusal, choice.planTier, catalog, choice.pathsParent === true)}` : null}
       </span>
@@ -264,7 +311,7 @@ function SuggestionBox(props: Readonly<{
 
 /** The kind of a suggestion, as a small label. */
 function KindTag(props: Readonly<{ suggestion: DigSuggestion; catalog: MessageCatalog }>) {
-  return <span className="v4SugKind">{t(props.catalog, suggestionKindKey(props.suggestion))}</span>;
+  return <span className="sm mut m4SugKind">{t(props.catalog, suggestionKindKey(props.suggestion))}</span>;
 }
 
 /**
@@ -284,31 +331,54 @@ export function SuggestionLeaves(props: Readonly<{
   if (shown.length === 0) return null;
   const picked = pickedSuggestionIds(choice.draft);
   const tree = props.variant === "tree";
+  const leaf = tree ? "mp-leaf m4MapLeaf m4MapLeafSuggestion" : "m4OutRow m4OutSuggestion";
   return (
     <>
-      {shown.map((suggestion) => (
-        <li
-          key={`suggestion/${path.id}/${suggestion.suggestion_id}`}
-          className={tree ? "v4MapLeaf v4MapLeafSuggestion" : "v4OutRow v4OutSuggestion"}
-        >
-          <div className={`v4Sug${picked.has(suggestion.suggestion_id) ? " v4SugPicked" : ""}`}>
-            <button type="button" className="v4SugMain" data-row={`suggestion:${suggestion.suggestion_id}@path:${path.id}`} onClick={props.onOpenPath}>
-              <KindTag suggestion={suggestion} catalog={catalog} />
-              <span className="v4SugText" data-ai-generated="true">{shortLine(suggestion.text)}</span>
-            </button>
-            <SuggestionBox path={path} suggestion={suggestion} choice={choice} catalog={catalog} className="v4MapPick" />
-          </div>
-        </li>
-      ))}
+      {shown.map((suggestion) => {
+        const on = picked.has(suggestion.suggestion_id);
+        return (
+          <li key={`suggestion/${path.id}/${suggestion.suggestion_id}`} className={leaf}>
+            {/* The design's open-question card: its one button holds its words, the pick box lies over its foot. */}
+            <div className={cx("card tight dash mp-open mp-cb m4Sug", on && "on m4SugPicked")}>
+              <button type="button" className="mp-cbMain m4SugMain" data-row={`suggestion:${suggestion.suggestion_id}@path:${path.id}`} onClick={props.onOpenPath}>
+                <KindTag suggestion={suggestion} catalog={catalog} />
+                <span className="mp-oq m4SugText" data-ai-generated="true">{shortLine(suggestion.text)}</span>
+                <span className="row between g8 nowrap">
+                  <span className="sm b">{t(catalog, "v4.ground.open")}</span>
+                  <PickRoom catalog={catalog} />
+                </span>
+              </button>
+              <SuggestionBox path={path} suggestion={suggestion} choice={choice} catalog={catalog} className="mp-cbPick m4MapPick" word />
+            </div>
+          </li>
+        );
+      })}
       {more > 0 ? (
-        <li className={tree ? "v4MapLeaf v4MapLeafSuggestion" : "v4OutRow v4OutSuggestion"}>
-          <button type="button" className="v4MapMore" data-row={`suggestions-more@path:${path.id}`} onClick={props.onOpenPath}>
+        <li className={leaf}>
+          <button type="button" className="btn out sm mp-more m4MapMore" data-row={`suggestions-more@path:${path.id}`} onClick={props.onOpenPath}>
             {t(catalog, "v4.suggest.more", { count: more })}
           </button>
         </li>
       ) : null}
     </>
   );
+}
+
+/**
+ * The room the pick box laid over a card's foot takes in the card's last line (the lead's `.mp-cbRoom`): the same box and
+ * words, unseen, so the card's words never run under the box whatever the language.
+ */
+export function PickRoom(props: Readonly<{ catalog: MessageCatalog }>) {
+  return (
+    <span className="mp-cbRoom mp-pRoom" aria-hidden="true">
+      <span className="chkBox" /><span className="sm">{pickWord(props.catalog)}</span>
+    </span>
+  );
+}
+
+/** A catalogue line that ends in an arrow ("Choose what to dig ›"): the words alone; the design draws the arrow. */
+export function arrowless(text: string): string {
+  return text.replace(/\s*[›▸»→]\s*$/u, "");
 }
 
 /**
@@ -324,14 +394,14 @@ export function DigHereTooLeaf(props: Readonly<{
   pathId?: string;
 }>) {
   return (
-    <li className={props.variant === "tree" ? "v4MapLeaf v4MapLeafSuggestion" : "v4OutRow v4OutSuggestion"}>
+    <li className={props.variant === "tree" ? "mp-leaf m4MapLeaf m4MapLeafSuggestion" : "m4OutRow m4OutSuggestion"}>
       <button
         type="button"
-        className="v4MapMore v4SugAgain"
+        className="btn out sm mp-more m4MapMore m4SugAgain"
         {...(props.pathId === undefined ? {} : { "data-row": `dig-here-too@path:${props.pathId}` })}
         onClick={props.onOpenPath}
       >
-        {t(props.catalog, "v4.dig.chooseWhat")}
+        {arrowless(t(props.catalog, "v4.dig.chooseWhat"))}<I.right />
       </button>
     </li>
   );
@@ -344,7 +414,7 @@ const PLACE_MARK = "\u0000place\u0000";
 function WaitingOn(props: Readonly<{ title: Readonly<{ text: string; ai: boolean }>; catalog: MessageCatalog }>) {
   const [before = "", after = ""] = t(props.catalog, "v4.suggest.waitingOn", { path: PLACE_MARK }).split(PLACE_MARK);
   return (
-    <p className="v4PanelText">
+    <p className="m4PanelText">
       {before}
       <span data-ai-generated={props.title.ai ? "true" : undefined}>{props.title.text}</span>
       {after}
@@ -377,7 +447,7 @@ function useBoxFocus(row?: RefObject<HTMLElement | null>, section?: RefObject<HT
     target?.focus();
     // The second browser check (4 Nov): the box opened under the pinned dig block, its lower half and its buttons behind it.
     // The whole editor is brought into view (the panel column's scroll padding keeps it clear of the pinned block).
-    const editor = request.to === "box" ? box.current?.closest<HTMLElement>(".v4SugEditor") ?? null : null;
+    const editor = request.to === "box" ? box.current?.closest<HTMLElement>(".m4SugEditor") ?? null : null;
     if (editor !== null && typeof editor.scrollIntoView === "function") editor.scrollIntoView({ block: "nearest" });
   }, [request, row, section]);
   const focusBox = useCallback((): void => setRequest((last) => ({ to: "box", count: (last?.count ?? 0) + 1 })), []);
@@ -388,7 +458,7 @@ function useBoxFocus(row?: RefObject<HTMLElement | null>, section?: RefObject<HT
 /** Where focus goes in the choosing section when the button that opened a box is gone (see useBoxFocus). */
 function sectionFallback(section: HTMLElement | null): HTMLElement | null {
   if (section === null) return null;
-  const removes = section.querySelectorAll<HTMLButtonElement>(".v4SugRowPlain button");
+  const removes = section.querySelectorAll<HTMLButtonElement>(".m4SugRowPlain button");
   const last = removes.item(removes.length - 1) as HTMLButtonElement | null;
   if (last !== null) return last;
   const box = section.querySelector<HTMLInputElement>("input[type=checkbox]:not(:disabled)");
@@ -457,38 +527,38 @@ function PanelSuggestion(props: Readonly<{ path: V4Path; suggestion: DigSuggesti
     focus.focusOpener();
   };
   return (
-    <li ref={row} className={`v4SugRow${pick !== undefined ? " v4SugPicked" : ""}`}>
-      <div className="v4SugRowHead">
-        <SuggestionBox path={path} suggestion={suggestion} choice={choice} catalog={catalog} className="v4PanelPick" />
-        <p className="v4SugRowText">
+    <li ref={row} className={cx("mp-pSug m4SugRow", pick !== undefined && "m4SugPicked")}>
+      <div className="mp-pOpen m4SugRowHead">
+        <SuggestionBox path={path} suggestion={suggestion} choice={choice} catalog={catalog} className="m4PanelPick" />
+        <p className="mp-pOpenB m4SugRowText">
           {/* dig-f21: the person's wording follows the direction it was typed in. */}
           {editedText !== null
             ? <span dir="auto">{editedText}</span>
             : <span data-ai-generated="true">{suggestion.text}</span>}
-          {editedText !== null ? <> <span className="v4SugTag">{t(catalog, "v4.suggest.edited")}</span></> : null}
+          {editedText !== null ? <> <span className="tag m4SugTag">{t(catalog, "v4.suggest.edited")}</span></> : null}
         </p>
       </div>
       {editing === null ? (
         refusal === null ? (
-          <button ref={focus.opener} type="button" className="v4Link v4SugEdit" onClick={startEdit}>{t(catalog, "v4.suggest.edit")}</button>
+          <button ref={focus.opener} type="button" className="link sm mp-pLinkBtn mp-pUnder m4Link m4SugEdit" onClick={startEdit}>{t(catalog, "v4.suggest.edit")}</button>
         ) : null
       ) : (
-        <div className="v4SugEditor">
-          <label className="v4SrOnly" htmlFor={`${id}-edit`}>{t(catalog, "v4.suggest.editLabel")}</label>
+        <div className="field mp-pEditor mp-pUnder m4SugEditor">
+          <label className="sr" htmlFor={`${id}-edit`}>{t(catalog, "v4.suggest.editLabel")}</label>
           <textarea
             ref={focus.box}
             id={`${id}-edit`}
-            className="v4SugInput"
+            className="textarea m4SugInput"
             dir="auto"
             value={editing}
             maxLength={PICK_TEXT_MAX}
             rows={3}
             onChange={(event) => setEditing(event.target.value)}
           />
-          {problem !== null ? <p className="v4SugProblem" role="alert">{refusalLine(problem, choice.planTier, catalog, choice.pathsParent === true)}</p> : null}
-          <div className="v4SugEditorActions">
-            <button type="button" className="v4Btn" onClick={saveEdit}>{t(catalog, "v4.suggest.editDone")}</button>
-            <button type="button" className="v4Link" onClick={cancelEdit}>{t(catalog, "v4.suggest.cancel")}</button>
+          {problem !== null ? <p className="err m4SugProblem" role="alert"><I.warn /><span>{refusalLine(problem, choice.planTier, catalog, choice.pathsParent === true)}</span></p> : null}
+          <div className="row g8 m4SugEditorActions">
+            <button type="button" className="btn sm m4Btn" onClick={saveEdit}>{t(catalog, "v4.suggest.editDone")}</button>
+            <button type="button" className="btn quiet sm m4Link" onClick={cancelEdit}>{t(catalog, "v4.suggest.cancel")}</button>
           </div>
         </div>
       )}
@@ -512,8 +582,8 @@ function OwnView(props: Readonly<{ path: V4Path; choice: V4DigChoice; section: R
   const focus = useBoxFocus(undefined, section);
   if (text === null) {
     return refusal === null ? (
-      <button ref={focus.opener} type="button" className="v4Btn v4SugOwnOpen" onClick={() => { setProblem(null); setText(""); focus.focusBox(); }}>
-        {t(catalog, "v4.suggest.ownView")}
+      <button ref={focus.opener} type="button" className="btn out sm m4Btn m4SugOwnOpen" onClick={() => { setProblem(null); setText(""); focus.focusBox(); }}>
+        <I.plus />{t(catalog, "v4.suggest.ownView")}
       </button>
     ) : null;
   }
@@ -528,12 +598,12 @@ function OwnView(props: Readonly<{ path: V4Path; choice: V4DigChoice; section: R
   // journey-f20 / dig-f26: one line under the box when what is typed here will be public.
   const shownPublicly = choice.publicLine !== undefined;
   return (
-    <div className="v4SugEditor">
-      <label className="v4SugLabel" htmlFor={`${id}-own`}>{t(catalog, "v4.suggest.ownViewLabel")}</label>
+    <div className="field mp-pEditor m4SugEditor">
+      <label className="label m4SugLabel" htmlFor={`${id}-own`}>{t(catalog, "v4.suggest.ownViewLabel")}</label>
       <textarea
         ref={focus.box}
         id={`${id}-own`}
-        className="v4SugInput"
+        className="textarea m4SugInput"
         dir="auto"
         value={text}
         maxLength={PICK_TEXT_MAX}
@@ -541,11 +611,11 @@ function OwnView(props: Readonly<{ path: V4Path; choice: V4DigChoice; section: R
         onChange={(event) => setText(event.target.value)}
         {...(shownPublicly ? { "aria-describedby": `${id}-public` } : {})}
       />
-      {shownPublicly ? <p id={`${id}-public`} className="v4PanelHint v4Muted v4SugPublic" data-public-will-be>{choice.publicLine}</p> : null}
-      {problem !== null ? <p className="v4SugProblem" role="alert">{refusalLine(problem, choice.planTier, catalog, choice.pathsParent === true)}</p> : null}
-      <div className="v4SugEditorActions">
-        <button type="button" className="v4Btn" onClick={add}>{t(catalog, "v4.suggest.ownViewAdd")}</button>
-        <button type="button" className="v4Link" onClick={() => { setText(null); focus.focusOpener(); }}>{t(catalog, "v4.suggest.cancel")}</button>
+      {shownPublicly ? <p id={`${id}-public`} className="help m4PanelHint m4SugPublic" data-public-will-be>{choice.publicLine}</p> : null}
+      {problem !== null ? <p className="err m4SugProblem" role="alert"><I.warn /><span>{refusalLine(problem, choice.planTier, catalog, choice.pathsParent === true)}</span></p> : null}
+      <div className="row g8 m4SugEditorActions">
+        <button type="button" className="btn sm m4Btn" onClick={add}>{t(catalog, "v4.suggest.ownViewAdd")}</button>
+        <button type="button" className="btn quiet sm m4Link" onClick={() => { setText(null); focus.focusOpener(); }}>{t(catalog, "v4.suggest.cancel")}</button>
       </div>
     </div>
   );
@@ -574,7 +644,7 @@ function OtherPicks(props: Readonly<{
     if (removed === null) return;
     const left = [...(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const target = left[Math.min(removed.index, left.length - 1)]
-      ?? section.current?.querySelector<HTMLElement>(".v4SugOwnOpen")
+      ?? section.current?.querySelector<HTMLElement>(".m4SugOwnOpen")
       ?? section.current?.querySelector<HTMLElement>("input[type=checkbox]:not(:disabled)")
       ?? null;
     target?.focus();
@@ -582,18 +652,18 @@ function OtherPicks(props: Readonly<{
   const shown = props.picks.filter((pick) => pick.kind !== "SUGGESTION");
   if (shown.length === 0) return null;
   return (
-    <ul ref={list} className="v4SugList">
+    <ul ref={list} className="mp-pRows m4SugList">
       {shown.map((pick, index) => (
-        <li key={pick.key} className="v4SugRow v4SugRowPlain v4SugPicked">
-          <p className="v4SugRowText" id={`${rowIds}-text-${index}`}>
+        <li key={pick.key} className="mp-pPick m4SugRow m4SugRowPlain m4SugPicked">
+          <p className="m4SugRowText" id={`${rowIds}-text-${index}`}>
             {pick.kind === "OWN_VIEW"
               // dig-f21: the person's own words follow the direction they were typed in.
-              ? <><span className="v4SugTag">{t(catalog, "v4.suggest.ownViewTag")}</span> <span dir="auto">{pick.text}</span></>
+              ? <><span className="tag m4SugTag">{t(catalog, "v4.suggest.ownViewTag")}</span> <span dir="auto">{pick.text}</span></>
               : pick.kind === "OPEN"
-                ? <><span className="v4SugTag">{t(catalog, "v4.suggest.openTag")}</span> <span data-ai-generated="true">{shortLine(pick.question.text, 120)}</span></>
+                ? <><span className="tag m4SugTag">{t(catalog, "v4.suggest.openTag")}</span> <span data-ai-generated="true">{shortLine(pick.question.text, 120)}</span></>
                 : null}
           </p>
-          <button type="button" className="v4Link" id={`${rowIds}-remove-${index}`}
+          <button type="button" className="link sm mp-pLinkBtn m4Link" id={`${rowIds}-remove-${index}`}
             aria-labelledby={`${rowIds}-remove-${index} ${rowIds}-text-${index}`} onClick={() => {
               props.choice.onRemovePick(pick.key);
               setRemoved((last) => ({ index, count: (last?.count ?? 0) + 1 }));
@@ -612,7 +682,7 @@ export function V4MoneyLines(props: Readonly<{ lines: readonly MoneyLine[]; cata
   return (
     <>
       {props.lines.map((line) => (
-        <p key={line.key} className="v4PanelHint v4MoneyLine">{t(props.catalog, line.key, line.values)}</p>
+        <p key={line.key} className="sm t2 m4PanelHint m4MoneyLine">{t(props.catalog, line.key, line.values)}</p>
       ))}
     </>
   );
@@ -633,39 +703,42 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
   // Task 79: one more pick would give the dig more paths than it may look into.
   const pathsFull = !elsewhere && choice.refusalFor(path.id, true) === "PATHS_FULL";
   return (
-    <section ref={section} className="v4PanelSection v4Sugs" aria-labelledby={`v4-sug-${path.id}`}>
-      <h3 className="v4PanelH3" id={`v4-sug-${path.id}`}>{t(catalog, "v4.suggest.heading")}</h3>
-      <p className="v4PanelHint v4Muted">{t(catalog, "v4.suggest.onePath")}</p>
+    <section ref={section} className="mp-sec m4PanelSection m4Sugs" aria-labelledby={`v4-sug-${path.id}`}>
+      <h3 className="h-sec m4PanelH3" id={`v4-sug-${path.id}`}>{t(catalog, "v4.suggest.heading")}</h3>
+      <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.onePath")}</p>
       {choice.planTier === "free" ? (
-        <p className="v4PanelHint v4Muted">{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</p>
+        <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</p>
       ) : null}
       {elsewhere ? (
-        <div className="v4SugElsewhere" role="status">
-          {choice.picksPlace === undefined ? (
-            <>
-              <p className="v4PanelText">{t(catalog, "v4.suggest.otherPath")}</p>
-              <button type="button" className="v4Btn" onClick={choice.onClear}>{t(catalog, "v4.dig.trayClear")}</button>
-            </>
-          ) : (
-            <>
-              <WaitingOn title={choice.picksPlace.title} catalog={catalog} />
-              <div className="v4SugElsewhereActions">
-                <button type="button" className="v4Btn" onClick={choice.picksPlace.onGo}>{t(catalog, "v4.suggest.goToPicks")}</button>
-                <button type="button" className="v4Btn" onClick={choice.onClear}>{t(catalog, "v4.suggest.clearPicks")}</button>
-              </div>
-            </>
-          )}
+        <div className="note m4SugElsewhere" role="status">
+          <I.info />
+          <div className="stack g8">
+            {choice.picksPlace === undefined ? (
+              <>
+                <p className="m4PanelText">{t(catalog, "v4.suggest.otherPath")}</p>
+                <button type="button" className="btn out sm m4Btn" onClick={choice.onClear}>{t(catalog, "v4.dig.trayClear")}</button>
+              </>
+            ) : (
+              <>
+                <WaitingOn title={choice.picksPlace.title} catalog={catalog} />
+                <div className="row g8 m4SugElsewhereActions">
+                  <button type="button" className="btn out sm m4Btn" onClick={choice.picksPlace.onGo}>{t(catalog, "v4.suggest.goToPicks")}</button>
+                  <button type="button" className="btn out sm m4Btn" onClick={choice.onClear}>{t(catalog, "v4.suggest.clearPicks")}</button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       ) : null}
       {/* dig-f22: the reason sits right above the boxes it greys (Free's cap is said above already). */}
-      {full && choice.planTier !== "free" ? <p className="v4PanelHint v4Muted">{t(catalog, "v4.suggest.full")}</p> : null}
-      {pathsFull ? <p className="v4PanelHint v4Muted">{refusalLine("PATHS_FULL", choice.planTier, catalog)}</p> : null}
+      {full && choice.planTier !== "free" ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.full")}</p> : null}
+      {pathsFull ? <p className="sm mut m4PanelHint">{refusalLine("PATHS_FULL", choice.planTier, catalog)}</p> : null}
       {suggestions.length === 0
-        ? <p className="v4Muted">{t(catalog, "v4.suggest.none")}</p>
+        ? <p className="sm t2">{t(catalog, "v4.suggest.none")}</p>
         : suggestionsByKind(suggestions).map((group) => (
-          <div key={group.group} className="v4SugGroup">
-            <h4 className="v4PanelSmallHead">{t(catalog, group.key)}</h4>
-            <ul className="v4SugList">
+          <div key={group.group} className="stack g8 m4SugGroup">
+            <h4 className="sm b m4PanelSmallHead">{t(catalog, group.key)}</h4>
+            <ul className="mp-pRows m4SugList">
               {group.suggestions.map((suggestion) => (
                 <PanelSuggestion
                   key={suggestion.suggestion_id}

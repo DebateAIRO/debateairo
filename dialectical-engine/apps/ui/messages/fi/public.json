@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Julkinen väittely · tekijä {author} · julkaistu {date}",
   "public.badges.heading": "Merkit",
   "public.residualObjections.heading": "Jäljelle jääneet vastaväitteet",
   "public.overview.verdictUnavailable": "RATKAISUA EI SAATAVILLA",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "Itse väittelyssä, kohdassa {pointer}",
   "public.moderation.place.UPDATE": "Panoksessa, kohdassa {pointer}",
   "public.moderation.place.REPORT": "Raportissa, kohdassa {pointer}",
-  "public.moderation.routes": "Voit riitauttaa tämän päätöksen vastaamalla sähköpostiimme tai kirjoittamalla osoitteeseen office@dezbatere.ro kuuden kuukauden kuluessa: sen käsittelee ihminen, joka ei ollut mukana päätöksessä. Voit myös kääntyä sertifioidun tuomioistuinten ulkopuolisen riidanratkaisuelimen tai tuomioistuimen puoleen."
+  "public.moderation.routes": "Voit riitauttaa tämän päätöksen vastaamalla sähköpostiimme tai kirjoittamalla osoitteeseen office@dezbatere.ro kuuden kuukauden kuluessa: sen käsittelee ihminen, joka ei ollut mukana päätöksessä. Voit myös kääntyä sertifioidun tuomioistuinten ulkopuolisen riidanratkaisuelimen tai tuomioistuimen puoleen.",
+  "public.header.byline": "Julkinen väittely, tekijä {author}, julkaistu {date}"
 }

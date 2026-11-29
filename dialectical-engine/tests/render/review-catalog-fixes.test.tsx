@@ -178,7 +178,8 @@ describe("review F5: /enroll-mfa and /verify-email are served with their auth ca
   it("paints the Romanian enrolment copy on the first render, with no English in between", async () => {
     for (const layout of [EnrollMfaLayout, VerifyEmailLayout]) {
       const html = await firstPaint("ro", layout);
-      for (const key of ["auth.signUp.eyebrow", "auth.enroll.securityTitle"]) {
+      // 2026-11-28 redesign: the shell draws no eyebrow; the sentence beside the threads (auth.signUp.title) is drawn.
+      for (const key of ["auth.signUp.title", "auth.enroll.securityTitle"]) {
         expect(html).toContain(escapeHtml(catalogValue("ro", "auth", key)));
         // MUT: restore the lazy client loader (English until the chunk arrives) -> RED.
         expect(html).not.toContain(escapeHtml(catalogValue("en", "auth", key)));

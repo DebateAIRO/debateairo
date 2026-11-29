@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Kitas atsakymas…",
   "newDebate.askText.otherLabel": "Jūsų pačių papildomas paaiškinimas",
   "newDebate.askText.matters": "Jei atsakymai veda į skirtingas puses, man svarbiausia: {matters}",
-  "newDebate.freePublicNotice": "Nemokamame plane jūsų klausimas ir jo debatai yra vieši. Neįtraukite asmeninių duomenų."
+  "newDebate.freePublicNotice": "Nemokamame plane jūsų klausimas ir jo debatai yra vieši. Neįtraukite asmeninių duomenų.",
+  "newDebate.redirectingToLogIn": "Nukreipiama prisijungti…",
+  "newDebate.continueToLogIn": "Tęsti ir prisijungti"
 }

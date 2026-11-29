@@ -61,7 +61,7 @@ describe("AI disclosure at the point of use", () => {
     }
   });
 
-  it("keeps AI markings on the scores when an argument is opened in the drawer", () => {
+  it("keeps AI markings on the second opinion's reasons when an argument is opened in the drawer, never on the site's rows", () => {
     const answer = buildFairShapedAnswer();
     const detail = debateDetailFromAnswer(answer);
     const container = document.createElement("div");
@@ -70,11 +70,15 @@ describe("AI disclosure at the point of use", () => {
       onClose={() => {}} onFocusRecommendationNode={() => false} canFocusRecommendationNode={() => false}
       onQueued={() => {}} onError={() => {}} onAuthRejected={() => {}}
     />);
-    for (const label of ["BASE SCORE", "FINAL STRENGTH"]) {
-      const row = [...container.querySelectorAll("tr")].find((row) => row.querySelector("th")?.textContent === label)!;
-      expect(row.querySelector("td")?.closest('[data-ai-generated="true"]')).not.toBeNull();
-    }
-    expect(container.querySelector(".drawerFreshness")?.closest('[data-ai-generated="true"]')).toBeNull();
+    // The redesign (15-classic pointDrawer) shows no numbers about the debate: the scores are gone, the reviewer's
+    // reasons stay and stay marked; the site's own check rows and the freshness line are never marked.
+    expect(container.textContent).not.toMatch(/base score|final strength/iu);
+    expect(container.querySelector("[data-review-reasons]")?.closest('[data-ai-generated="true"]')).not.toBeNull();
+    const keys = [...container.querySelectorAll("[data-drawer-section-key]")];
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) expect(key.closest('[data-ai-generated="true"]')).toBeNull();
+    expect(container.querySelector("[data-drawer-freshness]")).not.toBeNull();
+    expect(container.querySelector("[data-drawer-freshness]")?.closest('[data-ai-generated="true"]')).toBeNull();
   });
 
   it("marks the public library verdict and confidence without marking the author's question", () => {
@@ -84,9 +88,9 @@ describe("AI disclosure at the point of use", () => {
       question: "A human question", published_at: "2026-08-24T00:00:00.000Z",
       verdict: "CONTESTED", confidence_band: "bounded", models: []
     }]} />);
-    expect(container.querySelector(".libStatus")?.closest('[data-ai-generated="true"]')).not.toBeNull();
-    expect(container.querySelector('.libRowMeta [data-ai-generated="true"]')?.textContent).toContain("bounded");
-    expect(container.querySelector(".libRowClaim")?.closest('[data-ai-generated="true"]')).toBeNull();
+    expect(container.querySelector("[data-library-verdict]")?.closest('[data-ai-generated="true"]')).not.toBeNull();
+    expect(container.querySelector('.lb-meta [data-ai-generated="true"]')?.textContent).toContain("bounded");
+    expect(container.querySelector("[data-library-row] h2.q")?.closest('[data-ai-generated="true"]')).toBeNull();
   });
 
   it("the landing carries the short AI notice with the link to the full transparency text", () => {
@@ -94,17 +98,19 @@ describe("AI disclosure at the point of use", () => {
     // The props app/page.tsx gives it: the home and chrome catalogues, no price read, billing off.
     container.innerHTML = renderToStaticMarkup(<LandingPage catalog={{ ...homeEnglish, ...chromeEnglish }} lowestPaidPrice={null}
       footerBilling={{ billingOn: false, marks: availablePaymentMarks() }} />);
-    // The simpler landing (2026-11-25): one notice, in the closing. It says the service is an AI system, that
-    // its text is machine-readably marked and may be inaccurate, and links the full text. The hero's example
-    // of an answer is written by hand and labelled "Example", so it is not marked as generated.
+    // The landing of 2026-11-27 (build/landing): one notice, after the closing and before the footer. It says the
+    // service is an AI system, that its text is machine-readably marked and may be inaccurate, and links the full
+    // text. The band under the hero says the content is AI-made. The hero's example of an answer is written by hand
+    // and labelled "Example", so it is not marked as generated.
     const transparency = container.querySelector("#ai-transparency");
     expect(transparency?.textContent).toContain("Dialectical Engine is an AI system.");
     expect(transparency?.textContent).toContain("machine-readably marked");
     expect(transparency?.textContent).toContain("may be inaccurate");
     expect(transparency?.querySelector('a[href="/ai-transparency"]')).not.toBeNull();
-    expect(container.querySelectorAll(".lpRoot .aiNotice")).toHaveLength(1);
-    const example = container.querySelector('[data-landing-section="hero"] figure[data-landing-example]');
-    expect(example?.querySelector("figcaption")?.textContent).toBe("Example");
+    expect(container.querySelectorAll(".de #ai-transparency")).toHaveLength(1);
+    expect(container.querySelector('[data-landing-section="hero"] + .notice')?.textContent).toContain("AI-generated content.");
+    const example = container.querySelector('[data-landing-section="hero"] [data-landing-example]');
+    expect(example?.querySelector(".ex")?.textContent).toBe("Example");
     expect(example?.closest('[data-ai-generated="true"]')).toBeNull();
   });
 
@@ -151,10 +157,12 @@ describe("AI disclosure at the point of use", () => {
       const generated = container.querySelector('[data-ai-generated="true"]');
       expect(generated?.textContent).toContain("A generated reply");
       expect(container.querySelector('[data-role="user"]')?.closest('[data-ai-generated="true"]')).toBeNull();
-      expect(container.querySelector(".supportCitation")?.textContent).toContain("AI ·");
-      // Dev's citation copy, byte for byte.
-      expect(container.querySelector(".supportCitation")?.textContent).toContain("AI · DOCS · PRODUCT GUIDE");
-      expect(container.querySelector(".supportCitation a")?.textContent).toBe("View source →");
+      // The redesign: the reply carries the AI mark in its own line; what it looked up is a small card on the guide
+      // (no middle dots, no arrows in words), its link "View source".
+      expect(container.querySelector('[data-ai-generated="true"] .hp-who .aiBadge')?.textContent).toBe("AI");
+      expect(container.querySelector("[data-support-citation]")?.textContent).toContain("Docs, product guide");
+      expect(container.querySelector("[data-support-citation] a")?.textContent).toBe("View source");
+      expect(container.querySelector("[data-support-citation] a")?.getAttribute("href")).toBe("/new");
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -175,24 +183,27 @@ describe("machine-readable marks: AI text marked, the person's question never", 
   };
   const marked = (element: Element | null | undefined): boolean => element?.closest('[data-ai-generated="true"]') != null;
 
-  it("the reference map marks each AI claim's segment (its label and title), never the question's hub", () => {
+  it("the reference map marks each AI claim's box (its label and its words), never the question's box", () => {
+    // The redesign draws the Map as boxes, one row a level (build/app/screens/15-classic.js `map`), not a sunburst.
     const detail = debateDetailFromAnswer(buildFairShapedAnswer());
     const root = html(<DebateMap root={detail.tree!} onOpenSplit={() => {}} />);
-    const arcs = [...root.querySelectorAll("svg path[role=button]")];
-    expect(arcs.length).toBeGreaterThan(0);
-    for (const arc of arcs) {
-      expect(marked(arc)).toBe(true);
-      expect(marked(arc.querySelector("title"))).toBe(true);
+    const boxes = [...root.querySelectorAll("button.cl-cell:not(.root)")];
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const box of boxes) {
+      expect(marked(box)).toBe(true);
+      expect(marked(box.querySelector(".cl-clamp"))).toBe(true);
     }
-    expect(marked(root.querySelector("svg circle[role=button]"))).toBe(false);
+    expect(marked(root.querySelector("button.cl-cell.root"))).toBe(false);
   });
 
   it("marks a recommended investigation's reason, not the site's own words around it", () => {
     const recommendations = [{ action: "find_evidence", reason: "A generated reason.", priority: 1, target_node_id: "node:1" }] as unknown as RecommendedInvestigation[];
     const root = html(<RecommendedInvestigations recommendations={recommendations} />);
-    expect(root.querySelector(".recommendationReason")?.getAttribute("data-ai-generated")).toBe("true");
-    expect(marked(root.querySelector(".recommendationMeta"))).toBe(false);
-    expect(marked(root.querySelector(".recommendationActions"))).toBe(false);
+    expect(root.querySelector("[data-rec-reason]")?.getAttribute("data-ai-generated")).toBe("true");
+    expect(root.querySelector("[data-rec-meta]")).not.toBeNull();
+    expect(marked(root.querySelector("[data-rec-meta]"))).toBe(false);
+    expect(root.querySelector("[data-rec-actions]")).not.toBeNull();
+    expect(marked(root.querySelector("[data-rec-actions]"))).toBe(false);
   });
 
   it("the workspace drawer marks what the analyzers and agents wrote, not their fallbacks", () => {
@@ -214,8 +225,8 @@ describe("machine-readable marks: AI text marked, the person's question never", 
     const detail = debateDetailFromAnswer(buildFairShapedAnswer());
     const argument = detail.tree!.children[0]!;
     const root = html(<InvestigationDrawer node={argument} status="working" flagged="some words" onClose={() => {}} onResolve={() => {}} onClear={() => {}} />);
-    expect(marked(root.querySelector(".invFlaggedClaim"))).toBe(true);
-    const span = root.querySelector(".invFlaggedSpan")!;
+    expect(marked(root.querySelector("[data-flagged-claim]"))).toBe(true);
+    const span = root.querySelector("[data-flagged-span]")!;
     expect(span.querySelector('[data-ai-generated="true"]')?.textContent).toBe("some words");
     expect(marked(span)).toBe(false);
     const question = html(<InvestigationDrawer node={detail.tree!} status="working" flagged="words" onClose={() => {}} onResolve={() => {}} onClear={() => {}} />);
@@ -232,7 +243,7 @@ describe("machine-readable marks: AI text marked, the person's question never", 
       expect(marked(element), words).toBe(true);
     }
     expect(marked(rewrite.querySelector("h3"))).toBe(false);
-    expect(marked(root.querySelector(".v4ContributionNote"))).toBe(false);
+    expect(marked(root.querySelector(".m4ContributionNote"))).toBe(false);
   });
 
   it("the sign-in-again card and the waiting card show the question and the one gone back to unmarked", () => {
@@ -242,7 +253,7 @@ describe("machine-readable marks: AI text marked, the person's question never", 
     const wait = html(<V4WaitCard state={{ kind: "LOOKING" }} question="Should we do the thing?" back={{ href: "/v4/debate/p", question: "The earlier question?" }}
       catalog={v4English} locale="en" />);
     expect(wait.textContent).toContain("The earlier question?");
-    expect(wait.querySelector(".v4WaitQuestion")?.textContent).toBe("Should we do the thing?");
+    expect(wait.querySelector(".m4WaitQuestion")?.textContent).toBe("Should we do the thing?");
     expect(wait.querySelector('[data-ai-generated="true"]')).toBeNull();
   });
 });

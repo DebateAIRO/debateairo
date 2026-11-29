@@ -11,7 +11,9 @@ import type { DebateNode } from "../../apps/ui/lib/types.js";
 
 const noop = () => {};
 const MODEL_ID = "gpt-5.6-sol";
-const IDENTITY = `OpenAI · GPT · ${MODEL_ID}`;
+// The redesign names the maker as the house and the exact recorded model id, with no family and no middle dot
+// (build/app/screens/15-classic.js: "OpenAI gpt-5.6-sol").
+const IDENTITY = `OpenAI ${MODEL_ID}`;
 
 const makerNode: DebateNode = {
   id: "node:maker",

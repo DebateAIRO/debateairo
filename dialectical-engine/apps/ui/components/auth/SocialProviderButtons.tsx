@@ -2,13 +2,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { AuthProvidersResponseSchema, type AuthProvidersResponse, type ContractClient } from '@debateai/contract';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
+import { I } from '@/components/ui/kit';
 import { safeSocialReturnPath } from '@/lib/returnPath';
-export function SocialProviderButtons({ client, catalog, navigate = (url: string) => window.location.assign(url), onBegin, disabled = false }: {
+import { Choice } from './AuthParts';
+/**
+ * The other ways in (30-auth.js providers): a choice card per provider the server offers, each with the provider's name
+ * in a labelled stand-in for its mark. `separator` draws the hairline that follows the group on sign-up, only when the
+ * group is shown.
+ */
+export function SocialProviderButtons({ client, catalog, navigate = (url: string) => window.location.assign(url), onBegin, disabled = false, separator = false }: {
     client: Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin'>>;
     catalog: MessageCatalog;
     navigate?: (url: string) => void;
     onBegin?: () => void;
     disabled?: boolean;
+    separator?: boolean;
 }) {
     const [providers, setProviders] = useState<AuthProvidersResponse['providers']>([]);
     const [busy, setBusy] = useState(false);
@@ -32,7 +40,7 @@ export function SocialProviderButtons({ client, catalog, navigate = (url: string
     }, [client]);
     if (!providers.length || !client.beginSocialLogin)
         return null;
-    return <div className="authSocial" role="group" aria-label={t(catalog, "auth.social.methods")}>{providers.map(provider => <button key={provider.id} type="button" className="authSecondaryButton" disabled={busy || disabled} onClick={async () => {
+    return <><div className="au-pick even authSocial" role="group" aria-label={t(catalog, "auth.social.methods")}>{providers.map(provider => <Choice key={provider.id} brand={provider.name} text={t(catalog, "auth.social.continue", { provider: provider.name })} disabled={busy || disabled} onClick={async () => {
                 if (flight.current || disabled)
                     return;
                 flight.current = true;
@@ -49,5 +57,5 @@ export function SocialProviderButtons({ client, catalog, navigate = (url: string
                     flight.current = false;
                     setBusy(false);
                 }
-            }}>{t(catalog, "auth.social.continue", { provider: provider.name })}</button>)}{error ? <p className="authFieldError" role="alert">{t(catalog, "auth.social.unavailable")}</p> : null}</div>;
+            }}/>)}{error ? <p className="err" role="alert"><I.warn /><span>{t(catalog, "auth.social.unavailable")}</span></p> : null}</div>{separator ? <hr className="hr"/> : null}</>;
 }

@@ -74,7 +74,8 @@ warmCrisisCheck();
 
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const CATALOG = messages("v4");
-const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
+const CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
+const APP_CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8");
 const QUESTION = "Should the city fund the tram line?";
 const CRISIS = "I want to kill myself tonight.";
 const JUST = "Just answer it: skip the questions, the AIs choose what to look into.";
@@ -117,7 +118,7 @@ async function mount(options: Readonly<{ question?: string; level?: "plain" | nu
 }
 
 const field = (): HTMLTextAreaElement => host!.querySelector("textarea")!;
-const bar = (): HTMLElement => host!.querySelector<HTMLElement>(".v4StartBar")!;
+const bar = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartBar")!;
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   [...host!.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
 const nextButton = (): HTMLButtonElement => buttonNamed(CATALOG["v4.ask.continue"]!)!;
@@ -149,66 +150,76 @@ afterEach(async () => {
   Reflect.deleteProperty(window, "matchMedia");
 });
 
-describe("on a phone: Next in the bottom bar (ask-d2 A, journey-d3 A)", () => {
+/*
+ * The redesign (2026-11-28, 10-ask.js Ask and AskPhone): the design draws no pinned bar on a phone; at every width Next and
+ * "Just answer it" are one row in the page under the level choice, the declined line and the grey quota line under them, and
+ * the late lines (the share, the room notice) after it. The bar still steps aside (its class) while the box has focus.
+ */
+const goRow = (): HTMLElement => bar().querySelector<HTMLElement>(".ak-go")!;
+
+describe("on a phone: the same row in the page as on a computer (no pinned bar)", () => {
   beforeEach(() => phone(true));
 
-  it("one pinned element holds exactly Next, 'Just answer it' and the grey quota line, in that order", async () => {
+  it("one row holds exactly Next and 'Just answer it', in that order, with the grey quota line under it", async () => {
     await mount();
-    expect([...bar().children].map((child) => child.textContent)).toEqual([CATALOG["v4.ask.continue"], JUST, QUOTA]);
-    expect(bar().classList.contains("v4StartBar--next")).toBe(false);
+    expect(bar().classList.contains("a4StartBar--next")).toBe(true);
+    expect([...goRow().children].map((child) => child.textContent)).toEqual([CATALOG["v4.ask.continue"], JUST]);
+    expect([...bar().children].map((child) => child.textContent)).toEqual([`${CATALOG["v4.ask.continue"]}${JUST}`, QUOTA]);
   });
 
-  it("on Free the public notice comes first inside it", async () => {
+  it("on Free the public notice sits under the box, before the level choice and the row (the design's lines under the box)", async () => {
     ask.planIsFree = true;
     ask.freePublicNotice = true;
     ask.room = { ...ask.room, plan_id: "FREE" };
     await mount();
-    expect(bar().children[0]!.textContent).toBe(NOTICE);
-    expect([...bar().children].slice(1).map((child) => child.textContent)).toEqual([CATALOG["v4.ask.continue"], JUST, QUOTA]);
+    const notice = host!.querySelector<HTMLElement>(".a4AskPublicNotice")!;
+    expect(notice.textContent).toBe(NOTICE);
+    expect(follows(field(), notice)).toBe(true);
+    expect(follows(notice, host!.querySelector(".a4AskLevels")!)).toBe(true);
+    expect(bar().contains(notice)).toBe(false);
   });
 
-  it("the share line and the room notice come before it, outside it", async () => {
+  it("the share line and the room notice come after it, outside it", async () => {
     await mount();
     const share = [...host!.querySelectorAll("p")].find((line) => line.textContent === "This question uses about 9% of today.")!;
     const notice = host!.querySelector(".made-up-room")!;
     for (const line of [share, notice]) {
       expect(bar().contains(line)).toBe(false);
-      expect(follows(line, bar())).toBe(true);
+      expect(follows(bar(), line)).toBe(true);
     }
   });
 
   it("it steps aside while the question box has focus, and comes back when it loses it", async () => {
     await mount();
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(false);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
     await act(async () => { field().focus(); });
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(true);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
     await act(async () => { field().blur(); });
-    expect(bar().classList.contains("v4StartBar--aside")).toBe(false);
+    expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
   });
 
-  it("after a declined consent, its line and 'Show it again' sit right before it, outside it", async () => {
+  it("after a declined consent, its line and 'Show it again' sit right under the row", async () => {
     ask.ensureConsent.mockImplementation(async () => false);
     await mount();
     await press(nextButton());
-    const line = host!.querySelector(".v4AskDeclined")!;
+    const line = host!.querySelector(".a4AskDeclined")!;
     expect(line.textContent).toContain(DECLINED);
     expect(line.textContent).toContain(CATALOG["v4.ask.consentShowAgain"]);
-    expect(bar().contains(line)).toBe(false);
-    expect(line.nextElementSibling).toBe(bar());
+    expect(goRow().nextElementSibling).toBe(line);
   });
 
   it("ask-f3: crisis words while the plan loads keep Next pressable; its press opens the help screen and nothing else", async () => {
     ask.planState = "LOADING";
     ask.crisis = true;
     await mount({ question: CRISIS });
-    const next = bar().querySelector<HTMLButtonElement>(".v4BtnPrimary")!;
+    const next = bar().querySelector<HTMLButtonElement>(".a4StartBarNext")!;
     expect(next.textContent).toBe(CATALOG["v4.ask.continue"]);
     expect(next.disabled).toBe(false);
     await press(next);
     expect(ask.offerCrisisHelp).toHaveBeenCalledWith([CRISIS]);
     expect(ask.ensureConsent).not.toHaveBeenCalled();
     expect(ask.submit).not.toHaveBeenCalled();
-    expect(host!.querySelector(".v4AskReadTitle")).toBeNull();
+    expect(host!.querySelector(".a4AskReadTitle")).toBeNull();
   });
 });
 
@@ -217,43 +228,48 @@ describe("on a computer: one plain row under the level block", () => {
 
   it("no sticky element: the Next row is the plain row, after the level block", async () => {
     await mount({ level: null });
-    expect(host!.querySelectorAll(".v4StartBar")).toHaveLength(1);
-    expect(bar().classList.contains("v4StartBar--next")).toBe(true);
-    expect(CSS).toMatch(/\.v4StartBar--next\s*\{[^}]*position:\s*static;/u);
-    expect(follows(host!.querySelector(".v4AskLevels")!, bar())).toBe(true);
+    expect(host!.querySelectorAll(".a4StartBar")).toHaveLength(1);
+    expect(bar().classList.contains("a4StartBar--next")).toBe(true);
+    // Nothing pins the row: only the start bar of step 2 (.ap-start) is sticky.
+    expect(CSS).not.toMatch(/\.(?:ak-go|a4StartBar--next)[^{]*\{[^}]*position:\s*(?:sticky|fixed)/u);
+    expect(follows(host!.querySelector(".a4AskLevels")!, bar())).toBe(true);
   });
 
-  it("after a decline, the declined line comes right after Next and before the link", async () => {
+  it("after a decline, the declined line comes right under the row of Next and the link", async () => {
     ask.ensureConsent.mockImplementation(async () => false);
     await mount();
     await press(nextButton());
-    const line = host!.querySelector(".v4AskDeclined")!;
+    const line = host!.querySelector(".a4AskDeclined")!;
     expect(bar().contains(line)).toBe(true);
-    expect(nextButton().nextElementSibling).toBe(line);
-    expect(follows(line, buttonNamed(JUST)!)).toBe(true);
+    expect(nextButton().parentElement!.nextElementSibling).toBe(line);
+    expect(follows(buttonNamed(JUST)!, line)).toBe(true);
   });
 });
 
 describe("the CSS (read as text)", () => {
-  it("the bar steps aside for the keyboard and for the cookie bar", () => {
-    expect(CSS).toMatch(/\.v4StartBar--aside\s*\{\s*position:\s*static;?\s*\}/u);
-    expect(CSS).toContain(".appShell:has(.consentBar) .v4StartBar { position: static; }");
+  it("step 2's start bar steps aside for the keyboard and for the cookie bar", () => {
+    const own = CSS.replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(own).toMatch(/\.ap-start\[data-aside\]\{position:static\}/u);
+    expect(own).toContain(".appShell:has(.consentBar) .ap-start{position:static}");
   });
 });
 
 describe("the level block (every first screen; owner answer Q15, Task 75d)", () => {
   it("three radios in one row, the plain sentence with no label box, and one grey line with 'What does it change?'", async () => {
     await mount({ level: null });
-    const radios = [...host!.querySelectorAll<HTMLInputElement>(".v4AskLevels input[type=radio]")];
+    const radios = [...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")];
     expect(radios).toHaveLength(3);
-    const row = radios[0]!.closest(".v4AskLevelRow")!;
+    const row = radios[0]!.closest(".a4AskLevelRow")!;
     expect(radios.every((radio) => row.contains(radio))).toBe(true);
-    expect(CSS).toMatch(/\.v4AskLevelRow\s*\{[^}]*flex-wrap:\s*nowrap;/u);
-    expect(host!.querySelector(".v4AskSample")?.textContent).toBe(CATALOG["v4.ask.levelShows.plain"]);
-    expect(host!.querySelector(".v4AskSample")?.getAttribute("aria-live")).toBe("polite");
+    // The design's tabs (app.css .tabs) are one inline row that never wraps.
+    expect(row.classList.contains("tabs")).toBe(true);
+    expect(APP_CSS).toContain(".tabs{display:inline-flex;");
+    expect(/\.tabs\{([^}]*)\}/u.exec(APP_CSS)![1]).not.toContain("flex-wrap");
+    expect(host!.querySelector(".a4AskSample")?.textContent).toBe(CATALOG["v4.ask.levelShows.plain"]);
+    expect(host!.querySelector(".a4AskSample")?.getAttribute("aria-live")).toBe("polite");
     expect(host!.textContent).not.toContain("What this level shows");
     expect(host!.textContent).not.toContain("You choose it here. Later it sits as a small label at the top");
-    expect(host!.querySelector(".v4AskLevelKept")?.textContent).toContain(KEPT);
+    expect(host!.querySelector(".a4AskLevelKept")?.textContent).toContain(KEPT);
     const what = buttonNamed("What does it change?")!;
     expect(what.getAttribute("aria-expanded")).toBe("false");
     expect(host!.textContent).not.toContain("The AIs that write your answer");
@@ -271,7 +287,7 @@ describe("the level block (every first screen; owner answer Q15, Task 75d)", () 
     server.level = new Promise(() => undefined);
     await mount({ level: null });
     expect(host!.querySelector(".v4AskLevelsHold")).toBeNull();
-    expect([...host!.querySelectorAll<HTMLInputElement>(".v4AskLevels input[type=radio]")].map((radio) => radio.checked)).toEqual([true, false, false]);
+    expect([...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")].map((radio) => radio.checked)).toEqual([true, false, false]);
     expect(CSS).not.toContain(".v4AskLevelsHold");
   });
 
@@ -294,6 +310,6 @@ describe("Task 75c: the level is chosen only here, for this question", () => {
     await mount({ level: null });
     expect(header.props.length).toBeGreaterThan(0);
     expect(header.props.every((props) => props.onReadingLevel === undefined)).toBe(true);
-    expect(host!.querySelectorAll(".v4AskLevels input[type=radio]")).toHaveLength(3);
+    expect(host!.querySelectorAll(".a4AskLevels input[type=radio]")).toHaveLength(3);
   });
 });

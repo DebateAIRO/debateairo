@@ -33,14 +33,15 @@ const WHAT_WE_STORE = EN["consent.bar.whatWeStore"]!;
  * policy — lived in exactly that gap.
  */
 
-const CSS = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
+/** The consent surfaces' stylesheet (the redesign keeps one per screen group: build/app/screens/70-consent.js). */
+const CSS = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/70-consent.css"), "utf8");
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 /**
  * `PrivacyPolicyModal`'s scroll gate reads these three metrics, and jsdom reports 0 for all of
- * them. Stubbed on the prototype and scoped to `.policyBody`, so the gate sees a scrollable
+ * them. Stubbed on the prototype and scoped to `.lm-body`, so the gate sees a scrollable
  * region that is NOT yet at its end.
  */
 const KEYS = ["scrollTop", "clientHeight", "scrollHeight"] as const;
@@ -50,7 +51,7 @@ function stub(): void {
     Object.defineProperty(HTMLElement.prototype, k, {
       configurable: true,
       get(this: HTMLElement): number {
-        return this.classList.contains("policyBody") ? METRICS[k]! : 0;
+        return this.classList.contains("lm-body") ? METRICS[k]! : 0;
       }
     });
 }
@@ -86,8 +87,8 @@ const labelled = (label: string): HTMLButtonElement => {
   return found[0]!;
 };
 const dialogs = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
-const card = (): HTMLElement | null => document.querySelector<HTMLElement>(".consentCard");
-const policy = (): HTMLElement | null => document.querySelector<HTMLElement>(".policyBezel");
+const card = (): HTMLElement | null => document.querySelector<HTMLElement>(".cc-card");
+const policy = (): HTMLElement | null => document.querySelector<HTMLElement>(".lm");
 const bar = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[role="region"][aria-label="${EN["consent.bar.label"]}"]`);
 const privacyBox = (): HTMLInputElement =>
@@ -166,9 +167,9 @@ describe("cross-slice integration — both consent surfaces in one document", ()
       privacyBox().click();
     });
     expect(policy(), "the consent-mode policy is open").not.toBeNull();
-    // The policy's own root is `.policyScrim` (it wraps `.policyBezel`), and the cookie card is closed by now: a bare
-    // `Close` anywhere in the scrim fails, not only inside the dialog (CT2-N1, REV-S01-p2).
-    const scrims = [...document.querySelectorAll<HTMLElement>(".policyScrim")];
+    // The policy's own root is its dim (the `.scrim` that wraps the `.lm` dialog), and the cookie card is closed by now:
+    // a bare `Close` anywhere in the dim fails, not only inside the dialog (CT2-N1, REV-S01-p2).
+    const scrims = [...document.querySelectorAll<HTMLElement>(".scrim.cc-in")].filter((scrim) => scrim.querySelector(".lm"));
     expect(scrims.length, "exactly one policy scrim: the consent-mode policy's").toBe(1);
     expect(scrims[0]!.contains(policy()), "the dialog sits inside its scrim").toBe(true);
     const consentButtons = [...scrims[0]!.querySelectorAll("button")].map((b) =>
@@ -220,7 +221,7 @@ describe("cross-slice integration — both consent surfaces in one document", ()
     expect(openSurfaceCount(), "a second Escape closes the card").toBe(0);
   });
 
-  it("P5 · the MERGED stylesheet resolves both families with no shared selector", () => {
+  it("P5 · the consent stylesheet parses and carries a rule for every consent surface", () => {
     // The suite already runs in jsdom, so the ambient document IS the parser.
     const style = document.createElement("style");
     style.textContent = CSS;
@@ -236,17 +237,12 @@ describe("cross-slice integration — both consent surfaces in one document", ()
           .map((x) => x.trim())
           .includes(s)
       );
-    for (const s of [
-      ".consentBar",
-      ".consentCard",
-      ".policyScrim",
-      ".consentGroup",
-      ".consentBox",
-      ".consentPolicyLink"
-    ]) {
-      expect(has(s), `the merged sheet must carry a rule for ${s}`).toBe(true);
+    // The bar, the cookie card, the policy dialog and the dim both dialogs share. (The sign-up form's own consent
+    // rows are drawn by the sign-up screens' stylesheet, not this one.)
+    for (const s of [".consentBar.cc-bar", ".cc-card", ".lm", ".lm-body", ".scrim.cc-in"]) {
+      expect(has(s), `the consent sheet must carry a rule for ${s}`).toBe(true);
     }
-    expect(rules.length, "the merged sheet parsed into rules").toBeGreaterThan(500);
+    expect(rules.length, "the consent sheet parsed into rules").toBeGreaterThan(40);
     style.remove();
   });
 
@@ -292,7 +288,7 @@ describe("cross-slice integration — both consent surfaces in one document", ()
    * which is still on the page.
    */
   it("P7 · the closed policy returns focus to its own opener and leaves the card's state alone", async () => {
-    const rows = (): number => document.querySelectorAll(".consentCard .consentCatRow").length;
+    const rows = (): number => document.querySelectorAll(".cc-card .cc-item").length;
 
     await mountBoth();
     activate(labelled(WHAT_WE_STORE));

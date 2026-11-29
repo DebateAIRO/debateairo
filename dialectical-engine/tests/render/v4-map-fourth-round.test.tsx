@@ -37,7 +37,7 @@ vi.mock("@/lib/v4/reportWriting", async (original) => ({ ...(await original()), 
  */
 
 const Q = "Should our town put its money into a new tram line?";
-const tab = (): string | null => page().querySelector(".v4DebPage")!.getAttribute("data-tab-prefix");
+const tab = (): string | null => page().querySelector(".m4DebPage")!.getAttribute("data-tab-prefix");
 
 /** An unfinished R22 question's run read (no paths), with `extra` on top. */
 function unfinished(runId: string, extra: Partial<RunProjection> = {}): RunProjection {
@@ -75,7 +75,7 @@ describe("the tab says the page's state word while the question is not answered 
     harness.run = null;
     await advance(5_000);
     await settle();
-    expect(page().querySelector(".v4DebGrid")).not.toBeNull();
+    expect(page().querySelector(".m4DebGrid")).not.toBeNull();
     expect(tab()).toBe(CATALOG["v4.ready.tab.ready"]);
   });
 
@@ -106,7 +106,7 @@ describe("the tab says the page's state word while the question is not answered 
     const runId = crypto.randomUUID();
     harness.run = unfinished(runId, { state: "FAILED", terminal_reason: "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM" });
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebPage")!.hasAttribute("data-tab-prefix")).toBe(false);
+    expect(page().querySelector(".m4DebPage")!.hasAttribute("data-tab-prefix")).toBe(false);
   });
 });
 
@@ -114,7 +114,7 @@ describe("the tab says the page's state word while the question is not answered 
 const ROOT = PATH_REWRITES[DIG_RUNS.root]!;
 /** The first debate's rewritten paths but n-smr, which these tests rewrite themselves. */
 const OTHERS = ROOT.paths.filter((path) => path.position_ref !== "n-smr");
-const box = (): HTMLElement | null => page().querySelector<HTMLElement>(".v4ChangedSince");
+const box = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4ChangedSince");
 
 /** The seed also holds a page still being read (W4-4), which reads the answer every 5 s of its own; these debates have none. */
 function answerWith(runId: string, rewrites: AnswerPathRewrites): Answer {
@@ -186,18 +186,18 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
     harness.investigation = investigation(runId, true);
     await advance(15_100);
     await settle();
-    expect(page().querySelector(".v4ReadyNote")!.textContent).toContain(CATALOG["v4.ready.report"]);
+    expect(page().querySelector(".m4ReadyNote")!.textContent).toContain(CATALOG["v4.ready.report"]);
     expect(harness.loadAnswer).toHaveBeenCalledTimes(1);
     expect(harness.loadAnswer).toHaveBeenCalledWith(runId);
     expect(box()).toBeNull();
 
     // The fresh read counts the map's change against version 2: the box is back.
     await land(answerWith(runId, { paths: [...OTHERS, smrDone], changed_since: { count: 1, since_report_version: 2 } }));
-    expect(box()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
     expect(box()!.querySelector("a")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
     // Item 21 (the start step's hand-over, 9 Nov): the box names that path, though its rewrite (10:02) is older than version 2 (10:08):
     // the names come from the same read as the server's count, which is cut at the newest rewrite the version read.
-    expect([...box()!.querySelectorAll(".v4ChangedSinceList li")].map((item) => item.textContent)).toEqual(["Wait for a cheaper tram"]);
+    expect([...box()!.querySelectorAll(".m4ChangedSinceList li")].map((item) => item.textContent)).toEqual(["Wait for a cheaper tram"]);
     // Once: nothing else reads the answer again.
     await advance(60_000);
     await settle();
@@ -226,7 +226,7 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
     harness.investigation = null;
     await mountMap(1600, runId);
     await settle();
-    expect(box()!.querySelector(".v4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
   });
 
   it("reads the answer again once when a version this visit saw being written is done, and not for one done when the page opened", async () => {
@@ -260,13 +260,13 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
 describe("the map's level for a debate asked without one is Plain words (wiring list item 20)", () => {
   // Points shown unfolded with their check line (at Plain words the line only sits inside a closed fold, question 27 A).
   const basisLines = (): number =>
-    [...panel().querySelectorAll(".v4PanelPointBody > .v4PanelBasis")].filter((line) => line.closest("details.v4SourcesFold") === null).length;
+    [...panel().querySelectorAll(".m4PanelPointBody > .m4PanelBasis")].filter((line) => line.closest("details.m4SourcesFold") === null).length;
 
   it("no level stored: the side panel shows each point without its basis line, as at Plain words", async () => {
     harness.level = null;
     await mountMap(1600);
     await openPath(PATHS.renew);
-    expect(panel().querySelectorAll(".v4PanelPoint").length).toBeGreaterThan(0);
+    expect(panel().querySelectorAll(".m4PanelPoint").length).toBeGreaterThan(0);
     expect(basisLines()).toBe(0);
   });
 

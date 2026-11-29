@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "Spojite",
   "v4.digPaths.keepApart": "Zadržite odvojeno",
   "v4.digPaths.full": "Produbljivanje istražuje najviše 7 pravaca. Spojite dva svoja odabira ili uklonite jedan.",
-  "v4.digPaths.ownTooLong": "Vaše mišljenje je predugo za pravac. Neka bude kraće od 1.000 znakova."
+  "v4.digPaths.ownTooLong": "Vaše mišljenje je predugo za pravac. Neka bude kraće od 1.000 znakova.",
+  "v4.report.onThisPage": "Na ovoj stranici",
+  "v4.report.asideLabel": "Ovo izvješće",
+  "v4.investigation.versionWrittenLine": "Verzija {n}, napisano {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Najviše {percent}% današnje kvote. Izvješće i dalje možete dovršiti.",
+  "v4.dig.shareLine.PERSON_WEEK": "Najviše {percent}% kvote za ovaj tjedan. Izvješće i dalje možete dovršiti.",
+  "v4.dig.shareLine.PERSON_MONTH": "Najviše {percent}% kvote za ovaj mjesec. Izvješće i dalje možete dovršiti.",
+  "v4.public.ownKnowledge": "Iz vlastitog znanja modela, provjerio drugi model",
+  "v4.public.signedOut.logIn": "Prijava",
+  "v4.public.source.opens": "Otvara se u novoj kartici",
+  "v4.public.openQuestions": "Otvorena pitanja"
 }

@@ -134,7 +134,7 @@ describe("/new: the question's language (question-language spec 2026-10-13)", ()
   it("'Edit' and Esc send nothing more and put the person back in the question box", async () => {
     for (const close of [() => button("Edit").click(), () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
       // M3: a click on the backdrop itself (the scrim is the event's target).
-      () => (document.querySelector(".policyScrim") as HTMLElement).click()]) {
+      () => (document.querySelector(".scrim") as HTMLElement).click()]) {
       createDebate.mockReset();
       createDebate.mockRejectedValueOnce(new QuestionLanguageChoiceNeededError(OFFER));
       const { host, root } = await renderNew("en");

@@ -23,7 +23,7 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
  */
 const version = (at: number, text: string, more: Partial<MainAnswerVersion> = {}): MainAnswerVersion => ({
   version: at, updated_at: `2026-10-0${String(at)}T10:00:00.000Z`, trigger: "PATH_REWRITE", position_ref: "n-smr", segments: [{ text }], ...more });
-const card = (): HTMLElement => page().querySelector<HTMLElement>(".v4AnswerCard")!;
+const card = (): HTMLElement => page().querySelector<HTMLElement>(".m4AnswerCard")!;
 const answerWith = (runId: string, main: Answer["main_answer"]): Answer => AnswerSchema.parse(seededAnswer(runId, { main_answer: main }));
 const FIRST_WORDS = "Our answer: put most new money into renewables and storage";
 
@@ -35,13 +35,14 @@ describe("the answer card on the debate page", () => {
     const runId = crypto.randomUUID();
     harness.answer = AnswerSchema.parse(seededAnswer(runId, {}));
     await mountMap(1600, runId);
-    expect(card().classList.contains("v4AnswerCardFolded")).toBe(false);
-    expect(card().querySelector(".v4Eyebrow")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
-    expect(card().querySelector(".v4AnswerHeadline")!.textContent).toContain(FIRST_WORDS);
-    expect(card().querySelector(".v4AnswerSure .v4BarCounts")!.textContent).toContain(CATALOG["v4.panel.confidence"]);
-    expect(card().querySelector(".v4AnswerEarlier")).toBeNull();
+    expect(card().classList.contains("m4AnswerCardFolded")).toBe(false);
+    // The design's eyebrow: the AI badge (drawn only, aria-hidden) and the label's words.
+    expect(card().querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
+    expect(card().querySelector(".m4AnswerHeadline")!.textContent).toContain(FIRST_WORDS);
+    expect(card().querySelector(".m4AnswerSure .m4BarCounts")!.textContent).toContain(CATALOG["v4.panel.confidence"]);
+    expect(card().querySelector(".m4AnswerEarlier")).toBeNull();
     // The panel of "Your question" shows the evidence, not a second copy of the answer.
-    expect(page().querySelector(".v4Panel")!.textContent).not.toContain(FIRST_WORDS);
+    expect(page().querySelector(".m4Panel")!.textContent).not.toContain(FIRST_WORDS);
   });
 
   it("shows the newest version and why, with the earlier ones under it, newest first, the first answer last", async () => {
@@ -49,14 +50,16 @@ describe("the answer card on the debate page", () => {
     const history = [version(1, "CHECK-first answer."), version(2, "CHECK-second answer."), version(3, "CHECK-third answer.", { trigger: "CHILD_PATH" })];
     harness.answer = answerWith(runId, { current: history[2]!, history });
     await mountMap(1600, runId);
-    expect(card().querySelector(".v4AnswerHeadline")!.textContent).toBe("CHECK-third answer.");
+    expect(card().querySelector(".m4AnswerHeadline")!.textContent).toBe("CHECK-third answer.");
     // Why it changed, naming the path (AI text, marked as such).
-    const note = [...card().querySelectorAll(".v4AnswerNote")].find((line) => line.querySelector("[data-ai-generated]") !== null)!;
+    const note = [...card().querySelectorAll(".m4AnswerNote")].find((line) => line.querySelector("[data-ai-generated]") !== null)!;
     expect(note.textContent).toContain("because a dig further down changed");
-    const earlier = card().querySelector<HTMLDetailsElement>("details.v4AnswerEarlier")!;
-    expect(earlier.open).toBe(false);
-    expect(earlier.querySelector("summary")!.textContent).toBe(CATALOG["v4.mainAnswer.earlier"]);
-    const bodies = [...earlier.querySelectorAll(".v4AnswerVersion")].map((item) => item.textContent ?? "");
+    // The design's fold (kit Fold): closed, its head button names it.
+    const earlier = card().querySelector<HTMLElement>(".m4AnswerEarlier")!;
+    expect(earlier.querySelector(".fold")!.classList.contains("open")).toBe(false);
+    expect(earlier.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(earlier.querySelector(".foldH")!.textContent).toBe(CATALOG["v4.mainAnswer.earlier"]);
+    const bodies = [...earlier.querySelectorAll(".m4AnswerVersion")].map((item) => item.textContent ?? "");
     expect(bodies).toHaveLength(3);
     expect(bodies[0]).toContain("CHECK-second answer.");
     expect(bodies[1]).toContain("CHECK-first answer.");
@@ -73,9 +76,9 @@ describe("the answer card on the debate page", () => {
     // Through the shared date helper, so the words follow it when English goes day first.
     const long = (iso: string): string => formatDate("en", iso, { dateStyle: "long" });
     expect(long(history[2]!.updated_at)).toMatch(/2026/u);
-    const why = [...card().querySelectorAll(".v4AnswerNote")].find((line) => line.querySelector("[data-ai-generated]") !== null)!;
+    const why = [...card().querySelectorAll(".m4AnswerNote")].find((line) => line.querySelector("[data-ai-generated]") !== null)!;
     expect(why.textContent).toContain(`Updated on ${long(history[2]!.updated_at)} because`);
-    const titles = [...card().querySelectorAll(".v4AnswerEarlier .v4AnswerVersion > .v4AnswerSectionTitle")].map((title) => title.textContent);
+    const titles = [...card().querySelectorAll(".m4AnswerEarlier .m4AnswerVersion > .m4AnswerSectionTitle")].map((title) => title.textContent);
     expect(titles).toEqual([
       CATALOG["v4.mainAnswer.version"]!.replace("{version}", "2").replace("{date}", long(history[1]!.updated_at)),
       CATALOG["v4.mainAnswer.version"]!.replace("{version}", "1").replace("{date}", long(history[0]!.updated_at)),
@@ -95,7 +98,7 @@ describe("the answer card on the debate page", () => {
     await mountMap(1600, other);
     expect(card().textContent).toContain(CATALOG["v4.mainAnswer.reservation"]);
     // The first answer is now an earlier version.
-    expect(card().querySelector("details.v4AnswerEarlier")!.textContent).toContain(FIRST_WORDS);
+    expect(card().querySelector(".m4AnswerEarlier")!.textContent).toContain(FIRST_WORDS);
   });
 
   it("folds into one line when another question is open, and unfolds in place when that line is pressed", async () => {
@@ -103,31 +106,31 @@ describe("the answer card on the debate page", () => {
     harness.answer = AnswerSchema.parse(seededAnswer(runId, {}));
     await mountMap(1600, runId);
     await openPath(PATHS.mix);
-    expect(card().classList.contains("v4AnswerCardFolded")).toBe(true);
-    const line = card().querySelector<HTMLButtonElement>(".v4AnswerFoldLine")!;
+    expect(card().classList.contains("m4AnswerCardFolded")).toBe(true);
+    const line = card().querySelector<HTMLButtonElement>(".m4AnswerFoldLine")!;
     expect(line.hidden).toBe(false);
     expect(line.getAttribute("aria-expanded")).toBe("false");
     expect(line.textContent).toContain(CATALOG["v4.answerCard.folded"]);
-    expect(card().querySelector(".v4AnswerFold")!.hasAttribute("inert")).toBe(true);
+    expect(card().querySelector(".m4AnswerFold")!.hasAttribute("inert")).toBe(true);
     // A fold the page made by itself (another question opened) leaves focus where it was.
     expect(document.activeElement).not.toBe(line);
     await click(line);
-    expect(card().classList.contains("v4AnswerCardFolded")).toBe(false);
+    expect(card().classList.contains("m4AnswerCardFolded")).toBe(false);
     // dig-f7: the pressed line hides itself, so focus moves on to the card's eyebrow, never to the page's top.
-    expect(document.activeElement).toBe(card().querySelector(".v4Eyebrow"));
+    expect(document.activeElement).toBe(card().querySelector(".m4Eyebrow"));
     // The path stays open in the panel.
-    expect(page().querySelector(".v4Panel-path")).not.toBeNull();
+    expect(page().querySelector(".m4Panel-path")).not.toBeNull();
   });
 
   it("on a phone, the folded line goes back to \"Your question\"", async () => {
     const runId = crypto.randomUUID();
     harness.answer = AnswerSchema.parse(seededAnswer(runId, {}));
     await mountMap(375, runId);
-    await click(page().querySelector<HTMLButtonElement>(".v4PathListRow")!);
-    expect(page().querySelector(".v4Panel-path")).not.toBeNull();
-    await click(card().querySelector<HTMLButtonElement>(".v4AnswerFoldLine")!);
-    expect(page().querySelector(".v4Panel-root")).not.toBeNull();
-    expect(card().classList.contains("v4AnswerCardFolded")).toBe(false);
+    await click(page().querySelector<HTMLButtonElement>(".m4PathListRow")!);
+    expect(page().querySelector(".m4Panel-path")).not.toBeNull();
+    await click(card().querySelector<HTMLButtonElement>(".m4AnswerFoldLine")!);
+    expect(page().querySelector(".m4Panel-root")).not.toBeNull();
+    expect(card().classList.contains("m4AnswerCardFolded")).toBe(false);
   });
 });
 

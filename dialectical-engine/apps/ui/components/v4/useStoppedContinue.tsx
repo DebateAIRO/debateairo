@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { RunProjection } from "@debateai/contract";
-import { V4UndoNote, type V4UndoNoteState } from "@/components/v4/V4UndoNote";
+import { type V4UndoNoteState } from "@/components/v4/V4UndoNote";
+import { V4MapUndoNote } from "@/components/v4/V4MapUndoNote";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
@@ -151,7 +152,7 @@ export function useStoppedContinue(input: Readonly<{
   }, [loaded, offered, runId, begin]);
 
   const note = press === null ? null : (
-    <V4UndoNote
+    <V4MapUndoNote
       key={press.serial}
       state={NOTE_STATE[press.phase]}
       label={t(catalog, "v4.start.undo.noteNoShare")}
@@ -164,7 +165,7 @@ export function useStoppedContinue(input: Readonly<{
       sendingLine={t(catalog, "v4.ask.starting")}
       confirmedLine={t(catalog, "v4.start.undo.done")}
       {...(press.phase === "REFUSED" ? { doneLine: press.line, doneAnnounce: press.line } : {})}
-      returnFocus={() => document.querySelector<HTMLElement>(".v4DebFailedContinue")}
+      returnFocus={() => document.querySelector<HTMLElement>(".m4DebFailedContinue")}
     />
   );
   return { offered, press: begin, note };

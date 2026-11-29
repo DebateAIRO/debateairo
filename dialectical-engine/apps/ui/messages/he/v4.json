@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "איחוד",
   "v4.digPaths.keepApart": "להשאיר בנפרד",
   "v4.digPaths.full": "העמקה בודקת עד 7 מסלולים. אחדו שתיים מהבחירות שלכם, או הסירו אחת.",
-  "v4.digPaths.ownTooLong": "הדעה שלכם ארוכה מדי למסלול. נא לכתוב פחות מ־1,000 תווים."
+  "v4.digPaths.ownTooLong": "הדעה שלכם ארוכה מדי למסלול. נא לכתוב פחות מ־1,000 תווים.",
+  "v4.report.onThisPage": "בעמוד הזה",
+  "v4.report.asideLabel": "הדוח הזה",
+  "v4.investigation.versionWrittenLine": "גרסה {n}, נכתבה ב־{date}",
+  "v4.dig.shareLine.PERSON_DAY": "עד {percent}% מהמכסה של היום. עדיין תוכלו לסיים את הדוח שלכם.",
+  "v4.dig.shareLine.PERSON_WEEK": "עד {percent}% מהמכסה של השבוע. עדיין תוכלו לסיים את הדוח שלכם.",
+  "v4.dig.shareLine.PERSON_MONTH": "עד {percent}% מהמכסה של החודש. עדיין תוכלו לסיים את הדוח שלכם.",
+  "v4.public.ownKnowledge": "מהידע של המודלים עצמם, נבדק בידי מודל בינה מלאכותית נוסף",
+  "v4.public.signedOut.logIn": "התחברות",
+  "v4.public.source.opens": "נפתח בכרטיסייה חדשה",
+  "v4.public.openQuestions": "שאלות פתוחות"
 }

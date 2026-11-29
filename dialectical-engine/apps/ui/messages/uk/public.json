@@ -1,6 +1,5 @@
 {
   "public.export.filename": "оприлюднені-дебати-{publicRef}.json",
-  "public.header.summary": "Оприлюднені дебати · автор: {author} · дата оприлюднення: {date}",
   "public.badges.heading": "Позначки",
   "public.residualObjections.heading": "Залишкові заперечення",
   "public.overview.verdictUnavailable": "ВЕРДИКТ НЕДОСТУПНИЙ",
@@ -305,5 +304,6 @@
   "public.moderation.place.SNAPSHOT": "У самих дебатах, у місці {pointer}",
   "public.moderation.place.UPDATE": "У внеску, у місці {pointer}",
   "public.moderation.place.REPORT": "У звіті, у місці {pointer}",
-  "public.moderation.routes": "Щоб оскаржити це рішення, дайте відповідь на наш лист або напишіть на office@dezbatere.ro протягом шести місяців: його перегляне людина, яка не брала в ньому участі. Ви також можете звернутися до сертифікованого органу позасудового вирішення спорів або до суду."
+  "public.moderation.routes": "Щоб оскаржити це рішення, дайте відповідь на наш лист або напишіть на office@dezbatere.ro протягом шести місяців: його перегляне людина, яка не брала в ньому участі. Ви також можете звернутися до сертифікованого органу позасудового вирішення спорів або до суду.",
+  "public.header.byline": "Оприлюднені дебати, автор: {author}, дата оприлюднення: {date}"
 }

@@ -8,6 +8,7 @@ import { TermsOfServiceModal } from "@/components/consent/TermsOfServiceModal";
 import { useLegalDocument } from "@/components/consent/useLegalDocument";
 import { endSession } from "@/lib/endSession";
 import { focusIsLost } from "@/lib/focusGuard";
+import { CardGo, I, Tile } from "@/components/ui/kit";
 import { contractClient } from "@/lib/api";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -52,7 +53,7 @@ export function LegalAcceptGate({
   /** Reloads the page after LEGAL_DOCUMENT_STALE, as sign-up does; a prop so render tests stay in jsdom. */
   reloadPage?: () => void;
 }>) {
-  const { locale } = useChromeI18n();
+  const { locale, catalog: chrome } = useChromeI18n();
   const terms = useLegalDocument("terms");
   const privacy = useLegalDocument("privacy");
   const [state, setState] = useState<GateState>("checking");
@@ -105,7 +106,7 @@ export function LegalAcceptGate({
   if (state === "clear") return <>{children}</>;
   if (state === "checking") {
     if (checkingView !== undefined) return <>{checkingView}</>;
-    return <div className="screen scroll"><div className="screenInner narrow"><p className="muted">{t(catalog, "newDebate.checkingSession")}</p></div></div>;
+    return <div className="main slim" data-no-quota=""><p className="mut" role="status">{t(catalog, "newDebate.checkingSession")}</p></div>;
   }
 
   const allRead = required.every((kind) => read.has(kind));
@@ -158,50 +159,61 @@ export function LegalAcceptGate({
     }
   }
 
+  // The design's AcceptDocuments (25-gates): each document is a thing a person opens, so it is a living card; one that was
+  // read to its end carries the ink tile and "Done", and the next one to read leads (its threads and lights at rest).
+  const docs: ReadonlyArray<Readonly<{ kind: Kind; label: string; icon: "doc" | "shield" }>> = [
+    ...(required.includes("TERMS") ? [{ kind: "TERMS" as const, label: t(catalog, "newDebate.legalGate.readTerms"), icon: "doc" as const }] : []),
+    ...(required.includes("PRIVACY") ? [{ kind: "PRIVACY" as const, label: t(catalog, "newDebate.legalGate.readPrivacy"), icon: "shield" as const }] : [])
+  ];
+  const next = docs.find((doc) => !read.has(doc.kind))?.kind ?? null;
+  const acceptOff = !allRead || busy;
   return (
-    <div className="screen scroll">
-      <div className="screenInner narrow" role="region" aria-labelledby="legal-gate-title">
-        <p className="eyebrow">{t(catalog, "newDebate.legalGate.eyebrow")}</p>
-        <h1 id="legal-gate-title" ref={title} tabIndex={-1}>{t(catalog, "newDebate.legalGate.title")}</h1>
-        <p>{t(catalog, "newDebate.legalGate.body")}</p>
-        {error === null ? null : (
-          <div className="authAlert" role="alert">
-            {error === "stale" ? t(catalog, "newDebate.legalGate.stale")
-              : error === "signOutFailed" ? t(catalog, "newDebate.legalGate.signOutFailed")
-                : t(catalog, "newDebate.legalGate.failed")}
-          </div>
-        )}
-        {error === "stale" ? (
-          <button className="authTextButton" type="button" ref={reload} onClick={reloadPage}>
-            {t(catalog, "newDebate.legalGate.reload")}
+    <div className="main slim" data-no-quota="" data-screen="legal-gate">
+      <div role="region" aria-labelledby="legal-gate-title">
+        <div className="pageHead">
+          <h1 className="h-page" id="legal-gate-title" ref={title} tabIndex={-1}>{t(catalog, "newDebate.legalGate.title")}</h1>
+          <p className="lead">{t(catalog, "newDebate.legalGate.body")}</p>
+        </div>
+        <div className="stack g32">
+          {error === null ? null : (
+            <div className="stack g12">
+              <div className="note bad" role="alert">
+                <I.warn />
+                <div><p>{error === "stale" ? t(catalog, "newDebate.legalGate.stale")
+                  : error === "signOutFailed" ? t(catalog, "newDebate.legalGate.signOutFailed")
+                    : t(catalog, "newDebate.legalGate.failed")}</p></div>
+              </div>
+              {error === "stale" ? (
+                <button className="btn out sm" type="button" ref={reload} onClick={reloadPage}>
+                  {t(catalog, "newDebate.legalGate.reload")}
+                </button>
+              ) : null}
+            </div>
+          )}
+          <ul className="gt-docs">
+            {docs.map((doc) => {
+              const done = read.has(doc.kind);
+              const leads = doc.kind === next;
+              return (
+                <li key={doc.kind} className={leads ? "card tight gt-doc lit lead" : "card tight gt-doc"} data-doc={doc.kind}>
+                  <Tile icon={done ? "tick" : doc.icon} kind={done ? "done" : "ask"} />
+                  {/* The whole card opens the document: its one button is stretched over it (.cardLink); "Done" follows it. */}
+                  <button type="button" className="cardLink grow" onClick={() => setOpen(doc.kind)}><span className="b">{doc.label}</span></button>
+                  {done ? <span className="tag">{t(catalog, "newDebate.legalGate.done")}</span> : null}
+                  <CardGo />
+                </li>
+              );
+            })}
+          </ul>
+          <button className={acceptOff ? "btn off" : "btn"} type="button" disabled={acceptOff} onClick={() => void acceptAll()}>
+            {busy ? t(catalog, "newDebate.legalGate.accepting") : t(catalog, "newDebate.legalGate.accept")}
           </button>
-        ) : null}
-        <ul className="legalGateList">
-          {required.includes("TERMS") ? (
-            <li>
-              <button type="button" className="consentPolicyLink" onClick={() => setOpen("TERMS")}>
-                {t(catalog, "newDebate.legalGate.readTerms")}
-              </button>
-              {read.has("TERMS") ? <span className="muted"> {t(catalog, "newDebate.legalGate.done")}</span> : null}
-            </li>
-          ) : null}
-          {required.includes("PRIVACY") ? (
-            <li>
-              <button type="button" className="consentPolicyLink" onClick={() => setOpen("PRIVACY")}>
-                {t(catalog, "newDebate.legalGate.readPrivacy")}
-              </button>
-              {read.has("PRIVACY") ? <span className="muted"> {t(catalog, "newDebate.legalGate.done")}</span> : null}
-            </li>
-          ) : null}
-        </ul>
-        <button className="authPrimary" type="button" disabled={!allRead || busy} onClick={() => void acceptAll()}>
-          {busy ? t(catalog, "newDebate.legalGate.accepting") : t(catalog, "newDebate.legalGate.accept")}
-        </button>
-        <div className="legalGateExits">
-          <Link href="/settings">{t(catalog, "newDebate.legalGate.manageAccount")}</Link>
-          <button type="button" className="authTextButton" disabled={busy} onClick={() => void signOut()}>
-            {t(catalog, "newDebate.legalGate.signOut")}
-          </button>
+          <p className="gt-exits">
+            <Link className="link" href="/settings">{t(catalog, "newDebate.legalGate.manageAccount")}</Link>
+            <button type="button" className="link" disabled={busy} onClick={() => void signOut()}>
+              {t(chrome, "chrome.logout")}
+            </button>
+          </p>
         </div>
       </div>
       {open === "TERMS" ? (

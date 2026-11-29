@@ -19,6 +19,16 @@ const ownedFiles = [
 ];
 const source = (path) => readFileSync(join(root, path), "utf8");
 const sourceEntries = ownedFiles.map((path) => [path, source(path)]);
+// The staff pages (the redesign's 60-staff screens, 28 Nov 2026) read a few shared words from misc.staff.*. Only the key
+// check below covers them; their own words come from the staff catalogue, which has its own tests.
+const staffFiles = [
+  "components/PublicReviewPanel.tsx",
+  "components/PublicationReviewsPanel.tsx",
+  "components/StaffAccessPanel.tsx",
+  "components/staff/TeamNav.tsx",
+  "components/staff/staffWords.ts"
+];
+const keyEntries = [...sourceEntries, ...staffFiles.map((path) => [path, source(path)])];
 const english = JSON.parse(source(`messages/en/${namespace}.json`));
 
 function catalogKeysInSource(fileSource) {
@@ -28,6 +38,8 @@ function catalogKeysInSource(fileSource) {
   );
   for (const match of fileSource.matchAll(/"(misc\.[^"]+)"/g)) {
     const key = match[1];
+    // a prefix a file builds its keys from ("misc.staff.") is not a key itself
+    if (key.endsWith(".")) continue;
     if (pluralRoots.has(key)) {
       keys.add(`${key}.one`);
       keys.add(`${key}.other`);
@@ -37,6 +49,10 @@ function catalogKeysInSource(fileSource) {
   }
   return keys;
 }
+
+// Keys the redesign no longer reads: the honesty drawer's "How to read this" eyebrow (build/app/screens/15-classic.js
+// `honesty` has none). They stay in the 35 catalogues until the catalogue owner removes them; no source reads them.
+const retiredKeys = new Set(["misc.answerHonesty.howToReadThis"]);
 
 const brandOrToken = new Set(["AI"]);
 const visibleAttributes = new Set(["alt", "aria-label", "placeholder", "title"]);
@@ -72,9 +88,14 @@ function visibleEnglish(path, fileSource) {
 }
 
 test("every misc key used by the owned components exists in English", () => {
-  const used = new Set(sourceEntries.flatMap(([, fileSource]) => [...catalogKeysInSource(fileSource)]));
+  const used = new Set(keyEntries.flatMap(([, fileSource]) => [...catalogKeysInSource(fileSource)]));
   assert.ok(used.size >= 75, "expected the misc surfaces to migrate all user-visible copy");
-  assert.deepEqual([...used].sort(), Object.keys(english).sort(), "misc catalog has no missing or unused keys");
+  for (const key of retiredKeys) assert.ok(!used.has(key), `${key} is retired and read by no owned file`);
+  assert.deepEqual(
+    [...used].sort(),
+    Object.keys(english).filter((key) => !retiredKeys.has(key)).sort(),
+    "misc catalog has no missing or unused keys, apart from the retired ones"
+  );
   assert.equal(t(english, "misc.model.houseUnavailable"), "House unavailable");
   assert.equal(t(english, "misc.answerHonesty.handle", { handle: "inspection-1" }), "Handle: inspection-1");
   assert.equal(
@@ -142,10 +163,11 @@ test("safe English fallbacks and existing component behavior remain intact", () 
   const toast = source("components/Toast.tsx");
   // The toast is spoken through the layout's always-mounted live region, not by a region that
   // mounts already holding its text (which several screen readers skip).
-  assert.match(toast, /className="toast" aria-hidden="true"/);
+  // The redesign (app.css .toast): ink, a tick, the words; the drawn toast stays hidden from screen readers.
+  assert.match(toast, /className="toast toastShown" aria-hidden="true"/);
   assert.match(toast, /announce\(message\)/);
   assert.match(source("app/layout.tsx"), /id="app-announcer" className="srOnly" role="status" aria-live="polite"/);
-  assert.match(toast, /className="toastDot"/);
+  assert.match(toast, /<I\.tick \/>/);
   assert.match(toast, /\{message\}/);
 });
 

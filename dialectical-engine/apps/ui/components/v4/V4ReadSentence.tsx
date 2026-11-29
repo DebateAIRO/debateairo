@@ -22,7 +22,7 @@ export function V4ReadSentence({ parts, groupIdOf, onGoTo, catalog }: Readonly<{
   catalog: MessageCatalog;
 }>) {
   return (
-    <p className="v4ReadSentence" dir="auto">
+    <p className="ap-read say tell a4ReadSentence" dir="auto">
       {parts.map((part, at) => {
         if (part.kind === "TEXT") return <span key={at} data-ai-generated="true">{part.text}</span>;
         const groupId = groupIdOf(part.about);
@@ -30,11 +30,11 @@ export function V4ReadSentence({ parts, groupIdOf, onGoTo, catalog }: Readonly<{
           <a
             key={at}
             href={`#${groupId}`}
-            className={part.chosen ? "v4ReadSlot v4ReadSlot--chosen" : "v4ReadSlot v4ReadSlot--assumed"}
+            className={part.chosen ? "ap-ch a4ReadSlot a4ReadSlot--chosen" : "ap-as a4ReadSlot a4ReadSlot--assumed"}
             data-ai-generated={part.typed ? undefined : "true"}
             onClick={(event) => onGoTo(event, groupId)}
           >
-            <span className="v4SrOnly">{t(catalog, part.chosen ? "v4.read.yourChoice" : "v4.read.ourAssumption")}: </span>
+            <span className="sr">{t(catalog, part.chosen ? "v4.read.yourChoice" : "v4.read.ourAssumption")}: </span>
             {part.words}
           </a>
         );

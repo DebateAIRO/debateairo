@@ -9,7 +9,9 @@ import { countryName, formatMoney } from "@/lib/billing/format";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
-import { BillingDetailsFields, type BillingDetails } from "./BillingDetailsFields";
+import type { BillingDetails } from "./BillingDetailsFields";
+import { I, Note, Says, Tile, type IconName, type TileKind } from "@/components/ui/kit";
+import { StTile } from "@/components/settings/SettingsFrame";
 import { ChargeStatusPoller } from "./ChargeStatusPoller";
 import type { ConsentPair } from "./CheckoutFlow";
 
@@ -21,7 +23,8 @@ const leaveFor = (href: string): void => { window.location.replace(href); };
 const leaveForPayment = (url: string): void => { window.location.assign(url); };
 const sessionEnded = (failure: unknown): boolean => failure instanceof ContractHttpError && failure.status === 401;
 type CardField = keyof BillingDetails | "city";
-const FIELD_ORDER: readonly CardField[] = ["firstName", "lastName", "phone", "street", "postalCode", "city"];
+// Page order (the design puts the city beside the postal code, after the street): a press goes to the first that is wrong.
+const FIELD_ORDER: readonly CardField[] = ["firstName", "lastName", "phone", "street", "city", "postalCode"];
 const FIELD_REQUIRED = "billing.card.fieldRequired";
 
 /** Spec 2026-10-05 §2.11 (C-2): corrected details (country and region fixed, §2.5.3), the agreement, NETOPIA's 0 check. */
@@ -150,10 +153,39 @@ export function CardChangeFlow({
     document.getElementById(blocker.target)?.focus();
   }
 
+  // One field as the design draws it (k.field): the label above, the field, the error last with its mark.
+  const field = (name: CardField, labelKey: string, value: string, onValue: (value: string) => void, autoComplete: string,
+    type = "text", required = true) => {
+    const error = fieldError(name);
+    const errorId = `card-${name}-error`;
+    return (
+      <div className={error ? "field bad" : "field"}>
+        <label className="label" htmlFor={`card-${name}`}>{t(catalog, labelKey)}</label>
+        <input className="input" id={`card-${name}`} type={type} value={value} autoComplete={autoComplete} required={required}
+          aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
+          onChange={(event) => onValue(event.target.value)} />
+        {error ? <p id={errorId} className="err"><I.warn /><span>{error}</span></p> : null}
+      </div>
+    );
+  };
+  const detail = (name: keyof BillingDetails) => (value: string) => { if (details !== null) setDetails({ ...details, [name]: value }); };
+  const back = <a className="link" href="/settings">{t(catalog, "billing.card.back")}</a>;
+  const refusal = messageKey === null ? null : (
+    <div className="note bad" role="alert">
+      <I.warn />
+      <div><p className="t2">{messageKey === "billing.checkout.reacceptRequired"
+        ? <a className="link" href="/">{t(catalog, messageKey)}</a> : t(catalog, messageKey)}</p></div>
+    </div>
+  );
+
+  // The design's Update your card (40-settings.js UpdateCard, UpdateCardWaiting): the title and its one sentence, then
+  // the form on one surface (where you live heads it, as two facts), or, back from the bank, the statement card.
   return (
     <section aria-labelledby="card-change-title">
-      <h1 id="card-change-title" className="setTitle">{t(catalog, "billing.card.title")}</h1>
-      <p className="billingNote">{t(catalog, "billing.card.intro")}</p>
+      <div className="pageHead">
+        <h1 id="card-change-title" className="h-page">{t(catalog, "billing.card.title")}</h1>
+        <p className="lead">{t(catalog, "billing.card.intro")}</p>
+      </div>
       {returnedChargeRef !== null ? (
         <ChargeStatusPoller
           chargeRef={returnedChargeRef}
@@ -163,51 +195,72 @@ export function CardChangeFlow({
           failureText={t(catalog, "billing.card.failed")}
           // No email follows a card check, so the wait promises none.
           timedOutText={t(catalog, "billing.subscription.stillConfirming")}
+          render={(status) => {
+            // The mark says what the sentence says: the ring turns only while the bank is really being asked; ink once the
+            // card is saved; blue for a wait that is over without an answer, or a check to try again later; red otherwise.
+            const look: { icon: IconName; kind: TileKind; run: boolean } = status.state === "PENDING"
+              ? { icon: "card", kind: "tell", run: true }
+              : status.state === "SUCCEEDED" ? { icon: "tick", kind: "done", run: false }
+                : status.state === "TIMED_OUT" || status.failureKey === "billing.card.tryAgainShortly"
+                  ? { icon: "clock", kind: "tell", run: false }
+                  : { icon: "warn", kind: "bad", run: false };
+            return (
+              <div className="rise">
+                <div role="status" data-charge-state={status.state}>
+                  <Says icon={look.icon} kind={look.kind} run={look.run} title={status.text} acts={back} h="h-sec" tag="p" cls="st-one" />
+                </div>
+              </div>
+            );
+          }}
         />
       ) : stored !== null && details !== null ? (
-        <>
-          <div className="billingGrid">
-            <div className="billingField">
-              <label htmlFor="card-country">{t(catalog, "billing.checkout.country")}</label>
-              <input id="card-country" value={countryName(locale, stored.country)} readOnly />
-            </div>
-            {stored.region !== null ? (
-              <div className="billingField">
-                <label htmlFor="card-region">{t(catalog, stored.country === "RO" ? "billing.checkout.county" : "billing.checkout.region")}</label>
-                <input id="card-region" value={stored.region} readOnly />
+        <div className="panel lg crest st-form">
+          <div className="stack g8">
+            {/* The country and the region are fixed (they decide the tax on the invoices): shown, never a field. */}
+            <dl className="facts two">
+              <div className="fact">
+                <Tile icon="globe" size="sm" />
+                <div><dt>{t(catalog, "billing.checkout.country")}</dt><dd id="card-country">{countryName(locale, stored.country)}</dd></div>
               </div>
-            ) : null}
-          </div>
-          <p className="billingNote">{t(catalog, "billing.card.taxPlaceNote")}</p>
-          <div className="billingGrid">
-            <BillingDetailsFields catalog={catalog} idPrefix="card" values={details} postalOptional={postalOptional}
-              errors={{
-                firstName: fieldError("firstName"), lastName: fieldError("lastName"), phone: fieldError("phone"),
-                street: fieldError("street"), postalCode: fieldError("postalCode")
-              }}
-              onChange={(field, value) => setDetails({ ...details, [field]: value })}
-              cityField={(
-                <div className="billingField">
-                  <label htmlFor="card-city">{t(catalog, "billing.checkout.city")}</label>
-                  <input id="card-city" value={city} onChange={(event) => setCity(event.target.value)} autoComplete="address-level2" required
-                    aria-invalid={Boolean(fieldError("city"))} aria-describedby={fieldError("city") ? "card-city-error" : undefined} />
-                  {fieldError("city") ? <p id="card-city-error" className="authFieldError">{fieldError("city")}</p> : null}
+              {stored.region !== null ? (
+                <div className="fact">
+                  <StTile icon="pin" size="sm" />
+                  <div><dt>{t(catalog, stored.country === "RO" ? "billing.checkout.county" : "billing.checkout.region")}</dt><dd id="card-region">{stored.region}</dd></div>
                 </div>
-              )} />
+              ) : null}
+            </dl>
+            <p className="sm t2">{t(catalog, "billing.card.taxPlaceNote")}</p>
           </div>
-          <p className="billingNote">{t(catalog, "billing.card.noHoldNote")}</p>
+          <div className="stack">
+            <div className="grid2">
+              {field("firstName", "billing.checkout.firstName", details.firstName, detail("firstName"), "given-name")}
+              {field("lastName", "billing.checkout.lastName", details.lastName, detail("lastName"), "family-name")}
+            </div>
+            {field("phone", "billing.checkout.phone", details.phone, detail("phone"), "tel", "tel")}
+            {field("street", "billing.checkout.street", details.street, detail("street"), "address-line1")}
+            <div className="grid2">
+              {field("city", "billing.checkout.city", city, setCity, "address-level2")}
+              {field("postalCode", postalOptional ? "billing.checkout.postalCodeOptional" : "billing.checkout.postalCode",
+                details.postalCode, detail("postalCode"), "postal-code", "text", !postalOptional)}
+            </div>
+          </div>
+          <Note kind="tell" icon="card">{t(catalog, "billing.card.noHoldNote")}</Note>
           {/* The check also leaves for NETOPIA's page, so the same note stands before it. */}
-          {testMode ? <p className="billingNote" role="note">{t(catalog, "billing.testMode.notice")}</p> : null}
+          {testMode ? <Note kind="tell" role="note">{t(catalog, "billing.testMode.notice")}</Note> : null}
           {total !== null && currency !== null ? (
             <>
-              <label className="billingConsent">
-                <input id="card-agreement" type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
-                <span>{t(catalog, "billing.consent.renewal", { total: formatMoney(locale, total, currency) })}</span>
-              </label>
-              <div className="billingActions">
+              {/* The sentence being agreed to sits on the orange tint; the box in it is a real box, drawn by .chkBox. */}
+              <div className="say st-agree">
+                <label className={agreed ? "chk on" : "chk"}>
+                  <input className="sr" id="card-agreement" type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+                  <span className="chkBox" aria-hidden="true"><I.tick /></span>
+                  <span>{t(catalog, "billing.consent.renewal", { total: formatMoney(locale, total, currency) })}</span>
+                </label>
+              </div>
+              <div className="row g24">
                 <button
                   type="button"
-                  className="btn btnDark billingCta"
+                  className="btn"
                   // Only a lock with a reason stays focusable; with no renewal terms loaded there is nothing to do or say.
                   disabled={busy || (!canStart && blocker === null)}
                   aria-disabled={blocker !== null || undefined}
@@ -216,21 +269,28 @@ export function CardChangeFlow({
                 >
                   {t(catalog, "billing.card.checkCard")}
                 </button>
-                {blocker !== null ? <span id="card-check-hint" className="srOnly">{t(catalog, blocker.key)}</span> : null}
+                {blocker !== null ? <span id="card-check-hint" className="sr">{t(catalog, blocker.key)}</span> : null}
+                {back}
               </div>
             </>
           ) : (
             // No total, no agreement to give and no check to start: say why instead of a button that never enables.
-            cancelRequested
-              ? <p className="billingStatus" role="status">{t(catalog, "billing.subscription.wontRenew")}</p>
-              : <p className="billingError" role="alert">{t(catalog, "billing.checkout.genericError")}</p>
+            <>
+              {cancelRequested
+                ? <Note kind="tell" role="status">{t(catalog, "billing.subscription.wontRenew")}</Note>
+                : <Note kind="bad" role="alert">{t(catalog, "billing.checkout.genericError")}</Note>}
+              <div className="row g24">{back}</div>
+            </>
           )}
-        </>
-      ) : null}
-      {messageKey === null ? null : messageKey === "billing.checkout.reacceptRequired" ? (
-        <p className="billingError" role="alert"><a href="/">{t(catalog, messageKey)}</a></p>
-      ) : <p className="billingError" role="alert">{t(catalog, messageKey)}</p>}
-      <p className="billingActions"><a href="/settings">{t(catalog, "billing.card.back")}</a></p>
+          {refusal}
+        </div>
+      ) : (
+        // While the details load, only the title, its sentence and the way back; a failed read says why above it.
+        <div className="stack">
+          {refusal}
+          <p>{back}</p>
+        </div>
+      )}
     </section>
   );
 }

@@ -121,7 +121,7 @@ function composer(locale: "en" | "ro"): ReactElement {
 async function startFromHome(locale: "en" | "ro"): Promise<HTMLElement> {
   const container = await mount(composer(locale));
   await type(container.querySelector<HTMLTextAreaElement>("#library-claim")!, "Cities should ban cars downtown");
-  await act(async () => container.querySelector<HTMLButtonElement>(".libStart")!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-library-start]")!.click());
   await settle();
   return container;
 }
@@ -175,7 +175,7 @@ describe("the home composer says today's limit where the person typed (§14.4.7)
       mocks.validateSession.mockReset().mockRejectedValue(failure);
       const container = await startFromHome("en");
       expect(mocks.push, String(failure)).toHaveBeenCalledWith(`/new?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
-      expect(container.querySelector(".libComposer .error")).toBeNull();
+      expect(container.querySelector("[data-library-error]")).toBeNull();
       await act(async () => root!.unmount());
       root = null;
       document.body.replaceChildren();

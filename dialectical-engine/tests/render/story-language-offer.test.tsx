@@ -72,9 +72,9 @@ afterEach(async () => {
 describe("QuestionLanguageOffer", () => {
   it("names the question's language in the interface's words, with its own name in brackets (fix round 1)", async () => {
     const container = await mount(<QuestionLanguageOffer questionLocale="ro" interfaceLocale="en" catalog={chromeEnglish} />);
-    const offer = container.querySelector("section.languageOffer")!;
+    const offer = container.querySelector("[data-part='language-offer']")!;
     expect(offer.getAttribute("aria-label")).toBe("Page language");
-    expect(offer.querySelector(".languageOfferText")?.textContent).toBe("This debate is in Romanian (Română). Show the page in Romanian?");
+    expect(offer.querySelector("[data-part='offer-text']")?.textContent).toBe("This debate is in Romanian (Română). Show the page in Romanian?");
     // Only the language's own name is isolated, in its own language: the rest is the interface's.
     expect([...offer.querySelectorAll("bdi")].map((name) => [name.getAttribute("lang"), name.textContent])).toEqual([["ro", "Română"]]);
     expect([...offer.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Switch to Romanian", "No, thanks"]);
@@ -82,9 +82,9 @@ describe("QuestionLanguageOffer", () => {
 
   it("writes the offer in the interface's language, not the question's", async () => {
     const container = await mount(<QuestionLanguageOffer questionLocale="en" interfaceLocale="ro" catalog={chromeRomanian} />);
-    expect(container.querySelector(".languageOfferText")?.textContent)
+    expect(container.querySelector("[data-part='offer-text']")?.textContent)
       .toBe("Această dezbatere este în limba engleză (English). Afișați pagina în limba engleză?");
-    expect(container.querySelector(".languageOfferSwitch")?.textContent).toBe("Treceți la limba engleză");
+    expect(container.querySelector("[data-part='offer-switch']")?.textContent).toBe("Treceți la limba engleză");
   });
 
   it("falls back to the language's own name, once, where the interface cannot name it", async () => {
@@ -99,11 +99,11 @@ describe("QuestionLanguageOffer", () => {
     const container = await mount(
       <LanguageOfferStrip target={getLocale("ro")} interfaceLocale="en" catalog={chromeEnglish} displayNames={unnamed} />
     );
-    expect(container.querySelector(".languageOfferText")?.textContent).toBe("This debate is in Română. Show the page in Română?");
-    expect(container.querySelector(".languageOfferText")?.textContent)
+    expect(container.querySelector("[data-part='offer-text']")?.textContent).toBe("This debate is in Română. Show the page in Română?");
+    expect(container.querySelector("[data-part='offer-text']")?.textContent)
       .toBe(chromeEnglish["chrome.languageOffer.textNative"].replaceAll("{language}", "Română"));
-    expect([...container.querySelectorAll(".languageOfferText bdi")].map((name) => name.textContent)).toEqual(["Română", "Română"]);
-    expect(container.querySelector(".languageOfferSwitch")?.textContent).toBe("Switch to Română");
+    expect([...container.querySelectorAll("[data-part='offer-text'] bdi")].map((name) => name.textContent)).toEqual(["Română", "Română"]);
+    expect(container.querySelector("[data-part='offer-switch']")?.textContent).toBe("Switch to Română");
   });
 
   it("renders nothing on the server, so a dismissed offer never flashes on reload (fix round 1)", async () => {
@@ -120,12 +120,12 @@ describe("QuestionLanguageOffer", () => {
     container.innerHTML = renderToString(element);
     document.body.append(container);
     const seen: string[] = [];
-    const observer = new MutationObserver(() => { if (container.querySelector(".languageOffer") !== null) seen.push("offer"); });
+    const observer = new MutationObserver(() => { if (container.querySelector("[data-part='language-offer']") !== null) seen.push("offer"); });
     observer.observe(container, { childList: true, subtree: true });
     await act(async () => { root = hydrateRoot(container, element); });
     observer.disconnect();
     expect(seen).toEqual([]);
-    expect(container.querySelector(".languageOffer")).toBeNull();
+    expect(container.querySelector("[data-part='language-offer']")).toBeNull();
   });
 
   it("appears after hydration when it was not dismissed", async () => {
@@ -135,7 +135,7 @@ describe("QuestionLanguageOffer", () => {
     container.innerHTML = renderToString(element);
     document.body.append(container);
     await act(async () => { root = hydrateRoot(container, element); });
-    expect(container.querySelector(".languageOfferText")?.textContent)
+    expect(container.querySelector("[data-part='offer-text']")?.textContent)
       .toBe("Această dezbatere este în limba engleză (English). Afișați pagina în limba engleză?");
   });
 
@@ -151,19 +151,19 @@ describe("QuestionLanguageOffer", () => {
     } as const;
     for (const questionLocale of ["de", "it"] as const) {
       const container = await mount(<QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale="en" catalog={chromeEnglish} />);
-      const offer = container.querySelector("section.languageOffer");
+      const offer = container.querySelector("[data-part='language-offer']");
       expect(offer, questionLocale).not.toBeNull();
-      expect(offer!.querySelector(".languageOfferText")?.textContent, questionLocale).toBe(expected[questionLocale][0]);
-      expect(offer!.querySelector(".languageOfferSwitch")?.textContent, questionLocale).toBe(expected[questionLocale][1]);
+      expect(offer!.querySelector("[data-part='offer-text']")?.textContent, questionLocale).toBe(expected[questionLocale][0]);
+      expect(offer!.querySelector("[data-part='offer-switch']")?.textContent, questionLocale).toBe(expected[questionLocale][1]);
       expect([...offer!.querySelectorAll("bdi")].map((name) => [name.getAttribute("lang"), name.textContent]), questionLocale)
         .toEqual([[questionLocale, expected[questionLocale][2]]]);
       await unmount();
     }
     // On a Romanian page the German offer is written in Romanian.
     const onRomanian = await mount(<QuestionLanguageOffer questionLocale="de" interfaceLocale="ro" catalog={chromeRomanian} />);
-    expect(onRomanian.querySelector(".languageOfferText")?.textContent)
+    expect(onRomanian.querySelector("[data-part='offer-text']")?.textContent)
       .toBe("Această dezbatere este în limba germană (Deutsch). Afișați pagina în limba germană?");
-    expect(onRomanian.querySelector(".languageOfferSwitch")?.textContent).toBe("Treceți la limba germană");
+    expect(onRomanian.querySelector("[data-part='offer-switch']")?.textContent).toBe("Treceți la limba germană");
   });
 
   it("offers no switch to a value that names no offered language", async () => {
@@ -173,12 +173,12 @@ describe("QuestionLanguageOffer", () => {
       const container = await mount(
         <QuestionLanguageOffer questionLocale={questionLocale as LocaleCode} interfaceLocale="en" catalog={chromeEnglish} />
       );
-      expect(container.querySelector("section.languageOffer"), questionLocale).toBeNull();
+      expect(container.querySelector("[data-part='language-offer']"), questionLocale).toBeNull();
       await unmount();
     }
     // A regional English on an English page is the same language: no offer either.
     const regional = await mount(<QuestionLanguageOffer questionLocale="en-GB" interfaceLocale="en" catalog={chromeEnglish} />);
-    expect(regional.querySelector("section.languageOffer")).toBeNull();
+    expect(regional.querySelector("[data-part='language-offer']")).toBeNull();
   });
 
   it("never uses the retired 'interface only' caption (dev decision D1)", async () => {
@@ -190,20 +190,20 @@ describe("QuestionLanguageOffer", () => {
     const first = await mount(<QuestionLanguageOffer questionLocale="ro" interfaceLocale="en" catalog={chromeEnglish} />);
     const dismiss = [...first.querySelectorAll("button")].find((button) => button.textContent === "No, thanks")!;
     await act(async () => dismiss.click());
-    expect(first.querySelector("section.languageOffer")).toBeNull();
+    expect(first.querySelector("[data-part='language-offer']")).toBeNull();
     expect(JSON.parse(sessionStorage.getItem(LANGUAGE_OFFER_DISMISSED_KEY) ?? "[]")).toEqual(["ro"]);
     await unmount();
     const again = await mount(<QuestionLanguageOffer questionLocale="ro" interfaceLocale="en" catalog={chromeEnglish} />);
-    expect(again.querySelector("section.languageOffer")).toBeNull();
+    expect(again.querySelector("[data-part='language-offer']")).toBeNull();
     await unmount();
     // Another offered language is still offered: the dismissal is per language.
     const english = await mount(<QuestionLanguageOffer questionLocale="en" interfaceLocale="ro" catalog={chromeRomanian} />);
-    expect(english.querySelector("section.languageOffer")).not.toBeNull();
+    expect(english.querySelector("[data-part='language-offer']")).not.toBeNull();
     await unmount();
     const german = await mount(<QuestionLanguageOffer questionLocale="de" interfaceLocale="en" catalog={chromeEnglish} />);
-    expect(german.querySelector("section.languageOffer")).not.toBeNull();
+    expect(german.querySelector("[data-part='language-offer']")).not.toBeNull();
     // Not a cookie: nothing about the choice reaches the server.
-    expect(document.cookie).not.toContain("languageOffer");
+    expect(document.cookie).not.toContain('data-part="language-offer"');
   });
 
   it("switches with the locale cookie (the same cookie the language switcher writes)", async () => {
@@ -211,7 +211,7 @@ describe("QuestionLanguageOffer", () => {
     // and its Location is unforgeable, so it cannot be spied on either.
     // English: an offered language this file has not dismissed (a dismissal also lasts in memory for the page's life).
     const container = await mount(<QuestionLanguageOffer questionLocale="en" interfaceLocale="ro" catalog={chromeRomanian} />);
-    const switchButton = container.querySelector<HTMLButtonElement>(".languageOfferSwitch")!;
+    const switchButton = container.querySelector<HTMLButtonElement>("[data-part='offer-switch']")!;
     expect(switchButton.textContent).toBe("Treceți la limba engleză");
     await act(async () => switchButton.click());
     expect(document.cookie).toContain(`${LOCALE_COOKIE}=en`);
@@ -280,7 +280,8 @@ describe("the debate pages mount the offer", () => {
     expect(element.props.storyLocale).toBe("ro");
     const html = renderToStaticMarkup(element);
     // The page loads the `public` catalogue of the snapshot's language for the short story (R2 §14.3): the story leads the answer card in it.
-    expect(html).toContain('<div data-ai-generated="true" lang="ro" dir="auto" data-public-story="true">');
+    // The redesign's answer card (18-public-help PublicDebate) gives the story's block its class.
+    expect(html).toMatch(/<div (?:class="[^"]*" )?data-ai-generated="true" lang="ro" dir="auto" data-public-story="true">/u);
     expect(html).toContain("Răspunsul nostru: mutați-vă treptat.");
     // Owner's screen review, 3 Nov 2026 (public-f1, r2-20 A): no outcome tag on the path and no label pill, in any language.
     expect(html).not.toContain(">A rezistat parțial<");

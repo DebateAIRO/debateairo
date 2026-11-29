@@ -82,7 +82,9 @@ it("AUTH-7: Continue on the age step of /enroll-mfa parks focus on the card, who
   pressByKeyboard(button(auth["auth.continue"]));
   await settled();
   expect(api.completePendingOnboarding).toHaveBeenCalledOnce();
-  const card = document.querySelector<HTMLElement>(".authPanelCore")!;
+  // 2026-11-28 redesign: the card is the design's flow under the headline (.au-flow, the shell's and AuthScreen's), which
+  // took the place of .authPanelCore.
+  const card = document.querySelector<HTMLElement>(".au-flow")!;
   expect(card.querySelector("section.authEnrollment")).not.toBeNull();
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement).toBe(card);

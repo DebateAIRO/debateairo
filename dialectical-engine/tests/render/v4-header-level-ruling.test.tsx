@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    it lands, a person whose account already holds a level is offered no level choice anywhere.
  */
 const LEVEL_WORDS = /Plain words|Some background|Expert|How much detail/u;
-const server = vi.hoisted(() => ({ levelReads: 0, levelSaves: 0 }));
+const server = vi.hoisted(() => ({ levelReads: 0, levelSaves: 0, signedIn: true }));
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
@@ -30,7 +30,10 @@ vi.mock("@/lib/api", () => ({
     // The account remembers "Expert": a page that still read it would show it, and carry it on its links.
     readReadingLevel: async () => { server.levelReads += 1; return { reading_level: "expert" }; },
     saveReadingLevel: async () => { server.levelSaves += 1; return { reading_level: "expert" }; },
-    readSession: async () => ({ session_id: "synthetic" }),
+    readSession: async () => {
+      if (!server.signedIn) throw new Error("SESSION_REQUIRED");
+      return { session_id: "synthetic" };
+    },
     readAccountEmail: async () => ({ email: "maria@example.com", recovery_email: null, pending: null }),
     logout: async () => undefined,
     revokeAllSessions: async () => ({ revoked: 0 })
@@ -52,8 +55,10 @@ vi.mock("@/lib/v4/mapShelf", async (original) => ({
   })
 }));
 
+import { setPathname } from "next/navigation";
+import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
-import { V4ReportHeader } from "../../apps/ui/components/v4/V4ReportHeader.js";
+import { ReportBack, ReportShare, ReportSteps } from "../../apps/ui/components/v4/V4ReportHeader.js";
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { V4MapShelf, allMapsHref } from "../../apps/ui/components/v4/V4MapShelf.js";
 
@@ -65,7 +70,9 @@ let host: HTMLDivElement | null = null;
 beforeEach(() => {
   server.levelReads = 0;
   server.levelSaves = 0;
+  server.signedIn = true;
   window.history.replaceState(null, "", `/v4/debate/${MAP}?level=expert`);
+  setPathname(`/v4/debate/${MAP}`);
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
@@ -73,6 +80,7 @@ afterEach(async () => {
   root = null;
   host = null;
   document.body.replaceChildren();
+  setPathname("/");
 });
 
 async function mount(element: React.ReactElement): Promise<HTMLDivElement> {
@@ -90,53 +98,64 @@ async function mount(element: React.ReactElement): Promise<HTMLDivElement> {
 const hrefs = (page: ParentNode): string[] => [...page.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.getAttribute("href")!);
 
 describe("the reading-level ruling (5 Nov): no level in any header, and no link carries one", () => {
-  it("the V4 header draws no level menu or label even when a page hands it a level, and its links carry none", async () => {
+  it("the top bar and a V4 page's header extras draw no level menu or label even when a page hands one, and no link carries one", async () => {
+    // The redesign (build/app/kit.js top): the app's one top bar is above every page; a V4 page hands its header only its
+    // extras (V4Header), and the level it holds goes on none of the bar's links.
     const chosen: string[] = [];
     const page = await mount(
-      <V4Header catalog={CATALOG} readingLevel="expert" linkLevel="expert" onReadingLevel={(level) => chosen.push(level)} session="IN" />
+      <>
+        <TopBar />
+        <V4Header catalog={CATALOG} readingLevel="expert" linkLevel="expert" onReadingLevel={(level) => chosen.push(level)} session="IN" />
+      </>
     );
-    const header = page.querySelector("header.v4Hdr")!;
-    // Its only controls are the circle and the round account button: no level menu or label of any kind.
-    expect([...header.querySelectorAll("button")].map((button) => button.className)).toEqual(["v4HdrQuotaCircle", "v4HdrAccountButton"]);
-    expect(header.textContent).not.toMatch(LEVEL_WORDS);
-    expect([...header.querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label")).join(" ")).not.toMatch(LEVEL_WORDS);
-    // The row holds the quota circle and the round account button, nothing else.
-    expect([...header.querySelector(".v4HdrRight")!.children].map((child) => child.className)).toEqual(["v4HdrQuota", "v4HdrAccount"]);
-    expect(header.querySelector("a.v4HdrBrand")!.getAttribute("href")).toBe("/v4");
-    // The account menu's links too (the menu opens outside the header's own box).
-    await act(async () => header.querySelector<HTMLButtonElement>(".v4HdrAccountButton")!.click());
+    const header = page.querySelector("header.topbar")!;
+    // Its only controls are the quota ring and the round account button: no level menu or label of any kind.
+    expect([...header.querySelectorAll("button")].map((button) => button.className)).toEqual(["quota", "av"]);
+    expect(page.textContent).not.toMatch(LEVEL_WORDS);
+    expect([...page.querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label")).join(" ")).not.toMatch(LEVEL_WORDS);
+    // The page's own header part is empty when the page hands it nothing.
+    expect(page.querySelector(".v4Extras")).toBeNull();
+    expect(header.querySelector("a.brand")!.getAttribute("href")).toBe("/v4");
+    // The account menu's links too (the menu opens outside the bar's own box).
+    await act(async () => header.querySelector<HTMLButtonElement>("button.av")!.click());
     expect(document.querySelector("[role=menu]")).not.toBeNull();
     expect(hrefs(document).filter((href) => href.includes("level="))).toEqual([]);
     expect(hrefs(document)).toContain("/v4?maps=all");
     expect(chosen).toEqual([]);
   });
 
-  it("the report's header has no level menu (only Back and the account button here), whatever level the page holds", async () => {
-    const chosen: string[] = [];
+  it("the report's side column has no level menu (the way back, Share and Print, the steps), whatever level the page holds", async () => {
+    // The redesign (build/app/screens/22-report.js): the report's own controls are its side column's parts; the account menu
+    // is the app's top bar's (components/TopBar.tsx), so the report draws no account button of its own.
     const page = await mount(
-      <V4ReportHeader catalog={CATALOG} backHref={`/v4/debate/${MAP}`} level="expert" onLevel={(level) => chosen.push(level)} share={[]} status={null} />
+      <aside>
+        <ReportBack catalog={CATALOG} href={`/v4/debate/${MAP}`} />
+        <ReportShare catalog={CATALOG} share={[{ id: "print", label: CATALOG["v4.report.print"]!, onSelect: () => undefined }]} status={null} />
+        <ReportSteps catalog={CATALOG} mapHref={`/v4/debate/${MAP}`} />
+      </aside>
     );
-    const row = page.querySelector(".v4RepHdr")!;
-    expect([...row.children].map((child) => child.className)).toEqual(["v4RepHdrBack", "v4HdrAccount"]);
-    expect(row.querySelector(".v4RepLevel, [aria-pressed]")).toBeNull();
-    expect(row.textContent).not.toMatch(LEVEL_WORDS);
-    expect(chosen).toEqual([]);
+    expect(page.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/v4/debate/${MAP}`);
+    expect(page.querySelector(".v4RepLevel, [aria-pressed], select")).toBeNull();
+    expect(page.textContent).not.toMatch(LEVEL_WORDS);
+    expect(hrefs(page).filter((href) => href.includes("level="))).toEqual([]);
+    expect(page.querySelector("button.av, [role=menu]")).toBeNull();
   });
 
   it("All my maps has no level menu, never reads the account's level, and its links carry none", async () => {
     window.history.replaceState(null, "", "/v4?maps=all");
     const page = await mount(<V4AllMaps catalog={CATALOG} newDebateCatalog={{}} locale="en" initialLevel={null} />);
-    expect(page.querySelector(".v4ShelfCard")).not.toBeNull();
+    expect(page.querySelector(".mq-card")).not.toBeNull();
     expect(server.levelReads).toBe(0);
     expect(server.levelSaves).toBe(0);
-    // Its header's controls are the quota circle and the round account button: no level menu or label of any kind.
-    expect([...page.querySelectorAll("header.v4Hdr button")].map((button) => button.className).filter((name) => name !== "v4HdrQuotaCircle")).toEqual(["v4HdrAccountButton"]);
-    expect(page.querySelector("header.v4Hdr")!.textContent).not.toMatch(LEVEL_WORDS);
-    // Design Document v2 (screen 18b) draws the quota circle on "My questions" too, and marks its link as the current page.
-    expect(page.querySelector(".v4HdrQuotaCircle, .v4HdrQuotaHold")).not.toBeNull();
-    expect(page.querySelector("nav.v4HdrNav a[aria-current=\"page\"]")!.textContent).toBe(CATALOG["v4.maps.menu"]);
-    // The brand, then the header's own links (Design Document v2), then the page's: its "new question" button (18b), then the maps.
-    expect(hrefs(page)).toEqual(["/v4", "/v4", "/v4?maps=all", "/help", "/v4", `/v4/debate/${MAP}`, `/v4/debate/${DIG}`]);
+    // The redesign (build/app/screens/20-lists-report.js, MyQuestions): the page draws no header of its own; the app's one
+    // top bar (components/TopBar.tsx, with its own tests) is above it, "My questions" marked there. The design shows no quota
+    // ring on this page (noQuota), so the page says so to the top bar.
+    expect(page.querySelector("header")).toBeNull();
+    expect(page.querySelector("[data-no-quota]")).not.toBeNull();
+    expect(page.textContent).not.toMatch(LEVEL_WORDS);
+    // The page's own links: each map, then its digs (the design has no "new question" button beside the title: the top bar's
+    // "Ask a question" is the way to one).
+    expect(hrefs(page)).toEqual([`/v4/debate/${MAP}`, `/v4/debate/${DIG}`]);
   });
 
   it("a level handed to All my maps or to the ask page's shelf goes on none of their links", async () => {
@@ -150,51 +169,92 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
         catalog={CATALOG} locale="en" level="expert"
       />
     );
-    expect(hrefs(shelf)).toEqual([`/v4/debate/${MAP}`, "/v4?maps=all"]);
+    expect(hrefs(shelf).sort()).toEqual([`/v4/debate/${MAP}`, "/v4?maps=all"].sort());
     expect(allMapsHref("expert")).toBe("/v4?maps=all");
   });
 });
 
 describe("question 15 (5 Nov): the phone header is one row", () => {
-  const base = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-base.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-  const phoneAt = base.indexOf("@media (max-width: 767px)");
-  const phone = base.slice(phoneAt);
-  /** The declarations of the phone rule whose selector list is exactly `selector`. */
-  const rule = (selector: string): string => {
+  const sheet = (name: string): string => readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design", name), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+  const app = sheet("app.css");
+  /** The body of the rule whose selector list is exactly `selector`. */
+  const rule = (css: string, selector: string): string => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const found = new RegExp(`${escaped} \\{([^}]*)\\}`, "u").exec(phone);
+    const found = new RegExp(`(?:^|[{}\\s])${escaped}\\{([^}]*)\\}`, "u").exec(css);
     expect(found, selector).not.toBeNull();
     return found![1]!;
   };
 
-  it("on a phone the brand's name and badge are hidden on screen, the mark stays, and the row's controls never wrap to a second row", () => {
+  it("on a phone the bar's links step back, and the brand, the ring, Ask and the account stay on one row that never wraps", () => {
+    // The design's bar (kit.top): the places a person goes sit in .hideS, which a phone hides; the rest stays.
+    const phoneAt = app.indexOf("@media (max-width:759px){\n  :root{--gut:16px}");
     expect(phoneAt).toBeGreaterThan(-1);
-    expect(rule(".v4Hdr .v4HdrName")).toMatch(/position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect\(0 0 0 0\);/u);
-    // Design Document v2: the phone's brand is the diamond mark, and the header's links step back.
-    expect(rule(".v4Hdr .v4HdrMark")).toMatch(/display: block;/u);
-    expect(rule(".v4Hdr .v4HdrNav")).toMatch(/display: none;/u);
-    expect(rule(".v4Hdr .v4HdrBrand")).toMatch(/flex: none;[\s\S]*min-inline-size: 44px;/u);
-    expect(rule(".v4Hdr .v4HdrRight")).toMatch(/flex: 1 1 0; min-inline-size: 0; flex-wrap: nowrap;/u);
-    // The circle is the same at every size (no phone rule for it).
-    expect(phone).not.toMatch(/\.v4HdrQuota/u);
+    expect(app.slice(phoneAt)).toMatch(/\n\s*\.hideS\{display:none\}/u);
+    // One row: neither the bar's inner row nor its controls wrap.
+    expect(rule(app, ".topIn")).toMatch(/display:flex;align-items:center;justify-content:space-between/u);
+    expect(rule(app, ".topIn")).not.toMatch(/flex-wrap/u);
+    expect(rule(app, ".topNav")).toMatch(/display:flex;align-items:center/u);
+    expect(rule(app, ".topNav")).not.toMatch(/flex-wrap/u);
+    expect(rule(app, ".brand")).toMatch(/white-space:nowrap/u);
+    // The ring is the same at every size (no phone rule for it, nor for the brand).
+    for (const media of app.matchAll(/@media[^{]*\{((?:[^{}]*\{[^}]*\})*)\s*\}/gu)) expect(media[1]).not.toMatch(/\.(?:quota|brand|wm|beta)\b/u);
+    // "Ask a question" becomes "Ask" on a phone (two whole phrases, so every language keeps its own order).
+    expect(sheet("shell.css")).toMatch(/@media \(max-width:759px\)\{\.showS\{display:inline\}\}/u);
   });
 
-  it("the brand link keeps its whole name for screen readers ('Dialectical Engine', then the Beta mark) and goes to /v4", async () => {
-    const page = await mount(<V4Header catalog={CATALOG} session="OUT" />);
-    const brand = page.querySelector<HTMLAnchorElement>("a.v4HdrBrand")!;
-    expect(brand.textContent).toBe("Dialectical Engine Beta");
-    expect(brand.querySelector(".v4HdrBeta")!.textContent).toBe("Beta");
-    expect(brand.querySelector(".v4HdrNameAccent")!.textContent).toBe("Engine");
-    expect(brand.querySelector(".v4HdrMark")!.getAttribute("aria-hidden")).toBe("true");
-    expect(brand.getAttribute("href")).toBe("/v4");
-    // One row of controls: the brand, then the circle's place and the account's (signed out: no circle, Sign in).
-    const header = page.querySelector("header.v4Hdr")!;
-    expect([...header.children].map((child) => child.className)).toEqual(["v4HdrLead", "v4HdrRight"]);
-    // Design Document v2: the header's own links. Signed out there is no "My questions" (the page is a signed-in one).
-    const links = [...header.querySelectorAll<HTMLAnchorElement>("nav.v4HdrNav a")];
-    expect(links.map((link) => [link.textContent, link.getAttribute("href"), link.getAttribute("aria-current")])).toEqual([
-      [CATALOG["v4.header.nav.ask"], "/v4", "page"],
-      [CATALOG["v4.header.nav.how"], "/help", null]
-    ]);
+  it("the brand link names the site for screen readers, holds the wordmark and the Beta mark, and goes to /v4 signed in, / signed out", async () => {
+    const chrome = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
+    for (const [signedIn, href] of [[true, "/v4"], [false, "/"]] as const) {
+      server.signedIn = signedIn;
+      // Billing on: the root layout's plans read hands the bar `pricing` (without it, no Pricing link: the page is "not found").
+      const page = await mount(<TopBar pricing />);
+      const brand = page.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
+      expect(brand.getAttribute("aria-label")).toBe(chrome["chrome.brandHome"]);
+      expect(brand.querySelector(".wm")!.textContent).toBe("Dialectical Engine");
+      expect(brand.querySelector(".beta")!.textContent).toBe("Beta");
+      expect(brand.getAttribute("href")).toBe(href);
+      // One row: the brand, then the bar's controls.
+      const row = page.querySelector("header.topbar > .topIn")!;
+      expect([...row.children].map((child) => child.className)).toEqual(["brand", "topNav"]);
+      // The bar's own links: signed in My questions, Library and Help; signed out Pricing and Help (and Log in, which a
+      // phone keeps). On a map page none of them is the current one.
+      const links = [...row.querySelectorAll<HTMLAnchorElement>("nav.topNav a.topLink")];
+      expect(links.map((link) => [link.textContent, link.getAttribute("aria-current")])).toEqual(signedIn
+        ? [[chrome["chrome.myQuestions"], null], [chrome["chrome.library"], null], [chrome["chrome.help"], null]]
+        : [[chrome["chrome.footer.pricing"], null], [chrome["chrome.help"], null], [chrome["chrome.logIn"], null]]);
+      await act(async () => root!.unmount());
+      root = null;
+      host?.remove();
+    }
+  });
+
+  it("signed out with billing off, the bar draws no Pricing link (the pricing page is \"not found\" then)", async () => {
+    const chrome = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
+    server.signedIn = false;
+    const page = await mount(<TopBar />);
+    const links = [...page.querySelectorAll<HTMLAnchorElement>("header.topbar nav.topNav a.topLink")].map((link) => link.textContent);
+    expect(links).toEqual([chrome["chrome.help"], chrome["chrome.logIn"]]);
+    expect(page.querySelector('header.topbar a[href="/pricing"]')).toBeNull();
+  });
+
+  it("the bar marks the page the person is on: My questions, the ask page (its Ask button), Help", async () => {
+    const chrome = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
+    for (const [path, search, current] of [["/v4", "?maps=all", chrome["chrome.myQuestions"]], ["/help", "", chrome["chrome.help"]]] as const) {
+      setPathname(path);
+      window.history.replaceState(null, "", `${path}${search}`);
+      const page = await mount(<TopBar />);
+      const marked = [...page.querySelectorAll<HTMLAnchorElement>("a[aria-current='page']")];
+      expect(marked.map((link) => link.textContent), path).toEqual([current]);
+      expect(marked[0]!.classList.contains("on")).toBe(true);
+      await act(async () => root!.unmount());
+      root = null;
+      host?.remove();
+    }
+    setPathname("/v4");
+    window.history.replaceState(null, "", "/v4");
+    const page = await mount(<TopBar />);
+    const ask = page.querySelector<HTMLAnchorElement>("a.btn[aria-current='page']")!;
+    expect(ask.getAttribute("href")).toBe("/v4");
+    expect(ask.classList.contains("out")).toBe(true);
   });
 });

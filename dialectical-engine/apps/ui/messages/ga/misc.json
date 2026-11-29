@@ -118,5 +118,13 @@
   "misc.answerHonesty.executedLedgerEntries.two": "{count} iontráil mhórleabhair fheidhmithe.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "{count} iarracht samhla ídithe",
   "misc.answerHonesty.modelAttemptsConsumed.many": "{count} n-iarracht samhla ídithe",
-  "misc.answerHonesty.modelAttemptsConsumed.two": "{count} iarracht samhla ídithe"
+  "misc.answerHonesty.modelAttemptsConsumed.two": "{count} iarracht samhla ídithe",
+  "misc.staff.onThisPage": "Ar an leathanach seo",
+  "misc.staff.yourAccess": "Do rochtain",
+  "misc.staff.whoMayBuy": "Cé atá in ann ceannach",
+  "misc.staff.openBelow": "Oscailte thíos",
+  "misc.staff.queue": "Iarratais ag fanacht, an ceann is sine ar dtús",
+  "misc.staff.auditEvent": "Teagmhas",
+  "misc.staff.auditWhen": "Cathain",
+  "misc.staff.auditNotification": "Fógra"
 }

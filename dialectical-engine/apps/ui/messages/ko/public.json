@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "공개 토론 · {author} 작성 · {date} 게시",
   "public.badges.heading": "배지",
   "public.residualObjections.heading": "남은 이의",
   "public.overview.verdictUnavailable": "판정 사용 불가",
@@ -302,5 +301,6 @@
   "public.moderation.place.SNAPSHOT": "토론 본문, {pointer} 위치",
   "public.moderation.place.UPDATE": "기여, {pointer} 위치",
   "public.moderation.place.REPORT": "보고서, {pointer} 위치",
-  "public.moderation.routes": "이 결정에 이의를 제기하려면 6개월 이내에 당사의 이메일에 회신하거나 office@dezbatere.ro로 연락해 주세요. 결정에 관여하지 않은 사람이 검토합니다. 이 결정을 인증된 대체적 분쟁 해결 기관이나 법원에 제기할 수도 있습니다."
+  "public.moderation.routes": "이 결정에 이의를 제기하려면 6개월 이내에 당사의 이메일에 회신하거나 office@dezbatere.ro로 연락해 주세요. 결정에 관여하지 않은 사람이 검토합니다. 이 결정을 인증된 대체적 분쟁 해결 기관이나 법원에 제기할 수도 있습니다.",
+  "public.header.byline": "공개 토론, {author} 작성, {date} 게시"
 }

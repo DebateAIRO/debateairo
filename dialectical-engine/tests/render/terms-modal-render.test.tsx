@@ -40,7 +40,7 @@ function stubScrollMetrics(): void {
     Object.defineProperty(HTMLElement.prototype, key, {
       configurable: true,
       get(this: HTMLElement): number {
-        return this.classList.contains("policyBody") ? metrics[key] : 0;
+        return this.classList.contains("lm-body") ? metrics[key] : 0;
       }
     });
   }
@@ -115,7 +115,7 @@ describe("terms of service modal — rendered", () => {
   it("announces itself as one dialog named by its own title, with its own ids", async () => {
     await render(<TermsOfServiceModal open mode="consent" onClose={vi.fn()} />);
 
-    const scrims = document.querySelectorAll(".policyScrim");
+    const scrims = document.querySelectorAll(".scrim.cc-in");
     expect(scrims.length).toBe(1);
     const dialogs = scrims[0]!.querySelectorAll('[role="dialog"]');
     expect(dialogs.length).toBe(1);
@@ -124,20 +124,24 @@ describe("terms of service modal — rendered", () => {
     expect(dialog().getAttribute("aria-labelledby")).toBe("terms-modal-title");
     expect(document.getElementById("terms-modal-title")!.textContent).toBe("What you agree to");
     expect(document.getElementById("policy-modal-title")).toBeNull();
-    expect(dialog().querySelector(".policyBody")!.getAttribute("aria-label")).toBe(
+    expect(dialog().querySelector(".lm-body")!.getAttribute("aria-label")).toBe(
       "Terms of Service text"
     );
-    expect(dialog().querySelectorAll(".policyCore .policyTab").length).toBe(1);
+    // The design's LegalModal: the crest, the two lights, and one blue tile at the head.
+    expect(dialog().classList.contains("crest")).toBe(true);
+    expect(dialog().classList.contains("lit")).toBe(true);
+    expect(dialog().querySelectorAll(".lm-head > .tile.tell").length).toBe(1);
   });
 
   it("shows the Terms chrome derived from the draft's version line", async () => {
     await render(<TermsOfServiceModal open mode="consent" onClose={vi.fn()} />);
 
-    expect(dialog().querySelector(".policyEyebrow")!.textContent).toBe(
-      `TERMS OF SERVICE · v1.2 · EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
+    // The version line's parts, joined by commas as the design draws them (no middle dots), in the document's own words.
+    expect(dialog().querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
+      `TERMS OF SERVICE, v1.2, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
     );
-    expect(dialog().querySelector(".policyTitle")!.textContent).toBe("What you agree to");
-    expect(dialog().querySelector(".policyLede")!.textContent).toBe(
+    expect(dialog().querySelector(".lm-head h2")!.textContent).toBe("What you agree to");
+    expect(dialog().querySelector(".lm-head p.read")!.textContent).toBe(
       "The contract between you and DMS Merchandise Shop S.R.L., in plain language. Nineteen sections and Annex A — scroll to the end."
     );
 
@@ -145,15 +149,18 @@ describe("terms of service modal — rendered", () => {
       (element) => element.getAttribute("aria-label") === "Close"
     );
     expect(closers.length).toBe(1);
-    expect(closers[0]!.textContent).toBe("×");
+    // The design's round close button holds the x icon, hidden from screen readers.
+    expect(closers[0]!.classList.contains("ibtn")).toBe(true);
+    expect(closers[0]!.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
 
     const contacts = [...dialog().querySelectorAll("*")].filter(
       (element) => element.textContent === "Questions: support@dezbatere.ro"
     );
     expect(contacts.length).toBeGreaterThanOrEqual(1);
 
-    const last = dialog().querySelector(".policyBody")!.lastElementChild!;
-    expect(last.textContent).toBe("END OF TERMS · v1.2");
+    const last = dialog().querySelector(".lm-body")!.lastElementChild!;
+    expect(last.classList.contains("lm-end")).toBe(true);
+    expect(last.textContent).toBe("END OF TERMS, v1.2");
 
     const pdf = [...dialog().querySelectorAll("*")].filter(
       (element) => element.textContent?.trim() === "Download PDF"
@@ -177,7 +184,7 @@ describe("terms of service modal — rendered", () => {
     }
   });
 
-  it("renders the twenty-seven sections in order, with their paragraphs, bullets and accent tokens", async () => {
+  it("renders the twenty-seven sections in order, with their paragraphs, lists and tables", async () => {
     await render(<TermsOfServiceModal open mode="consent" onClose={vi.fn()} />);
 
     const sections = [...dialog().querySelectorAll<HTMLElement>('[id^="terms-section-"]')];
@@ -187,33 +194,35 @@ describe("terms of service modal — rendered", () => {
     );
     expect(dialog().querySelectorAll('[id^="policy-section-"]').length).toBe(0);
 
-    expect(sections.map((section) => section.querySelector(".policySectionTitle")!.textContent)).toEqual(
+    expect(sections.map((section) => section.querySelector("h3")!.textContent)).toEqual(
       TERMS_SECTIONS.map((section) => section.title)
     );
-    expect(sections.map((section) => section.querySelector(".policyNo")!.textContent)).toEqual(
+    expect(sections.map((section) => section.querySelector(".secNo")!.textContent)).toEqual(
       TERMS_SECTIONS.map((section) => section.no)
     );
+    const drawn = (element: Element) => {
+      const copy = element.cloneNode(true) as Element;
+      copy.querySelectorAll("[aria-hidden='true']").forEach((label) => label.remove());
+      return copy.textContent;
+    };
 
     for (const [index, section] of sections.entries()) {
       const blocks = TERMS_SECTIONS[index]!.blocks;
       expect(
-        [...section.querySelectorAll(".policyText")].map((element) => element.textContent),
+        [...section.querySelectorAll(":scope > div > p")].map((element) => element.textContent),
         `section ${TERMS_SECTIONS[index]!.no} paragraphs`
       ).toEqual(blocks.filter((block) => block.kind === "p").map((block) => block.text));
       expect(
-        // What is drawn: a table row's sr-only spoken copy (`.srOnly`) is for screen readers only.
-        [...section.querySelectorAll(".policyItemText")].map((element) => {
-          const drawn = element.cloneNode(true) as Element;
-          drawn.querySelectorAll(".srOnly").forEach((copy) => copy.remove());
-          return drawn.textContent;
-        }),
-        `section ${TERMS_SECTIONS[index]!.no} bullets`
-      ).toEqual(blocks.flatMap((block) => (block.kind === "list" ? [...block.items] : [])));
-
-      const number = section.querySelector<HTMLElement>(".policyNo")!;
-      const token = TERMS_SECTIONS[index]!.accent;
-      expect(number.dataset.accent).toBe(token);
-      expect(number.style.getPropertyValue("--accent")).toBe(`var(${token})`);
+        [...section.querySelectorAll("ul.list > li")].map((element) => element.textContent),
+        `section ${TERMS_SECTIONS[index]!.no} list items`
+      ).toEqual(blocks.flatMap((block) => (block.kind === "list" && block.table === undefined ? [...block.items] : [])));
+      // A table is drawn as a table, each cell in the document's own words (the design's two-column `kv` table).
+      expect(
+        [...section.querySelectorAll("tbody tr")].map((row) => [...row.children].map(drawn)),
+        `section ${TERMS_SECTIONS[index]!.no} table rows`
+      ).toEqual(blocks.flatMap((block) => (block.kind === "list" && block.table !== undefined ? block.table.rows.map((row) => [...row]) : [])));
+      // The number is decorative (the heading names the section): hidden from screen readers.
+      expect(section.querySelector(".secNo")!.getAttribute("aria-hidden")).toBe("true");
     }
     // 131 until Switzerland's part (Annex A.5, one paragraph) left on 14 November 2026.
     // 131 again since section 8 gained its paragraph on DeepInfra on 16 November 2026.
@@ -224,8 +233,8 @@ describe("terms of service modal — rendered", () => {
     // 121 since launch renumbered the text 1.0 and section 14's history entry left (owner's decision of 20 November 2026).
     // 122 since Terms 1.1 added section 14's change summary (the partner company of DeepInfra no longer named).
     // 123 since section 9 gained its paragraph on upvotes (Terms 1.2).
-    expect(dialog().querySelectorAll(".policyText").length).toBe(123);
-    expect(dialog().querySelectorAll(".policyItem").length).toBe(14);
+    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(123);
+    expect(dialog().querySelectorAll(".lm-body ul.list > li").length + dialog().querySelectorAll(".lm-body tbody tr").length).toBe(14);
   });
 
   it("offers Close and no acknowledgement in read mode", async () => {
@@ -236,7 +245,7 @@ describe("terms of service modal — rendered", () => {
 
     expect(textControls("I have read it").length).toBe(0);
     expect(textControls("Close").length).toBe(1);
-    const footerControls = [...dialog().querySelectorAll<HTMLElement>(".policyFoot button")];
+    const footerControls = [...dialog().querySelectorAll<HTMLElement>(".lm-foot button")];
     await act(async () => {
       for (const control of footerControls) control.click();
     });
@@ -262,11 +271,15 @@ describe("terms of service modal — rendered", () => {
 
     metrics = { scrollTop: 292, clientHeight: 200, scrollHeight: 500 };
     await act(async () => {
-      dialog().querySelector(".policyBody")!.dispatchEvent(new Event("scroll", { bubbles: false }));
+      dialog().querySelector(".lm-body")!.dispatchEvent(new Event("scroll", { bubbles: false }));
     });
 
     expect(isLocked(acknowledgeButton())).toBe(false);
-    expect(document.getElementById("terms-modal-gate-hint")).toBeNull();
+    // The design's LegalModalEnd: the line under the button stays, and now tells the reader they may go on.
+    expect(document.getElementById("terms-modal-gate-hint")!.textContent).toBe(
+      "You have reached the end. You can now continue."
+    );
+    expect(document.getElementById("terms-modal-gate-hint")!.className).toBe("lm-why tell");
 
     await act(async () => {
       acknowledgeButton().click();

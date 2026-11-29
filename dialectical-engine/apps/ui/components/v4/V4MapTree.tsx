@@ -10,7 +10,6 @@ import {
   digGround,
   digIsWorking,
   digOutcome,
-  groundClass,
   openLeftCount,
   pathHolds,
   pathOutcome,
@@ -20,7 +19,7 @@ import {
 import { findOpenQuestion, isFinishedRewrite, openQuestionsOf } from "@/lib/v4/mapModel";
 import { digPauseCardLine, pauseOfDig } from "@/lib/v4/monthPause";
 import { useMapKeys } from "@/lib/v4/useMapKeys";
-import type { DigView, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
+import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
 import type { PickRefusal } from "@/lib/v4/suggestions";
 import {
   DigHereTooLeaf, pickReasonPlaces, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
@@ -28,6 +27,7 @@ import {
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { V4TrustBar } from "./V4TrustBar";
+import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
 
 /*
  * V4 initial (2026-10-28): the map (row D, D3 prototype) as a left-to-right tree drawn with plain HTML and CSS
@@ -271,6 +271,27 @@ export function pickClosed(question: V4OpenQuestion, picked: boolean, choice: V4
   return reason === null ? null : { reason };
 }
 
+/** The design's trust words (kit.tw): the class of each of the four words. */
+export const TRUST_TW: Readonly<Record<TrustWord, string>> = Object.freeze({
+  SURE: "t-sure", SURE_FOR_CASE: "t-case", STILL_ARGUED: "t-argued", DIDNT_HOLD: "t-failed"
+});
+/** The design's point dots (.mp-pts i): a ring while put forward, half closed while checked, ink once checked. */
+const DOT_LOOK: Readonly<Record<RunPathPointState, string>> = Object.freeze({ PUT_FORWARD: "", BEING_CHECKED: "half ", CHECKED: "on " });
+/** A sign no catalogue sentence holds, to cut a sentence around its slot. */
+const SLOT = "\u2063\u2063";
+/**
+ * The design's visible "Pick to dig" beside a pick box: the words before the slot of the catalogue's "Pick to dig: {text}"
+ * (in every language the slot comes last), without the colon.
+ */
+export function pickWord(catalog: MessageCatalog): string {
+  const [before = ""] = t(catalog, "v4.suggest.pick", { text: SLOT }).split(SLOT);
+  return before.replace(/[\s:\uFF1A]+$/u, "");
+}
+/** A catalogue line in parts where it has " · " (the design draws no middle dots: it shows the parts apart). */
+export function lineParts(line: string): readonly string[] {
+  return line.split(/\s+\u00B7\s+/u).map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
 /** At most two open questions per card on the map; the selected and the picked ones are always shown. */
 const SHOWN_OPEN = 2;
 /** map-f22: at most about this many cards on screen at once (the owner's design limit, row D). */
@@ -279,17 +300,12 @@ export const MAP_CARD_LIMIT = 12;
 const SUGGESTIONS_ON_MAP = 2;
 
 export function NewDot(props: Readonly<{ catalog: MessageCatalog }>) {
-  return (
-    <span className="v4MapNew">
-      <span className="v4MapNewDot" aria-hidden="true" />
-      {t(props.catalog, "v4.map.new")}
-    </span>
-  );
+  return <span className="tag tell m4MapNew">{t(props.catalog, "v4.map.new")}</span>;
 }
 
 /** map-f10: what a screen reader hears of a card's place in the tree ("level 2"). */
 export function LevelWords(props: Readonly<{ level: number; catalog: MessageCatalog }>) {
-  return <span className="v4SrOnly">{t(props.catalog, "v4.map.level", { n: props.level })}</span>;
+  return <span className="sr">{t(props.catalog, "v4.map.level", { n: props.level })}</span>;
 }
 
 const RESULT_TAG_KEYS: Readonly<Record<DigResult, string>> = Object.freeze({
@@ -297,8 +313,6 @@ const RESULT_TAG_KEYS: Readonly<Record<DigResult, string>> = Object.freeze({
   ADDED_TO: "v4.result.tag.ADDED_TO",
   CONFIRMED: "v4.result.tag.CONFIRMED"
 });
-/** dig-d4 A: a tag is a shape and a word, never colour alone. */
-const RESULT_SHAPES: Readonly<Record<DigResult, string>> = Object.freeze({ CORRECTED: "↻", ADDED_TO: "▲", CONFIRMED: "✓" });
 const RESULT_CARD_KEYS: Readonly<Record<DigOutcome, string>> = Object.freeze({
   CORRECTED: "v4.result.card.CORRECTED",
   ADDED_TO: "v4.result.card.ADDED_TO",
@@ -306,31 +320,21 @@ const RESULT_CARD_KEYS: Readonly<Record<DigOutcome, string>> = Object.freeze({
   NOTHING_NEW: "v4.result.card.NOTHING_NEW"
 });
 
-/** journey-f11: one of the three result tags, as a small mark with its word. */
+/** journey-f11: one of the three result tags: the design's tag, its word never colour alone (dig-d4 A). */
 export function ResultTag(props: Readonly<{ result: DigResult; catalog: MessageCatalog }>) {
-  return (
-    <span className={`v4ResultTag v4ResultTag${props.result}`}>
-      <span aria-hidden="true">{RESULT_SHAPES[props.result]}</span>
-      {t(props.catalog, RESULT_TAG_KEYS[props.result])}
-    </span>
-  );
+  return <span className={`tag m4ResultTag m4ResultTag${props.result}`}>{t(props.catalog, RESULT_TAG_KEYS[props.result])}</span>;
 }
 
 /** r2-20 A: a path's one trust word, beside its bar. */
 export function TrustWordTag(props: Readonly<{ path: V4Path; catalog: MessageCatalog }>) {
   const word = props.path.trust ?? null;
   if (word === null) return null;
-  return <span className={`v4MapTrust v4MapTrust${word}`}>{t(props.catalog, `v4.trust.${word}`)}</span>;
+  return <span className={`tw ${TRUST_TW[word]} m4MapTrust m4MapTrust${word}`}>{t(props.catalog, `v4.trust.${word}`)}</span>;
 }
 
 /** dig-d4 B: the small "Holds" seal on a path a dig confirmed, when the path holds. */
 export function HoldsSeal(props: Readonly<{ catalog: MessageCatalog }>) {
-  return (
-    <span className="v4MapSeal">
-      <span aria-hidden="true">✓</span>
-      {t(props.catalog, "v4.result.holds")}
-    </span>
-  );
+  return <span className="tag line m4MapSeal"><I.tick />{t(props.catalog, "v4.result.holds")}</span>;
 }
 
 /**
@@ -357,15 +361,20 @@ export function PickBox(props: Readonly<{
   const reason = closed === null || closed.reason === null || props.choice === undefined
     ? null
     : refusalLine(closed.reason, props.choice.planTier, props.catalog);
+  // The design's pick box (kit.chk): the drawn box and "Pick to dig" in sight; the real checkbox, visually hidden, keeps the
+  // whole sentence ("Pick to dig together: {question}") and the reason it is closed for screen readers.
   return (
-    <label className={props.className ?? "v4MapPick"}>
+    <label className={`chk${props.picked ? " on" : ""} ${props.className ?? "mp-cbPick m4MapPick"}`}>
       <input
         type="checkbox"
+        className="sr"
         checked={props.picked}
         disabled={closed !== null}
         onChange={() => props.onTogglePick(props.question.id)}
       />
-      <span className="v4SrOnly">
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      <span className="sm" aria-hidden="true">{pickWord(props.catalog)}</span>
+      <span className="sr">
         {t(props.catalog, "v4.map.pick", { question: shortText(props.question.text) })}
         {reason === null ? null : ` ${reason}`}
       </span>
@@ -409,7 +418,7 @@ export function digWorking(dig: DigView): boolean {
 
 /** Owner review 3 Nov (public-f17): a dig paused at the month wall shows a still, hollow dot where a working dig pulses. */
 export function DigPauseDot(props: Readonly<{ dig: DigView }>) {
-  return pauseOfDig(props.dig) === null ? null : <span className="v4PauseDot" aria-hidden="true" />;
+  return pauseOfDig(props.dig) === null ? null : <span className="m4PauseDot" aria-hidden="true" />;
 }
 
 /**
@@ -480,7 +489,7 @@ export function TitleText(props: Readonly<{ title: Title; catalog: MessageCatalo
 
 /** The word on open ground (journey-f2): "Open", with the star's own words when it carries the star. */
 export function OpenWord(props: Readonly<{ catalog: MessageCatalog }>) {
-  return <span className="v4GroundWord">{t(props.catalog, "v4.ground.open")}</span>;
+  return <span className="m4GroundWord">{t(props.catalog, "v4.ground.open")}</span>;
 }
 
 /**
@@ -493,11 +502,12 @@ export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunP
   const [open, setOpen] = useState(false);
   const noteId = useId();
   if (props.dots.length === 0) return null;
+  // The design's quiet dots (12-map.js runCard, .mp-pts): one ring a point, half closed while it is checked, ink once checked.
   return (
-    <div className={`v4PathDots${props.running ? "" : " v4PathDotsStill"}`}>
+    <div className={`mp-cbSide mp-ptsSide m4PathDots${props.running ? "" : " m4PathDotsStill"}`}>
       <button
         type="button"
-        className="v4PathDotsBtn"
+        className="mp-pts m4PathDotsBtn"
         // Keyboard audit round 4 (B3): a row of its own under its path's card, so when the dots go (the path is filled in)
         // with the keyboard on them, focus goes to that card (useMapKeys' nearest row), never to the question's card.
         data-row={`dots:${props.pathId}`}
@@ -508,10 +518,10 @@ export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunP
         onClick={() => setOpen((was) => !was)}
       >
         {props.dots.map((dot, at) => (
-          <span key={at} className={`v4PathDot v4PathDot${dot}${dot === "BEING_CHECKED" ? " v4PathDotRing" : ""}`} aria-hidden="true" />
+          <i key={at} className={`${DOT_LOOK[dot]}m4PathDot m4PathDot${dot}${dot === "BEING_CHECKED" ? " m4PathDotRing" : ""}`} aria-hidden="true" />
         ))}
       </button>
-      <p id={noteId} className="v4PathDotsNote" hidden={!open}>{t(props.catalog, "v4.paths.dotsNote")}</p>
+      <p id={noteId} className="sm mp-ptsNote m4PathDotsNote" hidden={!open}>{t(props.catalog, "v4.paths.dotsNote")}</p>
     </div>
   );
 }
@@ -560,20 +570,32 @@ export function V4PathCard(props: Readonly<{
   const marks = digs === null ? { tag: null, seal: false } : pathMarks(path, digs, props.changed);
   const title = pathTitle(path, catalog);
   const line = path.line.replace(/\s+/gu, " ").trim();
-  const box = [
-    compact ? "v4OutPath v4PathCardCompact" : "v4MapPath",
-    "v4PathCard",
-    groundClass(looking ? "LOOKING" : "SETTLED"),
-    state === "FAILED" ? "v4PathFAILED" : null,
-    pulse ? "v4PathPulse" : null,
-    props.selected ? (compact ? "v4OutSelected" : "v4MapSelected") : null,
-    props.reveal === true ? "v4Reveal" : null
-  ].filter((name) => name !== null).join(" ");
+  const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog} />;
+  // The redesign (12-map.js pathCard / runCard, and the phone's .mp-phList card): one living card, the same element from the
+  // wait to the answer, whose one button holds all its words; the path's dots are laid over its state line.
+  const box = cx(
+    "card tight mp-cb mp-path",
+    compact ? "m4OutPath m4PathCardCompact" : "m4MapPath",
+    "m4PathCard",
+    m4Ground(looking ? "LOOKING" : "SETTLED"),
+    state === "FAILED" && "m4PathFAILED",
+    pulse && "m4PathPulse",
+    props.selected && (compact ? "on m4OutSelected" : "on m4MapSelected"),
+    props.reveal === true && "m4Reveal",
+    dots !== null && "mp-runCard"
+  );
+  const top = compact ? null : (
+    <span className="mp-cTop">
+      {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
+      {props.changed && marks.tag === null ? <NewDot catalog={catalog} /> : null}
+      {tag === null ? null : <span className="sm mut m4PathTag">{t(catalog, `v4.paths.tag.${tag}`)}</span>}
+    </span>
+  );
   return (
     <div className={box} data-path-card={path.id}>
       <button
         type="button"
-        className="v4PathCardMain"
+        className="mp-cbMain m4PathCardMain"
         data-rove=""
         data-row={id}
         data-parent="root"
@@ -582,50 +604,68 @@ export function V4PathCard(props: Readonly<{
         data-expanded={compact && props.expanded !== undefined ? String(props.expanded) : undefined}
         onClick={(event) => props.onSelect(viaKeyboard(event))}
       >
-        {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
-        <TitleText className={compact ? "v4OutTitle" : "v4MapPathTitle"} title={title} catalog={catalog} />
-        {tag === null ? null : <span className="v4PathTag">{t(catalog, `v4.paths.tag.${tag}`)}</span>}
+        {top}
+        <TitleText className={compact ? "q m4OutTitle" : "q m4MapPathTitle"} title={title} catalog={catalog} />
         {looking ? (
           <>
-            <span className="v4MapNote">
-              {pulse ? <span className="v4MapPulse" aria-hidden="true" /> : null}
-              {t(catalog, "v4.paths.looking")}
+            <span className="row g12 nowrap mp-stateRow m4MapNote">
+              <State kind={pulse ? "run" : "wait"}>{t(catalog, "v4.paths.looking")}</State>
+              {dots === null ? null : <span className="mp-cbRoom mp-ptsRoom" aria-hidden="true" />}
             </span>
-            {step === null ? null : <span className="v4PathStep">{t(catalog, `v4.paths.step.${step}`)}</span>}
+            <span className="mp-cFoot">
+              {step === null ? <span /> : <span className="sm t2 mp-step m4PathStep" key={step}>{t(catalog, `v4.paths.step.${step}`)}</span>}
+              <CardGo />
+            </span>
           </>
         ) : state === "FAILED" ? (
-          <span className="v4PathCardLine">{t(catalog, "v4.paths.failed")}</span>
+          <span className="mp-cFoot">
+            <span className="sm t2 m4PathCardLine">{t(catalog, "v4.paths.failed")}</span>
+            <CardGo />
+          </span>
         ) : (
           <>
-            {line.length > 0 && line !== branch?.title
-              ? <span className="v4PathCardLine" data-ai-generated="true">{line}</span>
+            {!compact && line.length > 0 && line !== branch?.title
+              ? <span className="sm t2 m4PathCardLine" data-ai-generated="true">{line}</span>
               : null}
-            {/* Design Document v2: the bar comes right under the title, the path's small words under the bar. */}
             <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} word={path.trust ?? null} />
-            <span className={compact ? "v4OutMeta" : "v4MapPathMeta"}>
-              <TrustWordTag path={path} catalog={catalog} />
-              {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
+            <span className="mp-cFoot">
+              <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
+                {compact && marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
+                <TrustWordTag path={path} catalog={catalog} />
+                {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
+                {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} />}
+              </span>
+              <CardGo />
             </span>
           </>
         )}
-        {compact && props.selected ? <span className="v4OutHere">{t(catalog, "v4.outline.here")}</span> : null}
-        {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} />}
-        {props.groundLeft === true ? (
-          <span className="v4MapGroundMark">
-            <span className="v4MapGroundKey" aria-hidden="true" />
-            {t(catalog, "v4.map.openGround")}
-          </span>
-        ) : null}
-        {props.changed && marks.tag === null ? <NewDot catalog={catalog} /> : null}
+        {compact && props.selected ? <span className="sm b m4OutHere">{t(catalog, "v4.outline.here")}</span> : null}
+        {props.groundLeft === true ? <GroundLeftMark catalog={catalog} /> : null}
+        {compact && props.changed && marks.tag === null ? <NewDot catalog={catalog} /> : null}
         <LevelWords level={2} catalog={catalog} />
       </button>
-      {progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog} />}
+      {dots}
     </div>
   );
 }
 
+/** map-d3: a folded path's "Open ground" mark, with the legend's open-ground key. */
+function GroundLeftMark(props: Readonly<{ catalog: MessageCatalog }>) {
+  return (
+    <span className="sm mut mp-groundLeft m4MapGroundMark">
+      <i className="mp-kOpen m4MapGroundKey" aria-hidden="true" />
+      {t(props.catalog, "v4.map.openGround")}
+    </span>
+  );
+}
+
+/** The ground a card stands on (lib/v4/mapLooks.ts Ground), as hooks only: the design draws the look. */
+export function m4Ground(ground: string): string {
+  return `m4Ground m4Ground${ground}`;
+}
+
 /** The separator between the parts of the carry-on line (no words: read the same in every language). */
-const CARRY_ON_GAP = " · ";
+const CARRY_ON_GAP = ", ";
 
 /**
  * Task 61 (wait-f16): one calm line under the question, "Your answer · then a dig on each path · then your report", the part
@@ -639,17 +679,20 @@ export function V4CarryOnLine(props: Readonly<{ part: CarryOnPart; free: boolean
     { part: "DIGS", key: props.free ? "v4.paths.carryOn.DIGS_FREE" : "v4.paths.carryOn.DIGS" },
     { part: "REPORT", key: "v4.paths.carryOn.REPORT" }
   ];
+  // The design (12-map.js MapRunning): one line, the running part in ink, the rest muted, the parts after a comma.
   return (
-    <div className="v4CarryOn">
-      <p className="v4CarryOnSteps">
+    <div className="stack g8 m4CarryOn">
+      <p className="sm m4CarryOnSteps">
         {parts.map((entry, at) => (
           <Fragment key={entry.part}>
-            {at > 0 ? <span aria-hidden="true">{CARRY_ON_GAP}</span> : null}
-            <span aria-current={entry.part === props.part ? "step" : undefined}>{t(catalog, entry.key)}</span>
+            {at > 0 ? <span className={entry.part === props.part ? "b" : "mut"}>{CARRY_ON_GAP}</span> : null}
+            <span className={entry.part === props.part ? "b" : "mut"} aria-current={entry.part === props.part ? "step" : undefined}>
+              {t(catalog, entry.key)}
+            </span>
           </Fragment>
         ))}
       </p>
-      <p className="v4CarryOnNote">{t(catalog, "v4.paths.carryOn.nothingToDo")}</p>
+      <p className="sm mut m4CarryOnNote">{t(catalog, "v4.paths.carryOn.nothingToDo")}</p>
     </div>
   );
 }
@@ -668,17 +711,19 @@ function MoreToExplore(props: Readonly<{ pieces: MapPiecesProps; selected: boole
   const { pieces } = props;
   const items = pieces.map.more ?? [];
   if (items.length === 0) return null;
+  // The design's "more" (10-ask: an outlined small button with the plus): the catalogue's leading "+" is the drawn plus.
+  const words = tPlural(pieces.catalog, "v4.paths.more", items.length, pieces.locale ?? "en").replace(/^\+\s*/u, "");
   return (
     <button
       type="button"
-      className={props.className}
+      className={`btn out sm mp-more ${props.className}`}
       data-rove=""
       data-row="more"
       data-parent="root"
       aria-current={props.selected ? "true" : undefined}
       onClick={(event) => pieces.onSelect("more", viaKeyboard(event))}
     >
-      {tPlural(pieces.catalog, "v4.paths.more", items.length, pieces.locale ?? "en")}
+      <I.plus />{words}
     </button>
   );
 }
@@ -687,8 +732,8 @@ function MoreToExplore(props: Readonly<{ pieces: MapPiecesProps; selected: boole
 export function MoreToExploreRow(props: Readonly<{ pieces: MapPiecesProps; selected: boolean }>) {
   if ((props.pieces.map.more ?? []).length === 0) return null;
   return (
-    <li className="v4OutRow v4OutMoreRow">
-      <MoreToExplore pieces={props.pieces} selected={props.selected} className="v4MapMore v4MapExplore" />
+    <li className="mp-outMore m4OutRow m4OutMoreRow">
+      <MoreToExplore pieces={props.pieces} selected={props.selected} className="m4MapMore m4MapExplore" />
     </li>
   );
 }
@@ -704,30 +749,29 @@ function OpenCard(props: Readonly<{
   const id: V4Selection = `open:${question.id}`;
   const picked = pieces.picked.has(question.id);
   const selected = props.selectedId === id;
+  // The design's open question (12-map.js openCard): open ground (a dashed card) that fills under the hand and is solid once
+  // picked or open; its kind line, the star's line, the question, then "Open" with the pick box laid over that line.
   return (
-    <div className={`v4MapOpen ${groundClass("OPEN")}${selected ? " v4MapSelected" : ""}${picked ? " v4MapPicked" : ""}`}>
+    <div className={cx("card tight dash mp-open mp-cb m4MapOpen", m4Ground("OPEN"), (selected || picked) && "on", selected && "m4MapSelected", picked && "m4MapPicked")}>
       <button
         type="button"
-        className="v4MapOpenMain"
+        className="mp-cbMain m4MapOpenMain"
         data-rove=""
         data-row={`${id}@${props.group}`}
         data-parent={props.group}
         aria-current={selected ? "true" : undefined}
         onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
       >
-        <span className="v4MapOpenBody">
-          {/* Design Document v2: the kind of open ground is the small gold line over the title, with the star when the
-              question carries it; the star's words follow the title. "Open" is said to screen readers (v4-map-looks.css). */}
-          <span className="v4MapOpenKind">
-            {question.star ? <span className="v4MapStar" aria-hidden="true">★ </span> : null}
-            <OpenWord catalog={pieces.catalog} />
-            <span data-pick-note="">{openNote(question, picked, pieces.catalog)}</span>
-          </span>
-          <span className="v4MapOpenTitle" data-ai-generated="true">{shortText(question.text)}</span>
-          {question.star ? <span className="v4MapStarWords">{t(pieces.catalog, "v4.map.starHint")}</span> : null}
+        <span className="sm mut m4MapOpenKind"><span data-pick-note="">{openNote(question, picked, pieces.catalog)}</span></span>
+        {question.star ? (
+          <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
+        ) : null}
+        <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(question.text)}</span>
+        <span className="row between g8 nowrap mp-openFoot">
+          <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
           {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
-          <LevelWords level={props.level} catalog={pieces.catalog} />
         </span>
+        <LevelWords level={props.level} catalog={pieces.catalog} />
       </button>
       {pieces.readOnly === true ? null : (
         <PickBox
@@ -760,28 +804,51 @@ function DigCard(props: Readonly<{ dig: DigView; pieces: MapPiecesProps; selecte
   return (
     <button
       type="button"
-      className={`v4MapDig v4MapDig${dig.state} ${groundClass(ground)}${selected ? " v4MapSelected" : ""}${revealing ? " v4Reveal" : ""}`}
+      className={cx("card tight mp-dig m4MapDig", `m4MapDig${dig.state}`, m4Ground(ground), selected && "on m4MapSelected", revealing && "m4Reveal")}
       data-rove=""
       data-row={`${id}@${props.group}`}
       data-parent={props.group}
       aria-current={selected ? "true" : undefined}
       onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
     >
-      <TitleText className="v4MapDigTitle" title={digTitle(dig, pieces.catalog, 70, pieces.map)} catalog={pieces.catalog} />
-      <span className="v4MapNote">
-        {ground === "LOOKING" ? <span className="v4MapPulse" aria-hidden="true" /> : null}
-        <DigPauseDot dig={dig} />
-        {digNote(dig, pieces.catalog, pieces.locale)}
-      </span>
-      {dig.state === "DONE" && dig.counts !== null
-        ? <V4TrustBar counts={dig.counts} catalog={pieces.catalog} />
-        : null}
-      {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
-        ? <span className="v4MapDigHeadline" data-ai-generated="true">{dig.headline}</span>
-        : null}
+      <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} />
       {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
       <LevelWords level={props.level} catalog={pieces.catalog} />
     </button>
+  );
+}
+
+/**
+ * The design's dig card (12-map.js digCard): "Your dig", what it looked into, its state line (a result is a tag; working, waiting,
+ * paused or failed is a state mark), what it found, its bar. The catalogue's "Dig · …" lines are drawn in the design's parts: the
+ * card's label already says it is a dig, so the state says only the rest.
+ */
+export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCatalog; locale?: string | undefined; readOnly: boolean; map?: V4Map }>) {
+  const { dig, catalog } = props;
+  const note = digNote(dig, catalog, props.locale);
+  const parts = lineParts(note);
+  const label = props.readOnly ? parts.length > 1 ? parts[0]! : t(catalog, "v4.seed.yourDig") : t(catalog, "v4.seed.yourDig");
+  const said = parts.length > 1 ? parts.slice(1).join(" ") : note;
+  const rewrite = dig.rewrite ?? null;
+  const rewriting = rewrite !== null && (rewrite.state === "WRITING" || rewrite.state === "FAILED");
+  const outcome = dig.state === "DONE" && !rewriting ? digOutcome(dig) : null;
+  const ground = digGround(dig);
+  const paused = pauseOfDig(dig) !== null;
+  const kind = dig.state === "FAILED" ? "bad" : paused || dig.state === "WAITING" ? "wait" : ground === "LOOKING" ? "run" : "done";
+  // The hook the old pulse carried: a dig that waits its turn, runs or rewrites its path; never a paused or failed one.
+  const pulse = !paused && (kind === "run" || (kind === "wait" && dig.state === "WAITING"));
+  return (
+    <>
+      <span className="sm mut">{label}</span>
+      <TitleText className="mp-digT m4MapDigTitle" title={digTitle(dig, catalog, 70, props.map)} catalog={catalog} />
+      {outcome !== null && outcome !== "NOTHING_NEW"
+        ? <span className="row g8 m4MapNote"><span className="tag">{said}</span></span>
+        : <span className="m4MapNote"><State kind={kind} className={cx("state", kind, pulse && "m4MapPulse", paused && "m4PauseDot")}>{said}</State></span>}
+      {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
+        ? <span className="sm t2 m4MapDigHeadline" data-ai-generated="true">{dig.headline}</span>
+        : null}
+      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} /> : null}
+    </>
   );
 }
 
@@ -794,20 +861,26 @@ function DigSproutList(props: Readonly<{ dig: DigView; pieces: MapPiecesProps; f
   const sprouts = digSprouts(dig);
   if (sprouts.length === 0) return null;
   const id: V4Selection = `dig:${dig.link.childRunId}`;
+  const [newWord, ...newRest] = lineParts(t(pieces.catalog, "v4.ground.new"));
   return (
-    <ul className="v4MapSprouts" data-group={props.parentRow}>
+    <ul className="mp-sprouts m4MapSprouts" data-group={props.parentRow}>
       {sprouts.map((sprout) => (
         <li key={sprout.key}>
           <button
             type="button"
-            className={`v4MapSprout ${groundClass(props.fresh ? "NEW" : "SETTLED")}`}
+            className={cx("card tight mp-sprout m4MapSprout", props.fresh && "dash", m4Ground(props.fresh ? "NEW" : "SETTLED"))}
             data-rove=""
             data-row={`sprout:${dig.link.childRunId}:${sprout.key}`}
             data-parent={props.parentRow}
             onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
           >
-            {props.fresh ? <span className="v4GroundNewTag">{t(pieces.catalog, "v4.ground.new")}</span> : null}
-            <span className="v4MapSproutTitle" data-ai-generated="true">{sprout.line}</span>
+            {props.fresh ? (
+              <span className="row g8 m4GroundNewTag">
+                <span className="tag tell">{newWord}</span>
+                {newRest.length > 0 ? <span className="sm mut">{newRest.join(" ")}</span> : null}
+              </span>
+            ) : null}
+            <span className="sm b m4MapSproutTitle" data-ai-generated="true">{sprout.line}</span>
             <LevelWords level={props.level} catalog={pieces.catalog} />
           </button>
         </li>
@@ -964,7 +1037,7 @@ export function PickReasonRow(props: Readonly<{ place: PickReasonPlace; pieces: 
   const { pieces } = props;
   if (pieces.choice === undefined) return null;
   return (
-    <li className={props.className}>
+    <li className={`mp-reason ${props.className}`}>
       <V4PickReason reason={props.place.reason} choice={pieces.choice} paths={pieces.map.paths} catalog={pieces.catalog} />
     </li>
   );
@@ -988,19 +1061,19 @@ function Leaves(props: Readonly<{
   const seeds = useDigSeeds(pieces.map.runId, plan.key);
   if (shown.length === 0 && extra === null && !toggle && seeds.length === 0) return null;
   const reasonRow = (before: string): ReactNode => (props.reason?.before === before
-    ? <PickReasonRow key={`reason/${plan.key}`} place={props.reason} pieces={pieces} className="v4MapLeafReason" />
+    ? <PickReasonRow key={`reason/${plan.key}`} place={props.reason} pieces={pieces} className="m4MapLeafReason" />
     : null);
   return (
-    <ul className={`v4MapLeaves${plan.folded ? " v4MapLeavesFolded" : ""}`} data-group={plan.row}>
+    <ul className={`mp-leaves m4MapLeaves${plan.folded ? " m4MapLeavesFolded" : ""}`} data-group={plan.row}>
       {shown.flatMap((leaf) => leaf.kind === "open"
         ? [
           reasonRow(leaf.question.id),
-          <li key={`${plan.key}/${leaf.key}`} className="v4MapLeaf v4MapLeafOpen">
+          <li key={`${plan.key}/${leaf.key}`} className="mp-leaf m4MapLeaf m4MapLeafOpen">
             <OpenCard question={leaf.question} pieces={pieces} selectedId={selectedId} group={plan.row} level={props.level} />
           </li>
         ]
         : [
-          <li key={leaf.key} className="v4MapLeaf v4MapLeafDig">
+          <li key={leaf.key} className="mp-leaf m4MapLeaf m4MapLeafDig">
             <DigCard dig={leaf.dig} pieces={pieces} selectedId={selectedId} group={plan.row} level={props.level} />
             <DigSproutList
               dig={leaf.dig}
@@ -1013,14 +1086,14 @@ function Leaves(props: Readonly<{
         ])}
       {extra === null ? null : reasonRow("suggestions")}
       {extra}
-      {/* A dig still in its Undo window grows a still, hatched "being looked into" card here, "Your dig · … ·
-          starting" (question 22 A; V4DigSeed.tsx, v4-undo.css .v4DigSeed). */}
+      {/* A dig still in its Undo window grows a still "being looked into" card here, "Your dig · … · starting" (question 22 A;
+          V4DigSeed.tsx). */}
       <V4DigSeedLeaves runId={pieces.map.runId} groupKey={plan.key} catalog={pieces.catalog} />
       {toggle ? (
-        <li className="v4MapLeaf v4MapLeafMore">
+        <li className="mp-leaf mp-leafMore m4MapLeaf m4MapLeafMore">
           <button
             type="button"
-            className="v4MapMore"
+            className="btn out sm mp-more m4MapMore"
             data-rove=""
             data-row={`more:${plan.row}`}
             data-parent={plan.row}
@@ -1161,41 +1234,44 @@ export function V4MapTree(props: MapPiecesProps) {
   // says the AIs are at work, and nothing hangs under the paths yet. map-f4: with no path at all, no path column is drawn.
   const run = map.phase === "RUN";
   const hasPaths = map.paths.length > 0;
+  // The redesign (12-map.js mapBody / runningBody): the column heads, then the tree (the question's column, and a branch per
+  // path with its leaves beside it), then the legend "What the marks mean" with the keys line. The page wraps it in
+  // `section.mp-map` with the rounds line on top.
   return (
-    <div className={`v4Map${fold ? " v4MapFold" : ""}`}>
-      <div className={`v4MapScroll${moreAtEnd ? " v4MapScrollMore" : ""}`} ref={setScrollBox}>
-        <div className="v4MapCanvas" ref={treeRef} onKeyDown={keys.onKeyDown} onFocus={keys.onFocus}>
-          <div className="v4MapHeads" aria-hidden="true">
-            <span>{t(catalog, "v4.map.colQuestion")}</span>
-            {hasPaths ? <span>{t(catalog, run ? "v4.paths.running" : "v4.map.colPaths")}</span> : null}
-            {fold || run || !hasPaths ? null : <span>{t(catalog, "v4.map.colOpen")}</span>}
+    <div className={`mp-mapIn m4Map${fold ? " m4MapFold" : ""}`}>
+      <div className={`mp-scroll m4MapScroll${moreAtEnd ? " m4MapScrollMore" : ""}`} ref={setScrollBox}>
+        <div className="mp-canvas m4MapCanvas" ref={treeRef} onKeyDown={keys.onKeyDown} onFocus={keys.onFocus}>
+          <div className="mp-heads m4MapHeads" aria-hidden="true">
+            <span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span>
+            {hasPaths ? <span className="sm mut">{t(catalog, run ? "v4.paths.running" : "v4.map.colPaths")}</span> : null}
+            {fold || run || !hasPaths ? null : <span className="sm mut">{t(catalog, "v4.map.colOpen")}</span>}
           </div>
-          <div className="v4MapBody">
-            <div className="v4MapRootCol">
+          <div className="mp-tree m4MapBody">
+            <div className="mp-qcol m4MapRootCol">
               <button
                 type="button"
-                className={`v4MapRoot${rootSelected ? " v4MapSelected" : ""}`}
+                className={cx("card tight mp-root m4MapRoot", rootSelected && "on m4MapSelected")}
                 data-rove=""
                 data-row="root"
                 data-parent=""
                 aria-current={rootSelected ? "true" : undefined}
                 onClick={(event) => props.onSelect("root", viaKeyboard(event))}
               >
-                <span className="v4MapRootTitle">{firstCardQuestion(map)}</span>
+                <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
                 {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} />}
                 {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                 <LevelWords level={1} catalog={catalog} />
               </button>
               {/* V4B-M3: the waiting card's Try now, its back link and the pause's Continue keep their own Tab stops. */}
-              {props.rootExtra === undefined ? null : <div className="v4MapRootExtra" data-rove-skip="">{props.rootExtra}</div>}
-              <div className="v4MapRootLeaves">
+              {props.rootExtra === undefined ? null : <div className="mp-rootExtra m4MapRootExtra" data-rove-skip="">{props.rootExtra}</div>}
+              <div className="mp-rootLeaves m4MapRootLeaves">
                 <Leaves plan={rootPlan} pieces={props} selectedId={selectedId} level={2} onToggle={() => toggle("root")} {...reasonOf(rootPlan.key)} />
               </div>
             </div>
             {!hasPaths
-              ? (run ? null : <p className="v4MapEmpty v4Muted">{t(catalog, "v4.map.noPaths")}</p>)
+              ? (run ? null : <p className="sm mut m4MapEmpty">{t(catalog, "v4.map.noPaths")}</p>)
               : (
-                <ul className="v4MapBranches" data-group="root">
+                <ul className={`mp-paths m4MapBranches${run ? " rise" : ""}`} data-group="root">
                   {map.paths.map((path, at) => {
                     const id: V4Selection = `path:${path.id}`;
                     const selected = selectedId === id;
@@ -1206,7 +1282,7 @@ export function V4MapTree(props: MapPiecesProps) {
                     if (path.branch !== undefined) {
                       // Task 61: a chosen path's one card, the same during the wait and once the answer is served.
                       return (
-                        <li key={path.id} className={`v4MapBranch${plan.folded ? " v4MapBranchFolded" : ""}`}>
+                        <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
                           <V4PathCard
                             path={path}
                             selected={selected}
@@ -1226,11 +1302,13 @@ export function V4MapTree(props: MapPiecesProps) {
                         </li>
                       );
                     }
+                    const title = pathTitle(path, catalog);
+                    const line = path.line.replace(/\s+/gu, " ").trim();
                     return (
-                      <li key={path.id} className={`v4MapBranch${plan.folded ? " v4MapBranchFolded" : ""}`}>
+                      <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
                         <button
                           type="button"
-                          className={`v4MapPath ${groundClass("SETTLED")}${selected ? " v4MapSelected" : ""}${props.reveal?.has(id) === true ? " v4Reveal" : ""}`}
+                          className={cx("card tight mp-path m4MapPath", m4Ground("SETTLED"), selected && "on m4MapSelected", props.reveal?.has(id) === true && "m4Reveal")}
                           data-rove=""
                           data-row={id}
                           data-parent="root"
@@ -1238,21 +1316,24 @@ export function V4MapTree(props: MapPiecesProps) {
                           aria-expanded={fold ? !plan.folded : undefined}
                           onClick={(event) => props.onSelect(id, viaKeyboard(event))}
                         >
-                          {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
-                          <TitleText className="v4MapPathTitle" title={pathTitle(path, catalog)} catalog={catalog} />
-                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
-                          <span className="v4MapPathMeta">
-                            <TrustWordTag path={path} catalog={catalog} />
-                            {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
-                          </span>
-                          <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />
-                          {groundLeft ? (
-                            <span className="v4MapGroundMark">
-                              <span className="v4MapGroundKey" aria-hidden="true" />
-                              {t(catalog, "v4.map.openGround")}
+                          {marks.tag !== null || news ? (
+                            <span className="mp-cTop">
+                              {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
+                              {news && marks.tag === null ? <NewDot catalog={catalog} /> : null}
                             </span>
                           ) : null}
-                          {news && marks.tag === null ? <NewDot catalog={catalog} /> : null}
+                          <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} />
+                          {line.length > 0 && line !== title.text ? <span className="sm t2 m4PathCardLine" data-ai-generated="true">{line}</span> : null}
+                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
+                          <span className="mp-cFoot">
+                            <span className="mp-cWords m4MapPathMeta">
+                              <TrustWordTag path={path} catalog={catalog} />
+                              {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
+                              <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />
+                            </span>
+                            <CardGo />
+                          </span>
+                          {groundLeft ? <GroundLeftMark catalog={catalog} /> : null}
                           <LevelWords level={2} catalog={catalog} />
                         </button>
                         <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)} />
@@ -1260,8 +1341,8 @@ export function V4MapTree(props: MapPiecesProps) {
                     );
                   })}
                   {(map.more ?? []).length > 0 ? (
-                    <li className="v4MapMoreRow">
-                      <MoreToExplore pieces={props} selected={selectedId === "more"} className="v4MapMore v4MapExplore" />
+                    <li className="mp-moreRow m4MapMoreRow">
+                      <MoreToExplore pieces={props} selected={selectedId === "more"} className="m4MapMore m4MapExplore" />
                     </li>
                   ) : null}
                 </ul>
@@ -1269,13 +1350,22 @@ export function V4MapTree(props: MapPiecesProps) {
           </div>
         </div>
       </div>
-      {overflows ? <p className="v4MapScrollHint v4Muted">{t(catalog, "v4.map.scrollHint")}</p> : null}
-      {/* V4B-M1 (keyboard audit 2026-11-12): the map's keys, shown while a card has the keyboard's ring (v4-map-looks.css).
-          A read-only map (the hand-off map, a public debate) has no pick boxes: its line names only the keys that move. */}
-      <p id={hintId} className="v4MapKeysHint v4Muted">{t(catalog, props.readOnly === true ? "v4.map.keysHintReadOnly" : "v4.map.keysHint")}</p>
-      <ul className="v4MapLegend" aria-label={t(catalog, "v4.map.legendLabel")}>
-        <MapLegendItems catalog={catalog} />
-      </ul>
+      {overflows ? <p className="sm mut m4MapScrollHint">{t(catalog, "v4.map.scrollHint")}</p> : null}
+      {run ? (
+        // The design's running map (12-map.js MapRunning) draws no legend: only the keys' line stays, for screen readers,
+        // as the description the rows point to.
+        <p id={hintId} className="sr m4MapKeysHint">{t(catalog, props.readOnly === true ? "v4.map.keysHintReadOnly" : "v4.map.keysHint")}</p>
+      ) : (
+      <div className="mp-legend m4MapLegendBox">
+        <div className="mp-tHead"><Tile icon="info" size="sm" /><p className="sm b">{t(catalog, "v4.map.legendLabel")}</p></div>
+        <ul className="key mp-keyList m4MapLegend" aria-label={t(catalog, "v4.map.legendLabel")}>
+          <MapLegendItems catalog={catalog} />
+        </ul>
+        {/* V4B-M1 (keyboard audit 2026-11-12): the map's keys. A read-only map (the hand-off map, a public debate) has no pick
+            boxes: its line names only the keys that move. */}
+        <p id={hintId} className="sm mut m4MapKeysHint">{t(catalog, props.readOnly === true ? "v4.map.keysHintReadOnly" : "v4.map.keysHint")}</p>
+      </div>
+      )}
     </div>
   );
 }
@@ -1287,17 +1377,19 @@ export function V4MapTree(props: MapPiecesProps) {
  */
 export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog }>) {
   const { catalog } = props;
+  // The design's legend (12-map.js): the marks of the ground on one line (open ground, the star, a dig at work, new), then
+  // the four shades (kit.key) on a line of their own (the empty item between them only breaks the line; it is not read).
   return (
     <>
-      <li><span className="v4MapKey v4MapKeyOpen" aria-hidden="true" />{t(catalog, "v4.map.legendOpen")}</li>
-      <li><span className="v4MapStar" aria-hidden="true">★</span>{t(catalog, "v4.map.legendStar")}</li>
-      <li><span className="v4MapKey v4MapKeyLooking" aria-hidden="true" />{t(catalog, "v4.map.legendLooking")}</li>
-      <li><span className="v4MapKey v4MapKeyNew" aria-hidden="true" />{t(catalog, "v4.map.legendNew")}</li>
-      <li className="v4MapLegendBreak" aria-hidden="true" />
-      <li><span className="v4MapKey v4BarSure" aria-hidden="true" />{t(catalog, "v4.trust.SURE")}</li>
-      <li><span className="v4MapKey v4BarCase" aria-hidden="true" />{t(catalog, "v4.trust.SURE_FOR_CASE")}</li>
-      <li><span className="v4MapKey v4BarArgued" aria-hidden="true" />{t(catalog, "v4.trust.STILL_ARGUED")}</li>
-      <li><span className="v4MapKey v4BarFell" aria-hidden="true" />{t(catalog, "v4.trust.DIDNT_HOLD")}</li>
+      <li><i className="mp-kOpen m4MapKey m4MapKeyOpen" aria-hidden="true" />{t(catalog, "v4.map.legendOpen")}</li>
+      <li><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(catalog, "v4.map.legendStar")}</li>
+      <li><State kind="run" className="state run m4MapKey m4MapKeyLooking">{t(catalog, "v4.map.legendLooking")}</State></li>
+      <li><i className="mp-kNew m4MapKey m4MapKeyNew" aria-hidden="true" />{t(catalog, "v4.map.legendNew")}</li>
+      <li className="mp-keyBreak m4MapLegendBreak" aria-hidden="true" />
+      <li><i className="sh-sure m4MapKey m4BarSure" aria-hidden="true" />{t(catalog, "v4.trust.SURE")}</li>
+      <li><i className="sh-case m4MapKey m4BarCase" aria-hidden="true" />{t(catalog, "v4.trust.SURE_FOR_CASE")}</li>
+      <li><i className="sh-argued m4MapKey m4BarArgued" aria-hidden="true" />{t(catalog, "v4.trust.STILL_ARGUED")}</li>
+      <li><i className="sh-fell m4MapKey m4BarFell" aria-hidden="true" />{t(catalog, "v4.trust.DIDNT_HOLD")}</li>
     </>
   );
 }

@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Mi fordítaná meg ezt az eredményt?",
   "misc.model.houseUnavailable": "A modell készítője nincs rögzítve",
   "misc.model.noRecordedHouse": "Ehhez az érvhez nincs rögzítve a modell készítője.",
-  "misc.scoring.unavailable": "A pontozási felület nem érhető el."
+  "misc.scoring.unavailable": "A pontozási felület nem érhető el.",
+  "misc.staff.onThisPage": "Ezen az oldalon",
+  "misc.staff.yourAccess": "Az Ön hozzáférése",
+  "misc.staff.whoMayBuy": "Ki vásárolhat",
+  "misc.staff.openBelow": "Lent megnyitva",
+  "misc.staff.queue": "Várakozó kérések, a legrégebbi elöl",
+  "misc.staff.auditEvent": "Esemény",
+  "misc.staff.auditWhen": "Mikor",
+  "misc.staff.auditNotification": "Értesítés"
 }

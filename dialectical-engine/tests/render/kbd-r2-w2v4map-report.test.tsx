@@ -20,7 +20,6 @@ const reports = vi.hoisted(() => ({
 }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
-vi.mock("@/components/v4/V4AccountMenu", () => ({ V4AccountMenu: () => <span className="v4HdrAccount" /> }));
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => {
@@ -125,9 +124,9 @@ describe("V4C-6: \"Check again\" on a version that takes long", () => {
     load.mockImplementation(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-31T09:17:00.000Z")], 0));
     await press(buttonOf(node, CATALOG["v4.investigation.checkAgain"]!)!);
     expect(buttonOf(node, CATALOG["v4.investigation.checkAgain"]!)).toBeNull();
-    const box = node.querySelector<HTMLElement>(".v4RepStatusBox")!;
+    const box = node.querySelector<HTMLElement>("[data-report-status]")!;
     expect(document.activeElement).toBe(box);
-    expect(box.nextElementSibling?.querySelector(".v4RepVersionAnswer, h2, h3, p")).not.toBeNull();
+    expect(box.nextElementSibling?.querySelector(".rp-cov, h2, h3, p")).not.toBeNull();
   });
 });
 
@@ -138,10 +137,10 @@ describe("V4C-7: the versions read's \"Try again\"", () => {
     const node = await mountReport(runId);
     const again = held<InvestigationReports>();
     reports.load = () => again.promise;
-    await press(buttonOf(node.querySelector(".v4RepCard")!, CATALOG["v4.common.retry"]!)!);
+    await press(buttonOf(node.querySelector("[data-report-card]")!, CATALOG["v4.common.retry"]!)!);
     // Nothing is swapped for the page's loading placeholder meanwhile.
-    expect(node.querySelector(".v4RepLoading")).toBeNull();
-    const retry = buttonOf(node.querySelector(".v4RepCard")!, CATALOG["v4.common.retry"]!)!;
+    expect(node.querySelector("[data-report-loading]")).toBeNull();
+    const retry = buttonOf(node.querySelector("[data-report-card]")!, CATALOG["v4.common.retry"]!)!;
     expect(document.activeElement).toBe(retry);
     // The button says the read is on its way, and a second press sends no second read (review, 12 Nov).
     expect(retry.getAttribute("aria-busy")).toBe("true");
@@ -153,8 +152,8 @@ describe("V4C-7: the versions read's \"Try again\"", () => {
     await act(async () => again.answer(investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")])));
     await settle();
     await guardWait();
-    expect(node.querySelector(".v4RepInvestigation")).not.toBeNull();
-    expect(document.activeElement).toBe(node.querySelector(".v4RepStatusBox"));
+    expect(node.querySelector("[data-report-versions]")).not.toBeNull();
+    expect(document.activeElement).toBe(node.querySelector("[data-report-status]"));
   });
 });
 
@@ -165,15 +164,15 @@ describe("V4C-8: the PDF's \"Try again\"", () => {
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]);
     const node = await mountReport(runId);
-    await press(node.querySelector<HTMLButtonElement>(".v4RepShare .v4RepMenuButton")!);
-    await press(node.querySelector<HTMLButtonElement>(".v4RepShare .v4RepMenuItem[data-share='pdf']")!);
-    const status = node.querySelector<HTMLElement>(".v4RepHdrStatus")!;
+    await press(node.querySelector<HTMLButtonElement>("[data-report-share-button]")!);
+    await press(node.querySelector<HTMLButtonElement>("[data-report-share] [data-share='pdf']")!);
+    const status = node.querySelector<HTMLElement>("[data-report-share-status]")!;
     expect(status.textContent).toContain(CATALOG["v4.report.pdfFailed"]);
     const making = held<Response>();
     get = () => making.promise;
     await press(buttonOf(status, CATALOG["v4.common.retry"]!)!);
     expect(status.textContent).toBe(CATALOG["v4.report.pdfMaking"]);
-    expect(document.activeElement).toBe(status.querySelector(".v4RepHdrStatusLine"));
+    expect(document.activeElement).toBe(status.querySelector("[data-report-share-line]"));
     await act(async () => making.answer(new Response("busy", { status: 429, headers: { "content-type": "text/plain" } })));
     await settle();
     await guardWait();
@@ -198,7 +197,8 @@ describe("V4C-9: the page's load-failed \"Try again\"", () => {
     reports.fail = new ContractHttpError("SERVER_FAILURE", 500, "boom");
     const node = await mountReport(crypto.randomUUID());
     await press(buttonOf(node, CATALOG["v4.common.retry"]!)!);
-    const state = node.querySelector<HTMLElement>(".v4RepState")!;
+    // The redesign (22-report.js): the state's statement stands in the document's opening block.
+    const state = node.querySelector<HTMLElement>("[data-report-state] .rp-open")!;
     expect(document.activeElement).toBe(state);
     expect(buttonOf(state, CATALOG["v4.common.retry"]!)).not.toBeNull();
   });
@@ -225,7 +225,7 @@ describe("V4C-10: Write my report, Write it again, Keep digging and the note's T
     await act(async () => sent.answer({ kind: "WRITING", reportVersion: 1, waitingForDigs: 0 }));
     await settle();
     await guardWait();
-    expect(document.activeElement).toBe(node.querySelector(".v4RepStatusBox"));
+    expect(document.activeElement).toBe(node.querySelector("[data-report-status]"));
   });
 
   it("Keep digging keeps focus while its press runs; the note's Try again goes with its note, and focus is held on the status box", async () => {
@@ -248,11 +248,11 @@ describe("V4C-10: Write my report, Write it again, Keep digging and the note's T
     // The note's Try again goes with its note as the press starts (the note is cleared for the new try): the guard holds focus
     // on the status box the note was in, where the press's outcome is said, and the press ends there too.
     await press(retry);
-    expect(node.querySelector(".v4RepPressNote")).toBeNull();
-    expect(document.activeElement).toBe(node.querySelector(".v4RepStatusBox"));
+    expect(node.querySelector("[data-report-press-note]")).toBeNull();
+    expect(document.activeElement).toBe(node.querySelector("[data-report-status]"));
     await act(async () => second.answer({ kind: "FAILED" }));
     await settle();
     await guardWait();
-    expect(document.activeElement).toBe(node.querySelector(".v4RepStatusBox"));
+    expect(document.activeElement).toBe(node.querySelector("[data-report-status]"));
   });
 });

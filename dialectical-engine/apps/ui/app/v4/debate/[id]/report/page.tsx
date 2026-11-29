@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { SupportWidget } from "@/components/support/SupportWidget";
 import { V4ReportClient } from "@/components/v4/V4ReportClient";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
@@ -21,12 +22,16 @@ export default async function V4ReportPage({ params }: {
     loadNamespace(locale, "v4"),
     loadNamespace(locale, "newDebate")
   ]);
+  // The help widget (95-help-widget.js) floats in the corner of the report; its print view leaves it out (95-help-widget.css).
   return (
-    <V4ReportClient
-      id={id}
-      locale={locale}
-      catalog={catalog}
-      newDebateCatalog={newDebateCatalog}
-    />
+    <>
+      <V4ReportClient
+        id={id}
+        locale={locale}
+        catalog={catalog}
+        newDebateCatalog={newDebateCatalog}
+      />
+      <SupportWidget />
+    </>
   );
 }

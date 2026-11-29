@@ -7,7 +7,8 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";
 import { focusIsLost, isFocusParked } from "../lib/focusGuard.js";
-import "./StaffAccessPanel.css";
+import { AskBox, Btn, Failed, Field, Hd, LogPanel, LogRow, Outcome, Plain, Select, Tray } from "./staff/StaffParts";
+import { Note } from "@/components/ui/kit";
 
 type LogEntry = TeamLimitPage["log"][number];
 type Partner = NonNullable<TeamLimitPage["partner"]>;
@@ -201,16 +202,12 @@ export function TeamLimitPanel({ client, catalog = staffEnglish, locale = "en" }
       case "practice": return t(catalog, "staff.teamLimit.practice.confirm", { amount: dollars(change.chargeMicros), ref: change.practiceRef });
     }
   }
+  /* The message of the change asked here, and the confirm box when one waits here: it names the exact amount or person. */
   const area = (at: Message["at"]) => <>
-    {message?.at === at ? <p className={message.good ? "staffNotice" : "setError"} role="status">{t(catalog, message.key)}</p> : null}
-    {pending !== null && areaOf(pending.kind) === at ? <div className="staffMutation" data-team-limit-confirm={pending.kind}>
-      <p>{pendingLine(pending)}</p>
-      <p className="setCardHint">{t(catalog, "staff.teamLimit.passkey")}</p>
-      <div className="staffActions">
-        <button className="setBtn setBtnPrimary" type="button" ref={confirmButton} disabled={busy} onClick={() => { void go(pending); }}>{t(catalog, "staff.teamLimit.confirm")}</button>
-        <button className="setBtn" type="button" disabled={busy} onClick={() => { backToAsker.current = true; setPending(null); }}>{t(catalog, "staff.teamLimit.cancel")}</button>
-      </div>
-    </div> : null}
+    {message?.at === at ? <Outcome good={message.good} text={t(catalog, message.key)}/> : null}
+    {pending !== null && areaOf(pending.kind) === at ? <AskBox attrs={{ "data-team-limit-confirm": pending.kind }} line={pendingLine(pending)} keyLine={t(catalog, "staff.teamLimit.passkey")}
+      confirm={t(catalog, "staff.teamLimit.confirm")} cancel={t(catalog, "staff.teamLimit.cancel")} confirmRef={confirmButton} confirmDisabled={busy} cancelDisabled={busy}
+      onConfirm={() => { void go(pending); }} onCancel={() => { backToAsker.current = true; setPending(null); }}/> : null}
   </>;
 
   const roomLeft = Math.max(0, (page.amount_micros ?? 0) - page.spent_micros - page.committed_micros);
@@ -219,59 +216,60 @@ export function TeamLimitPanel({ client, catalog = staffEnglish, locale = "en" }
   const log = [...page.log].sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
   const locked = busy || pending !== null;
 
-  return <div className="setInner staffAccess teamLimitPanel" data-team-limit-panel aria-busy={busy}>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamLimit.title")}</h2>
-      {page.amount_micros === null ? <p className="setCardHint" data-team-limit-empty>{t(catalog, "staff.teamLimit.noLimit")}</p> : <dl className="teamLimitFigures" data-team-limit-figures>
-        {([["limit", "staff.teamLimit.limit", dollars(page.amount_micros)], ["spent", "staff.teamLimit.spent", dollars(page.spent_micros)],
-          ["held", "staff.teamLimit.held", dollars(page.committed_micros)], ["room", "staff.teamLimit.roomLeft", dollars(roomLeft)],
-          ["month", "staff.teamLimit.month", t(catalog, "staff.teamLimit.monthValue", { month })]] as const).map(([part, label, value]) =>
-          <div key={part} data-team-limit-figure={part}><dt>{t(catalog, label)}</dt><dd>{value}</dd></div>)}
-      </dl>}
-      <form className="teamLimitForm" data-team-limit-form="limit" key={`limit-${formGeneration}`} onSubmit={askLimit}><fieldset disabled={locked}>
-        <div className="staffField"><label htmlFor="team-limit-amount">{t(catalog, "staff.teamLimit.newAmount")}</label><input id="team-limit-amount" name="amount" inputMode="decimal" autoComplete="off" required maxLength={20}/></div>
-        <div className="staffActions"><button className="setBtn setBtnPrimary" type="submit">{t(catalog, page.amount_micros === null ? "staff.teamLimit.set" : "staff.teamLimit.change")}</button></div>
-      </fieldset></form>
-      {area("limit")}
-    </section>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamLimit.partner.title")}</h2>
-      <p>{page.partner?.pseudonym ?? t(catalog, "staff.teamLimit.partner.none")}</p>
-      {page.is_owner && page.partner !== null ? <>
-        <div className="staffActions"><button className="setBtn" type="button" disabled={locked} onClick={() => { setMessage(null); ask({ kind: "takeBack", partner: page.partner! }); }}>{t(catalog, "staff.teamLimit.partner.takeBack")}</button></div>
-        <p className="setCardHint">{t(catalog, "staff.teamLimit.partner.onlyOne")}</p>
-      </> : null}
-      {page.is_owner && page.partner === null ? pickable.length === 0 ? <p className="setCardHint">{t(catalog, "staff.teamLimit.partner.nobody")}</p>
-        : <form className="teamLimitForm" data-team-limit-form="pick" key={`pick-${formGeneration}`} onSubmit={askPick}><fieldset disabled={locked}>
-          <div className="staffField"><label htmlFor="team-limit-person">{t(catalog, "staff.teamLimit.partner.pick")}</label><select id="team-limit-person" name="person" required defaultValue="">
-            <option value="" disabled>{t(catalog, "staff.teamLimit.partner.choose")}</option>
-            {pickable.map(member => <option key={member.staff_id} value={member.staff_id}>{member.pseudonym}</option>)}
-          </select></div>
-          <div className="staffActions"><button className="setBtn" type="submit">{t(catalog, "staff.teamLimit.partner.pickGo")}</button></div>
-        </fieldset></form> : null}
-      {area("partner")}
-    </section>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamLimit.practice.title")}</h2>
-      <p className="setCardHint">{t(catalog, "staff.teamLimit.practice.hint")}</p>
-      <form className="teamLimitForm" data-team-limit-form="practice" key={`practice-${formGeneration}`} onSubmit={askPractice}><fieldset disabled={locked}>
-        <div className="staffField"><label htmlFor="team-practice-ref">{t(catalog, "staff.teamLimit.practice.ref")}</label><input id="team-practice-ref" name="ref" autoComplete="off" required maxLength={36}/></div>
-        <div className="staffField"><label htmlFor="team-practice-amount">{t(catalog, "staff.teamLimit.practice.amount")}</label><input id="team-practice-amount" name="amount" inputMode="decimal" autoComplete="off" required maxLength={20}/></div>
-        <div className="staffActions"><button className="setBtn" type="submit">{t(catalog, "staff.teamLimit.practice.add")}</button></div>
-      </fieldset></form>
-      {area("practice")}
-    </section>
-    <section className="setCard">
-      <h2 className="staffSectionTitle">{t(catalog, "staff.teamLimit.log.title")}</h2>
-      {log.length === 0 ? <p className="setCardHint">{t(catalog, "staff.teamLimit.log.empty")}</p> : <ul className="staffAuditList" data-team-limit-log>
-        {log.map((entry, index) => <li key={`${entry.at}-${entry.kind}-${index}`}>
-          <strong>{logLine(entry, catalog, locale)}</strong>
-          <time dateTime={entry.at}>{formatDate(locale, entry.at, { dateStyle: "medium", timeStyle: "short" })}</time>
-          <span className="setCardHint">{entry.actor_staff_id === null ? t(catalog, "staff.teamLimit.log.automatic") : t(catalog, "staff.teamLimit.log.by", { name: staffName(entry.actor_staff_id) })}</span>
-          {entry.notice === "WAITING" ? <span className="setCardHint">{t(catalog, "staff.teamLimit.notice.WAITING")}</span> : null}
-          {entry.notice === "FAILED" ? <p className="setError teamLimitNoticeFailed">{t(catalog, "staff.teamLimit.notice.FAILED")}</p> : null}
-        </li>)}
-      </ul>}
-    </section>
-  </div>;
+  /* The group is orange while no limit is set (new team questions wait on it), grey once one is. */
+  return <Tray id="limit" icon="gear" kind={page.amount_micros === null ? "ask" : ""} title={t(catalog, "staff.teamLimit.title")} busy={busy} attrs={{ "data-team-limit-panel": "" }}>
+    <div className="grid2">
+      <div className="panel stack g24">
+        {page.amount_micros === null ? <div data-team-limit-empty><Note kind="ask">{t(catalog, "staff.teamLimit.noLimit")}</Note></div> : <>
+          <dl className="sf-figs two" data-team-limit-figures>
+            {([["limit", "staff.teamLimit.limit", dollars(page.amount_micros)], ["room", "staff.teamLimit.roomLeft", dollars(roomLeft)], ["spent", "staff.teamLimit.spent", dollars(page.spent_micros)],
+              ["held", "staff.teamLimit.held", dollars(page.committed_micros)], ["month", "staff.teamLimit.month", t(catalog, "staff.teamLimit.monthValue", { month })]] as const).map(([part, label, value]) =>
+              <div key={part} data-team-limit-figure={part}><dt>{t(catalog, label)}</dt><dd>{value}</dd></div>)}
+          </dl>
+          <hr className="hr"/>
+        </>}
+        <form className="sf-contents" data-team-limit-form="limit" key={`limit-${formGeneration}`} onSubmit={askLimit}><fieldset className="sf-fs sf-inline" disabled={locked}>
+          <Field id="team-limit-amount" name="amount" inputMode="decimal" autoComplete="off" required maxLength={20} label={t(catalog, "staff.teamLimit.newAmount")}/>
+          <Btn type="submit" cls="out" disabled={locked}>{t(catalog, page.amount_micros === null ? "staff.teamLimit.set" : "staff.teamLimit.change")}</Btn>
+        </fieldset></form>
+        {area("limit")}
+      </div>
+      <div className="sf-pile">
+        <div className="panel stack g16">
+          <Hd icon="users"><h3 className="sf-h">{t(catalog, "staff.teamLimit.partner.title")}</h3></Hd>
+          {page.partner !== null ? <p className="sf-id">{page.partner.pseudonym}</p> : <p>{t(catalog, "staff.teamLimit.partner.none")}</p>}
+          {page.is_owner && page.partner !== null ? <div className="row g12">
+            <Plain cls="out sm" disabled={locked} onClick={() => { setMessage(null); ask({ kind: "takeBack", partner: page.partner! }); }}>{t(catalog, "staff.teamLimit.partner.takeBack")}</Plain>
+            <p className="help">{t(catalog, "staff.teamLimit.partner.onlyOne")}</p>
+          </div> : null}
+          {page.is_owner && page.partner === null ? pickable.length === 0 ? <p className="t2">{t(catalog, "staff.teamLimit.partner.nobody")}</p>
+            : <form className="sf-contents" data-team-limit-form="pick" key={`pick-${formGeneration}`} onSubmit={askPick}><fieldset className="sf-fs stack g16" disabled={locked}>
+              <Select id="team-limit-person" name="person" required defaultValue="" label={t(catalog, "staff.teamLimit.partner.pick")}>
+                <option value="" disabled>{t(catalog, "staff.teamLimit.partner.choose")}</option>
+                {pickable.map(member => <option key={member.staff_id} value={member.staff_id}>{member.pseudonym}</option>)}
+              </Select>
+              <Btn type="submit" cls="out" disabled={locked}>{t(catalog, "staff.teamLimit.partner.pickGo")}</Btn>
+            </fieldset></form> : null}
+          {area("partner")}
+        </div>
+        <div className="panel stack g16">
+          <Hd icon="plus"><div className="stack g4"><h3 className="sf-h">{t(catalog, "staff.teamLimit.practice.title")}</h3><p className="sm t2">{t(catalog, "staff.teamLimit.practice.hint")}</p></div></Hd>
+          <form className="sf-contents" data-team-limit-form="practice" key={`practice-${formGeneration}`} onSubmit={askPractice}><fieldset className="sf-fs stack g16" disabled={locked}>
+            <Field id="team-practice-ref" name="ref" autoComplete="off" required maxLength={36} label={t(catalog, "staff.teamLimit.practice.ref")}/>
+            <Field id="team-practice-amount" name="amount" inputMode="decimal" autoComplete="off" required maxLength={20} label={t(catalog, "staff.teamLimit.practice.amount")}/>
+            <Btn type="submit" cls="out" disabled={locked}>{t(catalog, "staff.teamLimit.practice.add")}</Btn>
+          </fieldset></form>
+          {area("practice")}
+        </div>
+      </div>
+    </div>
+    <LogPanel title={t(catalog, "staff.teamLimit.log.title")} empty={t(catalog, "staff.teamLimit.log.empty")} attrs={{ "data-team-limit-log": "" }}>
+      {log.map((entry, index) => <LogRow key={`${entry.at}-${entry.kind}-${index}`} what={logLine(entry, catalog, locale)} at={entry.at}
+        when={formatDate(locale, entry.at, { dateStyle: "medium", timeStyle: "short" })}
+        who={entry.actor_staff_id === null ? t(catalog, "staff.teamLimit.log.automatic") : t(catalog, "staff.teamLimit.log.by", { name: staffName(entry.actor_staff_id) })}>
+        {entry.notice === "WAITING" ? <p className="sm t2">{t(catalog, "staff.teamLimit.notice.WAITING")}</p> : null}
+        {entry.notice === "FAILED" ? <Failed>{t(catalog, "staff.teamLimit.notice.FAILED")}</Failed> : null}
+      </LogRow>)}
+    </LogPanel>
+  </Tray>;
 }

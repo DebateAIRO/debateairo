@@ -52,15 +52,15 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
   // The owner's third round (5 Nov): a dig that keeps failing says its reason without "try it again in a while".
   const reason = dig.terminalReason === undefined ? null : failed.reasonText(dig.terminalReason, retry.kind === "KEEPS_FAILING");
   return (
-    <div className="v4DigFailed">
-      {reason === null ? null : <p className="v4PanelText">{reason}</p>}
+    <div className="stack g12 m4DigFailed">
+      {reason === null ? null : <p className="m4PanelText">{reason}</p>}
       {sayNothingTaken(dig.terminalReason, dig.quotaUntouched === true)
-        ? <p className="v4PanelText">{t(catalog, "v4.digFailed.nothingTaken")}</p>
+        ? <p className="sm t2 m4PanelText">{t(catalog, "v4.digFailed.nothingTaken")}</p>
         : null}
       {retry.kind === "OFFER" ? (
         <button
           type="button"
-          className={`v4Btn v4BtnPrimary v4DigFailedRetry${rest === null ? "" : " v4DigWaiting"}`}
+          className={`btn m4Btn m4BtnPrimary m4DigFailedRetry${rest === null ? "" : " mp-pOff m4DigWaiting"}`}
           disabled={digBusy && rest === null}
           aria-disabled={rest === null ? undefined : "true"}
           aria-describedby={rest === null ? undefined : restId}
@@ -73,10 +73,10 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
         </button>
       ) : null}
       {retry.kind === "OFFER" && rest !== null ? (
-        <p key={replay} id={restId} className={`v4PanelHint v4Muted${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
+        <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
       ) : null}
       {retry.kind === "KEEPS_FAILING" ? (
-        <p className="v4PanelText v4DigFailedAgain">
+        <p className="sm t2 m4PanelText m4DigFailedAgain">
           {t(catalog, retry.afterContinues === true ? "v4.digFailed.keepsFailingContinues" : "v4.digFailed.keepsFailing")}
         </p>
       ) : null}

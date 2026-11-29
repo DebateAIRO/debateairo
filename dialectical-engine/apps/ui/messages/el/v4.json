@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Συνδυασμός",
   "v4.digPaths.keepApart": "Να μείνουν χωριστά",
   "v4.digPaths.full": "Μια εμβάθυνση εξετάζει έως 7 διαδρομές. Συνδυάστε δύο από τις επιλογές σας, ή αφαιρέστε μία.",
-  "v4.digPaths.ownTooLong": "Η άποψή σας είναι πολύ μεγάλη για μια διαδρομή. Γράψτε λιγότερους από 1.000 χαρακτήρες."
+  "v4.digPaths.ownTooLong": "Η άποψή σας είναι πολύ μεγάλη για μια διαδρομή. Γράψτε λιγότερους από 1.000 χαρακτήρες.",
+  "v4.report.onThisPage": "Σε αυτή τη σελίδα",
+  "v4.report.asideLabel": "Αυτή η αναφορά",
+  "v4.investigation.versionWrittenLine": "Έκδοση {n}, γράφτηκε στις {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Έως {percent}% της ημέρας. Μπορείτε ακόμη να ολοκληρώσετε την αναφορά σας.",
+  "v4.dig.shareLine.PERSON_WEEK": "Έως {percent}% της εβδομάδας. Μπορείτε ακόμη να ολοκληρώσετε την αναφορά σας.",
+  "v4.dig.shareLine.PERSON_MONTH": "Έως {percent}% του μήνα. Μπορείτε ακόμη να ολοκληρώσετε την αναφορά σας.",
+  "v4.public.ownKnowledge": "Από τις γνώσεις των ίδιων των μοντέλων ΤΝ, ελέγχθηκε από δεύτερο μοντέλο ΤΝ",
+  "v4.public.signedOut.logIn": "Σύνδεση",
+  "v4.public.source.opens": "Ανοίγει σε νέα καρτέλα",
+  "v4.public.openQuestions": "Ανοιχτές ερωτήσεις"
 }

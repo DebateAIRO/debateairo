@@ -28,13 +28,14 @@ export function V4LeaveQuestion(props: Readonly<{ onStay: () => void; onLeave: (
     event.preventDefault();
     (document.activeElement === stayRef.current ? leaveRef.current : stayRef.current)?.focus();
   };
+  // The redesign's small dialog (app.css .scrim .dlg): the question, Stay (ink, focused) and Leave (outlined).
   return (
-    <div className="v4LeaveBackdrop">
-      <div className="v4Card v4Leave" role="alertdialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}>
-        <p className="v4LeaveTitle" id={titleId}>{question ?? t(catalog, "v4.suggest.leaveQuestion")}</p>
-        <div className="v4LeaveActions">
-          <button ref={stayRef} type="button" className="v4Btn v4BtnPrimary" onClick={onStay}>{t(catalog, "v4.suggest.leaveStay")}</button>
-          <button ref={leaveRef} type="button" className="v4Btn" onClick={onLeave}>{t(catalog, "v4.suggest.leaveGo")}</button>
+    <div className="scrim ak-leave a4LeaveBackdrop">
+      <div className="dlg stack g24 a4Leave" role="alertdialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}>
+        <p className="h-sec a4LeaveTitle" id={titleId}>{question ?? t(catalog, "v4.suggest.leaveQuestion")}</p>
+        <div className="row g8 a4LeaveActions">
+          <button ref={stayRef} type="button" className="btn" onClick={onStay}>{t(catalog, "v4.suggest.leaveStay")}</button>
+          <button ref={leaveRef} type="button" className="btn out" onClick={onLeave}>{t(catalog, "v4.suggest.leaveGo")}</button>
         </div>
       </div>
     </div>

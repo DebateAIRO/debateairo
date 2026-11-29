@@ -41,5 +41,5 @@ it("a pill scrolls to its section and moves focus there without scrolling again"
 
 it("sections are focus targets only, never Tab stops", async () => {
   await act(async () => root.render(<PrivacyPolicyModal open mode="consent" onClose={vi.fn()} />));
-  for (const section of document.querySelectorAll(".policySection")) expect(section.getAttribute("tabindex")).toBe("-1");
+  for (const section of document.querySelectorAll(".lm-body .sec")) expect(section.getAttribute("tabindex")).toBe("-1");
 });

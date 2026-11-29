@@ -3,6 +3,7 @@
 import type { AnswerMainAnswer, MainAnswerVersion } from "@debateai/contract";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { TrustWord } from "@/lib/v4/types";
+import { Fold } from "@/components/ui/live";
 
 /** The owner's answer to question 4 (5 Nov 2026, A): "Updated on …" and each earlier version's date, long with the year. */
 const LONG_DATE: Intl.DateTimeFormatOptions = Object.freeze({ dateStyle: "long" });
@@ -16,8 +17,8 @@ const LONG_DATE: Intl.DateTimeFormatOptions = Object.freeze({ dateStyle: "long" 
  */
 function Segments({ version }: Readonly<{ version: MainAnswerVersion }>) {
   return (
-    <div className="v4MainAnswerText" data-ai-generated="true">
-      {version.segments.map((segment, at) => <p key={at}>{segment.text}</p>)}
+    <div className="stack g8 m4MainAnswerText" data-ai-generated="true">
+      {version.segments.map((segment, at) => <p key={at} className="t2">{segment.text}</p>)}
     </div>
   );
 }
@@ -35,32 +36,35 @@ export function V4MainAnswer(props: Readonly<{
   const current = mainAnswer?.current ?? null;
   const earlier = (mainAnswer?.history ?? []).slice(0, -1).reverse();
   const trustLine = mainTrust === null ? null : (
-    <p className="v4MainAnswerNote v4MainAnswerTrust">{t(catalog, "v4.paths.mainTrust", { word: t(catalog, `v4.trust.${mainTrust}`) })}</p>
+    <p className="sm t2 m4MainAnswerNote m4MainAnswerTrust">{t(catalog, "v4.paths.mainTrust", { word: t(catalog, `v4.trust.${mainTrust}`) })}</p>
   );
   return (
-    <section className="v4MainAnswer" aria-label={t(catalog, "v4.mainAnswer.title")}>
+    <section className="stack g8 m4MainAnswer" aria-label={t(catalog, "v4.mainAnswer.title")}>
       {current === null ? trustLine : (
         <>
-          <h2 className="v4MainAnswerTitle">{t(catalog, "v4.mainAnswer.title")}</h2>
+          <h2 className="h-sec m4MainAnswerTitle">{t(catalog, "v4.mainAnswer.title")}</h2>
           <Segments version={current} />
           {trustLine}
-          <p className="v4MainAnswerNote v4Muted">
+          <p className="sm mut m4MainAnswerNote">
             {t(catalog, `v4.mainAnswer.trigger.${current.trigger}`)} {t(catalog, "v4.mainAnswer.updated", { date: formatDate(locale, current.updated_at, LONG_DATE) })}
           </p>
-          {current.with_reservation === true ? <p className="v4MainAnswerNote v4Muted">{t(catalog, "v4.mainAnswer.reservation")}</p> : null}
+          {current.with_reservation === true ? <p className="sm mut m4MainAnswerNote">{t(catalog, "v4.mainAnswer.reservation")}</p> : null}
         </>
       )}
-      {mainAnswer?.writing === true ? <p className="v4MainAnswerNote v4Muted" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
+      {mainAnswer?.writing === true ? <p className="sm mut m4MainAnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
       {earlier.length === 0 ? null : (
-        <details className="v4MainAnswerEarlier">
-          <summary>{t(catalog, "v4.mainAnswer.earlier")}</summary>
-          {earlier.map((version) => (
-            <article key={version.version} className="v4MainAnswerVersion">
-              <h3 className="v4MainAnswerVersionTitle">{t(catalog, "v4.mainAnswer.version", { version: version.version, date: formatDate(locale, version.updated_at, LONG_DATE) })}</h3>
-              <Segments version={version} />
-            </article>
-          ))}
-        </details>
+        <div className="mp-inl sm m4MainAnswerEarlier">
+          <Fold head={t(catalog, "v4.mainAnswer.earlier")}>
+            <div className="mp-inB">
+              {earlier.map((version) => (
+                <article key={version.version} className="stack g8 m4MainAnswerVersion">
+                  <h3 className="b m4MainAnswerVersionTitle">{t(catalog, "v4.mainAnswer.version", { version: version.version, date: formatDate(locale, version.updated_at, LONG_DATE) })}</h3>
+                  <Segments version={version} />
+                </article>
+              ))}
+            </div>
+          </Fold>
+        </div>
       )}
     </section>
   );

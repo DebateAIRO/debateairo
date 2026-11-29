@@ -1009,5 +1009,15 @@
   "v4.digPaths.overlapCombine": "Birleştir",
   "v4.digPaths.keepApart": "Ayrı tut",
   "v4.digPaths.full": "Bir derinlemesine inceleme en fazla 7 yolu inceler. Seçimlerinizden ikisini birleştirin ya da birini kaldırın.",
-  "v4.digPaths.ownTooLong": "Görüşünüz bir yol için çok uzun. Lütfen 1.000 karakterin altında tutun."
+  "v4.digPaths.ownTooLong": "Görüşünüz bir yol için çok uzun. Lütfen 1.000 karakterin altında tutun.",
+  "v4.report.onThisPage": "Bu sayfada",
+  "v4.report.asideLabel": "Bu rapor",
+  "v4.investigation.versionWrittenLine": "Sürüm {n}, {date} tarihinde yazıldı",
+  "v4.dig.shareLine.PERSON_DAY": "Bugünkü kotanızın en fazla %{percent} kadarı. Raporunuzu yine de tamamlayabilirsiniz.",
+  "v4.dig.shareLine.PERSON_WEEK": "Bu haftaki kotanızın en fazla %{percent} kadarı. Raporunuzu yine de tamamlayabilirsiniz.",
+  "v4.dig.shareLine.PERSON_MONTH": "Bu ayki kotanızın en fazla %{percent} kadarı. Raporunuzu yine de tamamlayabilirsiniz.",
+  "v4.public.ownKnowledge": "Yapay zekâ modellerinin kendi bilgisinden, ikinci bir yapay zekâ modeli kontrol etti",
+  "v4.public.signedOut.logIn": "Oturum aç",
+  "v4.public.source.opens": "Yeni sekmede açılır",
+  "v4.public.openQuestions": "Açık sorular"
 }

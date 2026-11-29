@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "公开辩论 · 作者 {author} · 发布于 {date}",
   "public.badges.heading": "徽章",
   "public.residualObjections.heading": "剩余异议",
   "public.overview.verdictUnavailable": "裁决不可用",
@@ -302,5 +301,6 @@
   "public.moderation.place.SNAPSHOT": "在辩论本身中，位于 {pointer}",
   "public.moderation.place.UPDATE": "在一项贡献中，位于 {pointer}",
   "public.moderation.place.REPORT": "在一份报告中，位于 {pointer}",
-  "public.moderation.routes": "如需对这一决定提出异议，请在六个月内回复我们的邮件或写信至 office@dezbatere.ro：将由一名未参与该决定的人员进行复核。您也可以将其提交经认证的替代性争议解决机构或法院。"
+  "public.moderation.routes": "如需对这一决定提出异议，请在六个月内回复我们的邮件或写信至 office@dezbatere.ro：将由一名未参与该决定的人员进行复核。您也可以将其提交经认证的替代性争议解决机构或法院。",
+  "public.header.byline": "公开辩论，作者 {author}，发布于 {date}"
 }

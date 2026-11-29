@@ -71,5 +71,12 @@
   "support.aiBanner": "الردود مولّدة بالذكاء الاصطناعي وموسومة بما يمكن للآلة قراءته، وقد تكون خاطئة.",
   "support.cookiePreferences": "ملفات تعريف الارتباط التي نخزّنها",
   "support.recoverAccount": "استرداد حسابك",
-  "support.countryUnavailable": "Dialectical Engine غير متاح في بلدك بعد."
+  "support.countryUnavailable": "Dialectical Engine غير متاح في بلدك بعد.",
+  "support.docsGuide": "المستندات، دليل المنتج",
+  "support.youAsked": "سؤالك:",
+  "support.viewSourceNamed": "عرض المصدر: {source}",
+  "support.helpUnavailableTitle": "تعذّر تحميل محتوى المساعدة.",
+  "support.helpUnavailableText": "أعد تحميل الصفحة للمحاولة مرة أخرى.",
+  "support.writing": "يُكتب رد",
+  "support.replyWaiting": "رد بانتظارك"
 }

@@ -49,7 +49,7 @@ async function report(addressLevel: ReadingLevel | null, served: ReadingLevel | 
   return node;
 }
 
-const everyPointListed = (node: HTMLElement): boolean => node.querySelectorAll(".v4RepPoint").length > 0;
+const everyPointListed = (node: HTMLElement): boolean => node.querySelectorAll("[data-report-point]").length > 0;
 
 describe("the report shows its details at its debate's own level", () => {
   it("the level the run read names wins over the address's", async () => {

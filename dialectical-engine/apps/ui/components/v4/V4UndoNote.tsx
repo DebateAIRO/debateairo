@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { DIG_UNDO_MS } from "@/lib/v4/digUndo";
 import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
+import { cx } from "@/components/ui/kit";
 
 /*
  * THE Undo note of the V4 pages: one look, one Undo window, one confirmation. It only shows and offers; whoever owns the
@@ -14,9 +15,20 @@ import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
  *    back where it was after Undo or the send.
  *  - After the Undo window the note says it is starting until the outcome, so there is no gap; after Undo it says
  *    "Cancelled. Nothing was used." (the caller removes it after a few seconds).
- * The note draws no position of its own: the page's bottom stack places it (inside the bottom bar on a phone,
- * bottom-left on a computer).
+ * The note draws no position of its own: the page places it (under the question on the ask page's waiting map, after
+ * "Not started yet" on the ask page and on "My questions").
+ * The redesign (28 Nov 2026): it is the design's dig toast (MapDigUndo's `.toast.mp-undo`, the same look as the map's
+ * V4MapUndoNote); where the old note wrote " · " before the line it adds ("Starts in a few seconds"), the design ends a
+ * sentence instead.
  */
+
+/**
+ * What goes between the note's words and the line after them: those lines are sentences of their own, so a full stop, or
+ * only a space when the words already end one.
+ */
+function sentenceGap(words: ReactNode): string {
+  return typeof words === "string" && /[.!?…]\s*$/u.test(words) ? " " : ". ";
+}
 
 /** How long the line shrinks when the caller does not say: the site's one Undo window, so it ends as the send starts. */
 export const UNDO_NOTE_MS = DIG_UNDO_MS;
@@ -68,7 +80,7 @@ export type V4UndoNoteProps = Readonly<{
 
 /**
  * Keyboard audit 2026-11-12 (V4B-V1, WCAG 2.4.11): an element's real height as a room variable on the page root while it is
- * on screen, so the window's scroll padding (v4-undo.css; V4WhereBar, V4DigUndoHost) keeps a focused control clear of it.
+ * on screen, so the window's scroll padding (app/design/screens/12-map.css; V4WhereBar, V4DigUndoHost) keeps a focused control clear of it.
  */
 export function useRoomVariable(element: HTMLElement | null, name: string): void {
   useEffect(() => {
@@ -162,52 +174,53 @@ export function V4UndoNote(props: V4UndoNoteProps) {
     props.onUndo();
   };
 
+  // The redesign (build/app/screens/12-map.js, MapDigUndo: `.toast.mp-undo`, styled in app/design/screens/12-map.css): the
+  // words and Undo on one row, the quiet line under them. The v4Undo* classes are hooks (tests, 20-lists-report.css's place on
+  // "My questions"), styled by nothing of their own.
   const folded = props.folded === true;
+  const counting = state === "counting";
+  const words: ReactNode = counting || state === "sending"
+    ? (
+      <>
+        {props.label}
+        {counting
+          ? <span className="mp-sStill v4UndoStill">{sentenceGap(props.label)}{props.stillLine}</span>
+          : <span className="v4UndoSending">{sentenceGap(props.label)}{props.sendingLine}</span>}
+      </>
+    )
+    : state === "cancelled" ? props.confirmedLine : props.doneLine;
+  const settledClose = !counting && state !== "sending" && props.onClose !== undefined && props.closeLabel !== undefined;
   return (
     <div
       ref={rootRef}
-      className={`v4Undo v4Undo-${state}${folded ? " v4UndoFolded" : ""}`}
+      className={cx("toast mp-undo mp-sToast v4Undo", `v4Undo-${state}`, folded && "mp-sFolded v4UndoFolded")}
       onKeyDown={onKeyDown}
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      <span className="v4SrOnly" role="status">{spoken}</span>
-      {state === "counting" || state === "sending" ? (
-        <>
-          <p className="v4UndoText">
-            {props.label}
-            {state === "counting"
-              ? <span className="v4UndoStill">{" · "}{props.stillLine}</span>
-              : <span className="v4UndoSending">{" · "}{props.sendingLine}</span>}
-          </p>
-          {state === "counting" ? (
-            <button
-              ref={undoRef}
-              type="button"
-              className="v4UndoBtn"
-              aria-label={props.undoName ?? props.undoLabel}
-              onClick={props.onUndo}
-            >
-              {props.undoLabel}
-            </button>
-          ) : null}
-          {state === "counting" && !folded ? (
-            <span className="v4UndoLine" aria-hidden="true">
-              <span
-                className="v4UndoLineFill"
-                style={{ animationDuration: `${durationMs}ms`, animationDelay: `-${elapsed}ms` }}
-              />
-            </span>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <p className="v4UndoText">{state === "cancelled" ? props.confirmedLine : props.doneLine}</p>
-          {props.onClose !== undefined && props.closeLabel !== undefined ? (
-            <button type="button" className="v4UndoBtn" onClick={props.onClose}>{props.closeLabel}</button>
-          ) : null}
-        </>
-      )}
+      <span className="sr" role="status">{spoken}</span>
+      <span className="row between g16 nowrap">
+        <span className="mp-sToastText v4UndoText">{words}</span>
+        {counting ? (
+          <button
+            ref={undoRef}
+            type="button"
+            className="v4UndoBtn"
+            aria-label={props.undoName ?? props.undoLabel}
+            onClick={props.onUndo}
+          >
+            {props.undoLabel}
+          </button>
+        ) : null}
+        {settledClose ? <button type="button" className="v4UndoBtn" onClick={props.onClose}>{props.closeLabel}</button> : null}
+      </span>
+      {counting && !folded ? (
+        <span
+          className="mp-undoLine mp-sLine v4UndoLine v4UndoLineFill"
+          aria-hidden="true"
+          style={{ animationDuration: `${durationMs}ms`, animationDelay: `-${elapsed}ms` }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -233,14 +246,14 @@ export function V4UndoNotes(props: Readonly<{
   const hidden = open || items.length <= max ? 0 : items.length - Math.max(1, max - 1);
   const shown = items.slice(hidden);
   return (
-    <div className={`v4UndoNotes${props.className === undefined ? "" : ` ${props.className}`}`}>
+    <div className={cx("mp-sNotes v4UndoNotes", props.className)}>
       {hidden > 0 ? (
-        <button type="button" className="v4UndoMore" aria-expanded="false" onClick={() => setOpen(true)}>
+        <button type="button" className="toast mp-sMore v4UndoMore" aria-expanded="false" onClick={() => setOpen(true)}>
           {props.moreLabel(hidden)}
         </button>
       ) : null}
       {shown.map((item, index) => (
-        <div key={item.key} className="v4UndoNotesItem">
+        <div key={item.key} className="mp-sNotesItem v4UndoNotesItem">
           {item.render(props.foldOlder === true && index < shown.length - 1)}
         </div>
       ))}

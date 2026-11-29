@@ -64,7 +64,10 @@ async function open(api: ReturnType<typeof server>, hash = "", props: Record<str
   await act(async () => { root.render(<RecoveryHelpFlow catalog={auth} locale="en" client={api.client} {...props}/>); for (let turn = 0; turn < 6; turn++) await Promise.resolve(); });
 }
 const text = () => host.textContent ?? "";
-const button = (label: string) => [...host.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
+// 2026-11-28: Security confirmation (the settings group's) names its password method without the middle dot
+// ("Password, 6-digit authentication code"); a label is matched either way.
+const plain = (text: string) => text.replace(/ · /gu, ", ");
+const button = (label: string) => [...host.querySelectorAll("button")].find(item => plain(item.textContent?.trim() ?? "") === plain(label));
 async function type(selector: string, value: string) {
   const field = host.querySelector<HTMLInputElement>(selector)!;
   expect(field, selector).not.toBeNull();
@@ -232,7 +235,7 @@ describe("the finish link", () => {
       // Signed in: new recovery codes, with a fresh proof from the method just made.
       expect(host.querySelector("#auth-title")?.textContent).toBe(say("codes.title"));
       expect(account.authMethods).toHaveBeenCalled();
-      await press(S["auth.security.passwordMethod"]!);
+      await press(S["auth.security.passwordMethod"]!.split(/\s+·\s+/u).join(", "));
       await type('input[name="security-password"]', "right");
       await type('input[name="security-code"]', "123456");
       expect(account.stepUp).toHaveBeenCalledWith("right", "123456", { action: "REGENERATE_RECOVERY_CODES" });
@@ -299,13 +302,16 @@ describe("the way in from /recover, and the words", () => {
     window.history.replaceState(null, "", "/recover");
     await act(async () => root.render(<RecoveryFlow catalog={auth} locale="en" client={{} as never}/>));
     const link = () => [...host.querySelectorAll("a")].find(anchor => anchor.getAttribute("href") === "/recover/help");
-    expect(link()?.textContent).toBe(say("askLink"));
+    // 2026-11-28 redesign: the design writes the question as text and "Ask for help" as the link, which the whole
+    // sentence names (aria-label).
+    const name = () => link()?.getAttribute("aria-label") ?? link()?.textContent;
+    expect(name()).toBe(say("askLink"));
     await act(async () => root.unmount());
     root = createRoot(host);
     window.history.replaceState(null, "", `/recover#token=${LINK}`);
     await act(async () => root.render(<RecoveryFlow catalog={auth} locale="en" client={{} as never}/>));
     expect(host.querySelector("[name=code]")).not.toBeNull();
-    expect(link()?.textContent).toBe(say("askLink"));
+    expect(name()).toBe(say("askLink"));
   });
   it("no sentence uses the jargon", () => {
     for (const [key, value] of Object.entries(S).filter(([name]) => name.startsWith("auth.recoveryHelp."))) {

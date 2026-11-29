@@ -28,7 +28,9 @@ async function toSecondStep(available_methods: string[]) {
 }
 /** A keyboard press on a button: it holds focus, then activates. */
 async function press(host: HTMLElement, label: string) {
-  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => candidate.textContent === label);
+  // 2026-11-28 redesign: a button is found by its accessible name. The resend entry shows "Send it again" after its
+  // question, as the design draws it, and is named by the whole sentence (aria-label).
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => (candidate.getAttribute("aria-label") ?? candidate.textContent) === label);
   expect(button, `missing button ${label}`).toBeDefined();
   button!.focus();
   expect(document.activeElement).toBe(button);
@@ -80,7 +82,7 @@ it("a passkey-only second step, which has no code field, lands on its headline",
 // 2026-10-22 follow-up: "Didn't get the verification email?" replaces sign-in with its own screen, whose Back to sign
 // in swaps sign-in back; focus fell to <body>, or to the headline only when a step had changed before.
 const resendEntry = (host: HTMLElement) =>
-  [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => candidate.textContent === auth["auth.login.resendVerification"]);
+  [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => (candidate.getAttribute("aria-label") ?? candidate.textContent) === auth["auth.login.resendVerification"]);
 
 it("Back from Resend verification returns focus to the button that opened it", async () => {
   const client = { beginLogin: vi.fn(), completeLogin: vi.fn(), beginPasskeyLogin: vi.fn(), completePasskeyLogin: vi.fn() };

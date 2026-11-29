@@ -19,7 +19,8 @@ const gate = read("./AuthGate.tsx");
 const topBar = read("./TopBar.tsx");
 const settingsPage = read("../app/settings/page.tsx");
 const settingsClient = read("./SettingsPageClient.tsx");
-const styles = read("../app/globals.css");
+// The redesign's stylesheets (app/layout.tsx): the design's app.css, the app's glue, and the sign-in screens' own CSS.
+const styles = ["../app/design/app.css", "../app/design/base.css", "../app/design/shell.css", "../app/design/screens/30-auth.css"].map(read).join("\n");
 const home = read("../app/page.tsx");
 const verifyEmail = read("../app/verify-email/page.tsx");
 const enrollMfa = read("../app/enroll-mfa/page.tsx");
@@ -38,12 +39,16 @@ test("signup has one email, phone, password, age and displayed consent evidence"
 });
 
 test("auth screens share the reference hierarchy and replace the inline gate", () => {
-  assert.match(shell, /authEyebrow/);
-  assert.match(shell, /authHeadline/);
-  assert.match(styles, /\.authColumn\s*\{/);
-  assert.match(styles, /\.authHeadline\s*\{/);
-  assert.match(styles, /\.authPrimary\s*\{/);
-  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.authScreen/);
+  // The redesign (build/app/kit.js shells.auth, 30-auth.js): the form on the left under its own top row, the threads on
+  // the right carrying the screen's one large sentence (the eyebrow by default), the design's page title as the headline.
+  assert.match(shell, /<div className="auth" data-own-chrome="">/);
+  assert.match(shell, /<h1 className="h-page" id="auth-title"/);
+  assert.match(shell, /\{say \?\? eyebrow\}/);
+  assert.match(styles, /\.auth\{[^}]*display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);
+  assert.match(styles, /\.authBody\{/);
+  assert.match(styles, /\.au-flow\{/);
+  // Below 1000px the form takes the whole width and the threads' side steps back (it holds nothing a person needs).
+  assert.match(styles, /@media \(max-width:999px\)\{[\s\S]*?\.auth\{grid-template-columns:minmax\(0,1fr\)\}[\s\S]*?\.authSide\{display:none\}/);
   // V4 review ask-f1 and public-f13, V4 screen review (map-f6, wait-f1): the gate sends a signed-out person to the
   // dedicated sign-in route with the way back to the page they opened, from its path and query only (the fragment never
   // travels). lib/returnPath decides which addresses sign-in may return to (signInHref); lib/signInWayBack only names
@@ -55,18 +60,23 @@ test("auth screens share the reference hierarchy and replace the inline gate", (
   assert.match(returnPath, /export function signInHref\(here: string\): string/);
   assert.match(loginPage, /redirect\(safeReturnPath\(/);
   assert.doesNotMatch(gate, /beginLogin|completeLogin/);
-  assert.match(topBar, /AUTH_PATHS/);
+  // The sign-in pages draw their own chrome: the app's top bar and one-line footer step back there.
+  assert.match(styles, /\.appShell:has\(\[data-own-chrome\]\) > \.topbar,\s*\.appShell:has\(\[data-own-chrome\]\) > \.footl\{display:none\}/);
 });
 
 test("every public and protected entry point reaches the dedicated auth routes", () => {
   // AccountMenu reads current session metadata; both account routes retain the real gate.
-  assert.match(topBar, /<AccountMenu catalog=\{catalog\}/);
+  assert.match(topBar, /<AccountMenu\s+catalog=\{catalog\}/);
+  // The bar's Log in brings the visitor back to the page they were on, its query too, by the one rule of lib/returnPath.
+  assert.match(topBar, /const wayBack = safeReturnPath\(/);
+  assert.match(topBar, /`\/login\?next=\$\{encodeURIComponent\(wayBack\)\}`/);
   // Review F2 (REV-FIX-CATALOGS): the gate now receives the served newDebate
   // catalogue; the route (settings behind the AuthGate) is unchanged.
   // L4: the settings page is never covered by the accept screen.
   // B10c: the page also serves the billing catalogue, for the usage bars.
   // N19 (spec 2026-10-05 §2.18): and the card-saving sentence's manifest pair, for the upgrade's agreement.
-  assert.match(settingsPage, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{billing\.testMode\} \/>/);
+  // 2026-11-28 redesign: the one plans read also gives each plan's quota line (`allowances`), beside the test mode.
+  assert.match(settingsPage, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} \/>/);
   assert.match(settingsClient, /<AuthGate catalog=\{newDebateCatalog\} legalGate=\{false\}>/);
   assert.match(home, /href="\/login"/);
   assert.match(home, /href="\/sign-up"/);
@@ -78,12 +88,14 @@ test("every public and protected entry point reaches the dedicated auth routes",
   // (/checkout?plan=…). A client-side <Link> would carry that redirect out inside the /sign-up
   // document, under the site's strict policy. A plain <a> makes /login a
   // full page load, so the card page arrives as a new document with its own policy.
-  assert.match(signUp, /<a href=\{loginHref\}>/);
+  // 2026-11-28 redesign: the link wears the design's `link` class; it is still a plain <a>.
+  assert.match(signUp, /<a (?:className="link" )?href=\{loginHref\}>/);
   assert.doesNotMatch(signUp, /<Link\b/);
   assert.doesNotMatch(signUp, /from "next\/link"/);
   // The same for the gate's own link to sign in, now that it carries ?next (V4 screen review): a plain <a>.
   assert.match(gate, /window\.location\.replace\(href\)/);
-  assert.match(gate, /<a href=\{signIn\}>/);
+  // 2026-11-28 redesign: the link wears the design's button class (40-settings SettingsGate); it is still a plain <a>.
+  assert.match(gate, /<a (?:className="btn" )?href=\{signIn\}>/);
   assert.doesNotMatch(gate, /from "next\/link"/);
 });
 
@@ -100,7 +112,9 @@ test("the project home confirms a real session before exposing its debate compos
   assert.match(home, /sessionConfirmed \? \([\s\S]*?<LibraryComposer catalog=\{catalog\} newDebateCatalog=\{newDebateCatalog\} roomCatalog=\{roomCatalog\} locale=\{locale\} crisisCountryHint=\{crisisCountryHint\} \/>/);
   // Task 16 (M8 review): only the two values the daily-limit message prints ship to the browser.
   assert.match(home, /const newDebateCatalog = dailyLimitMessageCatalog\(await loadNamespace\(locale, "newDebate"\)\);/);
-  assert.match(home, /id="start-a-debate"/);
+  // 2026-11-28 redesign: the "start a debate" anchor is the composer's own section (20-lists-report.js), so it
+  // still shows only once the session is confirmed.
+  assert.match(read("./LibraryComposer.tsx"), /<section className="lb-comp[^"]*"[^>]*id="start-a-debate"/);
   assert.doesNotMatch(home, /<LibraryComposer catalog=\{catalog\} newDebateCatalog=\{newDebateCatalog\} roomCatalog=\{roomCatalog\} locale=\{locale\} crisisCountryHint=\{crisisCountryHint\} \/>[\s\S]*?\{error \?/);
 });
 
@@ -121,43 +135,31 @@ test("verification remains one canonical mailed-link path and production builds 
 });
 
 test("ordinary top bar compacts without horizontal overflow at phone widths", () => {
-  assert.match(
-    styles,
-    /@media \(max-width: 640px\)[\s\S]*?\.topBar\s*\{[\s\S]*?height:\s*56px;[\s\S]*?padding-inline:\s*12px;[\s\S]*?\}/
-  );
-  assert.match(
-    styles,
-    /@media \(max-width: 640px\)[\s\S]*?\.topBar \.brandText,[\s\S]*?\.topBarContext\s*\{[\s\S]*?display:\s*none;[\s\S]*?\}/
-  );
-  assert.match(
-    styles,
-    /@media \(max-width: 640px\)[\s\S]*?\.topBarActions\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?gap:\s*6px;[\s\S]*?\}/
-  );
-  assert.match(
-    styles,
-    /@media \(max-width: 640px\)[\s\S]*?\.topBarActions \.btn\s*\{[\s\S]*?padding-inline:\s*10px;[\s\S]*?white-space:\s*nowrap;[\s\S]*?\}/
-  );
+  // The redesign (kit.top): one 64px row whose inner row is the page column less its gutters (16px on a phone); on a
+  // phone the places a person goes step back (.hideS) and "Ask a question" says "Ask", so nothing runs off the screen.
+  assert.match(styles, /\.topbar\{[^}]*height:64px/);
+  assert.match(styles, /\.topIn\{height:100%;width:min\(1280px,calc\(100% - var\(--gut\) \* 2\)\);/);
+  assert.match(styles, /@media \(max-width:759px\)\{\n\s*:root\{--gut:16px\}[\s\S]*?\.hideS\{display:none\}/);
+  assert.match(styles, /@media \(max-width:759px\)\{\.showS\{display:inline\}\}/);
+  assert.match(styles, /\.topLink\{[^}]*white-space:nowrap/);
+  assert.match(topBar, /<span className="hideS">\{t\(catalog, "chrome\.startRound"\)\}<\/span><span className="showS">\{t\(catalog, "chrome\.askShort"\)\}<\/span>/);
 });
 
-test("auth headline has the document's two fixed sizes: 28px, and 25px on a phone", () => {
-  // The design document's auth screens are a fixed-width card, not a hero, so
-  // the headline has fixed sizes rather than a viewport clamp: 28px on the
-  // card (8a) and 25px on a phone (8h).
-  assert.match(styles, /\.authHeadline\s*\{[\s\S]*?font-size:\s*28px;[\s\S]*?\}/);
-  const phoneHeadlines = [...styles.matchAll(/@media \(max-width: 640px\)[\s\S]*?\.authHeadline\s*\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.ok(phoneHeadlines.some((rule) => /font-size:\s*25px;/.test(rule)));
-  assert.doesNotMatch(styles, /\.authHeadline\s*\{[^}]*font-size:\s*clamp/);
+test("auth headline is the design's page title, one size for every screen", () => {
+  // The design's auth screens use the app's page title (app.css .h-page): a fixed size, not a viewport clamp.
+  assert.match(styles, /\.h-page\{font-size:2\.25rem;line-height:1\.12\}/);
+  assert.doesNotMatch(styles, /\.h-page\{[^}]*font-size:\s*clamp/);
 });
 
-test("desktop auth content is the document's 540px card", () => {
-  assert.match(styles, /\.authCard\s*\{[\s\S]*?width:\s*540px;[\s\S]*?max-width:\s*100%;[\s\S]*?\}/);
+test("desktop auth content is the design's 440px column", () => {
+  assert.match(styles, /\.authBody\{[^}]*width:min\(440px,100%\);/);
 });
 
 test("auth failures retain public generic copy",()=>{assert.doesNotMatch(login,/failure\.message/);assert.doesNotMatch(signUp,/failure\.message/);assert.match(login,/auth\.login\.tooManyAttempts/);assert.match(login,/auth\.login\.recoveryCodeRejected/);assert.match(signUp,/auth\.signUp\.creationFailed/);});
 test("signup uses password-manager autofill without recovery or confirmation fields",()=>{assert.match(signUp,/autoComplete="username"/);assert.match(signUp,/autoComplete="new-password"/);assert.doesNotMatch(signUp,/name="recovery-email"/);});
 
 test("ordinary top bar delegates authenticated account navigation to the shared menu", () => {
-  assert.match(topBar, /<AccountMenu catalog=\{catalog\}/);
+  assert.match(topBar, /<AccountMenu\s+catalog=\{catalog\}/);
   assert.doesNotMatch(topBar, /chrome.askerRolePlaceholder|chrome.asker/);
   const menu = read("./AccountMenu.tsx");
   assert.match(menu, /client.readSession/);

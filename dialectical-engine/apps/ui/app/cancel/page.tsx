@@ -12,12 +12,13 @@ export default async function CancelPage() {
   const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
   const billingCatalog = await loadNamespace(locale, "billing");
+  // The design (45-plans.js Cancel): the narrow column, then the full footer.
   return (
-    <div className="screen scroll billingPage">
-      <div className="billingInner narrow">
+    <>
+      <div className="main narrow">
         <CancelFlow catalog={billingCatalog} />
       </div>
       <SiteFooter variant="full" billing={billingPageFooter()} />
-    </div>
+    </>
   );
 }

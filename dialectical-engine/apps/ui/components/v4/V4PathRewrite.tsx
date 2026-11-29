@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
+import { I, TrustWord as TrustChip, type IconName, type Trust } from "@/components/ui/kit";
 import type { PathRewrite, PathsChangedSince, PointOfViewVerdict } from "@debateai/contract";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { cardLabel, digOutcome, pathHolds, pathOutcome, type DigOutcome } from "@/lib/v4/mapLooks";
@@ -21,7 +22,12 @@ import { V4SourcesFold } from "./V4Sources";
  * marked ("A dig further down changed part of this.", owner Q-D5). Also here: the top of the map ("Paths changed since the
  * answer was written", owner Q-D11) and what a dig's own page says in place of a short answer (owner Q-D13: a dig keeps its
  * points and its answer text, and writes no story). Nothing here fetches or stores anything; no score reaches the page.
+ * The redesign (28 Nov 2026, build/app/screens/12-map.js): the panel's `.mp-sec` sections and `h3.h-sec` heads; a dig's
+ * result is a notice (`.note`) with its icon and sentence (the shape and the word, never colour alone); the dig's points are
+ * the design's points (`.mp-pt`) with their trust chips; on a card, the rewrite line is the card's quiet small line.
  */
+
+const TRUST_KIND: Readonly<Record<TrustWord, Trust>> = { SURE: "sure", SURE_FOR_CASE: "case", STILL_ARGUED: "argued", DIDNT_HOLD: "failed" };
 
 type FinishedRewrite = Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>;
 
@@ -104,9 +110,9 @@ export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: Messa
   if (line === null && !below) return null;
   const state = pathRewriteState(path);
   return (
-    <span className={`v4RewriteNote${state === null ? "" : ` v4RewriteNote${state}`}`}>
-      {line === null ? null : <span className="v4RewriteNoteLine">{line}</span>}
-      {below ? <span className="v4RewriteNoteBelow">{t(catalog, "v4.rewrite.changedBelow")}</span> : null}
+    <span className={`mp-pCardNote m4RewriteNote${state === null ? "" : ` m4RewriteNote${state}`}`}>
+      {line === null ? null : <span className="sm mut m4RewriteNoteLine">{line}</span>}
+      {below ? <span className="sm mut m4RewriteNoteBelow">{t(catalog, "v4.rewrite.changedBelow")}</span> : null}
     </span>
   );
 }
@@ -121,15 +127,15 @@ export function V4PointOfView(props: Readonly<{ view: PointOfViewVerdict; catalo
   const { view, catalog } = props;
   const why = around(catalog, "v4.view.why", "reason");
   return (
-    <section className="v4RewriteView">
-      <h3 className="v4PanelH3">{t(catalog, "v4.view.heading")}</h3>
+    <section className="mp-sec m4RewriteView">
+      <h3 className="h-sec m4PanelH3">{t(catalog, "v4.view.heading")}</h3>
       {/* The person's own words: theirs, not AI text. */}
-      <ul className="v4RewriteOwnWords">
+      <ul className="mp-pList mp-pQuotes m4RewriteOwnWords">
         {view.own_words.map((words, index) => <li key={index}><q>{words}</q></li>)}
       </ul>
-      <p className="v4RewriteVerdict">{viewLine(view, catalog)}</p>
-      <p className="v4PanelText">{why.before}<span data-ai-generated="true">{view.reason}</span>{why.after}</p>
-      <p className="v4PanelHint v4Muted">{t(catalog, "v4.view.asYours")}</p>
+      <p className="b m4RewriteVerdict">{viewLine(view, catalog)}</p>
+      <p className="t2 m4PanelText">{why.before}<span data-ai-generated="true">{view.reason}</span>{why.after}</p>
+      <p className="sm mut m4PanelHint">{t(catalog, "v4.view.asYours")}</p>
     </section>
   );
 }
@@ -137,9 +143,9 @@ export function V4PointOfView(props: Readonly<{ view: PointOfViewVerdict; catalo
 /** "What the dig changed": one to three plain sentences (AI text). */
 export function V4WhatChanged(props: Readonly<{ sentences: readonly string[]; catalog: MessageCatalog; below?: boolean }>) {
   return (
-    <section className="v4RewriteChanged">
-      <h3 className="v4PanelH3">{t(props.catalog, props.below === true ? "v4.rewrite.whatChangedBelow" : "v4.rewrite.whatChanged")}</h3>
-      <ul className="v4RewriteSentences" data-ai-generated="true">
+    <section className="mp-sec m4RewriteChanged">
+      <h3 className="h-sec m4PanelH3">{t(props.catalog, props.below === true ? "v4.rewrite.whatChangedBelow" : "v4.rewrite.whatChanged")}</h3>
+      <ul className="mp-pList m4RewriteSentences" data-ai-generated="true">
         {props.sentences.map((sentence, index) => <li key={index}>{sentence}</li>)}
       </ul>
     </section>
@@ -169,21 +175,20 @@ function DigPoints(props: Readonly<{ points: readonly V4Point[]; served: Readonl
   const checked = points.filter((point) => point.trust !== null);
   const unchecked = points.length - checked.length;
   return (
-    <div className="v4RewriteDigPoints">
-      <ul className="v4PanelPoints">
+    <div className="stack g12 m4RewriteDigPoints">
+      <ul className="mp-pPts m4PanelPoints">
         {checked.map((point) => (
-          <li key={point.id} className={`v4PanelPoint v4PanelPoint${point.trust}`}>
-            <span className="v4PanelMark" aria-hidden="true" />
-            <div className="v4PanelPointBody">
-              <span className="v4RewritePointWord">{t(catalog, `v4.trust.${point.trust}`)}</span>
-              <p className="v4PanelPointText" data-ai-generated="true">{point.text}</p>
+          <li key={point.id} className={`m4PanelPoint m4PanelPoint${point.trust}`}>
+            <div className="mp-pt m4PanelPointBody">
+              <span className="mp-pChip"><TrustChip kind={TRUST_KIND[point.trust!]}><span className="m4RewritePointWord">{t(catalog, `v4.trust.${point.trust}`)}</span></TrustChip></span>
+              <p className="m4PanelPointText" data-ai-generated="true">{point.text}</p>
               {/* map-d4 A: a finding's sources folded into one line, as in the panel's own findings. */}
               <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} />
             </div>
           </li>
         ))}
       </ul>
-      {unchecked > 0 ? <p className="v4PanelUnchecked v4Muted">{tPlural(catalog, "v4.panel.unchecked", unchecked, props.locale)}</p> : null}
+      {unchecked > 0 ? <p className="sm mut m4PanelUnchecked">{tPlural(catalog, "v4.panel.unchecked", unchecked, props.locale)}</p> : null}
     </div>
   );
 }
@@ -193,7 +198,8 @@ const RESULT_BOX_KEYS: Readonly<Record<Exclude<DigOutcome, "CONFIRMED">, string>
   ADDED_TO: "v4.result.tag.ADDED_TO",
   NOTHING_NEW: "v4.result.box.NOTHING_NEW"
 });
-const RESULT_BOX_SHAPES: Readonly<Record<DigOutcome, string>> = Object.freeze({ CORRECTED: "↻", ADDED_TO: "▲", CONFIRMED: "✓", NOTHING_NEW: "" });
+/** dig-d4 A: a result is a shape and a word, never colour alone: each outcome's icon (the design draws icons, not glyphs). */
+const RESULT_BOX_ICONS: Readonly<Record<DigOutcome, IconName>> = Object.freeze({ CORRECTED: "refresh", ADDED_TO: "plus", CONFIRMED: "tick", NOTHING_NEW: "info" });
 
 /**
  * dig-d4 A (3 Nov): what the newest finished dig found, first in the panel: "Corrected" or "Added to" (the sentences of
@@ -213,11 +219,12 @@ function ResultBox(props: Readonly<{ outcome: DigOutcome; holds: boolean; catalo
   const key = outcome === "CONFIRMED"
     ? props.holds ? "v4.result.box.CONFIRMED_HOLDS" : "v4.result.box.CONFIRMED"
     : RESULT_BOX_KEYS[outcome];
+  const Glyph = I[RESULT_BOX_ICONS[outcome]];
   return (
-    <p className={`v4RewriteResult v4RewriteResult${outcome}`} role="status">
-      {RESULT_BOX_SHAPES[outcome].length > 0 ? <span className="v4RewriteResultShape" aria-hidden="true">{RESULT_BOX_SHAPES[outcome]}</span> : null}
-      {t(catalog, key)}
-    </p>
+    <div className={`note mp-pResult m4RewriteResult m4RewriteResult${outcome}`} role="status">
+      <Glyph />
+      <p className="b">{t(catalog, key)}</p>
+    </div>
   );
 }
 
@@ -282,27 +289,27 @@ export function V4PathRewrite(props: Readonly<{
   const summary = state === "REWRITTEN" && latest !== null ? latest.text.summary.trim() : "";
   const asked = around(catalog, "v4.rewrite.youAsked", "question");
   return (
-    <section className={`v4Rewrite${state === null ? "" : ` v4Rewrite${state}`}`} aria-label={t(catalog, "v4.rewrite.whatChanged")}>
+    <section className={`mp-sec mp-pRewrite m4Rewrite${state === null ? "" : ` m4Rewrite${state}`}`} aria-label={t(catalog, "v4.rewrite.whatChanged")}>
       {result === null ? null : <V4RewriteResult path={path} digs={props.digs} catalog={catalog} />}
       {props.asked === undefined || props.asked === null || latest === null ? null : (
-        <p className="v4RewriteAsked">{asked.before}{props.asked}{asked.after}</p>
+        <p className="sm t2 m4RewriteAsked">{asked.before}{props.asked}{asked.after}</p>
       )}
-      {stateKey === undefined ? null : <p className="v4RewriteState" role="status">{t(catalog, stateKey)}</p>}
-      {rewritten === null ? null : <p className="v4RewriteWhen v4Muted">{rewritten}</p>}
-      {summary.length > 0 ? <p className="v4PanelText" data-ai-generated="true">{summary}</p> : null}
+      {stateKey === undefined ? null : <p className="b m4RewriteState" role="status">{t(catalog, stateKey)}</p>}
+      {rewritten === null ? null : <p className="sm mut m4RewriteWhen">{rewritten}</p>}
+      {summary.length > 0 ? <p className="m4PanelText" data-ai-generated="true">{summary}</p> : null}
       {latest !== null ? <V4WhatChanged sentences={latest.what_changed} catalog={catalog} below={latest.cause === "CHILD_PATH"} /> : null}
       {latest !== null && latest.view !== null ? <V4PointOfView view={latest.view} catalog={catalog} /> : null}
       {earlier.length > 0 ? (
-        <div className="v4RewriteEarlier">
-          <button type="button" className="v4Link v4RewriteToggle" aria-expanded={showEarlier} onClick={() => setShowEarlier((open) => !open)}>
-            {t(catalog, showEarlier ? "v4.rewrite.hideEarlier" : "v4.rewrite.showEarlier")}
+        <div className="stack g8 m4RewriteEarlier">
+          <button type="button" className={`mp-pToggle sm m4Link m4RewriteToggle${showEarlier ? " open" : ""}`} aria-expanded={showEarlier} onClick={() => setShowEarlier((open) => !open)}>
+            <span>{t(catalog, showEarlier ? "v4.rewrite.hideEarlier" : "v4.rewrite.showEarlier")}</span><I.chev />
           </button>
           {showEarlier ? (
-            <ol className="v4RewriteEarlierList">
+            <ol className="mp-pList m4RewriteEarlierList">
               {earlier.map((text) => (
                 <li key={text.key}>
-                  <span className="v4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date) })}</span>{" "}
-                  <span data-ai-generated="true">{text.line}</span>
+                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date) })}</span>{" "}
+                  <span className="t2" data-ai-generated="true">{text.line}</span>
                 </li>
               ))}
             </ol>
@@ -310,21 +317,21 @@ export function V4PathRewrite(props: Readonly<{
         </div>
       ) : null}
       {newest === null ? null : (
-        <div className="v4RewriteDig">
-          <button type="button" className="v4Link v4RewriteToggle" aria-expanded={showPoints} onClick={() => setPointsOpen(!showPoints)}>
-            {t(catalog, showPoints ? "v4.rewrite.hideDigPoints" : "v4.rewrite.seeDigPoints")}
+        <div className="stack g12 m4RewriteDig">
+          <button type="button" className={`mp-pToggle sm m4Link m4RewriteToggle${showPoints ? " open" : ""}`} aria-expanded={showPoints} onClick={() => setPointsOpen(!showPoints)}>
+            <span>{t(catalog, showPoints ? "v4.rewrite.hideDigPoints" : "v4.rewrite.seeDigPoints")}</span><I.chev />
           </button>
           {showPoints
             ? (digPoints !== null && digPoints.length > 0
               ? <DigPoints points={digPoints} served={servedRewriteWords(path.rewrites?.history)} catalog={catalog} locale={locale} />
-              : <p className="v4PanelHint v4Muted">{t(catalog, "v4.rewrite.digPointsElsewhere")}</p>)
+              : <p className="sm t2 m4PanelHint">{t(catalog, "v4.rewrite.digPointsElsewhere")}</p>)
             : null}
-          <Link className="v4Btn v4RewriteDigMap" href={levelHref(`/v4/debate/${encodeURIComponent(newest.dig_run_id)}`, props.linkLevel)}>
-            {t(catalog, "v4.rewrite.openDigMap")}
+          <Link className="btn out sm mp-pSelf m4Btn m4RewriteDigMap" href={levelHref(`/v4/debate/${encodeURIComponent(newest.dig_run_id)}`, props.linkLevel)}>
+            {t(catalog, "v4.rewrite.openDigMap")}<I.right />
           </Link>
         </div>
       )}
-      {below ? <p className="v4RewriteBelow">{t(catalog, "v4.rewrite.changedBelow")}</p> : null}
+      {below ? <p className="sm mut m4RewriteBelow">{t(catalog, "v4.rewrite.changedBelow")}</p> : null}
     </section>
   );
 }
@@ -370,20 +377,26 @@ export function V4ChangedSince(props: Readonly<{
   if (props.reportStage !== undefined && reportCoversChanges(props.reportStage, changedSince.since_report_version)) return null;
   const named = props.changedPaths ?? [];
   return (
-    <section className="v4ChangedSince" aria-labelledby={titleId}>
-      <p id={titleId} className="v4ChangedSinceText">{t(catalog, "v4.rewrite.reportOlder")}</p>
-      {/* map-f15: the one "Write my report" button is in the top bar; this line's [Update my report] is a plain link to the same place. */}
-      <Link className="v4Link v4ChangedSinceReport" href={props.reportHref}>{t(catalog, "v4.rewrite.updateReport")}</Link>
-      {named.length === 0 ? null : (
-        <div className="v4ChangedSincePaths">
-          <p className="v4ChangedSinceLead v4Muted">{t(catalog, "v4.rewrite.changedSinceYourReport")}</p>
-          <ul className="v4ChangedSinceList">
-            {/* map-f25 / r2-20 A: each path by its short label, so no outcome words ("held up") show; the panel has the whole line. */}
-            {named.map((path) => <li key={path.id} data-ai-generated="true"><span dir="auto">{cardLabel(path.line)}</span></li>)}
-          </ul>
+    // A notice above the map (kit.note): the doc mark, the sentence, the paths named, and the way to the report.
+    <section className="note mp-pChanged m4ChangedSince" aria-labelledby={titleId}>
+      <I.doc />
+      <div className="stack g8">
+        <div className="row between g8">
+          <p id={titleId} className="b m4ChangedSinceText">{t(catalog, "v4.rewrite.reportOlder")}</p>
+          {/* map-f15: the one "Write my report" button is in the top bar; this line's [Update my report] is a plain link to the same place. */}
+          <Link className="link sm m4Link m4ChangedSinceReport" href={props.reportHref}>{t(catalog, "v4.rewrite.updateReport")}</Link>
         </div>
-      )}
-      {props.digRunning === true ? <p className="v4ChangedSinceWait v4Muted">{t(catalog, "v4.rewrite.waitsForDig")}</p> : null}
+        {named.length === 0 ? null : (
+          <div className="stack g4 m4ChangedSincePaths">
+            <p className="sm t2 m4ChangedSinceLead">{t(catalog, "v4.rewrite.changedSinceYourReport")}</p>
+            <ul className="mp-pList sm m4ChangedSinceList">
+              {/* map-f25 / r2-20 A: each path by its short label, so no outcome words ("held up") show; the panel has the whole line. */}
+              {named.map((path) => <li key={path.id} data-ai-generated="true"><span dir="auto">{cardLabel(path.line)}</span></li>)}
+            </ul>
+          </div>
+        )}
+        {props.digRunning === true ? <p className="sm mut m4ChangedSinceWait">{t(catalog, "v4.rewrite.waitsForDig")}</p> : null}
+      </div>
     </section>
   );
 }
@@ -447,24 +460,24 @@ export function V4DigPageIntro(props: Readonly<{
     ? null
     : levelHref(`/v4/debate/${encodeURIComponent(dig.parent_run_id)}?path=${encodeURIComponent(dig.position_ref)}`, props.linkLevel);
   return (
-    <section className="v4DigPage">
+    <section className="mp-sec m4DigPage">
       {picks.length > 0 ? (
-        <div className="v4DigPageLooked">
-          {looked.before.trim().length > 0 ? <p className="v4PanelText">{looked.before.trim()}</p> : null}
-          <ul className="v4DigPagePicks">
+        <div className="stack g8 m4DigPageLooked">
+          {looked.before.trim().length > 0 ? <p className="sm t2 m4PanelText">{looked.before.trim()}</p> : null}
+          <ul className="mp-pList m4DigPagePicks">
             {picks.map((pick, index) => <li key={index} data-ai-generated={pick.ai ? "true" : undefined}>{pick.text}</li>)}
           </ul>
-          {looked.after.trim().length > 0 ? <p className="v4PanelText">{looked.after.trim()}</p> : null}
+          {looked.after.trim().length > 0 ? <p className="m4PanelText">{looked.after.trim()}</p> : null}
         </div>
       ) : null}
       {state === null ? null : state === "REWRITTEN" && finished !== null ? (
-        <p className="v4PanelText">{rewrote.before}<span data-ai-generated="true">{finished.text.line}</span>{rewrote.after}</p>
+        <p className="m4PanelText">{rewrote.before}<span data-ai-generated="true">{finished.text.line}</span>{rewrote.after}</p>
       ) : (
-        <p className="v4RewriteState" role="status">{t(catalog, DIG_PAGE_STATE_KEYS[state])}</p>
+        <p className="b m4RewriteState" role="status">{t(catalog, DIG_PAGE_STATE_KEYS[state])}</p>
       )}
       {finished !== null ? <V4WhatChanged sentences={finished.what_changed} catalog={catalog} /> : null}
       {finished !== null && finished.view !== null ? <V4PointOfView view={finished.view} catalog={catalog} /> : null}
-      {back === null ? null : <Link className="v4Btn v4DigPageBack" href={back}>{t(catalog, "v4.digPage.backToPath")}</Link>}
+      {back === null ? null : <Link className="btn out sm mp-pSelf m4Btn m4DigPageBack" href={back}><I.left />{t(catalog, "v4.digPage.backToPath")}</Link>}
     </section>
   );
 }

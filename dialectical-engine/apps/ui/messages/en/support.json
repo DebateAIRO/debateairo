@@ -71,5 +71,12 @@
   "support.aiBanner": "Replies are AI-generated, machine-readably marked, and can be wrong.",
   "support.cookiePreferences": "Cookies we store",
   "support.recoverAccount": "Recover your account",
-  "support.countryUnavailable": "Dialectical Engine isn't available in your country yet."
+  "support.countryUnavailable": "Dialectical Engine isn't available in your country yet.",
+  "support.docsGuide": "Docs, product guide",
+  "support.youAsked": "You asked:",
+  "support.viewSourceNamed": "View source: {source}",
+  "support.helpUnavailableTitle": "Help could not be loaded.",
+  "support.helpUnavailableText": "Reload the page to try again.",
+  "support.writing": "Writing a reply",
+  "support.replyWaiting": "A reply is waiting"
 }

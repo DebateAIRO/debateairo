@@ -69,10 +69,10 @@ const COOKIE_POLICY = EN["consent.link.cookiePolicy"]!;
 
 const bar = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[role="region"][aria-label="${EN["consent.bar.label"]}"]`);
-const card = (): HTMLElement | null => document.querySelector<HTMLElement>(".consentCard");
-const policy = (): HTMLElement | null => document.querySelector<HTMLElement>(".policyBezel");
+const card = (): HTMLElement | null => document.querySelector<HTMLElement>(".cc-card");
+const policy = (): HTMLElement | null => document.querySelector<HTMLElement>(".lm");
 const dialogs = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
-const rows = (): number => card()?.querySelectorAll(".consentCatRow").length ?? 0;
+const rows = (): number => card()?.querySelectorAll(".cc-item").length ?? 0;
 const raw = (): string | null => localStorage.getItem(CONSENT_KEY);
 const ACK = JSON.stringify({ v: 2, acknowledgedAt: "2026-09-29T00:00:00.000Z" });
 
@@ -91,7 +91,7 @@ const barOpener = (): HTMLButtonElement => labelled(WHAT_WE_STORE, bar());
 
 /** The Settings → Privacy button, found by its own class: its label is the bar's, in English. */
 function settingsOpener(): HTMLButtonElement {
-  const found = [...document.querySelectorAll<HTMLButtonElement>("button.setBtn")];
+  const found = [...document.querySelectorAll<HTMLButtonElement>("#privacy button.btn")];
   expect(found.length, "exactly one Settings opener").toBe(1);
   expect(found[0]!.textContent?.trim(), "its label").toBe(EN["consent.settings.button"]);
   return found[0]!;
@@ -99,7 +99,7 @@ function settingsOpener(): HTMLButtonElement {
 
 /** The card's own Close button (the read-mode policy carries a Close of its own). */
 const cardClose = (): HTMLButtonElement =>
-  labelled(EN["consent.policy.close"]!, document.querySelector(".consentCardFooter"));
+  labelled(EN["consent.policy.close"]!, document.querySelector(".cc-foot"));
 
 /**
  * Click the opener the way a pointer does: a real browser focuses the control it
@@ -309,7 +309,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
     expect(
       focusable.map((element) => element.textContent?.trim()),
       "the card's focusable set: the item list, Privacy notice, the /cookies link, Close"
-    ).toEqual([card()!.querySelector(".consentCatList")!.textContent?.trim(), "Privacy notice", COOKIE_POLICY, EN["consent.policy.close"]]);
+    ).toEqual([card()!.querySelector(".cc-list")!.textContent?.trim(), "Privacy notice", COOKIE_POLICY, EN["consent.policy.close"]]);
 
     act(() => focusable[focusable.length - 1]!.focus());
     press("Tab");
@@ -455,7 +455,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
     expect(policy(), "the policy is open over the card").not.toBeNull();
     expect(dialogs().length, "two dialogs while the visitor has both open").toBe(2);
 
-    const scrim = document.querySelector<HTMLElement>(".consentScrim")!;
+    const scrim = document.querySelector<HTMLElement>(".cc-card")!.parentElement!;
     act(() => scrim.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
     expect(card(), "the CARD is dismissed from under the open policy").toBeNull();
@@ -522,7 +522,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
       {
         name: "the card's own scrim",
         close: (): void => {
-          const scrim = document.querySelector<HTMLElement>(".consentScrim")!;
+          const scrim = document.querySelector<HTMLElement>(".cc-card")!.parentElement!;
           act(() => scrim.dispatchEvent(new MouseEvent("click", { bubbles: true })));
         }
       },
@@ -550,7 +550,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
       expect(card(), `${route.name}: the card is open`).not.toBeNull();
       expect(
         [
-          ...document.querySelectorAll<HTMLElement>(".consentCardFooter button, .consentCardFooter a[href]")
+          ...document.querySelectorAll<HTMLElement>(".cc-foot button, .cc-foot a[href]")
         ].map((control) => control.textContent?.trim()),
         `${route.name}: the card footer's controls, in DOM order`
       ).toEqual(["Privacy notice", COOKIE_POLICY, EN["consent.policy.close"]]);
@@ -586,7 +586,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
     // real backdrop from a click-anywhere dismissal that would eat every control.
     mountBar();
     activate(barOpener());
-    const scrim = document.querySelector<HTMLElement>(".consentScrim")!;
+    const scrim = document.querySelector<HTMLElement>(".cc-card")!.parentElement!;
 
     act(() => card()!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(card(), "a click INSIDE the card changes nothing").not.toBeNull();

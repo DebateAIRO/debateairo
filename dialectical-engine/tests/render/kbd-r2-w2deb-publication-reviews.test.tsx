@@ -79,15 +79,19 @@ function button(label: string): HTMLButtonElement {
   return found as HTMLButtonElement;
 }
 async function press(target: HTMLElement) { pressByKeyboard(target); await settle(); }
-const queueHeading = () => document.querySelector<HTMLElement>(".setCard .staffSectionTitle")!;
+// The redesign (60-staff.js): the page's own title heads every view; a request opens beside the queue, its card being
+// the way in; Details and Read open as a fold under the overview, whose own heading closes it.
+const queueHeading = () => document.querySelector<HTMLElement>(".pageHead h1")!;
+const openCard = () => document.querySelector<HTMLElement>(`[data-review-open="${reviewRef}"]`)!;
+const detailHead = () => document.querySelector<HTMLElement>("[data-review-detail]")!.closest(".fold")!.querySelector<HTMLElement>(".foldH")!;
 
 describe("DEB2-9: the screen swaps", () => {
   it("Open lands on the review's question heading; Back lands on the queue's heading", async () => {
     await mount(panelClient());
-    await press(button(enStaff["staff.reviews.open"]));
+    await press(openCard());
     await guardSettled();
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement).toBe(document.querySelector("h1.rvQuestion"));
+    expect(document.activeElement).toBe(document.querySelector("h2#rv-q"));
     await press(button(enStaff["staff.reviews.back"]));
     await guardSettled();
     expect(document.activeElement).toBe(queueHeading());
@@ -96,16 +100,16 @@ describe("DEB2-9: the screen swaps", () => {
 
   it("Approve lands on the queue's heading, the approved line just under it", async () => {
     await mount(panelClient());
-    await press(button(enStaff["staff.reviews.open"]));
+    await press(openCard());
     await press(button(enStaff["staff.reviews.approve"]));
     await guardSettled();
     expect(document.activeElement).toBe(queueHeading());
-    expect(document.querySelector(".staffNotice")!.textContent).toBe(enStaff["staff.reviews.approved"]);
+    expect(document.querySelector("[role=status] .facts")!.textContent).toBe(enStaff["staff.reviews.approved"]);
   });
 
   it("Refuse lands in the reason box; its Refuse lands on the queue's heading", async () => {
     await mount(panelClient());
-    await press(button(enStaff["staff.reviews.open"]));
+    await press(openCard());
     await press(button(enStaff["staff.reviews.refuse"]));
     await guardSettled();
     const reason = document.querySelector<HTMLTextAreaElement>("#publication-review-reason")!;
@@ -117,12 +121,12 @@ describe("DEB2-9: the screen swaps", () => {
     await press(button(enStaff["staff.reviews.refuse"]));
     await guardSettled();
     expect(document.activeElement).toBe(queueHeading());
-    expect(document.querySelector(".staffNotice")!.textContent).toBe(enStaff["staff.reviews.refused"]);
+    expect(document.querySelector("[role=status] .facts")!.textContent).toBe(enStaff["staff.reviews.refused"]);
   });
 
   it("a failed decision lands on the failure screen's heading, its line just under it", async () => {
     await mount(panelClient({ approvePublicationReview: async () => { throw new ContractHttpError("UNPROCESSABLE", 409, "x", "PUBLICATION_REVIEW_DECIDED"); } }));
-    await press(button(enStaff["staff.reviews.open"]));
+    await press(openCard());
     await press(button(enStaff["staff.reviews.approve"]));
     await guardSettled();
     expect(document.activeElement).toBe(queueHeading());
@@ -133,12 +137,13 @@ describe("DEB2-9: the screen swaps", () => {
 describe("DEB2-18: Details and Read", () => {
   it("Details lands on its panel's heading below the overview; Close gives focus back to Details", async () => {
     await mount(panelClient());
-    await press(button(enStaff["staff.reviews.open"]));
+    await press(openCard());
     const details = document.querySelector<HTMLElement>(".publicDetailsAction")!;
     await press(details);
     await guardSettled();
-    expect(document.activeElement).toBe(document.querySelector('[data-review-detail="verdict"] h2'));
-    await press(button(enPublic["public.honesty.close"]));
+    expect(document.querySelector('[data-review-detail="verdict"]')).not.toBeNull();
+    expect(document.activeElement).toBe(detailHead());
+    await press(detailHead());
     await guardSettled();
     expect(document.querySelector("[data-review-detail]")).toBeNull();
     expect(document.activeElement).toBe(details);
@@ -146,12 +151,13 @@ describe("DEB2-18: Details and Read", () => {
 
   it("Read lands on its panel's heading; Close gives focus back to Read", async () => {
     await mount(panelClient());
-    await press(button(enStaff["staff.reviews.open"]));
+    await press(openCard());
     const read = document.querySelector<HTMLElement>(".publicReadAction")!;
     await press(read);
     await guardSettled();
-    expect(document.activeElement).toBe(document.querySelector('[data-review-detail="argument"] h2'));
-    await press(button(enPublic["public.honesty.close"]));
+    expect(document.querySelector('[data-review-detail="argument"]')).not.toBeNull();
+    expect(document.activeElement).toBe(detailHead());
+    await press(detailHead());
     await guardSettled();
     expect(document.activeElement).toBe(read);
   });

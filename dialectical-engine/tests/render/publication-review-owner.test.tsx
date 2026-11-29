@@ -76,8 +76,10 @@ it("FLAGGED, no request: needs approval, rules and Ask; neither form renders bef
     expect(host.textContent).not.toContain("Ask for approval");
     await act(async () => resolveReview(flagged));
     expect(host.textContent).toContain(pub["public.publication.approvalRequired"]);
-    expect(host.textContent).toContain("hate speech — Terms §7: hate speech of any kind");
-    expect(host.textContent).toContain("terrorism — Terms §7: Do not submit or publish unlawful content");
+    // Redesign (15-classic): each finding is a fact card, its category the title and "Terms §7: {rule}" its line (the
+    // catalogue's "{category} — Terms §7: {rule}" split at its dash, as the design shows no long dashes).
+    const findings = [...host.querySelectorAll(".publicationReviewPanel .fact")].map((fact) => [...fact.querySelectorAll("p")].map((line) => line.textContent));
+    expect(findings).toEqual([["hate speech", "Terms §7: hate speech of any kind"], ["terrorism", "Terms §7: Do not submit or publish unlawful content"]]);
     expect(host.textContent).toContain("Ask for approval");
     expect(host.textContent).not.toContain("Publish…");
     await click(host, "Ask for approval");
@@ -95,7 +97,7 @@ it("CLEAR offers today's Publish control and no Ask; failed review read also off
 });
 it("Ask opens the team-read confirmation; Cancel calls nothing", async () => {
   const { host, root, api } = await mounted();
-  try { await click(host, "Ask for approval"); expect(host.querySelector(".publicationReviewPanel form strong")?.textContent).toBe(reviewWords["public.publicationReview.askWarning"]); await click(host, "Cancel"); expect(api.requestPublicationReview).not.toHaveBeenCalled(); }
+  try { await click(host, "Ask for approval"); expect(host.querySelector(".publicationReviewPanel form .fact")?.textContent).toBe(reviewWords["public.publicationReview.askWarning"]); await click(host, "Cancel"); expect(api.requestPublicationReview).not.toHaveBeenCalled(); }
   finally { await unmount(root, host); }
 });
 it("ticked Ask confirms PUBLISH for the run, requests review once, and never publishes", async () => {

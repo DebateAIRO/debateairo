@@ -185,71 +185,18 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("C1: a dialog opened from a header action returns focus to the copy of the header that is shown", () => {
-  it.each([
-    ["a browser that will not focus the hidden copy", true],
-    ["a browser that focuses it anyway", false]
-  ])("the header collapses while How it works is open: Escape lands on the ⋯ summary (%s)", async (_case, chrome) => {
-    if (chrome) refuseFocusOnTheHiddenCopy();
+// The redesign's head row (build/app/screens/15-classic.js `head`) shows its tools inline at every width: there is no
+// second copy and no "⋯" menu, so no refit can hide the opener. What stays pinned is the return itself.
+describe("C1: a dialog opened from the head row returns focus to its opener", () => {
+  it("How it works: Escape puts focus back on the button that opened it", async () => {
     const page = await mount();
-    const guide = action(inline(page), "How it works");
+    const guide = page.querySelector<HTMLElement>('header.cl-head .cl-tools button[aria-label="How it works"]')!;
+    expect(guide).not.toBeNull();
     guide.focus();
     await click(guide);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    await resize(true);
-    expect(page.querySelector(".debateView")!.getAttribute("data-actions-collapsed")).toBe("true");
     await escape();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(summary(page));
-    expect(overflow(page).open).toBe(false);
-  });
-
-  it.each([
-    ["a browser that will not focus the hidden copy", true],
-    ["a browser that focuses it anyway", false]
-  ])("the header widens while it is open from the ⋯ menu: Escape lands on the same action inline (%s)", async (_case, chrome) => {
-    if (chrome) refuseFocusOnTheHiddenCopy();
-    const page = await mount();
-    await resize(true);
-    overflow(page).open = true;
-    const guide = action(overflow(page), "How it works");
-    guide.focus();
-    await click(guide);
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    await resize(false);
-    await escape();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(action(inline(page), "How it works"));
-    expect(overflow(page).open).toBe(false);
-  });
-
-  it("with no refit, focus goes back to the opener as before", async () => {
-    refuseFocusOnTheHiddenCopy();
-    const page = await mount();
-    const guide = action(inline(page), "How it works");
-    guide.focus();
-    await click(guide);
-    await escape();
     expect(document.activeElement).toBe(guide);
-  });
-
-  it("a dialog that put focus somewhere real on close keeps it there", async () => {
-    refuseFocusOnTheHiddenCopy();
-    const page = await mount();
-    const guide = action(inline(page), "How it works");
-    guide.focus();
-    await click(guide);
-    await resize(true);
-    const elsewhere = page.querySelector<HTMLElement>(".debateScoringPill")!;
-    // The guide's own close button, pressed after focus was moved elsewhere by a script, is out of scope; what is
-    // pinned is that the page never takes focus from a control that holds it.
-    await act(async () => {
-      document.querySelector<HTMLElement>('[role="dialog"]')!.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
-      );
-      realFocus.call(elsewhere);
-    });
-    await settle();
-    expect(document.activeElement).toBe(elsewhere);
   });
 });

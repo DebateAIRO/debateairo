@@ -9,7 +9,7 @@ import { picksMax, type V4PlanTier } from "@/lib/v4/suggestions";
 import type { DigMode, DigTarget } from "@/lib/v4/types";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { V4PickChips } from "./V4ChoiceChips";
-import { V4MoneyLines } from "./V4DigSuggest";
+import { DigButtonWords, labelParts, V4MoneyLines } from "./V4DigSuggest";
 import { pathTitle, TitleText } from "./V4MapTree";
 import { V4ShareChange } from "./V4ShareChange";
 
@@ -67,7 +67,7 @@ function useReasonAbove(ref: RefObject<HTMLElement | null>, reason: string | nul
     const column = ref.current?.parentElement ?? null;
     const line = reason === null || column === null ? undefined
       // The second browser check (4 Nov): a failed dig's "Try this dig again" carries the same line under it (V4DigFailed).
-      : [...column.querySelectorAll<HTMLElement>(".v4PanelDig > p[id], .v4DigFailed > p[id][data-dig-rest]")]
+      : [...column.querySelectorAll<HTMLElement>(".m4PanelDig > p[id], .m4DigFailed > p[id][data-dig-rest]")]
         .find((element) => element.textContent === reason);
     const id = line?.id ?? null;
     setAbove((previous) => (previous === id ? previous : id));
@@ -89,10 +89,11 @@ function TrayText(props: Readonly<{ target: PicksTarget; planTier: V4PlanTier; m
   const mode = props.planTier === "free" || props.mode === null ? null : t(catalog, `v4.digMode.${props.mode}`);
   if (target.path === null && mode === null) return null;
   return (
-    <p className="v4DebTrayText">
-      {target.path !== null ? <TitleText title={pathTitle(target.path, catalog, 40)} catalog={catalog} /> : null}
-      {target.path !== null && mode !== null ? " · " : null}
-      {mode}
+    // The redesign splits the " · " line into its parts: the path in bold, the mode word as a tag.
+    <p className="row g8 m4DebTrayText">
+      {target.path !== null ? <TitleText className="sm b" title={pathTitle(target.path, catalog, 40)} catalog={catalog} /> : null}
+      {target.path !== null && mode !== null ? <span className="sr"> · </span> : null}
+      {mode === null ? null : <span className="tag">{mode}</span>}
     </p>
   );
 }
@@ -132,11 +133,16 @@ export function V4DigTray(props: Readonly<{
   const [replay, setReplay] = useState(0);
   const greyed = waiting || rest !== null;
   const reasonAbove = useReasonAbove(ref, !props.withDig ? null : rest ?? (waiting ? quota.waitLine : null));
+  const label = quota.label(target, true);
+  // The " · " tail of the button's words ("up to 5%", "after 08:00") shown beside it; the button keeps it for screen readers.
+  const tail = labelParts(label).rest;
   return (
-    <section ref={ref} className="v4DebTray v4DebTrayDock v4Highlight" aria-label={t(catalog, "v4.dig.trayLabel")}>
+    // The redesign: a raised surface docked at the foot of the panel column, drawn as the panel's dig foot (.mp-pFoot):
+    // the picks as tags, the path and mode, the one-path line, then the dig button and Clear.
+    <section ref={ref} className="mp-pTray m4DebTray m4DebTrayDock v4Highlight" aria-label={t(catalog, "v4.dig.trayLabel")}>
       <V4PickChips picks={target.picks} label={t(catalog, "v4.map.picked")} />
       <TrayText target={target} planTier={props.planTier} mode={props.mode} catalog={catalog} />
-      <p className="v4DebTrayHint v4Muted">
+      <p className="sm mut m4DebTrayHint">
         {t(catalog, "v4.suggest.onePath")}
         {props.planTier === "free" ? <>{" "}{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</> : null}
       </p>
@@ -144,16 +150,16 @@ export function V4DigTray(props: Readonly<{
           button carries the reset time and this line says why. */}
       {props.withDig
         ? waiting && rest === null
-          ? reasonAbove !== null ? null : <p key={replay} id={reasonId} className={`v4PanelHint v4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{quota.waitLine}</p>
+          ? reasonAbove !== null ? null : <p key={replay} id={reasonId} className={`sm t2 m4PanelHint m4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{quota.waitLine}</p>
           : waiting ? null : <V4MoneyLines lines={props.money} catalog={catalog} />
         : null}
-      {props.publicNote === null || props.publicNote === undefined ? null : <p className="v4DebTrayPublic">{props.publicNote}</p>}
-      <div className="v4DebTrayActions">
+      {props.publicNote === null || props.publicNote === undefined ? null : <p className="sm t2 m4DebTrayPublic">{props.publicNote}</p>}
+      <div className="mp-go m4DebTrayActions">
         {props.withDig ? (
-          <span className="v4DigBtnRow">
+          <span className="row g8 m4DigBtnRow">
             <button
               type="button"
-              className={`v4Btn v4BtnPrimary${greyed ? " v4DigWaiting" : ""}`}
+              className={`btn cta${greyed ? " mp-pOff" : ""} m4Btn m4BtnPrimary${greyed ? " m4DigWaiting" : ""}`}
               aria-disabled={greyed ? "true" : undefined}
               aria-describedby={greyed ? reasonAbove ?? reasonId : undefined}
               onClick={() => {
@@ -162,17 +168,18 @@ export function V4DigTray(props: Readonly<{
                 else props.onDig();
               }}
             >
-              {quota.label(target, true)}
+              <DigButtonWords label={label} />
             </button>
+            {tail === null ? null : <span className="sm t2 m4TrayShare" aria-hidden="true">{tail}</span>}
             <V4ShareChange share={quota.share(target)} subject={`path:${target.path?.id ?? "root"}`} />
           </span>
         ) : null}
-        <button ref={props.clearRef} type="button" className="v4Link v4DebTrayClear" onClick={props.onClear}>
+        <button ref={props.clearRef} type="button" className="btn quiet sm m4Link m4DebTrayClear" onClick={props.onClear}>
           {t(catalog, "v4.dig.trayClear")}
         </button>
       </div>
       {props.withDig && rest !== null && reasonAbove === null ? (
-        <p key={replay} id={reasonId} className={`v4DebTrayHint v4Muted${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
+        <p key={replay} id={reasonId} className={`sm t2 m4DebTrayHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
       ) : null}
     </section>
   );
@@ -194,12 +201,12 @@ export function V4PicksList(props: Readonly<{
 }>) {
   const { target, catalog } = props;
   return (
-    <section className="v4DebTray v4DebTrayList" aria-label={t(catalog, "v4.dig.trayLabel")}>
+    <section className="mp-pTray mp-pTrayList m4DebTray m4DebTrayList" aria-label={t(catalog, "v4.dig.trayLabel")}>
       <V4PickChips picks={target.picks} label={t(catalog, "v4.map.picked")} />
       <TrayText target={target} planTier={props.planTier} mode={null} catalog={catalog} />
-      {props.publicNote === null || props.publicNote === undefined ? null : <p className="v4DebTrayPublic">{props.publicNote}</p>}
-      <div className="v4DebTrayActions">
-        <button ref={props.clearRef} type="button" className="v4Link v4DebTrayClear" onClick={props.onClear}>
+      {props.publicNote === null || props.publicNote === undefined ? null : <p className="sm t2 m4DebTrayPublic">{props.publicNote}</p>}
+      <div className="mp-go m4DebTrayActions">
+        <button ref={props.clearRef} type="button" className="btn quiet sm m4Link m4DebTrayClear" onClick={props.onClear}>
           {t(catalog, "v4.dig.trayClear")}
         </button>
       </div>

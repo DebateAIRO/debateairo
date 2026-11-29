@@ -7,7 +7,8 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";
 import { focusIsLost, isFocusParked } from "../lib/focusGuard.js";
-import "./StaffAccessPanel.css";
+import { AskBox, Hd, None, Outcome, Plain, Tray } from "./staff/StaffParts";
+import { cx, Note } from "@/components/ui/kit";
 
 /** The one decision waiting for the key. "stop" is the refusal of a request already approved. */
 type Pending = Readonly<{ kind: "approve" | "refuse" | "stop"; request: RecoveryPermitRequest }>;
@@ -150,64 +151,62 @@ export function RecoveryPermitsPanel({ client, catalog = staffEnglish, locale = 
   const approved = page.requests.filter(request => request.stage !== "REQUESTED");
   const fact = (label: string, value: string) => <div><dt>{t(catalog, label)}</dt><dd>{value}</dd></div>;
 
-  return <div className="setInner staffAccess teamLimitPanel" data-recovery-permits-panel aria-busy={busy}>
-    <section className="setCard" aria-labelledby="recovery-permits-title">
-      <h2 className="staffSectionTitle" id="recovery-permits-title">{t(catalog, `${K}.title`)}</h2>
-      <p className="setCardHint">{t(catalog, `${K}.hint`)}</p>
-      <p data-recovery-permits-used>{t(catalog, `${K}.used`, { count: String(page.approved_today), cap: String(page.daily_cap) })}</p>
-      {asks.length === 0 ? <p className="setCardHint" data-recovery-permits-empty>{t(catalog, `${K}.empty`)}</p> : <ul className="staffAuditList staffMemberList" data-recovery-permits-list>
-        {asks.map(request => {
-          const reason = blocked(request);
-          return <li className="staffMember" key={request.ref} data-recovery-permit={request.ref}>
-            <h3 className="staffTarget" id={rowName(request.ref)}>{shown(request.masked_address)}</h3>
-            <dl className="teamLimitFigures">
-              {fact(`${K}.asked`, date(request.requested_at))}
-              {fact(`${K}.endsBy`, date(request.request_expires_at))}
-              {fact(`${K}.created`, formatDate(locale, request.account_created_at, { dateStyle: "medium" }))}
-              {fact(`${K}.lastSignIn`, request.last_sign_in_at === null ? t(catalog, `${K}.never`) : date(request.last_sign_in_at))}
-              {fact(`${K}.proofs`, t(catalog, `${K}.proofsValue`))}
-              {fact(`${K}.passkeys`, String(request.passkeys))}
-              {fact(`${K}.app`, yesNo(request.authenticator_app))}
-              {fact(`${K}.codesLeft`, yesNo(request.saved_codes_left))}
-              {fact(`${K}.hold`, yesNo(request.security_hold))}
-              {fact(`${K}.risk`, yesNo(request.risk_mark))}
-              {fact(`${K}.paid`, yesNo(request.ever_paid))}
-              {fact(`${K}.earlier`, String(request.earlier_requests))}
-            </dl>
-            {reason === null ? null : <p className="setCardHint" id={`${rowName(request.ref)}-blocked`} data-recovery-permit-blocked>{reason}</p>}
-            <div className="staffActions">
-              <button className="setBtn setBtnPrimary" type="button" disabled={locked || reason !== null}
-                aria-describedby={[rowName(request.ref), reason === null ? null : `${rowName(request.ref)}-blocked`].filter(Boolean).join(" ")}
-                onClick={() => ask("approve", request)}>{t(catalog, `${K}.approve`)}</button>
-              <button className="setBtn" type="button" disabled={locked} aria-describedby={rowName(request.ref)}
-                onClick={() => ask("refuse", request)}>{t(catalog, `${K}.refuse`)}</button>
-            </div>
-          </li>;
-        })}
-      </ul>}
-      {approved.length === 0 ? null : <>
-        <h3 className="staffTarget" id="recovery-permits-approved-title">{t(catalog, `${K}.approvedTitle`)}</h3>
-        <ul className="staffAuditList" aria-labelledby="recovery-permits-approved-title" data-recovery-permits-approved>
-          {approved.map(request => <li key={request.ref} data-recovery-permit={request.ref}>
-            <strong id={rowName(request.ref)}>{shown(request.masked_address)}</strong>
-            {request.approved_at === null ? null : <span className="setCardHint"> {t(catalog, `${K}.approvedAt`, { date: date(request.approved_at) })}</span>}
+  const confirmBox = (change: Pending) => <AskBox attrs={{ "data-recovery-permits-confirm": change.kind }} line={pendingLine(change)} keyLine={t(catalog, `${K}.key`)}
+    confirm={t(catalog, `${K}.confirm`)} cancel={t(catalog, `${K}.cancel`)} confirmRef={confirmButton} confirmDisabled={busy} cancelDisabled={busy}
+    onConfirm={() => { void go(change); }} onCancel={cancel}/>;
+  const waitingHere = (kind: Pending["kind"] | null, request: RecoveryPermitRequest) => pending !== null && pending.request.ref === request.ref && (kind === null || pending.kind === kind);
+
+  /* The group is orange while someone is asking; each request is a panel with all twelve facts the Owner judges by, the
+     first one lit. Approve and Refuse decide, so they stay still; the reason Approve is off is written above them. */
+  return <Tray id="recovery" icon="help" kind={asks.length > 0 ? "ask" : ""} title={t(catalog, `${K}.title`)} hint={t(catalog, `${K}.hint`)} busy={busy} attrs={{ "data-recovery-permits-panel": "" }}
+    fact={<span data-recovery-permits-used>{t(catalog, `${K}.used`, { count: String(page.approved_today), cap: String(page.daily_cap) })}</span>}>
+    {asks.length === 0 ? <None data-recovery-permits-empty="">{t(catalog, `${K}.empty`)}</None> : <div className="sf-contents" data-recovery-permits-list>
+      {asks.map((request, index) => {
+        const reason = blocked(request);
+        return <div className={cx("panel stack g16", index === 0 && "lit crest")} key={request.ref} data-recovery-permit={request.ref}>
+          <Hd icon="user" kind="ask"><h3 className="sf-h" id={rowName(request.ref)}>{shown(request.masked_address)}</h3></Hd>
+          <dl className="sf-facts">
+            {fact(`${K}.asked`, date(request.requested_at))}
+            {fact(`${K}.endsBy`, date(request.request_expires_at))}
+            {fact(`${K}.created`, formatDate(locale, request.account_created_at, { dateStyle: "medium" }))}
+            {fact(`${K}.lastSignIn`, request.last_sign_in_at === null ? t(catalog, `${K}.never`) : date(request.last_sign_in_at))}
+            {fact(`${K}.proofs`, t(catalog, `${K}.proofsValue`))}
+            {fact(`${K}.passkeys`, String(request.passkeys))}
+            {fact(`${K}.app`, yesNo(request.authenticator_app))}
+            {fact(`${K}.codesLeft`, yesNo(request.saved_codes_left))}
+            {fact(`${K}.hold`, yesNo(request.security_hold))}
+            {fact(`${K}.risk`, yesNo(request.risk_mark))}
+            {fact(`${K}.paid`, yesNo(request.ever_paid))}
+            {fact(`${K}.earlier`, String(request.earlier_requests))}
+          </dl>
+          <hr className="hr"/>
+          {reason === null ? null : <div id={`${rowName(request.ref)}-blocked`} data-recovery-permit-blocked><Note kind="tell" icon="lock">{reason}</Note></div>}
+          <div className="row g8">
+            <Plain cls="sm" disabled={locked || reason !== null}
+              aria-describedby={[rowName(request.ref), reason === null ? null : `${rowName(request.ref)}-blocked`].filter(Boolean).join(" ")}
+              onClick={() => ask("approve", request)}>{t(catalog, `${K}.approve`)}</Plain>
+            <Plain cls="out sm" disabled={locked} aria-describedby={rowName(request.ref)} onClick={() => ask("refuse", request)}>{t(catalog, `${K}.refuse`)}</Plain>
+          </div>
+          {waitingHere(null, request) && pending!.kind !== "stop" ? confirmBox(pending!) : null}
+        </div>;
+      })}
+    </div>}
+    {approved.length === 0 ? null : <div className="panel stack g16">
+      <Hd icon="tick" kind="done"><h3 className="sf-h" id="recovery-permits-approved-title">{t(catalog, `${K}.approvedTitle`)}</h3></Hd>
+      <ul className="rows" aria-labelledby="recovery-permits-approved-title" data-recovery-permits-approved>
+        {approved.map(request => <li className="sf-line" key={request.ref} data-recovery-permit={request.ref}>
+          <div className="stack g4">
+            <p className="b" id={rowName(request.ref)}>{shown(request.masked_address)}</p>
+            {request.approved_at === null ? null : <p className="sm t2">{t(catalog, `${K}.approvedAt`, { date: date(request.approved_at) })}</p>}
             {request.not_before === null || request.finish_expires_at === null ? null
-              : <span className="setCardHint"> {t(catalog, `${K}.window`, { from: date(request.not_before), until: date(request.finish_expires_at) })}</span>}
-            {request.stage === "OPENED" ? <span className="setCardHint"> {t(catalog, `${K}.opened`)}</span> : null}
-            <div className="staffActions"><button className="setBtn" type="button" disabled={locked} aria-describedby={rowName(request.ref)}
-              onClick={() => ask("stop", request)}>{t(catalog, `${K}.stop`)}</button></div>
-          </li>)}
-        </ul>
-      </>}
-      {message !== null ? <p className={message.good ? "staffNotice" : "setError"} role="status">{t(catalog, message.key, { cap: String(page.daily_cap) })}</p> : null}
-      {pending !== null ? <div className="staffMutation" data-recovery-permits-confirm={pending.kind}>
-        <p>{pendingLine(pending)}</p>
-        <p className="setCardHint">{t(catalog, `${K}.key`)}</p>
-        <div className="staffActions">
-          <button className="setBtn setBtnPrimary" type="button" ref={confirmButton} disabled={busy} onClick={() => { void go(pending); }}>{t(catalog, `${K}.confirm`)}</button>
-          <button className="setBtn" type="button" disabled={busy} onClick={cancel}>{t(catalog, `${K}.cancel`)}</button>
-        </div>
-      </div> : null}
-    </section>
-  </div>;
+              : <p className="sm t2">{t(catalog, `${K}.window`, { from: date(request.not_before), until: date(request.finish_expires_at) })}</p>}
+            {request.stage === "OPENED" ? <p className="sm t2">{t(catalog, `${K}.opened`)}</p> : null}
+          </div>
+          <Plain cls="out sm" disabled={locked} aria-describedby={rowName(request.ref)} onClick={() => ask("stop", request)}>{t(catalog, `${K}.stop`)}</Plain>
+          {waitingHere("stop", request) ? <div className="sf-wide">{confirmBox(pending!)}</div> : null}
+        </li>)}
+      </ul>
+    </div>}
+    {message !== null ? <div className="sf-more"><Outcome good={message.good} text={t(catalog, message.key, { cap: String(page.daily_cap) })}/></div> : null}
+  </Tray>;
 }

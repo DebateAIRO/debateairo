@@ -252,7 +252,7 @@ async function mount(pickUpId: string | null = null): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   watcher?.disconnect();
-  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".v4AskHeldRow").length ?? 0; });
+  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".a4AskHeldRow").length ?? 0; });
   watcher.observe(host, { childList: true, subtree: true });
   root = createRoot(host);
   await act(async () => root!.render(
@@ -297,16 +297,16 @@ async function browserBack(): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskQuestion textarea")!;
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.startsWith(SAVED));
 const callNames = (calls: readonly NetCall[]): string[] => calls.map((call) => `${call.method} ${call.path}`);
-const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".v4NotStarted")!)!;
+const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".a4NotStarted")!)!;
 function noAiCall(): void {
   expect(server.clarified).toEqual([]);
   expect(server.lists).toEqual([]);
@@ -316,7 +316,7 @@ function noAiCall(): void {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -324,7 +324,7 @@ async function removePath(n: number): Promise<void> {
 /** The page opened, then Pick up pressed on the one saved question. */
 async function pickedUp(): Promise<void> {
   await mount();
-  expect(host!.querySelector(".v4NotStarted")).not.toBeNull();
+  expect(host!.querySelector(".a4NotStarted")).not.toBeNull();
   await click(pickUp());
 }
 
@@ -340,10 +340,10 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(server.roomReads).toBeGreaterThan(roomReads);
     noAiCall();
     expect(heldRowsSeen).toBe(0);
-    expect(host!.querySelector(".v4AskHeldRow")).toBeNull();
+    expect(host!.querySelector(".a4AskHeldRow")).toBeNull();
     expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED } });
     expect(window.location.search).toBe("?step=2");
-    expect(document.activeElement).toBe(host!.querySelector(".v4AskReadTitle"));
+    expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
     // S1 A: while the account keeps the question, the card has no "Reloading this page reads your question again." line.
     expect(textCount(RELOAD_LINE)).toBe(0);
   });
@@ -358,9 +358,9 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(texts.filter((text) => text.includes("fish in the danube") && text.includes("added by you"))).toHaveLength(1);
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("Up to 2030.", host!)!.getAttribute("aria-pressed")).toBe("false");
-    expect(host!.querySelector(".v4StartBarWidths button[aria-pressed='true']")?.textContent).toBe("5 paths");
-    expect(host!.querySelector(".v4AskMode button[aria-pressed='true']")?.textContent).toBe("Thorough");
-    expect(host!.querySelector<HTMLInputElement>(".v4StartBarCarryOn input")!.checked).toBe(true);
+    expect(host!.querySelector(".a4StartBarWidths button[aria-pressed='true']")?.textContent).toBe("5 paths");
+    expect(host!.querySelector(".a4AskMode button[aria-pressed='true']")?.textContent).toBe("Thorough");
+    expect(host!.querySelector<HTMLInputElement>(".a4StartBarCarryOn input")!.checked).toBe(true);
   });
 
   it("a kept reading with its sentence (Design Document v2, 16b): the card says the question back, the kept answer drawn as the person's choice, no AI call", async () => {
@@ -373,15 +373,15 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     await pickedUp();
     noAiCall();
     // The person's question heads the step and takes the focus; the card's title is the second heading.
-    expect(document.activeElement).toBe(host!.querySelector("h1.v4ReadAskedTitle"));
-    expect(host!.querySelector("h2.v4AskReadTitle")?.textContent).toBe(CATALOG["v4.read.title"]);
+    expect(document.activeElement).toBe(host!.querySelector("h1.a4ReadAskedTitle"));
+    expect(host!.querySelector("h2.a4AskReadTitle")?.textContent).toBe(CATALOG["v4.read.title"]);
     // The sentence is on screen where the box was, and its one stretch shows the answer the account kept, as her choice.
-    expect(host!.querySelector(".v4AskCard textarea")).toBeNull();
-    const stretches = [...host!.querySelectorAll<HTMLAnchorElement>(".v4ReadSentence a.v4ReadSlot")];
-    expect(stretches.map((stretch) => stretch.className)).toEqual(["v4ReadSlot v4ReadSlot--chosen"]);
+    expect(host!.querySelector(".a4AskCard textarea")).toBeNull();
+    const stretches = [...host!.querySelectorAll<HTMLAnchorElement>(".a4ReadSentence a.a4ReadSlot")];
+    expect(stretches.map((stretch) => stretch.className)).toEqual(["ap-ch a4ReadSlot a4ReadSlot--chosen"]);
     expect(stretches[0]!.textContent).toBe("your choice: up to 2050");
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
-    expect(host!.querySelector(".v4ChipAssumed")).toBeNull();
+    expect(host!.querySelector(".a4ChipAssumed")).toBeNull();
     expect(rows()).toHaveLength(5);
   });
 
@@ -413,7 +413,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
       combineRef: "cmb2.sig" }] }));
     await pickedUp();
     expect(rows().some((row) => row.textContent?.includes("Hard weeks, two ways"))).toBe(false);
-    const suggestion = [...host!.querySelectorAll(".v4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
+    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
     await click(buttonNamed("Combine", suggestion)!);
     expect(rows().filter((row) => row.textContent?.includes("Hard weeks, two ways"))).toHaveLength(1);
     noAiCall();
@@ -484,7 +484,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     await click(pickUp());
     expect(onStepTwo()).toBe(false);
     expect(listReads()).toBe(before + 1);
-    expect(host!.querySelector(".v4NotStarted")).toBeNull();
+    expect(host!.querySelector(".a4NotStarted")).toBeNull();
     keep();
     net.reads = { [PICKED]: { ...(net.reads[PICKED] as Record<string, unknown>), doc: { v: 2, reading: {}, page: {} } } };
     await act(async () => root?.unmount());
@@ -605,7 +605,7 @@ describe("Pick up from My questions: /v4?pickup=<id>", () => {
     expect(reads()).toBe(1);
     expect(listReads()).toBe(2);
     expect(`${window.location.pathname}${window.location.search}`).toBe("/v4");
-    expect(host!.querySelector(".v4NotStarted")).toBeNull();
+    expect(host!.querySelector(".a4NotStarted")).toBeNull();
     noAiCall();
   });
 

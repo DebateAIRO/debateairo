@@ -61,7 +61,10 @@ beforeEach(() => {
     readAccountEmail: vi.fn(async () => ({ email: "ana@example.test", recovery_email: null, pending: null }))
   };
 });
-const card = () => document.querySelector<HTMLElement>("section[aria-labelledby=subscription-heading]")!;
+// The design draws Subscription as a tray (its head and its panels) inside the section, with a result said above the
+// tray: focus parks on the tray (the card), and a result is read from the section around it.
+const section = () => document.querySelector<HTMLElement>("section[aria-labelledby=subscription-heading]")!;
+const card = () => section().querySelector<HTMLElement>(":scope > .tray")!;
 async function mountPlan() {
   await mountPage(<SubscriptionControls catalog={billingEnglish} locale="en" client={plan as unknown as SubscriptionClient} now={() => NOW}
     renewalConsent={CONSENT} goToPayment={vi.fn()} />);
@@ -72,13 +75,19 @@ describe("SET-6 the subscription card (guard)", () => {
     await mountPlan();
     await press(button(EN["billing.subscription.cancel"]!));
     expectFocusOn(button(EN["billing.subscription.cancel"]!));
-    // Cancel closes the row of actions, and its confirm opens right under it.
+    // The design keeps the plan's actions and its withdrawal in the plan, and asks in the panel right under it: the
+    // plan's last control (the withdrawal) comes before the confirm.
+    const withdrawal = button(EN["billing.subscription.withdraw"]!);
+    expect(nextTabStop()).toBe(withdrawal);
+    withdrawal.focus();
     expect(nextTabStop()).toBe(button(EN["billing.subscription.cancelYes"]!));
     plan.getBillingSubscription.mockResolvedValue({ subscription: subscription({ cancel_requested: true, renews_on: null, renewal_total: null, can_revoke_cancel: true }) });
     await press(button(EN["billing.subscription.cancelYes"]!));
     expect(plan.cancelSubscription).toHaveBeenCalledOnce();
     expectParkedOn(card());
-    expect(nextTabStop()).toBe(card().querySelector('a[href="/settings/card"]'));
+    // The design's order: Undo cancellation, then Update card.
+    expect(nextTabStop()).toBe(button(EN["billing.subscription.revoke"]!));
+    expect(card().querySelector('a[href="/settings/card"]')).not.toBeNull();
   });
 
   it("Keep my plan parks focus on the card, and the next Tab is Change plan", async () => {
@@ -116,7 +125,7 @@ describe("SET-6 the subscription card (guard)", () => {
     await press(button("Upgrade to Pro"));
     await press(document.querySelector<HTMLInputElement>("#upgrade-agreement")!, " ");
     await press(button("Upgrade and pay $36.30"));
-    expect(card().querySelector("[role=status]")?.textContent).toBe(EN["billing.checkout.formUnavailable"]);
+    expect(section().querySelector("[role=status]")?.textContent).toBe(EN["billing.checkout.formUnavailable"]);
     expectParkedOn(card());
   });
 
@@ -142,7 +151,7 @@ describe("SET-6 the subscription card (guard)", () => {
     plan.getBillingSubscription.mockResolvedValue({ subscription: subscription({ withdrawal_open_until: null, withdrawal_last_day: null }) });
     await press(button(EN["billing.subscription.withdrawConfirm"]!));
     expect(plan.withdrawSubscription).toHaveBeenCalledOnce();
-    expect(card().querySelector("[role=status]")).not.toBeNull();
+    expect(section().querySelector("[role=status]")).not.toBeNull();
     expectParkedOn(card());
   });
 });
@@ -184,7 +193,8 @@ describe("SET-7 the checkout", () => {
     client.startBillingCheckout.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 503, "x", "PAYMENT_PROVIDER_UNAVAILABLE"));
     await press(button(EN["billing.checkout.continueToCard"]!));
     expect(document.querySelector("#checkout-total")).toBeNull();
-    expect(document.querySelector(".billingError[role=alert]")).not.toBeNull();
+    // The refusal is the design's statement card, in its alert region (45-plans.js CheckoutError).
+    expect(document.querySelector("[role=alert] .says")).not.toBeNull();
     expectFocusOn(button(EN["billing.checkout.showPrice"]!));
   });
 
@@ -210,7 +220,9 @@ describe("SET-8 /cancel (guard)", () => {
     await mountPage(<CancelFlow catalog={billingEnglish} client={client as unknown as CancelClient} />);
     await typeInto(document.querySelector<HTMLInputElement>("#cancel-email")!, "ana@example.com");
     await press(button(EN["billing.cancelPage.send"]!));
-    expect(section()!.querySelector("[role=status]")?.textContent).toBe(EN["billing.cancelPage.sent"]);
+    // The design's statement card: the small line, the sentence and its line (45-plans.js CancelSent).
+    expect(section()!.querySelector("[role=status]")?.textContent)
+      .toBe(`${EN["billing.cancelPage.title"]}${EN["billing.cancelPage.sentTitle"]}${EN["billing.cancelPage.sentText"]}`);
     expectParkedOn(section());
   });
 
@@ -258,7 +270,7 @@ describe("SET-9 /settings/card", () => {
 
   it("a refused phone puts focus in the phone field, the one to fix", async () => {
     await refused("BILLING_PHONE_INVALID");
-    expect(document.querySelector(".billingError[role=alert]")?.textContent).toBe(EN["billing.checkout.phoneInvalid"]);
+    expect(document.querySelector(".note.bad[role=alert]")?.textContent).toBe(EN["billing.checkout.phoneInvalid"]);
     expectFocusOn(document.querySelector("#card-phone"));
   });
 
@@ -277,7 +289,7 @@ describe("SET-11 the updated-Terms gate", () => {
     for (const key of METRIC_KEYS) {
       Object.defineProperty(HTMLElement.prototype, key, {
         configurable: true,
-        get(this: HTMLElement): number { return this.classList.contains("policyBody") ? metrics[key] : 0; }
+        get(this: HTMLElement): number { return this.classList.contains("lm-body") ? metrics[key] : 0; }
       });
     }
   });
@@ -288,7 +300,7 @@ describe("SET-11 the updated-Terms gate", () => {
     await mountPage(<LegalAcceptGate catalog={newDebateEnglish} client={client} reloadPage={vi.fn()} onSignedOut={vi.fn()}><h1 id="inside">inside</h1></LegalAcceptGate>);
     await press(button("Read the Terms of Service"));
     metrics.scrollTop = metrics.scrollHeight - metrics.clientHeight;
-    await act(async () => { document.querySelector(".policyBody")!.dispatchEvent(new Event("scroll")); });
+    await act(async () => { document.querySelector(".lm-body")!.dispatchEvent(new Event("scroll")); });
     await settle();
     await press(button("I have read it"));
     expectFocusOn(button("Read the Terms of Service"));
@@ -317,8 +329,8 @@ describe("SET-11 the updated-Terms gate", () => {
 
   it("a failed sign-out gives focus back to Sign out (guard)", async () => {
     await readTerms(vi.fn(), vi.fn().mockRejectedValue(new Error("offline")));
-    await press(button("Sign out"));
+    await press(button("Log out"));
     expect(document.querySelector("[role=alert]")).not.toBeNull();
-    expectFocusOn(button("Sign out"));
+    expectFocusOn(button("Log out"));
   });
 });

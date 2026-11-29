@@ -29,6 +29,9 @@ vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harn
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
+/** The design's dig card (12-map.js digCard): "Your dig" on its own line, then the state's words, the catalogue's " · " cut. */
+const cardWords = (line: string): string => line.split(" · ").slice(1).join(" ") || line;
+
 /*
  * Dig model revision W4-6 (plan 2026-10-30-dig-model-revision.md, drafts 5.3 and 5.5): a path a dig rewrote, on the V4 map
  * page (V4DebateClient, its tree, outline and panel). It shows the new text, "What the dig changed", the verdict on the
@@ -115,27 +118,27 @@ describe("a rewritten path (desktop)", () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, ROOT);
     await mountMap(1600, runId);
-    const card = branch(PATHS.mix).querySelector<HTMLElement>(".v4MapPath")!;
+    const card = branch(PATHS.mix).querySelector<HTMLElement>(".m4MapPath")!;
     // The card's title is the new text; its one line says when the dig rewrote it.
-    expect(card.querySelector(".v4MapPathTitle")!.textContent).toContain("Mostly renewables, plus some firm power");
-    expect(card.querySelector(".v4RewriteNote")!.textContent).toBe(word("v4.rewrite.rewrittenOnce", { date: day(OWN_VIEW.rewritten_at) }));
+    expect(card.querySelector(".m4MapPathTitle")!.textContent).toContain("Mostly renewables, plus some firm power");
+    expect(card.querySelector(".m4RewriteNote")!.textContent).toBe(word("v4.rewrite.rewrittenOnce", { date: day(OWN_VIEW.rewritten_at) }));
     // r2-20 A / map-f25: no outcome tag on the card; the path's own trust word and its bar say how it stands.
     expect(card.querySelector(".v4MapFate")).toBeNull();
-    expect(card.querySelector(".v4MapPathTitle")!.textContent).not.toMatch(/held up/iu);
+    expect(card.querySelector(".m4MapPathTitle")!.textContent).not.toMatch(/held up/iu);
 
     await openPath(PATHS.mix);
-    const rewrite = panel().querySelector<HTMLElement>(".v4Rewrite")!;
-    expect(rewrite.classList.contains("v4RewriteREWRITTEN")).toBe(true);
+    const rewrite = panel().querySelector<HTMLElement>(".m4Rewrite")!;
+    expect(rewrite.classList.contains("m4RewriteREWRITTEN")).toBe(true);
     expect(rewrite.textContent).toContain(OWN_VIEW.text.summary);
-    const changed = rewrite.querySelector<HTMLElement>(".v4RewriteChanged")!;
+    const changed = rewrite.querySelector<HTMLElement>(".m4RewriteChanged")!;
     expect(changed.querySelector("h3")!.textContent).toBe(CATALOG["v4.rewrite.whatChanged"]);
     expect([...changed.querySelectorAll("li")].map((item) => item.textContent)).toEqual(OWN_VIEW.what_changed);
     expect(changed.querySelector("[data-ai-generated='true']")).not.toBeNull();
     // "Your point of view": the person's own words quoted, the approved line, the AI's reason, and that it stayed theirs.
-    const view = rewrite.querySelector<HTMLElement>(".v4RewriteView")!;
+    const view = rewrite.querySelector<HTMLElement>(".m4RewriteView")!;
     expect(view.querySelector("h3")!.textContent).toBe(CATALOG["v4.view.heading"]);
-    expect([...view.querySelectorAll(".v4RewriteOwnWords q")].map((quote) => quote.textContent)).toEqual(OWN_VIEW.view!.own_words);
-    expect(view.querySelector(".v4RewriteVerdict")!.textContent).toBe(CATALOG["v4.view.HELPED.MAIN_QUESTION"]);
+    expect([...view.querySelectorAll(".m4RewriteOwnWords q")].map((quote) => quote.textContent)).toEqual(OWN_VIEW.view!.own_words);
+    expect(view.querySelector(".m4RewriteVerdict")!.textContent).toBe(CATALOG["v4.view.HELPED.MAIN_QUESTION"]);
     expect(view.textContent).toContain(word("v4.view.why", { reason: OWN_VIEW.view!.reason }));
     expect(view.querySelector("[data-ai-generated='true']")!.textContent).toBe(OWN_VIEW.view!.reason);
     expect(view.textContent).toContain(CATALOG["v4.view.asYours"]);
@@ -148,8 +151,8 @@ describe("a rewritten path (desktop)", () => {
     harness.answer = answerWith(runId, ROOT);
     await mountMap(1600, runId);
     await openPath(PATHS.renew);
-    expect(panel().querySelector(".v4RewriteChanged")).not.toBeNull();
-    expect(panel().querySelector(".v4RewriteView")).toBeNull();
+    expect(panel().querySelector(".m4RewriteChanged")).not.toBeNull();
+    expect(panel().querySelector(".m4RewriteView")).toBeNull();
     expect(panel().textContent).not.toContain(CATALOG["v4.view.heading"]);
   });
 
@@ -160,20 +163,20 @@ describe("a rewritten path (desktop)", () => {
       changed_since: { count: 1, since_report_version: null }
     });
     await mountMap(1600, runId);
-    expect(branch(PATHS.mix).querySelector(".v4RewriteNote")!.textContent)
+    expect(branch(PATHS.mix).querySelector(".m4RewriteNote")!.textContent)
       .toBe(word("v4.rewrite.rewrittenMany", { count: 2, date: day("2026-10-31T09:03:00.000Z") }));
     await openPath(PATHS.mix);
-    expect(panel().querySelector(".v4RewriteEarlierList")).toBeNull();
+    expect(panel().querySelector(".m4RewriteEarlierList")).toBeNull();
     await click(buttonNamed(CATALOG["v4.rewrite.showEarlier"]!, panel()));
-    const earlier = [...panel().querySelectorAll(".v4RewriteEarlierList li")].map((item) => item.textContent?.replace(/\s+/g, " ").trim());
+    const earlier = [...panel().querySelectorAll(".m4RewriteEarlierList li")].map((item) => item.textContent?.replace(/\s+/g, " ").trim());
     expect(earlier).toEqual([
       `${word("v4.rewrite.before", { date: day(OWN_VIEW.dig_finished_at) })} ${STORY_LINES["n-mix"]}`,
       `${word("v4.rewrite.before", { date: day(LATER) })} ${OWN_VIEW.text.line}`
     ]);
     // The newest rewrite's "What the dig changed" is the one shown.
-    expect(panel().querySelector(".v4RewriteChanged")!.textContent).toContain((SECOND as Extract<PathRewrite, { state: "READY" }>).what_changed[0]);
+    expect(panel().querySelector(".m4RewriteChanged")!.textContent).toContain((SECOND as Extract<PathRewrite, { state: "READY" }>).what_changed[0]);
     await click(buttonNamed(CATALOG["v4.rewrite.hideEarlier"]!, panel()));
-    expect(panel().querySelector(".v4RewriteEarlierList")).toBeNull();
+    expect(panel().querySelector(".m4RewriteEarlierList")).toBeNull();
   });
 
   it("shows the dig's points and sources under the path, and opens the dig's map", async () => {
@@ -184,11 +187,11 @@ describe("a rewritten path (desktop)", () => {
     await mountMap(1600, runId);
     // The dig's card says what it did to this path (journey-f11: "Corrected" when its outcome moved, else "Added to").
     const result = OWN_VIEW.fate_before === OWN_VIEW.text.fate ? "v4.result.card.ADDED_TO" : "v4.result.card.CORRECTED";
-    expect(branch(PATHS.mix).querySelector(".v4MapDig")!.textContent).toContain(CATALOG[result]);
+    expect(branch(PATHS.mix).querySelector(".m4MapDig")!.textContent).toContain(CATALOG[result]);
     await openPath(PATHS.mix);
-    expect(panel().querySelector(".v4RewriteDigPoints")).toBeNull();
+    expect(panel().querySelector(".m4RewriteDigPoints")).toBeNull();
     await click(buttonNamed(CATALOG["v4.rewrite.seeDigPoints"]!, panel()));
-    const points = panel().querySelector<HTMLElement>(".v4RewriteDigPoints")!;
+    const points = panel().querySelector<HTMLElement>(".m4RewriteDigPoints")!;
     // Each checked point with its trust word, and the page it rests on.
     expect(points.textContent).toContain("Utility-scale solar and onshore wind now give the lowest cost of new electricity in most markets.");
     expect(points.textContent).toContain(CATALOG["v4.trust.SURE"]);
@@ -196,7 +199,7 @@ describe("a rewritten path (desktop)", () => {
     const map = [...panel().querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent === CATALOG["v4.rewrite.openDigMap"])!;
     expect(map.getAttribute("href")).toBe(`/v4/debate/${DIG_RUNS.ownView}`);
     await click(buttonNamed(CATALOG["v4.rewrite.hideDigPoints"]!, panel()));
-    expect(panel().querySelector(".v4RewriteDigPoints")).toBeNull();
+    expect(panel().querySelector(".m4RewriteDigPoints")).toBeNull();
   });
 });
 
@@ -217,16 +220,16 @@ describe("a rewritten path's trust words (W4-8, owner Q-D3)", () => {
     // The path's bar counts one more still-argued point than the path's own points give (map-f28: shown as its share of
     // the bar, never as a number).
     const argued = plain.counts.STILL_ARGUED + 1;
-    const bar = branch(PATHS.mix).querySelector<HTMLElement>(".v4MapPath .v4BarTrack")!;
-    expect(bar.querySelector<HTMLElement>(".v4BarArgued")!.style.flexGrow).toBe(String(argued));
+    const bar = branch(PATHS.mix).querySelector<HTMLElement>(".m4MapPath .m4BarTrack")!;
+    expect(bar.querySelector<HTMLElement>(".m4BarArgued")!.style.flexGrow).toBe(String(argued));
     expect(bar.getAttribute("aria-label")).not.toMatch(/\d/u);
     await openPath(PATHS.mix);
     await click(buttonNamed(CATALOG["v4.rewrite.seeDigPoints"]!, panel()));
-    const item = [...panel().querySelectorAll<HTMLElement>(".v4RewriteDigPoints li")].find((entry) => entry.textContent!.includes(digPoint.text))!;
-    expect(item.querySelector(".v4RewritePointWord")!.textContent).toBe(CATALOG["v4.trust.STILL_ARGUED"]);
-    expect(item.classList.contains("v4PanelPointSTILL_ARGUED")).toBe(true);
+    const item = [...panel().querySelectorAll<HTMLElement>(".m4RewriteDigPoints li")].find((entry) => entry.textContent!.includes(digPoint.text))!;
+    expect(item.querySelector(".m4RewritePointWord")!.textContent).toBe(CATALOG["v4.trust.STILL_ARGUED"]);
+    expect(item.classList.contains("m4PanelPointSTILL_ARGUED")).toBe(true);
     // Words only: no number of the engine reaches the page.
-    expect(panel().querySelector(".v4Rewrite")!.textContent).not.toMatch(/\b(?:score|strength|threshold|P\d+)\b/u);
+    expect(panel().querySelector(".m4Rewrite")!.textContent).not.toMatch(/\b(?:score|strength|threshold|P\d+)\b/u);
   });
 
   it("an unrewritten path keeps the words of its own points", async () => {
@@ -234,8 +237,8 @@ describe("a rewritten path's trust words (W4-8, owner Q-D3)", () => {
     harness.answer = answerWith(runId, ROOT);
     await mountMap(1600, runId);
     const plain = buildV4Map({ runId, answer: answerWith(runId, ROOT), story: seededStory() }).paths.find((path) => path.id === "n-nuclear")!;
-    const bar = branch(PATHS.nuclear).querySelector<HTMLElement>(".v4MapPath .v4BarTrack")!;
-    const shares = { SURE: "v4BarSure", SURE_FOR_CASE: "v4BarCase", STILL_ARGUED: "v4BarArgued", DIDNT_HOLD: "v4BarFell" } as const;
+    const bar = branch(PATHS.nuclear).querySelector<HTMLElement>(".m4MapPath .m4BarTrack")!;
+    const shares = { SURE: "m4BarSure", SURE_FOR_CASE: "m4BarCase", STILL_ARGUED: "m4BarArgued", DIDNT_HOLD: "m4BarFell" } as const;
     const words = (["SURE", "SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD"] as const).filter((name) => plain.counts[name] > 0);
     expect(words.length).toBeGreaterThan(0);
     for (const name of words) expect(bar.querySelector<HTMLElement>(`.${shares[name]}`)!.style.flexGrow).toBe(String(plain.counts[name]));
@@ -249,32 +252,32 @@ describe("the four states (draft 5.5)", () => {
     recordDig(runId, DIG_FAILED, ["path:n-nuclear"]);
     harness.digView = (link) => doneDig(link, FOUR_STATES.paths[2]!.history[0]!);
     await mountMap(1600, runId);
-    const note = (index: number) => branch(index).querySelector(".v4RewriteNote")?.textContent;
+    const note = (index: number) => branch(index).querySelector(".m4RewriteNote")?.textContent;
     expect(note(PATHS.mix)).toBe(word("v4.rewrite.rewrittenOnce", { date: day(OWN_VIEW.rewritten_at) }));
     expect(note(PATHS.renew)).toBe(CATALOG["v4.rewrite.state.WRITING"]);
     expect(note(PATHS.nuclear)).toBe(CATALOG["v4.rewrite.card.FAILED"]);
     expect(note(PATHS.smr)).toBe(CATALOG["v4.rewrite.state.NO_CHANGE"]);
     // A rewrite still being written or a failed one leaves the path's text as it was.
-    expect(branch(PATHS.renew).querySelector(".v4MapPathTitle")!.textContent).toBe("Only renewables and storage");
+    expect(branch(PATHS.renew).querySelector(".m4MapPathTitle")!.textContent).toBe("Only renewables and storage");
     // map-f25: "Didn't hold" stays only where a path fell, as its one trust word (r2-20 A).
-    expect(branch(PATHS.nuclear).querySelector(".v4MapTrust")!.textContent).toBe(CATALOG["v4.trust.DIDNT_HOLD"]);
+    expect(branch(PATHS.nuclear).querySelector(".m4MapTrust")!.textContent).toBe(CATALOG["v4.trust.DIDNT_HOLD"]);
     // The failed rewrite's dig card says so.
-    expect(branch(PATHS.nuclear).querySelector(".v4MapDig")!.textContent).toContain(CATALOG["v4.rewrite.digCard.REWRITE_FAILED"]);
+    expect(branch(PATHS.nuclear).querySelector(".m4MapDig")!.textContent).toContain(cardWords(CATALOG["v4.rewrite.digCard.REWRITE_FAILED"]!));
 
     await openPath(PATHS.renew);
-    expect(panel().querySelector(".v4RewriteState")!.textContent).toBe(CATALOG["v4.rewrite.state.WRITING"]);
-    expect(panel().querySelector(".v4RewriteChanged")).toBeNull();
+    expect(panel().querySelector(".m4RewriteState")!.textContent).toBe(CATALOG["v4.rewrite.state.WRITING"]);
+    expect(panel().querySelector(".m4RewriteChanged")).toBeNull();
 
     await openPath(PATHS.smr);
-    expect(panel().querySelector(".v4RewriteState")!.textContent).toBe(CATALOG["v4.rewrite.state.NO_CHANGE"]);
+    expect(panel().querySelector(".m4RewriteState")!.textContent).toBe(CATALOG["v4.rewrite.state.NO_CHANGE"]);
     // Its "What the dig changed" sentence is still shown; "Rewritten after…" is not (nothing was rewritten).
-    expect(panel().querySelector(".v4RewriteChanged")!.textContent).toContain("no running small reactor");
-    expect(panel().querySelector(".v4RewriteWhen")).toBeNull();
+    expect(panel().querySelector(".m4RewriteChanged")!.textContent).toContain("no running small reactor");
+    expect(panel().querySelector(".m4RewriteWhen")).toBeNull();
 
     await openPath(PATHS.nuclear);
-    expect(panel().querySelector(".v4RewriteState")!.textContent).toBe(CATALOG["v4.rewrite.state.FAILED"]);
+    expect(panel().querySelector(".m4RewriteState")!.textContent).toBe(CATALOG["v4.rewrite.state.FAILED"]);
     // "The dig's points and sources are below": open at once.
-    expect(panel().querySelector(".v4RewriteDigPoints")).not.toBeNull();
+    expect(panel().querySelector(".m4RewriteDigPoints")).not.toBeNull();
     expect(buttonNamed(CATALOG["v4.rewrite.hideDigPoints"]!, panel())).toBeTruthy();
   });
 
@@ -301,7 +304,7 @@ describe("the verdict lines (draft 5.3, approved)", () => {
     "%s for %s reads its approved line, under every verdict the same closing line", (outcome, scope) => {
       const shown = render({ ...VIEW, outcome, scope });
       const key = outcome === "NOT_SETTLED" ? "v4.view.NOT_SETTLED" : `v4.view.${outcome}.${scope}`;
-      expect(shown.querySelector(".v4RewriteVerdict")!.textContent).toBe(CATALOG[key]);
+      expect(shown.querySelector(".m4RewriteVerdict")!.textContent).toBe(CATALOG[key]);
       expect(shown.textContent).toContain(word("v4.view.why", { reason: VIEW.reason }));
       expect(shown.textContent).toContain(CATALOG["v4.view.asYours"]);
       expect([...shown.querySelectorAll("q")].map((quote) => quote.textContent)).toEqual(VIEW.own_words);
@@ -319,7 +322,7 @@ describe("news (draft 5.5; V4 screen review 3 Nov 2026, dig-f3 / journey-f10: \"
     recordDig(runId, DIG_WRITING, ["path:n-renew"]);
     harness.digView = (link) => doneDig(link, writing.paths[0]!.history[0]!);
     await mountMap(1600, runId);
-    expect(page().querySelector(".v4DebChanges")).toBeNull();
+    expect(page().querySelector(".m4DebChanges")).toBeNull();
     const ready: PathRewrite = {
       ...OWN_VIEW, rewrite_id: "rw-writing", dig_run_id: DIG_WRITING, dig_finished_at: LATER, rewritten_at: "2026-10-31T09:06:00.000Z",
       text: { line: "Renewables and storage alone: partly held; batteries cover hours.", summary: "Hours, not weeks.", fate: "PARTLY_HELD" },
@@ -329,13 +332,13 @@ describe("news (draft 5.5; V4 screen review 3 Nov 2026, dig-f3 / journey-f10: \"
     harness.digView = (link) => doneDig(link, ready);
     await advance(15_100);
     await settle();
-    const bar = page().querySelector<HTMLElement>(".v4DigsDid")!;
+    const bar = page().querySelector<HTMLElement>(".m4DigsDid")!;
     expect(bar.querySelector("h2")!.textContent).toBe(CATALOG["v4.digsDid.title"]);
-    expect(bar.querySelector(".v4DigsDidNews .v4DebChangesText")!.textContent)
+    expect(bar.querySelector(".m4DigsDidNews .m4DebChangesText")!.textContent)
       .toBe(word("v4.digsDid.news.CHANGED", { line: "Renewables and storage alone: partly held; batteries cover hours." }));
     // "See it" opens the path the dig rewrote.
     await click(buttonNamed(CATALOG["v4.ready.seeIt"]!, bar));
-    expect(panel().querySelector(".v4RewriteREWRITTEN")).not.toBeNull();
+    expect(panel().querySelector(".m4RewriteREWRITTEN")).not.toBeNull();
   });
 
   it("a rewrite that finished since the last visit is news too; one that changed nothing says the path holds", async () => {
@@ -346,8 +349,8 @@ describe("news (draft 5.5; V4 screen review 3 Nov 2026, dig-f3 / journey-f10: \"
     harness.lastVisit = { at: "2026-10-30T12:00:00.000Z", items: snapshotItems(before, []) };
     harness.answer = answerWith(runId, done);
     await mountMap(1600, runId);
-    const news = page().querySelector<HTMLElement>(".v4DigsDidNews")!;
-    expect(news.querySelector(".v4DebChangesText")!.textContent)
+    const news = page().querySelector<HTMLElement>(".m4DigsDidNews")!;
+    expect(news.querySelector(".m4DebChangesText")!.textContent)
       .toBe(`${CATALOG["v4.changes.sinceLastVisit"]} ${word("v4.digsDid.news.HOLDS", { line: shortText(cardLabel(STORY_LINES["n-smr"]!), 80) })}`);
   });
 });
@@ -357,26 +360,33 @@ describe("phone width (375px)", () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, ROOT);
     await mountMap(375, runId);
-    expect(page().querySelector(".v4DebLayout-phone")).not.toBeNull();
+    expect(page().querySelector(".m4DebLayout-phone")).not.toBeNull();
     await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
-    const row = [...page().querySelectorAll<HTMLButtonElement>(".v4OutPath")][PATHS.mix]!;
-    expect(row.querySelector(".v4RewriteNote")!.textContent).toBe(word("v4.rewrite.rewrittenOnce", { date: day(OWN_VIEW.rewritten_at) }));
+    const row = [...page().querySelectorAll<HTMLButtonElement>(".m4OutPath")][PATHS.mix]!;
+    expect(row.querySelector(".m4RewriteNote")!.textContent).toBe(word("v4.rewrite.rewrittenOnce", { date: day(OWN_VIEW.rewritten_at) }));
     // n-renew is also marked: a dig further down changed part of it.
-    const renew = [...page().querySelectorAll<HTMLButtonElement>(".v4OutPath")][PATHS.renew]!;
-    expect(renew.querySelector(".v4RewriteNoteBelow")!.textContent).toBe(CATALOG["v4.rewrite.changedBelow"]);
+    const renew = [...page().querySelectorAll<HTMLButtonElement>(".m4OutPath")][PATHS.renew]!;
+    expect(renew.querySelector(".m4RewriteNoteBelow")!.textContent).toBe(CATALOG["v4.rewrite.changedBelow"]);
     await click(row);
-    expect(page().querySelector(".v4DebSheet")).toBeNull();
-    expect(panel().querySelector(".v4RewriteChanged")).not.toBeNull();
-    expect(panel().querySelector(".v4RewriteVerdict")!.textContent).toBe(CATALOG["v4.view.HELPED.MAIN_QUESTION"]);
+    expect(page().querySelector(".m4DebSheet")).toBeNull();
+    expect(panel().querySelector(".m4RewriteChanged")).not.toBeNull();
+    expect(panel().querySelector(".m4RewriteVerdict")!.textContent).toBe(CATALOG["v4.view.HELPED.MAIN_QUESTION"]);
     expect(text()).toContain(CATALOG["v4.rewrite.seeDigPoints"]);
   });
 
   it("the rewrite's styles wrap at any width and keep the 44px touch height", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map.css"), "utf8");
-    const block = css.slice(css.indexOf("Dig model revision W4-6"));
+    // The redesign: the panel's own section of 12-map.css. The toggles are lines of words with a 44px target; the links
+    // to a dig's map and back are the kit's small buttons, which keep 44px on a phone.
+    const all = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    const block = all.slice(all.indexOf("/* ---------- the panel beside the map ---------- */"), all.indexOf("/* ---------- end of the panel beside the map ---------- */"));
     expect(block.length).toBeGreaterThan(0);
-    expect(block).not.toMatch(/(?:^|[\s;{])(?:min-)?width:\s*\d+px/u);
-    expect(block).toMatch(/\.v4RewriteToggle, \.v4RewriteDigMap, \.v4DigPageBack \{[^}]*min-height: 44px/u);
-    expect(block).toMatch(/\.v4Rewrite \{[^}]*overflow-wrap: anywhere/u);
+    const rewriteRules = [...block.matchAll(/\.mp-p(?:Rewrite|Toggle|Result|Changed|CardNote)[^{]*\{[^}]*\}/gu)].map((match) => match[0])
+      // An icon's own size (the chevron's 14px) is not a width the layout keeps.
+      .filter((rule) => !/^[^{]*svg[^{]*\{/u.test(rule)).join("\n");
+    expect(rewriteRules.length).toBeGreaterThan(0);
+    expect(rewriteRules).not.toMatch(/(?:^|[\s;{])(?:min-)?width:\s*\d+px/u);
+    expect(block).toMatch(/\.mp-pToggle\{[^}]*min-height:44px/u);
+    expect(block).toMatch(/@media \(max-width:759px\)\{\.mp-panel \.btn\.sm\{min-height:44px\}\}/u);
+    expect(block).toMatch(/\.mp-pRewrite\{overflow-wrap:anywhere\}/u);
   });
 });

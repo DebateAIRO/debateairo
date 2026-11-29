@@ -74,7 +74,8 @@ async function openDebate() {
   submitByKeyboard(input);
   await settle();
 }
-const boxLine = () => document.querySelector<HTMLElement>("[data-review-confirm] > p")!;
+// The redesign (60-staff.js `ask`): the box's sentence is one block, its first sentence bold over the rest.
+const boxLine = () => document.querySelector<HTMLElement>("[data-review-confirm] .sf-askLine")!;
 async function fillGround() {
   await act(async () => {
     document.querySelector<HTMLInputElement>("[data-review-ground] input[type=checkbox]")!.click();
@@ -162,7 +163,9 @@ describe("DEB2-8: Replace this and its form's Cancel (the guard alone)", () => {
     expect(piece.querySelector("textarea, button")!.tagName).toBe("TEXTAREA");
     await press(button(staff["staff.publicReview.cancel"], piece));
     await guardSettled();
-    expect(document.activeElement).toBe(piece);
+    // The redesign (60-staff.js `piece`): the form opens inside the piece's text block, so focus rests there, in the piece.
+    expect(piece.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement!.hasAttribute("data-focus-parked")).toBe(true);
     expect(piece.querySelector("button")!.textContent).toBe(staff["staff.publicReview.replaceThis"]);
   });
 });

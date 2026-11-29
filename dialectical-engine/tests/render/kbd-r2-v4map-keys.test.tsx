@@ -110,7 +110,7 @@ describe("V4C-1: unticking a suggestion never drops focus to the page", () => {
       await act(async () => first.focus());
       await key(first, " ");
       // The picked one first, then the unticked one: s1's item was moved after s2's.
-      const order = [...host!.querySelectorAll<HTMLElement>(".v4SugMain")].map((button) => button.dataset.row);
+      const order = [...host!.querySelectorAll<HTMLElement>(".m4SugMain")].map((button) => button.dataset.row);
       expect(order).toEqual(["suggestion:s2@path:a", "suggestion:s1@path:a"]);
       expect(activeRow()).toBe("suggestion:s1@path:a");
     });
@@ -145,7 +145,7 @@ describe("V4C-1: unticking a suggestion never drops focus to the page", () => {
     await rerender(<V4MapTree {...piecesOf(map, { digs: [dig] })} />);
     expect(row("open:p:a2@path:a")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
-    expect(host!.querySelector(".v4MapCanvas")!.contains(document.activeElement)).toBe(true);
+    expect(host!.querySelector(".m4MapCanvas")!.contains(document.activeElement)).toBe(true);
     expect((document.activeElement as HTMLElement).tabIndex).toBe(0);
   });
 });
@@ -205,7 +205,7 @@ describe("V4B-M3: what hangs under the question's card is made of ordinary Tab s
       const map = mapOf([path("a", { open: [open("p:a1", "a")] })]);
       const pieces = piecesOf(map, { rootExtra: extra });
       await mount(kind === "tree" ? <V4MapTree {...pieces} /> : <V4Outline {...pieces} />);
-      const inExtra = [...host!.querySelectorAll<HTMLElement>(".v4MapRootExtra button, .v4MapRootExtra a[href]")];
+      const inExtra = [...host!.querySelectorAll<HTMLElement>(".m4MapRootExtra button, .m4MapRootExtra a[href]")];
       expect(inExtra).toHaveLength(2);
       for (const control of inExtra) {
         expect(control.tabIndex).toBe(0);
@@ -214,7 +214,7 @@ describe("V4B-M3: what hangs under the question's card is made of ordinary Tab s
       const rootRow = row("root")!;
       await act(async () => rootRow.focus());
       await key(rootRow, "ArrowDown");
-      expect(host!.querySelector(".v4MapRootExtra")!.contains(document.activeElement)).toBe(false);
+      expect(host!.querySelector(".m4MapRootExtra")!.contains(document.activeElement)).toBe(false);
       expect(activeRow()).toBe("path:a");
       // A key pressed on the waiting card's own button is its own.
       const tryNow = host!.querySelector<HTMLElement>(".tryNow")!;
@@ -232,11 +232,12 @@ describe("V4B-F9: the answer card folding from outside with focus in its body", 
       <V4AnswerCard map={map} mainAnswer={null} answeredAt={null} folded={folded} onUnfold={noop} catalog={catalog} locale="en" />
     );
     await mount(card(false));
-    const summary = host!.querySelector<HTMLElement>(".v4AnswerMore summary")!;
+    // The design's inline fold (kit Fold): its head is a button.
+    const summary = host!.querySelector<HTMLElement>(".m4AnswerMore .foldH")!;
     await act(async () => summary.focus());
     await rerender(card(true));
-    expect(host!.querySelector(".v4AnswerFold")!.hasAttribute("inert")).toBe(true);
-    expect(document.activeElement).toBe(host!.querySelector(".v4AnswerFoldLine"));
+    expect(host!.querySelector(".m4AnswerFold")!.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(host!.querySelector(".m4AnswerFoldLine"));
     // A fold with focus elsewhere leaves focus alone.
     const outside = document.createElement("button");
     document.body.append(outside);
@@ -251,7 +252,7 @@ describe("V4B-F9: the answer card folding from outside with focus in its body", 
 describe("the controls under the question's card hand their own focus on (review, 12 Nov)", () => {
   /** The pause block as the page wires it: when it goes with focus in it, focus goes to the question's card. */
   function Pause() {
-    const hand = useFocusHandOff(true, () => focusInPlace(document.querySelector<HTMLElement>(".v4MapRoot")));
+    const hand = useFocusHandOff(true, () => focusInPlace(document.querySelector<HTMLElement>(".m4MapRoot")));
     return <div onFocus={hand.onFocus} onBlur={hand.onBlur}><button type="button" className="cont">Continue</button></div>;
   }
 
@@ -264,6 +265,6 @@ describe("the controls under the question's card hand their own focus on (review
     await act(async () => host!.querySelector<HTMLElement>(".cont")!.focus());
     await rerender(<V4MapTree {...piecesOf(map)} />);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-    expect(document.activeElement).toBe(host!.querySelector(".v4MapRoot"));
+    expect(document.activeElement).toBe(host!.querySelector(".m4MapRoot"));
   });
 });

@@ -13,7 +13,7 @@ import { StartStepRoomSchema, warmCrisisCheck, type AskClarifyResponse, type Sta
  * chip from itself; touch and pen never drag. While dragging, the drop spot says what will happen: "Drop to add · no extra
  * path" (a chip onto another path), "Drop to combine · frees 1 path" (a path onto another path), "Drop to make its own path"
  * (a chip onto a gap); a path onto a gap only shows the gap's line. The card fits a 375 px phone and follows the writing
- * direction: logical properties only in v4-ask.css, long words wrap in every V4 chip and in the ask page's labels, and the
+ * direction: logical properties in the ask page's rules (app/design/screens/10-ask.css), long words wrap in every V4 chip and in the ask page's labels, and the
  * Back arrow is the plain "‹", which the browser itself mirrors on a right-to-left page (no turn of our own).
  * The rows and the path plan model are the real ones; only the hook around them is stood in by a small holder, and, for the
  * page, the session, the consent, the header and the server. Every figure and text is made up.
@@ -63,8 +63,8 @@ warmCrisisCheck();
 const messages = (name: string) =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const CATALOG = messages("v4");
-const ASK_CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8");
-const BASE_CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-base.css"), "utf8");
+// The redesign (2026-11-28): the ask page is drawn by app/design/screens/10-ask.css (the design's rules, then the app's).
+const ASK_CSS = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
 const PLUS: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] });
 
 const ADD = "Drop to add · no extra path";
@@ -125,16 +125,16 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartRow")];
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartRow")];
 const row = (n: number): HTMLElement => rows()[n - 1]!;
 const rowKeys = (): string[] => rows().map((one) => one.dataset.pathKey ?? "");
-const grip = (n: number): HTMLElement | null => row(n).querySelector<HTMLElement>(".v4StartRowGrip");
-const title = (n: number): HTMLElement => row(n).querySelector<HTMLElement>(".v4StartRowTitle")!;
-const chips = (n: number): HTMLButtonElement[] => [...row(n).querySelectorAll<HTMLButtonElement>(".v4StartChip")];
+const grip = (n: number): HTMLElement | null => row(n).querySelector<HTMLElement>(".a4StartRowGrip");
+const title = (n: number): HTMLElement => row(n).querySelector<HTMLElement>(".a4StartRowTitle")!;
+const chips = (n: number): HTMLButtonElement[] => [...row(n).querySelectorAll<HTMLButtonElement>(".a4StartChip")];
 const gaps = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-drop-gap]")];
 const gap = (index: number): HTMLElement => gaps().find((one) => one.dataset.dropGap === String(index))!;
-const labels = (): string[] => [...host!.querySelectorAll(".v4StartDropLabel")].map((one) => one.textContent ?? "");
-const dragging = (): boolean => host!.querySelector(".v4StartList--dragging") !== null;
+const labels = (): string[] => [...host!.querySelectorAll(".a4StartDropLabel")].map((one) => one.textContent ?? "");
+const dragging = (): boolean => host!.querySelector(".a4StartList--dragging") !== null;
 
 /** One pointer event of the given kind on an element (a mouse by default), at a place on the screen. */
 async function pointer(
@@ -205,8 +205,8 @@ describe("drag with a mouse (choose-d3, choose-f6)", () => {
     await mount();
     await dragTo(grip(4)!, row(4), () => gap(0));
     expect(dragging()).toBe(true);
-    expect(row(4).classList.contains("v4StartRow--dragged")).toBe(true);
-    expect(gap(0).classList.contains("v4StartGap--over")).toBe(true);
+    expect(row(4).classList.contains("a4StartRow--dragged")).toBe(true);
+    expect(gap(0).classList.contains("a4StartGap--over")).toBe(true);
     expect(labels()).toEqual([]);
     expect(actions).toEqual([]);
     await pointer("pointerup", gap(0), { x: 10, y: 60 });
@@ -226,7 +226,7 @@ describe("drag with a mouse (choose-d3, choose-f6)", () => {
     // Right above and right below itself: no line, nothing sent.
     for (const index of [1, 2]) {
       await dragTo(grip(2)!, row(2), () => gap(index));
-      expect(gap(index).classList.contains("v4StartGap--over")).toBe(false);
+      expect(gap(index).classList.contains("a4StartGap--over")).toBe(false);
       await pointer("pointerup", gap(index), { x: 10, y: 60 });
     }
     expect(actions).toEqual([]);
@@ -237,10 +237,10 @@ describe("drag with a mouse (choose-d3, choose-f6)", () => {
     const chip = chips(3)[1]!;
     const chipKey = chip.dataset.chipKey!;
     await dragTo(chip, row(3), () => title(1));
-    expect(row(1).classList.contains("v4StartRow--drop")).toBe(true);
+    expect(row(1).classList.contains("a4StartRow--drop")).toBe(true);
     expect(labels()).toEqual([ADD]);
-    expect(row(1).querySelector(".v4StartDropLabel")?.textContent).toBe(ADD);
-    expect(chip.classList.contains("v4StartChip--dragged")).toBe(true);
+    expect(row(1).querySelector(".a4StartDropLabel")?.textContent).toBe(ADD);
+    expect(chip.classList.contains("a4StartChip--dragged")).toBe(true);
     // Over its own path, nothing would happen: no label.
     await pointer("pointermove", row(3), { x: 10, y: 40 });
     expect(labels()).toEqual([]);
@@ -257,9 +257,9 @@ describe("drag with a mouse (choose-d3, choose-f6)", () => {
     const chip = chips(3)[0]!;
     const chipKey = chip.dataset.chipKey!;
     await dragTo(chip, row(3), () => gap(0));
-    expect(gap(0).classList.contains("v4StartGap--over")).toBe(true);
+    expect(gap(0).classList.contains("a4StartGap--over")).toBe(true);
     expect(labels()).toEqual([OWN_PATH]);
-    expect(gap(0).querySelector(".v4StartDropLabel")?.textContent).toBe(OWN_PATH);
+    expect(gap(0).querySelector(".a4StartDropLabel")?.textContent).toBe(OWN_PATH);
     await pointer("pointerup", gap(0), { x: 10, y: 60 });
     expect(actions).toHaveLength(2);
     expect(actions[0]).toEqual({ type: "MOVE_CHIP", chipKey, toPathKey: "NEW" });
@@ -283,7 +283,7 @@ describe("drag with a mouse (choose-d3, choose-f6)", () => {
     await mount();
     await dragTo(grip(4)!, row(4), () => title(2));
     expect(labels()).toEqual([COMBINE]);
-    expect(row(2).querySelector(".v4StartDropLabel")?.textContent).toBe(COMBINE);
+    expect(row(2).querySelector(".a4StartDropLabel")?.textContent).toBe(COMBINE);
     await pointer("pointerup", title(2), { x: 10, y: 60 });
     expect(actions).toEqual([{ type: "SELECT", key: "kp04" }, { type: "SELECT", key: "kp02" }, { type: "COMBINE_SELECTED" }]);
     expect(latest!.paths).toHaveLength(4);
@@ -323,7 +323,7 @@ describe("drag with a mouse (choose-d3, choose-f6)", () => {
     vi.useFakeTimers();
     await mount();
     for (const kind of ["touch", "pen"]) {
-      for (const start of [grip(4)!, row(4).querySelector(".v4StartRowButton")!, chips(3)[0]!]) {
+      for (const start of [grip(4)!, row(4).querySelector(".a4StartRowButton")!, chips(3)[0]!]) {
         await pointer("pointerdown", start, { x: 10, y: 10 }, kind);
         await act(async () => { await vi.advanceTimersByTimeAsync(800); });
         await pointer("pointermove", title(1), { x: 10, y: 200 }, kind);
@@ -343,7 +343,7 @@ describe("the grip: a computer's, never a phone's (choose-d3)", () => {
   it("on a computer each row has one ⋮⋮ grip, hidden from screen readers and no tab stop", async () => {
     await mount();
     for (const one of rows()) {
-      const grips = one.querySelectorAll<HTMLElement>(".v4StartRowGrip");
+      const grips = one.querySelectorAll<HTMLElement>(".a4StartRowGrip");
       expect(grips).toHaveLength(1);
       expect(grips[0]!.textContent).toBe("⋮⋮");
       expect(grips[0]!.getAttribute("aria-hidden")).toBe("true");
@@ -354,7 +354,7 @@ describe("the grip: a computer's, never a phone's (choose-d3)", () => {
 
   it("narrow: no grip element at all, and a mouse on a chip drags nothing", async () => {
     await mount(true);
-    expect(host!.querySelector(".v4StartRowGrip")).toBeNull();
+    expect(host!.querySelector(".a4StartRowGrip")).toBeNull();
     expect(host!.textContent).not.toContain("⋮⋮");
     await dragTo(chips(3)[0]!, row(3), () => title(1));
     expect(dragging()).toBe(false);
@@ -366,69 +366,50 @@ describe("the grip: a computer's, never a phone's (choose-d3)", () => {
 
 /** The CSS text with its comments taken out. */
 const uncommented = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//gu, "");
-/** The declarations of the first rule whose selector list is exactly `selector` (outside comments). */
-function rule(css: string, selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const found = new RegExp(`(?:^|[}\\n])[ \\t]*${escaped} \\{`, "u").exec(css);
-  expect(found, selector).not.toBeNull();
-  const at = found!.index + found![0].length;
-  return css.slice(at, css.indexOf("}", at));
-}
 /** Physical left / right placing: insets, margins, paddings and text alignment (logical properties only). */
 const PHYSICAL = /(?:^|[\s;{])(left|right|margin-left|margin-right|padding-left|padding-right)\s*:|text-align:\s*(?:left|right)/gmu;
 
 describe("the card at 375 px and right to left: the CSS (choose-f6, choose-f17, read-f9, choose-f16, read-f16)", () => {
-  const start = ASK_CSS.indexOf("/* ---- V4 start step");
-  const block = uncommented(ASK_CSS.slice(start));
-  /** The block without its @media conditions (a 600 px query is a condition, not a size). */
-  const sized = block.replace(/@media[^{]*\{/gu, "{");
+  const all = uncommented(ASK_CSS);
+  /** What the app adds after the design's own rules (the design's one right margin is undone there for right to left). */
+  const added = uncommented(ASK_CSS.slice(ASK_CSS.indexOf("/* ---- what the app needs"))).replace(".ap-meter{margin-right:0;margin-inline-end:10px}", "");
+  const has = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const found = new RegExp(`(?:^|[}\\n,])${escaped}(?:,[^{]*)?\\{([^}]*)\\}`, "u").exec(all);
+    expect(found, selector).not.toBeNull();
+    return found![1]!;
+  };
 
-  it("the start-step block: text wraps anywhere, 44 px targets, the 600 px rule, the bar steps aside, small px only", () => {
-    expect(start).toBeGreaterThan(-1);
-    for (const selector of [".v4StartRowTitle", ".v4StartChip", ".v4StartBarLineText", ".v4StartDropLabel", ".v4StartBarCombine"]) {
-      expect(rule(block, selector), selector).toContain("min-width: 0");
-    }
-    for (const selector of [".v4StartRowTitle", ".v4StartChip", ".v4StartBarLineText", ".v4StartDropLabel"]) {
-      expect(rule(block, selector), selector).toContain("overflow-wrap: anywhere");
-    }
-    for (const selector of [".v4StartRowGrip", ".v4StartRowRewrite, .v4StartRowMore", ".v4StartBarStart", ".v4StartBarOptions"]) {
-      expect(rule(block, selector), selector).toMatch(/min-(?:height|block-size): 44px/u);
-    }
-    expect(block).toMatch(/@media \(max-width: 600px\) \{[^}]*\.v4StartRowGrip \{ display: none; \}/u);
-    expect(rule(block, ".v4StartBar--aside")).toContain("position: static");
-    // No fixed width of 100 px or more, and no px value above a 44 px target, so the card fits a 320 px phone.
-    expect([...sized.matchAll(/(?:^|[\s;{])(?:min-|max-)?(?:width|inline-size)\s*:\s*(\d+(?:\.\d+)?)px/gmu)]
-      .map((match) => Number(match[1])).filter((value) => value >= 100)).toEqual([]);
-    expect([...sized.matchAll(/(\d+(?:\.\d+)?)px/gu)].map((match) => Number(match[1])).filter((value) => value > 44)).toEqual([]);
-    expect([...block.matchAll(PHYSICAL)].map((match) => match[0].trim())).toEqual([]);
+  it("the start step: long words wrap, 44 px presses on a phone, the phone hides the grip, the bar steps aside", () => {
+    expect(all).toContain(".ap-title,.ap-qs .b,.ap-other .label,.ap-path .t2,.ap-drop,.ak-q2,.ap-wrap .h-page{min-width:0;overflow-wrap:anywhere}");
+    expect(all).toContain(".ap-chip{white-space:normal;height:auto;min-height:26px;padding-block:4px;max-width:100%;min-width:0;overflow-wrap:anywhere}");
+    expect(all).toContain(".ap-acts .btn,.ap-acts .ibtn{min-height:44px;min-width:44px}.ap-title{padding-block:10px;margin-block:-10px}");
+    expect(all).toMatch(/@media \(max-width:759px\)\{[^@]*\.ap-grip\{display:none\}/u);
+    expect(all).toContain(".ap-start[data-aside]{position:static}");
+    expect([...added.matchAll(PHYSICAL)].map((match) => match[0].trim())).toEqual([]);
   });
 
-  it("the drag's looks: the grip, the gaps and the drop line take logical places, and nothing sizes past 44 px", () => {
-    expect(rule(block, ".v4StartRowGrip")).toContain("cursor: grab");
-    expect(rule(block, ".v4StartList--dragging")).toContain("user-select: none");
-    expect(rule(block, ".v4StartGap")).toMatch(/position: absolute;[\s\S]*inset-inline: 0;/u);
-    expect(rule(block, ".v4StartGap--over::before")).toContain("var(--accent)");
-    expect(rule(block, ".v4StartRow--drop")).toContain("var(--accent)");
-    expect(rule(block, ".v4StartDropLabel")).toContain("pointer-events: none");
+  it("the drag's looks: the grip, the gaps and the drop line take logical places", () => {
+    expect(all).toContain(".ap-grip{cursor:grab}");
+    expect(all).toContain(".ap-list.a4StartList--dragging{user-select:none}");
+    expect(all).toMatch(/\.ap-gap\{position:absolute;inset-inline:0;/u);
+    expect(all).toContain(".ap-gap.a4StartGap--over{background:var(--ink)");
+    expect(all).toContain(".ap-path.a4StartRow--drop{border-color:var(--ink)");
+    expect(has(".ap-drop")).toContain("pointer-events:none");
   });
 
-  it("the whole of v4-ask.css is placed by start and end; no scaleX and no Back-arrow rule anywhere (read-f16)", () => {
-    const all = uncommented(ASK_CSS);
-    expect([...all.matchAll(PHYSICAL)].map((match) => match[0].trim())).toEqual([]);
+  it("10-ask.css places what the app adds by start and end; no scaleX and no Back-arrow rule anywhere (read-f16)", () => {
+    expect([...added.matchAll(PHYSICAL)].map((match) => match[0].trim())).toEqual([]);
     expect(ASK_CSS).not.toMatch(/scaleX/u);
-    expect(ASK_CSS).not.toMatch(/\.v4AskBackArrow/u);
-    // Nothing draws .v4AskStart since the bottom bar (Task 75), so its rule went with its margin-left.
-    expect(all).not.toMatch(/\.v4AskStart\b/u);
+    expect(ASK_CSS).not.toMatch(/BackArrow/u);
   });
 
-  it("every V4 chip (v4-base.css) and the ask page's labels wrap a long word", () => {
-    const chip = rule(uncommented(BASE_CSS), ".v4Chip");
-    expect(chip).toContain("min-width: 0");
-    expect(chip).toContain("max-width: 100%");
-    expect(chip).toContain("overflow-wrap: anywhere");
-    const label = rule(uncommented(ASK_CSS), ".v4AskLabel");
-    expect(label).toContain("min-width: 0");
-    expect(label).toContain("overflow-wrap: anywhere");
+  it("the answer pills, the viewpoint chips and the answers' labels wrap a long word", () => {
+    const pill = /\.ap-pill\{white-space:normal;[^}]*\}/u.exec(all)?.[0] ?? "";
+    expect(pill).toContain("min-width:0");
+    expect(pill).toContain("max-width:100%");
+    expect(pill).toContain("overflow-wrap:anywhere");
+    expect(all).toMatch(/(?:^|[,}])\.ap-qs \.b[,{]/mu);
   });
 });
 
@@ -449,7 +430,7 @@ describe("a 320 px screen: long words sit in the classes that wrap them (read-f1
     root = createRoot(host);
     await act(async () => root!.render(
       <div className="v4Root">
-        <div className="v4AskCard">
+        <div className="a4AskCard">
           <V4AskQuestions clarify={{ reply, waiting: false, startedAt: null, retry: () => undefined }}
             questions={clarifyingQuestions(reply)} goal={EMPTY_GOAL} planIsFree={false} seeded
             onAnswer={() => undefined} catalog={CATALOG} newDebateCatalog={messages("newDebate")} locale="en" />
@@ -457,16 +438,16 @@ describe("a 320 px screen: long words sit in the classes that wrap them (read-f1
         </div>
       </div>
     ));
-    const answers = [...host.querySelectorAll<HTMLButtonElement>(".v4AskChips button")];
+    const answers = [...host.querySelectorAll<HTMLButtonElement>(".a4AskChips button")];
     expect(answers.map((one) => one.textContent)).toEqual([LONG_ANSWER, "Haushalte", "Other…"]);
-    expect(answers.every((one) => one.classList.contains("v4Chip"))).toBe(true);
-    const label = [...host.querySelectorAll<HTMLElement>(".v4AskLabel")].find((one) => one.textContent === LONG_TITLE);
+    expect(answers.every((one) => one.classList.contains("ap-pill"))).toBe(true);
+    const label = [...host.querySelectorAll<HTMLElement>(".a4AskLabel")].find((one) => one.textContent === LONG_TITLE);
     expect(label).toBeDefined();
-    const pathTitle = [...host.querySelectorAll<HTMLElement>(".v4StartRowTitle")].find((one) => one.textContent === LONG_TITLE);
-    expect(pathTitle?.classList.contains("v4StartRowTitle--full")).toBe(true);
-    const viewpointChips = [...host.querySelectorAll<HTMLElement>(".v4StartChip")];
+    const pathTitle = [...host.querySelectorAll<HTMLElement>(".a4StartRowTitle")].find((one) => one.textContent === LONG_TITLE);
+    expect(pathTitle?.classList.contains("a4StartRowTitle--full")).toBe(true);
+    const viewpointChips = [...host.querySelectorAll<HTMLElement>(".a4StartChip")];
     expect(viewpointChips.length).toBeGreaterThan(0);
-    expect(viewpointChips.every((one) => one.classList.contains("v4Chip"))).toBe(true);
+    expect(viewpointChips.every((one) => one.classList.contains("ap-chip"))).toBe(true);
   });
 });
 
@@ -474,10 +455,11 @@ describe("right to left (choose-f17, read-f16)", () => {
   it("the rows stay in the list's order in the page, numbered 1 to 5 (the browser mirrors the layout, not the order)", async () => {
     await mount(false, "rtl");
     expect(rowKeys()).toEqual(["kp01", "kp02", "kp03", "kp04", "kp05"]);
-    expect(rows().map((one) => one.querySelector(".v4StartRowNumber")?.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(rows().map((one) => one.querySelector(".a4StartRowNumber")?.textContent)).toEqual(["1", "2", "3", "4", "5"]);
   });
 
-  it("the page's Back is the plain '‹ ' in a hidden span with no dir and no turn of its own, so the page's direction mirrors it", async () => {
+  // The redesign (10-ask.js AskPaths): the way back is "Edit my question", a link with words only (no arrow to turn).
+  it("the page's way back, 'Edit my question', has no arrow and no dir or turn of its own, so the page's direction mirrors it", async () => {
     const box = boxPlace(boxOf(START_FIXTURE_QUESTION), { key: "Which region?", text: "Which region? The north." }, ["Which region?"]);
     const plan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
     const kept: V4StartKept = {
@@ -500,16 +482,13 @@ describe("right to left (choose-f17, read-f16)", () => {
     for (let round = 0; round < 4; round += 1) {
       await act(async () => { for (let tick = 0; tick < 10; tick += 1) await Promise.resolve(); });
     }
-    expect(host.querySelector(".v4AskReadTitle")).not.toBeNull();
+    expect(host.querySelector(".a4AskReadTitle")).not.toBeNull();
     expect(rowKeys()).toEqual(plan.paths.map((path) => path.key));
-    const back = host.querySelector<HTMLButtonElement>(".v4AskBack")!;
-    const arrow = back.firstElementChild as HTMLElement;
-    expect(arrow.tagName).toBe("SPAN");
-    expect(arrow.getAttribute("aria-hidden")).toBe("true");
-    expect(arrow.textContent).toBe("‹ ");
-    expect(arrow.hasAttribute("dir")).toBe(false);
-    expect(arrow.getAttribute("style")).toBeNull();
-    expect(arrow.getAttribute("class")).toBeNull();
+    const back = host.querySelector<HTMLButtonElement>(".a4AskBack")!;
+    expect(back.textContent).toBe(CATALOG["v4.read.editMyQuestion"]);
+    expect(back.firstElementChild).toBeNull();
+    expect(back.textContent).not.toMatch(/[‹›←→]/u);
+    expect(back.getAttribute("style")).toBeNull();
     expect(back.hasAttribute("dir")).toBe(false);
   });
 });

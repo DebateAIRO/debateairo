@@ -8,56 +8,62 @@ import { describe, expect, it } from "vitest";
  * footer language button at 1280 x 800, 81% at 375 x 667, 93% at 320 x 256, and up to 70% of other right-hand controls
  * on a narrow window. A browser counts a control at the bottom edge as in view and does not scroll it clear.
  * - A focused control is now scrolled clear of the Help button, as it already was of the cookie notice.
- * - The full footer keeps the corner empty, as the one-line footer always did.
- * - In a short window the first-visit cookie notice and the Help button do not both fit above a focused control, so the
- *   Help button waits while the notice shows there.
+ * - Both footers keep the corner empty while the Help button shows.
  * jsdom lays nothing out, so the rules themselves are pinned here; the result was measured in Chrome.
+ *
+ * The redesign (28 Nov 2026): the rules are the design's (app/design/base.css for the Help button's room and its place
+ * above the cookie notice, app/design/shell.css for the footers, app/design/screens/70-consent.css for the notice's own
+ * room, app/design/screens/18-public-help.css for the button). Round 3's short-window rule, which hid the Help button
+ * while the notice showed, is gone with it: the button now sits above the notice at every height
+ * (kbd-r4-e-help-room.test.ts pins that it is never display: none).
  */
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
-const globals = strip(readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/globals.css"), "utf8"));
-const legal = strip(readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/legal.css"), "utf8"));
+const sheet = (name: string): string => strip(readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design", name), "utf8"));
+const base = sheet("base.css");
+const shell = sheet("shell.css");
+const consent = sheet("screens/70-consent.css");
+const help = sheet("screens/95-help-widget.css");
 
 /** The declarations of the first rule with exactly this selector at or after `from`. */
 function rule(css: string, selector: string, from = 0): string {
-  const at = css.indexOf(`${selector} {`, from);
+  const at = css.indexOf(`${selector}{`, from);
   expect(at, `no rule for ${selector}`).toBeGreaterThan(-1);
-  return css.slice(at + selector.length + 2, css.indexOf("}", at));
+  return css.slice(at + selector.length + 1, css.indexOf("}", at));
 }
 
 describe("the Help button never covers the control that has the keyboard", () => {
+  it("the Help button sits 24px in from the corner (16px on a phone), a 56px pill: the room below counts on that", () => {
+    expect(rule(help, ".supportWidget.sw-dock")).toBe("position:fixed");
+    expect(rule(help, ".sw-dock")).toMatch(/right:24px;bottom:24px;/);
+    expect(rule(help, ".sw-launch")).toMatch(/height:56px;/);
+    expect(help).toContain("@media (max-width:759px){.supportWidget.sw-dock{right:16px;bottom:16px}}");
+  });
+
   it("a focused control is scrolled clear of the Help button as well as the cookie notice", () => {
-    expect(rule(globals, 'html:has(.supportWidget[data-widget-state="collapsed"])')).toMatch(
-      /scroll-padding-block-end:\s*calc\(var\(--consent-bar-room, 0px\) \+ var\(--dock-offset-b\) \+ 54px\)/
+    expect(rule(base, 'html:has(.supportWidget[data-widget-state="collapsed"])')).toBe(
+      "scroll-padding-block-end:calc(var(--consent-bar-room,0px) + 90px)"
     );
   });
 
   it("the cookie notice's own room is still there for pages without the Help button", () => {
-    expect(rule(globals, "html")).toMatch(/scroll-padding-block-end:\s*var\(--consent-bar-room, 0px\)/);
+    expect(rule(consent, ":root")).toMatch(/scroll-padding-bottom:var\(--consent-bar-room,0px\)/);
   });
 
-  it("in a short window the Help button waits while the cookie notice shows, and takes no room meanwhile", () => {
-    const at = globals.indexOf("@media (max-height: 520px)");
+  it("while the cookie notice shows, the Help button and its panel sit above it", () => {
+    expect(rule(base, ".appShell:has(> .consentBar) .supportWidget")).toBe("bottom:calc(24px + var(--consent-bar-room,0px))");
+    expect(rule(base, ".appShell:has(> .consentBar) .supportWidget .sw-panel")).toMatch(/max-height:calc\(70vh - var\(--consent-bar-room,0px\)\)/);
+  });
+
+  it("both footers keep the Help button's corner empty", () => {
+    // the room is the part of the line the button really covers (shell.css), never less than nothing
+    expect(rule(shell, ".appShell:has(.supportWidget) .footlIn")).toBe("padding-right:max(0px,calc(min(640px - 50vw,0px - var(--gut)) + 170px))");
+    expect(rule(shell, ".appShell:has(.supportWidget) .footLine")).toBe("padding-right:max(0px,calc(min(560px - 50vw,0px - var(--gut)) + 170px))");
+  });
+
+  it("on a phone the footers end above the Help button instead", () => {
+    const at = shell.indexOf("@media (max-width:759px){\n  .appShell:has(.supportWidget)");
     expect(at).toBeGreaterThan(-1);
-    // Round 4 (E7): it fades out rather than leaving the page (display: none could not take focus back from its own
-    // panel), and shows again while it has focus. kbd-r4-e-help-room.test.ts pins the rest.
-    const waiting = rule(globals, '.appShell:has(> .consentBar) .supportWidget[data-widget-state="collapsed"]:not(:focus-within)', at);
-    expect(waiting).toMatch(/opacity:\s*0/);
-    expect(waiting).toMatch(/pointer-events:\s*none/);
-    expect(rule(globals, 'html:has(.appShell > .consentBar):has(.supportWidget[data-widget-state="collapsed"])', at)).toMatch(
-      /scroll-padding-block-end:\s*var\(--consent-bar-room, 0px\)/
-    );
-  });
-
-  it("the full footer keeps the Help button's corner empty, like the one-line footer", () => {
-    expect(rule(legal, ".appShell:has(.supportWidget) .siteFooterFull .siteFooterBase")).toMatch(
-      /padding-right:\s*calc\(var\(--dock-offset-b\) \+ 150px\)/
-    );
-  });
-
-  it("on a phone the full footer ends above the Help button instead", () => {
-    const at = legal.indexOf("@media (max-width: 760px)");
-    expect(at).toBeGreaterThan(-1);
-    expect(rule(legal, ".appShell:has(.supportWidget) .siteFooterFull .siteFooterBase", at)).toMatch(/padding-right:\s*0/);
-    expect(rule(legal, ".appShell:has(.supportWidget) .siteFooterFull", at)).toMatch(/padding-bottom:\s*calc\(var\(--dock-offset-b\) \+ 54px\)/);
+    expect(rule(shell, ".appShell:has(.supportWidget) .footlIn,.appShell:has(.supportWidget) .footLine", at)).toBe("padding-right:0");
+    expect(rule(shell, ".appShell:has(.supportWidget) .footl,.appShell:has(.supportWidget) .foot", at)).toBe("padding-bottom:calc(16px + 56px + 16px)");
   });
 });

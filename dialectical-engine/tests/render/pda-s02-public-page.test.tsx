@@ -105,7 +105,7 @@ describe("public-f26: Copy link at the top of the public page", () => {
       <PublicDebatePageClient debate={publicDebate} locale="en" storyLocale="en" storyCatalog={publicEnglish} publicCatalog={publicEnglish}
         homeCatalog={{}} timeCatalog={timeEnglish} debateChromeCatalog={debateChromeEnglish} />
     ));
-    const menu = container.querySelector("[data-public-top-menu]")!;
+    const menu = container.querySelector("[data-public-acts]")!;
     const copy = menu.querySelector<HTMLButtonElement>("[data-public-copy-link]")!;
     expect(copy.textContent).toBe("Copy link");
     const flag = menu.querySelector("[data-public-report]")!;
@@ -113,7 +113,7 @@ describe("public-f26: Copy link at the top of the public page", () => {
     await act(async () => copy.click());
     await act(async () => { await Promise.resolve(); });
     expect(copied).toEqual([new URL(`/public/debate/${publicDebate.public_ref}`, window.location.origin).toString()]);
-    expect(menu.querySelector(".v4PublicMarkCopied")!.textContent).toBe("Link copied.");
+    expect(menu.querySelector("[data-public-copied]")!.textContent).toBe("Link copied.");
   });
 });
 
@@ -156,15 +156,15 @@ describe("Task 63: a path debate's rows", () => {
     ));
     const [costs, jobs] = [...container.querySelectorAll<HTMLElement>("[data-public-path]")];
     expect([costs, jobs].map((row) => row!.getAttribute("data-public-path"))).toEqual(["b1", "b2"]);
-    const title = (row: HTMLElement) => row.querySelector(".v4PubRowTitle")!;
+    const title = (row: HTMLElement) => row.querySelector(".pd-pathH .q")!;
     expect(title(costs!).textContent).toBe("Whole-system costs");
     expect(title(costs!).getAttribute("data-ai-generated")).toBe("true");
     expect(title(jobs!).textContent).toBe("Cernavodă jobs");
     expect(title(jobs!).closest("[data-ai-generated]")).toBeNull();
 
     // Opened, the AI path shows the story's line as AI text and the view the person wrote into it as theirs, under its label.
-    await act(async () => costs!.querySelector<HTMLButtonElement>(".v4PubRowHead")!.click());
-    const line = [...costs!.querySelectorAll(".v4PubRowLine")].find((node) => node.textContent === "The costs come before the savings, by about ten years.");
+    await act(async () => costs!.querySelector<HTMLButtonElement>(".pd-pathH")!.click());
+    const line = [...costs!.querySelectorAll(".pd-line")].find((node) => node.textContent === "The costs come before the savings, by about ten years.");
     expect(line?.getAttribute("data-ai-generated")).toBe("true");
     const own = costs!.querySelector("[data-public-own-words]")!;
     expect(own.textContent).toContain(v4English["v4.public.pathOwnWords" as keyof typeof v4English]);
@@ -174,7 +174,7 @@ describe("Task 63: a path debate's rows", () => {
     expect(costs!.textContent).not.toContain("What does the grid cost to keep?");
 
     // The person's own path: its title is in the row's head, its question once under it, both as the person wrote them.
-    await act(async () => jobs!.querySelector<HTMLButtonElement>(".v4PubRowHead")!.click());
+    await act(async () => jobs!.querySelector<HTMLButtonElement>(".pd-pathH")!.click());
     const ownPath = jobs!.querySelector("[data-public-own-words]")!;
     expect([...ownPath.querySelectorAll("li")].map((item) => item.textContent)).toEqual([OWN_QUESTION]);
     expect(ownPath.closest("[data-ai-generated]")).toBeNull();

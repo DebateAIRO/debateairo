@@ -20,7 +20,7 @@ import { resetSupportOfferedForTests, SUPPORT_OFFERED_STORAGE_KEY } from "../../
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  // Reduced motion: the panel unmounts at once, so the assertions see the end state.
+  // Reduced motion: the panel hides at once, so the assertions see the end state.
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
   sessionStorage.setItem(SUPPORT_OFFERED_STORAGE_KEY, "true");
   resetSupportOfferedForTests();
@@ -36,7 +36,8 @@ afterEach(async () => {
 });
 
 const toggle = () => document.querySelector<HTMLButtonElement>("[data-support-widget-toggle]")!;
-const panel = () => document.querySelector("[data-support-widget-panel]");
+// The panel stays mounted once opened (a reply asked for still lands while it is shut); shut, it is hidden.
+const panel = () => document.querySelector("[data-support-widget-panel]:not([hidden])");
 const message = () => document.querySelector<HTMLElement>('[name="support-message"]')!;
 
 async function openPanel(): Promise<void> {
@@ -100,7 +101,7 @@ it("focus that falls to nowhere (no next control) keeps the panel open", async (
 
 it("moving between the panel's own controls keeps it open, and Escape still closes onto Help", async () => {
   await openPanel();
-  const link = document.querySelector<HTMLElement>(".supportWidgetFullPage")!;
+  const link = document.querySelector<HTMLElement>("[data-support-full-page]")!;
   await act(async () => { link.focus(); });
   expect(panel()).not.toBeNull();
   await act(async () => { link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });

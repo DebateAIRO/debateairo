@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { contractClient, holdsNoSession } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
 
 export type ChargePollerState = "PENDING" | "SUCCEEDED" | "FAILED" | "TIMED_OUT";
+/**
+ * What the poller knows at a moment: the state, the sentence it says (as the default line shows it), the catalogue key of
+ * a settled failure's own sentence (null: the caller's failure text), and the charge's kind once read.
+ */
+export type ChargeStatus = Readonly<{ state: ChargePollerState; text: string; failureKey: string | null; kind: string | null }>;
 
 const POLL_EVERY_MS = 2_000;
 const POLL_FOR_MS = 120_000;
@@ -61,7 +66,8 @@ export function ChargeStatusPoller({
   upgradeSuccessText,
   failureText,
   timedOutText,
-  onSettled
+  onSettled,
+  render
 }: Readonly<{
   chargeRef: string;
   catalog?: MessageCatalog;
@@ -72,6 +78,11 @@ export function ChargeStatusPoller({
   failureText: string;
   timedOutText?: string;
   onSettled?: (state: "SUCCEEDED" | "FAILED" | "TIMED_OUT") => void;
+  /**
+   * How a page draws the status (the redesign's statement card, components/billing/ChargeOutcome.tsx); without it, the
+   * one status line. Whatever it draws carries the live region itself.
+   */
+  render?: (status: ChargeStatus) => ReactNode;
 }>) {
   const [state, setState] = useState<ChargePollerState>("PENDING");
   const [failureKey, setFailureKey] = useState<string | null>(null);
@@ -131,5 +142,6 @@ export function ChargeStatusPoller({
     : state === "FAILED" ? (failureKey === null ? failureText : t(catalog, failureKey))
       : state === "TIMED_OUT" ? (timedOutText ?? t(catalog, "billing.checkout.willEmail"))
         : t(catalog, "billing.checkout.waitingForBank");
+  if (render !== undefined) return <>{render({ state, text, failureKey, kind })}</>;
   return <p className="billingStatus" role="status" data-charge-state={state}>{text}</p>;
 }

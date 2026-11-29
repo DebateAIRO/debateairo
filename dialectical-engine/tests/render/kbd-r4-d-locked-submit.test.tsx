@@ -57,7 +57,7 @@ describe("the security check's Confirm", () => {
     const client = { authMethods: vi.fn(async () => methods), stepUp: vi.fn(async () => grant("CHANGE_EMAIL")), ...over };
     const confirmed = vi.fn(), cancel = vi.fn();
     await mount(<SecurityConfirmation catalog={auth} client={client as never} authorization={authorization} onConfirmed={confirmed} onCancel={cancel} />);
-    await press(named(auth["auth.security.passwordMethod"]));
+    await press(named(auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", ")));
     const switchOff = () => act(async () => { root!.render(<SecurityConfirmation catalog={auth} client={client as never} authorization={authorization} disabled onConfirmed={confirmed} onCancel={cancel} />); });
     const form = document.querySelector<HTMLFormElement>(".authSecurityConfirmation form")!;
     return {
@@ -121,7 +121,7 @@ describe("Change email's Send", () => {
     return {
       fresh: document.querySelector<HTMLInputElement>("#email-change-new")!,
       again: document.querySelector<HTMLInputElement>("#email-change-confirm")!,
-      send: document.querySelector<HTMLButtonElement>("button.emlSubmit")!
+      send: document.querySelector<HTMLButtonElement>("button[data-email-change-send]")!
     };
   }
 

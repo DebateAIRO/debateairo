@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type TouchEve
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { DigView, V4Map, V4Path, V4Selection } from "@/lib/v4/types";
 import { isRightToLeft } from "@/lib/v4/useMapKeys";
-import { digTitle, pathTitle, resolveSelection, shortText, TitleText, type ResolvedSelection, type Title } from "./V4MapTree";
+import { digTitle, pathTitle, resolveSelection, shortText, TitleText, TrustWordTag, type ResolvedSelection, type Title } from "./V4MapTree";
+import { CardGo, I } from "@/components/ui/kit";
 import { useRoomVariable } from "./V4UndoNote";
 import { V4TrustBar } from "./V4TrustBar";
 
@@ -100,24 +101,29 @@ export function V4WhereBar(props: Readonly<{
   // V4B-V1: it is pinned to the window's top, so the window keeps its height free above a focused control.
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   useRoomVariable(bar, "--v4-where-room");
+  // The redesign has no bar of its own for this: it is drawn with the design's parts, the breadcrumb (.mp-crumb, as the
+  // panel's), the small four-shade bars of the paths and the level's dashes (kit.dots), on the page's ground.
   return (
-    <div className="v4WhereBar" ref={setBar}>
-      <p className="v4SrOnly" role="status">
+    <div className="mp-where m4WhereBar" ref={setBar}>
+      <p className="sr" role="status">
         {placeBefore}<span data-ai-generated={last.title.ai ? "true" : undefined}>{last.title.text}</span>{placeAfter}
       </p>
-      <div className="v4WhereHead">
-        <nav className="v4WhereLine" aria-label={t(catalog, "v4.panel.crumbsLabel")}>
-          <ol>
+      <div className="row between g8 nowrap m4WhereHead">
+        <nav className="mp-crumb sm m4WhereLine" aria-label={t(catalog, "v4.panel.crumbsLabel")}>
+          <ol className="row g8">
             {parts.map((part, index) => {
               const isLast = index === parts.length - 1;
               return (
-                <li key={part.id} className={isLast ? "v4WhereLast" : undefined}>
+                <li key={part.id} className={`row g8 nowrap${isLast ? " m4WhereLast" : ""}`}>
                   {isLast
-                    ? <span aria-current="location"><TitleText title={part.title} catalog={catalog} /></span>
+                    ? <span className="b" aria-current="location"><TitleText title={part.title} catalog={catalog} /></span>
                     : (
-                      <button type="button" className="v4Link v4WherePart" onClick={() => props.onSelect(part.id, false)}>
-                        <TitleText title={part.title} catalog={catalog} />
-                      </button>
+                      <>
+                        <button type="button" className="link sm mp-whereLink m4WherePart" onClick={() => props.onSelect(part.id, false)}>
+                          <TitleText title={part.title} catalog={catalog} />
+                        </button>
+                        <I.right />
+                      </>
                     )}
                 </li>
               );
@@ -126,26 +132,27 @@ export function V4WhereBar(props: Readonly<{
         </nav>
         {props.steps}
       </div>
-      <div className="v4WhereRow">
+      <div className="row g12 nowrap m4WhereRow">
         {shown.length > 0 ? (
-          <button type="button" className="v4Mini" onClick={props.onOpenMap} aria-label={t(catalog, "v4.phone.openMap")} aria-haspopup="dialog">
-            <span className="v4MiniBars" aria-hidden="true">
+          <button type="button" className="mp-mini m4Mini" onClick={props.onOpenMap} aria-label={t(catalog, "v4.phone.openMap")} aria-haspopup="dialog">
+            <I.map />
+            <span className="mp-miniBars m4MiniBars" aria-hidden="true">
               {shown.map((path) => (
-                <span key={path.id} className={`v4MiniBar${here?.id === path.id ? " v4MiniHere" : ""}`}>
+                <span key={path.id} className={`mp-miniBar m4MiniBar${here?.id === path.id ? " on m4MiniHere" : ""}`}>
                   <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                 </span>
               ))}
-              {map.paths.length > MINIMAP_MAX ? <span className="v4MiniMore">+</span> : null}
+              {map.paths.length > MINIMAP_MAX ? <span className="sm b m4MiniMore">+</span> : null}
             </span>
           </button>
         ) : null}
-        <span className="v4WhereDots" aria-hidden="true">
+        <span className="dots mp-whereDots m4WhereDots" aria-hidden="true">
           {depthDots(level, total).map((dot, index) => (dot === "gap"
-            ? <span key={index} className="v4WhereGap">…</span>
-            : <span key={index} className={`v4WhereDot${dot === "on" ? " v4WhereDotOn" : ""}`} />))}
+            ? <span key={index} className="sm mut m4WhereGap">…</span>
+            : <i key={index} className={`m4WhereDot${dot === "on" ? " on m4WhereDotOn" : ""}`} />))}
         </span>
         {props.position === null ? null : (
-          <span className="v4WherePosition" role="status">{t(catalog, "v4.phone.position", { n: props.position.n, total: props.position.total })}</span>
+          <span className="sm t2 m4WherePosition" role="status">{t(catalog, "v4.phone.position", { n: props.position.n, total: props.position.total })}</span>
         )}
       </div>
     </div>
@@ -157,30 +164,36 @@ export function V4PathList(props: Readonly<{
   map: V4Map;
   onSelect: (selection: V4Selection, viaKeyboard: boolean) => void;
   catalog: MessageCatalog;
+  /** What follows the list on the question's screen (the one approved count, the notes). */
+  children?: ReactNode;
 }>) {
   const { map, catalog } = props;
-  if (map.paths.length === 0) return null;
+  if (map.paths.length === 0) return props.children === undefined ? null : <>{props.children}</>;
+  // The design's phone list (12-map.js .mp-ph): a heading, then one living card per path (its title, its bar, its trust word
+  // and the mark that it opens), then the count.
   return (
-    <section className="v4PathList" aria-labelledby="v4-path-list-title">
-      <h2 id="v4-path-list-title" className="v4PathListTitle">{t(catalog, "v4.phone.pathsTitle")}</h2>
-      <ul className="v4PathListRows">
+    <section className="stack g12 m4PathList" aria-labelledby="v4-path-list-title">
+      <h2 id="v4-path-list-title" className="h-sec m4PathListTitle">{t(catalog, "v4.phone.pathsTitle")}</h2>
+      <ul className="cards mp-phList m4PathListRows">
         {map.paths.map((path) => {
           const star = path.open.some((question) => question.star);
           return (
             <li key={path.id}>
               {/* Keyboard audit round 4 (B2): `data-path` lets the page find a path's row when the run's list gives way to it. */}
-              <button type="button" className="v4PathListRow" data-path={path.id} onClick={(event) => props.onSelect(`path:${path.id}`, event.detail === 0)}>
-                <span className="v4PathListLabel">
-                  {star ? <span className="v4MapStar" aria-hidden="true">★ </span> : null}
+              <button type="button" className="card tight m4PathListRow" data-path={path.id} onClick={(event) => props.onSelect(`path:${path.id}`, event.detail === 0)}>
+                <span className="q m4PathListLabel">
+                  {star ? <span className="mp-star m4MapStar" aria-hidden="true">★ </span> : null}
                   <TitleText title={pathTitle(path, catalog, 60)} catalog={catalog} />
-                  {star ? <span className="v4SrOnly">{t(catalog, "v4.map.starHint")}</span> : null}
+                  {star ? <span className="sr">{t(catalog, "v4.map.starHint")}</span> : null}
                 </span>
                 <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
+                <span className="mp-cFoot"><TrustWordTag path={path} catalog={catalog} /><CardGo /></span>
               </button>
             </li>
           );
         })}
       </ul>
+      {props.children}
     </section>
   );
 }
@@ -258,7 +271,7 @@ export function useShortWindow(): boolean {
 export function V4SkipToAnswer(props: Readonly<{ onSkip: () => void; catalog: MessageCatalog }>) {
   return (
     <a
-      className="v4SkipLink"
+      className="btn out sm mp-skip m4SkipLink"
       href="#v4-deb-panel"
       onClick={(event) => {
         event.preventDefault();

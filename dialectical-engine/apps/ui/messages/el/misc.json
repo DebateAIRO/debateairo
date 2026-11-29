@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Τι θα το ανέτρεπε",
   "misc.model.houseUnavailable": "Δεν έχει καταγραφεί κατασκευαστής",
   "misc.model.noRecordedHouse": "Δεν έχει καταγραφεί κατασκευαστής μοντέλου για αυτό το επιχείρημα.",
-  "misc.scoring.unavailable": "Η διεπαφή βαθμολόγησης δεν είναι διαθέσιμη."
+  "misc.scoring.unavailable": "Η διεπαφή βαθμολόγησης δεν είναι διαθέσιμη.",
+  "misc.staff.onThisPage": "Σε αυτή τη σελίδα",
+  "misc.staff.yourAccess": "Η πρόσβασή σας",
+  "misc.staff.whoMayBuy": "Ποιος μπορεί να αγοράσει",
+  "misc.staff.openBelow": "Ανοιχτό παρακάτω",
+  "misc.staff.queue": "Αιτήματα σε αναμονή, τα παλαιότερα πρώτα",
+  "misc.staff.auditEvent": "Συμβάν",
+  "misc.staff.auditWhen": "Πότε",
+  "misc.staff.auditNotification": "Ειδοποίηση"
 }

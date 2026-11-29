@@ -81,7 +81,7 @@ const CONTINUE = CATALOG["v4.failed.continue"]!;
 
 describe("V4B-F4: \"Add to researched\"", () => {
   const PATH = "n-nuclear";
-  const addButton = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(".v4DebPanelCol .v4OtherPageAdd");
+  const addButton = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(".m4DebPanelCol .m4OtherPageAdd");
 
   /** `keyMeanwhile`: the person presses a key while the button is switched off (they have moved on). */
   async function pressAdd(outcome: V4ResearchedPress, keyMeanwhile = false): Promise<HTMLLIElement> {
@@ -135,9 +135,9 @@ describe("V4B-F6: \"Continue where it stopped\"", () => {
     await advance(START_UNDO_MS);
     await settle(10);
     await guardWait();
-    expect(page().querySelector(".v4DebFailed")).toBeNull();
-    expect(page().querySelector(".v4DebProgress")).not.toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4DebFirstCard .v4DebStatusQuestion"));
+    expect(page().querySelector(".m4DebFailed")).toBeNull();
+    expect(page().querySelector(".m4DebProgress")).not.toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4DebFirstCard .m4DebStatusQuestion"));
   });
 
   it("RUN_NOT_CONTINUABLE: the button and its note go; focus is held where they were, right before \"Ask this again\"", async () => {
@@ -149,8 +149,8 @@ describe("V4B-F6: \"Continue where it stopped\"", () => {
     await advance(START_UNDO_MS);
     await settle(10);
     await guardWait();
-    expect(page().querySelector(".v4DebFailedContinue")).toBeNull();
-    const again = page().querySelector<HTMLElement>(".v4DebFailedAgain")!;
+    expect(page().querySelector(".m4DebFailedContinue")).toBeNull();
+    const again = page().querySelector<HTMLElement>(".m4DebFailedAgain")!;
     expect(document.activeElement).toBe(again);
     expect(again.querySelector("a")!.textContent).toBe(CATALOG["v4.debate.askAgain"]);
   });
@@ -162,14 +162,14 @@ describe("V4B-F7: the screens before the map", () => {
     const runId = crypto.randomUUID();
     harness.run = { ...runningRun(runId), month_pause: { until: "2026-12-01T00:00:00.000Z", can_continue: true } } as RunProjection;
     await mountAsMain(1600, runId);
-    expect(page().querySelectorAll(".v4DebFirstCard button, .v4DebFirstCard a")).toHaveLength(1);
-    tabTo(page().querySelector<HTMLElement>(".v4DebFirstCard button")!);
+    expect(page().querySelectorAll(".m4DebFirstCard button, .m4DebFirstCard a")).toHaveLength(1);
+    tabTo(page().querySelector<HTMLElement>(".m4DebFirstCard button")!);
     harness.run = null;
     await advance(5_000);
     await settle();
     await guardWait();
-    expect(page().querySelector(".v4DebFirstCard")).toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4DebMapCol .v4MapRoot"));
+    expect(page().querySelector(".m4DebFirstCard")).toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4DebMapCol .m4MapRoot"));
   });
 
   it("Retry on \"couldn't load\": the screen gives way to the outline, then to the debate; focus goes to the map's question card", async () => {
@@ -177,8 +177,8 @@ describe("V4B-F7: the screens before the map", () => {
     await mountAsMain(1600);
     harness.loadError = null;
     await press(buttonNamed(CATALOG["v4.common.retry"]!));
-    expect(page().querySelector(".v4DebMapCol")).not.toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".v4DebMapCol .v4MapRoot"));
+    expect(page().querySelector(".m4DebMapCol")).not.toBeNull();
+    expect(document.activeElement).toBe(page().querySelector(".m4DebMapCol .m4MapRoot"));
   });
 });
 

@@ -69,7 +69,7 @@ describe("A3: a read-only map says only the keys that work there", () => {
   for (const { kind, draw } of KINDS) {
     it(`${kind}: read-only, the line (shown and described) is the short one`, async () => {
       await mount(draw({ readOnly: true }));
-      const hint = host!.querySelector<HTMLElement>(".v4MapKeysHint")!;
+      const hint = host!.querySelector<HTMLElement>(".m4MapKeysHint")!;
       expect(hint.textContent).toBe(catalog["v4.map.keysHintReadOnly"]);
       const outside = document.createElement("button");
       document.body.append(outside);
@@ -80,7 +80,7 @@ describe("A3: a read-only map says only the keys that work there", () => {
 
     it(`${kind}: a map a person can dig from keeps the whole line`, async () => {
       await mount(draw());
-      expect(host!.querySelector(".v4MapKeysHint")!.textContent).toBe(catalog["v4.map.keysHint"]);
+      expect(host!.querySelector(".m4MapKeysHint")!.textContent).toBe(catalog["v4.map.keysHint"]);
     });
   }
 });
@@ -91,7 +91,7 @@ describe("A7: coming back to a row from the waiting card is entering the map", (
       const outside = document.createElement("button");
       document.body.append(outside);
       await mount(draw({ rootExtra: <button type="button" className="tryNow">Try now</button> }));
-      const hint = host!.querySelector<HTMLElement>(".v4MapKeysHint")!;
+      const hint = host!.querySelector<HTMLElement>(".m4MapKeysHint")!;
       const tryNow = host!.querySelector<HTMLElement>(".tryNow")!;
       await act(async () => outside.focus());
       await act(async () => tryNow.focus());
@@ -103,10 +103,10 @@ describe("A7: coming back to a row from the waiting card is entering the map", (
 });
 
 describe("A9: the outline's key line comes before its tree", () => {
-  it("the line is drawn right before ul.v4OutTree, and still describes the row focus enters on", async () => {
+  it("the line is drawn right before ul.m4OutTree, and still describes the row focus enters on", async () => {
     await mount(<V4Outline {...piecesOf()} />);
-    const tree = host!.querySelector<HTMLElement>("ul.v4OutTree")!;
-    const hint = host!.querySelector<HTMLElement>(".v4MapKeysHint")!;
+    const tree = host!.querySelector<HTMLElement>("ul.m4OutTree")!;
+    const hint = host!.querySelector<HTMLElement>(".m4MapKeysHint")!;
     expect(tree.previousElementSibling).toBe(hint);
   });
 });

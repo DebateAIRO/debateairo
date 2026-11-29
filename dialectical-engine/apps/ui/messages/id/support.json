@@ -71,5 +71,12 @@
   "support.aiBanner": "Balasan dibuat oleh AI, diberi penanda yang dapat dibaca mesin, dan mungkin salah.",
   "support.cookiePreferences": "Kuki yang kami simpan",
   "support.recoverAccount": "Pulihkan akun",
-  "support.countryUnavailable": "Dialectical Engine belum tersedia di negara Anda."
+  "support.countryUnavailable": "Dialectical Engine belum tersedia di negara Anda.",
+  "support.docsGuide": "Dokumentasi, panduan produk",
+  "support.youAsked": "Anda bertanya:",
+  "support.viewSourceNamed": "Lihat sumber: {source}",
+  "support.helpUnavailableTitle": "Konten bantuan tidak dapat dimuat.",
+  "support.helpUnavailableText": "Muat ulang halaman untuk mencoba lagi.",
+  "support.writing": "Sedang menulis balasan",
+  "support.replyWaiting": "Ada balasan yang menunggu"
 }

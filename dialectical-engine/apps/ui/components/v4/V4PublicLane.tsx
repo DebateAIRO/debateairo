@@ -6,7 +6,9 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { WEB_CONTRACT_LIMITS, type DigSuggestion, type PublicDebate, type PublicReportVersion } from "@debateai/contract";
 import { V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from "@/components/v4/V4PublicDig";
-import { FinishedReportBody } from "@/components/v4/V4ReportClient";
+import { I, Tile } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
+import { PublicSourceCard } from "@/components/v4/V4PublicSource";
 import { V4WaitCard } from "@/components/v4/V4WaitCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import {
@@ -291,7 +293,7 @@ function Addition({ addition, catalog, locale }: Readonly<{ addition: PublicAddi
   const day = useDayWords(locale);
   const date = day(addition.on);
   return (
-    <p className="v4PubAddedBy">
+    <p className="sm mut" data-public-added-by>
       {addition.contributor === null
         ? t(catalog, "v4.public.addedByGone", { date })
         : t(catalog, "v4.public.addedBy", { name: addition.contributor, date })}
@@ -299,22 +301,27 @@ function Addition({ addition, catalog, locale }: Readonly<{ addition: PublicAddi
   );
 }
 
-/** r2-21: a signed-out visitor is offered both ways in, each bringing them back to the same place (public-f13). */
+/**
+ * r2-21: a signed-out visitor is offered both ways in, each bringing them back to the same place (public-f13). The redesign: a quiet card with a grey
+ * mark (inside a debate nothing else is coloured), what the person would do, and the two links.
+ */
 function SignInChoice({ lead, returnPath, catalog }: Readonly<{ lead: string; returnPath: string; catalog: MessageCatalog }>) {
   const hrefs = signInHrefs(returnPath);
   return (
-    <p className="v4PubSignIn" data-public-sign-in>
-      <span>{t(catalog, lead)}</span>{" "}
-      <Link className="v4Link" href={hrefs.signUp}>{t(catalog, "v4.public.signedOut.createAccount")}</Link>
-      <span aria-hidden="true"> · </span>
-      <Link className="v4Link" href={hrefs.signIn}>{t(catalog, "v4.public.signedOut.signIn")}</Link>
-    </p>
+    <div className="fact pd-out" data-public-sign-in>
+      <Tile icon="user" size="sm" />
+      <p className="pd-outT">
+        <span className="t2">{t(catalog, lead)}</span>
+        <Link className="link" href={hrefs.signUp}>{t(catalog, "v4.public.signedOut.createAccount")}</Link>
+        <Link className="link" href={hrefs.signIn}>{t(catalog, "v4.public.signedOut.logIn")}</Link>
+      </p>
+    </div>
   );
 }
 
 /** public-f13: the button's place, held while the session read has not answered, so nothing pops in under the reader. */
 function HeldPlace({ label }: Readonly<{ label: string }>) {
-  return <span className="v4Btn v4PubAction v4PubHold" aria-hidden="true" data-public-held>{label}</span>;
+  return <span className="btn out sm pd-held" aria-hidden="true" data-public-held>{label}</span>;
 }
 
 /** True when this page's address names this path's dig box: the way back after signing in (public-f13), from the address only. */
@@ -331,8 +338,9 @@ type FocusTarget = Readonly<{ kind: "FIELD"; id: number }> | Readonly<{ kind: "O
 /**
  * "Dig into this": the path's own suggestions as chips (when the page has them), the person's own views, up to what their
  * plan combines, on their own quota. Start puts the dig in the site's one Undo window; nothing is sent before it ends.
+ * The redesign: a form, so it stays still; a suggestion is pressed in and out, "How this works" is a small fold, the buttons give.
  */
-function DigBox({ path, catalog, locale }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string }>) {
+export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string }>) {
   const actions = useContext(LaneContext);
   const ids = useId();
   const [open, setOpen] = useState(false);
@@ -417,9 +425,12 @@ function DigBox({ path, catalog, locale }: Readonly<{ path: PublicPathView; cata
     return (
       <>
         {cards}
-        <button type="button" ref={openButton} className="v4Btn v4PubAction" onClick={() => { focusNext.current = { kind: "FIRST", scroll: false }; setOpen(true); }}>
-          {t(catalog, "v4.public.dig.open")}
-        </button>
+        <p>
+          <button type="button" ref={openButton} className="btn out sm" data-public-dig-open
+            onClick={() => { focusNext.current = { kind: "FIRST", scroll: false }; setOpen(true); }}>
+            <I.search />{t(catalog, "v4.public.dig.open")}
+          </button>
+        </p>
       </>
     );
   }
@@ -469,84 +480,101 @@ function DigBox({ path, catalog, locale }: Readonly<{ path: PublicPathView; cata
   return (
     <>
       {cards}
-      <div className="v4PubDig" ref={box}>
+      <div className="pd-dig" ref={box} role="group" aria-label={t(catalog, "v4.public.dig.open")} data-public-dig>
         {/* r2-16: the two facts that matter, with the rest folded under "How this works". */}
-        <p className="v4PubHint">{t(catalog, "v4.public.dig.terms")}</p>
-        <details className="v4PubHow">
-          <summary>{t(catalog, "v4.public.dig.howItWorks")}</summary>
-          <p className="v4PubHint">{t(catalog, "v4.public.dig.termsMore")}</p>
-        </details>
+        <div className="pd-digH">
+          <Tile icon="search" size="sm" />
+          <div className="grow stack g8">
+            <p className="sm t2" data-public-dig-terms="">{t(catalog, "v4.public.dig.terms")}</p>
+            <Fold className="pd-mini pd-miniS pd-how" head={t(catalog, "v4.public.dig.howItWorks")}>
+              <p className="sm t2">{t(catalog, "v4.public.dig.termsMore")}</p>
+            </Fold>
+          </div>
+        </div>
         {chips.length === 0 ? null : (
           <PublicDigChips chips={chips} chosen={new Set(chosen.map((one) => one.suggestion_id))} full={full} onToggle={toggleChip} locked={locked}
             pathAnchor={publicPathAnchor(path)} catalog={catalog} locale={locale} firstRef={(element) => { firstChip.current = element; }}
             fullLineId={`${ids}-full`} />
         )}
         {chips.length > 0 && !writing ? (
-          <button type="button" className="v4Link v4PubWriteOwn" disabled={locked}
-            onClick={() => { focusNext.current = { kind: "FIELD", id: views[0]!.id }; setWriting(true); }}>
-            {t(catalog, "v4.public.dig.writeOwn")}
-          </button>
+          <p>
+            <button type="button" className="pd-plain link sm" disabled={locked} data-public-write-own
+              onClick={() => { focusNext.current = { kind: "FIELD", id: views[0]!.id }; setWriting(true); }}>
+              {t(catalog, "v4.public.dig.writeOwn")}
+            </button>
+          </p>
         ) : null}
-        {showViews ? views.map((view, at) => {
-          const fieldId = `${ids}-${view.id}`;
-          return (
-            <div key={view.id} className="v4PubDigField">
-              <div className="v4PubDigFieldHead">
-                <label className="v4PubLabel" id={`${fieldId}-label`} htmlFor={fieldId}>
-                  {at === 0 ? t(catalog, "v4.suggest.ownViewLabel") : t(catalog, "v4.public.dig.viewLabel", { number: at + 1 })}
-                </label>
-                {at === 0 ? null : (
-                  <button type="button" className="v4Link v4PubRemove" aria-describedby={`${fieldId}-label`} disabled={actions.busy || locked} onClick={() => remove(at)}>
-                    {t(catalog, "v4.public.dig.removeView")}
-                  </button>
-                )}
-              </div>
-              <textarea
-                id={fieldId}
-                ref={(field) => { if (field === null) fields.current.delete(view.id); else fields.current.set(view.id, field); }}
-                className="v4PubText"
-                rows={2}
-                dir="auto"
-                value={view.text}
-                readOnly={locked}
-                aria-describedby={`${ids}-public`}
-                maxLength={WEB_CONTRACT_LIMITS.pickTextMaxChars}
-                onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
-              />
-            </div>
-          );
-        }) : null}
-        {/* journey-f20: before anything the person typed becomes public, one grey line. */}
-        {showViews ? <p className="v4PubHint" id={`${ids}-public`} data-public-will-be>{t(catalog, "v4.publicMark.willBePublic")}</p> : null}
-        {showViews && !full && !locked ? (
-          <button type="button" className="v4Link v4PubAddView" onClick={add}>{t(catalog, "v4.public.dig.addView")}</button>
-        ) : full ? <p className="v4PubHint" id={`${ids}-full`}>{t(catalog, "v4.public.dig.viewsFull")}</p> : null}
+        {showViews ? (
+          <div className="stack g8">
+            {chips.length > 0 ? <p className="sm b">{t(catalog, "v4.public.dig.writeOwn")}</p> : null}
+            {views.map((view, at) => {
+              const fieldId = `${ids}-${view.id}`;
+              return (
+                <div key={view.id} className="field">
+                  <div className="row between g8">
+                    <label className="label" id={`${fieldId}-label`} htmlFor={fieldId}>
+                      {at === 0 ? t(catalog, "v4.suggest.ownViewLabel") : t(catalog, "v4.public.dig.viewLabel", { number: at + 1 })}
+                    </label>
+                    {at === 0 ? null : (
+                      <button type="button" className="pd-plain link sm" aria-describedby={`${fieldId}-label`} disabled={actions.busy || locked} onClick={() => remove(at)}>
+                        {t(catalog, "v4.public.dig.removeView")}
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id={fieldId}
+                    ref={(field) => { if (field === null) fields.current.delete(view.id); else fields.current.set(view.id, field); }}
+                    className="textarea"
+                    rows={2}
+                    dir="auto"
+                    value={view.text}
+                    readOnly={locked}
+                    aria-describedby={`${ids}-public`}
+                    maxLength={WEB_CONTRACT_LIMITS.pickTextMaxChars}
+                    onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
+                  />
+                </div>
+              );
+            })}
+            {/* journey-f20: before anything the person typed becomes public, one grey line. */}
+            <p className="help" id={`${ids}-public`} data-public-will-be>{t(catalog, "v4.publicMark.willBePublic")}</p>
+            {!full && !locked ? (
+              <p><button type="button" className="btn quiet sm" data-public-add-view onClick={add}><I.plus />{t(catalog, "v4.public.dig.addView")}</button></p>
+            ) : null}
+          </div>
+        ) : null}
+        {full ? <p className="sm t2" id={`${ids}-full`}>{t(catalog, "v4.public.dig.viewsFull")}</p> : null}
         {/* public-f11: Quick look by default, Thorough beside it on paid plans; Free's digs are quick looks with no mode word. */}
         {actions.planTier === "premium" ? <PublicDigModes mode={mode} onMode={(next) => { if (!locked) setMode(next); }} catalog={catalog} /> : null}
-        {/* public-d3 A / journey-f8: the period, once, by the switch, only where the button names a share. */}
-        {actions.periodLine === null ? null : <p className="v4PubHint" data-public-dig-share>{actions.periodLine}</p>}
-        <div className="v4PubDigActions">
-          {/* journey-f13 / dig-f5: the map's words, "Dig into this · up to 3%" ("Dig into your picks" for more).
-              Design Document v2: the page's one forward step, so it is the orange call to action. */}
-          <button type="button" className="v4Btn v4Cta" disabled={actions.busy && !locked}
+        <div className="pd-go">
+          {/* journey-f13 / dig-f5: the map's words, "Dig into this" ("Dig into your picks" for more). Design Document v2: the page's one forward
+              step, so it is the orange call to action. */}
+          <button type="button" className="btn cta" disabled={actions.busy && !locked}
             aria-disabled={locked || checking || picked === 0 ? "true" : undefined}
             aria-describedby={picked === 0 ? `${ids}-why` : undefined} onClick={start} data-public-dig-start>
-            {picksButtonLabel(Math.max(1, picked), actions.share, catalog, locale)}
+            {picksButtonLabel(Math.max(1, picked), null, catalog, locale)}
           </button>
-          <button type="button" className="v4Link" disabled={actions.busy || locked} onClick={close}>{t(catalog, "v4.public.dig.cancel")}</button>
+          {/* public-d3 A / journey-f8: the share, with its period named once, beside the button where the room read says one. */}
+          {actions.share === null ? null : (
+            <span className="sm t2" data-public-dig-cost>
+              {t(catalog, "v4.undo.barShare", { percent: actions.share })}
+              {actions.periodLine === null ? null : <> <span data-public-dig-share>{actions.periodLine}</span></>}
+            </span>
+          )}
+          <button type="button" className="btn quiet sm" disabled={actions.busy || locked} onClick={close}>{t(catalog, "v4.public.dig.cancel")}</button>
         </div>
         {picked === 0 && !locked ? (
-          <p className="v4PubHint" id={`${ids}-why`} data-public-dig-why>{t(catalog, chips.length > 0 ? "v4.public.dig.pickFirst" : "v4.public.dig.writeFirst")}</p>
+          <p className="sm t2" id={`${ids}-why`} data-public-dig-why>{t(catalog, chips.length > 0 ? "v4.public.dig.pickFirst" : "v4.public.dig.writeFirst")}</p>
         ) : null}
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}
-        {refusal === null ? null : <p className="v4AskRefusal" role="alert">{refusal}</p>}
+        {refusal === null ? null : <p className="err" role="alert"><I.warn /><span>{refusal}</span></p>}
       </div>
     </>
   );
 }
 
-/** A deeper level's tag (public-f23): who made the dig these paths came from, said once, with no further indent. */
+/** A deeper level's tag (public-f23): who made the dig these paths came from. */
 function digFromWords(makers: ReadonlyMap<string, string | null>, digRef: string | null, catalog: MessageCatalog): string {
   if (digRef === null || !makers.has(digRef)) return t(catalog, "v4.public.digFromAnother");
   const maker = makers.get(digRef)!;
@@ -554,57 +582,101 @@ function digFromWords(makers: ReadonlyMap<string, string | null>, digRef: string
 }
 
 /**
- * Under one path: its newest text, who added to it and when, the digs on it with their own paths, and the Dig action. public-f23: the digs' paths
- * are indented once only; a dig on a dig's path sits at that same indent, tagged with whose dig it came from.
+ * Under one path: its newest text, who added to it and when, and the digs on it with their own paths (each tagged with whose dig it came from,
+ * public-f23). The redesign: the path's note, a grey rule beside it. On the debate's own paths the dig box sits apart, where to dig from here
+ * (V4PublicDigBox, from V4PublicPage); on a dig's own path it sits in the note, under that path.
  */
 export function V4PublicPathNote({ path, catalog, locale, actions = true, depth = 0 }: Readonly<{
   path: PublicPathView; catalog: MessageCatalog; locale: string; actions?: boolean; depth?: number;
 }>) {
   const makers = useContext(DigMakersContext);
   const newest = path.additions[0];
+  const changed = newest === undefined ? [] : newest.whatChanged;
+  const digs = path.digs.filter((dig) => dig.paths.length > 0);
+  const digBox = depth > 0 && actions && path.canDig;
+  const anchor = { id: publicPathAnchor(path), tabIndex: -1 };
+  if (path.summary === null && changed.length === 0 && path.additions.length === 0 && path.points.length === 0 && digs.length === 0 && !digBox) {
+    // Nothing to say yet: the place stays, so a dig's result can still be shown and glowed here.
+    return <span className="pd-anchor" {...anchor} />;
+  }
   return (
-    <div className="v4Root v4PublicLane v4PubPathNote" id={publicPathAnchor(path)} tabIndex={-1}>
-      {path.summary === null ? null : <p className="v4PubSummary" dir="auto" data-ai-generated="true">{path.summary}</p>}
-      {newest === undefined || newest.whatChanged.length === 0 ? null : (
-        <ul className="v4PubChanged">
-          {newest.whatChanged.map((line, at) => <li key={at} dir="auto" data-ai-generated="true">{line}</li>)}
-        </ul>
-      )}
+    <div className="pd-note" {...anchor} data-public-path-note>
+      {path.summary === null ? null : <p dir="auto" data-ai-generated="true">{path.summary}</p>}
+      {changed.map((line, at) => <p key={at} className="sm t2" dir="auto" data-ai-generated="true">{line}</p>)}
       {path.additions.map((addition, at) => <Addition key={at} addition={addition} catalog={catalog} locale={locale} />)}
-      {path.points.length === 0 ? null : (
-        <ul className="v4PubChanged">
-          {path.points.map((point, at) => <li key={at} dir="auto" data-ai-generated="true">{point}</li>)}
-        </ul>
-      )}
-      {actions && path.canDig ? <DigBox path={path} catalog={catalog} locale={locale} /> : null}
-      {path.digs.map((dig, at) => (dig.paths.length === 0 ? null : (
-        <div key={dig.ref ?? at} className={depth === 0 ? "v4PubDigPaths" : "v4PubDigPaths v4PubDigPathsDeeper"}
+      {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true">{point}</p>)}
+      {digs.map((dig, at) => (
+        <div key={dig.ref ?? at} className="stack g4" data-public-dig-paths={depth === 0 ? "" : "deeper"}
           {...(dig.ref === null ? {} : { id: publicDigAnchor(dig.ref), tabIndex: -1 })}>
-          {depth === 0
-            ? <p className="v4PubLabel">{t(catalog, "v4.public.digPaths")}</p>
-            : <p className="v4PubLabel v4PubDigFrom">{digFromWords(makers, dig.ref, catalog)}</p>}
-          <ul className="v4PubDigPathList">
-            {dig.paths.map((own) => (
-              <li key={own.ref}>
-                <p className="v4PubDigPathLine" dir="auto" data-ai-generated="true">{own.line}</p>
-                <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} />
-              </li>
-            ))}
-          </ul>
+          {depth === 0 ? <p className="sm b">{t(catalog, "v4.public.digPaths")}</p> : null}
+          {dig.paths.map((own) => (
+            <div key={own.ref} className="stack g4">
+              <p dir="auto" data-ai-generated="true" data-public-dig-path-line>{own.line}</p>
+              <p className="sm mut" data-public-dig-from>{digFromWords(makers, dig.ref, catalog)}</p>
+              <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} />
+            </div>
+          ))}
         </div>
-      )))}
+      ))}
+      {digBox ? <V4PublicDigBox path={path} catalog={catalog} locale={locale} /> : null}
     </div>
   );
 }
 
-/** The writer only as a reference, the day it was written, and the report. */
+/** The writer only as a reference, the day it was written, and the report: its parts beside their names, then its sources as small living cards. */
 function PublicReport({ report, catalog, locale }: Readonly<{ report: PublicReportVersion; catalog: MessageCatalog; locale: string }>) {
   const written = formatDate(locale, report.written_at, { year: "numeric", month: "long", day: "numeric" });
+  const { story } = report;
+  const sourcesId = useId();
+  const ai = { "data-ai-generated": "true" as const, dir: "auto" as const };
   return (
-    <>
-      <p className="v4PubAddedBy">{t(catalog, "v4.public.report.writtenBy", { name: contributorName(report.writer, catalog) })} · {written}</p>
-      <FinishedReportBody version={report} state="READY" catalog={catalog} />
-    </>
+    <article className="tray" data-version={report.report_version}>
+      <div className="panel lg stack g24">
+        <div className="pd-repH">
+          <p className="row g12 nowrap b"><Tile icon="doc" size="sm" /><span>{t(catalog, "v4.public.report.writtenBy", { name: contributorName(report.writer, catalog) })}</span></p>
+          <p className="sm mut">{written}</p>
+        </div>
+        {report.shortened ? <p className="sm t2">{t(catalog, "v4.investigation.shortened")}</p> : null}
+        <dl className="kv pd-kv">
+          <dt>{t(catalog, "v4.investigation.heading.answer")}</dt>
+          <dd>
+            {/* N14 (approved): no story this time; the report's whole answer stands in. */}
+            {story !== null ? <p className="q" {...ai}>{story.short_answer}</p> : <p className="t2" role="status">{t(catalog, "v4.investigation.noStory")}</p>}
+            {report.answer.segments.map((segment, at) => <p key={at} className="t2" {...ai}>{segment}</p>)}
+          </dd>
+          {story === null ? null : (
+            <>
+              <dt>{t(catalog, "v4.investigation.heading.wouldChange")}</dt>
+              <dd {...ai}>{story.what_would_change}</dd>
+              {story.how_it_went.length > 0 ? (
+                <>
+                  <dt>{t(catalog, "v4.investigation.heading.howItWent")}</dt>
+                  <dd>{story.how_it_went.map((entry) => <p key={entry.dig_run_id} {...ai}>{entry.paragraph}</p>)}</dd>
+                </>
+              ) : null}
+              {story.still_open.length > 0 ? (
+                <>
+                  <dt>{t(catalog, "v4.investigation.heading.stillOpen")}</dt>
+                  <dd><ul className="stack g4">{story.still_open.map((open, at) => <li key={at} {...ai}>{open}</li>)}</ul></dd>
+                </>
+              ) : null}
+            </>
+          )}
+        </dl>
+      </div>
+      {report.sources.length > 0 ? (
+        <>
+          <div className="trayTop"><h3 className="b" id={sourcesId}>{t(catalog, "v4.investigation.heading.sources")}</h3></div>
+          <div className="cards two" role="group" aria-labelledby={sourcesId}>
+            {/* Reader 1's line about the page (owner F9) is the AI's; the quote is the page's own words. */}
+            {report.sources.map((source, at) => (
+              <PublicSourceCard key={at} catalog={catalog} site={source.site} link={source.link ?? null} title={source.title} about={source.line}
+                quote={source.quote} date={null} />
+            ))}
+          </div>
+        </>
+      ) : null}
+    </article>
   );
 }
 
@@ -686,7 +758,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
     }
   };
   return (
-    <div className="v4PubReportCard" data-public-report-writing tabIndex={-1} onFocus={handOff.onFocus} onBlur={handOff.onBlur}>
+    <div className="panel stack g12 pd-writing" data-public-report-writing tabIndex={-1} onFocus={handOff.onFocus} onBlur={handOff.onBlur}>
       <V4WaitCard
         state={{ kind: "BEING_WRITTEN" }}
         variant="inline"
@@ -699,10 +771,10 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
         locale={locale}
       >
         {longer ? (
-          <div className="v4WaitLonger" data-public-report-slow>
-            <p>{t(catalog, "v4.investigation.slow")}</p>
+          <div className="row g12" data-public-report-slow>
+            <p className="sm t2">{t(catalog, "v4.investigation.slow")}</p>
             {/* W2L-4 (the wave-2 checks): it keeps its focus while it checks (never natively disabled); a press then does nothing. */}
-            <button type="button" className="v4Btn" aria-disabled={checking ? "true" : undefined} aria-busy={checking ? "true" : undefined}
+            <button type="button" className="btn out sm" aria-disabled={checking ? "true" : undefined} aria-busy={checking ? "true" : undefined}
               onClick={() => { if (!checking) void checkAgain(); }} data-public-report-check>
               {t(catalog, "v4.investigation.checkAgain")}
             </button>
@@ -739,10 +811,10 @@ function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressStat
 }
 
 /**
- * The press itself: the terms and "Write a report" (it says it is starting while the press is sent; after a failed report it offers to write it again),
- * or the signed-out choice. While a report is written the card at the top says so, and the button waits for it.
+ * The press itself: "Write a report" and its terms beside it (it says it is starting while the press is sent; after a failed report it offers to write it
+ * again), or the signed-out choice. While a report is written the card at the top says so, and the button waits for it.
  * V4 start step, Task 56c (public-f25; owner answer Q20 B): signed in, once a report already shows and new starts wait for the reset, the button stays,
- * greyed but focusable, with "This report can start after 08:00." beside it; a press shows the line again and sends nothing. With no report shown it is
+ * greyed but focusable, with "This report can start after 08:00." under it; a press shows the line again and sends nothing. With no report shown it is
  * never greyed (the press may be the owner's first report, which goes ahead), and a refused press names the time as today's line does.
  */
 function ReportButton({ state, press, catalog }: Readonly<{ state: ReportPressState; press: () => Promise<void>; catalog: MessageCatalog }>) {
@@ -758,22 +830,24 @@ function ReportButton({ state, press, catalog }: Readonly<{ state: ReportPressSt
   const waits = pressing ? null : actions.reportWait;
   const label = pressing ? "v4.ask.starting" : state.kind === "FAILED" ? "v4.investigation.writeAgain" : "v4.public.report.write";
   return (
-    <div className="v4PubReportPress">
-      <p className="v4PubHint">{t(catalog, "v4.public.report.terms")}</p>
-      {/* ACCESS-3: it stays focusable while it says it is starting (a second press does nothing), so focus is not lost. */}
-      <button type="button" className={`v4Btn${waits === null ? "" : " v4DigWaiting"}`} aria-disabled={pressing || waits !== null ? "true" : undefined}
-        aria-busy={pressing} aria-describedby={waits === null ? undefined : waitsId}
-        onClick={() => {
-          if (waits !== null) {
-            replayHighlight(document.getElementById(waitsId));
-            return;
-          }
-          if (!pressing) void press();
-        }} data-public-report-press>
-        {t(catalog, label)}
-      </button>
-      {waits !== null ? <p id={waitsId} className="v4PubHint v4DigWaitLine" data-public-report-waits="">{waits}</p> : null}
-      {state.kind === "REFUSED" && waits === null ? <p className="v4AskRefusal" role="alert">{state.message}</p> : null}
+    <div className="stack g8" data-public-report-press-row>
+      <div className="row g16">
+        {/* ACCESS-3: it stays focusable while it says it is starting (a second press does nothing), so focus is not lost. */}
+        <button type="button" className={`btn out${waits === null ? "" : " pd-wait"}`} aria-disabled={pressing || waits !== null ? "true" : undefined}
+          aria-busy={pressing} aria-describedby={waits === null ? undefined : waitsId}
+          onClick={() => {
+            if (waits !== null) {
+              replayHighlight(document.getElementById(waitsId));
+              return;
+            }
+            if (!pressing) void press();
+          }} data-public-report-press>
+          {t(catalog, label)}
+        </button>
+        <p className="sm t2">{t(catalog, "v4.public.report.terms")}</p>
+      </div>
+      {waits !== null ? <p id={waitsId} className="sm t2" data-public-report-waits="">{waits}</p> : null}
+      {state.kind === "REFUSED" && waits === null ? <p className="err" role="alert"><I.warn /><span>{state.message}</span></p> : null}
     </div>
   );
 }
@@ -795,11 +869,9 @@ export function V4PublicReports({ debate, catalog, locale }: Readonly<{ debate: 
   // The wave-2 checks (4 Nov): the card goes when the report is there or did not finish. Where it held focus, focus goes on
   // without scrolling the page, never to the page's body: after a failure to "Write it again" when it is drawn, else to the
   // Reports heading (never to the ready line itself: it is a status region, so focusing it would read it a second time).
-  // Whether the card held focus comes from its own focus events (lib/v4/useFocusHandOff.ts): a click on plain text since
-  // then means it no longer did.
   const handOff = useFocusHandOff(state.kind === "WRITING", () => {
-    const press = state.kind === "FAILED" ? section.current?.querySelector<HTMLElement>("[data-public-report-press]") ?? null : null;
-    focusInPlace(press ?? section.current?.querySelector<HTMLElement>("#public-reports-title") ?? null);
+    const button = state.kind === "FAILED" ? section.current?.querySelector<HTMLElement>("[data-public-report-press]") ?? null : null;
+    focusInPlace(button ?? section.current?.querySelector<HTMLElement>("#public-reports-title") ?? null);
   });
   // A page with no way to press (a publication review) and nothing written has no section.
   if (current === undefined && actions === null) return null;
@@ -807,27 +879,21 @@ export function V4PublicReports({ debate, catalog, locale }: Readonly<{ debate: 
   // 1-second soft highlight. Someone else's report (known only from the server) is not called "yours".
   const ready = state.kind === "READY" ? t(catalog, state.mine ? "v4.ready.report" : "v4.public.report.ready") : "";
   return (
-    <section
-      ref={section}
-      id={REPORTS_ANCHOR}
-      className="v4Root v4PublicLane v4PubReports"
-      aria-labelledby="public-reports-title"
-    >
-      <h2 id="public-reports-title" className="v4PubHeading" tabIndex={-1}>{t(catalog, "v4.public.reports")}</h2>
+    <section ref={section} id={REPORTS_ANCHOR} className="stack g16 pd-reports" aria-labelledby="public-reports-title">
+      <div className="pd-secH"><h2 id="public-reports-title" className="h-sec" tabIndex={-1}>{t(catalog, "v4.public.reports")}</h2></div>
       {state.kind === "WRITING" ? (
         <ReportWriting debate={debate} version={state.version} startedAt={state.startedAt} catalog={catalog} locale={locale}
           onSettled={press.settle} handOff={handOff} />
       ) : null}
-      <p className={`v4PubReady${ready === "" ? "" : " v4Highlight"}`} role="status" data-public-report-ready>{ready}</p>
+      <p className={`sm b pd-ready${ready === "" ? "" : " v4Highlight"}`} role="status" data-public-report-ready>{ready}</p>
       {state.kind === "FAILED" ? (
-        <p className="v4PubReportFailed" role="alert" data-public-report-failed>{t(catalog, "v4.investigation.failed")}</p>
+        <p className="err" role="alert" data-public-report-failed><I.warn /><span>{t(catalog, "v4.investigation.failed")}</span></p>
       ) : null}
       {current === undefined ? null : <PublicReport report={current} catalog={catalog} locale={locale} />}
       {earlier.map((version) => (
-        <details key={version.report_version} className="v4PubEarlier">
-          <summary>{t(catalog, "v4.public.report.earlier", { version: version.report_version })}</summary>
+        <Fold key={version.report_version} className="pd-earlier" head={t(catalog, "v4.public.report.earlier", { version: version.report_version })}>
           <PublicReport report={version} catalog={catalog} locale={locale} />
-        </details>
+        </Fold>
       ))}
       <ReportButton state={state} press={press.press} catalog={catalog} />
     </section>

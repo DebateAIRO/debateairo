@@ -150,10 +150,10 @@ async function mount(question = QUESTION): Promise<HTMLDivElement> {
 
 const buttons = (): HTMLButtonElement[] => [...host!.querySelectorAll("button")];
 const button = (name: string): HTMLButtonElement | undefined => buttons().find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const justButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4AskJust")!;
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const justButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4AskJust")!;
 const field = (): HTMLTextAreaElement => host!.querySelector("textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
 const consentOpen = (): boolean => document.querySelector('[data-dialog="sensitive-data-consent"]') !== null;
 const helpOpen = (): boolean => document.querySelector('[data-dialog="crisis-support"]') !== null;
 
@@ -194,10 +194,10 @@ async function key(init: KeyboardEventInit & { keyCode?: number }): Promise<bool
 }
 
 async function agree(): Promise<void> {
-  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] .policyPrimary')!);
+  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] [data-part="agree"]')!);
 }
 async function decline(): Promise<void> {
-  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] .sensitiveConsentDecline')!);
+  await click(document.querySelector<HTMLButtonElement>('[data-dialog="sensitive-data-consent"] [data-part="decline"]')!);
 }
 
 /** Next with the consent already given: step 2 opens. */
@@ -300,7 +300,7 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
     // The step-1 button, now gone from the page, read "Reading…" before step 2 took its place.
     expect(next.isConnected).toBe(false);
     expect(next.textContent).toBe("Reading…");
-    expect(document.activeElement).toBe(host!.querySelector(".v4AskReadTitle"));
+    expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
   });
 
   it("declined: step 1 stays with the line right under Next, nothing is read; Show it again reopens the window, and a yes opens step 2", async () => {
@@ -311,20 +311,21 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
     expect(field().value).toBe(QUESTION);
     expect(server.asked).toEqual([]);
     expect(server.lists).toEqual([]);
-    const line = page.querySelector(".v4AskDeclined")!;
+    const line = page.querySelector(".a4AskDeclined")!;
     expect(line.textContent).toContain(DECLINED);
     // ask-f8: the old bottom line is not on the ask page.
     expect(page.querySelector(".sensitiveConsentDeclined")).toBeNull();
     expect(document.body.textContent).not.toContain(OLD_DECLINED);
-    // Right after Next, before "Just answer it".
+    // Right under the design's one row of Next and "Just answer it" (10-ask.js Ask: the row stays whole).
     expect(nextButton().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(justButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(justButton().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nextButton().parentElement!.nextElementSibling).toBe(line.closest(".a4StartBar > *"));
     await click(button(CATALOG["v4.ask.consentShowAgain"]!)!);
     expect(consentOpen()).toBe(true);
     expect(server.consentReads).toBe(2);
     await agree();
     expect(onStepTwo()).toBe(true);
-    expect(document.activeElement).toBe(page.querySelector(".v4AskReadTitle"));
+    expect(document.activeElement).toBe(page.querySelector(".a4ReadAskedTitle"));
     expect(server.asked).toEqual([QUESTION]);
   });
 
@@ -333,7 +334,7 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
     await click(justButton());
     expect(consentOpen()).toBe(true);
     await decline();
-    expect(page.querySelector(".v4AskDeclined")?.textContent).toContain(DECLINED);
+    expect(page.querySelector(".a4AskDeclined")?.textContent).toContain(DECLINED);
     expect(page.querySelector(".sensitiveConsentDeclined")).toBeNull();
     expect(server.createDebate).not.toHaveBeenCalled();
   });
@@ -357,7 +358,7 @@ describe("the plan (ask-f2, read-f3)", () => {
     server.roomAnswer = down;
     await mount();
     expect(server.roomReads).toBe(2);
-    expect(host!.querySelector(".v4AskPublicNotice")?.textContent).toBe(NOTICE);
+    expect(host!.querySelector(".a4AskPublicNotice")?.textContent).toBe(NOTICE);
     expect(nextButton().textContent).toBe("Next");
     server.consent = "given";
     server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE", start_step: undefined }));
@@ -383,7 +384,7 @@ describe("the plan (ask-f2, read-f3)", () => {
     server.roomAnswer = down;
     await toStepTwo();
     // Task 76: step 2's Start is the start bar's, with the notice directly above it.
-    expect(host!.querySelector(".v4StartBar .v4AskPublicNotice")?.textContent).toBe(NOTICE);
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")?.textContent).toBe(NOTICE);
     server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE", start_step: undefined }));
     await click(button(CATALOG["v4.start.start"]!)!);
     await sent();
@@ -401,14 +402,14 @@ describe("the plan (ask-f2, read-f3)", () => {
     expect(nextButton().disabled).toBe(false);
     expect(justButton().textContent).toBe(JUST_ANSWER);
     expect(justButton().disabled).toBe(false);
-    expect(host!.querySelector(".v4AskPublicNotice")?.textContent).toBe(NOTICE);
+    expect(host!.querySelector(".a4AskPublicNotice")?.textContent).toBe(NOTICE);
   });
 
   it("a known Plus plan whose later read fails: no notice, no flag", async () => {
     server.roomAnswer = (read) => read === 1 ? Promise.resolve(room()) : down();
     await toStepTwo();
     expect(server.roomReads).toBeGreaterThan(1);
-    expect(host!.querySelector(".v4AskPublicNotice")).toBeNull();
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
     await click(button(CATALOG["v4.start.start"]!)!);
     await sent();
     expect(server.createDebate).toHaveBeenCalledTimes(1);
@@ -462,15 +463,15 @@ describe("the plan (ask-f2, read-f3)", () => {
 describe("the lines under Next (r2-4, chat-just-answer-it)", () => {
   it("the grey quota line on a fresh mount and again after Back; 'Just answer it' in the record's words", async () => {
     const page = await toStepTwo();
-    await click(page.querySelector<HTMLButtonElement>(".v4AskBack")!);
+    await click(page.querySelector<HTMLButtonElement>(".a4AskBack")!);
     expect(onStepTwo()).toBe(false);
-    expect(page.querySelector(".v4AskQuotaNote")?.textContent).toBe(QUOTA_LINE);
+    expect(page.querySelector(".a4AskQuotaNote")?.textContent).toBe(QUOTA_LINE);
     expect(justButton().textContent).toBe(JUST_ANSWER);
     await act(async () => root?.unmount());
     host?.remove();
     const fresh = await mount();
-    expect(fresh.querySelector(".v4AskQuotaNote")?.textContent).toBe(QUOTA_LINE);
-    expect(justButton().compareDocumentPosition(fresh.querySelector(".v4AskQuotaNote")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fresh.querySelector(".a4AskQuotaNote")?.textContent).toBe(QUOTA_LINE);
+    expect(justButton().compareDocumentPosition(fresh.querySelector(".a4AskQuotaNote")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("the quota used up: Next is greyed, and a forced press opens no step 2 and asks nothing", async () => {
@@ -498,7 +499,7 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
   it("typing into the step-2 box asks nothing again, however long it waits", async () => {
     await toStepTwo();
     vi.useFakeTimers();
-    const box = host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
+    const box = host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
     expect(box.value).toBe(QUESTION);
     await type(box, `${QUESTION}\n\nAlso the cost to households.`);
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
@@ -509,13 +510,13 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
 
   it("Back, the same words, Next: step 2 as it was, with no new call", async () => {
     const page = await toStepTwo();
-    const box = page.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
+    const box = page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
     await type(box, `${QUESTION}\n\nAlso the cost to households.`);
-    await click(page.querySelector<HTMLButtonElement>(".v4AskBack")!);
+    await click(page.querySelector<HTMLButtonElement>(".a4AskBack")!);
     expect(field().value).toBe(QUESTION);
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
-    expect(page.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!.value).toBe(`${QUESTION}\n\nAlso the cost to households.`);
+    expect(page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!.value).toBe(`${QUESTION}\n\nAlso the cost to households.`);
     expect(server.asked).toEqual([QUESTION]);
     expect(server.lists).toHaveLength(1);
   });
@@ -536,7 +537,7 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
     const held = heldClarify();
     const page = await toStepTwo();
     expect(server.asked).toEqual([QUESTION]);
-    await click(page.querySelector<HTMLButtonElement>(".v4AskBack")!);
+    await click(page.querySelector<HTMLButtonElement>(".a4AskBack")!);
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
     expect(server.asked).toEqual([QUESTION]);
@@ -549,7 +550,7 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
   it("the questions arrive while the person is back on step 1: Next with the same words shows them, with no new call", async () => {
     const held = heldClarify();
     const page = await toStepTwo();
-    await click(page.querySelector<HTMLButtonElement>(".v4AskBack")!);
+    await click(page.querySelector<HTMLButtonElement>(".a4AskBack")!);
     await act(async () => { held.give(AI); });
     await settle();
     await click(nextButton());
@@ -560,12 +561,12 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
 
   it("Back, changed words, Next: one clarifying call at once and one lists post, with the new line; a fresh box", async () => {
     const page = await toStepTwo();
-    await click(page.querySelector<HTMLButtonElement>(".v4AskBack")!);
+    await click(page.querySelector<HTMLButtonElement>(".a4AskBack")!);
     await type(field(), OTHER_QUESTION);
     await click(nextButton());
     expect(server.asked).toEqual([QUESTION, OTHER_QUESTION]);
     expect(server.lists.map((post) => post.question_line)).toEqual([QUESTION, OTHER_QUESTION]);
-    expect(page.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!.value).toBe(OTHER_QUESTION);
+    expect(page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!.value).toBe(OTHER_QUESTION);
   });
 });
 
@@ -670,7 +671,7 @@ describe("one line, never both, while one question already waits (read-f17)", ()
     expect(justButton().disabled).toBe(false);
     await click(justButton());
     await sent();
-    expect(page.querySelector(".v4AskRefusal")?.textContent).toBe(CATALOG["v4.askError.alreadyWaiting"]);
+    expect(page.querySelector(".a4AskRefusal")?.textContent).toBe(CATALOG["v4.askError.alreadyWaiting"]);
   });
 });
 
@@ -687,7 +688,7 @@ describe("a Start refused because an AI it needs is not available: V4's own plai
     await click(justButton());
     await sent();
     expect(server.createDebate).toHaveBeenCalledTimes(1);
-    expect(page.querySelector(".v4AskRefusal")?.textContent).toBe(CATALOG["v4.askError.aisBusy"]);
+    expect(page.querySelector(".a4AskRefusal")?.textContent).toBe(CATALOG["v4.askError.aisBusy"]);
     expect(page.textContent).not.toMatch(/coordinator|other plan/iu);
   });
 
@@ -699,7 +700,7 @@ describe("a Start refused because an AI it needs is not available: V4's own plai
     const page = await mount();
     await click(justButton());
     await sent();
-    expect(page.querySelector(".v4AskRefusal")?.textContent).toBe(CATALOG["v4.ask.failed"]);
+    expect(page.querySelector(".a4AskRefusal")?.textContent).toBe(CATALOG["v4.ask.failed"]);
     expect(page.textContent).not.toMatch(/coordinator|Free or Premium/iu);
   });
 });

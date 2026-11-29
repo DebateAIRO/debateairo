@@ -88,7 +88,7 @@ afterEach(async () => {
 describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", () => {
   it("shows the short story in the question's language in place of the summary paragraphs, its paths as rows", async () => {
     const container = await render(STORY);
-    const card = container.querySelector(".v4PubAnswer")!;
+    const card = container.querySelector("[data-public-answer]")!;
     const text = card.textContent ?? "";
     expect(text).toContain(STORY.headline);
     expect(text).toContain(STORY.summary);
@@ -99,7 +99,7 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     // Each path is a row, its words as the AIs wrote them, in the question's language.
     const rows = [...container.querySelectorAll("[data-public-path]")];
     expect(rows.map((row) => row.getAttribute("data-public-path"))).toEqual(["n-hybrid", "n-yes", "n-not-now"]);
-    expect(rows[0]!.querySelector(".v4PubRowTitle")!.getAttribute("lang")).toBe("ro");
+    expect(rows[0]!.querySelector(".pd-pathH .q")!.getAttribute("lang")).toBe("ro");
     expect(rows[0]!.textContent).toContain("Mutare treptată, cu lucru hibrid");
     // What would change the answer is an open question under the question itself, in the question's words.
     expect(text).toContain("Răspunsul s-ar schimba dacă angajatorul refuză lucrul hibrid.");
@@ -114,13 +114,14 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
       expect(text).not.toContain(publicEnglish[`public.story.fate.${fate}` as keyof typeof publicEnglish]);
     }
     const fell = container.querySelector('[data-public-path="n-not-now"]')!;
-    expect(fell.querySelector(".v4MapTrust")!.textContent).toBe("Didn't hold");
-    expect(container.querySelector('[data-public-path="n-hybrid"] .v4MapTrust')).toBeNull();
+    // The redesign: the path card's one trust word (kit.trustWord).
+    expect(fell.querySelector(".tw")!.textContent).toBe("Didn't hold");
+    expect(container.querySelector('[data-public-path="n-hybrid"] .tw')).toBeNull();
   });
 
   it("shows the storyteller's confidence sentence, never the generic confidence words", async () => {
     const container = await render(STORY);
-    expect(container.querySelector(".v4PubAnswer")!.textContent).toContain(STORY.confidence);
+    expect(container.querySelector("[data-public-answer]")!.textContent).toContain(STORY.confidence);
     expect(container.querySelector(".publicThresholdLabel")).toBeNull();
     expect(container.textContent).not.toMatch(/confidence ·/u);
   });
@@ -141,7 +142,7 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
 
   it("falls back to today's summary paragraphs for a snapshot without a story, with no label and no confidence words", async () => {
     const container = await render(undefined);
-    const text = container.querySelector(".v4PubAnswer")?.textContent ?? "";
+    const text = container.querySelector("[data-public-answer]")?.textContent ?? "";
     expect(text).toContain("The old two-paragraph summary.");
     expect(container.querySelector("[data-public-story]")).toBeNull();
     expect(container.querySelectorAll("[data-public-path]")).toHaveLength(0);
@@ -175,7 +176,7 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     const note = withNote.querySelector("[data-public-note]")!;
     expect(note.textContent).toContain(ro("public.story.noteTitle"));
     expect(note.textContent).toContain("Chiria poate fi mai mică într-un cartier mai ieftin.");
-    expect(note.querySelector(".v4PubWorthTitle")!.getAttribute("lang")).toBe("ro");
+    expect(note.querySelector(".b")!.getAttribute("lang")).toBe("ro");
     expect(withNote.querySelector("[data-public-reservation]")).toBeNull();
     expect(withNote.textContent).not.toContain(ro("public.story.reservation"));
     await act(async () => root!.unmount());
@@ -210,7 +211,7 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
 
   it("prints model text literally, never as markup", async () => {
     const container = await render({ ...STORY, headline: "<script>alert(\"story\")</script>" });
-    expect(container.querySelector("[data-public-story] .v4AnswerHeadline")?.textContent).toBe("<script>alert(\"story\")</script>");
+    expect(container.querySelector("[data-public-story] .pd-ansH")?.textContent).toBe("<script>alert(\"story\")</script>");
     expect(container.querySelector("script")).toBeNull();
   });
 });

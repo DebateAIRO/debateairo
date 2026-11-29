@@ -1,6 +1,5 @@
 {
   "public.export.filename": "public-debate-{publicRef}.json",
-  "public.header.summary": "Δημόσια αντιπαράθεση · από {author} · δημοσιεύτηκε στις {date}",
   "public.badges.heading": "Σήματα",
   "public.residualObjections.heading": "Υπολειπόμενες αντιρρήσεις",
   "public.overview.verdictUnavailable": "Η ΕΤΥΜΗΓΟΡΙΑ ΔΕΝ ΕΙΝΑΙ ΔΙΑΘΕΣΙΜΗ",
@@ -303,5 +302,6 @@
   "public.moderation.place.SNAPSHOT": "Στην ίδια την αντιπαράθεση, στο σημείο {pointer}",
   "public.moderation.place.UPDATE": "Σε μια συνεισφορά, στο σημείο {pointer}",
   "public.moderation.place.REPORT": "Σε μια αναφορά, στο σημείο {pointer}",
-  "public.moderation.routes": "Για να αμφισβητήσετε αυτή την απόφαση, απαντήστε στο email μας ή γράψτε στο office@dezbatere.ro εντός έξι μηνών: θα την εξετάσει ένας άνθρωπος που δεν συμμετείχε σε αυτήν. Μπορείτε επίσης να απευθυνθείτε σε πιστοποιημένο όργανο εξωδικαστικής επίλυσης διαφορών ή σε δικαστήριο."
+  "public.moderation.routes": "Για να αμφισβητήσετε αυτή την απόφαση, απαντήστε στο email μας ή γράψτε στο office@dezbatere.ro εντός έξι μηνών: θα την εξετάσει ένας άνθρωπος που δεν συμμετείχε σε αυτήν. Μπορείτε επίσης να απευθυνθείτε σε πιστοποιημένο όργανο εξωδικαστικής επίλυσης διαφορών ή σε δικαστήριο.",
+  "public.header.byline": "Δημόσια αντιπαράθεση, από {author}, δημοσιεύτηκε στις {date}"
 }

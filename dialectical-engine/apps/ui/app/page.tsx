@@ -12,6 +12,7 @@ import { RemovalNoticeTake } from "@/components/CheckRemovalNotice";
 import { SynthesisHoldRefresher } from "@/components/SynthesisHoldRefresher";
 import { LandingPage } from "@/components/landing/LandingPage";
 import type { LandingPlanCards } from "@/components/landing/LandingPricing";
+import { topDebates } from "@/components/landing/cards";
 import type { PricingPlan } from "@/components/billing/PricingCards";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { ContractHttpError } from "@debateai/contract";
@@ -27,6 +28,13 @@ import { formatMoney, pricedTax, type PricedTax } from "@/lib/billing/format";
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
+import { I } from "@/components/ui/kit";
+
+const WarnIcon = I.warn;
+const GlobeIcon = I.globe;
+
+/** The words the library's cards share with the V4 pages (v4 catalogue), handed to the lists. */
+const LIST_CARD_KEYS: ReadonlySet<string> = new Set(["v4.phone.openMap", "v4.publicMark.seePage", "v4.wait.leave"]);
 
 export const dynamic = "force-dynamic";
 
@@ -46,12 +54,6 @@ function single(value: string | string[] | undefined): string | undefined {
 /** As on the pricing page: an answer without a place (only a hand-made one) is priced nowhere, so it shows no price. */
 const NO_PLACE: BillingPlansPlace = Object.freeze({ country: null, postal_code: null, status: "TAX_UNAVAILABLE" });
 
-/** The only billing keys the landing's place form prints: it is a client component, so its catalogue ships to the browser. */
-const PLACE_FORM_KEYS: ReadonlySet<string> = new Set([
-  "billing.checkout.country", "billing.checkout.postalCode", "billing.checkout.postalCodeInvalid",
-  "billing.pricing.showPrices"
-]);
-
 function pickMessages(catalog: MessageCatalog, keep: (key: string) => boolean): MessageCatalog {
   return Object.freeze(Object.fromEntries(Object.entries(catalog).filter(([key]) => keep(key))));
 }
@@ -61,9 +63,9 @@ function pickMessages(catalog: MessageCatalog, keep: (key: string) => boolean): 
  * in it, Terms §12; with no priced place, no price at all), and whether billing is on for the footer. Only the route's
  * 404 means off (local mode, or hosted before the switch), exactly as billingIsOn() decides. The same answer says
  * whether card payments run on NETOPIA's sandbox: then the price line carries the test-mode note, which goes away by
- * itself once the server is switched to live payments. The same answer also fills the plan cards above the closing CTA,
- * for the connection's country or, once the visitor chose one in the cards' place form, for that place (`params`).
- * The cards show our price and the tax apart; the sentence names only the total, so it reads plainly in every language.
+ * itself once the server is switched to live payments. The same answer also fills the landing's plans, for the
+ * connection's country or, once the visitor chose one in the plans' place form, for that place (`params`).
+ * The plans show our price and the tax apart; the sentence names only the total, so it reads plainly in every language.
  */
 async function landingPlans(locale: string, headerStore: Headers, params: PlaceParams = {}): Promise<LandingPlans> {
   const footer = (billingOn: boolean): SiteFooterBilling =>
@@ -88,20 +90,15 @@ async function landingPlans(locale: string, headerStore: Headers, params: PlaceP
     const billingCatalog = await loadNamespace(locale, "billing");
     const testModeNote = answer.environment === "sandbox" ? t(billingCatalog, "billing.testMode.notice") : null;
     const place = answer.place ?? NO_PLACE;
-    // The place form shows only while the cards ask for a place, or to correct one chosen here; a visitor priced by
-    // their connection changes the place on the pricing page.
-    const placeForm = place.status === "PRICED" && !chosen ? null : Object.freeze({
-      catalog: pickMessages(billingCatalog, (key) => PLACE_FORM_KEYS.has(key)),
-      regionCatalog: pickMessages(await loadNamespace(locale, "auth"), (key) => key.startsWith("auth.region.")),
-      typedPostalCode: postalCode
-    });
     return Object.freeze({
       lowestPaidPrice: lowest === undefined ? null : formatMoney(locale, lowest, answer.currency),
       tax: paid.length === 0 ? "UNPRICED" : tax, footer: footer(true), testModeNote,
       cards: Object.freeze({
         catalog: billingCatalog, locale, currency: answer.currency, place,
         tax: answer.place == null ? null : answer.tax ?? null,
-        plans: answer.plans.filter((plan): plan is PricingPlan => isBillingPlanId(plan.plan_id)), placeForm
+        plans: answer.plans.filter((plan): plan is PricingPlan => isBillingPlanId(plan.plan_id)),
+        // The postal code as typed, given back to the place form when it did not fit.
+        typedPostalCode: postalCode
       })
     });
   } catch (failure) {
@@ -111,6 +108,31 @@ async function landingPlans(locale: string, headerStore: Headers, params: PlaceP
     });
   }
 }
+
+/**
+ * The landing's closing list: the five public debates readers upvoted most, from the public list the library's second
+ * tab reads, read the same way and without a session (cards.ts topDebates ranks it). A failed read shows no list.
+ */
+async function landingTop(headerStore: Headers): Promise<ReturnType<typeof topDebates>> {
+  try {
+    const client = createServerContractClient(
+      fetch, undefined, headerStore.get("user-agent") ?? undefined, readTrustedClientIp(headerStore)
+    );
+    return topDebates((await client.readPublicDebates(50, 0)).items);
+  } catch {
+    return [];
+  }
+}
+
+/** The landing's words: home and chrome, the map's own words (v4) its hero shows, and the plans section's (billing). */
+const LANDING_KEYS: readonly string[] = [
+  "v4.trust.", "v4.map.col", "v4.map.openKind.", "v4.map.starHint", "v4.map.legendStar", "v4.ground.open", "v4.paths.",
+  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "billing.pricing."
+];
+const landingCatalog = (catalog: MessageCatalog, ...more: MessageCatalog[]): MessageCatalog => Object.freeze({
+  ...Object.assign({}, ...more.map((words) => pickMessages(words, (key) => LANDING_KEYS.some((prefix) => key.startsWith(prefix))))),
+  ...catalog
+});
 
 export default async function HomePage({
   searchParams = Promise.resolve({})
@@ -133,10 +155,13 @@ export default async function HomePage({
   ]);
   const catalog = Object.freeze({ ...homeCatalog, ...chromeCatalog });
   if (token === null) {
-    const plans = await landingPlans(locale, await headers(), await searchParams);
+    const [plans, top, v4Catalog, billingCatalog] = await Promise.all([
+      landingPlans(locale, await headers(), await searchParams), landingTop(await headers()),
+      loadNamespace(locale, "v4"), loadNamespace(locale, "billing")
+    ]);
     return <><LandingPage
-      catalog={catalog} lowestPaidPrice={plans.lowestPaidPrice} tax={plans.tax} footerBilling={plans.footer}
-      testModeNote={plans.testModeNote} plans={plans.cards}
+      catalog={landingCatalog(catalog, v4Catalog, billingCatalog)} locale={locale} lowestPaidPrice={plans.lowestPaidPrice} tax={plans.tax}
+      footerBilling={plans.footer} testModeNote={plans.testModeNote} plans={plans.cards} top={top}
     /><SupportWidget /></>;
   }
   const requestedTab = (await searchParams).tab;
@@ -226,84 +251,76 @@ export default async function HomePage({
   // test and dropped the change.
   const count = tab === "yours" ? debates.length : published.items.length;
 
-  // The list wrappers carry `recentList` beside `libList`. `recentList` is the
-  // name the T3-C2 slice used and the one t3-library still selects on; the
-  // 690ebe14 merge discarded it with the rest of that side. The two rules are
-  // identical (globals.css:2325 and :6765), so carrying both recovers the
-  // dropped name with no visual change.
+  // The redesign (build/app/screens/20-lists-report.js, Library, LibraryPublic, LibraryEmpty; 28 Nov 2026): what the page asks
+  // on one side, the box that takes the question on the other, then the two tabs and the list as living cards. The few words
+  // the cards share with the V4 pages ("Open the map", "See its page", "You can leave this page. It keeps going.") are read
+  // from that catalogue, so they are the same words everywhere.
+  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key));
 
   const home = (
-    <div className="screen scroll libScreen">
-      <div className="libInner">
-        <p className="libEyebrow">{t(catalog, "home.reasoningInstrument")}</p>
-        <h1 className="libTitle">{t(catalog, "home.title")}</h1>
-        <p className="libLede">
-          {t(catalog, "home.lede")}
-        </p>
-
-        {error ? (
-          <div className="error" style={{ marginTop: 18 }}>
-            <p>{error}</p>
-            <div className="formActions">
-              <Link className="btn" href="/login">{t(catalog, token === null ? "home.logIn" : "home.signInAgain")}</Link>
-              {token === null ? (
-                <Link className="btn btnDark" href="/sign-up">{t(catalog, "home.createAccount")}</Link>
-              ) : null}
+    <div className="main lb-page">
+      <div className="lb-top">
+        <div className="pageHead">
+          <h1 className="h-page">{t(catalog, "home.title")}</h1>
+          <p className="lead">{t(catalog, "home.lede")}</p>
+        </div>
+        <div className="lb-ask">
+          {error ? (
+            <div className="note bad lb-err">
+              <WarnIcon />
+              <div>
+                <p className="t2">{error}</p>
+                <div className="row g8" style={{ marginTop: 10 }}>
+                  <Link className="btn sm" href="/login">{t(catalog, token === null ? "home.logIn" : "home.signInAgain")}</Link>
+                  {token === null ? (
+                    <Link className="btn out sm" href="/sign-up">{t(catalog, "home.createAccount")}</Link>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          </div>
-        ) : null}
-
-        {/* The composer is the workspace and renders only for a confirmed
-            session; an unconfirmed one gets the notice above instead. */}
-        {sessionConfirmed ? (
-          <section data-support-primary-control id="start-a-debate" aria-label={t(catalog, "home.startDebateLabel")}>
+          ) : null}
+          {/* The composer is the workspace and renders only for a confirmed session; an unconfirmed one gets the notice
+              above instead. It is the region named "Start a debate" (the support widget finds it). */}
+          {sessionConfirmed ? (
             <LibraryComposer catalog={catalog} newDebateCatalog={newDebateCatalog} roomCatalog={roomCatalog} locale={locale} crisisCountryHint={crisisCountryHint} />
-          </section>
-        ) : null}
+          ) : null}
+          <AiNotice catalog={catalog} />
+        </div>
+      </div>
 
-        <div className="libAiDisclosure"><AiNotice catalog={catalog} /></div>
-
-        <div className="libTabs sectionHead" aria-label={t(catalog, "chrome.debateLibrary")}>
-          <Link
-            aria-current={tab === "yours" ? "page" : undefined}
-            href="/?tab=yours"
-            className="libTab"
-          >
+      <div className="lb-bar">
+        <div className="tabs" aria-label={t(catalog, "chrome.debateLibrary")}>
+          <Link aria-current={tab === "yours" ? "page" : undefined} href="/?tab=yours" className={tab === "yours" ? "tab on" : "tab"}>
             {t(catalog, "home.yourDebates")}
           </Link>
-          <Link
-            aria-current={tab === "public" ? "page" : undefined}
-            href="/?tab=public"
-            className="libTab"
-          >
+          <Link aria-current={tab === "public" ? "page" : undefined} href="/?tab=public" className={tab === "public" ? "tab on" : "tab"}>
             {t(catalog, "home.publicDebates")}
           </Link>
-          <span className="libCount count">{t(catalog, "home.total", { count })}</span>
         </div>
-
-        {tab === "yours" ? (
-          sessionConfirmed ? (
-            <div className="libList recentList">
-              <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
-              <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale}
-                checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} composeCatalog={composeCatalog} />
-            </div>
-          ) : (
-            <p className="tabEmptyHint">{t(catalog, "home.signInHint")}</p>
-          )
-        ) : (
-          <>
-            {publishedError ? <div className="error">{publishedError}</div> : null}
-            <div className="libList recentList">
-              <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale} composeCatalog={composeCatalog}
-                votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
-            </div>
-            <p className="libPublicNote">
-              {t(catalog, "home.publicIndexingNotice")}
-            </p>
-          </>
-        )}
+        <span className="sm mut" data-library-count="">{t(catalog, "home.totalCount", { count })}</span>
       </div>
+
+      {tab === "yours" ? (
+        sessionConfirmed ? (
+          <>
+            <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
+            <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
+              checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} composeCatalog={composeCatalog} />
+          </>
+        ) : (
+          <p className="t2">{t(catalog, "home.signInHint")}</p>
+        )
+      ) : (
+        <>
+          {publishedError ? <div className="note bad lb-err"><WarnIcon /><div><p className="t2">{publishedError}</p></div></div> : null}
+          <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale} composeCatalog={composeCatalog}
+            cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
+          <div className="note tell lb-under">
+            <GlobeIcon />
+            <div><p className="t2">{t(catalog, "home.publicIndexingNotice")}</p></div>
+          </div>
+        </>
+      )}
       {/* S01-R39: the notice is taken from the browser, which sends the CSRF pair a signed-in POST needs. */}
       {sessionConfirmed && tab === "yours"
         ? <RemovalNoticeTake catalog={catalog} locale={locale} countryHint={crisisCountryHint} /> : null}

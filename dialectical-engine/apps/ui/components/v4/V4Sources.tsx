@@ -1,4 +1,8 @@
+"use client";
+
+import { useId, useState, type ReactNode } from "react";
 import { cutQuoteAtWordEdge, type WebOtherPage, type WebResearched, type WebSearchStatus, type WebSource } from "@debateai/contract";
+import { I } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { V4WebNote } from "@/lib/v4/types";
 
@@ -15,7 +19,54 @@ import type { V4WebNote } from "@/lib/v4/types";
  * The quote and the page title are the page's own words; reader 1's line and the planner's reason are AI text (marked).
  * W4-4: "Add to researched" is offered only where the map passes `onAddResearched`: never on Free, on the report or when new starts wait.
  * Nothing here fetches or stores anything.
+ * The redesign (28 Nov 2026, build/app/screens/12-map.js): a point's sources are the design's inline fold (`.mp-inl`, a line
+ * of underlined words and a chevron); each page is its title as a link and "site, date" under it. PanelFold is the design's
+ * fold (kit.fold) with the hooks the map's parts and tests find it by.
  */
+
+/** " · " joins the parts of some catalogue lines; the design shows no middle dot, so the parts are shown apart. */
+export function dotParts(text: string): readonly string[] {
+  return text.split(/\s+·\s+/u).map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
+/**
+ * The design's fold (kit.fold): a heading that opens what is under it. `inline` draws it as a line of underlined words
+ * (`.mp-inl`, "sm" for the small one). Controlled when `open` and `onToggle` are given; otherwise it keeps its own state.
+ */
+export function PanelFold(props: Readonly<{
+  head: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onToggle?: (next: boolean) => void;
+  /** Classes on the fold itself (hooks). */
+  className?: string;
+  /** Classes on its heading button (hooks). */
+  headClassName?: string;
+  /** Drawn as a line of words: "" (16 px) or "sm". Absent: the design's full-width fold. */
+  inline?: "" | "sm";
+}>) {
+  const [own, setOwn] = useState(props.defaultOpen === true);
+  const open = props.open ?? own;
+  const id = useId();
+  const toggle = (): void => {
+    const next = !open;
+    if (props.open === undefined) setOwn(next);
+    props.onToggle?.(next);
+  };
+  const fold = (
+    <div className={`fold${open ? " open" : ""}${props.className === undefined ? "" : ` ${props.className}`}`}>
+      <button type="button" className={`foldH${props.headClassName === undefined ? "" : ` ${props.headClassName}`}`} aria-expanded={open}
+        aria-controls={id} onClick={toggle}>
+        <span>{props.head}</span><I.chev />
+      </button>
+      <div className="foldB" id={id}>
+        <div>{props.inline === undefined ? props.children : <div className="mp-inB">{props.children}</div>}</div>
+      </div>
+    </div>
+  );
+  return props.inline === undefined ? fold : <div className={`mp-inl${props.inline === "sm" ? " sm" : ""}`}>{fold}</div>;
+}
 
 /** A note's catalogue key. */
 const NOTE_KEYS: Readonly<Record<V4WebNote, string>> = Object.freeze({
@@ -27,7 +78,7 @@ const NOTE_KEYS: Readonly<Record<V4WebNote, string>> = Object.freeze({
 /** The debate's one web note (Free, a failed search, the web switched off), or nothing. */
 export function V4WebNoteLine(props: Readonly<{ note: V4WebNote | null | undefined; catalog: MessageCatalog; className?: string }>) {
   if (props.note === null || props.note === undefined) return null;
-  return <p className={`v4WebNote${props.className === undefined ? "" : ` ${props.className}`}`}>{t(props.catalog, NOTE_KEYS[props.note])}</p>;
+  return <p className={`sm t2 m4WebNote${props.className === undefined ? "" : ` ${props.className}`}`}>{t(props.catalog, NOTE_KEYS[props.note])}</p>;
 }
 
 /** A sign the planner's reason can never contain, so the sentence splits around it and the reason alone is marked AI text. */
@@ -36,7 +87,7 @@ const REASON_SLOT = "⁣⁣";
 /** One path's search note: why it was not looked up, that the search failed, Free, or switched off; nothing if it searched. */
 export function V4SearchNote(props: Readonly<{ search: WebSearchStatus; catalog: MessageCatalog; className?: string }>) {
   const { search, catalog } = props;
-  const className = `v4WebNote${props.className === undefined ? "" : ` ${props.className}`}`;
+  const className = `sm t2 m4WebNote${props.className === undefined ? "" : ` ${props.className}`}`;
   if (search.status === "SEARCHED") return null;
   if (search.status === "NO_SEARCH_PLANNED") {
     const reason = search.reason?.trim() ?? "";
@@ -62,28 +113,34 @@ type PageLike = Readonly<Pick<WebSource, "title" | "site" | "link" | "read_depth
 function Explanation(props: Readonly<{ page: PageLike }>) {
   const explanation = props.page.explanation;
   if (explanation === null) return null;
-  return <p className="v4SourceWhy" data-ai-generated="true" lang={explanation.language}>{explanation.text}</p>;
+  return <p className="t2 m4SourceWhy" data-ai-generated="true" lang={explanation.language}>{explanation.text}</p>;
 }
 
-/** The link (the page's title, else its site) and the site; a new tab, and no referrer is sent. */
+/**
+ * The link (the page's title, else its site), then "site, date" under it (the design's two lines); a new tab, and no
+ * referrer is sent.
+ */
 function PageLine(props: Readonly<{ page: PageLike; date?: string | null; locale: string }>) {
   const { page } = props;
   const title = page.title?.trim() ?? "";
+  const dated = props.date !== undefined && props.date !== null;
   return (
-    <p className="v4SourceMeta">
-      <a className="v4Link v4SourceLink" href={page.link} target="_blank" rel="noopener noreferrer nofollow">
-        {title.length > 0 ? title : page.site}
-      </a>
-      <span className="v4SourceSite">{page.site}</span>
-      {props.date !== undefined && props.date !== null
-        ? <time className="v4SourceDate" dateTime={props.date}>{pageDate(props.locale, props.date)}</time>
-        : null}
-    </p>
+    <div className="mp-pMeta m4SourceMeta">
+      <p>
+        <a className="link m4Link m4SourceLink" href={page.link} target="_blank" rel="noopener noreferrer nofollow">
+          {title.length > 0 ? title : page.site}
+        </a>
+      </p>
+      <p className="mut">
+        <span className="m4SourceSite">{page.site}</span>
+        {dated ? <>, <time className="m4SourceDate" dateTime={props.date!}>{pageDate(props.locale, props.date!)}</time></> : null}
+      </p>
+    </div>
   );
 }
 
 function PreviewOnly(props: Readonly<{ page: PageLike; catalog: MessageCatalog }>) {
-  return props.page.read_depth === "WHOLE" ? null : <p className="v4SourceFlag">{t(props.catalog, "v4.web.previewOnly")}</p>;
+  return props.page.read_depth === "WHOLE" ? null : <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.previewOnly")}</p>;
 }
 
 /** The sources under one point: reader 1's line, the quote (at most 120 characters), the link and site, then marks. */
@@ -91,16 +148,16 @@ export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | u
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
-    <ul className="v4Sources">
+    <ul className="mp-pSrcs m4Sources">
       {sources.map((source) => (
-        <li key={source.extract_id} className="v4Source">
+        <li key={source.extract_id} className="mp-pSrc m4Source">
           <Explanation page={source} />
-          <blockquote className="v4SourceQuote" cite={source.link}>
+          <blockquote className="mp-pQuote m4SourceQuote" cite={source.link}>
             <p>{cutQuoteAtWordEdge(source.quote)}</p>
           </blockquote>
           <PageLine page={source} date={source.published_on} locale={props.locale} />
           <PreviewOnly page={source} catalog={props.catalog} />
-          {source.fewer_readers === true ? <p className="v4SourceFlag">{t(props.catalog, "v4.web.fewerReaders")}</p> : null}
+          {source.fewer_readers === true ? <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.fewerReaders")}</p> : null}
         </li>
       ))}
     </ul>
@@ -131,10 +188,9 @@ export function V4SourcesFold(props: Readonly<{ sources: readonly WebSource[] | 
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
-    <details className="v4SourcesFold">
-      <summary className="v4SourcesFoldLine">{sourcesLine(sources, props.catalog, props.locale)}</summary>
+    <PanelFold inline="sm" className="m4SourcesFold" headClassName="m4SourcesFoldLine" head={sourcesLine(sources, props.catalog, props.locale)}>
       <V4SourceList sources={sources} catalog={props.catalog} locale={props.locale} />
-    </details>
+    </PanelFold>
   );
 }
 
@@ -142,8 +198,8 @@ export function V4SourcesFold(props: Readonly<{ sources: readonly WebSource[] | 
 function ResearchedLine(props: Readonly<{ researched: WebResearched; catalog: MessageCatalog; locale: string }>) {
   const { researched } = props;
   return (
-    <div className="v4OtherPageOutcome" role={researched.state === "READING" ? "status" : undefined}>
-      <p className="v4SourceFlag">{t(props.catalog, `v4.web.researched.${researched.state}`)}</p>
+    <div className="stack g8 m4OtherPageOutcome" role={researched.state === "READING" ? "status" : undefined}>
+      <p className="sm mut m4SourceFlag">{t(props.catalog, `v4.web.researched.${researched.state}`)}</p>
       {researched.state === "ADDS" ? <V4SourceList sources={researched.sources} catalog={props.catalog} locale={props.locale} /> : null}
     </div>
   );
@@ -154,13 +210,13 @@ function AddResearched(props: Readonly<{ page: string; press: V4ResearchedPress 
   const { press, catalog } = props;
   const onAdd = props.onAdd;
   if (press === "READING") return <ResearchedLine researched={{ state: "READING" }} catalog={catalog} locale={props.locale} />;
-  if (press === "WAITS_FOR_RESET") return <p className="v4SourceFlag">{t(catalog, "v4.web.researched.waitsForReset")}</p>;
+  if (press === "WAITS_FOR_RESET") return <p className="sm mut m4SourceFlag">{t(catalog, "v4.web.researched.waitsForReset")}</p>;
   if (onAdd === undefined) return null;
   const adding = press === "ADDING";
   return (
     <>
-      {press === "TRY_AGAIN" ? <p className="v4SourceFlag" role="alert">{t(catalog, "v4.web.researched.tryAgain")}</p> : null}
-      <button type="button" className="v4Btn v4OtherPageAdd" disabled={adding} aria-busy={adding} onClick={() => onAdd(props.page)}>
+      {press === "TRY_AGAIN" ? <p className="err m4SourceFlag" role="alert"><I.warn /><span>{t(catalog, "v4.web.researched.tryAgain")}</span></p> : null}
+      <button type="button" className="btn out sm m4Btn m4OtherPageAdd" disabled={adding} aria-busy={adding} onClick={() => onAdd(props.page)}>
         {t(catalog, adding ? "v4.web.researched.ADDING" : "v4.web.addResearched")}
       </button>
     </>
@@ -195,16 +251,16 @@ export function V4OtherPages(props: Readonly<{
   if (pages.length === 0) return null;
   const onAdd = props.onAddResearched;
   return (
-    <div className="v4OtherPages">
+    <div className="stack g12 m4OtherPages">
       {props.heading === false
         ? null
-        : <h4 className={props.headingClassName ?? "v4PanelSmallHead"}>{t(catalog, "v4.web.otherPages")}</h4>}
+        : <h4 className={props.headingClassName ?? "sm b m4PanelSmallHead"}>{t(catalog, "v4.web.otherPages")}</h4>}
       {props.actions && onAdd !== undefined && pages.some((page) => page.researched === undefined)
-        ? <p className="v4PanelHint v4Muted">{t(catalog, "v4.web.addResearchedHint")}</p>
+        ? <p className="sm t2 m4PanelHint">{t(catalog, "v4.web.addResearchedHint")}</p>
         : null}
-      <ul className="v4Sources">
+      <ul className="mp-pSrcs m4Sources">
         {pages.map((page) => (
-          <li key={page.page_ref} className="v4Source v4OtherPage">
+          <li key={page.page_ref} className="mp-pSrc m4Source m4OtherPage">
             <PageLine page={page} locale={props.locale} />
             <Explanation page={page} />
             <PreviewOnly page={page} catalog={catalog} />

@@ -1,0 +1,268 @@
+/* The design code of build/app/screens/18-public-help.js, copied exactly and merged into one sheet: the public debate page (pdCss), the pages that say one thing (msgCss), help (hpCss), the help widget (hwCss), the help numbers under a refusal (cnCss; the plans group renames its own .cn- to .pcn-, so .cn- is this module's) and the under-18 refusal (agCss). The canvas-only sizing of an artboard ([data-app-root]{min-height:1140px}) is left out. What the app adds that the design does not draw is at the end. */
+/* ---- the public debate page ---- */
+.pd-wrap{display:flex;flex-direction:column;gap:44px}
+.pd-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 40px;align-items:end}
+.pd-title{max-width:22em}
+.pd-by{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.pd-byW{display:flex;align-items:center;gap:10px;min-width:0}
+.pd-by .tag{box-shadow:inset 0 0 0 1px var(--line)}
+.pd-acts{display:flex;flex-wrap:wrap;gap:8px}
+.pd-ans{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px 64px;padding:36px 40px}
+.pd-ansL{display:flex;flex-direction:column;gap:16px;min-width:0}
+.pd-ansH{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.14;font-weight:600;letter-spacing:-.01em;color:var(--slab-ink);text-wrap:balance}
+.pd-ansR{display:flex;flex-direction:column;gap:18px;min-width:0;padding-top:34px}
+.pd-ans .aiBadge{background:var(--slab-line);color:var(--slab-ink)}
+.pd-ans .key{color:var(--slab-2)}
+.pd-first{display:flex;flex-direction:column;gap:10px;padding-left:16px;border-left:2px solid var(--slab-line)}
+/* a small fold: one underlined line that opens what is under it */
+.pd-mini,.pd-mini:last-child{border:0}
+.pd-mini > .foldH{display:inline-flex;justify-content:flex-start;gap:6px;width:auto;padding:0;color:inherit}
+.pd-miniS > .foldH{font-size:.875rem;line-height:1.45}
+.pd-mini > .foldH > span{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;transition:text-decoration-thickness .2s var(--ease)}
+.pd-mini > .foldH:hover > span,.pd-mini > .foldH.is-hot > span{text-decoration-thickness:2px}
+.pd-mini > .foldH > svg{width:14px;height:14px;color:currentColor}
+.pd-mini.open > .foldB > *{padding-top:12px;padding-bottom:0}
+.pd-more{display:flex;flex-direction:column;gap:20px}
+.pd-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+/* the two sides, each on its own tint: inside a debate blue is For and orange is Against */
+.pd-side{display:flex;flex-direction:column;gap:4px;min-width:0;padding:14px 18px 16px;border-radius:14px;color:var(--ink)}
+.pd-side.pro{background:var(--pro-bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pro) 24%,transparent)}
+.pd-side.con{background:var(--con-bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--con) 26%,transparent)}
+.pd-open{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 48px}
+.pd-star{color:var(--cta)}
+.pd-secH{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+/* a path: a living card. Its whole face is the button that opens it; its round mark points down, and up once open */
+.pd-paths{display:flex;flex-direction:column;gap:12px}
+.pd-path{flex-direction:row;align-items:center;gap:10px 20px}
+.pd-path > h3{flex:1 1 0;min-width:0}
+.card button.pd-pathH{position:static;display:block;width:100%;padding:0;border:0;background:none;text-align:left;color:inherit}
+.pd-pathH::after{content:"";position:absolute;inset:0;border-radius:20px}
+.pd-pathH:focus-visible{outline:none}
+.pd-pathH:focus-visible::after{outline:2px solid var(--pro);outline-offset:3px}
+.pd-pathM{display:flex;align-items:center;gap:14px;flex:none}
+.pd-pathM .mix{width:140px}
+.pd-path > .cardMore,.pd-mark{flex:none}
+.pd-path:focus-within .pd-mark{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.pd-path:is(:hover,:focus-within,.is-hot) .pd-mark svg{transform:translateY(2px)}
+.pd-path.open .pd-mark svg{transform:rotate(180deg)}
+.pd-path.open:is(:hover,:focus-within,.is-hot) .pd-mark svg{transform:translateY(-2px) rotate(180deg)}
+/* the open path: its card heads a well, and what was found lies in the well, so a source card is never a box in a box */
+.pd-opened{gap:0}
+.pd-body{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px 64px;padding:24px 23px 28px}
+.pd-col{display:flex;flex-direction:column;gap:28px;min-width:0}
+.pd-blk{display:flex;flex-direction:column;gap:14px;min-width:0}
+.pd-line{font-size:1.125rem;line-height:1.5;color:var(--ink);max-width:60ch}
+.pd-body .fold{border-color:var(--line-strong)}
+/* a fold cuts off what is in it while it opens; this keeps room for a source card's lift and shadow */
+.pd-found .foldB > *{margin-inline:-24px;padding-inline:24px}
+.pd-found .pd-mini.open > .foldB > *{padding-bottom:24px;margin-bottom:-14px}
+.pd-pt{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pd-pt + .pd-pt{margin-top:18px}
+/* a source: a small living card that is one link to the page */
+.card.tight.pd-srcC{gap:4px;max-width:480px}
+.cards > .card.tight.pd-srcC{max-width:none}
+.pd-srcC q{quotes:"“" "”"}
+.pd-srcTop{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.pd-srcTop > p{min-width:0;overflow-wrap:anywhere}
+/* the way in for a reader who is not signed in: a quiet card with a grey mark (inside a debate nothing else is coloured) */
+.pd-out{align-self:flex-start;align-items:center;padding-right:20px}
+.pd-outT{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+.pd-none{align-self:flex-start;align-items:center;padding-right:20px}
+.pd-plain{padding:0;border:0;background:none}
+.pd-note{display:flex;flex-direction:column;gap:8px;padding-left:16px;border-left:2px solid var(--line-strong);max-width:60ch}
+.pd-dig{display:flex;flex-direction:column;gap:18px;padding:20px;border:1px solid var(--line);border-radius:20px;background:var(--surface);box-shadow:var(--depth)}
+.pd-digH{display:flex;align-items:flex-start;gap:12px}
+.pd-repH{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+.pd-dig .textarea{min-height:72px}
+/* a suggestion is pressed in and out; its tick springs in */
+.pd-chip{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);text-align:left;line-height:1.45;color:var(--ink);transition:border-color .2s var(--ease),box-shadow .2s var(--ease),transform .4s var(--spring)}
+.pd-chip:hover,.pd-chip.is-hot{border-color:var(--ink)}
+.pd-chip:active{transform:scale(.985);transition-duration:.1s}
+.pd-chip svg{width:16px;height:16px;margin-top:3px;color:var(--ink);opacity:0;transform:scale(.5);transition:opacity .2s var(--ease),transform .45s var(--spring)}
+.pd-chip[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.pd-chip[aria-pressed="true"] svg{opacity:1;transform:none}
+.pd-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.pd-kv{grid-template-columns:minmax(0,220px) minmax(0,68ch)}
+.pd-kv dt{font-weight:600;color:var(--ink)}
+.pd-kv dd{font-weight:400}
+.pd-kv dd.q{font-weight:600}
+/* the page's one call: the threads run behind it and meet at the button */
+.pd-ask{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:24px 64px;align-items:center;padding:60px 48px;border:1px solid var(--line);border-radius:28px;background-color:var(--surface);box-shadow:var(--depth)}
+.pd-askGo{display:flex}
+/* the band clips what leaves it (the threads), so its crest sits just inside the edge */
+.pd-ask.crest::before,.pd-ask.crest::after{top:0}
+.pd-scrim{place-items:start center;padding-top:132px}
+/* "Report a problem": the head says what the form is for, and the one sentence being vouched for sits on the orange tint */
+.pd-flagH{display:flex;align-items:center;gap:14px}
+.pd-flagH > h2{flex:1 1 0;min-width:0}
+.pd-flag .say{padding:14px 16px}
+.pd-sent{display:flex;align-items:center;gap:22px;padding:4px 0 6px}
+.pd-sent > div{display:flex;flex-direction:column;gap:4px;min-width:0}
+@media (max-width:999px){
+  .pd-ans,.pd-ask{grid-template-columns:minmax(0,1fr)}
+  .pd-ansR{padding-top:0}
+  .pd-body{display:flex;flex-direction:column;gap:24px}
+  .pd-col{display:contents}
+  .pd-b1{order:1}.pd-b2{order:2}.pd-b3{order:3}.pd-b4{order:4}
+  .pd-open{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:759px){
+  .pd-wrap{gap:36px}
+  .pd-head{grid-template-columns:minmax(0,1fr)}
+  .pd-ans{padding:22px 18px 24px;gap:22px}
+  .pd-ansH{line-height:1.12}
+  .pd-sides{grid-template-columns:minmax(0,1fr)}
+  .pd-path{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px}
+  .pd-pathM{grid-column:1 / -1;grid-row:2;flex-wrap:wrap;gap:8px 12px}
+  .pd-pathM .mix{width:96px}
+  .pd-path .cardMore{display:none}
+  .pd-body{padding:18px 12px 20px}
+  .pd-found .foldB > *{margin-inline:-12px;padding-inline:12px}
+  .pd-dig{padding:16px}
+  .pd-go .btn.cta{width:100%}
+  .pd-ask{padding:28px 20px 24px}
+  .pd-askGo .btn{width:100%}
+  .pd-scrim{padding-top:72px}
+}
+@media (prefers-reduced-motion: reduce){
+  .pd-chip,.pd-chip svg,.pd-mini > .foldH > span{transition:none}
+  .pd-chip:active{transform:none}
+  .pd-path:is(:hover,:focus-within) .pd-mark svg{transform:none}
+  .pd-path.open .pd-mark svg,.pd-path.open:is(:hover,:focus-within) .pd-mark svg{transform:rotate(180deg)}
+}
+/* ---- a page that says one thing ---- */
+.pd-msg{padding-top:40px}
+@media (max-width:759px){.pd-msg{padding-top:8px}}
+/* ---- help ---- */
+.hp-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:40px 72px;align-items:start}
+.hp-chat{display:flex;flex-direction:column;gap:24px;min-width:0}
+.hp-h{display:flex;align-items:center;gap:16px;min-width:0}
+/* what we must say before anything else: on the blue tint, in ink */
+.hp-tell{display:flex;flex-direction:column;gap:8px}
+.hp-tell .lead,.hp-tell .ainote,.hp-tell .t2{color:var(--ink)}
+.hp-tell .aiBadge{background:var(--surface)}
+.hp-turns{display:flex;flex-direction:column;gap:12px}
+.tray.hp-turns{gap:8px}
+.tray.hp-turns > .hp-me{padding:14px 20px 6px}
+.tray.hp-turns > .hp-ai + .hp-me{padding-top:22px}
+.hp-ai{display:flex;flex-direction:column;gap:8px;min-width:0}
+.hp-ans{display:flex;flex-direction:column;gap:12px}
+.hp-who{display:flex;align-items:center;gap:10px;font-size:.875rem;line-height:1.45}
+.hp-foot{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.tray.hp-turns .hp-foot{flex-direction:row;align-items:center;gap:8px 16px;margin-top:0;padding-left:20px}
+.tray.hp-turns .hp-foot > .card{flex:1 1 0}
+/* a reply's source: a small card that is one link to the guide page */
+.card.tight.hp-src{flex-direction:row;align-items:center;gap:12px;width:min(440px,100%);padding:12px 14px}
+.hp-src .cardLink{font-size:.875rem;line-height:1.45;font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;transition:text-decoration-thickness .2s var(--ease)}
+.hp-src:is(:hover,:focus-within,.is-hot) .cardLink{text-decoration-thickness:2px}
+/* a suggested question: a small card under an orange mark; a press asks it */
+.hp-sugs .card{flex-direction:row;align-items:center;gap:12px;padding:12px 14px}
+.hp-send{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+.hp-send .textarea{min-height:68px;resize:none}
+.hp-side{display:flex;flex-direction:column;gap:28px;min-width:0}
+.hp-person{display:flex;flex-direction:column;gap:12px;padding:22px 24px 24px}
+/* a topic: a living row (it is a button, so it sheds the button's own look) */
+.hp-topic{width:calc(100% + 24px);padding-block:12px;gap:14px;border:0;background:none;text-align:left;font-weight:500;color:var(--ink)}
+.hp-kv dt{font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.hp-kv dd{font-weight:600;color:var(--ink)}
+@media (max-width:999px){.hp-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:759px){
+  .hp-send{grid-template-columns:minmax(0,1fr)}.hp-send .btn{width:100%}
+  .tray.hp-turns > .hp-me{padding:12px 14px 4px}
+  .tray.hp-turns .hp-foot{flex-direction:column;align-items:stretch;padding-left:0}
+  .tray.hp-turns .hp-foot > .sm{padding-left:14px}
+  .card.tight.hp-src{width:100%}
+}
+@media (prefers-reduced-motion: reduce){.hp-src .cardLink{transition:none}}
+/* ---- the help widget: its own sheet, 95-help-widget.css ---- */
+/* ---- the help numbers under a refusal; the notice over Your debates ---- */
+.cn-dlg{display:flex;flex-direction:column;gap:18px;width:min(640px,100%)}
+.cn-calm{background-image:radial-gradient(120% 70% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 60%)}
+.cn-head{display:flex;align-items:flex-start;gap:16px}
+.cn-em{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--slab-line),0 16px 32px -24px rgba(18,24,38,.5)}
+.cn-em p{font-size:1.125rem;font-weight:600;line-height:1.4}
+.cn-em .tile{background:var(--slab-ink);color:var(--slab);box-shadow:none}
+.cn-em a{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;white-space:nowrap}
+.cn-lines{display:grid;gap:8px}
+.cn-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding:16px 18px;border-radius:16px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.cn-scrim{place-items:start center;padding-top:40px}
+.cn-sk{display:flex;flex-direction:column;gap:10px;padding:20px 0}
+@media (max-width:759px){.cn-head{flex-direction:column;gap:12px}}
+/* ---- under 18 ---- */
+.ag-page{flex:1;display:flex;flex-direction:column;min-height:100vh;padding:0 var(--gut)}
+.ag-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:40px 0 96px;text-align:center}
+.ag-main .says{width:min(600px,100%);padding-block:40px}
+/* ==== what the app adds that the design does not draw ==== */
+/* a wrapper that only marks words (AI text, the story) and takes no box of its own */
+.pd-contents{display:contents}
+/* a dialog over the page stays in view however far the page is scrolled (the design's .scrim covers its artboard) */
+.pd-scrim,.cn-scrim{position:fixed;z-index:60;overflow-y:auto}
+/* the real checkbox under the drawn box shows the focus ring on the box */
+.chk input:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+/* the page's head: "Copy link" and "Report a problem", each with its quiet line */
+.pd-acts{align-items:center}
+.pd-flagAt{display:contents}
+.pd-flagAt.pd-flagFoot{display:block}
+.pd-flagFoot .pd-flagLine{display:block;margin-top:6px}
+.pd-flagLine:empty,.pd-copied:empty{display:none}
+.pd-acts > .pd-copied,.pd-acts > .pd-flagAt > .pd-flagLine{flex-basis:100%;order:3}
+/* a debate's public mark under its question on the map and the report (V4PublicMark): this page's own by-line parts
+   (.pd-by, the globe in a pair tile, the small grey line); on the report it keeps its distance from the steps above it */
+.rp-doc > .pd-by{margin-top:16px}
+/* the place of a path's note before anything is said in it (a dig's result is glowed there) */
+.pd-anchor{position:absolute;width:0;height:0;overflow:hidden}
+/* the glow of a place a dig changed: the V4 pages' shared highlight, in the design's own colours */
+.pd-wrap .v4Highlight{animation:pd-glow 1s ease-out 1}
+@keyframes pd-glow{from{background-color:color-mix(in srgb,var(--pro) 16%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--pro) 16%,transparent)}}
+/* a suggestion that cannot be added now (the plan combines no more), and the press that waits for the reset: greyed, still focusable */
+.pd-chip[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+/* a chip someone has dug near: its words, and under them the day (it opens that dig's result; nothing to pick) */
+.pd-chip[data-public-chip-dug]{flex-direction:column;gap:4px}
+.btn.pd-wait{opacity:.5}
+/* the place a button keeps while the sign-in read answers: nothing pops in under the reader */
+.pd-held{opacity:.35;pointer-events:none}
+/* the ready line's region stays on the page, out of the flow while it is empty */
+.pd-ready:empty{position:absolute;width:1px;height:1px;overflow:hidden}
+/* the words a dig put on the page */
+.pd-new{text-decoration:underline;text-decoration-color:var(--pro);text-decoration-thickness:2px;text-underline-offset:3px;background:none}
+/* the card under a path while a dig runs: it holds the beam (the one moving part, only while the dig is looked into) */
+.pd-digCard{position:relative;max-width:560px}
+.pd-dig > .pd-digCard{max-width:none}
+/* the map's own parts and the site's dig note, read on this page (they bring their own looks) */
+.pd-mapRoot,.pd-notes{min-height:0;background:none}
+/* a report written before this page's look, and its earlier versions */
+.pd-reports > .fold{border-color:var(--line-strong)}
+.pd-kv dd > p + p{margin-top:6px}
+/* the loading outline of the public page */
+.pd-skRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px}
+.pd-skAnswer .panel{min-height:220px}
+@media (max-width:759px){.pd-acts{width:100%}}
+
+/* help: the page's own part fills the layout's column (focus can rest on it); its column is the screen's */
+.hp-page{flex:1;display:flex;flex-direction:column;min-width:0}
+/* help: the conversation's region is there before the first turn, as an empty well that takes no room */
+.tray.hp-turns:empty{padding:0;border:0}
+.hp-chat > .tray.hp-turns:empty,.hp-chat > [data-support-conversation-end]{margin-top:-24px}
+/* the AI banner reads in one weight on the blue tint (its lead is bold elsewhere) */
+.hp-tell .ainote .b{font-weight:inherit;color:inherit}
+/* the message box is one line that sends on Enter, drawn as the design's two-line box (page and widget), its words at the top */
+.hp-send input.textarea{min-height:68px;padding-bottom:34px}
+/* the help numbers a crisis reply carries */
+.hp-ai .cn-nums{display:flex;flex-direction:column;gap:12px}
+/* the help page's other sections: the service's state and the shortcuts */
+.hp-side .rows .rowLink{width:calc(100% + 24px)}
+
+/* right-to-left pages (Arabic, Hebrew): the design's start-edge lines, paddings and text alignment follow the reading
+   direction (the design drew them on the left). A path's note: long words wrap; a dig under a dig's path sits at the same
+   indent, only its "From ...'s dig" line telling it apart. */
+.pd-first,.pd-note{padding-left:0;border-left:0;padding-inline-start:16px}
+.pd-first{border-inline-start:2px solid var(--slab-line)}
+.pd-note{border-inline-start:2px solid var(--line-strong);overflow-wrap:anywhere}
+.pd-note [data-public-dig-paths="deeper"] .pd-note{padding-inline-start:0;border-inline-start:0}
+.pd-out,.pd-none{padding-right:0;padding-inline-end:20px}
+.card button.pd-pathH,.pd-chip,.hp-topic{text-align:start}
+.tray.hp-turns .hp-foot{padding-left:0;padding-inline-start:20px}
+@media (max-width:759px){
+  .tray.hp-turns .hp-foot{padding-inline-start:0}
+  .tray.hp-turns .hp-foot > .sm{padding-left:0;padding-inline-start:14px}
+}

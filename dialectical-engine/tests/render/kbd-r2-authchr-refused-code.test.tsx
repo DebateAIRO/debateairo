@@ -25,7 +25,7 @@ async function securityCheck(failure: unknown) {
   const { host, root } = await mount(<SecurityConfirmation catalog={auth} authorization={{ action: "CHANGE_EMAIL" }} client={client as any} onConfirmed={vi.fn()} />);
   const unfix = installFocusFixup();
   cleanups.push(async () => { unfix(); await unmount(root, host); });
-  await click(host, auth["auth.security.passwordMethod"]);
+  await click(host, auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "));
   await input(host, "[name=security-password]", "existing-password");
   const codeField = host.querySelector<HTMLInputElement>("[name=security-code]")!;
   codeField.focus();

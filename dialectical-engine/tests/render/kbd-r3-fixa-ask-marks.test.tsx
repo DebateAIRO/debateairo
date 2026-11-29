@@ -204,7 +204,7 @@ async function mount(kept?: unknown): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   watcher?.disconnect();
-  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".v4AskHeldRow").length ?? 0; });
+  watcher = new MutationObserver(() => { heldRowsSeen += host?.querySelectorAll(".a4AskHeldRow").length ?? 0; });
   watcher.observe(host, { childList: true, subtree: true });
   root = createRoot(host);
   await act(async () => root!.render(
@@ -234,11 +234,11 @@ async function wait(ms: number): Promise<void> {
 
 const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
-const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4AskActions .v4BtnPrimary")!;
-const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".v4StartBarStart")!;
-const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".v4AskCard textarea")!;
-const onStepTwo = (): boolean => host!.querySelector(".v4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".v4StartList .v4StartRow")];
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>("[role='status']")]
   .find((region) => region.textContent?.includes(UPDATED)) ?? null;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
@@ -256,7 +256,7 @@ async function toReady(): Promise<void> {
 }
 
 async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".v4StartRowMore")!);
+  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
   const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
   await click(remove!);
 }
@@ -275,13 +275,13 @@ describe("the ask page's content start (A10) and the update banner (A8)", () => 
   it("step 1: one mark, on the step's root; the banner comes and the mark (and the focus on it) stays", async () => {
     vi.useFakeTimers();
     await mount();
-    const mark = oneMarkOn(".v4AskMain");
+    const mark = oneMarkOn(".a4AskMain");
     act(() => mark.focus());
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
     expect(banner()).not.toBeNull();
     expect(banner()!.id, "the banner carries no mark").toBe("");
-    expect(oneMarkOn(".v4AskMain")).toBe(mark);
+    expect(oneMarkOn(".a4AskMain")).toBe(mark);
     expect(document.activeElement).toBe(mark);
   });
 
@@ -291,10 +291,10 @@ describe("the ask page's content start (A10) and the update banner (A8)", () => 
     await click(nextButton());
     await toReady();
     expect(onStepTwo()).toBe(true);
-    const mark = oneMarkOn(".v4AskMainRead");
+    const mark = oneMarkOn(".a4AskMainRead");
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
     expect(banner()).not.toBeNull();
-    expect(oneMarkOn(".v4AskMainRead")).toBe(mark);
+    expect(oneMarkOn(".a4AskMainRead")).toBe(mark);
   });
 });

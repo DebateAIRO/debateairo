@@ -60,6 +60,8 @@ export default async function LoginPage({
     return (
       <AuthShell
         eyebrow={t(catalog, "auth.login.welcomeBack")}
+        say={t(catalog, "auth.login.welcomeBack")}
+        icon="user"
         title={t(catalog, "auth.login.backToGraph")}
         description={t(catalog, "auth.signUp.countryUnavailable")}
         footer={null}

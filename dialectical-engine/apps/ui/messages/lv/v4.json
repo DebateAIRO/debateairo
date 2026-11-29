@@ -1033,5 +1033,15 @@
   "v4.digPaths.overlapCombine": "Apvienot",
   "v4.digPaths.keepApart": "Paturēt atsevišķi",
   "v4.digPaths.full": "Vienā iedziļināšanās reizē var pētīt līdz 7 ceļiem. Apvienojiet divas no savām izvēlēm vai noņemiet vienu.",
-  "v4.digPaths.ownTooLong": "Jūsu viedoklis ir pārāk garš ceļam. Nepārsniedziet 1000 rakstzīmes."
+  "v4.digPaths.ownTooLong": "Jūsu viedoklis ir pārāk garš ceļam. Nepārsniedziet 1000 rakstzīmes.",
+  "v4.report.onThisPage": "Šajā lapā",
+  "v4.report.asideLabel": "Šis pārskats",
+  "v4.investigation.versionWrittenLine": "{n}. versija, uzrakstīta {date}",
+  "v4.dig.shareLine.PERSON_DAY": "Līdz {percent}% no šodienas kvotas. Pārskatu joprojām varēsiet pabeigt.",
+  "v4.dig.shareLine.PERSON_WEEK": "Līdz {percent}% no šīs nedēļas kvotas. Pārskatu joprojām varēsiet pabeigt.",
+  "v4.dig.shareLine.PERSON_MONTH": "Līdz {percent}% no šī mēneša kvotas. Pārskatu joprojām varēsiet pabeigt.",
+  "v4.public.ownKnowledge": "No pašu MI modeļu zināšanām, pārbaudījis otrs MI modelis",
+  "v4.public.signedOut.logIn": "Pierakstīties",
+  "v4.public.source.opens": "Atveras jaunā cilnē",
+  "v4.public.openQuestions": "Atklāti jautājumi"
 }

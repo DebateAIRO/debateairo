@@ -8,6 +8,8 @@ import {
   type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
+import { I, State, Tile } from "@/components/ui/kit";
+import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import { alreadyWaitingShown, RoomNotice } from "@/components/billing/RoomNotice";
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { useQuestionRefusal } from "@/components/QuestionRefusal";
@@ -15,6 +17,7 @@ import { V4AskGate, type V4Session } from "@/components/v4/V4AskGate";
 import { V4MoneyLines } from "@/components/v4/V4DigSuggest";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
+import { unDot } from "./V4MapUndoNote";
 import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
 import { V4StartBar, type StartBarState } from "@/components/v4/V4StartBar";
@@ -155,7 +158,7 @@ const NOT_TEXT_ENTRY = new Set(["checkbox", "radio", "button", "submit", "reset"
 function typesWords(target: EventTarget): boolean {
   if (!(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) return false;
   if (target instanceof HTMLInputElement && NOT_TEXT_ENTRY.has(target.type)) return false;
-  return target.closest(".v4StartBar") === null;
+  return target.closest(".a4StartBar") === null;
 }
 
 /** V4 start step, Task 75b (ask-d2 A): a phone's width, where step 1's Next sits in the bottom bar (the card's 600 px rule). */
@@ -191,7 +194,7 @@ const PATHS_COMING_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_
 /** Task 76 (read-d3 B): the fly-in falls back to the 1-second highlight of the box with less motion or no animation API. */
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const BOX_HIGHLIGHT_MS = 1_000;
-/** The fly-in's own token (v4-base.css `--v4-move-fly`), read from the page; this when the page names none. */
+/** The fly-in's own token (app/design/base.css `--v4-move-fly`), read from the page; this when the page names none. */
 const FLY_IN_FALLBACK_MS = 250;
 
 /**
@@ -316,10 +319,10 @@ function flyAnswer(from: HTMLElement, to: HTMLElement | null, text: string): boo
   const end = to.getBoundingClientRect();
   const copy = document.createElement("span");
   copy.textContent = text;
-  copy.className = "v4Chip";
+  copy.className = "ap-pill on";
   copy.setAttribute("aria-hidden", "true");
   Object.assign(copy.style, { position: "fixed", left: `${start.left}px`, top: `${start.top}px`, margin: "0", pointerEvents: "none", zIndex: "40" });
-  // Inside the V4 root, so the copy takes the chip's look.
+  // Inside the V4 root, so the copy takes the answer pill's look.
   (from.closest(".v4Root") ?? document.body).append(copy);
   const animation = copy.animate([
     { transform: "translate(0, 0)", opacity: 1 },
@@ -399,6 +402,26 @@ function foldFrom(target: HTMLElement, from: FoldRect | null): boolean {
     target.style.transform = "none";
   });
   return true;
+}
+
+/**
+ * Decision 13: the Free notice, as the design draws it (10-ask.js AskFirstVisit, kit.note "tell"): its first sentence set in
+ * bold, the rest under it. One catalogue sentence pair, split at its first sentence's end; a language that ends no sentence
+ * there keeps it whole as the bold line.
+ */
+function FreeNotice({ words }: Readonly<{ words: string }>) {
+  const cut = /^(.+?[.!?\u3002\uFF01\uFF1F\u06D4\u0964])(\s*)(\S.*)$/su.exec(words);
+  // The space between the sentences stays in the text (a reader that joins the lines hears the words as written); between
+  // two blocks it draws nothing.
+  return (
+    <div className="note tell a4AskPublicNotice" role="note">
+      <I.info />
+      <div>
+        <p className="b">{cut === null ? words : cut[1]}</p>
+        {cut === null ? null : <>{cut[2]}<p className="t2">{cut[3]}</p></>}
+      </div>
+    </div>
+  );
 }
 
 export function V4AskClient({
@@ -927,6 +950,10 @@ function V4AskForm({
     ? [[part.question, { groupId: readGroupId(part.about), answer: part.assumedAnswer }] as const] : [])));
   // The heading above the card: the person's words as the box has them now (the line read at Next until they change them).
   const askedWords = ownWords(boxLine(bareBox)) || (readLine ?? "");
+  // The redesign (10-ask.js, AskPathsWaiting): while the AIs read the question and nothing in the box asks to be seen, the
+  // reading's place is held (the sentence's grey lines) and the head's state line says the AIs are at it. A box that holds
+  // more than the question (answers kept from an earlier reading, read-f1) shows at once instead.
+  const readWaits = clarify.waiting && clarifySeed === undefined && readReply === null && !ownBox && !boxSays && box.placed.length === 0;
   // The step's heading is the card's title or, with a sentence, the person's question above the card. When one takes the
   // other's place while it holds the focus (the reading lands after the step opened), the focus goes to the new one.
   const [headingRestated, setHeadingRestated] = useState(restated);
@@ -959,7 +986,7 @@ function V4AskForm({
   const shortHint = trimmed.length > 0 && !longEnough && !crisisText;
   // Decision 13: before every Start press of a Free person, in their language (the sentence is in all 35 catalogues). The ask then says it was shown.
   const publicNotice = ask.freePublicNotice === true
-    ? <p className="v4AskPublicNotice" role="note">{t(newDebateCatalog, "newDebate.freePublicNotice")}</p>
+    ? <FreeNotice words={t(newDebateCatalog, "newDebate.freePublicNotice")} />
     : null;
 
   // Step 1's own lines. ask-f14 / read-f18: the one reason line under the box says why a step-1 button cannot be pressed
@@ -1108,7 +1135,7 @@ function V4AskForm({
   function undoPending(): void {
     const waiting = pendingRef.current;
     if (waiting === null || pendingSent.current) return;
-    foldPlan.current = { from: rectOf(pendingBox.current?.querySelector(".v4MapRoot")) };
+    foldPlan.current = { from: rectOf(pendingBox.current?.querySelector(".m4MapRoot")) };
     focusAfter.current = waiting.press;
     setPending(null);
     setUndone(true);
@@ -1228,8 +1255,8 @@ function V4AskForm({
     const fold = foldPlan.current;
     foldPlan.current = null;
     if (fold !== null) {
-      const target = pendingShown ? pendingBox.current?.querySelector<HTMLElement>(".v4MapRoot") ?? null
-        : step === "ask" ? stepOneQuestion.current : stepTwo.current?.querySelector<HTMLElement>(".v4AskCard") ?? null;
+      const target = pendingShown ? pendingBox.current?.querySelector<HTMLElement>(".m4MapRoot") ?? null
+        : step === "ask" ? stepOneQuestion.current : stepTwo.current?.querySelector<HTMLElement>(".a4AskCard") ?? null;
       if (target !== null && lessMotion()) {
         target.classList.add("v4Highlight");
         if (foldFlashTimer.current !== null) clearTimeout(foldFlashTimer.current);
@@ -1247,10 +1274,10 @@ function V4AskForm({
     const within = step === "ask" ? stepOne.current : stepTwo.current;
     // On a phone step 2's "Just answer it" is only in the Options sheet, which is shut again: Options is the way back to it
     // (keyboard audit round 4, A4).
-    const pressed = press === "quick" ? within?.querySelector<HTMLElement>(".v4AskJust")
-      : press === "just" ? within?.querySelector<HTMLElement>(".v4StartBarJust") ?? within?.querySelector<HTMLElement>(".v4StartBarOptions")
-        ?? within?.querySelector<HTMLElement>(".v4StartBarStart")
-        : within?.querySelector<HTMLElement>(".v4StartBarStart");
+    const pressed = press === "quick" ? within?.querySelector<HTMLElement>(".a4AskJust")
+      : press === "just" ? within?.querySelector<HTMLElement>(".a4StartBarJust") ?? within?.querySelector<HTMLElement>(".a4StartBarOptions")
+        ?? within?.querySelector<HTMLElement>(".a4StartBarStart")
+        : within?.querySelector<HTMLElement>(".a4StartBarStart");
     pressed?.focus();
   }, [pendingShown]);
 
@@ -1467,7 +1494,7 @@ function V4AskForm({
         handsOver: startRoom !== null,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
         share: startPathsShareLine(start.sharePercent, free)
-      }, stepTwo.current?.querySelector(".v4AskCard") ?? null);
+      }, stepTwo.current?.querySelector(".a4AskCard") ?? null);
     } finally {
       startFlight.current = false;
     }
@@ -1749,7 +1776,7 @@ function V4AskForm({
   const [firstRowSeen, setFirstRowSeen] = useState(false);
   useEffect(() => {
     if (!start.justLanded) return undefined;
-    const row = stepTwo.current?.querySelector(".v4StartList .v4StartRow") ?? null;
+    const row = stepTwo.current?.querySelector(".a4StartList .a4StartRow") ?? null;
     if (row === null || typeof IntersectionObserver !== "function") {
       setFirstRowSeen(false);
       return undefined;
@@ -1760,7 +1787,7 @@ function V4AskForm({
   }, [start.justLanded]);
   function goToFirstPath(): void {
     setAnswersFolded(true);
-    const row = stepTwo.current?.querySelector<HTMLElement>(".v4StartList .v4StartRowButton") ?? null;
+    const row = stepTwo.current?.querySelector<HTMLElement>(".a4StartList .a4StartRowButton") ?? null;
     row?.scrollIntoView?.({ block: "center" });
     row?.focus();
   }
@@ -1814,7 +1841,7 @@ function V4AskForm({
 
   /** Task 76c: the ⋯ menu, Options sheet or More drawer open on step 2 (the innermost, when one is inside another); null: none. */
   function openOverlay(): HTMLElement | null {
-    return [...(stepTwo.current?.querySelectorAll<HTMLElement>(".v4StartMenu, .v4StartSheet, .v4StartMore") ?? [])].at(-1) ?? null;
+    return [...(stepTwo.current?.querySelectorAll<HTMLElement>(".a4StartMenu, .a4StartSheet, .a4StartMore") ?? [])].at(-1) ?? null;
   }
 
   /**
@@ -1896,7 +1923,7 @@ function V4AskForm({
   }
   // Task 76c (read-f2): back on step 1 with the words read and a list held, one line under Next says the paths wait for them.
   const pathsKeptLine = step === "ask" && readLine !== null && plain === readLine && plan !== null
-    ? <p className="v4AskHint v4AskPathsKept" role="status">{t(catalog, "v4.ask.pathsKept")}</p>
+    ? <p className="sm t2 a4AskPathsKept" role="status">{t(catalog, "v4.ask.pathsKept")}</p>
     : null;
 
   // ask-d1 / ask-d6 A: the header knows the session from this page, so a signed-out visitor reads "Sign in" at its end (the
@@ -1906,7 +1933,7 @@ function V4AskForm({
   // Task 76j: so no level is handed to it at all. Task 76c: the logo asks first while something would be lost.
   const header = <V4Header catalog={catalog} session={session} onBrandClick={onBrandClick} />;
   // read-f17: one line, never both: while the room notice says one question already waits, its refusal adds nothing.
-  const refusalAlert = refusal === null || (refusalWaits && waitingShown) ? null : <p className="v4AskRefusal" role="alert">{refusal}</p>;
+  const refusalAlert = refusal === null || (refusalWaits && waitingShown) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   /**
    * Task 76e: the banner's Reload. Nothing else is sent from the banner. Task 76f (spec §6, risk 12): the latest change goes to the
    * account first, then the page reloads whatever it answered (the reload reopens the last copy that landed, or, with none kept
@@ -1920,10 +1947,13 @@ function V4AskForm({
   // It takes no #page-content mark: the mark stays on the step's own root in every state, so a focus the skip link put there
   // is not dropped when the line comes mid-session (keyboard audit 2026-11-12, wave-3 fix round, A8).
   const updateBanner = site.updated ? (
-    <p className="v4AskHint v4AskSiteUpdated" role="status">
-      {t(catalog, "v4.ask.siteUpdated")}{" "}
-      <button type="button" className="v4Link" onClick={() => void reloadForUpdate()}>{t(catalog, "v4.ask.siteUpdatedReload")}</button>
-    </p>
+    <div className="note tell a4AskSiteUpdated" role="status">
+      <I.refresh />
+      <p className="t2">
+        {t(catalog, "v4.ask.siteUpdated")}{" "}
+        <button type="button" className="link ak-linkBtn" onClick={() => void reloadForUpdate()}>{t(catalog, "v4.ask.siteUpdatedReload")}</button>
+      </p>
+    </div>
   ) : null;
 
   // Task 76, step 2's lines. Above the bar (read-f9): the reset line (unless the card already says it) or the room notice, and
@@ -1931,17 +1961,17 @@ function V4AskForm({
   // site's new widest (answer Q8).
   const cardSaysQuota = startRoom !== null && start.phase === "NONE" && start.noneLine === "QUOTA";
   const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || refusalStart === "STALE"
-    || (refusalStart === "NARROWED" && start.narrowedTo !== null) ? null : <p className="v4AskRefusal" role="alert">{refusal}</p>;
+    || (refusalStart === "NARROWED" && start.narrowedTo !== null) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Task 76b: a press's own lines, one at a time: the plan still unknown after its read at the press (read-f3; step 1: under
   // the buttons), a declined consent at Start (ask-f8: Task 70b's line, "Show it again" pressing the same button again), and
   // after Undo the shared note's confirmation (answer Q13), which goes after a few seconds.
   const planUnknownLine = planUnknown
-    ? <p className="v4AskRefusal v4AskPlanUnknown" role="alert">{t(catalog, "v4.ask.planUnknown")}</p>
+    ? <p className="err a4AskRefusal a4AskPlanUnknown" role="alert"><I.warn /><span>{t(catalog, "v4.ask.planUnknown")}</span></p>
     : null;
   const declinedAtStartLine = declinedAtStart === null ? null : (
-    <p className="v4AskDeclined" role="status">
+    <p className="sm t2 a4AskDeclined" role="status">
       {t(catalog, "v4.ask.consentDeclined")}{" "}
-      <button type="button" className="v4Link" onClick={() => void pressStart(declinedAtStart)}>{t(catalog, "v4.ask.consentShowAgain")}</button>
+      <button type="button" className="link ak-linkBtn" onClick={() => void pressStart(declinedAtStart)}>{t(catalog, "v4.ask.consentShowAgain")}</button>
     </p>
   );
   const undoneNote = undone ? (
@@ -1966,7 +1996,7 @@ function V4AskForm({
   // kept, or signed out (the existing line, unless the card already says it); any other refusal stops saving quietly.
   const savedStopKey = save.stopped === "ELSEWHERE" ? "v4.saved.elsewhere" : save.stopped === "FULL" ? "v4.saved.full"
     : save.stopped === "SIGNED_OUT" && start.noneLine !== "SIGNED_OUT" ? "v4.start.none.SIGNED_OUT" : null;
-  const savedStopLine = savedStopKey === null ? null : <p className="v4AskHint v4AskSavedStopped" role="status">{t(catalog, savedStopKey)}</p>;
+  const savedStopLine = savedStopKey === null ? null : <p className="sm t2 a4AskSavedStopped" role="status">{t(catalog, savedStopKey)}</p>;
   const stepTwoAbove = (
     <>
       {stepTwoWait === null ? (
@@ -1995,16 +2025,17 @@ function V4AskForm({
   const shownPendingPaths = useRef(pendingPaths);
   shownPendingPaths.current = pendingPaths;
   const pendingWords = pending === null ? "" : pending.share === null ? t(catalog, "v4.start.undo.noteNoShare")
-    : t(catalog, "v4.start.undo.note", { share: t(catalog, pending.share.key, pending.share.values) });
+    // the design writes no middle dot in visible words: "Starting your question, about 18% of today"
+    : unDot(t(catalog, "v4.start.undo.note", { share: t(catalog, pending.share.key, pending.share.values) }));
   const pendingView = pending === null || pendingMap === null ? null : (
-    <div ref={pendingBox} className="v4AskMain v4AskPendingMap" id="page-content" tabIndex={-1}>
+    <div ref={pendingBox} className="m4DebMain a4AskPendingMap" id="page-content" tabIndex={-1}>
       <V4PendingMap
         map={pendingMap}
         catalog={catalog}
         locale={locale}
         rootExtra={(
           <>
-            {pendingMap.pending ? <p className="v4RunChoosing" role="status">{t(catalog, "v4.paths.choosing")}</p> : null}
+            {pendingMap.pending ? <p className="sm mut a4RunChoosing" role="status">{t(catalog, "v4.paths.choosing")}</p> : null}
             <V4UndoNote
               state={pendingPhase === "COUNTING" ? "counting" : "sending"}
               label={pendingWords}
@@ -2016,7 +2047,7 @@ function V4AskForm({
               announce={t(catalog, "v4.start.undo.announce")}
               sendingLine={t(catalog, pendingPhase === "WRITING" ? "v4.start.writingWait" : "v4.ask.starting")}
               confirmedLine={t(catalog, "v4.start.undo.done")}
-              returnFocus={() => pendingBox.current?.querySelector<HTMLElement>(".v4MapRoot") ?? null}
+              returnFocus={() => pendingBox.current?.querySelector<HTMLElement>(".m4MapRoot") ?? null}
             />
           </>
         )}
@@ -2032,7 +2063,7 @@ function V4AskForm({
     const group = document.getElementById(id);
     if (group === null) return;
     if (typeof group.scrollIntoView === "function") group.scrollIntoView({ block: "center", behavior: lessMotion() ? "auto" : "smooth" });
-    const answer = group.querySelector<HTMLElement>('button[aria-pressed="true"]') ?? group.querySelector<HTMLElement>(".v4ChipAssumed")
+    const answer = group.querySelector<HTMLElement>('button[aria-pressed="true"]') ?? group.querySelector<HTMLElement>(".a4ChipAssumed")
       ?? group.querySelector<HTMLElement>("button");
     answer?.focus({ preventScroll: true });
   }
@@ -2059,217 +2090,227 @@ function V4AskForm({
 
   // One tree for both steps, so the consent / crisis / language pop-ups stay mounted in one place. During Start's
   // Undo window the map stands in the step's place; the step's state stays in memory, so Undo brings it back as it was.
+  // The redesign (build/app/screens/10-ask.js): step 1 is a stage with the landing page's threads behind it, meeting at the
+  // question box; the form on the left, on the right "My questions" and "Not started yet" (or, on a first visit, the seed of
+  // the map). Step 2 is the step's head, then the two panels side by side in a tray, then the start bar.
+  // The Beta note: on step 1, under the question box (and its first-visit lines), as the design places it.
+  const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;
   return (
     <>
       {header}
-      {updateBanner}
-      {/* The page a person starts on says the site is in Beta, right under the header and above both steps. */}
-      <BetaNote className="v4BetaNote" />
       {pendingView !== null ? pendingView : step === "ask" ? (
-        <div ref={stepOne} className="v4AskMain" id="page-content" tabIndex={-1}>
-          {/* Task 76c (choose-f21, answer Q3): the page opened on a started question's entry: one line at the top, with its map. */}
-          {startedRun === null ? null : (
-            <p className="v4AskStarted" role="status">
-              {t(catalog, "v4.ask.started")}{" "}
-              <Link className="v4Link" href={`/v4/debate/${encodeURIComponent(startedRun)}`}>{t(catalog, "v4.ask.openItsMap")}</Link>
-            </p>
-          )}
-          {/* journey-f18 / read-f25: the four steps, this one marked. */}
-          <V4Steps current="question" shape="line" catalog={catalog} />
-          <div ref={stepOneQuestion} className="v4AskQuestion">
-            <h1 id={`${ids}-title`} className="v4AskTitle v4Serif">
-              <label htmlFor={`${ids}-q`}>{t(catalog, "v4.ask.title")}</label>
-            </h1>
-            {usedUp === null ? null : (
-              <p id={`${ids}-usedup`} className="v4AskUsedUp" role="status">{t(catalog, usedUp.key, usedUp.values)}</p>
-            )}
-            <textarea
-              ref={questionField}
-              id={`${ids}-q`}
-              className="v4AskField v4AskFieldGrow"
-              rows={3}
-              dir="auto"
-              value={question}
-              onChange={(event) => {
-                setQuestion(event.target.value);
-                // ask-f14: the red "nothing was started" line was about the words before; new words clear it.
-                if (refusal !== null) setRefusal(null);
-              }}
-              onKeyDown={pressOnEnter}
-              onFocus={() => setBoxFocused(true)}
-              onBlur={() => setBoxFocused(false)}
-              placeholder={t(catalog, "v4.ask.questionPlaceholder")}
-              aria-labelledby={`${ids}-title`}
-              aria-describedby={stepOneWhy}
-            />
-            {reasonKey === null ? null : (
-              <p id={`${ids}-why`} className="v4AskHint v4Muted v4AskWhy">{t(catalog, reasonKey)}</p>
-            )}
-            {/* ask-d1: the one grey promise line, for first visits only (its place held until known). Design Document v2 (16a):
-                it reads under the box, and on a computer the Free notice under it (a phone keeps the notice in its pinned bar). */}
-            {promise === "NONE" ? null : (
-              <p
-                className="v4AskPromise v4Muted"
-                {...(promise === "HOLD" ? { "aria-hidden": "true" as const, style: { visibility: "hidden" as const } } : {})}
-              >
-                {t(catalog, "v4.ask.promise")}
-              </p>
-            )}
-            {narrow ? null : publicNotice}
-          </div>
-
-          {/* Task 75d (owner, 5 Nov, second round): the level choice is on every first screen, starting on Plain words; nothing is
-              held while an account answers, for no account level is read. */}
-          <fieldset className="v4AskLevels">
-            <legend className="v4AskLegend">{t(catalog, "v4.ask.levelLegend")}</legend>
-            {/* ask-f15: one choice of three (native radios: arrow keys move and choose, in either writing direction); Task 75b
-                (ask-d2): the three pills in one row. */}
-            <div className="v4AskChips v4AskLevelRow">
-              {READING_LEVELS.map((option) => (
-                <label key={option} className="v4Chip v4AskLevelChip" data-checked={option === level}>
-                  <input
-                    type="radio"
-                    className="v4AskLevelInput"
-                    name={`${ids}-level`}
-                    value={option}
-                    checked={option === level}
-                    onChange={() => pickLevel(option)}
-                  />
-                  <span>{t(catalog, `v4.readingLevel.${option}`)}</span>
-                </label>
-              ))}
-            </div>
-            {/* Task 75b (ask-d2): one changing sentence, with no label box. */}
-            <p className="v4AskSample" aria-live="polite">{t(catalog, SHOWS_KEYS[level])}</p>
-            {/* Task 75b (owner answer Q15, 5 Nov): the level belongs to this question, one grey line says so; "What does it
-                change?" opens the honest note in place, and closes it again. */}
-            <p className="v4AskHint v4Muted v4AskLevelKept">
-              {t(catalog, "v4.ask.levelKept")}{" "}
-              <button
-                type="button"
-                className="v4Link v4AskLevelWhat"
-                aria-expanded={levelWhatOpen}
-                aria-controls={`${ids}-honest`}
-                onClick={() => setLevelWhatOpen((open) => !open)}
-              >
-                {t(catalog, "v4.ask.levelWhat")}
-              </button>
-            </p>
-            {levelWhatOpen ? <p id={`${ids}-honest`} className="v4AskHint v4Muted">{t(catalog, "v4.ask.levelHonest")}</p> : null}
-          </fieldset>
-
-          {/* Design Document v2 (16a): the seed of the map sits between the level choice and Next. */}
-          {firstVisit ? <V4MapSeed question={question} catalog={catalog} /> : null}
-
-          {/* Task 75b (ask-d2 A, journey-d3 A): step 1's buttons through the bottom bar. On a phone Next sits pinned at the bottom
-              like Start, with the Free notice and the lines under Next; on a computer it is one plain row under the level block.
-              ask-d1 A, until the start-step's sign-in panel: signed out, both go to sign in, with the way back to this page. */}
-          <V4StartBar
-            job="NEXT"
-            catalog={catalog}
-            locale={locale}
-            freePlan={ask.planIsFree}
-            narrow={narrow}
-            textFocused={boxFocused}
-            helpFirst={!signedOut && helpFirst}
-            publicNotice={narrow ? publicNotice : null}
-            next={signedOut
-              ? { label: t(catalog, "v4.ask.continue"), disabled: false, busy: false, describedBy: `${ids}-signin`, href: signInHref,
-                linkRef: signInNext, onPress: (event) => { if (event !== undefined) helpBeforeSignIn(event as MouseEvent<HTMLAnchorElement>); } }
-              // Task 70b: busy and still "Next" while the consent window is open, "Reading…" once it is given.
-              : { label: nextPress === "READING" ? t(catalog, "v4.ask.reading")
-                : gettingReady ? t(catalog, "v4.ask.gettingReady") : t(catalog, "v4.ask.continue"),
-              disabled: nextGreyed, busy: nextPress !== "IDLE", ...(stepOneWhy === undefined ? {} : { describedBy: stepOneWhy }),
-              onPress: () => void goOn() }}
-            justAnswer={signedOut
-              ? { shown: true, ready: true, describedBy: `${ids}-signin`, href: signInHref,
-                onPress: (event) => { if (event !== undefined) helpBeforeSignIn(event as MouseEvent<HTMLAnchorElement>); } }
-              // Task 76b (read-f3): "Checking your plan…" while its press reads a plan still unknown.
-              : { shown: true, ready: !justGreyed, busy: checkingPlan === "quick", ...(stepOneWhy === undefined ? {} : { describedBy: stepOneWhy }),
-                label: checkingPlan === "quick" ? t(catalog, "v4.ask.checkingPlan")
-                  : gettingReady ? t(catalog, "v4.ask.gettingReady") : t(catalog, "v4.ask.justAnswer"),
-                onPress: justAnswer }}
-            // ask-f8: after a declined consent, right under Next, in normal text; "Show it again" is a fresh press of Next.
-            // Task 76c (read-f2): after Back, "Your paths are kept. Press Next to see them." right under Next too.
-            declined={<>
-              {!signedOut && declinedAtNext ? (
-                <p className="v4AskDeclined v4AskUnderNext" role="status">
-                  {t(catalog, "v4.ask.consentDeclined")}{" "}
-                  <button type="button" className="v4Link" onClick={() => void goOn()}>{t(catalog, "v4.ask.consentShowAgain")}</button>
+        <ThreadsHost className="ak-stage" density={0.42}>
+          <div ref={stepOne} className="ak-in a4AskMain" id="page-content" tabIndex={-1}>
+            <div className="ak-form">
+              {updateBanner}
+              {/* Task 76c (choose-f21, answer Q3): the page opened on a started question's entry: one line at the top, with its map. */}
+              {startedRun === null ? null : (
+                <p className="sm t2 a4AskStarted" role="status">
+                  {t(catalog, "v4.ask.started")}{" "}
+                  <Link className="link" href={`/v4/debate/${encodeURIComponent(startedRun)}`}>{t(catalog, "v4.ask.openItsMap")}</Link>
                 </p>
-              ) : null}
-              {pathsKeptLine}
-            </>}
-            // r2-4: the grey quota line under Next, on every visit; signed out, the sign-in line. Task 76b (read-f3): a plan
-            // still unknown after the press's read says so here, under the buttons.
-            under={signedOut
-              ? <p id={`${ids}-signin`} className="v4AskHint v4Muted v4AskSignInFirst">{t(catalog, "v4.ask.signInFirst")}</p>
-              : <>{planUnknownLine}<p className="v4AskHint v4Muted v4AskQuotaNote v4AskUnderNext">{t(catalog, "v4.ask.readingUsesQuota")}</p></>}
-            above={<>{stepOneRoomLines}{refusalAlert}{undoneNote}</>}
-          />
+              )}
+              {/* journey-f18 / read-f25: the four steps, this one marked. */}
+              <V4Steps current="question" shape="line" catalog={catalog} />
+              <h1 id={`${ids}-title`} className="h-big ak-title a4AskTitle" data-quiet="1">
+                <label htmlFor={`${ids}-q`}>{t(catalog, "v4.ask.title")}</label>
+              </h1>
+              {usedUp === null ? null : (
+                <p id={`${ids}-usedup`} className="note tell a4AskUsedUp" role="status"><I.clock /><span className="t2">{t(catalog, usedUp.key, usedUp.values)}</span></p>
+              )}
+              {/* The question box is what this screen is about: the crest and the two lights; the threads meet at it. */}
+              <div ref={stepOneQuestion} className="ak-box crest lit a4AskQuestion" data-flow-focus="1">
+                <textarea
+                  ref={questionField}
+                  id={`${ids}-q`}
+                  className="ak-ta q a4AskField a4AskFieldGrow"
+                  rows={3}
+                  dir="auto"
+                  value={question}
+                  onChange={(event) => {
+                    setQuestion(event.target.value);
+                    // ask-f14: the red "nothing was started" line was about the words before; new words clear it.
+                    if (refusal !== null) setRefusal(null);
+                  }}
+                  onKeyDown={pressOnEnter}
+                  onFocus={() => setBoxFocused(true)}
+                  onBlur={() => setBoxFocused(false)}
+                  placeholder={t(catalog, "v4.ask.questionPlaceholder")}
+                  aria-labelledby={`${ids}-title`}
+                  aria-describedby={stepOneWhy}
+                />
+                {/* ask-f14: the one grey reason line that says why Next cannot be pressed yet, in the box's foot. */}
+                <div className="ak-boxFoot">
+                  <span id={reasonKey === null ? undefined : `${ids}-why`} className="sm mut a4AskWhy">{reasonKey === null ? null : t(catalog, reasonKey)}</span>
+                </div>
+              </div>
+              {/* ask-d1: the one grey promise line, for first visits only (its place held until known); then the Free notice. */}
+              {promise === "NONE" ? null : (
+                <p
+                  className="t2 a4AskPromise"
+                  data-quiet="1"
+                  {...(promise === "HOLD" ? { "aria-hidden": "true" as const, style: { visibility: "hidden" as const } } : {})}
+                >
+                  {t(catalog, "v4.ask.promise")}
+                </p>
+              )}
+              {publicNotice}
+              {betaNote}
 
-          {/* Task 76f (owner card "Where shown"; answer S3 A): the questions the account keeps, under the question box and its
-              lines and above "Your maps", newest first, with Pick up and Delete; then any Delete's shared Undo note. */}
-          {listOffered ? (
-            <V4NotStarted items={notStartedItems} locale={locale} catalog={catalog} onPickUp={(id) => void pickUp(id)} onDelete={deleteSaved} />
-          ) : null}
-          {deleteNotes}
-          {/* Task 75d: no level rides the shelf's links; each map shows its debate at its own level (Task 76j: none is handed). */}
-          <V4MapShelf load={shelf.load} catalog={catalog} locale={locale} />
-        </div>
+              {/* Task 75d (owner, 5 Nov, second round): the level choice is on every first screen, starting on Plain words. */}
+              <div data-quiet="1">
+                <fieldset className="ak-level a4AskLevels">
+                  <legend className="label a4AskLegend">{t(catalog, "v4.ask.levelLegend")}</legend>
+                  {/* ask-f15: one choice of three, native radios (arrow keys move and choose, in either writing direction), drawn as
+                      the design's tabs. */}
+                  <div className="tabs a4AskLevelRow">
+                    {READING_LEVELS.map((option) => (
+                      <label key={option} className={option === level ? "tab on a4AskLevelChip" : "tab a4AskLevelChip"} data-checked={option === level}>
+                        <input
+                          type="radio"
+                          className="sr a4AskLevelInput"
+                          name={`${ids}-level`}
+                          value={option}
+                          checked={option === level}
+                          onChange={() => pickLevel(option)}
+                        />
+                        <span>{t(catalog, `v4.readingLevel.${option}`)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {/* Task 75b (ask-d2): one changing sentence. */}
+                  <p className="sm t2 a4AskSample" aria-live="polite">{t(catalog, SHOWS_KEYS[level])}</p>
+                  {/* Task 75b (owner answer Q15, 5 Nov): the level belongs to this question; "What does it change?" opens the honest
+                      note in place, and closes it again. */}
+                  <p className="sm mut a4AskLevelKept">
+                    {t(catalog, "v4.ask.levelKept")}{" "}
+                    <button
+                      type="button"
+                      className="link ak-linkBtn a4AskLevelWhat"
+                      aria-expanded={levelWhatOpen}
+                      aria-controls={`${ids}-honest`}
+                      onClick={() => setLevelWhatOpen((open) => !open)}
+                    >
+                      {t(catalog, "v4.ask.levelWhat")}
+                    </button>
+                  </p>
+                  {levelWhatOpen ? <p id={`${ids}-honest`} className="sm mut">{t(catalog, "v4.ask.levelHonest")}</p> : null}
+                </fieldset>
+              </div>
+
+              {/* Task 75b (ask-d2 A, journey-d3 A): step 1's buttons, one row under the level choice at every width (the design's
+                  phone keeps the row in the page). ask-d1 A: signed out, both go to sign in, with the way back to this page. */}
+              <V4StartBar
+                job="NEXT"
+                catalog={catalog}
+                locale={locale}
+                freePlan={ask.planIsFree}
+                narrow={narrow}
+                textFocused={boxFocused}
+                helpFirst={!signedOut && helpFirst}
+                publicNotice={null}
+                next={signedOut
+                  ? { label: t(catalog, "v4.ask.continue"), disabled: false, busy: false, describedBy: `${ids}-signin`, href: signInHref,
+                    linkRef: signInNext, onPress: (event) => { if (event !== undefined) helpBeforeSignIn(event as MouseEvent<HTMLAnchorElement>); } }
+                  // Task 70b: busy and still "Next" while the consent window is open, "Reading…" once it is given.
+                  : { label: nextPress === "READING" ? t(catalog, "v4.ask.reading")
+                    : gettingReady ? t(catalog, "v4.ask.gettingReady") : t(catalog, "v4.ask.continue"),
+                  disabled: nextGreyed, busy: nextPress !== "IDLE", ...(stepOneWhy === undefined ? {} : { describedBy: stepOneWhy }),
+                  onPress: () => void goOn() }}
+                justAnswer={signedOut
+                  ? { shown: true, ready: true, describedBy: `${ids}-signin`, href: signInHref,
+                    onPress: (event) => { if (event !== undefined) helpBeforeSignIn(event as MouseEvent<HTMLAnchorElement>); } }
+                  // Task 76b (read-f3): "Checking your plan…" while its press reads a plan still unknown.
+                  : { shown: true, ready: !justGreyed, busy: checkingPlan === "quick", ...(stepOneWhy === undefined ? {} : { describedBy: stepOneWhy }),
+                    label: checkingPlan === "quick" ? t(catalog, "v4.ask.checkingPlan")
+                      : gettingReady ? t(catalog, "v4.ask.gettingReady") : t(catalog, "v4.ask.justAnswer"),
+                    onPress: justAnswer }}
+                // ask-f8: after a declined consent, right under Next; "Show it again" is a fresh press of Next.
+                // Task 76c (read-f2): after Back, "Your paths are kept. Press Next to see them." right under Next too.
+                declined={<>
+                  {!signedOut && declinedAtNext ? (
+                    <p className="sm t2 a4AskDeclined a4AskUnderNext" role="status">
+                      {t(catalog, "v4.ask.consentDeclined")}{" "}
+                      <button type="button" className="link ak-linkBtn" onClick={() => void goOn()}>{t(catalog, "v4.ask.consentShowAgain")}</button>
+                    </p>
+                  ) : null}
+                  {pathsKeptLine}
+                </>}
+                // r2-4: the grey quota line under Next, on every visit; signed out, the sign-in line. Task 76b (read-f3): a plan
+                // still unknown after the press's read says so here, under the buttons.
+                under={signedOut
+                  ? <p id={`${ids}-signin`} className="sm mut a4AskSignInFirst">{t(catalog, "v4.ask.signInFirst")}</p>
+                  : <>{planUnknownLine}<p className="sm mut a4AskQuotaNote a4AskUnderNext">{t(catalog, "v4.ask.readingUsesQuota")}</p></>}
+                above={<div className="ak-lines">{stepOneRoomLines}{refusalAlert}{undoneNote}</div>}
+              />
+            </div>
+
+            {/* The side: "My questions" (the shelf), then "Not started yet" with any Delete's shared Undo note; on a first visit the
+                seed of the map instead. Task 75d: no level rides the shelf's links. */}
+            <aside className="ak-side">
+              <V4MapShelf load={shelf.load} catalog={catalog} locale={locale} />
+              {listOffered ? (
+                <V4NotStarted items={notStartedItems} locale={locale} catalog={catalog} onPickUp={(id) => void pickUp(id)} onDelete={deleteSaved} />
+              ) : null}
+              {deleteNotes}
+              {firstVisit ? <V4MapSeed question={question} catalog={catalog} /> : null}
+            </aside>
+          </div>
+        </ThreadsHost>
       ) : (
         <div
           ref={stepTwo}
           id="page-content" tabIndex={-1}
-          className="v4AskMain v4AskMainRead"
+          className="ap-wrap a4AskMainRead"
           // read-f9: while text entry on step 2 has focus, the bar steps back into the page (buttons and check boxes never count).
           onFocus={(event) => setTextFocused(typesWords(event.target))}
           onBlur={() => setTextFocused(false)}
         >
-          {restated ? (
-            // Design Document v2 (16b): with a sentence that says the question back, the person's question heads the step, under
-            // a small label; "Edit my question" beside the label is the way back to step 1 (it does what Back does).
-            <div className="v4ReadAsked">
-              <div className="v4ReadAskedHead">
-                <span className="v4ReadAskedLabel">{t(catalog, "v4.read.questionLabel")}</span>
-                <button type="button" className="v4Link v4ReadEdit" onClick={toStepOne}>{t(catalog, "v4.read.editMyQuestion")}</button>
-              </div>
-              <h1 ref={readHeading} tabIndex={-1} className="v4ReadAskedTitle v4Serif" dir="auto">{askedWords}</h1>
+          {updateBanner}
+          {/* The step's head (10-ask.js head2): the four steps, then the person's question under a small label, with "Edit my
+              question" beside it, the way back to step 1 (it does what Back does). The heading follows the box's words. */}
+          <div className="stack g32">
+            <V4Steps current="look" shape="line" catalog={catalog} />
+            <div className="stack g8 a4ReadAsked">
+              <p className="row g16 sm a4ReadAskedHead">
+                <span className="mut a4ReadAskedLabel">{t(catalog, "v4.read.questionLabel")}</span>
+                <button type="button" className="link ak-linkBtn a4ReadEdit a4AskBack" onClick={toStepOne}>{t(catalog, "v4.read.editMyQuestion")}</button>
+              </p>
+              <h1 ref={readHeading} tabIndex={-1} className="h-page a4ReadAskedTitle" style={{ maxWidth: "26ch" }} dir="auto">{askedWords}</h1>
             </div>
-          ) : (
-            <div>
-              <button type="button" className="v4Link v4AskBack" onClick={toStepOne}>
-                <span aria-hidden="true">‹ </span>{t(catalog, "v4.common.back")}
-              </button>
-            </div>
-          )}
-          <section className="v4Card v4AskCard" aria-labelledby={`${ids}-read`}>
-            {/* Design Document v2 (16b): the reading and its question box are the "hard" card; the questions follow on the page. */}
-            <div className="v4Hard v4AskRead">
-              {restated ? (
-                <div className="v4ReadHead">
-                  <h2 id={`${ids}-read`} className="v4AskReadTitle v4Serif">{t(catalog, "v4.read.title")}</h2>
-                  {boxStands ? null : <span className="v4ReadHint">{t(catalog, "v4.read.assumptionsHint")}</span>}
+          </div>
+          <div className="tray ap-grid">
+            <section className="panel stack g24 a4AskCard" aria-labelledby={`${ids}-read`}>
+              {/* "How we read your question": a blue tile (we tell you), the title, and the hint (or, while the AIs read, the
+                  state line that says so). */}
+              <div className="ap-head a4ReadHead">
+                <Tile icon="eye" kind="tell" />
+                <div>
+                  <h2 id={`${ids}-read`} className="h-sec a4AskReadTitle">{t(catalog, "v4.read.title")}</h2>
+                  {readWaits ? <State kind="run" aria-hidden="true">{t(catalog, "v4.read.clarifyWaiting")}</State>
+                    : boxStands ? null : <p className="sm mut a4ReadHint">{t(catalog, "v4.read.assumptionsHint")}</p>}
                 </div>
-              ) : (
-                <h1 id={`${ids}-read`} ref={readHeading} tabIndex={-1} className="v4AskReadTitle v4Serif">
-                  {t(catalog, "v4.read.title")}
-                </h1>
-              )}
+              </div>
 
-              {boxStands ? null : <V4ReadSentence parts={readSentence} groupIdOf={readGroupId} onGoTo={goToGroup} catalog={catalog} />}
-              {!boxStands ? null : (
-                <div className="v4AskBlock">
-                  <label id={`${ids}-q2label`} className="v4AskLabel" htmlFor={`${ids}-q2`}>
+              {readWaits ? (
+                // While the AIs read the question: the sentence's place, held (a picture, so hidden from screen readers).
+                <div className="say tell stack g12" aria-hidden="true">
+                  <div className="sk" style={{ height: 14, width: "92%" }} />
+                  <div className="sk" style={{ height: 14, width: "84%" }} />
+                  <div className="sk" style={{ height: 14, width: "58%" }} />
+                </div>
+              ) : boxStands ? (
+                <div className="field ap-box a4AskBlock">
+                  <label id={`${ids}-q2label`} className="label a4AskLabel" htmlFor={`${ids}-q2`}>
                     {t(catalog, "v4.read.questionLabel")}
                   </label>
                   {/* Task 70b (read-d2): the box starts as the line read at Next; what is typed here joins it and is never read again.
-                      Task 76 (read-d3): the answers' sentences live here too; the box shows its text exactly as typed (a trailing line
-                      break stays: the wave-3 review), and Start sends it tidied (boxLine). Typing over a sentence unticks its answer. */}
+                      Task 76 (read-d3): the answers' sentences live here too; the box shows its text exactly as typed, and Start sends
+                      it tidied (boxLine). Typing over a sentence unticks its answer. */}
                   <textarea
                     ref={boxField}
                     id={`${ids}-q2`}
-                    className={boxFlash ? "v4AskField v4AskFieldSmall v4Highlight" : "v4AskField v4AskFieldSmall"}
+                    className={boxFlash ? "textarea a4AskField a4AskFieldSmall v4Highlight" : "textarea a4AskField a4AskFieldSmall"}
                     rows={2}
                     dir="auto"
                     value={box.text}
@@ -2287,92 +2328,85 @@ function V4AskForm({
                     aria-describedby={stepTwoWhy}
                   />
                   {!boxLongEnough && !boxCrisis ? (
-                    <p id={`${ids}-short2`} className="v4AskHint v4Muted">{t(catalog, "v4.ask.tooShort")}</p>
+                    <p id={`${ids}-short2`} className="help">{t(catalog, "v4.ask.tooShort")}</p>
                   ) : null}
-                  {tooLong ? <p id={`${ids}-long2`} className="v4AskRefusal" role="alert">{t(catalog, "v4.read.tooLong")}</p> : null}
+                  {tooLong ? <p id={`${ids}-long2`} className="err a4AskRefusal" role="alert"><I.warn /><span>{t(catalog, "v4.read.tooLong")}</span></p> : null}
                   {/* ask-f13: while a rewrite of Next is in force, the person's own words are one small link away. */}
                   {rewriteLine === null ? null : (
-                    <p className="v4AskHint v4AskUseMine">
-                      <button type="button" className="v4Link" onClick={keepOwnWords}>{t(catalog, "v4.ask.useMyWords")}</button>
+                    <p className="sm a4AskUseMine">
+                      <button type="button" className="link ak-linkBtn" onClick={keepOwnWords}>{t(catalog, "v4.ask.useMyWords")}</button>
                     </p>
                   )}
                 </div>
-              )}
-              {/* Design Document v2 (16b): under the sentence, what its two lines mean and "Use my words instead"; under the
-                  box the person chose, the way back to the sentence. One button, so the focus stays on it across the change.
-                  A box that came by itself (it has something to say) has no way back until that is settled. */}
-              {!restated || (boxStands && boxSays) ? null : (
-                <div className="v4ReadLegend">
-                  {boxStands ? null : (
-                    <span key="assumed" className="v4ReadKey">
-                      <span className="v4ReadKeyLine v4ReadKeyLine--assumed" aria-hidden="true" />{t(catalog, "v4.read.ourAssumption")}
-                    </span>
-                  )}
-                  {boxStands ? null : (
-                    <span key="chosen" className="v4ReadKey">
-                      <span className="v4ReadKeyLine v4ReadKeyLine--chosen" aria-hidden="true" />{t(catalog, "v4.read.yourChoice")}
-                    </span>
-                  )}
-                  <button
-                    key="swap"
-                    type="button"
-                    className="v4ReadSwap"
-                    onClick={() => {
-                      focusOwnBox.current = !ownBox;
-                      setOwnBox(!ownBox);
-                    }}
-                  >
-                    {t(catalog, ownBox ? "v4.read.showReading" : "v4.read.useOwnWords")}
-                  </button>
+              ) : null}
+              {/* Design Document v2 (16b): the sentence, then what its two lines mean and "Use my words instead"; under the box the
+                  person chose, the way back to the sentence. One button, so the focus stays on it across the change. A box that
+                  came by itself (it has something to say) has no way back until that is settled. */}
+              {readWaits || (boxStands && (!restated || boxSays)) ? null : (
+                <div className="stack g12">
+                  {boxStands ? null : <V4ReadSentence parts={readSentence} groupIdOf={readGroupId} onGoTo={goToGroup} catalog={catalog} />}
+                  <div className="row g16 sm a4ReadLegend">
+                    {boxStands ? null : <span key="assumed" className="a4ReadKey"><span className="ap-as">{t(catalog, "v4.read.ourAssumption")}</span></span>}
+                    {boxStands ? null : <span key="chosen" className="a4ReadKey"><span className="ap-ch">{t(catalog, "v4.read.yourChoice")}</span></span>}
+                    <button
+                      key="swap"
+                      type="button"
+                      className="btn quiet sm a4ReadSwap"
+                      onClick={() => {
+                        focusOwnBox.current = !ownBox;
+                        setOwnBox(!ownBox);
+                      }}
+                    >
+                      {t(catalog, ownBox ? "v4.read.showReading" : "v4.read.useOwnWords")}
+                    </button>
+                  </div>
                 </div>
               )}
-            </div>
 
-            {/* Task 76h (read-f5, read-f8, read-f15, read-f23, ask-d3): the questions' one status line, the wait and its held rows,
-                the questions (the answered ones fold once a path is used, read-d4 A) and Free's joined line. Task 76e: a restored
-                step 2's seed is drawn as seeded; any other reply this page already holds draws at once by itself (the block never
-                waited for it). Task 76g (read-f1): the
-                answers a new reading kept under their own question's words are blocks after its questions, the ones it set aside
-                are lines where their question was, and a reading that brought nothing back leaves the earlier questions as they were. */}
-            <V4AskQuestions
-              clarify={clarifyShown}
-              questions={questions}
-              goal={goal}
-              planIsFree={freePlan}
-              seeded={clarifySeed !== undefined}
-              onAnswer={answerQuestion}
-              fold={{ folded: answersFolded, onShow: () => setAnswersFolded(false) }}
-              setAside={shown.setAside}
-              onPutBack={putBack}
-              quiet={shown.quiet}
-              {...(readAssumptions === undefined ? {} : { assumptions: readAssumptions })}
-              catalog={catalog}
-              newDebateCatalog={newDebateCatalog}
-              locale={locale}
-            />
-          </section>
+              {/* Task 76h (read-f5, read-f8, read-f15, read-f23, ask-d3): the questions' one status line, the wait and its held rows,
+                  the questions (the answered ones fold once a path is used, read-d4 A) and Free's joined line. Task 76g (read-f1): the
+                  answers a new reading kept are blocks after its questions; the ones it set aside are lines where their question was. */}
+              <V4AskQuestions
+                clarify={clarifyShown}
+                questions={questions}
+                goal={goal}
+                planIsFree={freePlan}
+                seeded={clarifySeed !== undefined}
+                onAnswer={answerQuestion}
+                fold={{ folded: answersFolded, onShow: () => setAnswersFolded(false) }}
+                setAside={shown.setAside}
+                onPutBack={putBack}
+                quiet={shown.quiet}
+                waitInHead={readWaits}
+                {...(readAssumptions === undefined ? {} : { assumptions: readAssumptions })}
+                catalog={catalog}
+                newDebateCatalog={newDebateCatalog}
+                locale={locale}
+              />
+            </section>
 
-          {/* Spec §2 item 2: "What we'll look into", under the questions; none when the room has no start step. */}
-          {startRoom === null ? null : (
-            <V4StartCard
-              start={start}
-              widths={startRoom.widths}
-              freePlan={freePlan}
-              catalog={catalog}
-              locale={locale}
-              offerIfCrisis={(text) => ask.offerCrisisHelp([text])}
-              onMakeMyQuestion={makeMyQuestion}
-              questionsShown={questions.length > 0}
-              quotaLine={stepTwoWait}
-              narrow={narrow}
-              share={{ wider: widerShare }}
-              onPathsUsed={() => setAnswersFolded(true)}
-              // Task 76e (owner, 4 Nov, "Hide the old line"): while the update banner shows, only the banner speaks. Task 76f (owner
-              // answer S1 A): nor while the account keeps the question, since a reload then reopens step 2 from the account.
-              hideReloadLine={site.updated || accountKeeps}
-              planActions={cardActions}
-            />
-          )}
+            {/* Spec §2 item 2: "What we'll look into", beside the reading; none when the room has no start step. */}
+            {startRoom === null ? null : (
+              <V4StartCard
+                start={start}
+                widths={startRoom.widths}
+                freePlan={freePlan}
+                catalog={catalog}
+                locale={locale}
+                offerIfCrisis={(text) => ask.offerCrisisHelp([text])}
+                onMakeMyQuestion={makeMyQuestion}
+                questionsShown={questions.length > 0}
+                quotaLine={stepTwoWait}
+                narrow={narrow}
+                share={{ wider: widerShare }}
+                onPathsUsed={() => setAnswersFolded(true)}
+                // Task 76e (owner, 4 Nov, "Hide the old line"): while the update banner shows, only the banner speaks. Task 76f (owner
+                // answer S1 A): nor while the account keeps the question, since a reload then reopens step 2 from the account.
+                hideReloadLine={site.updated || accountKeeps}
+                planActions={cardActions}
+              />
+            )}
+          </div>
 
           <V4StartBar
             catalog={catalog}
@@ -2396,7 +2430,7 @@ function V4AskForm({
             readyNote={start.justLanded && !firstRowSeen}
             onReadyNote={goToFirstPath}
             publicNotice={publicNotice}
-            above={stepTwoAbove}
+            above={<div className="ak-lines">{stepTwoAbove}</div>}
             combineLine={combineLine}
             narrow={narrow}
             textFocused={textFocused}

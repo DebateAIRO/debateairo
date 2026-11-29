@@ -66,7 +66,7 @@ function stubScrollMetrics(): void {
     Object.defineProperty(HTMLElement.prototype, key, {
       configurable: true,
       get(this: HTMLElement): number {
-        return this.classList.contains("policyBody") ? metrics[key] : 0;
+        return this.classList.contains("lm-body") ? metrics[key] : 0;
       }
     });
   }
@@ -161,7 +161,7 @@ function trackerValue(input: HTMLInputElement): string {
 }
 
 function scrollRegion(): HTMLElement {
-  const region = document.querySelector<HTMLElement>(".policyBody");
+  const region = document.querySelector<HTMLElement>(".lm-body");
   expect(region, "missing the policy scroll region").not.toBeNull();
   return region!;
 }
@@ -174,6 +174,17 @@ function policyButton(label: string): HTMLButtonElement {
     (button) => button.textContent === label
   );
   expect(found.length, `expected exactly one control labelled ${label}`).toBe(1);
+  return found[0]!;
+}
+
+/** The dialog's close control: the round button named "Close" (the redesign draws an x icon there, no text). */
+function closeControl(): HTMLButtonElement {
+  const open = dialog();
+  expect(open, "expected an open dialog to find its close control in").not.toBeNull();
+  const found = [...open!.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (button) => button.getAttribute("aria-label") === "Close"
+  );
+  expect(found.length, "expected exactly one close control").toBe(1);
   return found[0]!;
 }
 
@@ -302,7 +313,7 @@ async function mirrorArm(): Promise<void> {
 async function dismissAndExpectFocusReturn(entry: "text" | "control"): Promise<void> {
   expect(dialog(), `the ${entry} route must still have the policy open`).not.toBeNull();
 
-  await clickElement(policyButton("×"));
+  await clickElement(closeControl());
 
   expect(dialog(), `the close control must close the policy opened from the ${entry}`).toBeNull();
   expect(
@@ -491,7 +502,7 @@ describe("sign-up card ↔ privacy policy modal", () => {
     await clickElement(field("privacy-accepted"));
     expect(dialog(), "the policy modal must be open").not.toBeNull();
 
-    await clickElement(policyButton("×"));
+    await clickElement(closeControl());
 
     expect(dialog(), "the close control must close the policy").toBeNull();
     expect(field("privacy-accepted").checked, "dismissing must not tick the box").toBe(false);
@@ -506,7 +517,7 @@ describe("sign-up card ↔ privacy policy modal", () => {
     await mount();
     await acknowledgeTerms();
     await clickElement(field("privacy-accepted"));
-    const scrim = document.querySelector<HTMLElement>(".policyScrim");
+    const scrim = document.querySelector<HTMLElement>(".scrim.cc-in");
     expect(scrim, "missing the policy scrim").not.toBeNull();
 
     await clickElement(scrim!);
@@ -629,7 +640,7 @@ describe("sign-up card ↔ privacy policy modal", () => {
     expect(dialog(), "the policy modal must be open").not.toBeNull();
     expect(field("privacy-accepted").checked, "the box must stay unticked").toBe(false);
     expect(document.activeElement, "R16: initial focus is the close control").toBe(
-      policyButton("×")
+      closeControl()
     );
 
     await act(async () => {
@@ -703,7 +714,7 @@ describe("sign-up card ↔ privacy policy modal", () => {
     expect(isLocked(policyButton("I have read it")), "enabled at the end of the first read")
       .toBe(false);
 
-    await clickElement(policyButton("×"));
+    await clickElement(closeControl());
     expect(dialog(), "the close control must close the policy").toBeNull();
 
     // A fresh render starts at the top of the policy, so the metrics go back to the top too.

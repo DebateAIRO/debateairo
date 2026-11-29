@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { IconName } from '@/components/ui/kit';
+import { AUTH_TITLE_ID, AuthAlert, Check, Choice } from './AuthParts';
 import type { ContractClient, StepUpAuthorizationRequest } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
@@ -9,6 +11,7 @@ import { SecurityConfirmation, type SecurityConfirmationClient } from './Securit
 import { SecurityEnrollment, type EnrollmentClient } from './SecurityEnrollment';
 import { EphemeralCodes } from './EphemeralCodes';
 import { useFormAnnouncer } from './InlineFieldMessage';
+import { I } from '@/components/ui/kit';
 import { focusIsLost } from '@/lib/focusGuard';
 export type LockoutPromptClient = Pick<ContractClient, 'authMethods' | 'regenerateRecoveryCodes'> & Partial<Pick<ContractClient, 'readAccountEmail'>> & EnrollmentClient & SecurityConfirmationClient;
 type Choice = 'REGENERATE_RECOVERY_CODES' | 'ADD_PASSKEY' | 'ADD_TOTP';
@@ -29,10 +32,18 @@ const CHECK_TIMEOUT_MS = 5000;
  * A pending check says so and is skipped after five seconds. Focus moves to the card's heading at each step, and a
  * polite live region says each step once.
  */
-export function LockoutPrompt({ catalog, client = contractClient, onDone }: {
+/** What the screen's head says at the card's step (30-auth.js ProtectLockout and ProtectCodes): the card's title is the page's. */
+export type LockoutHead = Readonly<{ title: string; lede?: string; icon: IconName }>;
+/**
+ * Draws the card on its page: the head the step names (null while the account is still being checked: the page keeps its
+ * own), the step's body, and whether the headline takes focus. Without one the card draws its own heading (h2).
+ */
+export type LockoutFrame = (head: LockoutHead | null, body: ReactNode, focusTitle: boolean) => ReactNode;
+export function LockoutPrompt({ catalog, client = contractClient, onDone, frame }: {
     catalog: MessageCatalog;
     client?: LockoutPromptClient;
     onDone: () => void;
+    frame?: LockoutFrame;
 }) {
     const [check, setCheck] = useState<'pending' | 'needed' | 'skipped'>('pending');
     const [need, setNeed] = useState<LockoutNeed>('none');
@@ -124,46 +135,59 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone }: {
     useEffect(() => {
         if (step === null) return;
         if (expiryStays.current) expiryStays.current = false;
+        else if (frame) document.getElementById(AUTH_TITLE_ID)?.focus();
         else heading.current?.focus();
         announcer.announce(stepLabel);
     }, [step, stepLabel, announcer.announce]);
-    if (check === 'pending') return <p role="status">{t(catalog, 'auth.lockout.checking')}</p>;
+    if (check === 'pending') return frame ? frame(null, <p className="t2" role="status">{t(catalog, 'auth.lockout.checking')}</p>, false) : <p role="status">{t(catalog, 'auth.lockout.checking')}</p>;
     if (check === 'skipped') return null;
     const setup = choice && grant && !complete && (choice.action === 'ADD_PASSKEY' || choice.action === 'ADD_TOTP') ? choice.action : null;
     const savedHint = `${id}-saved-hint`;
-    return <section className="authLockout" ref={card} aria-labelledby={`${id}-title`}>
-        <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{t(catalog, title)}</h2>
-        <p>{t(catalog, mustSave ? 'auth.lockout.passkeyWhy' : 'auth.lockout.why')}</p>
-        {error ? <p className="authFieldError" role="alert">{error}</p> : null}
+    /* The head the design gives the step: "Don't get locked out" with its reason and a key, or, where the codes are the one
+       way back, "Save your recovery codes" with a document; once the codes show they say it themselves, so no lede. */
+    const head: LockoutHead = setup ? { title: stepLabel, icon: setup === 'ADD_PASSKEY' ? 'key' : 'phone' }
+        : codes !== null && (codesShown || complete) ? { title: t(catalog, 'auth.lockout.passkeyTitle'), icon: 'doc' }
+        : mustSave ? { title: t(catalog, title), lede: t(catalog, 'auth.lockout.passkeyWhy'), icon: 'doc' }
+        : { title: t(catalog, title), lede: t(catalog, 'auth.lockout.why'), icon: 'key' };
+    const body = <>
+        {error ? <AuthAlert>{error}</AuthAlert> : null}
         {codes && (!mustSave || codesShown) ? <EphemeralCodes catalog={catalog} codes={codes}/> : null}
         {codesShown && mustSave ? <>
-            <label className="authCheck"><input ref={savedBox} type="checkbox" checked={saved} aria-invalid={savedMissing && !saved} aria-describedby={saved ? undefined : savedHint} onChange={event => { setSaved(event.target.checked); setSavedMissing(false); }}/>{t(catalog, 'auth.lockout.savedCodes')}</label>
-            <div className="authLockoutActions">
-                <button type="button" className="authPrimary" aria-disabled={!saved || undefined} aria-describedby={saved ? undefined : savedHint} onClick={continueAfterCodes}>{t(catalog, 'auth.continue')}</button>
-                {saved ? <>
-                    <p>{t(catalog, 'auth.lockout.authenticatorOptional')}</p>
-                    <button type="button" className="authSecondary" onClick={() => choose('ADD_TOTP')}>{t(catalog, 'auth.lockout.addAuthenticator')}</button>
-                </> : null}
+            <hr className="hr"/>
+            <div className="stack g12 authLockoutActions">
+                <div className="say au-agree"><Check className="authCheck" inputRef={savedBox} checked={saved} invalid={savedMissing && !saved} describedBy={saved ? undefined : savedHint} onChange={next => { setSaved(next); setSavedMissing(false); }}>{t(catalog, 'auth.lockout.savedCodes')}</Check></div>
+                <button type="button" className="btn wide authPrimary" aria-disabled={!saved || undefined} aria-describedby={saved ? undefined : savedHint} onClick={continueAfterCodes}>{t(catalog, 'auth.continue')}</button>
+                {saved ? null : savedMissing ? <p id={savedHint} className="err"><I.warn/><span>{t(catalog, 'auth.lockout.savedCodesHint')}</span></p> : <p id={savedHint} className="sm t2">{t(catalog, 'auth.lockout.savedCodesHint')}</p>}
             </div>
-            {saved ? null : <p id={savedHint} className={savedMissing ? 'authFieldError' : 'authFieldHint'}>{t(catalog, 'auth.lockout.savedCodesHint')}</p>}
+            {saved ? <div className="stack g12">
+                <p className="t2">{t(catalog, 'auth.lockout.authenticatorOptional')}</p>
+                <div className="au-pick"><Choice icon="phone" text={t(catalog, 'auth.lockout.addAuthenticator')} onClick={() => choose('ADD_TOTP')}/></div>
+            </div> : null}
         </> : null}
         {setup ? <>
             <SecurityEnrollment authority={{ kind: 'grant', token: grant!.token }} deadline={grant!.expiresAt} availableMethods={setup === 'ADD_TOTP' ? ['totp'] : ['passkey']} catalog={catalog} client={client} accountLabel={setup === 'ADD_PASSKEY' ? accountEmail : undefined} onEnrolled={() => setAdded(true)} onExpired={expired}/>
-            <div className="authLockoutActions">
-                <button type="button" className="authSecondary" onClick={back}>{t(catalog, 'auth.lockout.back')}</button>
-                <button type="button" className="authTextButton" onClick={finish}>{t(catalog, 'auth.lockout.later')}</button>
+            <div className="row g8 authLockoutActions">
+                <button type="button" className="btn out" onClick={back}>{t(catalog, 'auth.lockout.back')}</button>
+                <button type="button" className="btn quiet" onClick={finish}>{t(catalog, 'auth.lockout.later')}</button>
             </div>
         </> : null}
-        {added ? <p role="status">{t(catalog, 'auth.enroll.methodAdded')}</p> : null}
+        {added ? <div className="note tell" role="status"><I.tick/><div><p className="b">{t(catalog, 'auth.enroll.methodAdded')}</p></div></div> : null}
         {choice && !grant && !complete ? <SecurityConfirmation catalog={catalog} client={client} authorization={choice} disabled={busy} onConfirmed={confirmed} onCancel={back}/> : null}
-        {complete ? <button type="button" className="authPrimary" onClick={finish}>{t(catalog, 'auth.continue')}</button> : null}
-        {!choice && !complete && !codesShown ? <div className="authLockoutActions">
-            <button type="button" className="authPrimary" onClick={() => choose('REGENERATE_RECOVERY_CODES')}>{t(catalog, 'auth.lockout.saveCodes')}</button>
-            {mustSave ? null : <>
-                <button type="button" className="authSecondary" onClick={() => choose('ADD_PASSKEY')}>{t(catalog, 'auth.lockout.addPasskey')}</button>
-                <button type="button" className="authTextButton" onClick={finish}>{t(catalog, 'auth.lockout.later')}</button>
-            </>}
-        </div> : null}
+        {complete ? <button type="button" className="btn wide authPrimary" onClick={finish}>{t(catalog, 'auth.continue')}</button> : null}
+        {!choice && !complete && !codesShown ? <>
+            <div className="au-pick authLockoutActions">
+                <Choice icon="doc" main text={t(catalog, 'auth.lockout.saveCodes')} onClick={() => choose('REGENERATE_RECOVERY_CODES')}/>
+                {mustSave ? null : <Choice icon="key" text={t(catalog, 'auth.lockout.addPasskey')} onClick={() => choose('ADD_PASSKEY')}/>}
+            </div>
+            {mustSave ? null : <button type="button" className="btn quiet wide" onClick={finish}>{t(catalog, 'auth.lockout.later')}</button>}
+        </> : null}
         {announcer.region}
+    </>;
+    // The card's groups stay the page flow's own children (au-group draws no box of its own).
+    if (frame) return frame(head, <div className="au-group authLockout" ref={node => { card.current = node; }}>{body}</div>, true);
+    return <section className="authLockout" ref={card} aria-labelledby={`${id}-title`}>
+        <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{head.title}</h2>
+        {head.lede ? <p>{head.lede}</p> : null}
+        {body}
     </section>;
 }

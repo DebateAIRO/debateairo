@@ -54,17 +54,17 @@ function library(debates: Parameters<typeof PublicDebatesBuffer>[0]["debates"], 
 
 describe("the public library row of a floor answer (fix round 1)", () => {
   it("shows the floor's label, in the words the other rows use, marked as generated", () => {
-    const status = library([{ ...ROW, floor_verdict: "CONTESTED" }]).querySelector(".libStatus");
+    const status = library([{ ...ROW, floor_verdict: "CONTESTED" }]).querySelector("[data-library-verdict]");
     expect(status?.textContent).toBe(catalog("en", "home")["home.verdict.contested"]);
     expect(status?.getAttribute("data-state")).toBe("contested");
     expect(status?.getAttribute("data-ai-generated")).toBe("true");
-    const ro = library([{ ...ROW, floor_verdict: "UNSUPPORTED" }], "ro").querySelector(".libStatus");
+    const ro = library([{ ...ROW, floor_verdict: "UNSUPPORTED" }], "ro").querySelector("[data-library-verdict]");
     expect(ro?.textContent).toBe(catalog("ro", "home")["home.verdict.unsupported"]);
     expect(ro?.getAttribute("data-state")).toBe("unsupported");
   });
 
   it("keeps a snapshot without a floor as today", () => {
-    const status = library([ROW]).querySelector(".libStatus");
+    const status = library([ROW]).querySelector("[data-library-verdict]");
     expect(status?.textContent).toBe(catalog("en", "home")["home.verdictUnavailable"]);
     expect(status?.getAttribute("data-state")).toBe("generating");
   });

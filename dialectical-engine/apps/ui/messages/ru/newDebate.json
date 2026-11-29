@@ -137,5 +137,7 @@
   "newDebate.askText.otherAnswer": "Другой ответ…",
   "newDebate.askText.otherLabel": "Ваше собственное дополнительное уточнение",
   "newDebate.askText.matters": "Если ответы тянут в разные стороны, для меня важнее всего: {matters}",
-  "newDebate.freePublicNotice": "На бесплатном тарифе ваш вопрос и его дебаты являются публичными. Не указывайте персональные данные."
+  "newDebate.freePublicNotice": "На бесплатном тарифе ваш вопрос и его дебаты являются публичными. Не указывайте персональные данные.",
+  "newDebate.redirectingToLogIn": "Переход к странице входа…",
+  "newDebate.continueToLogIn": "Перейти к входу"
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // tests/render/r2-split-ui.test.tsx
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -47,7 +47,7 @@ describe("R2 SPLIT in the UI (ruling E8, Q1 option 1)", () => {
         <PublicDebatesBuffer debates={[row]} catalog={{ ...catalog("ro", "home"), ...catalog("ro", "chrome") }}
           timeCatalog={catalog("ro", "time")} locale="ro" composeCatalog={catalog("ro", "compose")} />
       );
-      const status = container.querySelector(".libStatus");
+      const status = container.querySelector("[data-library-verdict]");
       expect(status?.textContent).toBe(SPLIT_WORDS.ro);
       expect(status?.getAttribute("data-state")).toBe("split");
     }
@@ -93,16 +93,20 @@ describe("R2 SPLIT in the UI (ruling E8, Q1 option 1)", () => {
   );
 
   it("styles SPLIT like the other contested states on every pill", () => {
-    const css = readFileSync(resolve(process.cwd(), "apps/ui/app/globals.css"), "utf8");
-    // B8 fix 1: the split selector sits in the SAME rule as its contested twin, so the two pills always look alike.
-    for (const [pill, attribute] of [[".libStatus", "data-state"], [".publicVerdictPill", "data-verdict"],
-      [".storyPanelLabel", "data-verdict"], [".floorAnswerLabel", "data-verdict"]] as const) {
-      const split = `${pill}[${attribute}="split"]`;
-      expect(css.split(split), split).toHaveLength(2);
-      const at = css.indexOf(split);
-      const rule = css.slice(css.lastIndexOf("}", at) + 1, css.indexOf("{", at)).replace(/\/\*[\s\S]*?\*\//gu, "");
-      expect(rule.split(",").map((selector) => selector.trim()), split).toEqual(expect.arrayContaining([split, `${pill}[${attribute}="contested"]`]));
-    }
+    // B8 fix 1: a split pill always looks like its contested twin. The redesign draws every verdict pill with the design's
+    // one tag (`tag` / `tag line`, kit.js) whatever the verdict, and no design stylesheet styles a verdict, so the two can
+    // never be drawn apart.
+    const sheets = readdirSync(resolve(process.cwd(), "apps/ui/app/design/screens")).map((name) => `screens/${name}`);
+    const css = ["app.css", "base.css", "shell.css", ...sheets].filter((name) => name.endsWith(".css"))
+      .map((name) => readFileSync(resolve(process.cwd(), "apps/ui/app/design", name), "utf8")).join("\n");
+    expect(css).not.toMatch(/\[data-verdict(?:-state)?[=\]]|\[data-state="(?:split|contested)"\]/u);
+    const ui = (path: string): string => readFileSync(resolve(process.cwd(), "apps/ui/components", path), "utf8");
+    // The pills: the library row's, the story's, the floor answer's, the honesty drawer's: each one class for every verdict.
+    expect(ui("DebatesBuffer.tsx")).toContain('<span className={label === null ? "tag line" : "tag"} data-state={label === null ? "generating" : VERDICT_PILL_STATES[label]}');
+    expect(ui("DebatesBuffer.tsx")).toMatch(/CONTESTED: "contested",[\s\S]*SPLIT: "split"/u);
+    expect(ui("StoryPanel.tsx")).toContain('<span className="tag line" data-verdict={view.verdictState ?? "none"}>');
+    expect(ui("FloorAnswer.tsx")).toContain('<span className="floorAnswerLabel tag line" data-verdict={view.verdictState}>');
+    expect(ui("AnswerHonestyDrawer.tsx")).toContain('<span className="tag line" data-ai-generated="true" data-verdict-state={answer.verdict_state}>');
   });
 
   // Pre-flight PF-R2b4.8 (ruling option (a)) and B8 fix 1: the owner's honesty drawer words the verdict as the story
@@ -126,10 +130,11 @@ describe("R2 SPLIT in the UI (ruling E8, Q1 option 1)", () => {
           composeCatalog={catalog(code, "compose")} publicCatalog={catalog(code, "public")}
         />
       );
-      const verdictLine = container.querySelector(`.drawerFindingText[data-verdict-state="${state}"]`);
+      // The redesign (15-classic honesty) draws the verdict as a tag; the raw state is its data attribute only.
+      const verdictLine = container.querySelector(`[data-verdict-state="${state}"]`);
       expect(verdictLine?.textContent).toBe(word);
       expect(verdictLine?.hasAttribute("title")).toBe(false);
-      expect([...container.querySelectorAll(".drawerFindingText")].map((line) => line.textContent)).not.toContain(state);
+      expect([...container.querySelectorAll("p, span, li, dd")].map((line) => line.textContent)).not.toContain(state);
     }
   });
 });

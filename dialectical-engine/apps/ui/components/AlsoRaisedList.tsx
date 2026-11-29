@@ -41,3 +41,38 @@ export function AlsoRaisedList({
     </section>
   );
 }
+
+/**
+ * The same list as the classic debate page draws it (build/app/screens/15-classic.js `also`): a panel beside the
+ * positions, one row a point with the open ring of a point nobody argued. Same rules as AlsoRaisedList above: the
+ * question's language, only the claims, nothing without a map. The public page keeps AlsoRaisedList.
+ */
+export function AlsoRaisedPanel({
+  view,
+  catalog,
+  locale
+}: {
+  view: DebateMapView | null | undefined;
+  catalog: MessageCatalog;
+  locale: string;
+}) {
+  const titleId = useId();
+  if (view === null || view === undefined) return null;
+  return (
+    <section className="panel" aria-labelledby={titleId} lang={locale} dir={localeDirection(locale)} data-also-raised="true">
+      <h3 id={titleId} className="h-sec">{t(catalog, "public.alsoRaised.title")}</h3>
+      {view.also_raised.length === 0 ? (
+        <p className="t2 cl-alsoNone">{t(catalog, "public.alsoRaised.empty")}</p>
+      ) : (
+        <ul className="rows cl-scan">
+          {view.also_raised.map((claim, index) => (
+            <li key={`${String(index)}:${claim}`} className="cl-also">
+              <i className="cl-mk open" aria-hidden="true" />
+              <p className="t2" data-ai-generated="true">{claim}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

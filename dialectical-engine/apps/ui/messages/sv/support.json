@@ -71,5 +71,12 @@
   "support.aiBanner": "Svaren är AI-genererade, maskinläsbart märkta och kan vara felaktiga.",
   "support.cookiePreferences": "Cookies vi sparar",
   "support.recoverAccount": "Återställ ditt konto",
-  "support.countryUnavailable": "Dialectical Engine är ännu inte tillgängligt i ditt land."
+  "support.countryUnavailable": "Dialectical Engine är ännu inte tillgängligt i ditt land.",
+  "support.docsGuide": "Dokumentation, produktguide",
+  "support.youAsked": "Du frågade:",
+  "support.viewSourceNamed": "Visa källa: {source}",
+  "support.helpUnavailableTitle": "Hjälpen kunde inte laddas.",
+  "support.helpUnavailableText": "Ladda om sidan och försök igen.",
+  "support.writing": "Skriver ett svar",
+  "support.replyWaiting": "Ett svar väntar"
 }

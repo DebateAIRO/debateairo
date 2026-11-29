@@ -228,7 +228,7 @@ async function openCase(id, { clockOffset } = {}) {
   return { context, a, b, marker, id, tag };
 }
 async function ackConsent(page) {
-  const btn = page.locator("button.consentPrimary");
+  const btn = page.locator(".consentBar .cc-barActs button.btn:not(.out)");
   try { await btn.waitFor({ state: "visible", timeout: 3000 }); await btn.click(); } catch { /* not shown */ }
 }
 async function gotoA(c, url) { c.step = `tab A goto ${url}`; await c.a.goto(url, { waitUntil: "load" }); }

@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} įvykdyti žurnalo įrašai.",
   "misc.answerHonesty.executedLedgerEntries.many": "{count} įvykdyto žurnalo įrašo.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "Panaudoti {count} modelio bandymai",
-  "misc.answerHonesty.modelAttemptsConsumed.many": "Panaudota {count} modelio bandymo"
+  "misc.answerHonesty.modelAttemptsConsumed.many": "Panaudota {count} modelio bandymo",
+  "misc.staff.onThisPage": "Šiame puslapyje",
+  "misc.staff.yourAccess": "Jūsų prieiga",
+  "misc.staff.whoMayBuy": "Kas gali pirkti",
+  "misc.staff.openBelow": "Atidaryta žemiau",
+  "misc.staff.queue": "Laukiantys prašymai, seniausi pirmi",
+  "misc.staff.auditEvent": "Įvykis",
+  "misc.staff.auditWhen": "Kada",
+  "misc.staff.auditNotification": "Pranešimas"
 }

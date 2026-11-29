@@ -16,7 +16,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * Keyboard audit round 4 (2026-11-12), B6: the map's end-side fade (map-f22's `v4MapScrollMore`, a 48 px mask) shows only
+ * Keyboard audit round 4 (2026-11-12), B6: the map's end-side fade (map-f22's `m4MapScrollMore`, a 48 px mask) shows only
  * while more of the map lies past the box's end. Scrolled to the end, a focused card in the last column, and its ring, are
  * wholly clear of it, in both directions; the hint line ("the map goes on") stays while the map is wider than its box. The
  * canvas has room past its last column for the whole ring (3 px ink + 2 px offset). jsdom does no layout: the box's sizes
@@ -38,7 +38,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const box = (): HTMLElement => page().querySelector<HTMLElement>(".v4MapScroll")!;
+const box = (): HTMLElement => page().querySelector<HTMLElement>(".m4MapScroll")!;
 
 /** The box is 600 px wide over a 1000 px map, scrolled to `left` (negative toward the end on a right-to-left page). */
 async function sized(left: number): Promise<void> {
@@ -52,37 +52,43 @@ async function sized(left: number): Promise<void> {
   await settle();
 }
 
-const hint = (): boolean => page().querySelector(".v4MapScrollHint") !== null;
+const hint = (): boolean => page().querySelector(".m4MapScrollHint") !== null;
 
 describe("B6: the map's end fade", () => {
   it("shows at the start and in the middle, and goes once the box is scrolled to its end; the hint stays", async () => {
     await mountMap(1600);
     expect(box(), "the tree draws its scroll box").not.toBeNull();
     await sized(0);
-    expect(box().classList.contains("v4MapScrollMore")).toBe(true);
+    expect(box().classList.contains("m4MapScrollMore")).toBe(true);
     expect(hint()).toBe(true);
     await sized(200);
-    expect(box().classList.contains("v4MapScrollMore")).toBe(true);
+    expect(box().classList.contains("m4MapScrollMore")).toBe(true);
     await sized(400);
-    expect(box().classList.contains("v4MapScrollMore")).toBe(false);
+    expect(box().classList.contains("m4MapScrollMore")).toBe(false);
     expect(hint(), CATALOG["v4.map.scrollHint"]).toBe(true);
     await sized(150);
-    expect(box().classList.contains("v4MapScrollMore")).toBe(true);
+    expect(box().classList.contains("m4MapScrollMore")).toBe(true);
   });
 
   it("right to left: scrolled to its end (a negative offset), the fade goes too", async () => {
     await mountMap(1600);
     await sized(-200);
-    expect(box().classList.contains("v4MapScrollMore")).toBe(true);
+    expect(box().classList.contains("m4MapScrollMore")).toBe(true);
     await sized(-400);
-    expect(box().classList.contains("v4MapScrollMore")).toBe(false);
+    expect(box().classList.contains("m4MapScrollMore")).toBe(false);
   });
 
   it("the canvas ends with room for the whole ring past its last column", () => {
-    const looks = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map-looks.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-    expect(looks).toMatch(/\.v4Map > \.v4MapScroll \{ padding-inline-end: 8px; \}/u);
-    // The ring it must hold: 3 px wide, 2 px out (v4-map.css, V4B-V2).
-    const map = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-map.css"), "utf8");
-    expect(map).toMatch(/\.v4MapCanvas \[data-rove\]:focus-visible, \.v4OutTree \[data-rove\]:focus-visible \{\s*outline: 3px solid var\(--ink\); outline-offset: 2px;/u);
+    // The redesign: the scroller (12-map.css .mp-scroll) keeps room on both inline sides, and pulls that room back out of
+    // the layout with a negative margin, so a card's ring past its last column is never cut.
+    const design = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    const scroll = /\.mp-scroll\{([^}]*)\}/u.exec(design)?.[1] ?? "";
+    expect(scroll).toMatch(/overflow-x:\s*auto/u);
+    const room = Number(/padding:\s*\d+px (\d+)px/u.exec(scroll)?.[1]);
+    expect(scroll).toMatch(new RegExp(`margin:\\s*-\\d+px -${String(room)}px`, "u"));
+    // The ring it must hold (the design's app.css): its width and its offset.
+    const app = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8");
+    const ring = /(?:^|\n|\}):focus-visible\{outline:(\d+)px solid [^;]+;outline-offset:(\d+)px/u.exec(app)!;
+    expect(room).toBeGreaterThanOrEqual(Number(ring[1]) + Number(ring[2]));
   });
 });

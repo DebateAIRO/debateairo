@@ -109,5 +109,13 @@
   "misc.answerHonesty.whatWouldReverseThis": "Bunu ne tersine çevirirdi?",
   "misc.model.houseUnavailable": "Model üreticisi kaydedilmemiş",
   "misc.model.noRecordedHouse": "Bu argüman için model üreticisi kaydedilmemiş.",
-  "misc.scoring.unavailable": "Puanlama arayüzü kullanılamıyor."
+  "misc.scoring.unavailable": "Puanlama arayüzü kullanılamıyor.",
+  "misc.staff.onThisPage": "Bu sayfada",
+  "misc.staff.yourAccess": "Erişiminiz",
+  "misc.staff.whoMayBuy": "Kimler satın alabilir",
+  "misc.staff.openBelow": "Aşağıda açık",
+  "misc.staff.queue": "Bekleyen istekler, en eskisi önce",
+  "misc.staff.auditEvent": "Olay",
+  "misc.staff.auditWhen": "Ne zaman",
+  "misc.staff.auditNotification": "Bildirim"
 }

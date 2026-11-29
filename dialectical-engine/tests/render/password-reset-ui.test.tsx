@@ -34,7 +34,9 @@ function fixture(options: { dropped?: boolean; proofRejected?: boolean; resume?:
   return { client, requests };
 }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }); }
-async function click(text: string) { const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent === text); expect(button).toBeDefined(); await act(async () => button!.click()); }
+// 2026-11-28 redesign: a way out is the design's route row, its words in bold over the line that says where it goes, so a
+// button is found by its whole text or by that bold title.
+async function click(text: string) { const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent === text || item.querySelector(":scope > .grow > .b")?.textContent === text); expect(button).toBeDefined(); await act(async () => button!.click()); }
 async function type(name: string, value: string) { const input = host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!; expect(input).not.toBeNull(); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
 async function submit() { await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); }
 async function enterForm(f = fixture()) { history.replaceState({}, "", "/reset-password#token=" + "A".repeat(43)); await act(async () => root.render(<PasswordResetFlow client={f.client} />)); await click(en.continue); return f; }
@@ -45,7 +47,8 @@ describe("ordinary password-only reset screen", () => {
     await act(async () => root.render(<PasswordResetFlow locale={locale} catalog={catalog} client={fixture().client} />));
     const field = [...host.querySelectorAll("label")].find(item => item.textContent === label)!;
     expect(host.querySelector(`#${field.htmlFor}`)?.tagName).toBe("INPUT");
-    expect(host.querySelector(".authScreen")?.getAttribute("lang")).toBe(locale);
+    // The screen's body (the shell's .authBody) carries the page language.
+    expect(host.querySelector(".authBody")?.getAttribute("lang")).toBe(locale);
     expect(host.querySelector('a[href="/recover"]')).not.toBeNull();
     expect(host.textContent).not.toMatch(/T2|csrf|user_id|capability|QR/);
   });

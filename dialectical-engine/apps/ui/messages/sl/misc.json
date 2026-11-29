@@ -115,5 +115,13 @@
   "misc.answerHonesty.executedLedgerEntries.few": "{count} izvedeni vnosi v evidenci izvajanja.",
   "misc.answerHonesty.executedLedgerEntries.two": "{count} izvedena vnosa v evidenci izvajanja.",
   "misc.answerHonesty.modelAttemptsConsumed.few": "Porabljeni so {count} poskusi modela",
-  "misc.answerHonesty.modelAttemptsConsumed.two": "Porabljena sta {count} poskusa modela"
+  "misc.answerHonesty.modelAttemptsConsumed.two": "Porabljena sta {count} poskusa modela",
+  "misc.staff.onThisPage": "Na tej strani",
+  "misc.staff.yourAccess": "Vaš dostop",
+  "misc.staff.whoMayBuy": "Kdo lahko kupuje",
+  "misc.staff.openBelow": "Odprto spodaj",
+  "misc.staff.queue": "Čakajoče zahteve, najstarejše najprej",
+  "misc.staff.auditEvent": "Dogodek",
+  "misc.staff.auditWhen": "Kdaj",
+  "misc.staff.auditNotification": "Obvestilo"
 }

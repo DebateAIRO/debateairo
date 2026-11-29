@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ import { CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, se
  *    map could not read, name none; the dig's words carry the debate's language.
  *  - the third round (item 10): a wait that ends on another day says its day in the long form with the year.
  *  - item 12: a dig's own failed page says "You can try this dig again from the map." only when the parent map offers it.
- *  - item 17: the old header level and allowance rules are gone from v4-ask.css.
+ *  - item 17: the old header level and allowance rules are gone (with v4-ask.css, retired by the redesign, from every sheet).
  * Made-up words and figures only.
  */
 
@@ -123,13 +123,12 @@ afterEach(async () => {
 
 // ── No classic view on the map's pages ───────────────────────────────────────────────────────────────────────────
 describe("\"Open in the classic view\" is offered on no screen of the map, its account menu included", () => {
-  /** Opens the real header's account menu; the classic items it holds (their addresses). */
+  /**
+   * The classic items of a V4 account menu on the page (their addresses). The redesign: the V4 header draws only what the
+   * page hands it, and the account menu is the site's top bar's (components/TopBar.tsx, not on this page), so the map's
+   * pages draw no V4 menu, and with it no classic item.
+   */
   async function classicInMenu(): Promise<string[]> {
-    const account = page().querySelector<HTMLButtonElement>(".v4Hdr .v4HdrAccountButton");
-    expect(account).not.toBeNull();
-    await click(account!);
-    // The menu really is open (its theme item draws only then), so an empty answer below means "no classic item".
-    expect(document.querySelector("[data-v4-menu=mode]")).not.toBeNull();
     return [...document.querySelectorAll<HTMLAnchorElement>("[data-v4-menu=classic]")].map((link) => link.getAttribute("href")!);
   }
   /** Classic links anywhere else on the page (a body screen's own link). */
@@ -176,18 +175,19 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     });
   }
   /**
-   * Every "Write my report" a person sees: below 768 px the top bar's steps aside when it carries .v4DebReportAtBottom
-   * (v4-debate.css; tests/render/v4-map-report-answers.test.tsx pins that rule), and the stack's bar is out of view while the
+   * Every "Write my report" a person sees: below 768 px the top bar's steps aside when it carries .m4DebReportAtBottom
+   * (app/design/screens/12-map.css; tests/render/v4-map-report-answers.test.tsx pins that rule), and the stack's bar is out of view while the
    * stack is aside for the keyboard.
    */
   const shownWriteReport = (): Element[] => [...page().querySelectorAll("a, button")]
     .filter((element) => label(element) === CATALOG["v4.rail.writeReport"])
-    .filter((element) => !element.classList.contains("v4DebReportAtBottom") && element.closest(".v4StackAside") === null);
-  const inHeader = (elements: Element[]): Element[] => elements.filter((element) => element.closest(".v4Hdr") !== null);
+    .filter((element) => !element.classList.contains("m4DebReportAtBottom") && element.closest(".m4StackAside") === null);
+  // The redesign: the page's top row (12-map.js .mp-head) holds the button the header was handed.
+  const inHeader = (elements: Element[]): Element[] => elements.filter((element) => element.closest(".mp-head") !== null);
   /** The words a button shows (dig-f29's "Good time" words are for screen readers only). */
   function label(element: Element): string {
     const copy = element.cloneNode(true) as Element;
-    for (const hidden of copy.querySelectorAll(".v4SrOnly")) hidden.remove();
+    for (const hidden of copy.querySelectorAll(".sr")) hidden.remove();
     return flat(copy);
   }
 
@@ -198,7 +198,7 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     await mountMap(375, runId);
     await settle(50);
     // The top bar still holds its button (a computer shows it); on a phone it steps aside.
-    expect(page().querySelector(".v4Hdr .v4DebReportLink")).not.toBeNull();
+    expect(page().querySelector(".mp-head .m4DebReportLink")).not.toBeNull();
     expect(shownWriteReport()).toHaveLength(1);
     expect(inHeader(shownWriteReport())).toEqual([]);
   });
@@ -209,9 +209,9 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     reports.load = async () => investigation(runId, "OPEN", [], 1);
     await mountMap(375, runId);
     await settle(50);
-    const bottom = shownWriteReport().find((element) => element.closest(".v4Hdr") === null) as HTMLElement;
+    const bottom = shownWriteReport().find((element) => element.closest(".mp-head") === null) as HTMLElement;
     await click(bottom);
-    expect(page().querySelector(".v4StackPhone [data-report-strip]")).not.toBeNull();
+    expect(page().querySelector(".m4StackPhone [data-report-strip]")).not.toBeNull();
     expect(inHeader(shownWriteReport())).toEqual([]);
   });
 
@@ -224,7 +224,7 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     const box = document.body.appendChild(document.createElement("textarea"));
     await act(async () => box.focus());
     await settle();
-    expect(page().querySelector(".v4StackAside")).not.toBeNull();
+    expect(page().querySelector(".m4StackAside")).not.toBeNull();
     expect(inHeader(shownWriteReport())).toHaveLength(1);
     expect(shownWriteReport()).toHaveLength(1);
   });
@@ -241,7 +241,7 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
 
 // ── Question 23 A: the map's report wait line names its one waiting dig ──────────────────────────────────────────
 describe("question 23 A: the map's report wait line names the one dig it waits for", () => {
-  const waitLine = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-report-wait] .v4DebReportWaitLine");
+  const waitLine = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-report-wait] .m4DebReportWaitLine");
   /** Digs of this map at open questions, one per given state (null: its read fails). */
   function digsAt(runId: string, states: ReadonlyArray<DigView["state"] | null>): string[] {
     const { open } = openQuestionsOf(runId);
@@ -382,8 +382,8 @@ describe("item 12: a dig's own failed page says the map offers a try only when i
     await mountMap(1600, dig);
     await settle(50);
     // The way back to the map it was dug from (with the debate's level, as before).
-    expect(page().querySelector(`.v4DebFailed a[href^="/v4/debate/${parent}"]`)).not.toBeNull();
-    return flat(page().querySelector(".v4DebFailed"));
+    expect(page().querySelector(`.m4DebFailed a[href^="/v4/debate/${parent}"]`)).not.toBeNull();
+    return flat(page().querySelector(".m4DebFailed"));
   }
 
   it("the map offers \"Try this dig again\": the page says so", async () => {
@@ -470,9 +470,15 @@ describe("items 2 and 4: the ask page and the map hand no level to the header or
 });
 
 // ── Item 17: the old header level and allowance rules are gone ───────────────────────────────────────────────────
-describe("item 17: v4-ask.css carries no rule for the header's old level menu or allowance pill", () => {
-  it("no .v4HdrAllowance, .v4HdrLevelStatic or .v4HdrLevel* selector is left", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4/v4-ask.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-    expect(css).not.toMatch(/\.v4HdrAllowance|\.v4HdrLevel/u);
+describe("item 17: no stylesheet carries a rule for the header's old level menu or allowance pill", () => {
+  it("no .v4HdrAllowance, .v4HdrLevelStatic or .v4HdrLevel* selector is left in the app's sheets", () => {
+    // The redesign retired app/v4/v4-ask.css, where they were; the app's one set of sheets is app/design.
+    const design = resolve(import.meta.dirname, "../../apps/ui/app/design");
+    const sheets = [...readdirSync(design).filter((name) => name.endsWith(".css")).map((name) => resolve(design, name)),
+      ...readdirSync(resolve(design, "screens")).filter((name) => name.endsWith(".css")).map((name) => resolve(design, "screens", name))];
+    expect(sheets.length).toBeGreaterThan(10);
+    for (const sheet of sheets) {
+      expect(readFileSync(sheet, "utf8").replace(/\/\*[\s\S]*?\*\//gu, ""), sheet).not.toMatch(/\.v4HdrAllowance|\.v4HdrLevel/u);
+    }
   });
 });

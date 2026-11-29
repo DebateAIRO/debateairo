@@ -73,7 +73,7 @@ describe("SET-1 the sessions list", () => {
     expectFocusOn(button(revokeLabel(FIRST)));
   });
 
-  it.each([["settings.sessions.revokeAll", "revokeAllSessions"], ["settings.sessions.signOut", "logout"]] as const)(
+  it.each([["settings.sessions.revokeAll", "revokeAllSessions"], ["settings.sessions.logOut", "logout"]] as const)(
     "a failed %s gives focus back to it (guard)", async (key, method) => {
       const client = sessionClient(CURRENT, FIRST);
       client[method].mockRejectedValue(new Error("offline"));
@@ -95,7 +95,12 @@ function phoneClient() {
     stepUp: vi.fn()
   };
 }
-const phoneCard = () => document.querySelector<HTMLElement>("section.setList")!;
+// 2026-11-28 redesign (40-settings `phone`): the card is the page's Phone section, and Reveal and Change open the
+// identity check as a dialog over the page. The dialog takes focus; closing it gives focus back to the button that
+// opened it, or to the section's heading when nothing on the card opened it (a resumed check).
+const phoneCard = () => document.querySelector<HTMLElement>("section#phone")!;
+const phoneHeading = () => phoneCard().querySelector<HTMLElement>("h2.h-sec");
+const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 async function mountPhone(resume: unknown = null) {
   const client = phoneClient();
   await mountPage(<PhoneProfileCard client={client as never} catalog={settings} authCatalog={auth} resume={resume as never} />);
@@ -103,57 +108,59 @@ async function mountPhone(resume: unknown = null) {
 }
 
 describe("SET-2 the phone card (guard)", () => {
-  it("Change phone number: focus waits on the card, and the next Tab is the new phone field", async () => {
+  it("Change phone number: focus moves to the dialog, and the next Tab is the new phone field", async () => {
     await mountPhone();
     await press(button(settings["settings.phone.change"]));
-    expectParkedOn(phoneCard());
-    expect(nextTabStop()?.closest("section.setList")).toBe(phoneCard());
-    expect(document.querySelector('[id$="-phone"]')).not.toBeNull();
+    expectFocusOn(dialog());
+    expect(dialog()!.contains(nextTabStop())).toBe(true);
+    expect(nextTabStop()?.closest(".authSecurityConfirmation")).toBeNull();
+    expect(dialog()!.querySelector('[id$="-phone"]')).not.toBeNull();
   });
 
-  it("Show phone number: focus waits on the card, and the next Tab is the security check", async () => {
+  it("Show phone number: focus moves to the dialog, and the next Tab is the security check", async () => {
     await mountPhone();
     await press(button(settings["settings.phone.reveal"]));
-    expectParkedOn(phoneCard());
+    expectFocusOn(dialog());
     expect(nextTabStop()?.closest(".authSecurityConfirmation")).not.toBeNull();
   });
 
-  it("Cancel in the check: focus waits on the card, and the next Tab is Show phone number again", async () => {
+  it("Cancel in the check: the dialog closes and focus goes back to Show phone number", async () => {
     await mountPhone();
     await press(button(settings["settings.phone.reveal"]));
     await press(button(auth["auth.security.cancel"]));
-    expectParkedOn(phoneCard());
-    expect(nextTabStop()).toBe(button(settings["settings.phone.reveal"]));
+    expect(dialog()).toBeNull();
+    expectFocusOn(button(settings["settings.phone.reveal"]));
   });
 
-  it("a finished reveal, then Hide: focus waits on the card each time, next to Hide and then to Show", async () => {
+  it("a finished reveal, then Hide: focus goes to the card's heading, next to Hide; then waits on the card, next to Show", async () => {
     await mountPhone({ authorization: { action: "READ_PHONE_PROFILE" }, initialProof: grant("READ_PHONE_PROFILE", 300_000) });
     await press(button(auth["auth.security.confirm"]));
     expect(phoneCard().textContent).toContain("+40712345678");
-    expectParkedOn(phoneCard());
+    expectFocusOn(phoneHeading());
     expect(nextTabStop()).toBe(button(auth["auth.password.hide"]));
     await press(button(auth["auth.password.hide"]));
-    expectParkedOn(phoneCard().querySelector(".setSessionRow"));
+    expectParkedOn(phoneCard().querySelector(".st-phoneRow .row"));
     expect(nextTabStop()).toBe(button(settings["settings.phone.reveal"]));
   });
 
-  it("the reveal's own timer removing Hide under focus parks focus on the card's first row", async () => {
+  it("the reveal's own timer removing Hide under focus parks focus beside the card's buttons", async () => {
     await mountPhone({ authorization: { action: "READ_PHONE_PROFILE" }, initialProof: grant("READ_PHONE_PROFILE", 700) });
     await press(button(auth["auth.security.confirm"]));
     keyboardOn(button(auth["auth.password.hide"]));
     await wait(900);
     await guardWait();
     expect(phoneCard().textContent).not.toContain("+40712345678");
-    expectParkedOn(phoneCard().querySelector(".setSessionRow"));
+    expectParkedOn(phoneCard().querySelector(".st-phoneRow .row"));
   });
 
-  it("a held grant running out under Confirm parks focus on the card, with the alert in it", async () => {
+  it("a held grant running out under Confirm closes the dialog: focus goes to the card's heading, with the alert in the card", async () => {
     await mountPhone({ authorization: { action: "READ_PHONE_PROFILE" }, initialProof: grant("READ_PHONE_PROFILE", 400) });
     keyboardOn(button(auth["auth.security.confirm"]));
     await wait(600);
     await guardWait();
+    expect(dialog()).toBeNull();
     expect(phoneCard().querySelector("[role=alert]")?.textContent).toBe(auth["auth.security.expired"]);
-    expectParkedOn(phoneCard());
+    expectFocusOn(phoneHeading());
   });
 });
 
@@ -207,13 +214,14 @@ describe("SET-18 removing a sign-in method", () => {
     await mountSecurity(client);
     await press(button(settings["settings.security.removeNamed"].replace("{method}", "Phone app")));
     client.authMethods.mockResolvedValue(methods(method(M2, "Tablet app")));
-    const card = document.querySelector(".setCard[aria-labelledby=security-card-title]")!;
-    await press(button(auth["auth.security.passwordMethod"], card));
+    // The action opens as a dialog (40-settings `dlg`); the security check names its password way with a comma.
+    const card = document.querySelector("[role=dialog][aria-labelledby=security-card-title]")!;
+    await press(button(auth["auth.security.passwordMethod"].split(/\s+·\s+/u).join(", "), card));
     await typeInto(card.querySelector<HTMLInputElement>("[name=security-password]")!, "existing-password");
     await typeInto(card.querySelector<HTMLInputElement>("[name=security-code]")!, "123456");
     await guardWait();
     expect(client.removeAuthMethod).toHaveBeenCalledWith(M1, "g".repeat(43));
-    const heading = [...document.querySelectorAll("h2.setSectionTitle")].find((node) => node.textContent === auth["auth.enroll.securityTitle"]);
+    const heading = [...document.querySelectorAll("section.st-sec h2.h-sec")].find((node) => node.textContent === auth["auth.enroll.securityTitle"]);
     expectFocusOn(heading);
     expect(nextTabStop()).toBe(button(settings["settings.security.removeNamed"].replace("{method}", "Tablet app")));
   });
