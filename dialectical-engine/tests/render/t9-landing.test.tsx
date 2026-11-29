@@ -551,7 +551,7 @@ describe("T9-C4 landing content", () => {
 
   it("shows every plan's price, tax included, with the split under it, in the plans after the method (Terms §12)", async () => {
     // PROPERTY: a visitor sees the prices on the landing itself (build/landing, Plans): the paid plan's three sizes
-    // on the dark slab and Free under it, each paid price first as the total with the visitor's country's tax in it,
+    // on the slab and Free under it, each paid price first as the total with the visitor's country's tax in it,
     // then under it, smaller, our price and that tax apart, in the plans between the method and the closing.
     routeMocks.getBillingPlans.mockClear();
     routeMocks.client.mockClear();

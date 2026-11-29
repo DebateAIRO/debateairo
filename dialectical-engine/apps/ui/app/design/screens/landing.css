@@ -339,12 +339,15 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .mT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.15;letter-spacing:-.01em;color:var(--ink)}
 .de .mB{margin:4px 0 0;max-width:44ch;color:var(--text-2)}
 
-/* ---------- Plans: the paid plan is one thing in three sizes, so it is one dark slab with a size to pick; Free sits under it ---------- */
+/* ---------- Plans: the paid plan is one thing in three sizes, so it is one slab with a size to pick; Free sits under it.
+   Light: a white slab on the light tray, the sizes on soft grey tiles, the size picked in the dark ink thumb. Dark: the
+   raised navy slab with the light thumb. ---------- */
 .de .plans{background:var(--surface);border-block:1px solid var(--line);
-  --slab:#121826;--slab-ink:#F3F5F9;--slab-2:#B7C0D0;--slab-3:#8D97AB;--slab-tile:rgba(255,255,255,.07);--slab-hover:rgba(255,255,255,.11);--slab-line:rgba(255,255,255,.16);
-  --thumb:#FFFFFF;--thumb-ink:#121826;--thumb-2:#4A5468}
-@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--thumb:#EEF2F8}}
-:root[data-mode="chamber"] .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--thumb:#EEF2F8}
+  --slab:#FFFFFF;--slab-ink:#121826;--slab-2:#4A5468;--slab-3:#5E6779;--slab-tile:#F3F5F9;--slab-hover:#EAEEF4;--slab-line:rgba(18,24,38,.14);
+  --slab-edge:inset 0 0 0 1px #E3E7EF,0 1px 2px rgba(18,24,38,.04),0 18px 40px -28px rgba(18,24,38,.22);
+  --thumb:#121826;--thumb-ink:#FFFFFF;--thumb-2:#B7C0D0}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}}
+:root[data-mode="chamber"] .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}
 .de .plansLede{display:grid}
 .de .plansLede > span{grid-area:1/1}
 /* Watermelon's nested look: a soft tray, and the panels sit in it with a smaller corner */
@@ -359,7 +362,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .btn2:active{transform:scale(.98)}
 .de .btn2:focus-visible{border-radius:999px}
 
-.de .slab{padding:28px;border-radius:20px;background:var(--slab);color:var(--slab-ink)}
+.de .slab{padding:28px;border-radius:20px;background:var(--slab);color:var(--slab-ink);box-shadow:var(--slab-edge,none)}
 /* three sizes to pick from; a light thumb slides under the one picked (Watermelon's tabs, on a spring) */
 .de .tiles{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
 .de .thumb{position:absolute;left:0;top:0;width:calc((100% - 16px) / 3);height:100%;border-radius:16px;background:var(--thumb);pointer-events:none;transition:transform var(--roll-d,.4s) var(--roll,var(--ease))}
