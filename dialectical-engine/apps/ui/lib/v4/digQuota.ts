@@ -156,14 +156,25 @@ export function labelWithWords(label: string, from: string, words: string): stri
 /**
  * A place's own dig button keeps "Dig here" when what it digs is that place with angles ticked for it (`placeDig`: a point's
  * angles, lib/v4/suggestions.ts isPointDigTarget), never "Dig into your picks": the person pressed the place's button, and
- * picked nothing of their own. Its share is unchanged.
+ * picked nothing of their own. Its share is the one the reads give it, else the point's own (below).
  */
 export function withPlaceWords(quota: V4DigQuota, placeDig: (target: DigTarget) => boolean, catalog: MessageCatalog,
   locale: string): V4DigQuota {
+  // Without a share per path count in the room read (the server leaves it out where the start step does not run, or under team
+  // funding), a point's dig with angles ticked is a dig of picks the page's reads do not price: it keeps the share of the point
+  // alone, the one its button showed before an angle was ticked.
+  const fallback = (target: DigTarget): number | null => {
+    if (quota.waitLine !== null || !placeDig(target) || target.kind !== "picks") return null;
+    const first = target.picks[0];
+    return first?.kind === "OPEN" ? quota.share(Object.freeze({ kind: "open" as const, questions: Object.freeze([first.question]) })) : null;
+  };
+  const share = (target: DigTarget): number | null => quota.share(target) ?? fallback(target);
   return Object.freeze({
     ...quota,
+    share,
     label: (target: DigTarget, tray?: boolean) => {
-      const label = quota.label(target, tray);
+      const own = quota.share(target) === null ? fallback(target) : null;
+      const label = own === null ? quota.label(target, tray) : digButtonLabel({ target, share: own, wait: null, catalog, locale, tray: tray === true });
       return placeDig(target) ? labelWithWords(label, digWords(target, catalog, locale, tray === true), t(catalog, "v4.panel.dig")) : label;
     }
   });

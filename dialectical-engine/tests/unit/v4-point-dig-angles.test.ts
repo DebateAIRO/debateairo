@@ -138,6 +138,33 @@ describe("the quote follows the number of paths", () => {
   });
 });
 
+describe("a point's button when the room read has no share per path count", () => {
+  // The page's reads as useDigQuota makes them with no picks waiting: the whole read's share for a path or one question, none for picks.
+  const reads: V4DigQuota = Object.freeze({
+    label: (target: DigTarget) => digButtonLabel({ target, share: reads.share(target), wait: null, catalog: CATALOG, locale: "en" }),
+    share: (target: DigTarget) => target.kind === "picks" ? null : target.kind === "open" && target.questions.length !== 1 ? null : 3,
+    periodLine: null,
+    waitLine: null
+  });
+  const angles = pointAnglesOf(POINT, PATH);
+
+  it("keeps the point's own share with its angles ticked, as it showed before any was ticked (the API leaves the count out where the start step does not run)", () => {
+    const worded = withPlaceWords(reads, isPointDigTarget, CATALOG, "en");
+    const two = pointDigTarget(POINT, PATH, angles, ["s-1", "s-3"]);
+    expect(worded.share(two)).toBe(3);
+    expect(worded.label(two)).toBe(`${CATALOG["v4.panel.dig"]} · up to 3%`);
+    // The person's own picks are not a point's dig: they keep what their reads say.
+    const mine: DigTarget = { kind: "picks", path: PATH, picks: [suggestionPick("b1", ANGLES[0]!), suggestionPick("b1", ANGLES[1]!)] };
+    expect(worded.share(mine)).toBeNull();
+  });
+
+  it("while new digs wait for a reset, nothing is added", () => {
+    const waiting: V4DigQuota = Object.freeze({ ...reads, share: () => null, waitLine: "Digging starts again after 08:00." });
+    const worded = withPlaceWords(waiting, isPointDigTarget, CATALOG, "en");
+    expect(worded.share(pointDigTarget(POINT, PATH, angles, ["s-1", "s-3"]))).toBeNull();
+  });
+});
+
 describe("the point's dig lines are in the catalogue", () => {
   it("say how many may be ticked and that the AIs choose one angle otherwise", () => {
     expect(CATALOG["v4.pointDig.heading"]).toBe("Angles to look into");

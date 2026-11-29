@@ -163,7 +163,9 @@
 /* a real checkbox kept for the behaviour, visually hidden, drawn by .chkBox (k.chk) */
 .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
 .chk:has(> input:disabled){cursor:not-allowed}
-.chk:has(> input:disabled) .chkBox{opacity:.45}
+/* a greyed box keeps the kit's switched-off look (base.css, the whole tick at .55), filled so it is still seen; faded a second time it
+   was almost invisible */
+.chk:has(> input:disabled) .chkBox{background:var(--raised)}
 /* the four shades (V4TrustBar): a word with no point keeps its slot in the markup and takes no room; a bar with no
    checked point yet is an empty outline */
 .mix > .m4BarSlot{display:none}
