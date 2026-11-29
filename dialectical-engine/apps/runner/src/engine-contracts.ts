@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   ASK_CLARIFY_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
-  judgeSourcesSealedContracts
+  judgeSourcesSealedContracts, PANEL_PATH_SEALED_CONTRACTS
 } from "@debateai/judgement";
 import { MAP_ENGINE_CONTRACT_NAMES, mapEnginePromptContracts } from "@debateai/map";
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
@@ -25,7 +25,7 @@ export const ENGINE_CONTRACT_FINGERPRINT_HEADER = "debateai.engine-contracts.v1"
  * v2 pair; R4 the writer's and checker's engine pair; W1-5 (web search, 2026-10-30) the web wording; W1-5b its second
  * wording as new ids (the v1s it supersedes stay sealed, unused); W3-5 (dig-model revision) the path rewrite's writer and
  * checker; W4-2 the dig's planner (one search per pick); W4-7 the answer checker's two sources variants; W5-1 the
- * final report's five; R22's report lane decision 4's overall writer and checker. A phase that
+ * final report's five; R22's report lane decision 4's overall writer and checker; grouped panel scoring's three. A phase that
  * appends moves ENGINE_SEALED_IDS and ENGINE_CONTRACT_HASH_SEALED in tests/unit/engine-contract-hash.test.ts.
  */
 export function engineSealedContracts(): readonly PromptContract[] {
@@ -92,7 +92,10 @@ export function engineSealedContracts(): readonly PromptContract[] {
     // R22 public lane (plan 2026-10-31 decision 13; wording approved by the owner, 1 Nov): the AI check on a contribution to a public debate.
     ...PUBLIC_CONTRIBUTION_SEALED_CONTRACTS,
     // R22 decision 35 (draft wording, the owner's): the AI check on a report of a public debate.
-    ...PUBLIC_REPORT_CHECK_SEALED_CONTRACTS
+    ...PUBLIC_REPORT_CHECK_SEALED_CONTRACTS,
+    // Grouped panel scoring (the owner switched it on after the comparison on two path debates): one call per grading model per
+    // path and round, plain, lengthed and with the cited passages (packages/judgement panel-path-prompts.ts). Not in the judge seal.
+    ...PANEL_PATH_SEALED_CONTRACTS
   ]);
 }
 

@@ -1,11 +1,11 @@
-// Grouped panel scoring: ONE call per scoring model per path, every argument still scored on its own. The three drafted contracts
-// await the owner's wording and are in no seal; what code fixes is pinned here: the ids, the words, the closed material, the
+// Grouped panel scoring: ONE call per scoring model per path, every argument still scored on its own. The three contracts are
+// sealed with engine 2's (never the judge seal); what code fixes is pinned here: the ids, the words, the closed material, the
 // shuffled order per scoring model (the same on a replay), the code-made ids (never an author), each entry read on its own, and
 // today's single call as the fallback for exactly the arguments the grouped reply does not score usably. Data is made up.
 import { describe, expect, it } from "vitest";
 import {
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PANEL_ANSWER_FORM, PANEL_INSTRUCTIONS, PANEL_PATH_ANSWER_FORM, PANEL_PATH_CONTRACT_IDS,
-  PANEL_PATH_DRAFT_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_LIMITS, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
+  PANEL_PATH_SEALED_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_LIMITS, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
   classifyPanelPathReply, framePanelPathCall, panelPathNodesText, panelPathOrder, panelPathWithFallback, readPanelPathAssessments,
   readPanelPathReply, type JudgeAssessment
 } from "@debateai/judgement";
@@ -27,13 +27,13 @@ const assessment = (grade: number): JudgeAssessment => ({
 });
 
 describe("the three drafted contracts", () => {
-  it("are named in the order a seal would append them; none is in any seal yet", () => {
-    expect(PANEL_PATH_DRAFT_CONTRACTS.map((contract) => contract.contractId))
+  it("are named in seal order, last in the engine seal; never in the judge seal", () => {
+    expect(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId))
       .toEqual(["judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1"]);
-    expect(Object.values(PANEL_PATH_CONTRACT_IDS)).toEqual(PANEL_PATH_DRAFT_CONTRACTS.map((contract) => contract.contractId));
+    expect(Object.values(PANEL_PATH_CONTRACT_IDS)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    for (const contract of PANEL_PATH_DRAFT_CONTRACTS) {
-      expect(sealed, contract.contractId).not.toContain(contract.contractId);
+    expect(sealed.slice(-3)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
+    for (const contract of PANEL_PATH_SEALED_CONTRACTS) {
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, contract.contractId).not.toContain(contract.contractId);
     }
   });
@@ -49,15 +49,15 @@ describe("the three drafted contracts", () => {
     // The single panel's own rules, word for word, after its first sentence (said there of one node).
     expect(PANEL_PATH_INSTRUCTIONS.endsWith(PANEL_INSTRUCTIONS.slice(PANEL_INSTRUCTIONS.indexOf("Never invent")))).toBe(true);
     expect(PANEL_PATH_INSTRUCTIONS).not.toMatch(/\bmaker\b|\bmodel\b|\bscore of\b|other assessments/iu);
-    expect(PANEL_PATH_DRAFT_CONTRACTS[1]!.instruction).toBe(`${PANEL_PATH_INSTRUCTIONS} ${PANEL_PATH_LENGTH_SENTENCE}`);
-    expect(PANEL_PATH_DRAFT_CONTRACTS[2]!.instruction).toBe(`${PANEL_PATH_INSTRUCTIONS} ${WEB_PANEL_EXTRACT_SENTENCE} ${PANEL_PATH_LENGTH_SENTENCE}`);
+    expect(PANEL_PATH_SEALED_CONTRACTS[1]!.instruction).toBe(`${PANEL_PATH_INSTRUCTIONS} ${PANEL_PATH_LENGTH_SENTENCE}`);
+    expect(PANEL_PATH_SEALED_CONTRACTS[2]!.instruction).toBe(`${PANEL_PATH_INSTRUCTIONS} ${WEB_PANEL_EXTRACT_SENTENCE} ${PANEL_PATH_LENGTH_SENTENCE}`);
   });
 
   it("ask for the single panel's object once per node, under the node's id", () => {
     expect(PANEL_PATH_ANSWER_FORM).toContain("\"assessments\": [one object for every node in nodes, each node exactly once");
     expect(PANEL_PATH_ANSWER_FORM).toContain("\"node\": the node's id exactly as given in nodes");
     expect(PANEL_PATH_ANSWER_FORM).toContain(PANEL_ANSWER_FORM.slice(PANEL_ANSWER_FORM.indexOf("{")));
-    for (const contract of PANEL_PATH_DRAFT_CONTRACTS) expect(contract.answerForm).toBe(PANEL_PATH_ANSWER_FORM);
+    for (const contract of PANEL_PATH_SEALED_CONTRACTS) expect(contract.answerForm).toBe(PANEL_PATH_ANSWER_FORM);
   });
 });
 

@@ -26,9 +26,10 @@ const IDS = ["map.gap-paths.v1", "judge.path-root.unknown.v1", "judge.path-root.
 /**
  * tests/unit/engine-contract-hash.test.ts's ENGINE_CONTRACT_HASH_SEALED: the engine seal as it stands until Task 92 seals the drafts.
  * It moved twice on 17 Nov: for the clarifying call's version 3 (ask.clarify.v3), then for the report's three goal versions
- * (report.answer.v5, report.answer.later.v5, report.answer-check.v4); none of the path steps' drafts was sealed with either.
+ * (report.answer.v5, report.answer.later.v5, report.answer-check.v4); then for grouped panel scoring's three (judge.panel.path.*).
+ * None of the path steps' drafts was sealed with any of them.
  */
-const ENGINE_CONTRACT_HASH_SEALED = "ca4bfa0a4b50a8336922af952a63b2faa541df9012b17d9bf054a2652c408988";
+const ENGINE_CONTRACT_HASH_SEALED = "8d79bd879d4bbfc017f829ff1a33d73a6897adf1626f757e26c1f414598b2b8a";
 const DRAFT_GROUPS = [PATH_GAP_DRAFT_CONTRACTS, PATH_ROOT_DRAFT_CONTRACTS, PATH_OUTCOME_DRAFT_CONTRACTS, PATH_FINAL_DRAFT_CONTRACTS];
 const DRAFTS = DRAFT_GROUPS.flat();
 /** Every answer-so-far call site: paths 1 to 8, the writer and the checker, rounds 1 and 2. */

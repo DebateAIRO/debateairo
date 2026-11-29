@@ -35,6 +35,7 @@ import { GraphRepository, recordEdgeMeasurementsOnClient } from "@debateai/graph
 import {
   Judge,
   JudgeContentRefusedError,
+  PanelPathJudge,
   JudgementRepository,
   NodeReviewContentRefusedError,
   insertPreparedNodeReview,
@@ -260,6 +261,7 @@ import {
   SERVED_ROOT_SELECTION_RULE,
   SERVED_ROOT_SELECTION_RULE_JUDGES,
   TypedDomainError,
+  isRunLevelSpendStop,
   exhaustive,
   LEGACY_RELEASE_KEY,
   readWithBackupCheckerKey,
@@ -358,6 +360,7 @@ import type { EngineRunnerSettings } from "./engine-boot.js";
 import { CALL_LANE_HELD_BACK, CALL_LANE_STOPPED, type CallScheduler, type CallSubject, type CallTicket } from "./call-scheduler.js";
 import { createOrderedRecorder, createPartedOrderedRecorder, type OrderedRecorder } from "./ordered-recorder.js";
 import { laneGateway, type CallSubjectResolver } from "./call-lane-gateway.js";
+import { createPanelPathBatcher, panelPathGroupsOf, type PanelPathAnswer, type PanelPathBatcher } from "./panel-path-batch.js";
 import {
   assertFairInvestigator, engineFactsWithInvestigations, engineInvestigatedStatuses, engineInvestigationCandidates,
   investigatedStatusEntry, namedCodeDefect, pointInvestigationRowOfStored, recordPointInvestigationRows,
@@ -627,6 +630,11 @@ function callHeldBack(error: unknown): boolean {
  * (RUN_MONTH_PAUSED, ./month-pause.ts): this copy ends the same way, nothing more is saved, and `execute` releases the
  * claim instead of failing the debate, which stays paused in the database until the person continues.
  */
+/** Grouped panel scoring: a group's key, "root<i>:r<round>" (apps/runner/src/panel-path-batch.ts panelPathGroupsOf). */
+const PANEL_PATH_GROUP_KEY = /^root(\d+):r(\d+)$/u;
+/** Grouped panel scoring: the most output a grouped call asks for, whatever its arguments' single rooms add up to. */
+const PANEL_PATH_CALL_LIMITS = Object.freeze({ tokenCeilingMax: 32_768 });
+
 function keepAliveStop(error: unknown): boolean {
   return error instanceof TypedDomainError && (error.code === "RUNNER_CLAIM_LOST" || error.code === "RUNNER_TIME_LIMIT_REACHED"
     || error.code === "RUNNER_RETIRING" || error.code === RUN_MONTH_PAUSED || error.code === RUN_HANDOVER_IMPOSSIBLE);
@@ -2872,6 +2880,12 @@ export interface WalkingSkeletonSettings {
    * stops the arguing as M2 rules.
    */
   readonly bodyCostFallback?: boolean;
+  /**
+   * How the panel scores a path debate's arguments, from the debate's settings version (its panelScoringPolicy row):
+   * PER_PATH asks each grading model once per path and round (apps/runner/src/panel-path-batch.ts), when the debate's calls
+   * run together; PER_ARGUMENT, or absent, is the panel of one call per argument and model, byte for byte.
+   */
+  readonly panelScoring?: "PER_ARGUMENT" | "PER_PATH";
   /**
    * B9: where each moved call's owner record goes (default:
    * `RunCostSubstitutionRepository` on the runner's pool) and where the moved
@@ -5446,7 +5460,7 @@ const RUNNER_DEBATE_MEMBERS: Readonly<Record<keyof RunnerDebateMembers, true>> =
   conformanceContractHash: true, propagationContractHash: true, serveContractHash: true, factBundleVersion: true,
   compositionRow: true, servePolicy: true, judgementPolicy: true, scoringOperator: true, runDeathPolicy: true,
   hiddenNodeScoreThreshold: true, verdictLabelPolicy: true, panelPolicy: true, stoppingPolicy: true,
-  synthesisRolePolicy: true, debateShape: true, engine: true, storyPolicy: true, callLaneLimits: true
+  synthesisRolePolicy: true, debateShape: true, engine: true, storyPolicy: true, callLaneLimits: true, panelScoring: true
 });
 
 /** Side-by-side spec §13 (S6): one debate's resolved settings version, as `execute()` runs it. */
@@ -7096,6 +7110,12 @@ export class WalkingSkeletonRunner {
       };
     };
     const panelPolicy = settings.panelPolicy;
+    /**
+     * Grouped panel scoring (PER_PATH; apps/runner/src/panel-path-batch.ts): set when a path debate's arguing starts and its
+     * calls run together, so each path's round is scored by one call per grading model; null on every other run, whose
+     * panels are one call per argument and model, as always.
+     */
+    let panelPathBatch: PanelPathBatcher<SeatMember> | null = null;
     // S2-2 / J13(b): one record per node whose panel degraded, bound to the node the
     // graph minted — the same discipline `bindWayOfKnowingDowngrade` follows. Declared
     // here because BOTH judgement producers (root and child) append to it.
@@ -7138,6 +7158,11 @@ export class WalkingSkeletonRunner {
       readonly cites?: Readonly<{ wayOfKnowing: string; locator: string | null }>;
       readonly callSiteKey: string;
       readonly questionLine: string;
+      /**
+       * Grouped panel scoring: the node's plan position, so its panel joins its path's round when the debate scores per path
+       * (`panelPathBatch`); absent, or in no group, its panel is one call per grading model, as always.
+       */
+      readonly position?: number;
       /**
        * Task M2 (spec §14.4.1): what a run-level spend stop raised by a panel
        * member does — see `panelSpendStop`. "AUTHOR_ONLY" on the first root's
@@ -7296,12 +7321,20 @@ export class WalkingSkeletonRunner {
       const memberFor = (
         seat: PlannedPanelSeat["seat"],
         panelOptions: PlannedPanelSeat["panelOptions"],
-        planned: NonNullable<PlannedPanelSeat["planned"]>
+        planned: NonNullable<PlannedPanelSeat["planned"]>,
+        grouped: ReadonlyMap<string, PanelPathAnswer> | null = null
       ) => ({
         memberRole: planned.maker,
         actorRef: planned.providerRef,
         contractHash: judgeContractHash,
         judge: async () => {
+          // Grouped panel scoring: this model's voice from its path's grouped call, or the stop that ended that call. A model the
+          // grouped call did not score usably (none here) is asked below, today's single call with its own record.
+          const fromPath = grouped?.get(planned.providerRef);
+          if (fromPath?.kind === "STOPPED") throw fromPath.error;
+          if (fromPath?.kind === "ASSESSED") {
+            return { judgementRef: fromPath.judgementRef, assessment: fromPath.assessment, actorRef: planned.providerRef, memberRole: planned.maker };
+          }
           const answered = await seatCaller.callSeat({
             seat,
             callSiteKey: input.callSiteKey,
@@ -7337,6 +7370,14 @@ export class WalkingSkeletonRunner {
       // a seat's backup never repeats one of them, nor the author's (`shapeDistinctMakerOptions`). Unused today.
       const calledMakers = plannedSeats.flatMap((entry, index) =>
         calledSeats[index] === true && entry.planned !== null ? [entry.planned.maker] : []);
+      // Grouped panel scoring (PER_PATH): the node's request joins its path's round; the panel goes on once that round's grouped
+      // calls answered. Every model it would call is named, so the grouped calls ask exactly today's voices.
+      const grouped = input.position === undefined || panelPathBatch === null ? null : await panelPathBatch.arrive(input.position, {
+        node: { key: input.callSiteKey, statement: input.statement,
+          ...(input.cites === undefined ? {} : webPanelInput(webPacks, { nodeId: input.callSiteKey, ...input.cites }, lengthGuidance !== null)) },
+        graders: plannedSeats.flatMap((entry, index) =>
+          calledSeats[index] === true && entry.planned !== null ? [{ providerRef: entry.planned.providerRef, member: entry.planned }] : [])
+      });
       const panelMembers = plannedSeats.flatMap(({ seat, panelOptions, planned }, seatPosition) => {
         if (planned === null) {
           return [{
@@ -7354,7 +7395,7 @@ export class WalkingSkeletonRunner {
         if (calledSeats[seatPosition] !== true) return [];
         return [memberFor(seat, shapeDistinctMakerOptions(panelOptions, shapeRun === null
           ? null
-          : { ownMaker: planned.maker, taken: new Set([input.authorMaker, ...calledMakers]) }), planned)];
+          : { ownMaker: planned.maker, taken: new Set([input.authorMaker, ...calledMakers]) }), planned, grouped)];
       });
       // Decision 12 (run-replay.ts, THE HAND-OVER RULE): one panel is one step, so it never weighs two releases' wording.
       replayBook.openStep(plannedSeats.flatMap((entry, seatPosition) => calledSeats[seatPosition] === true && entry.planned !== null
@@ -8843,6 +8884,8 @@ export class WalkingSkeletonRunner {
      */
     type AuthorCallInput = Omit<AuthorPositionInput, "parentNodeId"> & {
       readonly parentNodeId: string | null | LaterParentNode;
+      /** Grouped panel scoring: the node's plan position (its panel joins its path's round); absent, its panel is per argument. */
+      readonly panelPosition?: number;
     };
     /** What a node's save needs from its leg: where the node goes in the graph. */
     type SaveInput = Pick<AuthorPositionInput,
@@ -8938,7 +8981,11 @@ export class WalkingSkeletonRunner {
         throw error;
       });
       await scheduled;
-      if (childAttempt.kind === "HALTED") return childAttempt;
+      if (childAttempt.kind === "HALTED") {
+        // A halted node has no panel: its path's round no longer waits for it (its halt record then waits for earlier saves).
+        if (input.panelPosition !== undefined) panelPathBatch?.release(input.panelPosition);
+        return childAttempt;
+      }
       const childJudged = childAttempt.value.value;
       // A15: the member that ANSWERED — main or runner-up — is the node's maker
       // lineage, the panel's author (controller carry 8) and the reviewer rule's
@@ -8974,6 +9021,7 @@ export class WalkingSkeletonRunner {
         // receive the leg's concatenated instruction string, so a parent's
         // statement rode into the panel prompt as well (DL4-F4).
         questionLine: run.questionLine,
+        ...(input.panelPosition === undefined ? {} : { position: input.panelPosition }),
         // A stop here travels to the phase catch that authored this node.
         onSpendStop: "TRAVEL"
       });
@@ -9580,6 +9628,15 @@ export class WalkingSkeletonRunner {
     const laterParentAt = (position: number): LaterParentNode =>
       Object.freeze({ saved: savedNodes[position]!.promise.then((node) => node?.nodeId ?? null) });
     /**
+     * Grouped panel scoring: a reply's parent as `laterParentAt` gives it, but a reply about to wait for its parent's save (a
+     * hold or halt record) first leaves its path's round, whose grouped calls that save may be waiting for; it is then scored
+     * per argument, if at all.
+     */
+    const laterParentFor = (parentPosition: number, childPosition: number): LaterParentNode => {
+      const parent = laterParentAt(parentPosition);
+      return Object.freeze({ get saved() { panelPathBatch?.release(childPosition); return parent.saved; } });
+    };
+    /**
      * The review batches, set up when the arguing runs together (`argueTogether`); a node's review slot is in one. V4 start step,
      * Task 53b: on a path debate, each batch here only says when EVERY path's own batch of that stretch is over (a round boundary
      * and scrutiny wait for that); its `batch` is null and no slot's.
@@ -9594,6 +9651,8 @@ export class WalkingSkeletonRunner {
     });
     /** A chain gives up whatever it did not commit at its position, so no later position waits on it. */
     const releaseAt = (position: number) => (): void => {
+      // Grouped panel scoring: a chain that ends never brings its node to its path's round (a no-op for one already there).
+      panelPathBatch?.release(position);
       nodeRecorder.skip(position);
       reviewChoices.skip(position);
       reviewRecorder.skip(position);
@@ -9711,6 +9770,8 @@ export class WalkingSkeletonRunner {
         cites: { wayOfKnowing: judged.wayOfKnowing, locator: judged.locator },
         callSiteKey: "PANEL:root",
         questionLine: run.questionLine,
+        // Grouped panel scoring: root 0's panel joins its path's first round (the stop rule below is its own, as always).
+        position: 0,
         onSpendStop: "AUTHOR_ONLY"
       });
       // Task M2 (spec §14.4.1): a stop on the first root's panel no longer escapes
@@ -9762,7 +9823,7 @@ export class WalkingSkeletonRunner {
       try {
         try {
           // Spec §2.1: the root's statement is told as soon as its author call returned — its replies start from it.
-          authoredRoot = await authorAndPanel(input, (statement, maker) => {
+          authoredRoot = await authorAndPanel({ ...input, panelPosition: rootIndex }, (statement, maker) => {
             answeredMakers[rootIndex] = maker;
             statements[rootIndex]!.resolve(statement);
           });
@@ -9786,7 +9847,7 @@ export class WalkingSkeletonRunner {
               throw refused;
             }
             try {
-              authoredRoot = await authorAndPanel({ ...input, seat: rootSeats[rootIndex]!,
+              authoredRoot = await authorAndPanel({ ...input, panelPosition: rootIndex, seat: rootSeats[rootIndex]!,
                 ...(pathsRunPaths !== null ? {} : { makerBar: shapeRootMakerBar(rootSeats[rootIndex]!.main.maker,
                   () => answeredMakers.slice(0, rootCount).filter((_maker, index) => index !== rootIndex)) }),
                 receiptWritten: true }, told);
@@ -10049,6 +10110,41 @@ export class WalkingSkeletonRunner {
      * the arguing has stopped; once every chain has settled, the first failure in today's order is thrown.
      */
     const argueTogether = async (): Promise<void> => {
+      // Grouped panel scoring (PER_PATH, the debate's own settings version): on a path debate, each path's root with its first
+      // round, and each later planned round, is scored by one call per grading model once all its nodes are written or given up
+      // (apps/runner/src/panel-path-batch.ts), under engine 2's seal, which holds the grouped prompts. A path debate's chains always
+      // run side by side (`chainsRun`), so a node waiting for its round holds no call slot and never waits on a later node, even
+      // when the lane takes one call at a time.
+      if (settings.panelScoring === "PER_PATH" && pathsRunPaths !== null && shapePlan !== null && settings.engine != null) {
+        const engineSeal = settings.engine.engineContractHash;
+        const batch = createPanelPathBatcher<SeatMember>({
+          isStop: (error) => [error, (error as { cause?: unknown } | null)?.cause].some((one) =>
+            isRunLevelSpendStop(one) || callHeldBack(one) || keepAliveStop(one)
+            || (one instanceof TypedDomainError && one.code === CALL_LANE_STOPPED)),
+          askGroup: async ({ groupKey, providerRef, member, nodes }) => {
+            const group = PANEL_PATH_GROUP_KEY.exec(groupKey);
+            const rootIndex = Number(group?.[1] ?? 0);
+            const round = Number(group?.[2] ?? 1);
+            const pathRef = `${pathsRunPaths[rootIndex]?.pathId ?? `root${String(rootIndex)}`}:r${String(round)}`;
+            const single = guidedCallBound(settings.judgeBound, "judge_panel", lengthGuidance);
+            const answered = await new PanelPathJudge(member.provider).assessPath({
+              runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: `PANEL:path:${pathRef}:${providerRef}`,
+              questionLine: run.questionLine, argumentLanguageName: run.argumentLanguageName, ...shapeLanguageInput,
+              ...lengthGuideOf("judge_panel"), pathRef, providerRef, contractHash: engineSeal, nodes,
+              // One assessment's room per argument, within the most a grouped call asks.
+              bound: Object.freeze({ ...single, tokenCeiling: Math.min(PANEL_PATH_CALL_LIMITS.tokenCeilingMax,
+                Math.max(single.tokenCeiling, single.tokenCeiling * nodes.length)) })
+            });
+            return { judgementRef: answered.judgementRef, assessed: answered.assessed, missing: answered.missing };
+          }
+        });
+        for (const group of panelPathGroupsOf({ roots: rootCount, planned: expansionDepth,
+          legs: expansionPlan.map((leg) => ({ rootIndex: leg.rootIndex, round: leg.round, parentIndex: leg.parentIndex,
+            childIndex: leg.childIndex, cross: shapeLegAt(leg.childIndex)?.kind === "CROSS" })) })) {
+          batch.open(group.key, group.positions);
+        }
+        panelPathBatch = batch;
+      }
       // The review batches: each is over once every earlier one is, its own reviews are recorded, and the nodes it
       // gave back were offered again.
       let earlierBatches: Promise<void> = Promise.resolve();
@@ -10196,7 +10292,7 @@ export class WalkingSkeletonRunner {
         };
         let authored: Awaited<ReturnType<typeof authorAndPanel>>;
         try {
-          authored = await authorAndPanel({ ...call, parentNodeId: laterParentAt(leg.parentIndex), edges: [] },
+          authored = await authorAndPanel({ ...call, parentNodeId: laterParentFor(leg.parentIndex, position), edges: [], panelPosition: position },
             (statement, maker) => {
               answeredMakers[position] = maker;
               statements[position]!.resolve(statement);

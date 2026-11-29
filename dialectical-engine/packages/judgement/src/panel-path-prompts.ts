@@ -6,7 +6,7 @@ import { PANEL_ANSWER_FORM } from "./prompts.js";
 import { WEB_PANEL_EXTRACT_SENTENCE } from "./web-prompts.js";
 
 /**
- * GROUPED PANEL SCORING (a draft, not sealed): ONE call per scoring model per path, which scores every argument of that path
+ * GROUPED PANEL SCORING (sealed with engine 2's contracts): ONE call per scoring model per path, which scores every argument of that path
  * the model is to score, each on its own. Today each argument is scored by each other model in its own call
  * (`judge.panel.*`); this asks the same model the same measures for several arguments at once, so a path of five arguments
  * scored by three models costs three calls instead of fifteen.
@@ -22,9 +22,10 @@ import { WEB_PANEL_EXTRACT_SENTENCE } from "./web-prompts.js";
  *  - each assessment is read on its own (`readPanelPathReply`): one that is missing, given twice, malformed or in the wrong
  *    language is left out, and only that argument goes back to today's single-argument call.
  *
- * Drafts: the words await the owner's approval, and the contracts are in no seal (neither the judge seal nor
- * `engineSealedContracts()`), so no debate asks them; the comparison tool (tools/preview-practice, mode `panel-compare`) asks
- * them off any debate. Sealing them is a new engine seal: a new register version, after the owner approves the wording.
+ * Sealed: the owner switched grouped scoring on after the comparison on two path debates (tools/preview-practice, mode
+ * `panel-compare`), so the three are in `engineSealedContracts()` (apps/runner/src/engine-contracts.ts), the seal a path
+ * debate's grouped calls carry. They are engine-2 contracts, so never in the judge seal (JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT),
+ * which every debate's own judge calls carry. A rewording is a new contract id, appended after them.
  */
 
 export const PANEL_PATH_CONTRACT_IDS = Object.freeze({
@@ -33,7 +34,7 @@ export const PANEL_PATH_CONTRACT_IDS = Object.freeze({
   sources: "judge.panel.path.length.sources.v1"
 } as const);
 
-// OWNER WORDING — approve before switch-on (draft; the sentences from "Do not restate" on are the single panel's own).
+// OWNER WORDING — switched on by the owner with grouped scoring; sealed (the sentences from "Do not restate" on are the single panel's own).
 export const PANEL_PATH_INSTRUCTIONS =
   "Assess each debate node listed in nodes; each was authored by another participant. Assess every node on its own, exactly "
   + "as you would if it were the only node you were shown: do not compare the nodes with one another, do not rank them, and "
@@ -43,11 +44,11 @@ export const PANEL_PATH_INSTRUCTIONS =
   + "citations, or sources. Score relevance against the question asked. Use REAL_ATTACK only for a supplied attack; otherwise "
   + "use PLAUSIBLE_COUNTER and say so.";
 
-// OWNER WORDING — approve before switch-on (draft): the single panel's length sentence, said of each assessment.
+// OWNER WORDING — sealed with the instruction above: the single panel's length sentence, said of each assessment.
 export const PANEL_PATH_LENGTH_SENTENCE =
   "Write each node's assessment about the length named in length; it is a target, never a reason to leave out a point.";
 
-/** The single panel's answer form, its object given once per node, with the node's id first (code's text, a draft). */
+/** The single panel's answer form, its object given once per node, with the node's id first (code's text, sealed with it). */
 export const PANEL_PATH_ANSWER_FORM = [
   "Return only one JSON object with exactly the following schema and no additional keys. Arrays may be empty, but every string must be non-empty:",
   "{",
@@ -74,8 +75,8 @@ export const PANEL_PATH_SOURCES_PROMPT_CONTRACT: PromptContract = Object.freeze(
   answerForm: PANEL_PATH_ANSWER_FORM
 });
 
-/** The three drafts, in the order a seal would append them once approved. NOT in any seal today. */
-export const PANEL_PATH_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
+/** The three, in the order engineSealedContracts() appends them. */
+export const PANEL_PATH_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   PANEL_PATH_PROMPT_CONTRACT, PANEL_PATH_LENGTH_PROMPT_CONTRACT, PANEL_PATH_SOURCES_PROMPT_CONTRACT
 ]);
 
@@ -172,7 +173,8 @@ export function readPanelPathReply<T>(entries: readonly unknown[], order: readon
  * The grouped call with today's call as the fallback, for one scoring model and one path: the group asked once (split at
  * PANEL_PATH_LIMITS.nodesPerCall), then today's single call for every argument the group did not score usably, each on its own. A group
  * call that fails altogether sends every one of its arguments to the single call; a run-level spend stop is the run's, never
- * a failed call, and leaves as it came. Used by the comparison tool, and by a runner once the drafts are sealed.
+ * a failed call, and leaves as it came. The comparison tool asks the single call here; the runner leaves it to each argument's
+ * own panel (apps/runner/src/panel-path-batch.ts).
  */
 export async function panelPathWithFallback<T>(input: Readonly<{
   keys: readonly string[];
