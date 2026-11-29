@@ -246,7 +246,7 @@ export function pickPointsOf(pick: V4DigPick): readonly string[] {
 /** The most angles one dig of a point looks into (each one path). */
 export const POINT_DIG_ANGLES_MAX = 3;
 
-/** The paths a dig that names no pick argues (the server's DIG_RUN_BUILT_PATHS): the first of the AIs' own list. */
+/** The paths a dig that names no pick argues (the server's DIG_RUN_BUILT): the first of the AIs' own list. */
 export const DIG_UNPICKED_PATHS = 1;
 
 /** The node a still-argued point's open question names ("p:<node>"); null for any other open question. */

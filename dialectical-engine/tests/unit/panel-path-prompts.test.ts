@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PANEL_ANSWER_FORM, PANEL_INSTRUCTIONS, PANEL_PATH_ANSWER_FORM, PANEL_PATH_CONTRACT_IDS,
-  PANEL_PATH_DRAFT_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_MAX_NODES, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
+  PANEL_PATH_DRAFT_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_LIMITS, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
   classifyPanelPathReply, framePanelPathCall, panelPathNodesText, panelPathOrder, panelPathWithFallback, readPanelPathAssessments,
   readPanelPathReply, type JudgeAssessment
 } from "@debateai/judgement";
@@ -166,11 +166,11 @@ describe("the fallback: today's single call for exactly what the grouped call di
 
   it("splits a large group at the most one call scores", async () => {
     const asked: number[] = [];
-    const keys = Array.from({ length: PANEL_PATH_MAX_NODES + 2 }, (_unused, at) => `k${String(at)}`);
+    const keys = Array.from({ length: PANEL_PATH_LIMITS.nodesPerCall + 2 }, (_unused, at) => `k${String(at)}`);
     const result = await panelPathWithFallback<number>({ keys,
       askGroup: async (chunk) => { asked.push(chunk.length); return { assessed: new Map(chunk.map((key) => [key, 1] as const)), missing: [] }; },
       askOne: async () => 0 });
-    expect(asked).toEqual([PANEL_PATH_MAX_NODES, 2]);
+    expect(asked).toEqual([PANEL_PATH_LIMITS.nodesPerCall, 2]);
     expect(result.groupCalls).toBe(2);
   });
 });

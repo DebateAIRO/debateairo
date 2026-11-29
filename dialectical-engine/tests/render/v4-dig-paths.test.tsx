@@ -241,7 +241,7 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
   });
 
   // An open question picked is a place, never a path of its own; a dig that names no other pick argues one path (the server's rule
-  // for a dig that sends no picks, apps/api/src/debate-shape-ask.ts DIG_RUN_BUILT_PATHS), so its share is the one-path entry.
+  // for a dig that sends no picks, apps/api/src/debate-shape-ask.ts DIG_RUN_BUILT), so its share is the one-path entry.
   it("an open question alone makes no path of its own: the dig argues one path and reads the one-path share", async () => {
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);

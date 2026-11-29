@@ -47,7 +47,7 @@ import { PRACTICE_EXIT_CODES, type PracticeVerdict } from "./practice-verdict.js
 export const PRACTICE_PANEL_COMPARE_SCHEMA = "preview-practice-panel-compare-v1" as const;
 export const PRACTICE_PANEL_COMPARE_FILES = Object.freeze({ transcript: "transcript.json", log: "panel-compare.jsonl" });
 /** The hidden-point threshold's start value (the register's hiddenNodeScoreThreshold in the start rows). */
-export const PRACTICE_PANEL_COMPARE_THRESHOLD = 0.35;
+export const PRACTICE_PANEL_COMPARE_DEFAULTS = Object.freeze({ threshold: 0.35 } as const);
 /** The most a grouped call may ask for, whatever the single calls' ceilings add up to (the final writers' own standard). */
 const GROUP_TOKEN_CEILING_MAX = 32_768;
 const GATE_NAMES = Object.freeze(["deepinfra", "anthropic"] as const);

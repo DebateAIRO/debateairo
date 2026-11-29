@@ -1,12 +1,12 @@
 // A dig of one point starts small. Pressed with nothing chosen, the server argues ONE path (apps/api/src/debate-shape-ask.ts
-// DIG_RUN_BUILT_PATHS). The point's angles are its path's AI suggestions that rest on it, in the AIs' order: the first is ticked,
+// DIG_RUN_BUILT). The point's angles are its path's AI suggestions that rest on it, in the AIs' order: the first is ticked,
 // up to three may be, and each ticked angle is one path of the dig (a pick). The button's share follows the number of paths, from
 // the room read's share per path count, and the point's own button keeps "Dig here". Made-up points, paths and shares.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { DigSuggestion } from "@debateai/contract";
-import { DIG_RUN_BUILT_PATHS } from "../../apps/api/src/debate-shape-ask.js";
+import { DIG_RUN_BUILT } from "../../apps/api/src/debate-shape-ask.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { digButtonLabel, labelWithWords, quotaByPaths, withPlaceWords, type V4DigQuota } from "../../apps/ui/lib/v4/digQuota.js";
 import {
@@ -83,7 +83,7 @@ describe("what a point's button digs", () => {
     expect(pointDigTarget(POINT, PATH, [], ["s-1"])).toEqual({ kind: "open", questions: [POINT] });
     expect(isPointDigTarget(alone)).toBe(false);
     expect(digPathsOfTarget(alone)).toBe(1);
-    expect(DIG_UNPICKED_PATHS).toBe(DIG_RUN_BUILT_PATHS);
+    expect(DIG_UNPICKED_PATHS).toBe(DIG_RUN_BUILT.paths);
     expect(askParentOf(PARENT_RUN_ID, alone, "quick")).toEqual({ parent_run_id: PARENT_RUN_ID, places: ["p:n7"], mode: "quick" });
   });
 

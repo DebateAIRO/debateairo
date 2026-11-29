@@ -98,7 +98,7 @@ import {
 import { openingsMaxInFlightDefault, openingsQuestionRotations, runPracticeOpenings } from "./practice-openings.js";
 import { practiceJudgeOrderDryPorts, runPracticeJudgeOrderMode } from "./practice-judge-order.js";
 import {
-  PRACTICE_PANEL_COMPARE_THRESHOLD, practicePanelCompareDryPorts, practicePanelCompareScoring, runPracticePanelCompareMode
+  PRACTICE_PANEL_COMPARE_DEFAULTS, practicePanelCompareDryPorts, practicePanelCompareScoring, runPracticePanelCompareMode
 } from "./practice-panel-compare.js";
 import { practiceDebateLanguageFromArgs, practiceLanguageDryPorts, practiceLanguagePolicy, runPracticeLanguageMode } from "./practice-language.js";
 import { parsePracticeCallConcurrency } from "./practice-parallel.js";
@@ -229,7 +229,7 @@ function panelCompareScoring(): ReturnType<typeof practicePanelCompareScoring> {
 
 /** `--threshold`: a grade in [0, 1]; absent, the hidden-point threshold's start value. */
 function panelCompareThresholdOf(text: string | undefined): number {
-  if (text === undefined) return PRACTICE_PANEL_COMPARE_THRESHOLD;
+  if (text === undefined) return PRACTICE_PANEL_COMPARE_DEFAULTS.threshold;
   const value = Number(text);
   if (!/^\d+(\.\d+)?$/u.test(text) || !Number.isFinite(value) || value < 0 || value > 1) {
     throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--threshold (a grade from 0 to 1)");
@@ -569,7 +569,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     for (const flag of ["--run", "--threshold"]) {
       if (args.flags.has(flag) && args.mode !== "panel-compare") throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${flag} (panel-compare mode only)`);
     }
-    const panelCompareThreshold = args.mode === "panel-compare" ? panelCompareThresholdOf(args.flags.get("--threshold")) : PRACTICE_PANEL_COMPARE_THRESHOLD;
+    const panelCompareThreshold = args.mode === "panel-compare" ? panelCompareThresholdOf(args.flags.get("--threshold")) : PRACTICE_PANEL_COMPARE_DEFAULTS.threshold;
     if (args.switches.has("--control") && args.mode !== "judge-order") {
       throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--control (judge-order mode only)");
     }

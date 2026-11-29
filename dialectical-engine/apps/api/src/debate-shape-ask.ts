@@ -80,19 +80,19 @@ export function startRunBuiltPaths(widths: DebateShapeWidths, plan: DebateShapeP
  * of the AIs' own list. A dig is a follow-up on one point, so it starts small; a person who wants more angles picks them
  * (each pick is a path, DIG_PICKS) before pressing Dig.
  */
-export const DIG_RUN_BUILT_PATHS = 1;
+export const DIG_RUN_BUILT = Object.freeze({ paths: 1 } as const);
 
 /**
  * The ask's start shape: null when the step does not run for it (no widths); the verified paths' count and source when
  * the ask carried them (their check against How wide is the verifier's, Task 33); else the run builds its own list
- * (RUN_BUILT): a dig (`dig`: the ask has a parent or a public parent) at DIG_RUN_BUILT_PATHS, any other ask at the default
+ * (RUN_BUILT): a dig (`dig`: the ask has a parent or a public parent) at DIG_RUN_BUILT.paths, any other ask at the default
  * width.
  */
 export function askStartShapeOf(widths: DebateShapeWidths | null, plan: DebateShapePlanKey,
   verified: Readonly<{ source: "MENU" | "DIG_PICKS"; paths: readonly unknown[] }> | null, dig = false): AskStartShape | null {
   if (widths === null) return null;
   if (verified === null) {
-    return Object.freeze({ paths: dig ? DIG_RUN_BUILT_PATHS : startRunBuiltPaths(widths, plan), pathsSource: "RUN_BUILT" as const });
+    return Object.freeze({ paths: dig ? DIG_RUN_BUILT.paths : startRunBuiltPaths(widths, plan), pathsSource: "RUN_BUILT" as const });
   }
   return Object.freeze({ paths: verified.paths.length, pathsSource: verified.source });
 }

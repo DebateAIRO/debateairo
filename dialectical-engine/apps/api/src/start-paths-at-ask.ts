@@ -531,7 +531,7 @@ export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; p
   if (versionMoved && given !== null && !startPathsFit(widths, plan, given.paths.length)) throw narrowed();
   const carryOnToReport = ask.carry_on_to_report === true && ask.parent === undefined && ask.public_parent === undefined;
   const verified = given === null || given.carryOnToReport === carryOnToReport ? given : Object.freeze({ ...given, carryOnToReport });
-  // A dig that names no pick and sends no paths builds one path of its own (DIG_RUN_BUILT_PATHS), not the default width.
+  // A dig that names no pick and sends no paths builds one path of its own (DIG_RUN_BUILT), not the default width.
   const shape = askStartShapeOf(widths, plan, verified, ask.parent !== undefined || ask.public_parent !== undefined);
   if (shape === null) throw new TypeError("START_SHAPE_MISSING");
   return Object.freeze({ shape, verified, purposeLines: ask.purpose_lines ?? null, carryOnToReport,

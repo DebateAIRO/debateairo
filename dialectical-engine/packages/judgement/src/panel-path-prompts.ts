@@ -86,7 +86,7 @@ export const PANEL_PATH_MATERIAL_FIELDS = Object.freeze(["question_line", "nodes
 export const PANEL_PATH_LENGTH_MATERIAL_FIELDS = Object.freeze(["question_line", "nodes", "length"] as const);
 
 /** The most arguments one grouped call scores; a larger group is split by the caller (a path holds far fewer). */
-export const PANEL_PATH_MAX_NODES = 12;
+export const PANEL_PATH_LIMITS = Object.freeze({ nodesPerCall: 12 } as const);
 
 /** One argument a grouped call scores: the caller's own key (never sent), its statement and, with sources, its cited passage. */
 export type PanelPathNode = Readonly<{ key: string; statement: string; citedExtract?: string }>;
@@ -169,7 +169,7 @@ export function readPanelPathReply<T>(entries: readonly unknown[], order: readon
 
 /**
  * The grouped call with today's call as the fallback, for one scoring model and one path: the group asked once (split at
- * PANEL_PATH_MAX_NODES), then today's single call for every argument the group did not score usably, each on its own. A group
+ * PANEL_PATH_LIMITS.nodesPerCall), then today's single call for every argument the group did not score usably, each on its own. A group
  * call that fails altogether sends every one of its arguments to the single call; a run-level spend stop is the run's, never
  * a failed call, and leaves as it came. Used by the comparison tool, and by a runner once the drafts are sealed.
  */
@@ -182,8 +182,8 @@ export async function panelPathWithFallback<T>(input: Readonly<{
   const assessed = new Map<string, Readonly<{ value: T; via: "PATH" | "SINGLE" }>>();
   const toSingle: string[] = [];
   let groupCalls = 0;
-  for (let start = 0; start < input.keys.length; start += PANEL_PATH_MAX_NODES) {
-    const chunk = input.keys.slice(start, start + PANEL_PATH_MAX_NODES);
+  for (let start = 0; start < input.keys.length; start += PANEL_PATH_LIMITS.nodesPerCall) {
+    const chunk = input.keys.slice(start, start + PANEL_PATH_LIMITS.nodesPerCall);
     groupCalls += 1;
     try {
       const answered = await input.askGroup(chunk);
