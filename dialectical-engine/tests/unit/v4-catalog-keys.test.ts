@@ -69,6 +69,8 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // The report by email: the box where "Write it" is pressed, and the waiting card's line after a ticked press. English
   // drafts (Romanian carries them in English until the release's translation).
   "v4.reportStrip.emailMe", "v4.reportWait.emailed",
+  // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
+  "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's
   // answer to question 34 (5 Nov, A) shows it to every reader of a public page; "of today" and "of this month" are the
   // record's own words (read-f19, journey-f8: QUOTA_RECORD_LINES below), the week's form follows them and stays a draft.

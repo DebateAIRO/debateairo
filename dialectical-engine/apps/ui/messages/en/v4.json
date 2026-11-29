@@ -844,6 +844,7 @@
   "v4.reportStrip.notYet": "Not yet",
   "v4.reportStrip.emailMe": "Email me the report as a PDF when it's ready",
   "v4.report.publicToo": "This question is public, so your report will be public too.",
+  "v4.report.updateWhat": "It writes a new report from the map as it is now.",
   "v4.report.waits.PERSON_DAY": "This report can start after {time}.",
   "v4.report.waits.PERSON_WEEK": "This report can start after {time}.",
   "v4.report.waits.PERSON_MONTH": "This report can start on {date}.",

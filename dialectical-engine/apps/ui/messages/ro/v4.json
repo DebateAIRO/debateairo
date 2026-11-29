@@ -854,6 +854,7 @@
   "v4.reportStrip.notYet": "Încă nu",
   "v4.reportStrip.emailMe": "Email me the report as a PDF when it's ready",
   "v4.report.publicToo": "Această întrebare este publică, așa că și raportul va fi public.",
+  "v4.report.updateWhat": "It writes a new report from the map as it is now.",
   "v4.report.waits.PERSON_DAY": "Scrierea acestui raport poate începe după {time}.",
   "v4.report.waits.PERSON_WEEK": "Scrierea acestui raport poate începe după {time}.",
   "v4.report.waits.PERSON_MONTH": "Scrierea acestui raport poate începe pe {date}.",

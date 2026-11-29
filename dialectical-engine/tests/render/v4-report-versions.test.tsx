@@ -594,6 +594,9 @@ describe("the report page's versions", () => {
     expect(buttonOf(node, "Keep digging")).toBeNull();
     expect(node.textContent).not.toContain("You can dig more from the map.");
     expect(buttonOf(node, "Write my report")).toBeNull();
+    // One plain line beside the button says what an update does.
+    expect(node.querySelector("[data-report-keep] [data-report-update-what]")!.textContent).toBe(word("v4.report.updateWhat"));
+    expect(word("v4.report.updateWhat")).toBe("It writes a new report from the map as it is now.");
     load.mockImplementation(async () => shown([finished(1, "2026-10-29T10:00:00.000Z"), writing(2, 0)]));
     await press(buttonOf(node, "Update my report")!);
     expect(write).toHaveBeenCalledWith(runId);

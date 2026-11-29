@@ -1675,6 +1675,8 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
               <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
             </p>
           ) : null}
+          {/* A public debate's "Update my report": one plain line on what the press does. */}
+          {canWrite && updates ? <p className="sm t2" data-report-update-what="">{t(catalog, "v4.report.updateWhat")}</p> : null}
           {canWrite ? publicLine : null}
         </div>
       </div>
