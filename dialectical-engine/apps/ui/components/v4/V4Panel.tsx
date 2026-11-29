@@ -11,7 +11,8 @@ import { digWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { placeOf } from "@/components/v4/mapDigHelpers";
 import type { MoneyLine } from "@/lib/v4/money";
 import { pauseOfDig } from "@/lib/v4/monthPause";
-import { draftTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
+import { draftTarget, isPointDigTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
+import type { V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { levelHref } from "@/lib/v4/storage";
 import { countTrust } from "@/lib/v4/trust";
 import {
@@ -62,6 +63,7 @@ import {
   type V4DigChoice
 } from "./V4DigSuggest";
 import { V4MonthPause } from "./V4MonthPause";
+import { V4PointAngles } from "./V4PointAngles";
 import { V4ShareChange } from "./V4ShareChange";
 import { digResultOf, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
 import { V4DigRunning } from "./V4DigRunning";
@@ -167,6 +169,11 @@ type PanelProps = Readonly<{
    * new digs wait for a reset, its reset time and the line saying why; the period by the switch. Absent: the words alone.
    */
   digQuota?: V4DigQuota;
+  /**
+   * A point's angles (lib/v4/usePointAngles.ts): the path's suggestions that rest on a still-argued point, the ones ticked, and
+   * what its dig button digs with them. Absent: a point digs alone, as before.
+   */
+  pointAngles?: V4PointAngleChoice;
   /** W4-6: on a dig's own map, the line of the path it dug, on the map above (null: not known yet, or no path). */
   digPathLine?: string | null;
   /**
@@ -613,8 +620,10 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   // dig-f11: the line beside the greyed button says the same as the reset line, so that one is not said twice here.
   const money = waiting ? (panel.money ?? []).filter((line) => !/^v4\.money\.startsWait\./u.test(line.key)) : panel.money ?? [];
   // journey-f14: an open question that cannot be dug now can still be kept, in the tray (the person's picks).
-  const keep = (waiting || resting) && props.target.kind === "open" && props.target.questions.length === 1
-    && !panel.picked.has(props.target.questions[0]!.id) ? props.target.questions[0]! : null;
+  // A point dug with its angles ticked is still that one point here.
+  const place = props.target.kind === "open" && props.target.questions.length === 1 ? props.target.questions[0]!
+    : isPointDigTarget(props.target) && props.target.kind === "picks" && props.target.picks[0]?.kind === "OPEN" ? props.target.picks[0].question : null;
+  const keep = (waiting || resting) && place !== null && !panel.picked.has(place.id) ? place : null;
   // dig-f7: a place whose dig waits keeps its button focusable (aria-disabled), so focus can come back to it after Undo.
   const starting = panel.digStarting?.(props.target) ?? null;
   // public-d3 A: the period by the switch, only where this button names a share.
@@ -1153,6 +1162,18 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     : null;
   const points = point === null ? [] : [point];
   const { counts, unchecked } = countTrust(points);
+  // A dig of a point looks into one angle by default; the angles the AIs suggest for it are offered above its button, the first
+  // ticked, and the button digs what is ticked (lib/v4/usePointAngles.ts). Without the page's angles: the point alone.
+  const angles = panel.pointAngles?.of(question) ?? null;
+  const digTarget: DigTarget = angles?.target ?? { kind: "open", questions: [question] };
+  const angleRows = angles === null || panel.choice?.canDig === false ? null : (
+    <V4PointAngles
+      angles={angles}
+      locked={(panel.digStarting?.(digTarget) ?? null) !== null}
+      onToggle={(suggestionId) => panel.pointAngles?.toggle(question, suggestionId)}
+      catalog={panel.catalog}
+    />
+  );
   return (
     <>
       <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
@@ -1165,7 +1186,8 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
         ? (
           <>
             <p className="sm t2 m4PanelHint">{t(panel.catalog, "v4.panel.digDoes")}</p>
-            <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} />
+            {angleRows}
+            <DigBlock target={digTarget} panel={panel} />
           </>
         )
         : (
@@ -1178,7 +1200,7 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
               {t(panel.catalog, "v4.panel.seeDig")}<I.right />
             </button>
             {/* W3-4: an open question that already has a dig offers "Dig here too" (the deepest level: its line). */}
-            {panel.choice !== undefined ? <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} again /> : null}
+            {panel.choice !== undefined ? <>{angleRows}<DigBlock target={digTarget} panel={panel} again /></> : null}
           </>
         )}
     </>

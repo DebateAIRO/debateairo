@@ -236,6 +236,76 @@ export function pickPointsOf(pick: V4DigPick): readonly string[] {
   return [];
 }
 
+/*
+ * A dig of one point starts small. Pressed with nothing chosen, the server argues one path of its own (the first of the AIs'
+ * list). Where the path's AI suggestions rest on the point (`points` names it), those are the point's angles: the first is
+ * ticked, the person may tick up to POINT_DIG_ANGLES_MAX, and each ticked angle is one path of the dig (a pick, as on a path).
+ * Pure functions: nothing here fetches or keeps anything.
+ */
+
+/** The most angles one dig of a point looks into (each one path). */
+export const POINT_DIG_ANGLES_MAX = 3;
+
+/** The paths a dig that names no pick argues (the server's DIG_RUN_BUILT_PATHS): the first of the AIs' own list. */
+export const DIG_UNPICKED_PATHS = 1;
+
+/** The node a still-argued point's open question names ("p:<node>"); null for any other open question. */
+export function pointNodeOf(question: V4OpenQuestion): string | null {
+  return question.id.startsWith("p:") && question.id.length > 2 ? question.id.slice(2) : null;
+}
+
+/** The angles of a point: its path's suggestions that rest on it, in the answer's order. None off a path or for another kind. */
+export function pointAnglesOf(question: V4OpenQuestion, path: V4Path | null): readonly DigSuggestion[] {
+  const node = pointNodeOf(question);
+  if (node === null || path === null || path.id !== question.pathId) return Object.freeze([]);
+  return Object.freeze((path.suggestions ?? []).filter((suggestion) => suggestion.points?.includes(node) === true));
+}
+
+/** The angles first ticked: the first one (the AIs' order puts the one that suits the point best first). */
+export function pointAnglesStart(angles: readonly DigSuggestion[]): readonly string[] {
+  return Object.freeze(angles.slice(0, 1).map((angle) => angle.suggestion_id));
+}
+
+/** How many angles a dig of a point may tick on this plan: POINT_DIG_ANGLES_MAX, never more than the plan combines. */
+export function pointAnglesMax(planTier: V4PlanTier): number {
+  return Math.min(POINT_DIG_ANGLES_MAX, picksMax(planTier));
+}
+
+/** Ticks or unticks one angle; past the most, nothing changes (the page greys the other boxes and says why). */
+export function togglePointAngle(chosen: readonly string[], suggestionId: string, most: number): readonly string[] {
+  if (chosen.includes(suggestionId)) return Object.freeze(chosen.filter((id) => id !== suggestionId));
+  return chosen.length >= most ? chosen : Object.freeze([...chosen, suggestionId]);
+}
+
+/**
+ * The dig a point's button makes: with angles ticked, the point (an open question, so the dig hangs under it) and each ticked
+ * angle as a pick of its path, in the AIs' order; with none, the point alone, which the server argues as one path.
+ */
+export function pointDigTarget(question: V4OpenQuestion, path: V4Path | null, angles: readonly DigSuggestion[],
+  chosen: readonly string[]): DigTarget {
+  const picked = angles.filter((angle) => chosen.includes(angle.suggestion_id));
+  if (path === null || picked.length === 0) return Object.freeze({ kind: "open", questions: Object.freeze([question]) });
+  return Object.freeze({ kind: "picks", path, picks: Object.freeze([openPick(question), ...picked.map((angle) => suggestionPick(path.id, angle))]) });
+}
+
+/** A point's dig with angles ticked (pointDigTarget's shape): the point first, then only suggestions that rest on it. */
+export function isPointDigTarget(target: DigTarget): boolean {
+  if (target.kind !== "picks") return false;
+  const [first, ...rest] = target.picks;
+  const node = first?.kind === "OPEN" ? pointNodeOf(first.question) : null;
+  return node !== null && rest.length > 0
+    && rest.every((pick) => pick.kind === "SUGGESTION" && pick.suggestion.points?.includes(node) === true);
+}
+
+/**
+ * How many paths a dig of `target` argues when it goes without paths of its own (the server's rule): one per pick that is not
+ * an open question; a dig that names none (a whole path, open questions alone) one, the first of the AIs' list.
+ */
+export function digPathsOfTarget(target: DigTarget): number {
+  const picks = target.kind === "picks" ? target.picks.filter((pick) => pick.kind !== "OPEN").length : 0;
+  return picks > 0 ? picks : DIG_UNPICKED_PATHS;
+}
+
 /** The picks' open questions, in order (the page's pick boxes read these). */
 export function pickedOpenIds(draft: V4DigDraft): ReadonlySet<string> {
   return new Set(draft.picks.flatMap((pick) => (pick.kind === "OPEN" ? [pick.question.id] : [])));

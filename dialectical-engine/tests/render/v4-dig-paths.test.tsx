@@ -240,7 +240,9 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     expect(buttonsOf(page())).not.toContain(trayButton(6));
   });
 
-  it("an open question alone makes no path: today's single share, never the share of one path", async () => {
+  // An open question picked is a place, never a path of its own; a dig that names no other pick argues one path (the server's rule
+  // for a dig that sends no picks, apps/api/src/debate-shape-ask.ts DIG_RUN_BUILT_PATHS), so its share is the one-path entry.
+  it("an open question alone makes no path of its own: the dig argues one path and reads the one-path share", async () => {
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);
     harness.room = room({ dig_share_percent: 10, dig_share_by_paths: [3, 5, 6] });
@@ -250,8 +252,8 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     expect(open).not.toBeNull();
     await click(open!);
     const picksButton = (percent: number): string => `${CATALOG["v4.dig.yourPicks.one"]} · ${word("v4.undo.barShare", { percent })}`;
-    expect(buttonsOf(page()), JSON.stringify(buttonsOf(page()).filter((name) => name.includes("%")))).toContain(picksButton(10));
-    expect(buttonsOf(page())).not.toContain(picksButton(3));
+    expect(buttonsOf(page()), JSON.stringify(buttonsOf(page()).filter((name) => name.includes("%")))).toContain(picksButton(3));
+    expect(buttonsOf(page())).not.toContain(picksButton(10));
   });
 });
 
