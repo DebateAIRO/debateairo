@@ -43,7 +43,7 @@ import {
   SYNTHESIZER_LENGTH_READER_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SENTENCE,
   SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT
 } from "@debateai/serve";
-import { PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS } from "@debateai/judgement";
+import { PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS } from "@debateai/judgement";
 import { STORYTELLER_V4_CONTRACT_ID, storyContractForSources } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS } from "@debateai/story";
@@ -377,7 +377,9 @@ describe("the seals", () => {
       // Pages on the question's own subject: the planner v4 and reader 1 v3, after them.
       ...WEB_ON_SUBJECT_SEALED_CONTRACTS,
       // Quoting a source in the debate's language: the sources variants v2, last.
-      ...WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS
+      ...WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS,
+      // Reader 1's choice of pages to read whole, last.
+      ...WEB_PREPICK_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -413,7 +415,8 @@ describe("the seals", () => {
       "judge.support.consideration.unknown.length.sources.v2", "judge.support.consideration.resolved.length.sources.v2",
       "judge.attack.consideration.unknown.length.sources.v2", "judge.attack.consideration.resolved.length.sources.v2",
       "judge.cross-root.unknown.length.sources.v2", "judge.cross-root.resolved.length.sources.v2",
-      "judge.review.length.sources.v2", "judge.panel.length.sources.v2"
+      "judge.review.length.sources.v2", "judge.panel.length.sources.v2",
+      "web.prepick.v1"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

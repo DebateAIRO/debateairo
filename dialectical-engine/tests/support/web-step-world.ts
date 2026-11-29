@@ -52,8 +52,8 @@ export type Vendor = Readonly<{
 export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) => string); garbled?: boolean; delayMs?: number; inFlight?: { now: number; most: number };
   /** Readers 2 and 3: the grade a page gets, by its text (default 3). */
   topGrade?: (pageText: string) => number;
-  /** The translation call: its reply, from the passages it was sent (default: each passage prefixed "[ro] "). */
-  translate?: (passages: readonly Readonly<{ id: string; text: string }>[]) => string }>;
+  /** Reader 1's choice of pages to read whole: its reply, from the pages it was shown (default: the first top_count). */
+  prepick?: (pages: readonly Readonly<{ page_id: string; title: string; opening: string }>[], readMax: number) => string }>;
 
 const opening = (text: string): string => text.slice(0, text.indexOf(".") + 1);
 function fieldOf(packet: PromptPacket, name: string): string {
@@ -81,10 +81,10 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: behaviour.topGrade?.(page.text ?? "") ?? 3,
         extracts: [opening(page.text ?? "")] })), worth_looking_into: ["Winter ridership numbers."] });
     }
-    if (contractId.startsWith("web.translate")) {
-      const passages = JSON.parse(fieldOf(packet, "passages")) as Array<{ id: string; text: string }>;
-      return behaviour.translate?.(passages)
-        ?? JSON.stringify({ translations: passages.map((passage) => ({ id: passage.id, text: `[ro] ${passage.text}` })) });
+    if (contractId.startsWith("web.prepick")) {
+      const shown = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; title: string; opening: string }>;
+      const readMax = Number(fieldOf(packet, "top_count"));
+      return behaviour.prepick?.(shown, readMax) ?? JSON.stringify({ read: shown.slice(0, readMax).map((page) => page.page_id) });
     }
     throw new Error(`UNSCRIPTED:${contractId}`);
   };

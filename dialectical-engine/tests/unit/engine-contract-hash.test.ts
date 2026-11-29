@@ -87,7 +87,9 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "judge.support.consideration.unknown.length.sources.v2", "judge.support.consideration.resolved.length.sources.v2",
   "judge.attack.consideration.unknown.length.sources.v2", "judge.attack.consideration.resolved.length.sources.v2",
   "judge.cross-root.unknown.length.sources.v2", "judge.cross-root.resolved.length.sources.v2",
-  "judge.review.length.sources.v2", "judge.panel.length.sources.v2"];
+  "judge.review.length.sources.v2", "judge.panel.length.sources.v2",
+  // Fewer pages read whole (a draft wording): reader 1's choice of a Quick look dig path's pages.
+  "web.prepick.v1"];
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
  * `printf '%s' debateai.engine-contracts.v1 | shasum -a 256` and pasted here; the test also recomputes it.
@@ -120,8 +122,9 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // (271729917bc1ece6434f70b38e6afdd724977ed906c11de6025b2166c70d6076, history). The same day: + the report's three goal versions
 // (report.answer.v5, report.answer.later.v5, report.answer-check.v4), right after the v4 writers; no other draft is sealed with them
 // (ca4bfa0a4b50a8336922af952a63b2faa541df9012b17d9bf054a2652c408988, history). Pages on the question's own subject: + web.plan-dig.v4 and
-// web.read-all.v3 (drafts) (f72fab5380e6905cdcce86c81142de3d354c118b39520c9b4bb087664fd33e38, history). Then + the arguing, review and graders' sources variants v2 (drafts), last.
-const ENGINE_CONTRACT_HASH_SEALED = "cbe617ccedbc10d6d0678eca0f1117dc5463c449b08b43015ac2563ef3612c17";
+// web.read-all.v3 (drafts) (f72fab5380e6905cdcce86c81142de3d354c118b39520c9b4bb087664fd33e38, history). Then + the arguing, review and graders' sources variants v2 (drafts) (cbe617ccedbc10d6d0678eca0f1117dc5463c449b08b43015ac2563ef3612c17, history).
+// Then + web.prepick.v1 (a draft), last.
+const ENGINE_CONTRACT_HASH_SEALED = "c22db360c077865f4acc938055053434442898f1d5151e0490f09faa19f55528";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

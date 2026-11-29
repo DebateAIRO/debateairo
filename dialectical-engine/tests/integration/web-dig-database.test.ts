@@ -230,8 +230,8 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     // Stored under each chosen path's own ref: its searches, pages, extracts, top pages and its pack.
     const kept = await pathsKept(dig);
     expect([...kept.searches].sort()).toEqual(["dig-pick-1", "dig-pick-1", "dig-pick-2", "dig-pick-2"]);
-    // A Quick look dig stores and reads each chosen path's best 6 new pages (the reused one besides): 7 and 6.
-    expect(kept.pages).toHaveLength(13);
+    // A Quick look dig stores and reads the 5 new pages reader 1 chose for each chosen path (the reused one besides): 6 and 5.
+    expect(kept.pages).toHaveLength(11);
     expect(new Set([...kept.pages, ...kept.extracts, ...kept.picks, ...kept.packs])).toEqual(new Set(["dig-pick-1", "dig-pick-2"]));
     expect([...kept.packs].sort()).toEqual(["dig-pick-1", "dig-pick-2"]);
     expect(new Set((await database.pool.query("SELECT side FROM identity.web_search WHERE run_id = $1", [dig])).rows.map((row) => row.side))).toEqual(new Set(["dig"]));
@@ -240,12 +240,12 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     expect(result.paths[1]!.digPacks).toEqual(result.paths[0]!.digPacks);
     expect(result.paths[0]!.digPacks!.map((pack) => pack.chosen)).toEqual([...PICKS]);
 
-    // The page the first debate read is reused: reader 1 was sent 6 new pages per chosen path only, and its reading carries where it
-    // was read.
+    // The page the first debate read is reused: reader 1 was sent the 5 new pages it chose per chosen path only, and its reading
+    // carries where it was read.
     expect(result.dig!.reusedPageIds).toHaveLength(1);
     expect(result.dig!.refetchedPageIds).toEqual([]);
     const reusedId = result.dig!.reusedPageIds[0]!;
-    expect(readAllPageIds(first)).toHaveLength(12);
+    expect(readAllPageIds(first)).toHaveLength(10);
     expect(readAllPageIds(first)).not.toContain(reusedId);
     const ports = await postgresWebStepPorts(runner, dig);
     try {
@@ -352,8 +352,8 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     expect(result.dig!.refetchedPageIds).toHaveLength(1);
     const pageId = result.dig!.refetchedPageIds[0]!;
     expect(result.dig!.reusedPageIds).toEqual([pageId]);
-    // Reader 1 is not paid for it again (6 new pages per chosen path); the fetch again is the search itself: one charge per answered search.
-    expect(readAllPageIds(ais)).toHaveLength(12);
+    // Reader 1 is not paid for it again (5 new pages per chosen path); the fetch again is the search itself: one charge per answered search.
+    expect(readAllPageIds(ais)).toHaveLength(10);
     expect(readAllPageIds(ais)).not.toContain(pageId);
     expect(money.charged).toEqual(["SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED"]);
     expect((await database.pool.query("SELECT charge_micros FROM identity.web_search WHERE run_id = $1", [dig])).rows
