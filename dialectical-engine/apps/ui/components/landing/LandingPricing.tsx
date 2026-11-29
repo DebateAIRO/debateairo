@@ -7,7 +7,7 @@ import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { LandingPlaceForm } from "./LandingPlaceForm";
 
 /*
- * The plans (build/landing/gen.js, Plans): the paid plan is one thing in three sizes, so it is one dark slab with a
+ * The plans (build/landing/gen.js, Plans): the paid plan is one thing in three sizes, so it is one slab with a
  * size to pick; Free sits under it; the country the prices are for opens the tray. The prices are the plans list's own,
  * in the currency the place pays in (spec 2026-10-05 §2.16.1), and Terms §12 holds here as on the pricing page: a paid
  * price only as the total with the place's tax in it, with our price and that tax apart under it, never one before tax.
@@ -112,7 +112,7 @@ export function LandingPricing({
   );
 }
 
-/** The tray: the place the prices are for, the paid plan's three sizes on the dark slab, and Free under it. */
+/** The tray: the place the prices are for, the paid plan's three sizes on the slab, and Free under it. */
 function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string }): JSX.Element {
   const { catalog: billing, locale, currency, place } = plans;
   const priced = pricedTax({ place, tax: plans.tax });
