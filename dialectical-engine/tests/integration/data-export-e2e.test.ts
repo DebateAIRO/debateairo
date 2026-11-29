@@ -1064,7 +1064,9 @@ describe("data export over a real database and encrypted file store", () => {
       const archive = entries(await store.read(row.export_id, me.userId));
       const accountJson = JSON.parse(archive["account.json"]!) as Record<string, unknown>;
       expect(accountJson.debates_you_upvoted).toEqual([{ debate_reference: ref, upvoted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/u) }]);
-      expect(Object.keys(accountJson).at(-1)).toBe("debates_you_upvoted");
+      // The reports asked for by email (0198) follow it, empty for this account.
+      expect(Object.keys(accountJson).slice(-2)).toEqual(["debates_you_upvoted", "reports_by_email"]);
+      expect(accountJson.reports_by_email).toEqual([]);
       const all = JSON.stringify(archive);
       for (const absent of [other.ownerRef, other.email, other.userId]) expect(all, absent).not.toContain(absent);
     } finally { await seedPool.end(); }

@@ -2180,6 +2180,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // identity.request_owner_matches before anything else, as 0192's read does.
     "identity.cast_public_debate_upvote(uuid,uuid)", "identity.withdraw_public_debate_upvote(uuid,uuid)",
     "identity.read_own_public_debate_upvotes(uuid,uuid[])",
+    // 0198: a ticked press keeps the person's wish to get the report by email; it asks identity.request_owner_matches first.
+    "identity.wish_report_mail(uuid,uuid,uuid,integer,text)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
