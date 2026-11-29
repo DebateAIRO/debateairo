@@ -280,7 +280,7 @@ describe("Task 48: every leg reads every path's pack, labelled by its path's tit
     expect(sections.map((section) => [section.for, section.chosen])).toEqual([["path_question", "T1"], ["path_question", "T2"]]);
     const guide: LengthGuide = { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord };
     const frame = readPromptFrame(framedJudgePromptForTest(leg, Q, "English", "resolved", null, guide).packet);
-    expect(frame.contractId).toBe("judge.path-root.resolved.sources.v1");
+    expect(frame.contractId).toBe("judge.path-root.resolved.sources.v2");
     expect(frame.fields.find((field) => field.name === "sources")?.content).toBe((leg as { sources: string }).sources);
     expect(legWithWebSources(root, null, { own: "b1" })).toBe(root);
   });

@@ -577,7 +577,7 @@ describe("a stranger's dig on a public debate", () => {
     // The walk up stops at his public dig: the main question is that dig's copy of the page, with no place, time or purpose of anyone's.
     expect((await postgresPathRewriteSources(runner).digOf(third))?.question).toMatchObject({ line: QUESTION, place: null, time: null, purpose: null, language: null });
     // The test reached the prompts that could leak: the third dig's writer was called, on the copy's question.
-    const writers = own.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v2");
+    const writers = own.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3");
     expect(writers.length).toBeGreaterThan(0);
     for (const writer of writers) {
       expect(fieldsOf(writer).get("question")).toBe(QUESTION);

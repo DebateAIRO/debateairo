@@ -69,8 +69,8 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.role, request.lane])).toEqual([["PATH_REWRITE:CHECKER:1", "EVALUATOR", "story"]]);
     for (const request of [...vendors.haiku.requests, ...vendors.glm.requests]) expect(request.contractHash).toBe(engineContractHash());
     expect(vendors.haiku.requests[0]!.bound.tokenCeiling).toBe(8192);
-    expect(readPromptFrame(vendors.haiku.requests[0]!.packet).contractId).toBe("path-rewrite.writer.v2");
-    expect(readPromptFrame(vendors.glm.requests[0]!.packet).contractId).toBe("path-rewrite.checker.v2");
+    expect(readPromptFrame(vendors.haiku.requests[0]!.packet).contractId).toBe("path-rewrite.writer.v3");
+    expect(readPromptFrame(vendors.glm.requests[0]!.packet).contractId).toBe("path-rewrite.checker.v3");
     // The checker reads the rewrite code kept, after the material.
     const checked = fieldsOf(vendors.glm.requests[0]!.packet);
     expect(JSON.parse(checked.get("rewrite")!)).toMatchObject({ fate: "PARTLY_HELD" });
@@ -474,7 +474,7 @@ describe("the rewrite's checker cannot be reached", () => {
     expect(vendors.qwen.requests).toEqual([]);
     // The same check: the same contract, seal and bound, and the same prompt once the per-call fence and canary are masked.
     const [planned, backup] = [vendors.glm.requests[0]!, vendors.deepseek.requests[0]!];
-    expect(readPromptFrame(backup.packet).contractId).toBe("path-rewrite.checker.v2");
+    expect(readPromptFrame(backup.packet).contractId).toBe("path-rewrite.checker.v3");
     expect([backup.contractHash, backup.bound]).toEqual([planned.contractHash, planned.bound]);
     expect(canonicalPromptFingerprint(backup.packet.messages)).toBe(canonicalPromptFingerprint(planned.packet.messages));
     // Its own attempts, recorded at its own key: the first checker's spent allowance is never its.

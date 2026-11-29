@@ -13,7 +13,7 @@ import {
   JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_LEG_KINDS,
   JUDGE_PATH_ROOT_DIRECTIVE, JUDGE_PATH_ROOT_MATERIAL_FIELDS, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   PATH_ROOT_DRAFT_CONTRACTS, PATH_ROOT_JUDGE_INSTRUCTIONS, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, PATH_ROOT_NO_INVENTION_SENTENCE, framedJudgePromptForTest, judgeLegFrameSpec, judgeLegLengthStep, judgeLegModelRole, judgePathRootContractForReader,
-  judgePathRootPromptContract, judgePathRootSourcesPromptContract, type JudgeLeg
+  judgePathRootPromptContract, judgePathRootSourcesPromptContract, judgePathRootSourcesV2PromptContract, judgePathRootV2PromptContract, type JudgeLeg
 } from "@debateai/judgement";
 import { readPromptFrame } from "@debateai/providers";
 import { storyContractForReader } from "@debateai/story";
@@ -111,9 +111,9 @@ describe("the reader sentence: the story's rule, mirrored", () => {
 describe("the path-root leg", () => {
   it("frames under its contract with the reader sentence before the language line, only with a level", () => {
     for (const claim of ["unknown", "resolved"] as const) {
-      const base = judgePathRootPromptContract(claim).instruction;
+      const base = judgePathRootV2PromptContract(claim).instruction;
       const plain = framedJudgePromptForTest(leg("plain"), Q, "Romanian", claim, RO, GUIDE).packet;
-      expect(readPromptFrame(plain).contractId).toBe(`judge.path-root.${claim}.v1`);
+      expect(readPromptFrame(plain).contractId).toBe(`judge.path-root.${claim}.v2`);
       expect(systemOf(plain)).toContain(`${base}\n\n${READER_SENTENCE_WRITING} ${questionLanguageSentence(RO)}`);
       const none = framedJudgePromptForTest(leg(null), Q, "Romanian", claim, RO, GUIDE).packet;
       expect(systemOf(none)).toContain(`${base} ${questionLanguageSentence(RO)}`);
@@ -121,8 +121,8 @@ describe("the path-root leg", () => {
       const unlocked = framedJudgePromptForTest(leg("background"), Q, "English", claim, null, GUIDE).packet;
       expect(systemOf(unlocked)).toContain(`${base}\n\n${READER_SENTENCE_WRITING} ${argumentLanguageDirective("English")}`);
       const sourced = framedJudgePromptForTest(leg("expert", SOURCES), Q, "Romanian", claim, RO, GUIDE).packet;
-      expect(readPromptFrame(sourced).contractId).toBe(`judge.path-root.${claim}.sources.v1`);
-      expect(systemOf(sourced)).toContain(`${judgePathRootSourcesPromptContract(claim).instruction}\n\n${READER_SENTENCE_WRITING} ${questionLanguageSentence(RO)}`);
+      expect(readPromptFrame(sourced).contractId).toBe(`judge.path-root.${claim}.sources.v2`);
+      expect(systemOf(sourced)).toContain(`${judgePathRootSourcesV2PromptContract(claim).instruction}\n\n${READER_SENTENCE_WRITING} ${questionLanguageSentence(RO)}`);
     }
   });
 

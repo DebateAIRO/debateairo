@@ -307,7 +307,7 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
       length: { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord } })).rejects.toBeDefined();
     expect(captures.map((capture) => capture.stage)).toEqual(["initial", "repair"]);
     const contents = captures.flatMap((capture) => capture.packet.messages.map((message) => message.content));
-    expect(contents.join("\n")).toMatch(/judge\.path-root\.(unknown|resolved)\.v1/u);
+    expect(contents.join("\n")).toMatch(/judge\.path-root\.(unknown|resolved)\.v2/u);
     for (const text of [QUESTION_LINE, STATEMENT, TARGET_STATEMENT, OWN_WORDS, "Whole-system costs", "What about winter storms?"]) {
       expect(contents.some((content) => content.includes(text)), text).toBe(true);
     }

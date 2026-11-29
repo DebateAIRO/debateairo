@@ -14,6 +14,7 @@ import {
   READER_FIELD,
   readerField,
   replyLanguageCheckFor,
+  processTalkIssues,
   withQuestionLanguageField,
   type DebateRole,
   type LengthGuide,
@@ -70,8 +71,8 @@ import {
   JUDGE_PATH_ROOT_MATERIAL_FIELDS,
   JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS,
   judgePathRootContractForReader,
-  judgePathRootPromptContract,
-  judgePathRootSourcesPromptContract
+  judgePathRootSourcesV2PromptContract,
+  judgePathRootV2PromptContract
 } from "./path-root-prompts.js";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -226,6 +227,8 @@ export const JUDGE_ASSESSMENT_PROSE = Object.freeze([
   "steelman.summary", "critic.summary", "context.ambiguityFlags.*", "fallacy.fatalFlags.*.description"
 ] as const);
 export const NODE_REVIEW_PROSE = Object.freeze(["reasons.*"] as const);
+/** The member of a path's root reply the process-talk check reads: the claim itself. */
+export const PATH_ROOT_CLAIM_PROSE = Object.freeze(["statement"] as const);
 
 /**
  * T5 / S3-1 — the review artifact carries the edge measurements.
@@ -561,7 +564,7 @@ export function judgeLegFrameSpec(
     const sourced = leg.sources !== undefined;
     const table: readonly string[] = sourced ? JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS : JUDGE_PATH_ROOT_MATERIAL_FIELDS;
     return Object.freeze({
-      contract: judgePathRootContractForReader(sourced ? judgePathRootSourcesPromptContract(claim) : judgePathRootPromptContract(claim),
+      contract: judgePathRootContractForReader(sourced ? judgePathRootSourcesV2PromptContract(claim) : judgePathRootV2PromptContract(claim),
         leg.readingLevel),
       materialFields: leg.readingLevel === null ? Object.freeze(table.filter((name) => name !== READER_FIELD)) : table
     });
@@ -979,8 +982,16 @@ export class Judge {
     // (2026-10-12): the author legs alone also nest flattened members (NESTED_FIELDS); the re-read below uses the same
     // options, so the accepted content reads as the repaired object.
     const inQuestionLanguage = replyLanguageCheckFor(input.questionLine, input.questionLanguage, JUDGE_ARTIFACT_PROSE);
+    // A path's root claim is the text the person reads first on the map: after its language, it may not tell the person how the
+    // answer was made (packages/kernel process-talk.ts); a slip is asked again through the call's own follow-up.
+    const check = input.leg.kind === "path-root"
+      ? (value: unknown) => {
+          const language = inQuestionLanguage(value);
+          return language.length > 0 ? language : processTalkIssues(value, PATH_ROOT_CLAIM_PROSE, input.questionLine);
+        }
+      : inQuestionLanguage;
     const reading = rememberingAcceptedReply((content, reply) =>
-      classifyStructuredArtifact(content, judgeArtifactSchema, reply, JUDGE_ARTIFACT_READING, inQuestionLanguage));
+      classifyStructuredArtifact(content, judgeArtifactSchema, reply, JUDGE_ARTIFACT_READING, check));
     let response;
     try {
       response = await this.provider.call({
