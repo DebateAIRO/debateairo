@@ -389,6 +389,24 @@ export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId:
   }
 }
 
+/**
+ * How the digger's own turn on the path stands, for their line (`contributionStateOf`): NONE (no turn yet), WRITING (a turn with no row: its rewrite being written, or
+ * kept for a later try), READY (its rewrite stored), FAILED (stored as failed, for good); `since` when the turn was taken, or the row written. Read from the parent's
+ * line, the dig's own turn only; nothing is opened. Never throws: NONE when unread.
+ */
+export type OwnDigStanding = Readonly<{ state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null }>;
+export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId: string): Promise<OwnDigStanding> {
+  try {
+    const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(parentRunId);
+    const own = (line ?? []).find((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase());
+    if (own === undefined) return Object.freeze({ state: "NONE", since: null });
+    if (own.state === "WRITING") return Object.freeze({ state: "WRITING", since: own.taken_at });
+    return Object.freeze({ state: own.state === "FAILED" ? "FAILED" : "READY", since: own.recorded_at ?? own.taken_at });
+  } catch {
+    return Object.freeze({ state: "NONE", since: null });
+  }
+}
+
 /* ----------------------------------------------------------------- the page's sweep */
 
 export type PublicPageSweepDeps = Readonly<{
@@ -401,7 +419,10 @@ export type PublicPageSweepDeps = Readonly<{
   reportContentCheck: PublicationContentCheck;
   /** The publication's key, under its content lease, with the run its snapshot names. Null: it is not public now. */
   withPublicationKey: <T>(publicationRef: string, use: (cipher: PreparedPublicationCipher) => T) => Promise<T | null>;
-  /** How long a publication check may stay unavailable: a contribution then stays private, a later text stays off the page. */
+  /**
+   * How long a publication check may stay unavailable: a contribution then stays private, a later text stays off the page. The digger paid for what waits, so it is
+   * tried as long as a dig's own steps are (the runner's DIG_RESULT_RETRY), and their line says it is delayed meanwhile.
+   */
   giveUpMs?: number;
   /** The same for a report: the writer waited and paid, so it is tried for longer. */
   reportGiveUpMs?: number;
@@ -409,7 +430,7 @@ export type PublicPageSweepDeps = Readonly<{
   log?: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
-export const PUBLIC_PAGE_SWEEP_DEFAULTS = Object.freeze({ everyMs: 15_000, giveUpMs: 6 * 60 * 60_000, reportGiveUpMs: 24 * 60 * 60_000 });
+export const PUBLIC_PAGE_SWEEP_DEFAULTS = Object.freeze({ everyMs: 15_000, giveUpMs: 24 * 60 * 60_000, reportGiveUpMs: 24 * 60 * 60_000 });
 
 /**
  * A judge that is down is no cost loop. Every sweep's check goes through this one: after an UNAVAILABLE (or a check that threw) no judge is called until a wait has passed, doubling from a minute
@@ -618,7 +639,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
  * AI-written reports, then sweepFreePublications' Free debates), each list oldest first, and all of them share one wait after
  * any failure (backedOffContentCheck). Alone, that lets one item whose own check always fails (an answer cut off or
  * unreadable each time) hold back every other: it is the first asked each time the wait ends, fails again and starts the
- * next wait, so nothing after it in any list is checked until it reaches its own give-up (6 h for a contribution, 24 h for
+ * next wait, so nothing after it in any list is checked until it reaches its own give-up (24 h for a contribution, 24 h for
  * a report, none for a Free debate). So here:
  * - an item whose own check failed is not asked again until its own wait has passed, doubling from a minute to an hour as
  *   the shared wait does; an answer for it ends its wait;

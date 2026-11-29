@@ -283,4 +283,20 @@ describe("the backup checker's pick", () => {
     expect(logged.at(-1)).toEqual({ event: STORY_CHECKER_BACKUP_UNAVAILABLE,
       detail: { step: "PATH_REWRITE", round: 1, signal: "UNREACHABLE", firstModel: CHECKER.providerRef, reason: "NO_CANDIDATE" } });
   });
+
+  it("asked again after a backup failed: the next company in order, never one that failed (nor its company), until none is left", () => {
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const OTHER_TWIN = member("provider:other-twin", "maker o");
+    const dependency = storyBackupCheckerOf({
+      candidates: [WRITER, CHECKER, OTHER, OTHER_TWIN, FOURTH], checkerRef: CHECKER.providerRef, step: "PATH_CLIMB",
+      checkWith: () => async () => { throw new Error("unused"); }, log: (event, detail) => { logged.push({ event, detail }); }
+    });
+    expect(dependency({ round: 1, writerRef: WRITER.providerRef, signal: "UNUSABLE" })?.providerRef).toBe(OTHER.providerRef);
+    expect(dependency({ round: 1, writerRef: WRITER.providerRef, signal: "UNUSABLE", failedRefs: [OTHER.providerRef] })?.providerRef).toBe(FOURTH.providerRef);
+    expect(logged.at(-1)).toEqual({ event: STORY_CHECKER_BACKUP_USED, detail: { step: "PATH_CLIMB", round: 1, signal: "UNUSABLE", firstModel: CHECKER.providerRef,
+      failedModels: [OTHER.providerRef], backupModel: FOURTH.providerRef } });
+    expect(dependency({ round: 1, writerRef: WRITER.providerRef, signal: "TOO_SLOW", failedRefs: [OTHER.providerRef, FOURTH.providerRef] })).toBeNull();
+    expect(logged.at(-1)).toEqual({ event: STORY_CHECKER_BACKUP_UNAVAILABLE, detail: { step: "PATH_CLIMB", round: 1, signal: "TOO_SLOW", firstModel: CHECKER.providerRef,
+      failedModels: [OTHER.providerRef, FOURTH.providerRef], reason: "NO_CANDIDATE" } });
+  });
 });

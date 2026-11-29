@@ -360,14 +360,19 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     expect(await callSitesOf(one!)).toEqual(["PATH_REWRITE:WRITER:1", "PATH_REWRITE:CHECKER:1"]);
   }, 60_000);
 
-  it("a level every writer failed ends in a FAILED row, keeps the path's text, and the climb stops", async () => {
+  it("a level every writer failed is kept for a later try, then, past its give-up, ends in a FAILED row, keeps the path's text, and the climb stops", async () => {
     const { root, position } = await firstDebate();
     const { digs: [one] } = await chain(root, position, 1);
     const team = vendors({ failWriterWhen: (packet) => contractOf(packet) === "path-rewrite.writer.v3"
       && (JSON.parse(fieldsOf(packet).get("path")!) as { line: string }).line.startsWith("Partly") });
     const settled = await settledDig(one!, nodesOf(one!).no, 2);
-    await runDigPathRewrite(composed(team.members).settings, snapshotOf(settled.dig, settled.workItemId, team.members));
+    const composition = composed(team.members);
+    await runDigPathRewrite(composition.settings, snapshotOf(settled.dig, settled.workItemId, team.members));
     expect(await rowOf(settled.dig)).toMatchObject([{ outcome: "READY" }]);
+    // Ours (every writer unreachable): no row yet, the turn kept for the sweep.
+    expect(await updatesOf(settled.dig)).toMatchObject([{ climb_step: 1, outcome: null }]);
+    const giveUp = () => new Date(Date.now() + 25 * 60 * 60_000);
+    await sweepTreeUpdates({ ...composition.treeSweep, tree: { ...composition.treeSweep.tree, now: giveUp }, now: giveUp, windowMs: 26 * 60 * 60_000 });
     const [update] = await updatesOf(settled.dig);
     expect(update).toMatchObject({ climb_step: 1, parent_run_id: root, outcome: "FAILED", changed: null });
     expect(update!.failure_code).toMatch(/^PATH_REWRITE_/u);

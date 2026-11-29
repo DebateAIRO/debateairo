@@ -165,6 +165,8 @@ const STORY_READ_FAILURE_LIMIT = 4;
 const DIG_POLL_MS = 15_000;
 /** W4-6: while a path is being rewritten (or a finished rewrite is not on the map yet), the answer is read this often. */
 const REWRITE_POLL_MS = 15_000;
+/** A dig on a public debate whose result is delayed on our side: read again every minute until it is there. */
+const DELAYED_CONTRIBUTION_POLL_MS = 60_000;
 /** W4-4: how often the answer is read while an added page is being read (the runner's sweep looks every 15 s). */
 const RESEARCHED_POLL_MS = 5_000;
 /** TIME-8/FIT-3: a dig read as done before its story was written is asked again, at most this many times. */
@@ -1084,7 +1086,10 @@ function V4Debate({
   }, [servedRunId, researchedPending]);
 
   // ── A dig on a public debate (decision 13): the answer read again while the AI check on it runs, until it says how the check went ────
-  const contributionChecking = served?.answer.contribution?.state === "CHECKING";
+  // A delayed one (a failure on our side, tried again by the runner) is read again too, less often, until its result is there.
+  const contributionState = served?.answer.contribution?.state;
+  const contributionChecking = contributionState === "CHECKING" || contributionState === "DELAYED";
+  const contributionPollMs = contributionState === "DELAYED" ? DELAYED_CONTRIBUTION_POLL_MS : REWRITE_POLL_MS;
   useEffect(() => {
     if (servedRunId === null || !contributionChecking) return;
     let active = true;
@@ -1093,14 +1098,14 @@ function V4Debate({
       const next = await loadAnswer(servedRunId);
       if (!active) return;
       if (next !== null) setFreshAnswer(next);
-      timer = window.setTimeout(() => void read(), REWRITE_POLL_MS);
+      timer = window.setTimeout(() => void read(), contributionPollMs);
     };
-    timer = window.setTimeout(() => void read(), REWRITE_POLL_MS);
+    timer = window.setTimeout(() => void read(), contributionPollMs);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [servedRunId, contributionChecking]);
+  }, [servedRunId, contributionChecking, contributionPollMs]);
 
   // ── Where a dig sits (W4-6): the debates above it, read once, up to the main question ────────────────────────────
   const servedDig = served?.answer.dig ?? null;

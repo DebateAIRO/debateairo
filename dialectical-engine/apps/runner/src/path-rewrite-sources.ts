@@ -187,6 +187,34 @@ export async function pointsUnderRoot(pool: Pool, runId: string, rootNodeId: str
   return pointsOf(pool, runId, ordered);
 }
 
+/**
+ * A path-debate dig's own paths from what its settled run stored, not from its snapshot: each root in force (0160, not stale), by
+ * its path id, its claim the path's statement, every point under it (`pointsUnderRoot`), each point's checked extracts read by label.
+ * `answered`: one of its paths has a finished answer so far, so the dig has something to write back. Nothing in force: none.
+ */
+export async function storedResultDigPathsOf(pool: Pool, runId: string): Promise<Readonly<{ digPaths: readonly PathRewriteDigPath[]; answered: boolean }>> {
+  const results = new PostgresPathResultsRepository(pool);
+  const outcomes = await results.readPathOutcomes(runId);
+  const answered = [...outcomes.values()].some((outcome) => outcome.state === "READY" || outcome.state === "READY_WITH_RESERVATION");
+  const roots = (await results.readPathRoots(runId)).filter((root) => !root.stale);
+  const digPaths: PathRewriteDigPath[] = [];
+  const claimed = new Set<string>();
+  for (const root of roots) {
+    const [statement] = await pointsOf(pool, runId, [root.rootNodeId]);
+    if (statement === undefined) continue;
+    claimed.add(root.rootNodeId.toLowerCase());
+    const points = (await pointsUnderRoot(pool, runId, root.rootNodeId)).filter((point) => !claimed.has(point.id.toLowerCase()));
+    for (const point of points) claimed.add(point.id.toLowerCase());
+    // A point that argues the root itself has no `onId` (the root is not among the points), as the snapshot's walk gives it.
+    const under = points;
+    const extracts = await extractsOfPoints(pool, runId, under.map((point) => point.id), "PASSAGE");
+    const ids = new Set(under.map((point) => point.id));
+    digPaths.push(Object.freeze({ positionRef: root.pathId, statement: statement.text, points: Object.freeze(under),
+      extracts: Object.freeze(under.flatMap((point) => extracts.get(point.id) ?? []).filter((entry) => ids.has(entry.pointId))) }));
+  }
+  return Object.freeze({ digPaths: Object.freeze(digPaths), answered });
+}
+
 function storedPoint(value: unknown): PathRewritePoint {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.text !== "string"
     || !(value.onId === null || typeof value.onId === "string") || !(value.side === null || value.side === "for" || value.side === "against")
@@ -426,6 +454,7 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     },
     readEnrichment: (input) => readStoryEnrichment(pool, input),
     digExtractsOf: (runId, pointIds) => extractsOfPoints(pool, runId, pointIds, "PASSAGE"),
+    digPathsFromStore: (runId: string) => storedResultDigPathsOf(pool, runId),
     pathRootsOf,
     recordInput: (runId, workItemId, digPaths) => picks.recordInput(runId, workItemId, digPathsForStore(digPaths)),
     storedInputOf: async (runId: string): Promise<PathRewriteStoredInput | null> => {

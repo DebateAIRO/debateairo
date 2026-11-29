@@ -737,6 +737,8 @@
   "v4.public.flag.WITH_A_PERSON": "Vă mulțumim. O persoană o va citi.",
   "v4.public.flag.failed": "Raportarea nu s-a trimis. Vă rugăm să încercați din nou sau să scrieți la support@dezbatere.ro.",
   "v4.contribution.KEPT_PRIVATE": "Aceasta a rămas privată: nu a trecut verificarea, așa că pagina publică este neschimbată. Doar dumneavoastră o puteți vedea.",
+  "v4.contribution.DELAYED": "Ceva nu a mers bine la noi în timp ce terminam această aprofundare. Nu s-a pierdut nimic: lucrăm la asta, iar rezultatul dumneavoastră va apărea aici când este gata. Poate dura mai mult decât de obicei.",
+  "v4.contribution.NOT_FINISHED": "Nu am putut termina această aprofundare din cauza unei probleme la noi, așa că pagina publică este neschimbată. Ce a găsit aprofundarea rămâne aici, ca a dumneavoastră, iar noi am fost anunțați de problemă. Puteți aprofunda din nou această cale.",
   "v4.contribution.seePage": "Vedeți pagina publică",
   "v4.public.aContributor": "un contribuitor",
   "v4.public.addedBy": "{name} a completat această cale pe {date}",

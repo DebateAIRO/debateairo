@@ -94,6 +94,12 @@ export type PathRewriteSources = Readonly<{
    * its path id b<n>; none (empty, or absent): an R22 dig, whose own paths are its positions in the judges' order.
    */
   pathRootsOf?: (runId: string) => Promise<readonly Readonly<{ ref: string; rootNodeId: string }>[]>;
+  /**
+   * A path-debate dig's own paths rebuilt from what its settled run stored (0160's roots in force, the nodes and arrows under each), for
+   * a dig whose paths read from its snapshot came out empty; `answered`: the dig has a path whose answer so far is finished, so it has
+   * something to write back. Absent: no rebuild.
+   */
+  digPathsFromStore?: (runId: string) => Promise<Readonly<{ digPaths: readonly PathRewriteDigPath[]; answered: boolean }>>;
   /** W3-7 (0135): stores the dig's own paths and its work item before it takes its turn; absent: nothing stored. */
   recordInput?: (runId: string, workItemId: string, digPaths: readonly PathRewriteDigPath[]) => Promise<string>;
   /** W3-7: what `recordInput` stored, for the sweep; null when nothing was. */
@@ -343,7 +349,10 @@ export async function digPathsOf(settings: PathRewriteRunnerSettings, input: Sto
   const pathsWithoutSources = pathRewriteDigPathsOfDig(input, enrichment, new Map(), roots);
   const extracts = settings.sources.digExtractsOf === undefined ? new Map<string, readonly PathRewriteExtract[]>()
     : await lease(() => settings.sources.digExtractsOf!(digRunId, pathsWithoutSources.flatMap((path) => path.points.map((point) => point.id))));
-  return pathRewriteDigPathsOfDig(input, enrichment, extracts, roots);
+  const digPaths = pathRewriteDigPathsOfDig(input, enrichment, extracts, roots);
+  // A path debate whose snapshot gave no path (a root it does not hold): its paths as its run stored them, so its result is never stored empty.
+  if (digPaths.length > 0 || roots.length === 0 || settings.sources.digPathsFromStore === undefined) return digPaths;
+  return (await lease(() => settings.sources.digPathsFromStore!(digRunId))).digPaths;
 }
 
 function safeLog(settings: PathRewriteRunnerSettings): (event: string, detail: Record<string, unknown>) => void {

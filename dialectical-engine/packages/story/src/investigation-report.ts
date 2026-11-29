@@ -25,15 +25,13 @@ import {
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  STORY_BACKUP_UNAVAILABLE,
-  STORY_BACKUP_USED,
-  pickBackupStoryteller,
+  runWithBackupWriters,
   storyBackupCheckerOf,
-  storyBackupSignalOf,
   type StoryBackupCandidate,
   type StoryBackupMaker,
   type StoryBackupRecord,
-  type StoryCheckerBackups
+  type StoryCheckerBackups,
+  type StoryFirstWrite
 } from "./backup.js";
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
@@ -952,10 +950,10 @@ function reportRequest(call: StepRun, input: Readonly<{
   });
 }
 
-/** One checked step: the writer then the checker, `maxRounds` times, then the backup writer's loop (as the rewrite's). */
+/** One checked step: the writer then the checker, `maxRounds` times, then each backup writer's loop in turn (as the rewrite's). */
 async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportStepWritten<D>> {
   const draftWriter = new Map<number, StoryRoleMaker>();
-  const firstWrite: { failed: boolean; error: unknown } = { failed: false, error: null };
+  const firstWrite: StoryFirstWrite = { failed: false, error: null };
   type Written = Readonly<{ draft: D | null; ask: readonly string[] | null; issue: Decided<unknown>["classification"] }>;
   /** One reply as this write reads it: a draft, or (decision 26) an ask, salvaged. */
   const read = (content: string, reply: ModelReplyFacts | undefined, askable: ReadonlySet<string> | null, language: ReportLanguageCheck | undefined): Written => {
@@ -969,7 +967,9 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     if (value.segments !== undefined) return { draft: { segments: value.segments } as unknown as D, ask: null, issue: decided.classification };
     return { draft: null, ask: reportAskSalvaged(value.ask_for ?? [], askable ?? new Set()), issue: decided.classification };
   };
-  const writeWith = (teller: StoryRoleMaker): StoryLoopDependencies<D>["writeStory"] => async ({ round, priorObjection, priorDraft }) => {
+  /** `loopWrite`: where this loop's first write records its failure (round 1, or a backup loop's first round). */
+  const writeWith = (teller: StoryRoleMaker, loopWrite: StoryFirstWrite = firstWrite, loopFirstRound = 1): StoryLoopDependencies<D>["writeStory"] =>
+    async ({ round, priorObjection, priorDraft }) => {
     try {
       const revision = priorDraft !== null && priorObjection !== null
         ? Object.freeze({ ownDraft: JSON.stringify(priorDraft), problems: priorObjection }) : null;
@@ -997,9 +997,9 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
       draftWriter.set(round, author);
       return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, author.providerRef), body: written.draft! };
     } catch (error) {
-      if (round === 1) {
-        firstWrite.failed = true;
-        firstWrite.error = error;
+      if (round === loopFirstRound) {
+        loopWrite.failed = true;
+        loopWrite.error = error;
       }
       throw error;
     }
@@ -1033,23 +1033,11 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   });
   const first = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true },
     { writeStory: writeWith(call.writer), checkStory: check, backupChecker: backupChecker([]) });
-  if (!(first.outcome === "FAILED" && first.rounds.length === 0 && firstWrite.failed)) {
-    return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  }
-  const signal = storyBackupSignalOf(firstWrite.error);
-  if (signal === null) return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  const chosen = pickBackupStoryteller({ candidates: call.backupCandidates, firstRef: call.writer.providerRef,
-    checkerRef: call.checker.providerRef, makers: call.backupMakers });
-  if (chosen === null) {
-    call.log(STORY_BACKUP_UNAVAILABLE, { signal, reason: "NO_CANDIDATE", step: `INVESTIGATION_REPORT_${step.writerSite}` });
-    return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  }
-  const backup: StoryBackupRecord = Object.freeze({ code: STORY_BACKUP_USED, signal, firstModel: call.writer.providerRef });
-  call.log(STORY_BACKUP_USED, { signal, firstModel: call.writer.providerRef, backupModel: chosen.providerRef,
-    step: `INVESTIGATION_REPORT_${step.writerSite}` });
-  const second = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
-    { writeStory: writeWith(chosen), checkStory: check, backupChecker: backupChecker([call.writer.providerRef]) });
-  return Object.freeze({ outcome: second, rounds: Object.freeze([...first.rounds, ...second.rounds]), backup });
+  // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
+  return runWithBackupWriters<D>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
+    writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: `INVESTIGATION_REPORT_${step.writerSite}`, log: call.log,
+    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
+      { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs) }) });
 }
 
 /** What the overall answer needs: a report call without the story's parts. */

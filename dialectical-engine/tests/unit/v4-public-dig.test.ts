@@ -73,6 +73,14 @@ describe("what became of a started dig: the card's two stops and one outcome (pu
     expect(progressSettled(null)).toBe(false);
   });
 
+  it("a failure on our side: delayed is read again until its result is there, not finished is settled; neither reached its check", () => {
+    expect(progressOfAnswer(answerWith({ public_ref: PUBLIC_REF, state: "DELAYED" }), BEFORE)).toEqual({ kind: "DELAYED" });
+    expect(progressOfAnswer(answerWith({ public_ref: PUBLIC_REF, state: "NOT_FINISHED" }), BEFORE)).toEqual({ kind: "NOT_FINISHED" });
+    expect(progressSettled({ kind: "DELAYED" })).toBe(false);
+    expect(progressSettled({ kind: "NOT_FINISHED" })).toBe(true);
+    for (const kind of ["DELAYED", "NOT_FINISHED"] as const) expect(stopsReached({ kind })).toEqual({ dug: true, checked: false });
+  });
+
   it("reads the dig's own run, then its answer once settled; a run that is gone or failed did not finish; an unreachable server throws", async () => {
     const run = (state: RunProjection["state"], extra: Loose = {}): RunProjection => ({ state, hold_until: null, ...extra } as unknown as RunProjection);
     const notFound = new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND", "RUN_NOT_FOUND");

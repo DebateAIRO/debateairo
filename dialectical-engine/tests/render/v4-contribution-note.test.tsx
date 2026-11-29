@@ -99,6 +99,34 @@ describe("the digger's view of a dig on a public debate", () => {
     expect(CATALOG["v4.contribution.KEPT_PRIVATE"]).toBe(note()!.textContent);
   });
 
+  it("DELAYED says, in plain words, that something went wrong on our side and nothing is lost; the answer is read again every minute until its result is there", async () => {
+    harness.answer = dig("DELAYED", REWRITE, {});
+    await mountMap(1600, RUN);
+    expect(note()!.textContent).toBe("Something went wrong on our side while finishing this dig. Nothing is lost: we are working on it, and your result will appear here when it is ready. It may take longer than usual.");
+    expect(note()!.querySelector("a")).toBeNull();
+    // The rewrite already written is shown; it waits only for its check.
+    expect(page().querySelector("[data-contribution-rewrite=READY]")).not.toBeNull();
+    harness.loadAnswer.mockClear();
+    await advance(15_000);
+    expect(harness.loadAnswer).not.toHaveBeenCalled();
+    harness.fresh = dig("ON_THE_PAGE", REWRITE, {});
+    await advance(45_000);
+    await advance(1);
+    expect(harness.loadAnswer).toHaveBeenCalled();
+    expect(note()!.textContent).toContain("This changed the public page.");
+  });
+
+  it("NOT_FINISHED says honestly that it could not be finished on our side, what stays theirs and what they can do; nothing more is read", async () => {
+    harness.answer = dig("NOT_FINISHED", null, {});
+    await mountMap(1600, RUN);
+    expect(note()!.textContent).toBe(CATALOG["v4.contribution.NOT_FINISHED"]);
+    expect(note()!.textContent).toBe("We could not finish this dig because of a problem on our side, so the public page is unchanged. What the dig found stays here, as your own, and we have been told about the problem. You can dig this path again.");
+    expect(note()!.textContent).not.toContain("did not pass the check");
+    harness.loadAnswer.mockClear();
+    await advance(120_000);
+    expect(harness.loadAnswer).not.toHaveBeenCalled();
+  });
+
   it("a debate that is no dig on a public page shows nothing", async () => {
     await mountMap(1600, RUN);
     expect(note()).toBeNull();

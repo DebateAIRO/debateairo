@@ -27,15 +27,13 @@ import {
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY, PATH_REWRITE_THINKING } from "@debateai/register";
 import {
-  STORY_BACKUP_UNAVAILABLE,
-  STORY_BACKUP_USED,
-  pickBackupStoryteller,
+  runWithBackupWriters,
   storyBackupCheckerOf,
-  storyBackupSignalOf,
   type StoryBackupCandidate,
   type StoryBackupMaker,
   type StoryBackupRecord,
-  type StoryCheckerBackups
+  type StoryCheckerBackups,
+  type StoryFirstWrite
 } from "./backup.js";
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
@@ -558,9 +556,10 @@ function rewriteRequest(call: PathRewriteRunCall, input: Readonly<{
 /**
  * The rewrite's rounds: the writer, then the checker, at most `maxRounds` times (the story's loop, v4 rules: a named
  * problem starts the next round, which revises the writer's own draft); when the first loop ends FAILED with no draft
- * because the first write failed with a backup signal, ONE more loop with a backup writer of another maker than the
- * writer's and the checker's, the same checker, the rounds after the first loop's. In either loop, a checker whose call cannot be
- * completed hands the check to a backup checker of a third company (the loop's rule). Never throws for a provider.
+ * because the first write failed with a backup signal, one more loop with a backup writer of another maker than the
+ * writer's and the checker's, the same checker, the rounds after the first loop's; when that writer's first write fails the same
+ * way, the next writer of yet another company, and so on (`runWithBackupWriters`). In any loop, a checker whose call cannot be
+ * completed hands the check to each remaining checker of another company in turn (the loop's rule). Never throws for a provider.
  */
 export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRewriteWritten> {
   const lastRound = Math.min(storyLoopLastRound(), PATH_REWRITE_LAST_ROUND);
@@ -568,8 +567,9 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     throw new TypedDomainError("PATH_REWRITE_ROUNDS_INVALID", "A rewrite runs 1 or 2 rounds, and the backup's after them");
   }
   const draftWriter = new Map<number, StoryRoleMaker>();
-  const firstWrite: { failed: boolean; error: unknown } = { failed: false, error: null };
-  const writeWith = (teller: StoryRoleMaker): StoryLoopDependencies<PathRewriteDraft>["writeStory"] =>
+  const firstWrite: StoryFirstWrite = { failed: false, error: null };
+  /** `loopWrite`: where this loop's first write records its failure (round 1, or a backup loop's first round). */
+  const writeWith = (teller: StoryRoleMaker, loopWrite: StoryFirstWrite = firstWrite, loopFirstRound = 1): StoryLoopDependencies<PathRewriteDraft>["writeStory"] =>
     async ({ round, priorObjection, priorDraft }) => {
       try {
         const reading = rememberingAcceptedReply((content, reply) =>
@@ -587,9 +587,9 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         if (accepted.repairs.length > 0) call.log("PATH_REWRITE_REPLY_REPAIRED", { round, site: "WRITER", repair: accepted.repairs[0]! });
         return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, author.providerRef), body };
       } catch (error) {
-        if (round === 1) {
-          firstWrite.failed = true;
-          firstWrite.error = error;
+        if (round === loopFirstRound) {
+          loopWrite.failed = true;
+          loopWrite.error = error;
         }
         throw error;
       }
@@ -615,22 +615,11 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   });
   const first = await runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true },
     { writeStory: writeWith(call.writer), checkStory: checkRewrite, backupChecker: backupChecker([]) });
-  if (!(first.outcome === "FAILED" && first.rounds.length === 0 && firstWrite.failed)) {
-    return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  }
-  const signal = storyBackupSignalOf(firstWrite.error);
-  if (signal === null) return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  const chosen = pickBackupStoryteller({ candidates: call.backupCandidates, firstRef: call.writer.providerRef,
-    checkerRef: call.checker.providerRef, makers: call.backupMakers });
-  if (chosen === null) {
-    call.log(STORY_BACKUP_UNAVAILABLE, { signal, reason: "NO_CANDIDATE", step: "PATH_REWRITE" });
-    return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  }
-  const backup: StoryBackupRecord = Object.freeze({ code: STORY_BACKUP_USED, signal, firstModel: call.writer.providerRef });
-  call.log(STORY_BACKUP_USED, { signal, firstModel: call.writer.providerRef, backupModel: chosen.providerRef, step: "PATH_REWRITE" });
-  const second = await runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
-    { writeStory: writeWith(chosen), checkStory: checkRewrite, backupChecker: backupChecker([call.writer.providerRef]) });
-  return Object.freeze({ outcome: second, rounds: Object.freeze([...first.rounds, ...second.rounds]), backup });
+  // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
+  return runWithBackupWriters<PathRewriteDraft>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
+    writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: "PATH_REWRITE", log: call.log,
+    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
+      { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: checkRewrite, backupChecker: backupChecker(avoidRefs) }) });
 }
 
 /** A loop failure code under the rewrite's own prefix (STORY_WRITE_REJECTED → PATH_REWRITE_WRITE_REJECTED). */

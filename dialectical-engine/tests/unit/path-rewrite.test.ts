@@ -5,7 +5,7 @@
 // or a pick that stay data, code's checks of the reply (refs, verdict, trust word), and two digs of one path in order.
 import { describe, expect, it } from "vitest";
 import {
-  ProviderCallFailedError, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult
+  ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult
 } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { writePathRewrite, type StoryRoleMaker } from "@debateai/story";
@@ -521,5 +521,61 @@ describe("the rewrite's checker cannot be reached", () => {
     expect(sent.map((request) => [request.callSiteKey, request.providerRef])).toEqual([
       ["PATH_CLIMB:WRITER:1", "ref-haiku"], ["PATH_CLIMB:CHECKER:1", "ref-glm"], ["PATH_CLIMB:CHECKER:1:BACKUP", "ref-deepseek"]]);
     expect(written.rounds[0]!.checkerBackup).toEqual({ signal: "TOO_SLOW" });
+  });
+
+  /** A climb's level as one call answers it: `fails` names the makers whose call cannot be completed, and how. */
+  async function climbLevel(fails: ReadonlyMap<string, () => unknown>, writerRef = "ref-haiku") {
+    const material = {
+      writer: [{ name: "path", content: "A path." }],
+      checkerOf: (candidate: unknown) => [{ name: "path", content: "A path." }, { name: "rewrite", content: JSON.stringify(candidate) }],
+      index: { pointRefs: new Set(["P1"]), digPathRefs: [], personWords: false }
+    };
+    const draft = JSON.stringify({ line: "A new line.", summary: "A new summary.", what_changed: [{ text: "It changed.", rests_on: ["P1"] }],
+      fate: "HELD_UP", view: null, dig_paths: [] });
+    const sent: ProviderCallRequest[] = [];
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const maker = (providerRef: string, name: string) => Object.freeze({ provider: { call: async () => { throw new Error("unused"); } }, providerRef, maker: name });
+    const members = [maker("ref-haiku", "Anthropic"), maker("ref-glm", "Z.AI"), maker("ref-deepseek", "DeepSeek"), maker("ref-qwen", "Alibaba")];
+    const written = await writePathRewrite({
+      runId: "run", subjectItemId: "path-climb:x", contractHash: "hash", maxRounds: 2, family: "PATH_CLIMB",
+      writer: members.find((member) => member.providerRef === writerRef)!, checker: members[1]!, backupCandidates: members, material,
+      send: async (picked, request) => {
+        sent.push(request);
+        const failure = fails.get(picked.providerRef);
+        if (failure !== undefined) throw failure();
+        return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: `ledger:${request.callSiteKey}`, provider: "openai-compatible-http",
+          content: request.role === "SYNTHESIZER" ? draft : SATISFIED, model: "m", maker: "x", modelVersion: "m" };
+      },
+      guard: (packet) => packet, log: (event, detail) => { logged.push({ event, detail }); }
+    });
+    return { written, sent: sent.map((request) => [request.callSiteKey, request.providerRef]), logged };
+  }
+  const unusable = (): unknown => new ProviderContentUnacceptedError(2, "SCHEMA_FAILED", "[]", "artifact:refused", "ledger:refused");
+
+  it("the live dig's level: the checker's and the first backup's replies unusable, the fourth model of another company checks the same draft", async () => {
+    const { written, sent, logged } = await climbLevel(new Map([["ref-glm", unusable], ["ref-deepseek", unusable]]));
+    expect(written.outcome).toMatchObject({ outcome: "READY" });
+    expect(sent).toEqual([["PATH_CLIMB:WRITER:1", "ref-haiku"], ["PATH_CLIMB:CHECKER:1", "ref-glm"], ["PATH_CLIMB:CHECKER:1:BACKUP", "ref-deepseek"],
+      ["PATH_CLIMB:CHECKER:1:BACKUP", "ref-qwen"]]);
+    expect(written.rounds).toHaveLength(1);
+    expect(written.rounds[0]!.checker?.lineage).toMatchObject({ provider_ref: "ref-qwen" });
+    expect(logged.filter((entry) => entry.event === "STORY_CHECKER_BACKUP_USED").map((entry) => entry.detail.backupModel)).toEqual(["ref-deepseek", "ref-qwen"]);
+  });
+
+  it("every other checker unusable too: the level fails as before, once no company is left, and the writer's draft was asked once", async () => {
+    const { written, sent } = await climbLevel(new Map([["ref-glm", unusable], ["ref-deepseek", unusable], ["ref-qwen", unusable]]));
+    expect(written.outcome).toMatchObject({ outcome: "FAILED", failureCode: "STORY_CHECK_UNAVAILABLE", cause: "PROVIDER_CONTENT_UNACCEPTED" });
+    expect(sent.filter(([site]) => site === "PATH_CLIMB:WRITER:1")).toHaveLength(1);
+    expect(sent.map(([, ref]) => ref)).toEqual(["ref-haiku", "ref-glm", "ref-deepseek", "ref-qwen"]);
+  });
+
+  it("backup writers in turn: the first writer and the first backup writer unreachable, the next company writes; the checker never writes", async () => {
+    const down = (): unknown => new ProviderCallFailedError(new Error("socket hang up"), 2, "FAILED", "ledger:dead");
+    const { written, sent, logged } = await climbLevel(new Map([["ref-haiku", down], ["ref-deepseek", down]]));
+    expect(written.outcome).toMatchObject({ outcome: "READY" });
+    expect(sent).toEqual([["PATH_CLIMB:WRITER:1", "ref-haiku"], ["PATH_CLIMB:WRITER:3", "ref-deepseek"], ["PATH_CLIMB:WRITER:3", "ref-qwen"],
+      ["PATH_CLIMB:CHECKER:3", "ref-glm"]]);
+    expect(written.backup).toEqual({ code: "STORY_BACKUP_USED", signal: "UNREACHABLE", firstModel: "ref-haiku" });
+    expect(logged.filter((entry) => entry.event === "STORY_BACKUP_USED").map((entry) => entry.detail.backupModel)).toEqual(["ref-deepseek", "ref-qwen"]);
   });
 });
