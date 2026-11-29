@@ -618,8 +618,29 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
           ))}
         </div>
       ))}
+      <PublicDigPathSources sources={path.sources} catalog={catalog} locale={locale} />
       {digBox ? <V4PublicDigBox path={path} catalog={catalog} locale={locale} /> : null}
     </div>
+  );
+}
+
+/**
+ * A dig path's sources: each checked extract its points cite, under the code their text writes ("S1-22"), so a code in the text is found here.
+ * Open at first, so the codes can be searched for on the page. Each dig has its own list: the codes start again at S1-1 in every dig.
+ */
+function PublicDigPathSources({ sources, catalog, locale }: Readonly<{ sources: PublicPathView["sources"]; catalog: MessageCatalog; locale: string }>) {
+  if (sources.length === 0) return null;
+  return (
+    <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.investigation.heading.sources")} defaultOpen>
+      <div className="cards" data-public-dig-sources>
+        {sources.map((source) => (
+          <PublicSourceCard key={source.extract_id} code={source.extract_id} catalog={catalog} site={source.site} link={source.link} title={source.title}
+            about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}
+            date={source.published_on === null ? null : formatDate(locale, `${source.published_on}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })}
+            flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])]} />
+        ))}
+      </div>
+    </Fold>
   );
 }
 

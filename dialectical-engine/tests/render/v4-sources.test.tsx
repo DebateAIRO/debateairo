@@ -184,6 +184,14 @@ describe("sources under a point (V4SourceList)", () => {
     expect(root.querySelector("time")).toBeNull();
   });
 
+  it("shows the code the AIs' text cites each source by at the start of its site line, so a code in a point's words is found in the list", () => {
+    const root = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-22"), source("S2-3")]} catalog={catalog} locale="en" />));
+    const items = [...root.querySelectorAll("li.m4Source")];
+    expect(items.map((item) => item.getAttribute("data-source-code"))).toEqual(["S1-22", "S2-3"]);
+    expect(items.map((item) => item.querySelector(".m4SourceCode")!.textContent)).toEqual(["S1-22", "S2-3"]);
+    expect(items[0]!.querySelector(".m4SourceMeta p.mut")!.textContent).toBe("S1-22, grid-costs.example, 12 June 2025");
+  });
+
   it("shows nothing for a point without sources", () => {
     expect(renderToStaticMarkup(<V4SourceList sources={[]} catalog={catalog} locale="en" />)).toBe("");
     expect(renderToStaticMarkup(<V4SourceList sources={undefined} catalog={catalog} locale="en" />)).toBe("");

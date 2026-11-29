@@ -226,6 +226,45 @@ describe("what the public page shows", () => {
     expect(under.textContent).toContain("Only a few towns were studied.");
   });
 
+  it("a dig's path lists the sources its points cite, each under the code the text writes, the site a link, with the quote; a path that cites none lists none", async () => {
+    const page = debate();
+    const first = page.contributions![0]!;
+    const own = first.dig_paths![0]!;
+    const cited = { extract_id: "S1-22", quote: "Ridership in small towns fell by a fifth in winter.", title: "Winter counts", site: "towns.example.org",
+      link: "https://towns.example.org/winter", read_depth: "PREVIEW_ONLY" as const, explanation: { text: "The towns' own counts, by month.", language: "en" },
+      published_on: "2025-06-12", cited_by: [1] };
+    await mount(PublicDebateSchema.parse({ ...page, contributions: [{ ...first, dig_paths: [{ ...own, points: ["Only a few towns were studied (S1-22)."], sources: [cited] },
+      { position_ref: "p-towns-2", line: "A second path of the dig.", fate: "HELD_UP", points: ["Nothing cited here."] }] }] }));
+    await openRows();
+    const lists = [...host!.querySelectorAll("[data-public-dig-sources]")];
+    expect(lists).toHaveLength(1);
+    const list = lists[0]!;
+    // The list sits in the note of the dig's path that cites it, after its points, under the catalogue's "Sources".
+    const note = list.closest("[data-public-path-note]")!;
+    expect(note.textContent).toContain("Only a few towns were studied (S1-22).");
+    expect(note.textContent).not.toContain("Nothing cited here.");
+    expect(list.closest(".fold")!.querySelector(".foldH")!.textContent).toBe(V4["v4.investigation.heading.sources"]);
+    expect(list.closest(".fold")!.classList.contains("open")).toBe(true);
+    const card = list.querySelector("[data-source-code]")!;
+    expect(card.getAttribute("data-source-code")).toBe("S1-22");
+    expect(card.querySelector("[data-public-source-code]")!.textContent).toBe("S1-22");
+    const link = card.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://towns.example.org/winter");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(link.textContent).toContain("towns.example.org");
+    expect(card.textContent).toContain("Winter counts");
+    expect(card.querySelector("q")!.textContent).toBe("Ridership in small towns fell by a fifth in winter.");
+    expect(card.querySelector("[data-ai-generated]")!.textContent).toBe("The towns' own counts, by month.");
+    expect(card.textContent).toContain("12 June 2025");
+    expect(card.textContent).toContain(V4["v4.web.previewOnly"]);
+  });
+
+  it("a page whose digs list no sources shows no list", async () => {
+    await mount(debate());
+    await openRows();
+    expect(host!.querySelector("[data-public-dig-sources]")).toBeNull();
+  });
+
   it("Reports: every version newest first, the writer only as a reference, the earlier one readable behind a click", async () => {
     const page = debate();
     const older = page.reports![0]!;

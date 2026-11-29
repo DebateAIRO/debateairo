@@ -118,9 +118,9 @@ function Explanation(props: Readonly<{ page: PageLike }>) {
 
 /**
  * The link (the page's title, else its site), then "site, date" under it (the design's two lines); a new tab, and no
- * referrer is sent.
+ * referrer is sent. A source's code (`code`, "S1-22") starts the second line, so a code in a point's words is found here.
  */
-function PageLine(props: Readonly<{ page: PageLike; date?: string | null; locale: string }>) {
+function PageLine(props: Readonly<{ page: PageLike; date?: string | null; locale: string; code?: string }>) {
   const { page } = props;
   const title = page.title?.trim() ?? "";
   const dated = props.date !== undefined && props.date !== null;
@@ -132,6 +132,7 @@ function PageLine(props: Readonly<{ page: PageLike; date?: string | null; locale
         </a>
       </p>
       <p className="mut">
+        {props.code === undefined ? null : <><span className="m4SourceCode">{props.code}</span>, </>}
         <span className="m4SourceSite">{page.site}</span>
         {dated ? <>, <time className="m4SourceDate" dateTime={props.date!}>{pageDate(props.locale, props.date!)}</time></> : null}
       </p>
@@ -143,19 +144,19 @@ function PreviewOnly(props: Readonly<{ page: PageLike; catalog: MessageCatalog }
   return props.page.read_depth === "WHOLE" ? null : <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.previewOnly")}</p>;
 }
 
-/** The sources under one point: reader 1's line, the quote (at most 120 characters), the link and site, then marks. */
+/** The sources under one point: reader 1's line, the quote (at most 120 characters), the link, the code the AIs' text cites it by and the site, then marks. */
 export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string }>) {
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
     <ul className="mp-pSrcs m4Sources">
       {sources.map((source) => (
-        <li key={source.extract_id} className="mp-pSrc m4Source">
+        <li key={source.extract_id} className="mp-pSrc m4Source" data-source-code={source.extract_id}>
           <Explanation page={source} />
           <blockquote className="mp-pQuote m4SourceQuote" cite={source.link}>
             <p>{cutQuoteAtWordEdge(source.quote)}</p>
           </blockquote>
-          <PageLine page={source} date={source.published_on} locale={props.locale} />
+          <PageLine page={source} date={source.published_on} locale={props.locale} code={source.extract_id} />
           <PreviewOnly page={source} catalog={props.catalog} />
           {source.fewer_readers === true ? <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.fewerReaders")}</p> : null}
         </li>
