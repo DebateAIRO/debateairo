@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Datenschutzerklärung",
   "consent.policy.close": "Schließen",
   "consent.policy.questions": "Fragen:",
-  "consent.policy.gateHint": "Scrollen Sie bis zum Ende der Datenschutzerklärung, um fortzufahren.",
-  "consent.policy.gateOpened": "Sie haben das Ende erreicht. Sie können jetzt fortfahren.",
   "consent.policy.acknowledge": "Ich habe sie gelesen",
   "consent.preferences.factCount": "21 Einträge, jeder für das Funktionieren des Dienstes nötig.",
   "consent.preferences.factNothing": "Nichts davon ist optional, und nichts wird mit anderen geteilt.",

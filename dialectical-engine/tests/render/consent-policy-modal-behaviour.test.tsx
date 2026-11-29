@@ -131,50 +131,35 @@ describe("privacy policy modal — behaviour", () => {
     vi.restoreAllMocks();
   });
 
-  // S02-S40 — the boundary: `scrollHeight - 9` is not reached, `scrollHeight - 8` is. The two
-  // cases are the 291/292 pair: 291 + 200 = 491 < 492, and 292 + 200 = 492 >= 500 - 8. Together
-  // they discriminate `>=` from `>`, and both from any other slack.
-  it("keeps the acknowledgement disabled one pixel short of the end", async () => {
-    metrics = { scrollTop: 291, clientHeight: 200, scrollHeight: 500 };
+  // No scroll-to-end gate (2026-11-29): the reader may accept the moment the policy pops.
+  it("enables the acknowledgement at mount with the reader still at the top", async () => {
+    metrics = { scrollTop: 0, clientHeight: 200, scrollHeight: 500 };
+
     await render(
       <PrivacyPolicyModal open mode="consent" onClose={vi.fn()} onAcknowledge={vi.fn()} />
     );
 
-    await dispatchOn(scrollRegion(), "scroll");
-
-    expect(isLocked(acknowledgeButton())).toBe(true);
-  });
-
-  it("opens the gate at exactly scrollHeight - 8", async () => {
-    metrics = { scrollTop: 291, clientHeight: 200, scrollHeight: 500 };
-    await render(
-      <PrivacyPolicyModal open mode="consent" onClose={vi.fn()} onAcknowledge={vi.fn()} />
-    );
-    expect(isLocked(acknowledgeButton())).toBe(true);
-
-    metrics.scrollTop = 292;
-    await dispatchOn(scrollRegion(), "scroll");
-
+    // No event of any kind is dispatched, and the end of the policy is far out of view.
     expect(isLocked(acknowledgeButton())).toBe(false);
   });
 
-  // S02-S41 — the gate latches: scrolling back to the top leaves it enabled.
-  it("keeps the gate open after the reader scrolls back to the top", async () => {
-    metrics = { scrollTop: 291, clientHeight: 200, scrollHeight: 500 };
+  it("keeps the acknowledgement enabled wherever the reader scrolls or resizes", async () => {
+    metrics = { scrollTop: 0, clientHeight: 200, scrollHeight: 500 };
     await render(
       <PrivacyPolicyModal open mode="consent" onClose={vi.fn()} onAcknowledge={vi.fn()} />
     );
-    metrics.scrollTop = 292;
+
+    metrics.scrollTop = 150;
     await dispatchOn(scrollRegion(), "scroll");
     expect(isLocked(acknowledgeButton())).toBe(false);
 
     metrics.scrollTop = 0;
+    metrics.clientHeight = 100;
     await dispatchOn(scrollRegion(), "scroll");
-
+    await dispatchOn(window, "resize");
     expect(isLocked(acknowledgeButton())).toBe(false);
   });
 
-  // S02-S42 — a policy short enough to need no scrolling enables the button at mount.
   it("enables the acknowledgement at mount when the policy needs no scrolling", async () => {
     metrics = { scrollTop: 0, clientHeight: 200, scrollHeight: 200 };
 
@@ -182,43 +167,20 @@ describe("privacy policy modal — behaviour", () => {
       <PrivacyPolicyModal open mode="consent" onClose={vi.fn()} onAcknowledge={vi.fn()} />
     );
 
-    // No event of any kind is dispatched: the criterion is evaluated once at mount and no
-    // special case is written for a short policy.
     expect(isLocked(acknowledgeButton())).toBe(false);
   });
 
-  // S02-S43 — the criterion is re-evaluated on `resize`.
-  it("re-evaluates the criterion on a window resize, with no scroll event", async () => {
-    metrics = { scrollTop: 291, clientHeight: 200, scrollHeight: 500 };
-    await render(
-      <PrivacyPolicyModal open mode="consent" onClose={vi.fn()} onAcknowledge={vi.fn()} />
-    );
-    expect(isLocked(acknowledgeButton())).toBe(true);
-
-    // A wider window shows more of the policy at once: the same scrollTop now reaches the end.
-    metrics.clientHeight = 300;
-    await dispatchOn(window, "resize");
-
-    expect(isLocked(acknowledgeButton())).toBe(false);
-  });
-
-  // S02-S44 — while disabled the button is announced as disabled and says why; no tooltip.
-  it("announces the disabled acknowledgement and describes why, without a tooltip", async () => {
+  it("shows a plain acknowledgement: no lock, no scroll hint, no tooltip", async () => {
     metrics = { scrollTop: 0, clientHeight: 200, scrollHeight: 500 };
     await render(
       <PrivacyPolicyModal open mode="consent" onClose={vi.fn()} onAcknowledge={vi.fn()} />
     );
 
     const button = acknowledgeButton();
-    expect(isLocked(button)).toBe(true);
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.className).toBe("btn");
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
     expect(button.hasAttribute("title")).toBe(false);
-
-    const describedBy = button.getAttribute("aria-describedby");
-    expect(describedBy).not.toBeNull();
-    const description = document.getElementById(describedBy!);
-    expect(description, `aria-describedby="${describedBy}" resolves to nothing`).not.toBeNull();
-    expect(description!.textContent).toBe("Scroll to the end of the policy to continue.");
+    expect(dialog().textContent).not.toContain("Scroll to the end of the policy to continue.");
   });
 
   // S02-S45 — the scroll region is keyboard-reachable and named.
@@ -226,8 +188,7 @@ describe("privacy policy modal — behaviour", () => {
     await render(<PrivacyPolicyModal open mode="consent" onClose={vi.fn()} />);
 
     const region = scrollRegion();
-    // A keyboard-only reader can only satisfy the scroll gate by focusing this region and
-    // paging it, and the name says what is INSIDE it — the dialog's own name is already its
+    // A keyboard-only reader can focus this region and page it, and the name says what is INSIDE it — the dialog's own name is already its
     // title, `What we store, and why`.
     expect(region.getAttribute("tabindex")).toBe("0");
     expect(region.getAttribute("aria-label")).toBe("Privacy Policy text");

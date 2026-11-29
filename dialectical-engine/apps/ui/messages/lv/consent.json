@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Paziņojums par privātumu",
   "consent.policy.close": "Aizvērt",
   "consent.policy.questions": "Jautājumi:",
-  "consent.policy.gateHint": "Lai turpinātu, ritiniet līdz politikas beigām.",
-  "consent.policy.gateOpened": "Beigas sasniegtas. Tagad varat turpināt.",
   "consent.policy.acknowledge": "Esmu izlasījis(-usi)",
   "consent.preferences.factCount": "21 ieraksts, katrs nepieciešams, lai pakalpojums darbotos.",
   "consent.preferences.factNothing": "Šeit nav nekā neobligāta, un nekas netiek kopīgots ar citiem.",

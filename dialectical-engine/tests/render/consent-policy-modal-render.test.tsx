@@ -29,7 +29,7 @@ async function render(element: ReactNode): Promise<void> {
 
 /** Every element inside the dialog whose own text is exactly `label`. */
 function textControls(dialog: HTMLElement, label: string): HTMLElement[] {
-  return [...dialog.querySelectorAll<HTMLElement>("*")].filter(
+  return [...dialog.querySelectorAll<HTMLElement>("button")].filter(
     (element) => element.textContent === label
   );
 }

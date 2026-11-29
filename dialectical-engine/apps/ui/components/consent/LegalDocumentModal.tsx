@@ -22,7 +22,10 @@ import { useConsentCatalog } from "./useConsentCatalog";
  * helper `./modalSemantics`.
  *
  * `PrivacyPolicyModal` and `TermsOfServiceModal` are thin twins over this component: same
- * chrome, same scroll-to-end gate, same classes, different data and different DOM ids.
+ * chrome, same classes, different data and different DOM ids.
+ *
+ * In `mode="consent"` the acknowledge button is enabled from the moment the modal opens: the
+ * reader may read as far as they like, but is never made to scroll to the end before accepting.
  */
 export type LegalModalProps = {
   open: boolean;
@@ -37,14 +40,6 @@ export type LegalModalProps = {
 
 export type LegalDocumentModalProps = LegalModalProps & { document: LegalDocument };
 
-/**
- * The scroll-to-end criterion's slack, in pixels (`SPEC.md` R15). DERIVED, not conventional: the
- * body text is 11.5px at `line-height: 1.65` ≈ 19px per line, so 8px is under half a line — the
- * end marker cannot count as reached while a line of text is still hidden — while still
- * absorbing the sub-pixel and browser-zoom rounding that exact equality does not.
- */
-const SCROLL_SLACK = 8;
-
 export function LegalDocumentModal({
   document,
   open,
@@ -57,19 +52,6 @@ export function LegalDocumentModal({
   const scrimRef = React.useRef<HTMLDivElement | null>(null);
   const dialogRef = React.useRef<HTMLElement | null>(null);
   const closeRef = React.useRef<HTMLElement | null>(null);
-  const bodyRef = React.useRef<HTMLDivElement | null>(null);
-  const endRef = React.useRef<HTMLParagraphElement | null>(null);
-  const [reachedEnd, setReachedEnd] = React.useState(false);
-  // A different document (the Canadian French/English switch swaps it in place) has not been read
-  // to its end yet, so the latch starts over for it.
-  const [gatedDocument, setGatedDocument] = React.useState(document.sha256);
-  if (gatedDocument !== document.sha256) {
-    setGatedDocument(document.sha256);
-    setReachedEnd(false);
-  }
-  // Counts presses of the still-locked button; each one re-says the hint (focus stays put: this
-  // directory's only focus handling is the shared helper's).
-  const [lockedPresses, setLockedPresses] = React.useState(0);
   const catalog = useConsentCatalog();
 
   // The trap, initial placement on the close control, return on close, backdrop close and the
@@ -78,50 +60,7 @@ export function LegalDocumentModal({
   useHideOutside(dialogRef, open);
   useModalSurface(open, { containerRef: dialogRef, initialFocusRef: closeRef, onClose });
 
-  React.useEffect(() => {
-    // `mode="read"` applies no scroll-to-end gate at all (R14), so the listeners are not even
-    // attached there.
-    if (!open || mode !== "consent") return undefined;
-    const region = bodyRef.current;
-    if (region === null) return undefined;
-    const evaluate = (): void => {
-      // The latch lives in the updater: once true it is never recomputed to false, so scrolling
-      // back up to re-read a section cannot take the button away again.
-      setReachedEnd(
-        (latched) =>
-          latched || region.scrollTop + region.clientHeight >= region.scrollHeight - SCROLL_SLACK
-      );
-    };
-    evaluate();
-    region.addEventListener("scroll", evaluate);
-    // A screen reader reads with its own cursor and scrolls each line it reads into view; it
-    // does not page this region. The end marker coming into view is the same "reached the end"
-    // the scroll criterion measures, so it latches the gate too.
-    const end = endRef.current;
-    const observer =
-      end !== null && typeof IntersectionObserver === "function"
-        ? new IntersectionObserver(
-            (entries) => {
-              if (entries.some((entry) => entry.isIntersecting)) setReachedEnd(true);
-            },
-            { root: region }
-          )
-        : null;
-    if (observer !== null && end !== null) observer.observe(end);
-    // On `resize` too, and on `window`: a taller viewport can show the end of the document
-    // without the reader scrolling at all, and a criterion bound only to `scroll` would leave
-    // the button disabled with the end marker in plain sight.
-    window.addEventListener("resize", evaluate);
-    return () => {
-      observer?.disconnect();
-      region.removeEventListener("scroll", evaluate);
-      window.removeEventListener("resize", evaluate);
-    };
-  }, [open, mode, document.sha256]);
-
   if (!open) return null;
-
-  const gateOpen = reachedEnd;
 
   const acknowledge = (): void => {
     // The ONLY route that ticks the box, and it exists only in `mode="consent"`. `×`, Esc and
@@ -185,10 +124,9 @@ export function LegalDocumentModal({
             <I.x />
           </button>
         </div>
-        {/* `tabindex="0"` plus a name of its own: paging this region is the ONLY way a
-            keyboard-only reader can satisfy the scroll gate, and the name says what is inside
-            it rather than repeating the dialog's title. */}
-        <div className="lm-body" role="region" tabIndex={0} aria-label={document.bodyLabel} lang={locale} ref={bodyRef}>
+        {/* `tabindex="0"` plus a name of its own: a keyboard-only reader can focus and page this
+            region, and the name says what is inside it rather than repeating the dialog's title. */}
+        <div className="lm-body" role="region" tabIndex={0} aria-label={document.bodyLabel} lang={locale}>
           {/* The one switch, above the text. Its name is in the language it leads to, and it stays
               the same button across the swap, so focus stays on it. */}
           {languageSwitch !== undefined && mode === "consent" ? (
@@ -218,7 +156,7 @@ export function LegalDocumentModal({
               </section>
             ))}
           </div>
-          <p className="lm-end" ref={endRef}>
+          <p className="lm-end">
             <Tile icon="tick" kind="done" size="sm" />
             <span>{partsLine(document.endMarker)}</span>
           </p>
@@ -229,31 +167,9 @@ export function LegalDocumentModal({
           </p>
           {mode === "consent" ? (
             <div className="lm-go">
-              <button
-                type="button"
-                className={gateOpen ? "btn" : "btn off"}
-                aria-disabled={!gateOpen ? "true" : undefined}
-                aria-describedby={document.gateHintId}
-                onClick={gateOpen ? acknowledge : () => setLockedPresses((count) => count + 1)}
-              >
-                {gateOpen ? null : <I.lock />}
+              <button type="button" className="btn" onClick={acknowledge}>
                 {t(catalog, "consent.policy.acknowledge")}
               </button>
-              {/* Why the button is locked, or that it no longer is: a visible line under it (never a tooltip,
-                  which a keyboard user and a screen reader cannot reach), and the button's description. It is
-                  orange while it asks the reader to scroll and blue once it tells them they may go on. */}
-              <p id={document.gateHintId} className={gateOpen ? "lm-why tell" : "lm-why ask"}>
-                {gateOpen ? <I.tick /> : <I.chev />}
-                <span>{t(catalog, gateOpen ? "consent.policy.gateOpened" : "consent.policy.gateHint")}</span>
-              </p>
-              {/* What a screen reader is told when the gate opens, and again on each press of the locked button. */}
-              <span className="srOnly" role="status">
-                {gateOpen ? (
-                  t(catalog, "consent.policy.gateOpened")
-                ) : lockedPresses > 0 ? (
-                  <span key={lockedPresses}>{t(catalog, "consent.policy.gateHint")}</span>
-                ) : null}
-              </span>
             </div>
           ) : (
             <button type="button" className="btn" onClick={onClose}>
