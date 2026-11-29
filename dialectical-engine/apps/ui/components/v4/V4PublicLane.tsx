@@ -9,6 +9,7 @@ import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from 
 import { I, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { PublicSourceCard } from "@/components/v4/V4PublicSource";
+import { CitedText } from "@/components/v4/V4CitedText";
 import { V4WaitCard } from "@/components/v4/V4WaitCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import {
@@ -27,7 +28,7 @@ import {
   waitingPublicDig, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import {
-  contributorName, pressPublicReport, publicDigAsk, publicReportWaitLine, reportsNewestFirst, type PublicAddition, type PublicPathView, type PublicReportPress
+  contributorName, digSourceTargets, pressPublicReport, publicDigAsk, publicReportWaitLine, reportsNewestFirst, type PublicAddition, type PublicPathView, type PublicReportPress
 } from "@/lib/v4/publicPage";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { publicReportWriting, reportShown } from "@/lib/v4/publicReport";
@@ -595,6 +596,8 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
   const digs = path.digs.filter((dig) => dig.paths.length > 0);
   const digBox = depth > 0 && actions && path.canDig;
   const anchor = { id: publicPathAnchor(path), tabIndex: -1 };
+  // A code in the points whose source is listed under this path links to that source.
+  const cited = digSourceTargets(path);
   if (path.summary === null && changed.length === 0 && path.additions.length === 0 && path.points.length === 0 && digs.length === 0 && !digBox) {
     // Nothing to say yet: the place stays, so a dig's result can still be shown and glowed here.
     return <span className="pd-anchor" {...anchor} />;
@@ -605,14 +608,16 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
       {changed.map((line, at) => <p key={at} className="sm t2" dir="auto" data-ai-generated="true">{line}</p>)}
       {path.additions.map((addition, at) => <Addition key={at} addition={addition} catalog={catalog} locale={locale} />)}
       {/* A dig path's arguments as the AIs wrote them, unedited (they may carry source codes and quotes in other languages): folded,
-          under the path's own line, which says what they came to. */}
+          under the path's own line, which says what they came to. A code whose source is listed links to it. */}
       {path.points.length === 0 ? null : (
         <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")}>
           <div className="stack g4" data-public-dig-points>
-            {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true">{point}</p>)}
+            {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>)}
           </div>
         </Fold>
       )}
+      {/* The sources of this path's own points, right under them: before the deeper digs, which carry their own lists. */}
+      <PublicDigPathSources sources={path.sources} targets={cited} catalog={catalog} locale={locale} />
       {digs.map((dig, at) => (
         <div key={dig.ref ?? at} className="stack g4" data-public-dig-paths={depth === 0 ? "" : "deeper"}
           {...(dig.ref === null ? {} : { id: publicDigAnchor(dig.ref), tabIndex: -1 })}>
@@ -628,6 +633,28 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
       ))}
       {digBox ? <V4PublicDigBox path={path} catalog={catalog} locale={locale} /> : null}
     </div>
+  );
+}
+
+/**
+ * A dig path's sources: each checked extract its points cite, under the code their text writes ("S1-22"), so a code in the text is found here.
+ * Open at first, so the codes can be searched for on the page. Each dig has its own list: the codes start again at S1-1 in every dig.
+ */
+function PublicDigPathSources({ sources, targets, catalog, locale }: Readonly<{
+  sources: PublicPathView["sources"]; targets: ReadonlyMap<string, string>; catalog: MessageCatalog; locale: string;
+}>) {
+  if (sources.length === 0) return null;
+  return (
+    <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.investigation.heading.sources")} defaultOpen>
+      <div className="cards" data-public-dig-sources>
+        {sources.map((source) => (
+          <PublicSourceCard key={source.extract_id} code={source.extract_id} anchorId={targets.get(source.extract_id)} catalog={catalog} site={source.site} link={source.link} title={source.title}
+            about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}
+            date={source.published_on === null ? null : formatDate(locale, `${source.published_on}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })}
+            flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])]} />
+        ))}
+      </div>
+    </Fold>
   );
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type MakerLineage, type StoryFate } from "@debateai/contract";
+import { DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type MakerLineage, type PublicDigSource, type StoryFate } from "@debateai/contract";
 import { webExtractTextRef, type PathLineBaseKind, type PathLineEntry, type PathRewriteRecord, type PostgresDigModelRunnerRepository,
   type PostgresTreeUpdateRunnerRepository, type RewriteTurnRead, type WebSealed } from "@debateai/db";
 import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
@@ -174,8 +174,11 @@ export type PathRewriteContent = Readonly<{
    * waiting for those calls.
    */
   dig_suggestions?: readonly DigPathSuggestions[];
-  /** Decision 13: on a public dig's own rewrite, its paths' points, as the page will show them. */
-  public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][] }>[];
+  /**
+   * Decision 13: on a public dig's own rewrite, its paths' points, as the page will show them, and the sources they cite (public-dig-sources.ts;
+   * absent when they cite none, and on a row sealed before the list was kept).
+   */
+  public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][]; sources?: readonly PublicDigSource[] }>[];
 }>;
 
 /** What W4-3's hook is handed once the row is stored. */

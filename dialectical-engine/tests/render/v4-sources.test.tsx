@@ -149,7 +149,7 @@ describe("sources under a point (V4SourceList)", () => {
     // The line comes first, then the quote, then where it is from.
     expect([...item.children].map((child) => [...child.classList].find((name) => name.startsWith("m4")))).toEqual(["m4SourceWhy", "m4SourceQuote", "m4SourceMeta"]);
     const link = item.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe("https://grid-costs.example/S1-1");
+    expect(link.getAttribute("href")).toBe("https://grid-costs.example/S1-1#:~:text=This%20made%2Dup%20page%20says%20a%20great%20many%20things");
     expect(link.textContent).toBe("Made-up report S1-1");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
@@ -182,6 +182,46 @@ describe("sources under a point (V4SourceList)", () => {
     expect(root.querySelector("a")!.textContent).toBe("grid-costs.example");
     expect(root.querySelector(".m4SourceWhy")).toBeNull();
     expect(root.querySelector("time")).toBeNull();
+  });
+
+  it("shows the code the AIs' text cites each source by at the start of its site line, so a code in a point's words is found in the list", () => {
+    const root = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-22"), source("S2-3")]} catalog={catalog} locale="en" />));
+    const items = [...root.querySelectorAll("li.m4Source")];
+    expect(items.map((item) => item.getAttribute("data-source-code"))).toEqual(["S1-22", "S2-3"]);
+    expect(items.map((item) => item.querySelector(".m4SourceCode")!.textContent)).toEqual(["S1-22", "S2-3"]);
+    expect(items[0]!.querySelector(".m4SourceMeta p.mut")!.textContent).toBe("S1-22, grid-costs.example, 12 June 2025");
+  });
+
+  it("a source's link opens the page at its quoted words (a text fragment); the link text, the quote and the link rules stay as they were", () => {
+    const item = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-1", { quote: "Prices rose 10% - fast, and wide." })]} catalog={catalog} locale="en" />))
+      .querySelector("li.m4Source")!;
+    const link = item.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://grid-costs.example/S1-1#:~:text=Prices%20rose%2010%25%20%2D%20fast%2C%20and%20wide");
+    expect(link.textContent).toBe("Made-up report S1-1");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(item.querySelector("blockquote")!.textContent).toBe("Prices rose 10% - fast, and wide.");
+    // An address that already has a fragment keeps it, and gets none of ours.
+    const kept = dom(renderToStaticMarkup(<V4SourceList sources={[source("S1-2", { link: "https://grid-costs.example/r#table-3" })]} catalog={catalog} locale="en" />));
+    expect(kept.querySelector("a")!.getAttribute("href")).toBe("https://grid-costs.example/r#table-3");
+  });
+
+  it("on the map, a code in a point's words links to its source under the point: the fold opens and focus moves to it; an unlisted code stays text", async () => {
+    const base = webAnswer(PAID_PATHS);
+    const claim = "The offer is a third above current pay (S2-1; S2-2), as S9-9 also says.";
+    const answer = { ...base, nodes: base.nodes.map((node) => node.node_id === "n-yes-pay" ? { ...node, claim } : node) };
+    const host = await mount(panel(mapOf(answer), "path:n-yes"));
+    const text = host.querySelector(".m4PanelPointSURE .m4PanelPointText")!;
+    expect(text.textContent).toBe(claim);
+    const links = [...text.querySelectorAll<HTMLAnchorElement>("a[data-source-code-link]")];
+    expect(links.map((link) => link.textContent)).toEqual(["S2-1", "S2-2"]);
+    const target = host.querySelector<HTMLElement>(links[1]!.getAttribute("href")!)!;
+    expect(target.getAttribute("data-source-code")).toBe("S2-2");
+    expect(target.tabIndex).toBe(-1);
+    const fold = target.closest(".fold")!;
+    expect(fold.classList.contains("open")).toBe(false);
+    await act(async () => { links[1]!.click(); await new Promise((done) => setTimeout(done, 5)); });
+    expect(fold.classList.contains("open")).toBe(true);
+    expect(document.activeElement).toBe(target);
   });
 
   it("shows nothing for a point without sources", () => {

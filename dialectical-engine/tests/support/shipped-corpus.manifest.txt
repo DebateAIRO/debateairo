@@ -474,6 +474,7 @@ apps/runner/src/production-database-principals.ts
 apps/runner/src/production-database-url.ts
 apps/runner/src/provider-topology.ts
 apps/runner/src/public-contribution.ts
+apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
@@ -773,6 +774,7 @@ apps/ui/components/v4/V4AskQuestions.tsx
 apps/ui/components/v4/V4BottomStack.tsx
 apps/ui/components/v4/V4ChangesBar.tsx
 apps/ui/components/v4/V4ChoiceChips.tsx
+apps/ui/components/v4/V4CitedText.tsx
 apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DigFailed.tsx
@@ -1111,6 +1113,7 @@ apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/savedQuestion.ts
 apps/ui/lib/v4/siteVersion.ts
+apps/ui/lib/v4/sourceCodes.ts
 apps/ui/lib/v4/startHandOff.ts
 apps/ui/lib/v4/startKept.ts
 apps/ui/lib/v4/startUndo.ts

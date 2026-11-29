@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
+import { CitedText } from "@/components/v4/V4CitedText";
+import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
@@ -243,10 +245,12 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
     ? basisLine(point, catalog, props.locale)
     : null;
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
+  // A code in the point's words whose source is listed under it links to that source.
+  const scope = `pt-${point.id}`;
   return (
     <li className={`m4PanelPoint m4PanelPoint${word}`}>
       <div className="mp-pt m4PanelPointBody">
-        <p className="m4PanelPointText" data-ai-generated="true">{point.text}</p>
+        <p className="m4PanelPointText" data-ai-generated="true"><CitedText text={point.text} targets={pointSourceTargets(scope, point.sources)} /></p>
         {basis !== null ? <p className="sm t2 m4PanelBasis">{basis}</p> : null}
         {reasons.length > 0
           ? (
@@ -259,7 +263,7 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
           )
           : null}
         {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
-        <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} />
+        <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={scope} />
         {ownKnowledge === null ? null : (
           <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
             <p className="t2 m4PanelBasis">{ownKnowledge}</p>
