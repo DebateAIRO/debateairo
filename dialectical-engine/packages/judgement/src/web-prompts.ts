@@ -1038,7 +1038,7 @@ function withSentenceAfter(instruction: string, after: string, sentence: string,
 /** The sentence web.plan-dig.v4 adds to v3, right after "Name the thing to find, ...". OWNER-EDITABLE (a change is a new id). */
 export const WEB_DIG_PLANNER_SUBJECT_SENTENCE =
   "Each search must also name what the question is about (its subject, and its place when it has one), so that it cannot "
-  + "bring back pages on another subject that only share the chosen words." as const;
+  + "bring back pages on another subject that only share the chosen words.";
 const WEB_DIG_PLANNER_NAME_SENTENCE = "Name the thing to find, such as a report, a statistic, a law, a study or an event." as const;
 /** A dig's planner (and a path debate's, word for word): v3, with each search naming what the question is about. */
 export const WEB_DIG_PLANNER_V4_INSTRUCTION: string = withSentenceAfter(WEB_DIG_PLANNER_V3_INSTRUCTION, WEB_DIG_PLANNER_NAME_SENTENCE,
@@ -1053,11 +1053,11 @@ export const WEB_DIG_PLANNER_V4_PROMPT_CONTRACT: PromptContract = Object.freeze(
 /** The sentence web.read-all.v3 adds to v2, right after its grading sentence. OWNER-EDITABLE (a change is a new id). */
 export const WEB_READ_ALL_SUBJECT_SENTENCE =
   "Judge each page against the question too: a page about a different subject, place or kind of system than the question "
-  + "gets grade 0, however well it fits the answer's words." as const;
+  + "gets grade 0, however well it fits the answer's words.";
 const WEB_READ_ALL_GRADE_SENTENCE =
   "Read each whole page below. For each, grade from 0 to 3 how much it helps decide the answer it was found for (3: it "
   + "carries a key argument or evidence, or goes beyond the basics), say in one line what it adds, and copy word for word "
-  + "the passages that bear on the answer." as const;
+  + "the passages that bear on the answer.";
 /** Reader 1: v2 (its page note), with every page judged against the question as well as the answer. v2's answer form. */
 export const WEB_READ_ALL_V3_INSTRUCTION: string = withSentenceAfter(WEB_READ_ALL_V2_INSTRUCTION, WEB_READ_ALL_GRADE_SENTENCE,
   WEB_READ_ALL_SUBJECT_SENTENCE, "WEB_READ_ALL_GRADE_SENTENCE_MOVED");
