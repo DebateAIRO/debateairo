@@ -277,8 +277,10 @@ describe("the Register names the two jobs before a debate starts", () => {
   // the support chat's) and what to look into on DeepInfra's and Anthropic's rows, else the support chat's. No model
   // DeepInfra forwards to a partner company is seated, so no such company suggests anything either.
   it.each([
-    // Amazon Bedrock's and NanoGPT's model is a line-up model like DeepInfra's, so their rows name the same job.
-    ["no answer from the API (the whole reviewed catalogue)", null, ["claude"], ["claude", "deepinfra", "amazon", "nanogpt"]],
+    // Amazon Bedrock's and NanoGPT's model is a line-up model like DeepInfra's, so their rows name the same job. With no
+    // answer, the list leaves out Amazon, which serves none of the site's models to us (COMPANIES_NOT_SERVING_US); named
+    // by the API, it still gets its row.
+    ["no answer from the API (the reviewed catalogue but Amazon)", null, ["claude"], ["claude", "deepinfra", "nanogpt"]],
     ["targets on Anthropic, DeepInfra and Amazon", ["anthropic", "deepinfra", "amazon"], ["claude"], ["claude", "deepinfra", "amazon"]],
     ["targets on DeepInfra only", ["deepinfra"], ["support"], ["deepinfra", "support"]],
     ["targets on Anthropic and DeepInfra", ["anthropic", "deepinfra"], ["claude"], ["claude", "deepinfra"]],

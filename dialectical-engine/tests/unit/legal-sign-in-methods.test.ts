@@ -77,8 +77,11 @@ describe("sign-in methods, in the English legal texts", () => {
 
   it("no change history says that signing in changed: both texts said how you sign in at launch", () => {
     const history = (text: string): string[] => [...text.matchAll(/(Version|version) \d+\.\d+ replaced/gu)].map((match) => match[0]);
-    expect(history(terms)).toEqual(["Version 1.2 replaced", "Version 1.1 replaced"]);
-    expect(history(privacy)).toEqual(["Version 1.4 replaced", "Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
+    expect(history(terms)).toEqual(["Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
+    expect(history(privacy)).toEqual(["Version 1.5 replaced", "Version 1.4 replaced", "Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
+    // The newest summaries, on NanoGPT, say nothing of signing in either.
+    expect(terms.slice(terms.indexOf("Version 1.3 replaced"), terms.indexOf("Version 1.2 replaced"))).not.toMatch(/sign in|sign-in|passkey|phone/iu);
+    expect(privacy.slice(privacy.indexOf("Version 1.5 replaced"), privacy.indexOf("Version 1.4 replaced"))).not.toMatch(/sign in|sign-in|passkey|phone/iu);
     // 1.1's summary is about DeepInfra, and says nothing of signing in.
     for (const text of [terms, privacy]) {
       const summary = text.slice(text.indexOf("Version 1.1 replaced"));

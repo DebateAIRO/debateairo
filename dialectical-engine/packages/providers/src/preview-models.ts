@@ -154,6 +154,17 @@ export type PreviewModelRow = Readonly<{
    * models: taking the mark off one needs its provider's facts checked and its Register entry filled first.
    */
   partnerServed?: true;
+  /**
+   * Present on a row whose provider does not serve the model to our account: Amazon refuses OpenAI's models for it, so
+   * GPT-6 Luna reaches the site through NanoGPT only. The Privacy Policy, the Terms and the Provider Register do not name
+   * that provider for the model, so no new settings version may seat it (`previewModelSeatable`), and the companies the
+   * API answers for the providers page leave it out (`providerCompaniesOfTargets`). The row, its reference and its price
+   * parity stay, so the server's register, the records already made and the gate keep resolving, and a debate admitted on
+   * an older version still finishes. Taking the mark off needs the texts and the Register to name the provider for the
+   * model again first. App only, like `partnerServed`: the gate's row and the parity files do not carry it.
+   * tests/unit/partner-served-line-up.test.ts pins the set of marked models.
+   */
+  notServedToUs?: true;
 }>;
 
 /** The DeepInfra connection's base URL and window, shared by every DeepInfra row. */
@@ -230,6 +241,7 @@ type RowInput = Readonly<{
   sampling?: PreviewSampling;
   cacheWriteInputUsdPerM?: string;
   partnerServed?: true;
+  notServedToUs?: true;
 }>;
 const PROVIDER_CONNECTIONS = Object.freeze({
   deepinfra: Object.freeze({ provider: "deepinfra", baseUrl: PREVIEW_DEEPINFRA_BASE_URL,
@@ -383,12 +395,14 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
   // A call whose bytes + 2048 pass the lower step's token limit holds at the upper step's prices.
   // Thinking levels: OpenAI documents none, low, medium (its default), high, xhigh and max; the menu is the four words
   // the app knows. The answer limit is sent as `max_completion_tokens` (previewOutputTokensMember).
+  // Amazon refuses OpenAI's models for our account, so no new settings version may seat this row (`notServedToUs`).
   bedrock: Object.freeze([
     row("bedrock", { model: "us.openai.gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.138", outputUsdPerM: "0.55",
       // Its speed has not been measured on this connection yet, so its storyteller keeps the slow rows' allowance.
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, finalWriterOutputBound: 128 * 1000,
       efforts: ["high", "medium", "low", "none"], effortsByStrength: ["high", "medium", "low", "none"], jsonObject: false,
-      upperStep: { aboveChargedInputTokens: 272_000, inputUsdPerM: "0.275", outputUsdPerM: "0.825" } })
+      upperStep: { aboveChargedInputTokens: 272_000, inputUsdPerM: "0.275", outputUsdPerM: "0.825" },
+      notServedToUs: true })
   ]),
   // NanoGPT, the same GPT-6 Luna under NanoGPT's own model id. NanoGPT accepts the body the Bedrock row sends (the answer
   // limit as `max_completion_tokens`) and answers in the same Chat Completions shape. Its prompt cache writes on its own,
@@ -499,13 +513,24 @@ export function previewModelRow(model: unknown): PreviewModelRow | undefined {
 }
 
 /**
- * Whether a new settings version may seat this model: one of the reviewed rows, and not a partner-served one
- * (`partnerServed`). Asked where a version is sealed (the line-up row, the answer seats) and by check-version's
- * condition 6, never where a sealed version is read, so a debate admitted on an older version runs to its end.
+ * Why a new settings version may not seat a reviewed model, by its row's mark: "partner_served" (`partnerServed`) or
+ * "not_served_to_us" (`notServedToUs`); null for a reviewed row with neither mark and for a model that is no reviewed
+ * row (the unreviewed checks name that one). The word is the one the refusal codes carry.
+ */
+export type PreviewUnseatableReason = "partner_served" | "not_served_to_us";
+export function previewModelUnseatableReason(model: unknown): PreviewUnseatableReason | null {
+  const reviewed = previewModelRow(model);
+  return reviewed?.partnerServed === true ? "partner_served" : reviewed?.notServedToUs === true ? "not_served_to_us" : null;
+}
+
+/**
+ * Whether a new settings version may seat this model: one of the reviewed rows, with neither mark
+ * (`previewModelUnseatableReason`). Asked where a version is sealed (the line-up row, the answer seats) and by
+ * check-version's condition 6, never where a sealed version is read, so a debate admitted on an older version runs to
+ * its end.
  */
 export function previewModelSeatable(model: unknown): boolean {
-  const reviewed = previewModelRow(model);
-  return reviewed !== undefined && reviewed.partnerServed !== true;
+  return previewModelRow(model) !== undefined && previewModelUnseatableReason(model) === null;
 }
 
 /** The largest output bound of any reviewed row (the probe's outer limit off a known row). */

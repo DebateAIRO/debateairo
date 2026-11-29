@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Kort sagt
-eyebrow: ANVÄNDARVILLKOR · v1.2 · GÄLLER FRÅN 28 NOVEMBER 2026
+eyebrow: ANVÄNDARVILLKOR · v1.3 · GÄLLER FRÅN 30 NOVEMBER 2026
 title: Vad du godkänner
 lede: Avtalet mellan dig och DMS Merchandise Shop S.R.L., på ett lättbegripligt språk. Nitton avsnitt och bilaga A — rulla till slutet.
-endMarker: SLUT PÅ VILLKOREN · v1.2
+endMarker: SLUT PÅ VILLKOREN · v1.3
 bodyLabel: Användarvillkorens text
 annexTitle: Bilaga A — Regionala villkor
 jumps:
@@ -21,9 +21,9 @@ jumps:
 18 TILLÄMPLIG LAG
 -->
 
-**Version 1.2 · Effective 28 november 2026 · Tidigare versioner finns på dezbatere.ro/terms/versions · Språk: svenska.**
+**Version 1.3 · Effective 30 november 2026 · Tidigare versioner finns på dezbatere.ro/terms/versions · Språk: svenska.**
 
-**In short.** Du måste ha fyllt 18 år. Dialectical Engine bygger argument med AI-modeller, och allt som tjänsten genererar kan vara felaktigt — det är inte rådgivning. På det kostnadsfria abonnemanget är dina debatter offentliga när de är klara, efter en AI-kontroll; på ett betalabonnemang är de privata om du inte publicerar dem. När en debatt är offentlig kan vem som helst läsa den, och den förblir offentlig. Text som du skickar in överförs till de AI-leverantörer som anges i vårt register över AI-leverantörer, främst DeepInfra, i USA. Villkoren hos DeepInfra, Anthropic och Amazon tillåter dem inte att träna modeller på den. Leverantören av webbsökning får bara de korta sökfraser som modellerna skriver (avsnitt 8). Rapportera olagligt innehåll till support@dezbatere.ro, oavsett om du har ett konto eller inte. Rumänsk lag är tillämplig, men du behåller ditt lokala konsumentskydd.
+**In short.** Du måste ha fyllt 18 år. Dialectical Engine bygger argument med AI-modeller, och allt som tjänsten genererar kan vara felaktigt — det är inte rådgivning. På det kostnadsfria abonnemanget är dina debatter offentliga när de är klara, efter en AI-kontroll; på ett betalabonnemang är de privata om du inte publicerar dem. När en debatt är offentlig kan vem som helst läsa den, och den förblir offentlig. Text som du skickar in överförs till de AI-leverantörer som anges i vårt register över AI-leverantörer, främst DeepInfra, i USA. Villkoren hos DeepInfra och Anthropic tillåter dem inte att träna modeller på den. En modell når oss via NanoGPT; avsnitt 8 anger vad vi ännu inte har bekräftat om den modellen. Leverantören av webbsökning får bara de korta sökfraser som modellerna skriver (avsnitt 8). Rapportera olagligt innehåll till support@dezbatere.ro, oavsett om du har ett konto eller inte. Rumänsk lag är tillämplig, men du behåller ditt lokala konsumentskydd.
 
 ## 1. Vilka vi är och hur du kontaktar oss
 
@@ -124,7 +124,7 @@ Om du är osäker på om något är tillåtet ska du fråga oss innan du publice
 
 **Ditt innehåll förblir ditt.** Du behåller alla rättigheter som du har till de frågor, påståenden, anteckningar och ifrågasättanden som du skickar in. Du ger oss en icke-exklusiv, världsomspännande och royaltyfri licens att hysa, lagra, återge, anpassa och behandla innehållet i syfte att driva tjänsten: genomföra debatten, lagra den så att du kan öppna och spela upp den igen, tillhandahålla support, fullgöra våra rättsliga skyldigheter och — endast om du väljer att publicera — för de ändamål som anges i avsnitt 9. Licensen upphör när innehållet raderas, utom för kopiorna i våra säkerhetskopior (integritetspolicyn, avsnitt 7) eller i den mån avsnitt 9 eller lagen kräver annat.
 
-**Vi tränar inte på ditt innehåll.** Villkoren hos DeepInfra, Anthropic och Amazon tillåter dem inte heller att använda ditt innehåll för att träna eller förbättra sina modeller. Vi har kontrollerat detta i de villkor som var och en av dem publicerar för sina kunder; vårt register över AI-leverantörer visar resultatet för varje leverantör, och när vi kontrollerade. Webbsökning är annorlunda, och stycket om Perplexity nedan anger hur.
+**Vi tränar inte på ditt innehåll.** Villkoren hos DeepInfra och Anthropic tillåter dem inte heller att använda ditt innehåll för att träna eller förbättra sina modeller. Vi har kontrollerat detta i de villkor som var och en av dem publicerar för sina kunder; vårt register över AI-leverantörer visar resultatet för varje leverantör, och när vi kontrollerade. Webbsökning är annorlunda, och det är NanoGPT också; styckena om dem nedan anger hur.
 
 **Hur ditt innehåll når AI-leverantörer.** För att genomföra en debatt skickar vi text till en eller flera externa modelleverantörer. Det en leverantör tar emot är din fråga, de styranteckningar som du har angett och uttalanden som motorn sammanställer under debatten — en leverantör ser således text som härrör från och har byggts kring det du skrev, inte bara dina ursprungliga ord. Leverantören tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter. När en debatt är avslutad skickar vi också dess syntes till en modell som kontrollerar den avseende fyra kategorier — möjlig terrorism, hatretorik av alla slag, tendenser till självmord eller till att skada andra människor samt tillverkning av vapen eller droger — såsom avsnitt 9 förklarar. Du ser den avslutade debatten först när den kontrollen har svarat, högst två minuter efter att debatten avslutats, om inte kontrollen raderar den (avsnitt 9). Innan en debatt startar skickar vi också dess fråga, utan något som identifierar dig, till en modell som kontrollerar om debatten får starta (avsnitt 7 och 10).
 
@@ -132,7 +132,7 @@ Om du är osäker på om något är tillåtet ska du fråga oss innan du publice
 
 **Debattmodeller via DeepInfra.** Det mesta av en debatts text går till **DeepInfra** (Deep Infra Inc., USA), som tillhandahåller de flesta av de AI-modeller som skriver och bedömer en debatt och som finns med i vårt register över AI-leverantörer. DeepInfra kör dessa modeller på egna servrar i USA och lagrar enligt sina villkor inte texten och tränar inte heller modeller på den. DeepInfra tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter.
 
-**En debattmodell via Amazon.** En av de AI-modeller som skriver och bedömer en debatt, en modell som har tagits fram av OpenAI, tillhandahålls av **Amazon Web Services** (via dess tjänst Amazon Bedrock) enligt vårt avtal med Amazon Web Services EMEA SARL i Luxemburg. Amazon kör denna modell i USA och finns med i vårt register över AI-leverantörer. OpenAI, det företag som har tagit fram modellen, tar inte emot din text, och Amazons villkor tillåter inte Amazon eller OpenAI att träna modeller på den. Amazon behåller inte texten, med ett undantag: förfrågningar som Amazons automatiska missbruksfilter flaggar behålls i upp till 30 dagar, i USA, och Amazon kan granska dem. Amazon tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter.
+**En debattmodell via NanoGPT.** En av de AI-modeller som skriver och bedömer en debatt, en modell som har tagits fram av OpenAI, tillhandahålls via **NanoGPT** (NanoGPT LLC, USA), som finns med i vårt register över AI-leverantörer. NanoGPT kör inte modellen själv: det skickar texten vidare till ett annat företag som gör det, och har inte berättat för oss vilket företag eller i vilket land. Företaget kan vara OpenAI självt. Vi har skrivit till NanoGPT för att fråga. NanoGPT uppger att det inte behåller texten och inte tränar modeller på den, och vi har ställt in vår åtkomst så att en förfrågan bara går till ett företag som deklarerar att det inte behåller några promptar och inga svar, annars misslyckas förfrågan. NanoGPT kan inte granska det företaget, så vi behandlar detta som deklarerat, inte bekräftat, och detsamma gäller för träning som det företaget utför. NanoGPT tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter.
 
 **Webbsökning via Perplexity.** För att hitta belägg för en debatt kan modellerna söka på webben via **Perplexity** (Perplexity AI, Inc., USA), som finns med i vårt register över AI-leverantörer. Det Perplexity tar emot är de korta sökfraser som modellerna skriver utifrån debatten, ungefär som de få ord du själv skulle skriva i en sökmotor; de kan innehålla ord från din fråga. Perplexity tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter. Perplexitys villkor låter Perplexity behålla dessa sökfraser och resultaten och använda dem i sin egen verksamhet, till exempel för att förbättra sin sökning.
 
@@ -255,7 +255,7 @@ Vi underrättar dig i förväg, på ett varaktigt medium, om vad som ändras och
 
 **Dessa villkor.** Vi får ändra dessa villkor av samma slags skäl. Vid ändringar som inte minskar dina rättigheter publicerar vi den nya versionen tillsammans med en sammanfattning av ändringarna och skickar e-post till dig minst **30 dagar** innan ändringen träder i kraft; om du fortsätter att använda Dialectical Engine efter det datumet innebär det att du godkänner ändringen, och du får avsluta ditt konto före dess. Vid ändringar som minskar dina rättigheter — däribland prishöjningar för ett befintligt abonnemang, lägre gränser, borttagna funktioner, ny användning av ditt innehåll eller ändringar av ansvar, tillämplig lag eller tvistlösning — ber vi dig uttryckligen godkänna den nya versionen nästa gång du loggar in, och ändringen gäller endast framåt i tiden. Vi gör aldrig en ändring retroaktiv och använder aldrig detta avsnitt för att ändra kärnan i det som du har betalat för under en pågående avtalsperiod utan att erbjuda dig en utväg. Tidigare versioner finns kvar på dezbatere.ro/terms/versions.
 
-Version 1.2 ersatte version 1.1: avsnitt 9 anger nu vad en röst på en offentlig debatt är, att varje konto har en för varje debatt och kan ta tillbaka den, att listan visar hur många röster en debatt har och aldrig vem som gav dem, och att ett antal inte får ändras med mer än ett konto eller med automatiserade medel. Version 1.1 ersatte version 1.0: avsnitt 8 anger nu att DeepInfra på egna servrar kör varje modell som en debatt får via DeepInfra, och sammanfattningen ändrades i enlighet med detta.
+Version 1.3 ersatte version 1.2: avsnitt 8 anger nu att modellen som har tagits fram av OpenAI tillhandahålls via NanoGPT, ett företag i USA som skickar texten vidare till ett annat företag, och vad vi har och inte har bekräftat om detta. Det anger inte längre att Amazon tillhandahåller den modellen. Sammanfattningen och bilaga A ändrades i enlighet med detta. Version 1.2 ersatte version 1.1: avsnitt 9 anger nu vad en röst på en offentlig debatt är, att varje konto har en för varje debatt och kan ta tillbaka den, att listan visar hur många röster en debatt har och aldrig vem som gav dem, och att ett antal inte får ändras med mer än ett konto eller med automatiserade medel. Version 1.1 ersatte version 1.0: avsnitt 8 anger nu att DeepInfra på egna servrar kör varje modell som en debatt får via DeepInfra, och sammanfattningen ändrades i enlighet med detta.
 
 ## 15. Ansvar
 
@@ -307,7 +307,7 @@ Hur vi behandlar personuppgifter anges i **integritetspolicyn** på dezbatere.ro
 
 ## Annex A — Regionala villkor
 
-Varje post gäller för personer som bor i den region som posten avser och anger endast vad som skiljer sig från huvuddelen. Om en post strider mot huvuddelen gäller posten för personer i den regionen.
+Varje post gäller för personer som bor i den region som posten avser och anger endast vad som skiljer sig från huvuddelen. Om en post strider mot huvuddelen gäller posten för personer i den regionen. Där denna bilaga anger att våra AI-leverantörer är bundna av ett avtal som skyddar dina uppgifter, är NanoGPT tills vidare undantaget: avsnitt 8 anger vad vi har bett NanoGPT om.
 
 ### A.1 Europeiska unionen och Europeiska ekonomiska samarbetsområdet
 

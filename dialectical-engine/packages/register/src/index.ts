@@ -1659,6 +1659,7 @@ export {
 export {
   SETTINGS_EXEMPT_CEILING_ROW_KEY,
   readSettingsSeatRefs,
+  settingsGateNotServedToUsCodes,
   settingsGatePartnerServedCodes,
   settingsGateThinkingCodes,
   settingsGateTokenCeilingCodes,

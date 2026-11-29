@@ -355,7 +355,8 @@ export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly Reg
     if(row.rowKey===QUESTION_LANGUAGE_POLICY_ROW_KEY)parseQuestionLanguagePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===LENGTH_GUIDANCE_POLICY_ROW_KEY)parseLengthGuidancePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===ENGINE_VERSION_POLICY_ROW_KEY)parseEngineVersionPolicy(JSON.parse(row.valueJsonText));
-    // A carried line-up is sealed again into the new version, so it must also seat no partner-served model.
+    // A carried line-up is sealed again into the new version, so it must also seat no model that may not be seated: one a
+    // partner serves, or one its provider does not serve to this site's account.
     if(row.rowKey===PREVIEW_LINE_UP_POLICY_ROW_KEY)assertPreviewLineUpSeatable(previewLineUpPolicyFromValue(JSON.parse(row.valueJsonText)));
   }
   // The sealed map prompts' hash: a required source key (v2's builder makes it), parsed by the register's own reader.
