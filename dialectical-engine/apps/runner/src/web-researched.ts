@@ -12,7 +12,7 @@
  *  - Whole texts and passages never enter the call records: a prompt names the page by `webPageTextRef` and the reply goes to 0139's
  *    own store (`replyRecord`). Each quote is kept for good with `recordShownQuote` right after its extract, and once the outcome is
  *    settled the debate's wipe takes the page's text, the extracts and the replies.
- *  - A page reader 1 could not read has no note. Reader 1 then reads it now (web.read-all.v2, decision 8's sentence). 0132 keeps one
+ *  - A page reader 1 could not read has no note. Reader 1 then reads it now (web.read-all.v3, decision 8's sentence). 0132 keeps one
  *    reading per reader and page, so that note is sealed with the page's shown quotes, which is where the page and later AIs read it.
  *  - Once the 30 days have passed the page's text is gone: its one search brings it back for this reading only (owner Q4,
  *    one search's charge) and it is not stored. A page the search no longer finds settles FAILED, which the page says plainly.

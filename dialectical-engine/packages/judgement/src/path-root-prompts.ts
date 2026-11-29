@@ -1,7 +1,7 @@
 import { LENGTH_SENTENCE_WRITING, READER_SENTENCE_WRITING, TypedDomainError, type ReadingLevel } from "@debateai/kernel";
 import type { PromptContract } from "@debateai/providers";
 import { JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS } from "./prompts.js";
-import { JUDGE_INSTRUCTIONS_WITH_SOURCES } from "./web-prompts.js";
+import { judgeInstructionsWithSources } from "./web-prompts.js";
 
 /**
  * V4 start step, Task 46 (spec 2026-11-03 §4.3, §6 item 5) — THE PATH ROOT WRITER: on a path debate each chosen path is
@@ -42,8 +42,11 @@ function pathRootRulesOf(rules: string): string {
 
 /** JUDGE_INSTRUCTIONS (sealed, never edited) with its first sentence replaced by the owner's. */
 export const PATH_ROOT_JUDGE_INSTRUCTIONS: string = pathRootRulesOf(JUDGE_INSTRUCTIONS);
-/** The same, from JUDGE_INSTRUCTIONS_WITH_SOURCES (item 5's sentence in place of the locator sentence). */
-export const PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES: string = pathRootRulesOf(JUDGE_INSTRUCTIONS_WITH_SOURCES);
+/**
+ * The same, from the judge's sources rules (item 5's sentence in place of the locator sentence), with the sentence that quotes an
+ * extract in another language in a faithful translation: this draft is unsealed, so it reads as the second sources version does.
+ */
+export const PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES: string = pathRootRulesOf(judgeInstructionsWithSources(2));
 
 /** The closed material tables: the question, the path's title and question, its viewpoints, the points raised for it, (its sources,) the length, the reader. */
 export const JUDGE_PATH_ROOT_MATERIAL_FIELDS = Object.freeze(

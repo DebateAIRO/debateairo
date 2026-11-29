@@ -301,9 +301,25 @@ const QUOTATION_CLOSERS: Readonly<Record<string, string>> = Object.freeze({
  * where that pattern costs quadratic time (CodeQL js/polynomial-redos). Exported for its test.
  */
 export function matrixClause(text: string): string {
-  const nearestCloser = new Map<string, number>();
   const parts: string[] = [];
   let kept = 0;
+  for (const [opener, closer] of quotedRanges(text)) {
+    parts.push(text.slice(kept, opener), " ");
+    kept = closer + 1;
+  }
+  parts.push(text.slice(kept));
+  return parts.join("");
+}
+
+/** The words inside each quoted span `matrixClause` blanks, in order, without their quotation marks. */
+export function quotedSpans(text: string): readonly string[] {
+  return Object.freeze(quotedRanges(text).map(([opener, closer]) => text.slice(opener + 1, closer)));
+}
+
+/** Each quoted span as the index of its opening mark and of its closing mark, found in the one linear pass described above. */
+function quotedRanges(text: string): readonly (readonly [number, number])[] {
+  const nearestCloser = new Map<string, number>();
+  const ranges: (readonly [number, number])[] = [];
   let at = 0;
   while (at < text.length) {
     const opener = text[at]!;
@@ -327,12 +343,10 @@ export function matrixClause(text: string): string {
       at += 1;
       continue;
     }
-    parts.push(text.slice(kept, at), " ");
-    kept = closer + 1;
+    ranges.push([at, closer] as const);
     at = closer + 1;
   }
-  parts.push(text.slice(kept));
-  return parts.join("");
+  return ranges;
 }
 
 /**

@@ -78,7 +78,7 @@ export function materialOf(request: GateRequest): ReturnType<typeof readFramedMa
   return readFramedMaterial(wirePacket(stubChatBody(request.provider, request.body)));
 }
 
-/** Each path's web planner (web.plan-dig.v3) planning two searches, for and against, named by its own path title. */
+/** Each path's web planner (web.plan-dig.v4) planning two searches, for and against, named by its own path title. */
 export function plannedSearchFor(request: GateRequest, chat: string): GateOverride | null {
   if (request.kind !== "WEB_DIG_PLAN") return null;
   const frame = readFramedMaterial(wirePacket(chat));

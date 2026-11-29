@@ -124,10 +124,10 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
   // MAP:choose; packages/map) build the debate's opening, so they run at the owner's `opening` level, the closest step.
   if (/^MAP:/u.test(request.callSiteKey)) return "opening";
   // Web search (W1-5): the web step's call sites (@debateai/judgement's web-prompts.ts builds them), a seat suffix allowed.
-  const webSite = /^WEB:(plan(?::\d+)?|read1:\d+:\d+|pick:\d+|read-top:\d+:[23])(?::seat:(?:main|runnerUp))?$/u.exec(request.callSiteKey);
+  const webSite = /^WEB:(plan(?::\d+)?|read1:\d+:\d+|pick:\d+|read-top:\d+:[23]|prepick:\d+)(?::seat:(?:main|runnerUp))?$/u.exec(request.callSiteKey);
   if (webSite !== null) {
     const site = webSite[1]!;
-    return site.startsWith("plan") ? "web_planner" : site.startsWith("read1:") ? "web_reader" : site.startsWith("pick:") ? "web_pick" : "web_reader_top";
+    return site.startsWith("plan") ? "web_planner" : site.startsWith("read1:") ? "web_reader" : site.startsWith("pick:") || site.startsWith("prepick:") ? "web_pick" : "web_reader_top";
   }
   // W4-4: "Add to researched" is the same readers at the same low level.
   const researched = /^WEB_RESEARCHED:(read1|read-top:[23])$/u.exec(request.callSiteKey);

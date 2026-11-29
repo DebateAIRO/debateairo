@@ -49,7 +49,11 @@ export type Vendor = Readonly<{
   name: string; gateway: ProviderGateway; bodies: string[]; prompts: CallPromptRecordInput[]; ledger: ProviderLedgerInput[];
   artifacts: RawArtifactInput[]; requests: ProviderCallRequest[]; record: () => string;
 }>;
-export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) => string); garbled?: boolean; delayMs?: number; inFlight?: { now: number; most: number } }>;
+export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) => string); garbled?: boolean; delayMs?: number; inFlight?: { now: number; most: number };
+  /** Readers 2 and 3: the grade a page gets, by its text (default 3). */
+  topGrade?: (pageText: string) => number;
+  /** Reader 1's choice of pages to read whole: its reply, from the pages it was shown (default: the first top_count). */
+  prepick?: (pages: readonly Readonly<{ page_id: string; title: string; opening: string }>[], readMax: number) => string }>;
 
 const opening = (text: string): string => text.slice(0, text.indexOf(".") + 1);
 function fieldOf(packet: PromptPacket, name: string): string {
@@ -74,8 +78,13 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
     }
     if (contractId.startsWith("web.pick")) return JSON.stringify({ top: pages.map((page) => page.page_id) });
     if (contractId.startsWith("web.read-top")) {
-      return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, extracts: [opening(page.text ?? "")] })),
-        worth_looking_into: ["Winter ridership numbers."] });
+      return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: behaviour.topGrade?.(page.text ?? "") ?? 3,
+        extracts: [opening(page.text ?? "")] })), worth_looking_into: ["Winter ridership numbers."] });
+    }
+    if (contractId.startsWith("web.prepick")) {
+      const shown = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; title: string; opening: string }>;
+      const readMax = Number(fieldOf(packet, "top_count"));
+      return behaviour.prepick?.(shown, readMax) ?? JSON.stringify({ read: shown.slice(0, readMax).map((page) => page.page_id) });
     }
     throw new Error(`UNSCRIPTED:${contractId}`);
   };

@@ -33,6 +33,7 @@ import {
   parsedStructuredRepairs,
   webDigPlannerV2ReplySchema,
   webPickReplySchema,
+  webPrePickReplySchema,
   webPlannerV2ReplySchema,
   webReadTopReplySchema,
   webSuggestDigReplySchema,
@@ -615,6 +616,7 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (site.startsWith("WEB:plan:")) return webDigPlannerV2ReplySchema;
   if (site.startsWith("WEB:read1:") || site.startsWith("WEB_RESEARCHED:read1")) return practiceReadAllReplySchema;
   if (site.startsWith("WEB:pick:")) return webPickReplySchema;
+  if (site.startsWith("WEB:prepick:")) return webPrePickReplySchema;
   if (site.startsWith("WEB:read-top:") || site.startsWith("WEB_RESEARCHED:read-top:")) return webReadTopReplySchema;
   return null;
 }
