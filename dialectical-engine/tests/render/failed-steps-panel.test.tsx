@@ -58,9 +58,9 @@ describe("the Owner's failed steps", () => {
     const api = server([STEP]);
     await mount(api);
     expect(host.textContent).toContain("Failed steps");
-    expect(host.textContent).toContain("Step 0, attempt 1: FAILED, code PATH_REWRITE_CHECK_UNAVAILABLE. Writer preview:haiku, checker preview:fixture-a.");
+    expect(host.textContent).toContain("The dig's own write-back, attempt 1: FAILED, code PATH_REWRITE_CHECK_UNAVAILABLE. Writer preview:haiku, checker preview:fixture-a.");
     expect(host.textContent).toContain("PATH_CLIMB:CHECKER:1:BACKUP · preview:deepseek-v4-1-flash · FAILED · parse UNPARSED");
-    expect(host.textContent).toContain("PATH_CLIMB 4200");
+    expect(host.textContent).toContain("PATH_CLIMB $0.00");
     await act(async () => button("Try again")!.click());
     expect(host.textContent).toContain(english["staff.failedSteps.charge"]);
     await act(async () => [...host.querySelectorAll("[data-failed-step-confirm] button")].find((item) => item.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
@@ -75,6 +75,67 @@ describe("the Owner's failed steps", () => {
     expect(host.querySelector("[data-failed-steps-panel]")!.getAttribute("data-tab-count")).toBe("2");
   });
 
+  it("names each step in words, leaves out a missing code, and writes what was charged as an amount", async () => {
+    const levels = [
+      { ...STEP.levels[0]!, failure_code: null },
+      { ...STEP.levels[0]!, update_id: "d4000000-0000-5000-8000-000000000005", step: 1, failure_code: "X" },
+      { ...STEP.levels[0]!, update_id: "d4000000-0000-5000-8000-000000000006", step: 3, failure_code: "Y" }
+    ];
+    const answers = [{ update_id: "d4000000-0000-5000-8000-000000000007", outcome: "FAILED", failure_code: null, recorded_at: "2026-11-29T13:29:31.000Z" }];
+    await mount(server([{ ...STEP, levels, answers, charged: { calls: 412_000, search: 18_000 } }]));
+    const lines = [...host.querySelectorAll("[data-failed-step-levels] li")].map((item) => item.textContent);
+    expect(lines).toEqual([
+      "The dig's own write-back, attempt 1: FAILED. Writer preview:haiku, checker preview:fixture-a.",
+      "The level above, attempt 1: FAILED, code X. Writer preview:haiku, checker preview:fixture-a.",
+      "3 levels above, attempt 1: FAILED, code Y. Writer preview:haiku, checker preview:fixture-a.",
+      "The main answer: failed."
+    ]);
+    expect(host.querySelector("[data-failed-step-levels]")!.textContent).not.toContain("—");
+    expect(host.querySelector("[data-failed-step-charged]")!.textContent).toBe("Charged for its last step so far: calls $0.41, search $0.02");
+  });
+
+  it("Try again with… opens on the dig's own writer and checker, offers checkers of another company only, and re-picks one when the writer changes", async () => {
+    const panel = ["openai/gpt-5.2", "openai/gpt-5.2-mini", "anthropic/claude-sonnet-5", "google/gemini-3-pro"];
+    const own = { ...STEP.levels[0]!, writer: "openai/gpt-5.2", checker: "google/gemini-3-pro" };
+    const api = server([{ ...STEP, panel, levels: [own] }]);
+    await mount(api);
+    await act(async () => button("Try again with…")!.click());
+    const selects = () => [...host.querySelectorAll<HTMLSelectElement>("[data-failed-step-confirm] select")];
+    expect(selects().every((select) => select.classList.contains("select") && select.closest(".selWrap") !== null)).toBe(true);
+    expect(selects().map((select) => select.value)).toEqual(["openai/gpt-5.2", "google/gemini-3-pro"]);
+    expect([...selects()[1]!.options].map((option) => option.value)).toEqual(["anthropic/claude-sonnet-5", "google/gemini-3-pro"]);
+    await act(async () => { selects()[0]!.value = "google/gemini-3-pro"; selects()[0]!.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect([...selects()[1]!.options].map((option) => option.value)).toEqual(["openai/gpt-5.2", "openai/gpt-5.2-mini", "anthropic/claude-sonnet-5"]);
+    expect(selects()[1]!.value).toBe("openai/gpt-5.2");
+    const confirm = [...host.querySelectorAll<HTMLButtonElement>("[data-failed-step-confirm] button")].find((item) => item.textContent === "Try again")!;
+    expect(confirm.disabled).toBe(false);
+    await act(async () => confirm.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(api.retries).toEqual([expect.objectContaining({ writer_ref: "google/gemini-3-pro", checker_ref: "openai/gpt-5.2" })]);
+  });
+
+  it("opens on the first pair of different companies when the dig's own two are of one company", async () => {
+    const panel = ["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash"];
+    const own = { ...STEP.levels[0]!, writer: "preview:fixture-a", checker: "preview:fixture-b" };
+    await mount(server([{ ...STEP, panel, levels: [own] }]));
+    await act(async () => button("Try again with…")!.click());
+    expect([...host.querySelectorAll<HTMLSelectElement>("[data-failed-step-confirm] select")].map((select) => select.value)).toEqual(["preview:fixture-a", "preview:deepseek-v4-1-flash"]);
+  });
+
+  it("greys both tries, with a line saying why, while an attempt of the dig is still open", async () => {
+    const attempt = { attempt: 2, step: "CLIMB", opened_by: "STAFF", release_key: null, writer_ref: null, checker_ref: null, opened_at: "2026-11-29T14:00:00.000Z", ended_at: null, end_outcome: null };
+    await mount(server([{ ...STEP, attempts: [attempt] }]));
+    expect(button("Try again")!.disabled).toBe(true);
+    expect(button("Try again with…")!.disabled).toBe(true);
+    expect(host.querySelector("[data-failed-step-why]")!.textContent).toBe("Attempt 2 is still open. Try again once it has ended.");
+  });
+
+  it("with one company in the panel only Try again stays, and the line says why the other is greyed", async () => {
+    await mount(server([{ ...STEP, panel: ["preview:fixture-a", "preview:fixture-b"] }]));
+    expect(button("Try again")!.disabled).toBe(false);
+    expect(button("Try again with…")!.disabled).toBe(true);
+    expect(host.querySelector("[data-failed-step-why]")!.textContent).toBe(english["staff.failedSteps.noPair"]);
+  });
+
   it("Try again with… sends the writer and the checker chosen from the dig's panel", async () => {
     const api = server([STEP]);
     await mount(api);
@@ -84,5 +145,16 @@ describe("the Owner's failed steps", () => {
     await act(async () => { checker!.value = "preview:haiku"; checker!.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => [...host.querySelectorAll("[data-failed-step-confirm] button")].find((item) => item.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(api.retries).toEqual([expect.objectContaining({ writer_ref: "preview:qwen", checker_ref: "preview:haiku" })]);
+  });
+});
+
+describe("the failed steps' rows have room between them", () => {
+  it("each row keeps a gap above and below, so its buttons never touch the next row's title", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/60-staff.css"), "utf8");
+    expect(/\.sf-step\{padding:18px 0\}/u.test(css)).toBe(true);
+    await mount(server([STEP]));
+    expect(host.querySelector("[data-failed-step]")!.classList.contains("sf-step")).toBe(true);
   });
 });

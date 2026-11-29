@@ -6,7 +6,9 @@ import { holdsNoStaffSession } from "../../lib/api.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
-import { AskBox, Plain, Outcome, Tray } from "./StaffParts";
+import { AskBox, Plain, Outcome, Select, Tray } from "./StaffParts";
+import { answerLine, chargedLine, checkerAfter, checkersFor, firstPair, levelLine, retryBlockedLine, writersOf } from "./failedStepWords";
+import { ofOtherCompanies } from "../../lib/modelCompany.js";
 
 const K = "staff.failedSteps";
 /** The API's refusals by name, each with its own plain sentence. Anything else is the general one. */
@@ -90,33 +92,42 @@ export function FailedStepsPanel({ client, catalog = staffEnglish, locale = "en"
         {page.steps.map((step) => {
           const used = 1 + step.attempts.length;
           const choosing = pending?.dig === step.dig_run_id ? pending : null;
-          return <li className="stack g8" key={step.dig_run_id} data-failed-step={step.dig_run_id}>
+          // Neither try while an attempt of this dig is still open or none is left; "Try again with…" also needs two companies in the panel.
+          const blocked = retryBlockedLine(step, catalog);
+          const pair = firstPair(step);
+          const why = blocked ?? (pair === null ? t(catalog, `${K}.noPair`) : null);
+          const pairOk = choosing === null || !choosing.choose || (choosing.writerRef !== null && choosing.checkerRef !== null && ofOtherCompanies(choosing.writerRef, choosing.checkerRef));
+          return <li className="stack g8 sf-step" key={step.dig_run_id} data-failed-step={step.dig_run_id}>
             <p className="b">{t(catalog, `${K}.dig`, { dig: step.dig_run_id, debate: step.debate_run_id })}</p>
             <p className="sm t2">{step.pseudonym === null ? t(catalog, `${K}.byGone`) : t(catalog, `${K}.by`, { name: step.pseudonym })}{" · "}{t(catalog, stateKey(step))}{" · "}
               {t(catalog, `${K}.attempts`, { used: String(used) })}{" · "}{when(step.checked_at ?? step.contributed_at)}</p>
             <ul className="sm" data-failed-step-levels>
-              {step.levels.map((level) => <li key={level.update_id}>{t(catalog, `${K}.level`, { step: String(level.step), attempt: String(level.attempt), outcome: level.outcome,
-                code: level.failure_code ?? "—", writer: model(level.writer), checker: model(level.checker) })}</li>)}
-              {step.answers.filter((answer) => answer.outcome === "FAILED").map((answer) => <li key={answer.update_id}>{t(catalog, `${K}.answer`, { code: answer.failure_code ?? "—" })}</li>)}
+              {step.levels.map((level) => <li key={level.update_id}>{levelLine(level, catalog, model)}</li>)}
+              {step.answers.filter((answer) => answer.outcome === "FAILED").map((answer) => <li key={answer.update_id}>{answerLine(answer.failure_code, catalog)}</li>)}
             </ul>
             {step.failed_calls.length === 0 ? null : <details><summary className="sm">{t(catalog, `${K}.calls`)}</summary><ul className="sm t2" data-failed-step-calls>
               {step.failed_calls.map((call, at) => <li key={`${call.call_site_key}-${String(at)}`}>{t(catalog, `${K}.call`, { site: call.call_site_key, model: call.model,
                 outcome: call.outcome, parse: call.parse_status ?? "—", reply: call.reply_ref ?? "—", at: when(call.finished_at) })}</li>)}
             </ul></details>}
-            <p className="sm t2" data-failed-step-charged>{t(catalog, `${K}.charged`, { charged: Object.entries(step.charged).map(([kind, total]) => `${kind} ${String(total)}`).join(", ") || "0" })}</p>
+            <p className="sm t2" data-failed-step-charged>{t(catalog, `${K}.charged`, { charged: chargedLine(step.charged, locale) })}</p>
             <div className="row g8">
-              <Plain cls="sm" disabled={busy || used >= 3} onClick={() => { setMessage(null); setPending({ dig: step.dig_run_id, writerRef: null, checkerRef: null, choose: false }); }}>{t(catalog, `${K}.retry`)}</Plain>
-              <Plain cls="out sm" disabled={busy || used >= 3 || step.panel.length < 2} onClick={() => { setMessage(null); setPending({ dig: step.dig_run_id, writerRef: step.panel[0] ?? null, checkerRef: step.panel[1] ?? null, choose: true }); }}>{t(catalog, `${K}.retryWith`)}</Plain>
+              <Plain cls="sm" disabled={busy || blocked !== null} onClick={() => { setMessage(null); setPending({ dig: step.dig_run_id, writerRef: null, checkerRef: null, choose: false }); }}>{t(catalog, `${K}.retry`)}</Plain>
+              <Plain cls="out sm" disabled={busy || why !== null} onClick={() => { setMessage(null); setPending({ dig: step.dig_run_id, writerRef: pair?.writerRef ?? null, checkerRef: pair?.checkerRef ?? null, choose: true }); }}>{t(catalog, `${K}.retryWith`)}</Plain>
             </div>
+            {why === null ? null : <p className="sm t2" data-failed-step-why>{why}</p>}
             {choosing === null ? null : <AskBox attrs={{ "data-failed-step-confirm": step.dig_run_id }} line={t(catalog, `${K}.confirmLine`)} keyLine={t(catalog, `${K}.charge`)}
-              confirm={t(catalog, `${K}.confirm`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy || (choosing.choose && choosing.writerRef === choosing.checkerRef)}
+              confirm={t(catalog, `${K}.confirm`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy || blocked !== null || !pairOk}
               onConfirm={() => { void go(choosing); }} onCancel={() => setPending(null)}
               inner={choosing.choose ? <div className="stack g8">
-                <label className="sm">{t(catalog, `${K}.writer`)}{" "}<select value={choosing.writerRef ?? ""} onChange={(event) => setPending({ ...choosing, writerRef: event.target.value })}>
-                  {step.panel.map((ref) => <option key={ref} value={ref}>{ref}</option>)}</select></label>
-                <label className="sm">{t(catalog, `${K}.checker`)}{" "}<select value={choosing.checkerRef ?? ""} onChange={(event) => setPending({ ...choosing, checkerRef: event.target.value })}>
-                  {step.panel.map((ref) => <option key={ref} value={ref}>{ref}</option>)}</select></label>
+                {/* The checker list follows the writer: only models of another company; a writer change keeps a checker that still fits. */}
+                <Select label={t(catalog, `${K}.writer`)} id={`failed-step-writer-${step.dig_run_id}`} value={choosing.writerRef ?? ""}
+                  onChange={(event) => setPending({ ...choosing, writerRef: event.target.value, checkerRef: checkerAfter(step.panel, event.target.value, choosing.checkerRef) })}>
+                  {writersOf(step.panel).map((ref) => <option key={ref} value={ref}>{ref}</option>)}</Select>
+                <Select label={t(catalog, `${K}.checker`)} id={`failed-step-checker-${step.dig_run_id}`} value={choosing.checkerRef ?? ""}
+                  onChange={(event) => setPending({ ...choosing, checkerRef: event.target.value })}>
+                  {(choosing.writerRef === null ? [] : checkersFor(step.panel, choosing.writerRef)).map((ref) => <option key={ref} value={ref}>{ref}</option>)}</Select>
                 <p className="help">{t(catalog, `${K}.otherCompany`)}</p>
+                {blocked !== null || pairOk ? null : <p className="sm t2" data-failed-step-confirm-why>{t(catalog, `${K}.noPair`)}</p>}
               </div> : undefined}/>}
             {message !== null && message.dig === step.dig_run_id ? <Outcome good={message.good} text={message.text}/> : null}
           </li>;

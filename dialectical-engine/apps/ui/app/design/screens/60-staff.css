@@ -200,3 +200,7 @@
 @media (max-width:759px){.sf-tabs .sf-count{margin-left:0}}
 /* a long button name in a staff form wraps on a phone instead of running past the page's edge */
 @media (max-width:759px){.sf-form .btn{max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}}
+/* a row of the Owner's failed steps: room above and below its line, so its buttons and outcome never touch the next row's title */
+.sf-step{padding:18px 0}
+.sf-step:first-child{padding-top:0}
+.sf-step:last-child{padding-bottom:0}
