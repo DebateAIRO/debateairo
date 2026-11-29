@@ -1873,6 +1873,24 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0195_public_report_states.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid)"]
+},
+// 0198: the report by email. The press keeps the wish on the request login, inside the person's own request; the mail sweep
+// claims, reads and settles on the API's system login (the cross-account marker); the export worker reads the account's wishes.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0198_report_mail_wish.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.wish_report_mail(uuid,uuid,uuid,integer,text)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0198_report_mail_wish.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.claim_report_mail_wishes(integer)", "EXECUTE ON FUNCTION identity.read_report_mail_wish(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.complete_report_mail_wish(uuid,uuid,text)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0198_report_mail_wish.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -2518,6 +2536,32 @@ it("discloses exactly 0195's grant: where each report on a public debate stands,
   // One function, the billing role's alone: no runtime, no marker, no export worker, no erasure login, no table grant.
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid) TO debateai_billing_runtime;"]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
+});
+
+it("discloses exactly 0198's grants: the wish to the API's billing role, the mail sweep to the cross-account marker, the export reader to the export worker", async () => {
+  const SOURCE = "migrations/0198_report_mail_wish.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0194: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Five grants, no table grant, nothing to the runtime role or the erasure login, and the version's state is nobody's to call.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.claim_report_mail_wishes(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_report_mail_wish(uuid,uuid,text) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_report_mail_wish(uuid,uuid) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.wish_report_mail(uuid,uuid,uuid,integer,text) TO debateai_billing_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(5);
+  expect(sql).not.toMatch(/GRANT[^;]*report_mail_wish_state/u);
 });
 
 it("discloses exactly 0194's grants: the vote, its withdrawal and the own-votes read to the API's billing role, the count and the sweep to the cross-account marker, the export reader to the export worker", async () => {
