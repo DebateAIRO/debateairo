@@ -159,3 +159,5 @@ tests/integration/public-debate-upvotes-0194.test.ts
 tests/integration/public-debate-upvotes-repository.test.ts
 # An upvote end to end (0194): the API's own routes on the product's logins: cast, counted for every reader, taken back, kept under a hold, swept when its debate is gone, and braked per account.
 tests/integration/public-vote-flow.test.ts
+# Where each report on a public debate stands (0195): only the debate's owner (or a digger on it) learns each version's state, on the request login inside their own request, and the owner's investigation read through the real API shows a public report being written, written, failed or kept off the page.
+tests/integration/public-report-states-0195.test.ts

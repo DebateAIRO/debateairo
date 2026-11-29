@@ -21,9 +21,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { pathTrustWord } from "@/lib/report/pathTrust";
 import { STORY_POLLING, unreadableStory } from "@/lib/v3/useAnswerStory";
 import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
-import {
-  awaitedReportAfter, awaitedReportMissing, firstReportLeftOf, mayBeWaitedFor, reportWaitLineOf, waitingDigQuestionOf, type AwaitedReport
-} from "@/lib/v4/reportWriting";
+import { firstReportLeftOf, mayBeWaitedFor, reportWaitLineOf, waitingDigQuestionOf } from "@/lib/v4/reportWriting";
 import {
   ownViewLineKey, ownViewOf, versionPathGroups, versionPathWord, type OwnView, type ReportPathGroup, type VersionPath
 } from "@/lib/v4/reportPaths";
@@ -280,13 +278,8 @@ function useInvestigation(runId: string | null): Investigation {
   const startedAt = useRef(new Map<number, number>());
   const firstSeenWriting = useRef(new Map<number, number>());
   const pressedAt = useRef<number | null>(null);
-  // A public debate's report written but not yet on its public page goes missing from the read for a while: the page keeps showing
-  // it as being written and reads again (lib/v4/reportWriting.ts awaitedReportAfter).
-  const awaited = useRef<AwaitedReport | null>(null);
 
   const apply = useCallback((read: InvestigationReports) => {
-    awaited.current = awaitedReportAfter(read, awaited.current);
-    if (awaitedReportMissing(awaited.current)) return;
     const newest = read.versions.at(-1);
     if (newest?.state === "WRITING") {
       const version = newest.report_version;
@@ -359,7 +352,7 @@ function useInvestigation(runId: string | null): Investigation {
       inFlight = false;
       if (!active) return;
       if (next !== null) apply(next);
-      if (next !== null && next.versions.at(-1)?.state !== "WRITING" && !awaitedReportMissing(awaited.current)) return;
+      if (next !== null && next.versions.at(-1)?.state !== "WRITING") return;
       delay = Date.now() - startedAt >= STORY_WAIT_MAX_MS ? REPORT_SLOW_POLL_MS : Math.min(STORY_POLL_MAX_MS, delay * 2);
       timer = window.setTimeout(() => void tick(), delay);
     };

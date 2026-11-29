@@ -228,34 +228,3 @@ export async function loadRunPublished(runId: string, client: Pick<ContractClien
     return null;
   }
 }
-
-/**
- * A report being written on a public debate, as a page that saw it being written keeps waiting for it. The owner's read of a public
- * debate shows its reports from the public page (GET /v1/runs/{id}/investigation, `public_debate`): once the report is written it is
- * checked before it reaches that page, and meanwhile the read shows it neither as written nor as being written. The page then keeps
- * the read it had (the report still being written) and reads again, until the version shows, a newer one is being written, or
- * REPORT_VANISHED_MAX_MS have passed since it went missing (a report that could not be written, or that the check kept off the page:
- * the read then shows what stands). A private debate's version never goes missing, so nothing changes there.
- */
-export type AwaitedReport = Readonly<{ version: number; missingSince: number | null }>;
-
-/** How long a page keeps waiting for a public report that went missing from the read (the check takes seconds to a minute). */
-export const REPORT_VANISHED_MAX_MS = 30 * 60_000;
-
-/** What the page waits for after this read (the same object when nothing changed); null: nothing. */
-export function awaitedReportAfter(read: InvestigationReports, awaited: AwaitedReport | null, now: number = Date.now()): AwaitedReport | null {
-  const newest = read.versions.at(-1);
-  if (newest?.state === "WRITING") {
-    return awaited !== null && awaited.version === newest.report_version && awaited.missingSince === null
-      ? awaited : { version: newest.report_version, missingSince: null };
-  }
-  if (awaited === null || read.public_debate !== true || (newest?.report_version ?? 0) >= awaited.version) return null;
-  const since = awaited.missingSince ?? now;
-  if (now - since >= REPORT_VANISHED_MAX_MS) return null;
-  return awaited.missingSince === since ? awaited : { version: awaited.version, missingSince: since };
-}
-
-/** The awaited report went missing from the read: the page keeps what it showed and reads again. */
-export function awaitedReportMissing(awaited: AwaitedReport | null): boolean {
-  return awaited !== null && awaited.missingSince !== null;
-}

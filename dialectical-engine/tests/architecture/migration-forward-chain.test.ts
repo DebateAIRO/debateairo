@@ -1299,9 +1299,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains upvotes on public debates 0194 after 0193 as an expand step that keeps 0130's verifier and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: one table and six functions, their owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0193_google_return_connects_account.sql", "0194_public_debate_upvotes.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // One table and six functions, their owner set by one reviewed DO block. Found by name: where each report on a public
+    // debate stands (0195) follows it.
+    const at = names.indexOf("0194_public_debate_upvotes.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0193_google_return_connects_account.sql", "0194_public_debate_upvotes.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/public-debate-upvotes-forward0194.json")).toString("utf8"))).toEqual({
       version: "public-debate-upvotes-forward0194-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -1373,6 +1375,60 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     expect(readme.replace(/\s+/gu, " ")).toContain(
       "(0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth");
+  });
+
+  it("chains where each report on a public debate stands 0195 after 0194 as an expand step that keeps 0130's verifier, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: one function of the API's billing role, its owner set by one reviewed DO block.
+    expect(names.slice(-2)).toEqual(["0194_public_debate_upvotes.sql", "0195_public_report_states.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/public-report-states-forward0195.json")).toString("utf8"))).toEqual({
+      version: "public-report-states-forward0195-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0194_public_debate_upvotes.sql", manifestSha256: sha256(await bytesOf("lineage/public-debate-upvotes-forward0194.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0195_public_report_states.sql", sha256: sha256(await bytesOf("0195_public_report_states.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-report-states-forward0195.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // One new function, its owner, its revoke and its one grant; nothing earlier replaced, nothing of billing.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements.match(/^(?:CREATE|ALTER|REVOKE|GRANT|DROP|INSERT|UPDATE|DELETE|DO)\b.*$/gmu)).toEqual([
+      "CREATE OR REPLACE FUNCTION identity.read_public_report_states(p_owner_ref uuid, p_publication_ref uuid) RETURNS jsonb",
+      "DO $public_report_states_owner$",
+      "REVOKE ALL ON FUNCTION identity.read_public_report_states(uuid,uuid)",
+      "GRANT EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid) TO debateai_billing_runtime;"
+    ]);
+    expect(statements).not.toMatch(/\bbilling\./u);
+    // The erasure login gains nothing: the release before counts the functions it may run at its start.
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toContain("read_public_report_states");
+    const lines = step.sql.split("\n");
+    const reviewed = lines.findIndex((line) => line.startsWith("-- n1: reviewed "));
+    expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(lines[reviewed + 1]).toBe("DO $public_report_states_owner$");
+    const loader = await readFile(new URL("migration-forward0195.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.read_public_report_states(uuid,uuid)"];');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Where each report on a public debate stands (0195)"));
+    expect(section.startsWith("## Where each report on a public debate stands (0195)")).toBe(true);
+    for (const needle of ["0194", "0195_public_report_states.sql", "public-report-states-forward0195.json", "packages/db/src/migration-forward0195.ts",
+      "MIGRATION_FORWARD0195_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "identity.read_public_report_states(uuid,uuid)", "identity.request_owner_matches",
+      "identity.page_memory_run_owned", "debateai_billing_runtime", "PUBLIC_REPORT_STATES_OWNER_UNABLE", "public_debate",
+      "tests/integration/public-report-states-0195.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    expect(readme.replace(/\s+/gu, " ")).toContain(
+      "and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth");
   });
 
   // The release before refuses, at its restart on a database ahead of it, an amendment recorded by a step it does not

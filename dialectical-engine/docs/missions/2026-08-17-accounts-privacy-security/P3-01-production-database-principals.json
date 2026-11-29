@@ -3738,6 +3738,13 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.delete_gone_public_debate_upvotes(integer)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0195_public_report_states.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -2188,7 +2188,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
-    "identity.read_public_path_line(uuid)", "identity.read_public_report_spent_by_funding(uuid,timestamp with time zone,timestamp with time zone,boolean)",
+    "identity.read_public_path_line(uuid)",
+    // 0195: where each report on a public debate stands, for its owner or a digger on it, asked as 0189's read is asked.
+    "identity.read_public_report_states(uuid,uuid)",
+    "identity.read_public_report_spent_by_funding(uuid,timestamp with time zone,timestamp with time zone,boolean)",
     "identity.read_run_is_dig(uuid,uuid)", "identity.read_run_pause(uuid,uuid)", "identity.read_run_purpose_lines(uuid,uuid)",
     "identity.read_run_purpose_lines_of_run(uuid)", "identity.read_sensitive_data_consent(uuid)", "identity.read_web_evidence(uuid)",
     "identity.read_web_plan(uuid)", "identity.read_web_shown_quotes(uuid)", "identity.record_data_export_download(uuid,uuid,jsonb)",

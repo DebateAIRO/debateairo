@@ -3,10 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InvestigationReports } from "@debateai/contract";
 import { currentReportVersion, loadInvestigation } from "./load.js";
-import {
-  awaitedReportAfter, awaitedReportMissing, canAskForReport, newWritingClock, noteWritingRead, reportStageOf, slowFromOf, writingStartOf,
-  type AwaitedReport, type ReportStage
-} from "./reportWriting.js";
+import { canAskForReport, newWritingClock, noteWritingRead, reportStageOf, slowFromOf, writingStartOf, type ReportStage } from "./reportWriting.js";
 import { useWaitPolling, type WaitCheck } from "./useWaitPolling.js";
 
 /*
@@ -23,8 +20,6 @@ import { useWaitPolling, type WaitCheck } from "./useWaitPolling.js";
  * writing started is said only when this visit knows it (the report page's rule). With the start step's "carry on to the
  * report" box (`watchForStart`), the server asks for the report by itself once the digs are done, so the map also keeps
  * reading while a report could still be asked for. Nothing is kept in the browser.
- * On a public debate a written report is checked before the read shows it (lib/v4/reportWriting.ts awaitedReportAfter): meanwhile
- * the map keeps showing it as being written and keeps reading.
  */
 
 /** The current report version's answer, and when it was written (dig-f19: what changed after it is named on the map). */
@@ -66,21 +61,16 @@ export function useReportWatch(runId: string | null, isDig: boolean, onReady: (v
   // Kept in the page's memory only: the starts this visit saw, and the version it saw being written.
   const clock = useRef(newWritingClock());
   const writingSeen = useRef<number | null>(null);
-  const awaited = useRef<AwaitedReport | null>(null);
   const forRun = useRef(runId);
   useEffect(() => {
     if (forRun.current === runId) return;
     forRun.current = runId;
     clock.current = newWritingClock();
     writingSeen.current = null;
-    awaited.current = null;
     setRead(null);
   }, [runId]);
 
   const apply = useCallback((next: InvestigationReports): void => {
-    awaited.current = awaitedReportAfter(next, awaited.current);
-    // A public report written but not yet on its page: the read it had stands (still being written).
-    if (awaitedReportMissing(awaited.current)) return;
     noteWritingRead(clock.current, next);
     const newest = next.versions.at(-1) ?? null;
     if (writingSeen.current !== null && newest !== null && newest.report_version === writingSeen.current && newest.state !== "WRITING") {
@@ -104,7 +94,7 @@ export function useReportWatch(runId: string | null, isDig: boolean, onReady: (v
       return "DONE";
     }
     apply(next);
-    if (next.versions.at(-1)?.state === "WRITING" || awaitedReportMissing(awaited.current)) return "AGAIN";
+    if (next.versions.at(-1)?.state === "WRITING") return "AGAIN";
     return watchForStart && canAskForReport(reportStageOf(next)) ? "AGAIN" : "DONE";
   }, [runId, apply, watchForStart]);
   // The investigation is read only for its owner's session, and a read that fails while one is waited for is tried again:

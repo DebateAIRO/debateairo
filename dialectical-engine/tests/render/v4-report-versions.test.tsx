@@ -601,26 +601,23 @@ describe("the report page's versions", () => {
     expect(buttonOf(node, "Update my report")).toBeNull();
   });
 
-  it("a public debate's report written but not yet on its public page stays \"being written\", read again until the page shows it", async () => {
-    vi.setSystemTime(new Date("2026-10-31T09:04:00.000Z"));
+  it("a public debate's report that could not be written says so and offers \"Write it again\", as a private one does", async () => {
+    vi.setSystemTime(new Date("2026-10-31T09:30:00.000Z"));
     const runId = crypto.randomUUID();
-    const publicRead = (versions: InvestigationReportVersion[]) =>
-      InvestigationReportsSchema.parse({ ...(versions.length === 0 ? noInvestigation(runId) : investigation(runId, "CLOSED", versions, 0)), public_debate: true });
-    const load = vi.fn(async () => publicRead([writing(1, 0)]));
+    const shown = (versions: InvestigationReportVersion[]) => InvestigationReportsSchema.parse({ ...investigation(runId, "CLOSED", versions, 0), public_debate: true });
+    const load = vi.fn(async () => shown([finished(1, "2026-10-30T09:20:00.000Z"), failed(2)]));
+    const write = vi.fn(async (): Promise<WriteReportResult> => ({ kind: "WRITING", reportVersion: 3, waitingForDigs: 0 }));
     reports.load = load;
+    reports.write = write;
     const node = versionSection(await mountReport(runId))!;
-    expect(versionLabels(node)[0]).toBe("Version 1 · being written");
-    // Written, and checked before the public page shows it: the read shows nothing for a while.
-    load.mockImplementation(async () => publicRead([]));
-    await settle(10_000);
-    expect(versionLabels(node)[0]).toBe("Version 1 · being written");
-    expect(buttonOf(node, "Write my report")).toBeNull();
-    const reads = load.mock.calls.length;
-    load.mockImplementation(async () => publicRead([finished(1, "2026-10-31T09:06:00.000Z")]));
-    await settle(30_000);
-    expect(load.mock.calls.length).toBeGreaterThan(reads);
-    expect(node.querySelector("[data-wait-state]")).toBeNull();
-    expect(versionLabels(node)[0]).toContain("(current)");
+    expect(node.querySelector("[data-report-status]")!.textContent).toContain(word("v4.investigation.failed"));
+    expect([...node.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Write it again")).toHaveLength(1);
+    expect(buttonOf(node, "Update my report")).toBeNull();
+    expect(buttonOf(node, "Keep digging")).toBeNull();
+    load.mockImplementation(async () => shown([finished(1, "2026-10-30T09:20:00.000Z"), failed(2), writing(3, 0)]));
+    await press(buttonOf(node, "Write it again")!);
+    expect(write).toHaveBeenCalledWith(runId);
+    expect(versionLabels(node)[0]).toBe("Version 3 · being written");
   });
 
   it("f6: Keep digging whose answer is lost says it could not confirm digging is open", async () => {

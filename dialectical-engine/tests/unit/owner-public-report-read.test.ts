@@ -7,9 +7,9 @@
 import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { InvestigationReportsSchema, type InvestigationReports, type PublicReportVersion } from "@debateai/contract";
-import type { InvestigationRead, InvestigationReportEntry, OwnClosingsStore } from "@debateai/db";
+import type { InvestigationRead, InvestigationReportEntry, OwnClosingsStore, PublicReportState } from "@debateai/db";
 import { withPublicReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
-import { awaitedReportAfter, awaitedReportMissing, canAskForReport, reportSeenFor, reportStageOf, REPORT_VANISHED_MAX_MS } from "../../apps/ui/lib/v4/reportWriting.js";
+import { canAskForReport, reportSeenFor, reportStageOf } from "../../apps/ui/lib/v4/reportWriting.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const OWNER = testHttpIdentity("owner-public-report-owner");
@@ -28,8 +28,11 @@ const STORY = { short_answer: "A made-up short answer.", what_would_change: "A m
 const CONTENT = { v: 1, answer: { segments: ["The made-up private answer."] }, story: STORY, sources: [], shortened: false };
 const at = (minute: number) => `2026-11-05T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
-/** A report press on the public page, as 0147 keeps it: its writer and outcome (null: being written), and whether the page shows it. */
-type PublicPress = { writer: string; outcome: "READY" | "FAILED" | null; shown: boolean };
+/**
+ * A report press on the public page, as 0147 keeps it: its writer and outcome (null: being written), whether the page shows it, and whether
+ * the page's sweep left it off (0147's page skip).
+ */
+type PublicPress = { writer: string; outcome: "READY" | "FAILED" | null; shown: boolean; keptOff?: boolean };
 type World = {
   waitsForReset: boolean;
   publicPresses: PublicPress[];
@@ -76,6 +79,12 @@ const closingsStore = (world: World): OwnClosingsStore => ({
   }
 });
 
+/** 0195's states as the database answers them for `asker` (who may ask is the database's own rule, tested on real rows). */
+const statesOf = (world: World, asker: string): PublicReportState[] => world.publicPresses.map((version, index) => ({
+  report_version: index + 1, requested_at: at(5 + index), recorded_at: version.outcome === null ? null : at(20 + index), own: version.writer === asker,
+  state: version.outcome === null ? "WRITING" : version.outcome === "FAILED" ? "FAILED" : version.shown ? "ON_PAGE" : version.keptOff === true ? "KEPT_OFF" : "CHECKING"
+}));
+
 /** The public page's reports as the public read serves them: the shown ones, with their numbers on the page. */
 const pageReports = (world: World): PublicReportVersion[] => world.publicPresses.flatMap((version, index) => version.shown ? [{
   report_version: index + 1, written_at: at(20 + index), writer: version.writer === VISITOR.authenticated.ownerRef ? "visitor-pseudonym" : "owner-pseudonym",
@@ -96,7 +105,7 @@ function apiOver(world: World) {
         // The debate itself, and the two allowed digs on it; the private debate is in no public tree.
         readTreeOfRun: async (runId: string) => runId === RUN ? { publication_ref: PUBLICATION, dig_update_id: null }
           : runId === OWN_DIG || runId === VISITOR_DIG ? { publication_ref: PUBLICATION, dig_update_id: DIG_UPDATE } : null,
-        readDigParent: async () => ({ root_run_id: RUN, parent_run_id: RUN, level: 1, writing: world.publicPresses.some((version) => version.outcome === null) }),
+        readReportStates: async (ownerRef: string, publicationRef: string) => publicationRef === PUBLICATION ? statesOf(world, ownerRef) : null,
         // 0147's open: one report at a time; a press while one is written answers that one.
         openReport: async (ownerRef: string, _publicationRef: string, reportId: string) => {
           const writing = world.publicPresses.findIndex((version) => version.outcome === null);
@@ -144,7 +153,8 @@ describe("the owner's read of their public debate", () => {
     expect((await press(api)).json()).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0 });
     const read = await readOf(api);
     expect(read.versions).toHaveLength(1);
-    expect(read.versions[0]).toMatchObject({ report_version: 1, state: "WRITING", waiting_for_digs: 0 });
+    // Its start is when it was asked for, so a reload never says it started when the page was opened.
+    expect(read.versions[0]).toEqual({ report_version: 1, closed_at: at(5), state: "WRITING", waiting_for_digs: 0 });
     expect(read.state).toBe("CLOSED");
     // The map's waiting card and "See my report"; no strip to press again.
     const stage = reportStageOf(read);
@@ -179,7 +189,7 @@ describe("the owner's read of their public debate", () => {
     await api.close();
   });
 
-  it("numbers the public reports on after a report written while the debate was private, and leaves out a report never shown", async () => {
+  it("numbers the public reports on after a report written while the debate was private, the owner's failed one included", async () => {
     const world = worldOf({
       closings: [{ report_version: 1, closed_at: at(1), reopened_at: null, report_ref: null, report_written_at: null }],
       reports: [{ report_version: 1, report_id: REPORT_ID, outcome: "READY", story_outcome: "READY", failure_code: null, covered_rewrite_id: null,
@@ -189,9 +199,9 @@ describe("the owner's read of their public debate", () => {
     const api = apiOver(world);
     const read = await readOf(api);
     expect(read.investigation_id).toBe(INVESTIGATION);
-    expect(read.versions.map((version) => [version.report_version, version.state])).toEqual([[1, "READY"], [2, "READY"]]);
-    expect(read.current).toBe(2);
-    expect(read.versions[1]).toMatchObject({ answer: { segments: ["The made-up public answer 2."] } });
+    expect(read.versions.map((version) => [version.report_version, version.state])).toEqual([[1, "READY"], [2, "FAILED"], [3, "READY"]]);
+    expect(read.current).toBe(3);
+    expect(read.versions[2]).toMatchObject({ answer: { segments: ["The made-up public answer 2."] } });
     await api.close();
   });
 
@@ -252,59 +262,98 @@ describe("\"Write my report\" from the map of an allowed dig on a public debate"
   });
 });
 
+describe("a public report that could not be written, or that the page's check kept off the page", () => {
+  it("the owner's own failed report shows as failed, and the map offers \"Write it again\", which writes a new report", async () => {
+    const world = worldOf();
+    const api = apiOver(world);
+    await press(api);
+    world.publicPresses[0]!.outcome = "FAILED";
+    const read = await readOf(api);
+    expect(read.versions).toEqual([{ report_version: 1, closed_at: at(5), state: "FAILED", written_at: at(20) }]);
+    expect(read.state).toBe("CLOSED");
+    const stage = reportStageOf(read);
+    expect(stage).toEqual({ kind: "FAILED", version: 1 });
+    expect(canAskForReport(stage)).toBe(true);
+    expect(reportSeenFor(stage)).toBe(false);
+    // A failed report was not the debate's first: the next press still is.
+    expect(read.first_closing_left).toBe(true);
+    expect((await press(api)).json()).toEqual({ state: "WRITING", report_version: 2, waiting_for_digs: 0 });
+    expect((await readOf(api)).versions.map((version) => version.state)).toEqual(["FAILED", "WRITING"]);
+    await api.close();
+  });
+
+  it("a report the page's check kept off the page is not shown as written: it reads as failed, so it can be written again", async () => {
+    const world = worldOf({ publicPresses: [{ writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true }] });
+    const api = apiOver(world);
+    const read = await readOf(api);
+    expect(read.versions).toEqual([{ report_version: 1, closed_at: at(5), state: "FAILED", written_at: at(20) }]);
+    expect(read.current).toBeNull();
+    await api.close();
+  });
+
+  it("a written report the check has not decided on yet stays \"being written\" until the page shows it", async () => {
+    const world = worldOf({ publicPresses: [{ writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false }] });
+    const api = apiOver(world);
+    expect((await readOf(api)).versions).toEqual([{ report_version: 1, closed_at: at(5), state: "WRITING", waiting_for_digs: 0 }]);
+    world.publicPresses[0]!.shown = true;
+    expect((await readOf(api)).versions[0]).toMatchObject({ report_version: 1, state: "READY" });
+    await api.close();
+  });
+
+  it("a visitor's failed or kept-off report is left out of the owner's pages: it was never the owner's to write again", async () => {
+    const world = worldOf({ publicPresses: [
+      { writer: VISITOR.authenticated.ownerRef, outcome: "READY", shown: true },
+      { writer: VISITOR.authenticated.ownerRef, outcome: "FAILED", shown: false },
+      { writer: VISITOR.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true }
+    ] });
+    const api = apiOver(world);
+    const read = await readOf(api);
+    expect(read.versions.map((version) => [version.report_version, version.state])).toEqual([[1, "READY"]]);
+    expect(reportStageOf(read)).toEqual({ kind: "DONE", version: 1 });
+    // The visitor's own dig map shows their own failed and kept-off reports.
+    const theirs = await readOf(api, VISITOR, VISITOR_DIG);
+    expect(theirs.versions.map((version) => version.state)).toEqual(["READY", "FAILED", "FAILED"]);
+    await api.close();
+  });
+});
+
 describe("withPublicReports", () => {
   const empty: InvestigationReports = { investigation_id: null, root_run_id: RUN, state: "OPEN", digs: 0, versions: [], current: null };
   const report = (version: number): PublicReportVersion => ({ report_version: version, written_at: at(version), writer: null,
     answer: { segments: [`Answer ${String(version)}.`] }, story: null, sources: [], shortened: false });
+  const state = (version: number, kind: PublicReportState["state"], own = true): PublicReportState =>
+    ({ report_version: version, state: kind, requested_at: "2026-11-05 09:00:00+00", recorded_at: kind === "WRITING" ? null : "2026-11-05 09:03:00+00", own });
 
-  it("names the publication as the read's id when the debate is in no investigation", () => {
-    const read = withPublicReports(empty, { publicationRef: PUBLICATION, reports: [report(3)], writing: false, now: new Date(at(30)) });
+  it("names the publication as the read's id when the debate is in no investigation, and reads Postgres times as ISO", () => {
+    const read = withPublicReports(empty, { publicationRef: PUBLICATION, states: [state(1, "ON_PAGE", false)], reports: [report(1)] });
     expect(read).toMatchObject({ investigation_id: PUBLICATION, state: "CLOSED", current: 1, public_debate: true });
+    expect(read.versions[0]).toMatchObject({ closed_at: "2026-11-05T09:00:00.000Z", written_at: at(1) });
+  });
+
+  it("leaves out a version never started, and turns an older one still marked in progress into the owner's failure", () => {
+    const read = withPublicReports(empty, { publicationRef: PUBLICATION, reports: [],
+      states: [state(1, "NOT_STARTED"), state(2, "WRITING"), state(3, "TAKEN_OFF"), state(4, "CHECKING", false)] });
+    expect(read.versions.map((version) => [version.report_version, version.state])).toEqual([[1, "FAILED"], [2, "FAILED"], [3, "WRITING"]]);
+  });
+
+  it("a report shown on the page whose content did not open is the owner's failure, or left out", () => {
+    expect(withPublicReports(empty, { publicationRef: PUBLICATION, reports: [], states: [state(1, "ON_PAGE")] }).versions[0]!.state).toBe("FAILED");
+    expect(withPublicReports(empty, { publicationRef: PUBLICATION, reports: [], states: [state(1, "ON_PAGE", false)] }).versions).toEqual([]);
   });
 
   it("a private version still being written stays the newest: the public reports wait behind it", () => {
     const writing: InvestigationReports = { ...empty, investigation_id: INVESTIGATION, state: "CLOSED",
       versions: [{ report_version: 1, closed_at: at(1), state: "WRITING", waiting_for_digs: 0 }] };
-    const read = withPublicReports(writing, { publicationRef: PUBLICATION, reports: [report(1)], writing: false, now: new Date(at(30)) });
+    const read = withPublicReports(writing, { publicationRef: PUBLICATION, reports: [report(1)], states: [state(1, "ON_PAGE")] });
     expect(read.versions).toEqual(writing.versions);
     expect(read.public_debate).toBe(true);
   });
 
   it("keeps within the contract's limit on versions: the newest stay", () => {
-    const many = Array.from({ length: 40 }, (_, index) => report(index + 1));
-    const read = withPublicReports(empty, { publicationRef: PUBLICATION, reports: many, writing: true, now: new Date(at(30)) });
+    const states = [...Array.from({ length: 40 }, (_, index) => state(index + 1, "ON_PAGE")), state(41, "WRITING")];
+    const reports = Array.from({ length: 40 }, (_, index) => report(index + 1));
+    const read = withPublicReports(empty, { publicationRef: PUBLICATION, reports, states });
     expect(read.versions.at(-1)?.state).toBe("WRITING");
     expect(InvestigationReportsSchema.safeParse(read).success).toBe(true);
-  });
-});
-
-describe("a page waiting for a public report that is checked before its page shows it", () => {
-  const publicRead = (states: readonly ("READY" | "WRITING")[]): InvestigationReports => withPublicReports(
-    { investigation_id: null, root_run_id: RUN, state: "OPEN", digs: 0, versions: [], current: null },
-    { publicationRef: PUBLICATION, reports: states.filter((state) => state === "READY").map((_, index) => ({ report_version: index + 1, written_at: at(index),
-      writer: null, answer: { segments: ["A."] }, story: null, sources: [], shortened: false })), writing: states.includes("WRITING"), now: new Date(at(30)) });
-
-  it("keeps waiting while the written report is not on the page yet, and stops once it shows", () => {
-    let awaited = awaitedReportAfter(publicRead(["READY", "WRITING"]), null, 0);
-    expect(awaited).toEqual({ version: 2, missingSince: null });
-    awaited = awaitedReportAfter(publicRead(["READY"]), awaited, 1_000);
-    expect(awaitedReportMissing(awaited)).toBe(true);
-    awaited = awaitedReportAfter(publicRead(["READY"]), awaited, 60_000);
-    expect(awaited).toEqual({ version: 2, missingSince: 1_000 });
-    expect(awaitedReportAfter(publicRead(["READY", "READY"]), awaited, 90_000)).toBeNull();
-  });
-
-  it("gives up once the report stays off the page too long (it could not be written, or the check kept it off)", () => {
-    const missing = { version: 2, missingSince: 0 };
-    expect(awaitedReportAfter(publicRead(["READY"]), missing, REPORT_VANISHED_MAX_MS - 1)).toBe(missing);
-    expect(awaitedReportAfter(publicRead(["READY"]), missing, REPORT_VANISHED_MAX_MS)).toBeNull();
-  });
-
-  it("a private debate's version never goes missing: nothing is waited for once it is not being written", () => {
-    const failed: InvestigationReports = { investigation_id: INVESTIGATION, root_run_id: RUN, state: "CLOSED", digs: 0,
-      versions: [{ report_version: 1, closed_at: at(1), state: "FAILED", written_at: at(2) }], current: null };
-    expect(awaitedReportAfter(failed, { version: 1, missingSince: null }, 0)).toBeNull();
-    const reopened: InvestigationReports = { ...failed, state: "OPEN", versions: [] };
-    expect(awaitedReportAfter(reopened, { version: 1, missingSince: null }, 0)).toBeNull();
   });
 });

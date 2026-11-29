@@ -34,6 +34,15 @@ export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;
 }>;
 export type PublicTreeOfRun = Readonly<{ publication_ref: string; dig_update_id: string | null }>;
+/**
+ * 0195: one public report version as its debate's owner (or a digger on it) may know it. `state`: NOT_STARTED (opened, its copy never sealed),
+ * WRITING, FAILED, CHECKING (written, the page's check has not decided), ON_PAGE, KEPT_OFF (the page's sweep left it off) or TAKEN_OFF (a review
+ * keeps it off). `own`: the asking account wrote it. Times as Postgres renders them.
+ */
+export type PublicReportState = Readonly<{
+  report_version: number; state: "NOT_STARTED" | "WRITING" | "FAILED" | "CHECKING" | "ON_PAGE" | "KEPT_OFF" | "TAKEN_OFF";
+  requested_at: string; recorded_at: string | null; own: boolean;
+}>;
 
 /** The API's pool (debateai_billing_runtime). */
 export class PostgresPublicTreeRepository {
@@ -84,6 +93,15 @@ export class PostgresPublicTreeRepository {
          AND NOT EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id)
          AND NOT EXISTS (SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = run.run_id)
        ORDER BY run.created_at_seq DESC LIMIT 1`, [ownerRef, publicationRef])).rows[0]?.run_id ?? null;
+  }
+
+  /**
+   * 0195's identity.read_public_report_states: each report version of a public debate, oldest first, for its owner or a digger on it, on the
+   * request login inside their own request. Null when it is not theirs to ask (another account, no session, a debate not public now).
+   */
+  async readReportStates(ownerRef: string, publicationRef: string): Promise<readonly PublicReportState[] | null> {
+    return (await this.pool.query<{ states: PublicReportState[] | null }>("SELECT identity.read_public_report_states($1,$2) AS states",
+      [ownerRef, publicationRef])).rows[0]?.states ?? null;
   }
 
   async readTreeOfRun(runId: string): Promise<PublicTreeOfRun | null> {

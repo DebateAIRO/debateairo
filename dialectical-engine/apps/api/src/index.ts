@@ -5964,13 +5964,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     const privateRead = await readInvestigationReports(target, options.investigationReports);
     if (privateRead === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    // Decision 13: on a public debate (or an allowed dig on one) "Write my report" writes the public report, so the read carries the
-    // reports the public page shows and the one being written there. A page hidden under review reads as the private read alone.
+    // Decision 13: on a public debate (or an allowed dig on one) "Write my report" writes the public report, so the read carries where
+    // each public report stands (0195) with the content of those the page shows. A page hidden under review, or a debate whose report
+    // states are not the person's to know, reads as the private read alone.
     const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
-    const debate = publicTree === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
-    const read = publicTree === null || debate === null ? privateRead : withPublicReports(privateRead, {
-      publicationRef: publicTree.publicationRef, reports: debate.reports ?? [], now: new Date(),
-      writing: (await options.publicTree!.tree.readDigParent(publicTree.publicationRef, null))?.writing === true });
+    const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(target.ownerRef, publicTree.publicationRef);
+    const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || states === null || debate === null ? privateRead
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
     // Task 56b: whether the person's next press would be the debate's first report (the owner's read only; absent without the counts).
     if (options.ownClosings === undefined) return reply.send(read);
     if (publicTree !== null) {
