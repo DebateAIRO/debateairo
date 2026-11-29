@@ -39,7 +39,8 @@ describe("the scroll boxes that became Tab stops show an inset ring", () => {
     ["the Challenge popover", ".pop.cl-pop", ["components/ChallengePopover.tsx"]]
   ] as const)("%s", (_what, scroller, files) => {
     expect(declarations(classic, `${scroller}:focus-visible`)).toContain("outline-offset:-2px");
-    expect(classic).toMatch(new RegExp(`${scroller.replace(/\./g, "\\.")}(?:\\.cl-popAt)?\\{[^}]*overflow-y:auto`));
+    // Every character a pattern reads specially is escaped (backslash too), not only the dots of the class names.
+    expect(classic).toMatch(new RegExp(`${scroller.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\.cl-popAt)?\\{[^}]*overflow-y:auto`));
     for (const file of files) expect(source(file), file).toMatch(/tabIndex=\{(?:0|-1)\}/);
   });
 });
