@@ -249,7 +249,8 @@ describe("what the public page shows", () => {
     expect(card.getAttribute("data-source-code")).toBe("S1-22");
     expect(card.querySelector("[data-public-source-code]")!.textContent).toBe("S1-22");
     const link = card.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe("https://towns.example.org/winter");
+    // The page opens at the quoted words where the browser can (a text fragment); the link text stays the site.
+    expect(link.getAttribute("href")).toBe("https://towns.example.org/winter#:~:text=Ridership%20in%20small%20towns%20fell%20by%20a%20fifth");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
     expect(link.textContent).toContain("towns.example.org");
     expect(card.textContent).toContain("Winter counts");
@@ -257,6 +258,38 @@ describe("what the public page shows", () => {
     expect(card.querySelector("[data-ai-generated]")!.textContent).toBe("The towns' own counts, by month.");
     expect(card.textContent).toContain("12 June 2025");
     expect(card.textContent).toContain(V4["v4.web.previewOnly"]);
+  });
+
+  it("each code in a dig path's points links to its own dig's item, though two digs both write S1-1; an unlisted code stays text; a closed list opens and the item takes focus", async () => {
+    const page = debate();
+    const first = page.contributions![0]!;
+    const cited = (site: string, link: string) => ({ extract_id: "S1-1", quote: `What ${site} counted in winter.`, title: null, site, link, read_depth: "WHOLE" as const,
+      explanation: null, published_on: null, cited_by: [1] });
+    const second = "88888888-8888-4888-8888-888888888888";
+    await mount(PublicDebateSchema.parse({ ...page, contributions: [
+      { ...first, dig_paths: [{ ...first.dig_paths![0]!, points: ["Fewer riders in winter (S1-1; S1-7)."], sources: [cited("one.example.org", "https://one.example.org/a")] }] },
+      { ...first, update_ref: second, contributor: "Brisk Wren", dig_paths: [{ position_ref: "p-towns", line: "A second dig on the same path.", fate: "HELD_UP",
+        points: ["The same falls, counted elsewhere (S1-1)."], sources: [cited("two.example.org", "https://two.example.org/b#chapter-2")] }] }
+    ] }));
+    await openRows();
+    const links = [...host!.querySelectorAll<HTMLAnchorElement>("a[data-source-code-link]")];
+    expect(links.map((link) => link.textContent)).toEqual(["S1-1", "S1-1"]);
+    const targets = links.map((link) => host!.querySelector<HTMLElement>(link.getAttribute("href")!)!);
+    expect(new Set(targets.map((target) => target.id)).size).toBe(2);
+    expect(targets.map((target) => target.querySelector("a")!.textContent)).toEqual([expect.stringContaining("one.example.org"), expect.stringContaining("two.example.org")]);
+    // S1-7 has no item in that dig's list: plain text, no link.
+    expect(links[0]!.closest("p")!.textContent).toBe("Fewer riders in winter (S1-1; S1-7).");
+    expect([...links[0]!.closest("p")!.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["S1-1"]);
+    // An address with a fragment of its own keeps it.
+    expect(targets[1]!.querySelector("a")!.getAttribute("href")).toBe("https://two.example.org/b#chapter-2");
+    expect(targets[0]!.querySelector("a")!.getAttribute("href")).toBe("https://one.example.org/a#:~:text=What%20one.example.org%20counted%20in%20winter");
+    // The reader closed the second list; the link opens it again and moves focus to the item.
+    const fold = targets[1]!.closest(".fold")!;
+    await click(fold.querySelector<HTMLButtonElement>(":scope > .foldH")!);
+    expect(fold.classList.contains("open")).toBe(false);
+    await act(async () => { links[1]!.click(); await new Promise((done) => setTimeout(done, 5)); });
+    expect(fold.classList.contains("open")).toBe(true);
+    expect(document.activeElement).toBe(targets[1]);
   });
 
   it("a page whose digs list no sources shows no list", async () => {

@@ -13,6 +13,7 @@ import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
+import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { isNotFound } from "@/lib/api";
@@ -21,6 +22,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { pathTrustWord } from "@/lib/report/pathTrust";
 import { STORY_POLLING, unreadableStory } from "@/lib/v3/useAnswerStory";
 import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
+import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { firstReportLeftOf, mayBeWaitedFor, reportWaitLineOf, waitingDigQuestionOf } from "@/lib/v4/reportWriting";
 import {
   ownViewLineKey, ownViewOf, versionPathGroups, versionPathWord, type OwnView, type ReportPathGroup, type VersionPath
@@ -1258,8 +1260,8 @@ function ReportPath({ path, level, catalog, locale, language, mapHref, debateNot
               {point.trust === null
                 ? <span className="tag line">{t(catalog, "v4.trust.unchecked")}</span>
                 : <Word word={point.trust} catalog={catalog} />}
-              <p className="sm" {...ai}>{point.text}</p>
-              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} />
+              <p className="sm" {...ai}><CitedText text={point.text} targets={pointSourceTargets(`rp-${point.id}`, point.sources)} /></p>
+              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} anchorScope={`rp-${point.id}`} />
             </li>
           ))}
         </ul>

@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { cutQuoteAtWordEdge, type WebOtherPage, type WebResearched, type WebSearchStatus, type WebSource } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { quotedPassageLink, sourceItemId } from "@/lib/v4/sourceCodes";
 import type { V4WebNote } from "@/lib/v4/types";
 
 /*
@@ -118,16 +119,18 @@ function Explanation(props: Readonly<{ page: PageLike }>) {
 
 /**
  * The link (the page's title, else its site), then "site, date" under it (the design's two lines); a new tab, and no
- * referrer is sent. A source's code (`code`, "S1-22") starts the second line, so a code in a point's words is found here.
+ * referrer is sent. A source's code (`code`, "S1-22") starts the second line, so a code in a point's words is found here. With its quote
+ * (`quote`), the link goes to the quoted words where the browser can (a text fragment); the link text stays the same.
  */
-function PageLine(props: Readonly<{ page: PageLike; date?: string | null; locale: string; code?: string }>) {
+function PageLine(props: Readonly<{ page: PageLike; date?: string | null; locale: string; code?: string; quote?: string }>) {
   const { page } = props;
+  const href = props.quote === undefined ? page.link : quotedPassageLink(page.link, props.quote);
   const title = page.title?.trim() ?? "";
   const dated = props.date !== undefined && props.date !== null;
   return (
     <div className="mp-pMeta m4SourceMeta">
       <p>
-        <a className="link m4Link m4SourceLink" href={page.link} target="_blank" rel="noopener noreferrer nofollow">
+        <a className="link m4Link m4SourceLink" href={href} target="_blank" rel="noopener noreferrer nofollow">
           {title.length > 0 ? title : page.site}
         </a>
       </p>
@@ -144,19 +147,23 @@ function PreviewOnly(props: Readonly<{ page: PageLike; catalog: MessageCatalog }
   return props.page.read_depth === "WHOLE" ? null : <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.previewOnly")}</p>;
 }
 
-/** The sources under one point: reader 1's line, the quote (at most 120 characters), the link, the code the AIs' text cites it by and the site, then marks. */
-export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string }>) {
+/**
+ * The sources under one point: reader 1's line, the quote (at most 120 characters), the link, the code the AIs' text cites it by and the site, then
+ * marks. `anchorScope` (the point's own) gives each item an id the codes in the point's words link to (`sourceItemId`).
+ */
+export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string; anchorScope?: string }>) {
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
     <ul className="mp-pSrcs m4Sources">
       {sources.map((source) => (
-        <li key={source.extract_id} className="mp-pSrc m4Source" data-source-code={source.extract_id}>
+        <li key={source.extract_id} className="mp-pSrc m4Source" data-source-code={source.extract_id}
+          {...(props.anchorScope === undefined ? {} : { id: sourceItemId(props.anchorScope, source.extract_id), tabIndex: -1 })}>
           <Explanation page={source} />
           <blockquote className="mp-pQuote m4SourceQuote" cite={source.link}>
             <p>{cutQuoteAtWordEdge(source.quote)}</p>
           </blockquote>
-          <PageLine page={source} date={source.published_on} locale={props.locale} code={source.extract_id} />
+          <PageLine page={source} date={source.published_on} locale={props.locale} code={source.extract_id} quote={cutQuoteAtWordEdge(source.quote)} />
           <PreviewOnly page={source} catalog={props.catalog} />
           {source.fewer_readers === true ? <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.fewerReaders")}</p> : null}
         </li>
@@ -185,12 +192,12 @@ function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, loc
  * shows each page as V4SourceList does (reader 1's line, the quote, the link). Evidence stays one tap away, so the panel
  * is short enough that the dig button is never far. Nothing when the point has no sources.
  */
-export function V4SourcesFold(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string }>) {
+export function V4SourcesFold(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string; anchorScope?: string }>) {
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
     <PanelFold inline="sm" className="m4SourcesFold" headClassName="m4SourcesFoldLine" head={sourcesLine(sources, props.catalog, props.locale)}>
-      <V4SourceList sources={sources} catalog={props.catalog} locale={props.locale} />
+      <V4SourceList sources={sources} catalog={props.catalog} locale={props.locale} {...(props.anchorScope === undefined ? {} : { anchorScope: props.anchorScope })} />
     </PanelFold>
   );
 }

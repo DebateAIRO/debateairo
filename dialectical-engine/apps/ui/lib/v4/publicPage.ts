@@ -6,6 +6,7 @@ import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digQuestion } from "./askText.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
+import { sourceTargets } from "./sourceCodes.js";
 import { ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
 import { TRUST_WORDS, type DigMode, type DigTarget, type TrustCounts, type V4Path } from "./types.js";
 import type { AskRoom } from "../billing/room.js";
@@ -42,6 +43,17 @@ export type PublicPathView = {
   additions: PublicAddition[];
   digs: PublicDigView[];
 };
+
+/**
+ * The scope of a dig path's Sources list: its dig and its path, so the same code in another dig (each starts again at S1-1), or on another path
+ * of this dig, names another item.
+ */
+export const digSourceScope = (path: Pick<PublicPathView, "digRef" | "ref">): string => `${path.digRef ?? "page"}-${path.ref}`;
+
+/** Each code a dig path's list holds, to its item's id: the codes in its points that link to the list. */
+export function digSourceTargets(path: Pick<PublicPathView, "digRef" | "ref" | "sources">): ReadonlyMap<string, string> {
+  return sourceTargets(digSourceScope(path), path.sources.map((source) => source.extract_id));
+}
 
 /** An allowed dig on a path, with its own paths. */
 export type PublicDigView = { ref: string | null; paths: PublicPathView[] };

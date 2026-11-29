@@ -11,6 +11,8 @@ import type { ReportStage } from "@/lib/v4/reportWriting";
 import { servedRewriteWords } from "@/lib/v4/trust";
 import { levelHref } from "@/lib/v4/storage";
 import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4Point } from "@/lib/v4/types";
+import { pointSourceTargets } from "@/lib/v4/sourceCodes";
+import { CitedText } from "./V4CitedText";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -181,9 +183,9 @@ function DigPoints(props: Readonly<{ points: readonly V4Point[]; served: Readonl
           <li key={point.id} className={`m4PanelPoint m4PanelPoint${point.trust}`}>
             <div className="mp-pt m4PanelPointBody">
               <span className="mp-pChip"><TrustChip kind={TRUST_KIND[point.trust!]}><span className="m4RewritePointWord">{t(catalog, `v4.trust.${point.trust}`)}</span></TrustChip></span>
-              <p className="m4PanelPointText" data-ai-generated="true">{point.text}</p>
+              <p className="m4PanelPointText" data-ai-generated="true"><CitedText text={point.text} targets={pointSourceTargets(`rw-${point.id}`, point.sources)} /></p>
               {/* map-d4 A: a finding's sources folded into one line, as in the panel's own findings. */}
-              <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} />
+              <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={`rw-${point.id}`} />
             </div>
           </li>
         ))}
