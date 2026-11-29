@@ -798,6 +798,7 @@ apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
 apps/ui/components/v4/V4PendingMap.tsx
 apps/ui/components/v4/V4PicksClearedNote.tsx
+apps/ui/components/v4/V4PointAngles.tsx
 apps/ui/components/v4/V4PublicDig.tsx
 apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
@@ -1132,6 +1133,7 @@ apps/ui/lib/v4/useOpenSide.ts
 apps/ui/lib/v4/useParentDigRetry.ts
 apps/ui/lib/v4/usePausedBarJob.ts
 apps/ui/lib/v4/usePicksUndo.ts
+apps/ui/lib/v4/usePointAngles.ts
 apps/ui/lib/v4/useQuestionAddress.ts
 apps/ui/lib/v4/useQuotaMoments.ts
 apps/ui/lib/v4/useReportVersions.ts
@@ -1464,6 +1466,7 @@ packages/judgement/src/engine-repository.ts
 packages/judgement/src/honest-score.ts
 packages/judgement/src/index.ts
 packages/judgement/src/investigation.ts
+packages/judgement/src/panel-path-prompts.ts
 packages/judgement/src/path-root-prompts.ts
 packages/judgement/src/prompts.ts
 packages/judgement/src/public-contribution-prompt.ts
@@ -1612,6 +1615,7 @@ packages/register/src/map-contract-hash.ts
 packages/register/src/mfa-policy.ts
 packages/register/src/model-scorecard-policy.ts
 packages/register/src/outbound-mail-policy.ts
+packages/register/src/panel-scoring-policy.ts
 packages/register/src/password-reset-policy.ts
 packages/register/src/preview-line-up-policy.ts
 packages/register/src/product-role-policy.ts
