@@ -104,13 +104,26 @@ async function key(host: HTMLElement, name: string) {
 }
 
 describe("the Team page before the key is verified", () => {
-  it("has no tabs: one column, every group in it shown as before", async () => {
+  it("has no tabs: one column with the verification alone; the other groups wait, mounted and hidden, for the key", async () => {
+    // A reload with the team cookie still held: the groups' reads succeed, but the page says "Not verified" until the key is touched.
     const host = await page();
     expect(host.querySelector("[role=tablist]")).toBeNull();
     expect(host.querySelectorAll("[role=tabpanel]")).toHaveLength(0);
-    expect(shown(host)).toEqual(["access", "members", "audit", "spending", "buyers", "recovery"]);
+    expect(shown(host)).toEqual(["access"]);
+    expect(host.querySelector<HTMLElement>("[data-team-tab=spending]")!.hidden).toBe(true);
     expect(host.textContent).toContain("Limit body");
-    expect(host.textContent).toContain("Recovery body");
+    await verify(host);
+    expect(host.querySelector("[role=tablist]")).not.toBeNull();
+    expect(shown(host)).toEqual(["access"]);
+    await act(async () => { tab(host, "spending").click(); await settle(); });
+    expect(shown(host)).toEqual(["spending"]);
+  });
+});
+
+describe("the tabs' row on a phone", () => {
+  it("each tab is the box its hidden count words are placed in, so they never widen the page beside the scrolling row", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/60-staff.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(/(^|\})\s*\.sf-tabs a\{[^}]*position:relative/u.test(css)).toBe(true);
   });
 });
 

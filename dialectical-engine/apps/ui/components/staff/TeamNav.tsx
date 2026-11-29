@@ -7,8 +7,10 @@
  * address (`?tab=members`), so a reload or a shared link opens the same one. A group that has something waiting on a
  * staff member says how many on its tab (`data-tab-count` on the group, from what the page has already read).
  *
- * Before the key is verified there are no tabs: the page is the one narrow column it always was, and every `TeamTab`
- * is a plain box in it.
+ * Before the key is verified there are no tabs: the page is the one narrow column it always was, and only the access
+ * tab's box is shown in it (the verification). The other groups stay mounted but hidden until the key is verified: after a
+ * reload with the team cookie still held their reads succeed, and showing them stacked under "Not verified" would say two
+ * things at once.
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -22,6 +24,8 @@ const NAMES: Readonly<Record<string, string>> = {
 };
 /** The address word that keeps the tab, as the home page keeps its own (`/?tab=public`). */
 const PARAM = "tab";
+/** The tab shown before the key is verified: the access panel, which holds the verification itself. */
+const BEFORE_VERIFIED = "access";
 
 type Tabs = Readonly<{ active: boolean; selected: string | null }>;
 const TabsContext = createContext<Tabs>({ active: false, selected: null });
@@ -48,7 +52,7 @@ export function TeamTab({ id, label, children }: { id: string; label?: string; c
   }, []);
   return (
     <div ref={box} className="sf-tab" id={`sf-tab-${id}`} data-team-tab={id} data-team-tab-label={label} inert={empty}
-      role={active ? "tabpanel" : undefined} aria-labelledby={active ? `sf-tab-${id}-tab` : undefined} hidden={active && selected !== id}>
+      role={active ? "tabpanel" : undefined} aria-labelledby={active ? `sf-tab-${id}-tab` : undefined} hidden={active ? selected !== id : id !== BEFORE_VERIFIED}>
       {children}
     </div>
   );
@@ -141,14 +145,23 @@ export function TeamNav({ tabs, catalog, links }: { tabs: TeamTabsState; catalog
     event.preventDefault();
     select(id);
   };
-  // On a phone the tabs are a row that scrolls sideways: the chosen one is brought into the row's view (the row only).
+  // On a phone the tabs are a row that scrolls sideways: the chosen one is brought into the row's view (the row only, never
+  // the page). Measured from the two boxes on screen, so it holds whatever element the tab's offsets are counted from; done
+  // again once the page's fonts have loaded, since the tabs' widths change with them.
   useLayoutEffect(() => {
-    const row = list.current;
-    const tab = selected === null ? null : document.getElementById(`sf-tab-${selected}-tab`);
-    if (row === null || tab === null || row.scrollWidth <= row.clientWidth) return;
-    const left = tab.offsetLeft - row.offsetLeft;
-    if (left < row.scrollLeft) row.scrollLeft = left;
-    else if (left + tab.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = left + tab.offsetWidth - row.clientWidth;
+    const reveal = (): void => {
+      const row = list.current;
+      const tab = selected === null ? null : document.getElementById(`sf-tab-${selected}-tab`);
+      if (row === null || tab === null || row.scrollWidth <= row.clientWidth) return;
+      const box = row.getBoundingClientRect();
+      const place = tab.getBoundingClientRect();
+      if (place.left < box.left) row.scrollLeft -= box.left - place.left;
+      else if (place.right > box.right) row.scrollLeft += place.right - box.right;
+    };
+    reveal();
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) reveal(); });
+    return () => { live = false; };
   }, [selected, listed]);
   // Focus left inside a panel that has just closed (the key verified while the address named another tab, or a tab
   // gone with the access that showed it) goes to the open tab, so the keyboard is never stranded on nothing.
