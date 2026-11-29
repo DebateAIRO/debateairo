@@ -269,7 +269,7 @@
 /* the updated answer on the slab is whole paragraphs: the first part in the slab's own ink (the kit's .lead would give it the
    page's grey, unreadable on the dark slab), the later parts in the slab's second ink, never louder than the first */
 .pd-ans .lead:not(.t2){color:var(--slab-ink)}
-/* a dig path's sources: as many columns of cards as the well has room for, at least 240px each */
-.cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
+/* a dig path's sources: as many columns of cards as the well has room for, at least 280px each */
+.cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
 /* on a phone the card's arrow says it opens elsewhere; the words stay in the link's name for screen readers */
 @media (max-width:759px){.pd-srcTop .cardMore{display:none}}

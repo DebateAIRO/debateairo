@@ -47,8 +47,8 @@ describe("the updated answer on the slab", () => {
 });
 
 describe("a dig path's sources", () => {
-  it("take as many columns as the well has room for, at least 240px each", () => {
-    expect(publicSheet).toContain(".cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}");
+  it("take as many columns as the well has room for, at least 280px each", () => {
+    expect(publicSheet).toContain(".cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}");
   });
 
   it("on a phone the card's \"Opens in a new tab\" words are not drawn (the link's own name keeps them)", () => {
