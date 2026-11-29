@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import {
   assertHostedCostEnvelopesSealed,
+  readPanelScoringPolicy,
   readSealedPreviewLineUp,
   readSettingsVersionFacts,
   readStoryPolicyFromRegister,
@@ -15,6 +16,7 @@ import {
   settingsSeatableModels,
   settingsVersionKindRefusal,
   settingsVersionLineUp,
+  type PanelScoringPolicyState,
   type SealedPreviewLineUp,
   type SettingsCallBound,
   type SettingsCheckReport,
@@ -88,6 +90,8 @@ export type RunnerCheckReaders = Readonly<{
   readCallBounds: (pool: Pool, version: number) => Promise<readonly SettingsCallBound[]>;
   contractHashRefusals: (pool: Pick<Pool, "query">, version: number) => Promise<readonly string[]>;
   readVersionFacts: (pool: Pick<Pool, "query">, version: number) => Promise<SettingsVersionFacts | null>;
+  /** How the version's panel scores the arguments (`readPanelScoringPolicy`); absent: the step reads nothing. */
+  readPanelScoring?: (pool: Pick<Pool, "query">, version: number) => Promise<PanelScoringPolicyState>;
 }>;
 
 /** The four role refs one version names: the synthesis pair (runner policy), and the story pair when it seals story rows. */
@@ -129,8 +133,19 @@ export const RUNNER_CHECK_READERS: RunnerCheckReaders = Object.freeze({
   readLineUp: readSealedPreviewLineUp,
   readCallBounds: readRunnerCallBounds,
   contractHashRefusals: declaredContractHashRefusals,
-  readVersionFacts: readSettingsVersionFacts
+  readVersionFacts: readSettingsVersionFacts,
+  readPanelScoring: readPanelScoringPolicy
 });
+
+/**
+ * Grouped panel scoring (PER_PATH) cannot be switched on yet: its prompts are drafts in no seal (packages/judgement
+ * panel-path-prompts.ts), and this runner does not ask them. A version whose panelScoringPolicy row names PER_PATH is
+ * refused here, so it is never activated; PER_ARGUMENT, or no row, is today's panel.
+ */
+export const PANEL_SCORING_PER_PATH_NOT_READY = "SETTINGS_PANEL_SCORING_PER_PATH_NOT_READY" as const;
+export function panelScoringRefusals(state: PanelScoringPolicyState): readonly string[] {
+  return state.mode === "PER_PATH" ? [PANEL_SCORING_PER_PATH_NOT_READY] : [];
+}
 
 /**
  * The runner half's steps, in order; SA10 (addition D19-D20) added the line-up, target, socket, thinking-level and
@@ -206,6 +221,12 @@ export function runnerSettingsCheckSteps(input: Readonly<{
     {
       name: "contract-hashes-declared",
       run: async () => (checkable ? readers.contractHashRefusals(pool, version) : [])
+    },
+    {
+      // How the panel scores: PER_PATH waits for its sealed prompts and the runner's own use of them.
+      name: "panel-scoring",
+      run: async () => (checkable && readers.readPanelScoring !== undefined
+        ? panelScoringRefusals(await readers.readPanelScoring(pool, version)) : [])
     },
     {
       // Addition D14: the version's line-up exists (its row, or the env's old forms); else the boot's own refusal.
