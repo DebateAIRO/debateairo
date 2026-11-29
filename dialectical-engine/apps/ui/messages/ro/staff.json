@@ -466,5 +466,9 @@
   "staff.publicReports.dismissed": "Respinsă.",
   "staff.publicReports.done": "Gata. Este în jurnal.",
   "staff.publicReports.failed": "Nu a mers. Nu s-a schimbat nimic.",
-  "staff.publicReview.longHidden": "Ascunsă de peste 6 luni. Textul nu se șterge până nu îl corectați sau eliminați, deci decideți: o puneți înapoi sau scoateți părți din ea."
+  "staff.publicReview.longHidden": "Ascunsă de peste 6 luni. Textul nu se șterge până nu îl corectați sau eliminați, deci decideți: o puneți înapoi sau scoateți părți din ea.",
+  "staff.tabs.spending": "Spending limits",
+  "staff.tabs.recovery": "Account recovery",
+  "staff.tabs.public": "Public debates",
+  "staff.tabs.waiting": "{count} waiting"
 }

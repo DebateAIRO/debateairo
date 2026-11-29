@@ -114,13 +114,14 @@ export function AskBox({ line, keyLine, confirm, cancel, onConfirm, onCancel, co
 /**
  * A group of the page: its tile (what kind of group it is right now), its name, what it is for, the actions that belong to
  * the whole group, then its panels. kind "ask" while something waits on a staff member there, "tell" where it reports.
+ * `count` is how many things wait on a staff member there; the page's tabs show it on the group's tab.
  */
-export function Tray({ id, title, hint, fact, icon, kind = "", acts, children, busy, attrs = {} }: {
+export function Tray({ id, title, hint, fact, icon, kind = "", acts, children, busy, count, attrs = {} }: {
   id: string; title: ReactNode; hint?: ReactNode; fact?: ReactNode; icon: IconName; kind?: TileKind; acts?: ReactNode; children: ReactNode; busy?: boolean;
-  attrs?: Record<`data-${string}`, string | undefined>;
+  count?: number; attrs?: Record<`data-${string}`, string | undefined>;
 }): JSX.Element {
   return (
-    <section className="tray" id={`sf-${id}`} aria-labelledby={`sf-${id}-t`} aria-busy={busy} data-nav-section={id} {...attrs}>
+    <section className="tray" id={`sf-${id}`} aria-labelledby={`sf-${id}-t`} aria-busy={busy} data-nav-section={id} data-tab-count={count === undefined ? undefined : String(count)} {...attrs}>
       <div className="sf-top">
         <Hd icon={icon} kind={kind} lead>
           <div className="stack g4">

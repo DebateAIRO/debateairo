@@ -6,25 +6,31 @@ import { PreviewBuyersPanel } from "../../../components/PreviewBuyersPanel";
 import { RecoveryPermitsPanel } from "../../../components/RecoveryPermitsPanel";
 import { PublicReviewPanel } from "../../../components/PublicReviewPanel";
 import { staffWords } from "../../../components/staff/staffWords";
+import { TeamTab } from "../../../components/staff/TeamNav";
 import { isLocale, LOCALE_COOKIE } from "../../../lib/i18n/locales";
 import staffEnglish from "../../../messages/en/staff.json";
 import staffRomanian from "../../../messages/ro/staff.json";
 import miscEnglish from "../../../messages/en/misc.json";
 import miscRomanian from "../../../messages/ro/misc.json";
 /*
- * The Team page (60-staff.js): its title, then "On this page" beside the groups, in the design's order. The access panel
- * draws the title, the verification and its own groups (your access, members, audit); the others follow it in its column.
- * Each of those draws nothing unless the server lets this account read it.
+ * The Team page (60-staff.js): its title, then the tabs beside the groups, one tab shown at a time. The access panel
+ * draws the title, the verification, the tabs and its own tabs (your access, members, audit); the tabs below follow its
+ * own, in this order. Each group draws nothing unless the server lets this account read it, and a tab is listed only
+ * while what it holds draws something.
+ *
+ * ADDING A SECTION: one line below, `<TeamTab id="..." label={...}><ItsPanel locale={locale} catalog={catalog}/></TeamTab>`.
+ * The id is the tab's address (`/admin/team?tab=<id>`); the label is the tab's name, read from the catalogue here (the
+ * tabs already here are named in components/staff/TeamNav.tsx). Its place in the list is its place here. A group in it
+ * drawn with `Tray` may pass `count` to show on the tab how many things wait there.
  */
 export default async function TeamPage() {
     const requested = (await cookies()).get(LOCALE_COOKIE)?.value;
     const locale = isLocale(requested) ? requested : "en";
     const catalog = { ...(locale === "ro" ? staffRomanian : staffEnglish), ...staffWords(locale === "ro" ? miscRomanian : miscEnglish) };
     return <StaffAccessPanel locale={locale} catalog={catalog}>
-      <TeamLimitPanel locale={locale} catalog={catalog}/>
-      <TeamAllowancePanel locale={locale} catalog={catalog}/>
-      <PreviewBuyersPanel locale={locale} catalog={catalog}/>
-      <RecoveryPermitsPanel locale={locale} catalog={catalog}/>
-      <PublicReviewPanel catalog={catalog}/>
+      <TeamTab id="spending"><TeamLimitPanel locale={locale} catalog={catalog}/><TeamAllowancePanel locale={locale} catalog={catalog}/></TeamTab>
+      <TeamTab id="buyers"><PreviewBuyersPanel locale={locale} catalog={catalog}/></TeamTab>
+      <TeamTab id="recovery"><RecoveryPermitsPanel locale={locale} catalog={catalog}/></TeamTab>
+      <TeamTab id="public"><PublicReviewPanel catalog={catalog}/></TeamTab>
     </StaffAccessPanel>;
 }

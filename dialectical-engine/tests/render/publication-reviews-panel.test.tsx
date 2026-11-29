@@ -107,8 +107,10 @@ describe("publication reviews staff surface", () => {
         : ["PUBLICATION_REVIEW"];
       const host = await mount(createElement(StaffAccessPanel, { client: accessClient(capabilities) }));
       await click(button(host, enStaff["staff.elevate"]));
-      expect(host.querySelector('a[href="/admin/reviews"]')?.textContent).toBe("Publication reviews");
-      expect(host.querySelector('a[href="/admin/reviews"]')?.closest("#sf-access")).not.toBeNull();
+      const links = [...host.querySelectorAll('a[href="/admin/reviews"]')];
+      // In the access card, as before, and listed under the tabs too, beside every tab.
+      expect(links.find((link) => link.closest("#sf-access") !== null)?.textContent).toBe("Publication reviews");
+      expect(links.find((link) => link.closest(".sf-nav") !== null)?.textContent).toBe("Publication reviews");
     }
   });
 
