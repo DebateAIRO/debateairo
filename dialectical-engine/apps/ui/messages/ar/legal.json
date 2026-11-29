@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "يحتفظ برابط التصدير المرسل بالبريد الإلكتروني في علامة التبويب هذه لتسجيل الدخول وإعادة المحاولة.",
   "legal.cookies.exportLinkOutcome.purpose": "يتذكر رسالة رابط التنزيل التي تُعرض في علامة التبويب هذه.",
   "legal.cookies.exportPending.life": "حتى إغلاق علامة التبويب أو تسجيل الخروج أو فتح رابط جديد أو أول تنزيل ناجح أو ظهور نتيجة رابط غير صالح أو حساب مختلف",
-  "legal.cookies.exportLinkOutcome.life": "حتى إغلاق علامة التبويب أو تسجيل الخروج أو فتح رابط جديد"
+  "legal.cookies.exportLinkOutcome.life": "حتى إغلاق علامة التبويب أو تسجيل الخروج أو فتح رابط جديد",
+  "legal.contact.lead": "يقرأ شخصٌ من فريقنا كل رسالة بريد إلكتروني، ونردّ باللغتين الرومانية والإنجليزية.",
+  "legal.contact.ways": "طرق التواصل معنا",
+  "legal.contact.email": "راسلنا بالبريد الإلكتروني",
+  "legal.contact.emailMore": "اكتب رسالة بريد إلكتروني",
+  "legal.contact.call": "اتصل بنا",
+  "legal.contact.callFor": "عندما تفضّل أن تتحدث إلينا مباشرة.",
+  "legal.contact.callMore": "اتصل",
+  "legal.contact.assistant": "اسأل المساعد",
+  "legal.contact.assistantWhere": "في صفحة المساعدة",
+  "legal.contact.assistantFor": "يجيب مساعد الذكاء الاصطناعي لدينا استنادًا إلى صفحات المساعدة، ويذكر مصدره.",
+  "legal.contact.assistantMore": "افتح المساعدة",
+  "legal.contact.boxes": "اكتب إلى العنوان المناسب",
+  "legal.contact.authorities": "السلطات العامة",
+  "legal.contact.company": "الشركة",
+  "legal.contact.legalNotice": "اقرأ المعلومات القانونية"
 }

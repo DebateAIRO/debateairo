@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Nhà cung cấp mô hình",
   "chrome.legal.health": "Quyền riêng tư dữ liệu sức khỏe (Hoa Kỳ)",
   "chrome.footer.label": "Chân trang",
-  "chrome.footer.office": "Registered office: {office}",
-  "chrome.footer.codes": "CUI {cui} · Số đăng ký thương mại {register}",
-  "chrome.footer.phone": "Phone:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "Sản phẩm",
   "chrome.footer.home": "Trang chủ",
   "chrome.footer.cookiePreferences": "Các cookie chúng tôi lưu",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Tổng cộng",
   "v4.header.quotaDetails": "Phần hạn mức bạn đã dùng, theo từng khoảng thời gian",
   "chrome.lightOrDarkToDark": "Sáng hoặc tối: chuyển sang tối",
-  "chrome.lightOrDarkToLight": "Sáng hoặc tối: chuyển sang sáng"
+  "chrome.lightOrDarkToLight": "Sáng hoặc tối: chuyển sang sáng",
+  "chrome.footer.contact": "Liên hệ"
 }

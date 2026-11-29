@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Доставчици на модели",
   "chrome.legal.health": "Поверителност на здравните данни (САЩ)",
   "chrome.footer.label": "Долен колонтитул на сайта",
-  "chrome.footer.office": "Седалище: {office}",
-  "chrome.footer.codes": "CUI {cui} · Рег. № в Търговския регистър {register}",
-  "chrome.footer.phone": "Телефон:",
-  "chrome.footer.email": "Имейл:",
   "chrome.footer.product": "Продукт",
   "chrome.footer.home": "Начало",
   "chrome.footer.cookiePreferences": "Бисквитките, които съхраняваме",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Общо",
   "v4.header.quotaDetails": "Използваната от Вас квота по периоди",
   "chrome.lightOrDarkToDark": "Светъл или тъмен режим: превключване към тъмен",
-  "chrome.lightOrDarkToLight": "Светъл или тъмен режим: превключване към светъл"
+  "chrome.lightOrDarkToLight": "Светъл или тъмен режим: превключване към светъл",
+  "chrome.footer.contact": "Контакти"
 }

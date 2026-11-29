@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Modelaanbieders",
   "chrome.legal.health": "Gezondheidsgegevens (VS)",
   "chrome.footer.label": "Voettekst van de website",
-  "chrome.footer.office": "Statutaire zetel: {office}",
-  "chrome.footer.codes": "CUI {cui} · Handelsregisternr. {register}",
-  "chrome.footer.phone": "Phone:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "Product",
   "chrome.footer.home": "Startpagina",
   "chrome.footer.cookiePreferences": "Cookies die we opslaan",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "In totaal",
   "v4.header.quotaDetails": "Uw gebruikte quotum, per periode",
   "chrome.lightOrDarkToDark": "Licht of donker: schakel naar donker",
-  "chrome.lightOrDarkToLight": "Licht of donker: schakel naar licht"
+  "chrome.lightOrDarkToLight": "Licht of donker: schakel naar licht",
+  "chrome.footer.contact": "Contact"
 }

@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Modeļu pakalpojumu sniedzēji",
   "chrome.legal.health": "ASV veselības datu privātums",
   "chrome.footer.label": "Vietnes kājene",
-  "chrome.footer.office": "Juridiskā adrese: {office}",
-  "chrome.footer.codes": "CUI {cui} · Komercreģistra Nr. {register}",
-  "chrome.footer.phone": "Tālrunis:",
-  "chrome.footer.email": "E-pasts:",
   "chrome.footer.product": "Produkts",
   "chrome.footer.home": "Sākums",
   "chrome.footer.cookiePreferences": "Mūsu glabātās sīkdatnes",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Kopā",
   "v4.header.quotaDetails": "Izmantotā kvota pa periodiem",
   "chrome.lightOrDarkToDark": "Gaišs vai tumšs: pārslēgt uz tumšu",
-  "chrome.lightOrDarkToLight": "Gaišs vai tumšs: pārslēgt uz gaišu"
+  "chrome.lightOrDarkToLight": "Gaišs vai tumšs: pārslēgt uz gaišu",
+  "chrome.footer.contact": "Kontakti"
 }

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Sparar exportlänken från e-postmeddelandet i den här fliken för inloggning och nya försök.",
   "legal.cookies.exportLinkOutcome.purpose": "Minns vilket meddelande om nedladdningslänken som ska visas i den här fliken.",
   "legal.cookies.exportPending.life": "Tills fliken stängs, du loggar ut, en ny länk öppnas, den första nedladdningen lyckas eller länken bedöms ogiltig eller tillhör fel konto",
-  "legal.cookies.exportLinkOutcome.life": "Tills fliken stängs, du loggar ut eller en ny länk öppnas"
+  "legal.cookies.exportLinkOutcome.life": "Tills fliken stängs, du loggar ut eller en ny länk öppnas",
+  "legal.contact.lead": "En människa läser varje mejl, och vi svarar på rumänska och engelska.",
+  "legal.contact.ways": "Sätt att nå oss",
+  "legal.contact.email": "Mejla oss",
+  "legal.contact.emailMore": "Skriv ett mejl",
+  "legal.contact.call": "Ring oss",
+  "legal.contact.callFor": "När du hellre vill prata igenom det.",
+  "legal.contact.callMore": "Ring",
+  "legal.contact.assistant": "Fråga assistenten",
+  "legal.contact.assistantWhere": "På sidan Hjälp",
+  "legal.contact.assistantFor": "Vår AI-assistent svarar utifrån hjälpsidorna och anger sin källa.",
+  "legal.contact.assistantMore": "Öppna Hjälp",
+  "legal.contact.boxes": "Skriv till rätt adress",
+  "legal.contact.authorities": "Offentliga myndigheter",
+  "legal.contact.company": "Företaget",
+  "legal.contact.legalNotice": "Läs den juridiska informationen"
 }

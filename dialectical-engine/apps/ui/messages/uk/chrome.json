@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Постачальники моделей",
   "chrome.legal.health": "Конфіденційність даних про здоров’я (США)",
   "chrome.footer.label": "Нижній колонтитул сайту",
-  "chrome.footer.office": "Зареєстрований офіс: {office}",
-  "chrome.footer.codes": "CUI {cui} · № у Торговому реєстрі {register}",
-  "chrome.footer.phone": "Телефон:",
-  "chrome.footer.email": "Електронна пошта:",
   "chrome.footer.product": "Продукт",
   "chrome.footer.home": "Головна",
   "chrome.footer.cookiePreferences": "Файли cookie, які ми зберігаємо",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Загалом",
   "v4.header.quotaDetails": "Використана квота за періодами",
   "chrome.lightOrDarkToDark": "Світла або темна тема: перемкнути на темну",
-  "chrome.lightOrDarkToLight": "Світла або темна тема: перемкнути на світлу"
+  "chrome.lightOrDarkToLight": "Світла або темна тема: перемкнути на світлу",
+  "chrome.footer.contact": "Контакти"
 }

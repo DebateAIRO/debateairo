@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Хранит ссылку на экспорт из письма в этой вкладке для входа и повторной попытки.",
   "legal.cookies.exportLinkOutcome.purpose": "Запоминает, какое сообщение о ссылке на скачивание показывать в этой вкладке.",
   "legal.cookies.exportPending.life": "До закрытия вкладки, выхода, новой ссылки, первого успешного скачивания или результата о недействительной ссылке либо неверной учётной записи",
-  "legal.cookies.exportLinkOutcome.life": "До закрытия вкладки, выхода или новой ссылки"
+  "legal.cookies.exportLinkOutcome.life": "До закрытия вкладки, выхода или новой ссылки",
+  "legal.contact.lead": "Каждое письмо читает человек, а отвечаем мы на румынском и английском.",
+  "legal.contact.ways": "Способы связи",
+  "legal.contact.email": "Напишите нам",
+  "legal.contact.emailMore": "Написать письмо",
+  "legal.contact.call": "Позвоните нам",
+  "legal.contact.callFor": "Когда удобнее всё обсудить по телефону.",
+  "legal.contact.callMore": "Позвонить",
+  "legal.contact.assistant": "Спросите ассистента",
+  "legal.contact.assistantWhere": "На странице «Помощь»",
+  "legal.contact.assistantFor": "Наш ИИ-ассистент отвечает на основе страниц помощи и указывает источник.",
+  "legal.contact.assistantMore": "Открыть раздел «Помощь»",
+  "legal.contact.boxes": "Пишите по нужному адресу",
+  "legal.contact.authorities": "Государственные органы",
+  "legal.contact.company": "Компания",
+  "legal.contact.legalNotice": "Читать информацию о компании"
 }

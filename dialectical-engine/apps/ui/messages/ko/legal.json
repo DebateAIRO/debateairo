@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "로그인하거나 다시 시도할 수 있도록 이메일로 받은 내보내기 링크를 이 탭에 보관합니다.",
   "legal.cookies.exportLinkOutcome.purpose": "이 탭에 표시할 다운로드 링크 메시지를 기억합니다.",
   "legal.cookies.exportPending.life": "탭을 닫거나 로그아웃하거나 새 링크를 열거나 첫 다운로드가 성공하거나 링크가 유효하지 않거나 계정이 다르다는 결과가 나올 때까지",
-  "legal.cookies.exportLinkOutcome.life": "탭을 닫거나 로그아웃하거나 새 링크를 열 때까지"
+  "legal.cookies.exportLinkOutcome.life": "탭을 닫거나 로그아웃하거나 새 링크를 열 때까지",
+  "legal.contact.lead": "모든 이메일은 담당자가 직접 읽으며, 루마니아어와 영어로 답변합니다.",
+  "legal.contact.ways": "연락 방법",
+  "legal.contact.email": "이메일로 문의하기",
+  "legal.contact.emailMore": "이메일 쓰기",
+  "legal.contact.call": "전화로 문의하기",
+  "legal.contact.callFor": "직접 이야기를 나누고 싶을 때.",
+  "legal.contact.callMore": "전화하기",
+  "legal.contact.assistant": "도우미에게 묻기",
+  "legal.contact.assistantWhere": "도움말 페이지에서",
+  "legal.contact.assistantFor": "당사의 AI 도우미는 도움말 페이지를 바탕으로 답변하고 출처를 밝힙니다.",
+  "legal.contact.assistantMore": "도움말 열기",
+  "legal.contact.boxes": "용건에 맞는 주소로 보내 주십시오",
+  "legal.contact.authorities": "공공기관",
+  "legal.contact.company": "회사",
+  "legal.contact.legalNotice": "사업자 정보 읽기"
 }

@@ -54,10 +54,6 @@
   "chrome.legal.providers": "模型提供商",
   "chrome.legal.health": "美国健康数据隐私",
   "chrome.footer.label": "网站页脚",
-  "chrome.footer.office": "Registered office: {office}",
-  "chrome.footer.codes": "CUI {cui} · 商业登记号 {register}",
-  "chrome.footer.phone": "Phone:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "产品",
   "chrome.footer.home": "首页",
   "chrome.footer.cookiePreferences": "我们存储的 Cookie",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "总计",
   "v4.header.quotaDetails": "按时段显示的已用额度",
   "chrome.lightOrDarkToDark": "浅色或深色：切换为深色",
-  "chrome.lightOrDarkToLight": "浅色或深色：切换为浅色"
+  "chrome.lightOrDarkToLight": "浅色或深色：切换为浅色",
+  "chrome.footer.contact": "联系我们"
 }

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Запазва изпратената по имейл връзка за експортиране в този раздел за вход и повторен опит.",
   "legal.cookies.exportLinkOutcome.purpose": "Помни кое съобщение за връзката за изтегляне да се покаже в този раздел.",
   "legal.cookies.exportPending.life": "До затваряне на раздела, излизане, нова връзка, първото успешно изтегляне или резултат за невалидна връзка или друг акаунт",
-  "legal.cookies.exportLinkOutcome.life": "До затваряне на раздела, излизане или нова връзка"
+  "legal.cookies.exportLinkOutcome.life": "До затваряне на раздела, излизане или нова връзка",
+  "legal.contact.lead": "Всеки имейл се чете от човек, а отговаряме на румънски и английски.",
+  "legal.contact.ways": "Начини да се свържете с нас",
+  "legal.contact.email": "Пишете ни по имейл",
+  "legal.contact.emailMore": "Напишете имейл",
+  "legal.contact.call": "Обадете ни се",
+  "legal.contact.callFor": "Когато предпочитате да поговорим.",
+  "legal.contact.callMore": "Обадете се",
+  "legal.contact.assistant": "Попитайте асистента",
+  "legal.contact.assistantWhere": "На страницата Помощ",
+  "legal.contact.assistantFor": "Нашият асистент с ИИ отговаря въз основа на страниците за помощ и посочва източника си.",
+  "legal.contact.assistantMore": "Отворете Помощ",
+  "legal.contact.boxes": "Пишете на правилния адрес",
+  "legal.contact.authorities": "Публични органи",
+  "legal.contact.company": "Дружеството",
+  "legal.contact.legalNotice": "Прочетете информацията за дружеството"
 }

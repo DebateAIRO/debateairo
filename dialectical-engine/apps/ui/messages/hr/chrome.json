@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Pružatelji modela",
   "chrome.legal.health": "Privatnost zdravstvenih podataka (SAD)",
   "chrome.footer.label": "Podnožje stranice",
-  "chrome.footer.office": "Sjedište: {office}",
-  "chrome.footer.codes": "CUI {cui} · Broj u trgovačkom registru {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-pošta:",
   "chrome.footer.product": "Proizvod",
   "chrome.footer.home": "Početna",
   "chrome.footer.cookiePreferences": "Kolačići koje pohranjujemo",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Ukupno",
   "v4.header.quotaDetails": "Vaša iskorištena kvota po razdobljima",
   "chrome.lightOrDarkToDark": "Svijetla ili tamna tema: prebacite na tamnu",
-  "chrome.lightOrDarkToLight": "Svijetla ili tamna tema: prebacite na svijetlu"
+  "chrome.lightOrDarkToLight": "Svijetla ili tamna tema: prebacite na svijetlu",
+  "chrome.footer.contact": "Kontakt"
 }

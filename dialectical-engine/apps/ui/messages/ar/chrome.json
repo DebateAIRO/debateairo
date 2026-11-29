@@ -54,10 +54,6 @@
   "chrome.legal.providers": "مزودو النماذج",
   "chrome.legal.health": "خصوصية البيانات الصحية في الولايات المتحدة",
   "chrome.footer.label": "تذييل الموقع",
-  "chrome.footer.office": "المقر المسجَّل: {office}",
-  "chrome.footer.codes": "CUI {cui} · رقم السجل التجاري {register}",
-  "chrome.footer.phone": "الهاتف:",
-  "chrome.footer.email": "البريد الإلكتروني:",
   "chrome.footer.product": "المنتج",
   "chrome.footer.home": "الرئيسية",
   "chrome.footer.cookiePreferences": "ملفات تعريف الارتباط التي نخزّنها",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "الإجمالي",
   "v4.header.quotaDetails": "المستخدم من حصتك، حسب الفترة",
   "chrome.lightOrDarkToDark": "فاتح أو داكن: التبديل إلى الداكن",
-  "chrome.lightOrDarkToLight": "فاتح أو داكن: التبديل إلى الفاتح"
+  "chrome.lightOrDarkToLight": "فاتح أو داكن: التبديل إلى الفاتح",
+  "chrome.footer.contact": "تواصل معنا"
 }

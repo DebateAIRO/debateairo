@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Πάροχοι μοντέλων",
   "chrome.legal.health": "Απόρρητο δεδομένων υγείας (ΗΠΑ)",
   "chrome.footer.label": "Υποσέλιδο ιστοτόπου",
-  "chrome.footer.office": "Έδρα: {office}",
-  "chrome.footer.codes": "CUI {cui} · Αρ. Εμπορικού Μητρώου {register}",
-  "chrome.footer.phone": "Τηλέφωνο:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "Προϊόν",
   "chrome.footer.home": "Αρχική",
   "chrome.footer.cookiePreferences": "Τα cookies που αποθηκεύουμε",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Συνολικά",
   "v4.header.quotaDetails": "Χρήση της ποσόστωσής σας, ανά περίοδο",
   "chrome.lightOrDarkToDark": "Φωτεινό ή σκοτεινό: αλλαγή σε σκοτεινό",
-  "chrome.lightOrDarkToLight": "Φωτεινό ή σκοτεινό: αλλαγή σε φωτεινό"
+  "chrome.lightOrDarkToLight": "Φωτεινό ή σκοτεινό: αλλαγή σε φωτεινό",
+  "chrome.footer.contact": "Επικοινωνία"
 }
