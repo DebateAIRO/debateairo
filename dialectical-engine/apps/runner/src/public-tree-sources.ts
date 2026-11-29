@@ -147,6 +147,11 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   });
 }
 
+/** The dossier a public report's writer reads: the copy, its newest report as the earlier one, and the reading level the debate was asked at (none on a copy kept without it). */
+export function publicReportDossierOf(material: PublicMaterial): DossierInput {
+  return dossierFromMaterial(material, { earlier: material.earlier_report, readingLevel: material.reading_level ?? null });
+}
+
 /**
  * The debate's language as the copy names it ("ro", or "sr-Latn"), as the lock every writer of the debate's private copy is told, so a
  * public report or a public dig's update is written and checked in it. Null when the copy names none or a tag no lock is made from.

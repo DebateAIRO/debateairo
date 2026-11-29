@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PublicDebateSchema, PublicDigSourceSchema, WEB_CONTRACT_LIMITS, type PublicDebate, type PublicDigSource, type WebSource } from "@debateai/contract";
+import { PublicDebateSchema, PublicDigSourceSchema, PublicMaterialSchema, WEB_CONTRACT_LIMITS, type PublicDebate, type PublicDigSource, type WebSource } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { mergedPublicDebate, pathCopyOf, publicMaterialOf } from "../../apps/api/src/public-tree.js";
@@ -7,7 +7,7 @@ import { digsInTreeOrder, dossierRefsOf } from "../../apps/runner/src/investigat
 import { publicPointsOf, publicSourcesOf } from "../../apps/runner/src/path-climb.js";
 import type { PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
 import { citedCodesOf, publicDigSourcesOf } from "../../apps/runner/src/public-dig-sources.js";
-import { dossierFromMaterial } from "../../apps/runner/src/public-tree-sources.js";
+import { dossierFromMaterial, publicReportDossierOf } from "../../apps/runner/src/public-tree-sources.js";
 import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -163,6 +163,19 @@ describe("the page, a later dig and the report", () => {
       .toEqual([[["f2000000-0000-4000-8000-0000000000a1:1:2", "S1-1", "first.example.org", "https://first.example.org/page"]],
         [["f2000000-0000-4000-8000-0000000000a2:1:2", "S1-1", "second.example.org", "https://second.example.org/page"]]]);
     for (const dig of material.digs) expect(dig.paths[0]!.points.map((point) => point.id)).toContain(dig.paths[0]!.extracts[0]!.point_id);
+  });
+
+  it("the public report's writer is told the reading level the debate was asked at; a page or a kept copy without one tells it none", () => {
+    const now = new Date("2026-11-22T00:00:00.000Z");
+    const material = publicMaterialOf({ ...pageWithTwoDigs(), reading_level: "expert" }, { now });
+    expect(material.reading_level).toBe("expert");
+    expect(publicReportDossierOf(material).question.readingLevel).toBe("expert");
+    const { reading_level: _level, ...pageWithout } = pageWithTwoDigs();
+    const without = publicMaterialOf(pageWithout, { now });
+    expect("reading_level" in without).toBe(false);
+    expect(publicReportDossierOf(without).question.readingLevel).toBeNull();
+    // A copy kept before the level was carried still parses.
+    expect(PublicMaterialSchema.parse(JSON.parse(JSON.stringify(without)))).toEqual(without);
   });
 
   it("the report reads the digs' sources beside the first debate's: each dig's source is listed, as the page's own", () => {

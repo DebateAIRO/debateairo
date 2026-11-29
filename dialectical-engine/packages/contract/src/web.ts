@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
 import { STORY_RUNAWAY_LIMITS, StoryFateSchema } from "./story.js";
@@ -1151,7 +1152,9 @@ export const PublicMaterialSchema = z.object({
   paths: z.array(PublicMaterialPathSchema),
   digs: z.array(PublicMaterialDigSchema),
   /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
-  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable()
+  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
+  /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
+  reading_level: z.enum(READING_LEVELS).optional()
 }).strict();
 export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
 export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;

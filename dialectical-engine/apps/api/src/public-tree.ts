@@ -203,7 +203,8 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
   return PublicMaterialSchema.parse({ v: 1, publication_ref: debate.public_ref, as_of: input.now.toISOString(), question: debate.question, language: debate.language ?? null,
     answer: debate.story_short === undefined ? null : { headline: debate.story_short.headline, summary: debate.story_short.summary, change: debate.story_short.change.text, confidence: debate.story_short.confidence },
     main_answer: main === undefined ? null : { version: 1 + contributions.length, segments: main.segments.map((segment) => segment.text) }, paths, digs,
-    earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments } });
+    earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments },
+    ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }) });
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */

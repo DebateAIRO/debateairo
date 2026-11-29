@@ -24,7 +24,7 @@ import { digPathsOf, holdDigPassages, type PathRewriteDig, type PathRewriteRoles
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
-import { dossierFromMaterial, openPublicMaterial, publicPathOf, publicTreePortsOf } from "./public-tree-sources.js";
+import { openPublicMaterial, publicPathOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
 import { replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
 
@@ -341,7 +341,7 @@ export function composePublicReport(input: Readonly<{
         const material = await openPublicMaterial(pool, closing.investigationId);
         if (material === null) return null;
         const row = rows.get(closing.investigationId.toLowerCase());
-        return Object.freeze({ input: dossierFromMaterial(material, { earlier: material.earlier_report }), free: row?.free ?? true, questionLine: material.question });
+        return Object.freeze({ input: publicReportDossierOf(material), free: row?.free ?? true, questionLine: material.question });
       }
     }),
     seal: (carrierRunId: string, reportId: string, content: InvestigationReportContent): Promise<WebSealed> => withRunContentLease(pool, [carrierRunId], async () => {
