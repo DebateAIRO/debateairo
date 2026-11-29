@@ -36,6 +36,12 @@
  *             rate, the longest-answer rate beside chance and the conditional rate (practice-judge-order.ts).
  *             --control also asks the same prompt unchanged (the noise). <out>/judge-order.jsonl, report.json,
  *             report.md. It spends real money (one judge call per vote, two with --control); --dry answers from a script.
+ *  - panel-compare: every panel call of the saved debates under --transcripts (--run keeps one run id) is grouped per path and
+ *             per scoring model and asked again as ONE grouped call (the draft judge.panel.path.* prompts), an argument the
+ *             grouped reply does not score usably asked again with its recorded single prompt; per argument both grades,
+ *             their differences, rank correlation and order changes per path, threshold crossings (--threshold, 0.35 by
+ *             default), calls and tokens each way (practice-panel-compare.ts). <out>/panel-compare.jsonl, report.json,
+ *             report.md. It spends real money (one call per path and model, plus fallbacks); --dry answers from a script.
  *  - report:  builds report.json and report.md again from <out>/openings.jsonl when the folder holds one, else from
  *             <out>/samples.jsonl (sends nothing, needs no gate). With --side-by-side <samples.jsonl> it writes
  *             <out>/side-by-side.html instead (spec 2026-10-12 §4.8).
@@ -91,6 +97,9 @@ import {
 } from "./practice-openings-questions.js";
 import { openingsMaxInFlightDefault, openingsQuestionRotations, runPracticeOpenings } from "./practice-openings.js";
 import { practiceJudgeOrderDryPorts, runPracticeJudgeOrderMode } from "./practice-judge-order.js";
+import {
+  PRACTICE_PANEL_COMPARE_THRESHOLD, practicePanelCompareDryPorts, practicePanelCompareScoring, runPracticePanelCompareMode
+} from "./practice-panel-compare.js";
 import { practiceDebateLanguageFromArgs, practiceLanguageDryPorts, practiceLanguagePolicy, runPracticeLanguageMode } from "./practice-language.js";
 import { parsePracticeCallConcurrency } from "./practice-parallel.js";
 import { practiceDebateQuestion } from "./practice-questions.js";
@@ -162,7 +171,7 @@ export function repositoryRoot(): string {
   }
 }
 
-type Args = Readonly<{ mode: "formats" | "debate" | "openings" | "language" | "report" | "rescore" | "judge-order"; flags: ReadonlyMap<string, string>; switches: ReadonlySet<string> }>;
+type Args = Readonly<{ mode: "formats" | "debate" | "openings" | "language" | "report" | "rescore" | "judge-order" | "panel-compare"; flags: ReadonlyMap<string, string>; switches: ReadonlySet<string> }>;
 
 /**
  * The server plan's inputs for `--register-next` (release-artifacts.mjs native-plan --operation plan): the owner's
@@ -181,6 +190,8 @@ const VALUE_FLAGS = new Set(["--settings", "--register-export", "--gate-status-d
   "--side-by-side", "--questions", "--arms", "--call-concurrency", "--shape-policy", "--depth-mode", "--scrutiny",
   "--answer-length", "--site-language", "--language-choice", "--transcripts", "--length-policy", "--engine-policy",
   "--answer-writer-model", "--storyteller-model", "--line-up",
+  // panel-compare (practice-panel-compare.ts): one run id's transcript, and the grade threshold the report counts crossings of.
+  "--run", "--threshold",
   // V4 start step, Task 91b (practice-start-step.ts): debate mode only.
   ...PRACTICE_START_FLAGS,
   ...REGISTER_NEXT_INPUT_FLAGS]);
@@ -204,6 +215,27 @@ const RESCORE_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "-
 const JUDGE_ORDER_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--settings", "--gate-status-deepinfra",
   "--gate-status-anthropic", "--dry", "--control", "--line-up"]);
 const JUDGE_ORDER_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
+/** The flags panel-compare reads (practice-panel-compare.ts); every other flag is refused there. A dry run reads no settings or gate status. */
+const PANEL_COMPARE_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--run", "--threshold", "--settings", "--gate-status-deepinfra",
+  "--gate-status-anthropic", "--dry", "--line-up"]);
+const PANEL_COMPARE_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
+
+/** panel-compare's grades: each transcript's own scoring, else the start values' (the rescore's start file). */
+function panelCompareScoring(): ReturnType<typeof practicePanelCompareScoring> {
+  let text: string;
+  try { text = readFileSync(PRACTICE_RESCORE_START_POLICY_FILE, "utf8"); } catch { throw new PracticeRefusal("PRACTICE_ENGINE_POLICY_UNREADABLE"); }
+  return practicePanelCompareScoring(text);
+}
+
+/** `--threshold`: a grade in [0, 1]; absent, the hidden-point threshold's start value. */
+function panelCompareThresholdOf(text: string | undefined): number {
+  if (text === undefined) return PRACTICE_PANEL_COMPARE_THRESHOLD;
+  const value = Number(text);
+  if (!/^\d+(\.\d+)?$/u.test(text) || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--threshold (a grade from 0 to 1)");
+  }
+  return value;
+}
 
 /** What the interrupt messages say the report is written from: openings' finished calls, the other modes' samples. */
 export function practiceFinishedUnit(mode: string | undefined): "calls" | "samples" {
@@ -213,8 +245,8 @@ export function practiceFinishedUnit(mode: string | undefined): "calls" | "sampl
 export function parsePracticeArgs(argv: readonly string[]): Args {
   const [mode, ...rest] = argv;
   if (mode !== "formats" && mode !== "debate" && mode !== "openings" && mode !== "language" && mode !== "report" && mode !== "rescore"
-    && mode !== "judge-order") {
-    throw new PracticeRefusal("PRACTICE_MODE_REQUIRED", "formats, debate, openings, language, report, rescore or judge-order");
+    && mode !== "judge-order" && mode !== "panel-compare") {
+    throw new PracticeRefusal("PRACTICE_MODE_REQUIRED", "formats, debate, openings, language, report, rescore, judge-order or panel-compare");
   }
   const flags = new Map<string, string>();
   const switches = new Set<string>();
@@ -296,7 +328,8 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
   const startedAt = new Date();
   const log = options.log ?? ((line: string) => { process.stderr.write(`${line}\n`); });
   let mode = argv[0] === "debate" ? "debate" : argv[0] === "report" ? "report" : argv[0] === "language" ? "language"
-    : argv[0] === "openings" ? "openings" : argv[0] === "rescore" ? "rescore" : argv[0] === "judge-order" ? "judge-order" : "formats";
+    : argv[0] === "openings" ? "openings" : argv[0] === "rescore" ? "rescore" : argv[0] === "judge-order" ? "judge-order"
+      : argv[0] === "panel-compare" ? "panel-compare" : "formats";
   let directory: string | null = null;
   let observer: PracticeGateObserver | null = null;
   // Formats: the samples log, open from just before the first paid call to the end line.
@@ -478,8 +511,9 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     if (args.switches.has("--transcript") && args.mode !== "debate") {
       throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--transcript (debate mode only)");
     }
-    if (args.switches.has("--dry") && args.mode !== "openings" && args.mode !== "language" && args.mode !== "judge-order") {
-      throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--dry (openings, language or judge-order mode only)");
+    if (args.switches.has("--dry") && args.mode !== "openings" && args.mode !== "language" && args.mode !== "judge-order"
+      && args.mode !== "panel-compare") {
+      throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--dry (openings, language, judge-order or panel-compare mode only)");
     }
     // Debate shape (spec 2026-10-12 §5): the four debate-only flags, read and checked here, before any socket, settings
     // file or gate is touched; a policy file that does not pass the register's own check never starts a paid run.
@@ -524,6 +558,18 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         if (dryRun && JUDGE_ORDER_REAL_RUN_ONLY.has(flag)) throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${flag} (not read by judge-order --dry)`);
       }
     }
+    if (args.mode === "panel-compare") {
+      // Only its own flags; with --dry none of the real run's (its value is never repeated).
+      const dryRun = args.switches.has("--dry");
+      for (const flag of [...args.flags.keys(), ...args.switches]) {
+        if (!PANEL_COMPARE_FLAGS.has(flag)) throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${flag} (not read by panel-compare)`);
+        if (dryRun && PANEL_COMPARE_REAL_RUN_ONLY.has(flag)) throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${flag} (not read by panel-compare --dry)`);
+      }
+    }
+    for (const flag of ["--run", "--threshold"]) {
+      if (args.flags.has(flag) && args.mode !== "panel-compare") throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${flag} (panel-compare mode only)`);
+    }
+    const panelCompareThreshold = args.mode === "panel-compare" ? panelCompareThresholdOf(args.flags.get("--threshold")) : PRACTICE_PANEL_COMPARE_THRESHOLD;
     if (args.switches.has("--control") && args.mode !== "judge-order") {
       throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--control (judge-order mode only)");
     }
@@ -637,6 +683,21 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         observer: watched, bound: practiceRunnerPolicy(config).bounds.JUDGE, transcripts: required(args, "--transcripts"),
         control: args.switches.has("--control"), folder, dry: true, startedAt, sleep: async () => undefined, progress: log,
         shouldStop: () => stopRequested }));
+    }
+    if (args.mode === "panel-compare" && args.switches.has("--dry")) {
+      // --dry: the two gate ports come ONLY from the script (practicePanelCompareDryPorts); nothing can reach a gate.
+      const folder = assertOutsideRepository(args.flags.get("--out") ?? defaultReportDirectory(mode, startedAt), repositoryRoot());
+      directory = folder;
+      const watched = new PracticeGateObserver();
+      observer = watched;
+      options.onObserver?.(watched, stop);
+      const config = openingsDryConfig();
+      const dry = practicePanelCompareDryPorts();
+      return finish(await runPracticePanelCompareMode({ config, targets: openingsDryTargets(config),
+        ports: Object.freeze({ deepinfra: watched.wrap("deepinfra", dry.deepinfra), anthropic: watched.wrap("anthropic", dry.anthropic) }),
+        observer: watched, bound: practiceRunnerPolicy(config).bounds.JUDGE, ...panelCompareScoring(),
+        transcripts: required(args, "--transcripts"), runId: args.flags.get("--run") ?? null, threshold: panelCompareThreshold,
+        folder, dry: true, startedAt, sleep: async () => undefined, progress: log, shouldStop: () => stopRequested }));
     }
     directory = assertOutsideRepository(args.flags.get("--out") ?? defaultReportDirectory(mode, startedAt), repositoryRoot());
     const sockets = practiceSocketsFromEnvironment(env);
@@ -781,6 +842,17 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         ports: budgetPorts, observer, bound: practiceRunnerPolicy(lined.previewConfig).bounds.JUDGE,
         transcripts: required(args, "--transcripts"), control: args.switches.has("--control"), folder: directory, dry: false,
         startedAt, ...(options.sleep === undefined ? {} : { sleep: options.sleep }), progress: log, shouldStop: () => stopRequested }));
+    }
+    if (args.mode === "panel-compare") {
+      // Any preview AI may have sat on a panel; each must be enabled at its gate before anything paid is sent.
+      const models = [...lined.previewConfig.premium_model_ids];
+      assertEnabledAtGates(models, before);
+      return finish(await runPracticePanelCompareMode({ config: lined.previewConfig,
+        targets: onePerModel(practiceDeclaredTargets(settings.runner.PROVIDER_DISCOVERY_TARGETS_JSON), models),
+        ports: budgetPorts, observer, bound: practiceRunnerPolicy(lined.previewConfig).bounds.JUDGE, ...panelCompareScoring(),
+        transcripts: required(args, "--transcripts"), runId: args.flags.get("--run") ?? null, threshold: panelCompareThreshold,
+        folder: directory, dry: false, startedAt, ...(options.sleep === undefined ? {} : { sleep: options.sleep }), progress: log,
+        shouldStop: () => stopRequested }));
     }
     if (args.mode === "language") {
       // Question language (P2L): the fast check's model and every preview AI (the planners take turns) must be enabled.
