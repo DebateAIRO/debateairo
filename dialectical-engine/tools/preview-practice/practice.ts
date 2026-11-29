@@ -180,7 +180,7 @@ type Args = Readonly<{ mode: "formats" | "debate" | "openings" | "language" | "r
  * sets this practice's runner only and is never written to any register).
  */
 const REGISTER_NEXT_INPUT_FLAGS = Object.freeze(["--hosted-billing", "--checker", "--deepseek-enabled-on-gate", "--role-rotation",
-  "--register-call-concurrency"]);
+  "--register-call-concurrency", "--register-panel-scoring"]);
 
 /** V4 start step, Task 91f: root's status of the web-search gate, read only by a debate that searches (`--start-step premium:N`). */
 const SEARCH_GATE_STATUS_FLAG = "--gate-status-perplexity" as const;
@@ -775,7 +775,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       hostedBilling: args.flags.get("--hosted-billing"), checker: args.flags.get("--checker"),
       deepseekEnabledOnGate: args.flags.get("--deepseek-enabled-on-gate"), roleRotation: args.flags.get("--role-rotation"),
       callConcurrency: args.flags.get("--register-call-concurrency"), debateShape: nextShape, lengthGuidance: lengthOverride,
-      engineVersion: engineOverride, lineUp: lineUpOverride
+      engineVersion: engineOverride, lineUp: lineUpOverride, panelScoring: args.flags.get("--register-panel-scoring")
     }) : null;
     // As the server's plan: a hosted preview's next version needs the hosted inputs (HOSTED_BILLING_REQUIRED there).
     if (nextInputs?.kit === "v2" && settings.runner.DEPLOYMENT_MODE === "hosted") {

@@ -25,6 +25,7 @@ import {
   comparingJudgeReplySchema,
   judgeArtifactSchema,
   judgeAssessmentSchema,
+  panelPathReplyShapeSchema,
   nodeReviewArtifactSchema,
   parseStructuredArtifact,
   pointInvestigationContentIssues,
@@ -477,7 +478,12 @@ function reviewEdgeCountOf(content: string, edges: ReviewEdgeKnowledge): number 
 function structuredReadingOf(callSiteKey: string, content: string, ending: ModelReplyFacts | undefined, edgeKnowledge: ReviewEdgeKnowledge) {
   switch (callFamilyOf(callSiteKey)) {
     case "JUDGE": return parseStructuredArtifact(content, judgeArtifactSchema, ending, JUDGE_ARTIFACT_READING);
-    case "PANEL": return parseStructuredArtifact(content, judgeAssessmentSchema, ending, JUDGE_ARTIFACT_READING);
+    case "PANEL":
+      // A grouped call (PANEL:path:...) is accepted on its shape; each entry is the runner's to read, and an entry it cannot
+      // use is asked again alone under its own PANEL key, which is checked here like any other.
+      return isPanelPathKey(callSiteKey)
+        ? parseStructuredArtifact(content, panelPathReplyShapeSchema, ending, JUDGE_ARTIFACT_READING)
+        : parseStructuredArtifact(content, judgeAssessmentSchema, ending, JUDGE_ARTIFACT_READING);
     case "REVIEW": {
       const edges = reviewEdgeCountOf(content, edgeKnowledge);
       return edges === null
@@ -487,6 +493,9 @@ function structuredReadingOf(callSiteKey: string, content: string, ending: Model
     default: return null;
   }
 }
+
+/** A grouped panel call (panelScoringPolicy PER_PATH): several arguments of one path's round scored in one reply. */
+export const isPanelPathKey = (callSiteKey: string): boolean => callSiteKey.startsWith("PANEL:path:");
 
 /** R2 (E12): an author's or a grader's accepted reply, read again exactly as its step read it. */
 export type PracticeJudgeReading = Readonly<{ statement: string | null; assessment: JudgeAssessment }>;
@@ -504,7 +513,7 @@ export function practiceJudgeReadingOf(callSiteKey: string, content: string, fin
     const { statement, steelman, critic, evidence, context, fallacy } = read.value;
     return Object.freeze({ statement, assessment: Object.freeze({ steelman, critic, evidence, context, fallacy }) });
   }
-  if (family === "PANEL") {
+  if (family === "PANEL" && !isPanelPathKey(callSiteKey)) {
     const read = parseStructuredArtifact(content, judgeAssessmentSchema, ending, JUDGE_ARTIFACT_READING);
     return read.kind === "PARSED" ? Object.freeze({ statement: null, assessment: read.value }) : null;
   }

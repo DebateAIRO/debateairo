@@ -122,7 +122,7 @@ export * from "./prompts.js";
 export * from "./web-prompts.js";
 // V4 start step, Task 46: the path root writer's drafts.
 export * from "./path-root-prompts.js";
-// Grouped panel scoring: one call per scoring model per path (drafts, in no seal).
+// Grouped panel scoring: one call per scoring model per path (sealed by the engine seal).
 export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";
 export * from "./public-contribution-prompt.js";
@@ -1307,7 +1307,7 @@ export class Judge {
 }
 
 /**
- * GROUPED PANEL SCORING (drafts; ./panel-path-prompts.ts says the rules): one scoring model's call over several arguments of
+ * GROUPED PANEL SCORING (sealed by the engine seal; ./panel-path-prompts.ts says the rules): one scoring model's call over several arguments of
  * one path. What it reads is what the single panel call reads, per argument: the question, the statement and, with sources,
  * the passage it cites; the length on a lengthed call; the question's language last. No author, no seat, no other score.
  */
