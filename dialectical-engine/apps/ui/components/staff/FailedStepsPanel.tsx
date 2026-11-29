@@ -1,0 +1,125 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ContractHttpError, type FailedDigStep, type FailedDigStepsPage } from "@debateai/contract";
+import { createFailedStepsClient, type FailedStepsClient } from "../../lib/failedStepsApi.js";
+import { holdsNoStaffSession } from "../../lib/api.js";
+import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
+import type { LocaleCode } from "../../lib/i18n/locales.js";
+import staffEnglish from "../../messages/en/staff.json";
+import { AskBox, Plain, Outcome, Tray } from "./StaffParts";
+
+const K = "staff.failedSteps";
+/** The API's refusals by name, each with its own plain sentence. Anything else is the general one. */
+const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
+  STAFF_ALERT_UNAVAILABLE: `${K}.locked`,
+  DIG_STEP_NOT_FAILED: `${K}.notFailed`,
+  DIG_STEP_NOT_LISTED: `${K}.notFailed`,
+  STAFF_INPUT_INVALID: `${K}.invalid`
+});
+const OUTCOMES: Readonly<Record<string, string>> = Object.freeze({ NO_ATTEMPT_LEFT: `${K}.noAttemptLeft`, NOT_FAILED: `${K}.notFailed`, NOT_FOUND: `${K}.notFailed` });
+type Pending = Readonly<{ dig: string; writerRef: string | null; checkerRef: string | null; choose: boolean }>;
+type Message = Readonly<{ dig: string; text: string; good: boolean }>;
+
+/** What the row says the dig's last step is: ended with no check, standing still, or on the page with a step above it failed. */
+function stateKey(step: FailedDigStep): string {
+  if (step.outcome === "UNAVAILABLE") return `${K}.state.ended`;
+  if (step.outcome === null) return `${K}.state.still`;
+  return `${K}.state.above`;
+}
+
+/**
+ * The Owner's list of public digs whose last step failed (migration 0196): which AI wrote, which checked and which failed, the failure
+ * code, the last failed calls as the ledger keeps them and what the dig was charged, by ids and codes only. "Try again" opens the next
+ * attempt with today's order of AIs; "Try again with…" chooses a writer and/or a checker from the dig's panel (never the same one for
+ * both). The server is the only judge of who the Owner is: any failed read renders nothing at all.
+ */
+export function FailedStepsPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: FailedStepsClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
+  const api = useMemo(() => client ?? createFailedStepsClient(), [client]);
+  const [page, setPage] = useState<FailedDigStepsPage | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [busy, setBusy] = useState(false);
+  const reads = useRef(0);
+  async function load() {
+    const current = ++reads.current;
+    try {
+      const value = await api.read();
+      if (current === reads.current) setPage(value);
+    } catch {
+      if (current === reads.current) setPage(null);
+    }
+  }
+  useEffect(() => {
+    const authorityChanged = (event: Event) => {
+      const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
+      if (capabilities.length === 0) { reads.current++; setPage(null); } else void load();
+    };
+    window.addEventListener("debateai:staff-authority-changed", authorityChanged);
+    if (!holdsNoStaffSession()) void load();
+    return () => { reads.current++; window.removeEventListener("debateai:staff-authority-changed", authorityChanged); api.cancel(); };
+  }, [api]);
+  if (page === null) return null;
+
+  async function go(choice: Pending) {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const opened = await api.retry(choice.dig, { writerRef: choice.writerRef, checkerRef: choice.checkerRef });
+      setPending(null);
+      setMessage(opened.outcome === "OPENED" || opened.outcome === "ALREADY"
+        ? { dig: choice.dig, text: t(catalog, `${K}.opened`, { attempt: String(opened.attempt ?? "") }), good: true }
+        : { dig: choice.dig, text: t(catalog, OUTCOMES[opened.outcome] ?? `${K}.failed`), good: false });
+      await load();
+    } catch (failure) {
+      setPending(null);
+      const key = failure instanceof ContractHttpError && failure.serverCode !== null ? REFUSALS[failure.serverCode] ?? `${K}.failed` : `${K}.failed`;
+      setMessage({ dig: choice.dig, text: t(catalog, key), good: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const when = (at: string | null) => at === null ? "" : formatDate(locale, at, { dateStyle: "medium", timeStyle: "short" });
+  const model = (ref: string | null) => ref ?? t(catalog, `${K}.none`);
+
+  return <Tray id="failed-steps" icon="warn" title={t(catalog, `${K}.title`)} hint={t(catalog, `${K}.hint`)} busy={busy} attrs={{ "data-failed-steps-panel": "" }}>
+    <div className="panel stack g16">
+      {page.steps.length === 0 ? <p className="t2" data-failed-steps-empty>{t(catalog, `${K}.empty`)}</p> : <ul className="rows" data-failed-steps-list>
+        {page.steps.map((step) => {
+          const used = 1 + step.attempts.length;
+          const choosing = pending?.dig === step.dig_run_id ? pending : null;
+          return <li className="stack g8" key={step.dig_run_id} data-failed-step={step.dig_run_id}>
+            <p className="b">{t(catalog, `${K}.dig`, { dig: step.dig_run_id, debate: step.debate_run_id })}</p>
+            <p className="sm t2">{step.pseudonym === null ? t(catalog, `${K}.byGone`) : t(catalog, `${K}.by`, { name: step.pseudonym })}{" · "}{t(catalog, stateKey(step))}{" · "}
+              {t(catalog, `${K}.attempts`, { used: String(used) })}{" · "}{when(step.checked_at ?? step.contributed_at)}</p>
+            <ul className="sm" data-failed-step-levels>
+              {step.levels.map((level) => <li key={level.update_id}>{t(catalog, `${K}.level`, { step: String(level.step), attempt: String(level.attempt), outcome: level.outcome,
+                code: level.failure_code ?? "—", writer: model(level.writer), checker: model(level.checker) })}</li>)}
+              {step.answers.filter((answer) => answer.outcome === "FAILED").map((answer) => <li key={answer.update_id}>{t(catalog, `${K}.answer`, { code: answer.failure_code ?? "—" })}</li>)}
+            </ul>
+            {step.failed_calls.length === 0 ? null : <details><summary className="sm">{t(catalog, `${K}.calls`)}</summary><ul className="sm t2" data-failed-step-calls>
+              {step.failed_calls.map((call, at) => <li key={`${call.call_site_key}-${String(at)}`}>{t(catalog, `${K}.call`, { site: call.call_site_key, model: call.model,
+                outcome: call.outcome, parse: call.parse_status ?? "—", reply: call.reply_ref ?? "—", at: when(call.finished_at) })}</li>)}
+            </ul></details>}
+            <p className="sm t2" data-failed-step-charged>{t(catalog, `${K}.charged`, { charged: Object.entries(step.charged).map(([kind, total]) => `${kind} ${String(total)}`).join(", ") || "0" })}</p>
+            <div className="row g8">
+              <Plain cls="sm" disabled={busy || used >= 3} onClick={() => { setMessage(null); setPending({ dig: step.dig_run_id, writerRef: null, checkerRef: null, choose: false }); }}>{t(catalog, `${K}.retry`)}</Plain>
+              <Plain cls="out sm" disabled={busy || used >= 3 || step.panel.length < 2} onClick={() => { setMessage(null); setPending({ dig: step.dig_run_id, writerRef: step.panel[0] ?? null, checkerRef: step.panel[1] ?? null, choose: true }); }}>{t(catalog, `${K}.retryWith`)}</Plain>
+            </div>
+            {choosing === null ? null : <AskBox attrs={{ "data-failed-step-confirm": step.dig_run_id }} line={t(catalog, `${K}.confirmLine`)} keyLine={t(catalog, `${K}.charge`)}
+              confirm={t(catalog, `${K}.confirm`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy || (choosing.choose && choosing.writerRef === choosing.checkerRef)}
+              onConfirm={() => { void go(choosing); }} onCancel={() => setPending(null)}
+              inner={choosing.choose ? <div className="stack g8">
+                <label className="sm">{t(catalog, `${K}.writer`)}{" "}<select value={choosing.writerRef ?? ""} onChange={(event) => setPending({ ...choosing, writerRef: event.target.value })}>
+                  {step.panel.map((ref) => <option key={ref} value={ref}>{ref}</option>)}</select></label>
+                <label className="sm">{t(catalog, `${K}.checker`)}{" "}<select value={choosing.checkerRef ?? ""} onChange={(event) => setPending({ ...choosing, checkerRef: event.target.value })}>
+                  {step.panel.map((ref) => <option key={ref} value={ref}>{ref}</option>)}</select></label>
+                <p className="help">{t(catalog, `${K}.otherCompany`)}</p>
+              </div> : undefined}/>}
+            {message !== null && message.dig === step.dig_run_id ? <Outcome good={message.good} text={message.text}/> : null}
+          </li>;
+        })}
+      </ul>}
+    </div>
+  </Tray>;
+}

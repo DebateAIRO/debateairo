@@ -5,6 +5,7 @@ import { TeamAllowancePanel } from "../../../components/TeamAllowancePanel";
 import { PreviewBuyersPanel } from "../../../components/PreviewBuyersPanel";
 import { RecoveryPermitsPanel } from "../../../components/RecoveryPermitsPanel";
 import { PublicReviewPanel } from "../../../components/PublicReviewPanel";
+import { FailedStepsPanel } from "../../../components/staff/FailedStepsPanel";
 import { staffWords } from "../../../components/staff/staffWords";
 import { isLocale, LOCALE_COOKIE } from "../../../lib/i18n/locales";
 import staffEnglish from "../../../messages/en/staff.json";
@@ -26,5 +27,6 @@ export default async function TeamPage() {
       <PreviewBuyersPanel locale={locale} catalog={catalog}/>
       <RecoveryPermitsPanel locale={locale} catalog={catalog}/>
       <PublicReviewPanel catalog={catalog}/>
+      <FailedStepsPanel locale={locale} catalog={catalog}/>
     </StaffAccessPanel>;
 }
