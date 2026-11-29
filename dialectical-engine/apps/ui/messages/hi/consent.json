@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "गोपनीयता सूचना",
   "consent.policy.close": "बंद करें",
   "consent.policy.questions": "प्रश्न:",
-  "consent.policy.gateHint": "जारी रखने के लिए नीति के अंत तक नीचे जाएँ।",
-  "consent.policy.gateOpened": "आप अंत तक पहुँच गए हैं। अब आप आगे बढ़ सकते हैं।",
   "consent.policy.acknowledge": "मैंने इसे पढ़ लिया है",
   "consent.preferences.factCount": "21 आइटम, हर एक सेवा के काम करने के लिए ज़रूरी।",
   "consent.preferences.factNothing": "यहाँ कुछ भी वैकल्पिक नहीं है, और किसी और के साथ कुछ भी साझा नहीं किया जाता।",

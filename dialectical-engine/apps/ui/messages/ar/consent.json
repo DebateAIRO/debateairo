@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "إشعار الخصوصية",
   "consent.policy.close": "إغلاق",
   "consent.policy.questions": "للاستفسارات:",
-  "consent.policy.gateHint": "مرّر إلى نهاية السياسة للمتابعة.",
-  "consent.policy.gateOpened": "وصلت إلى النهاية. يمكنك المتابعة الآن.",
   "consent.policy.acknowledge": "قرأت السياسة",
   "consent.preferences.factCount": "21 عنصرًا، كلٌّ منها ضروري لعمل الخدمة.",
   "consent.preferences.factNothing": "لا شيء هنا اختياري، ولا شيء نشاركه مع أي جهة أخرى.",

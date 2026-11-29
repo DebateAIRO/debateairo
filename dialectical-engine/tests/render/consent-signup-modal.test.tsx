@@ -160,12 +160,6 @@ function trackerValue(input: HTMLInputElement): string {
   return tracker === undefined ? "NO-TRACKER" : tracker.getValue();
 }
 
-function scrollRegion(): HTMLElement {
-  const region = document.querySelector<HTMLElement>(".lm-body");
-  expect(region, "missing the policy scroll region").not.toBeNull();
-  return region!;
-}
-
 /** The single control inside the dialog whose own text is exactly `label`. */
 function policyButton(label: string): HTMLButtonElement {
   const open = dialog();
@@ -217,19 +211,6 @@ async function clickElement(element: HTMLElement): Promise<void> {
 }
 
 /**
- * Drive the scroll region to its end and let the gate see it. The region's metrics start at
- * `TOP` (200 of 500 visible, `0 + 200 >= 500 - 8` false), so `I have read it` is disabled on
- * arrival and this is what opens it.
- */
-async function driveScrollToEnd(): Promise<void> {
-  metrics.scrollTop = metrics.scrollHeight - metrics.clientHeight;
-  await act(async () => {
-    scrollRegion().dispatchEvent(new Event("scroll", { bubbles: false }));
-  });
-  await settle();
-}
-
-/**
  * THE ACKNOWLEDGEMENT ROUTE, written out once. It is the ONLY route that ticks
  * `privacy-accepted` after this cluster, so every case that needs a ticked box comes through
  * here — including R17's cases 4 and 5 (V-DECISIONS row V-18). It uses the one button idiom
@@ -238,10 +219,8 @@ async function driveScrollToEnd(): Promise<void> {
 async function acknowledgePolicy(): Promise<void> {
   await clickElement(field("privacy-accepted"));
   expect(dialog(), "the acknowledgement route needs the policy open").not.toBeNull();
-  expect(isLocked(policyButton("I have read it")), "disabled before the end is reached").toBe(true);
-
-  await driveScrollToEnd();
-  expect(isLocked(policyButton("I have read it")), "enabled once the end is reached").toBe(false);
+  // The region is still at its top (`TOP`, end not in view): no scrolling is asked for.
+  expect(isLocked(policyButton("I have read it")), "enabled on arrival, without scrolling").toBe(false);
 
   await clickElement(policyButton("I have read it"));
 
@@ -261,13 +240,12 @@ async function acknowledgeTerms(): Promise<void> {
   expect(dialog()!.getAttribute("aria-labelledby"), "the Terms, not the policy").toBe(
     "terms-modal-title"
   );
-  expect(isLocked(policyButton("I have read it")), "disabled before the end is reached").toBe(true);
-  await driveScrollToEnd();
+  expect(isLocked(policyButton("I have read it")), "enabled on arrival, without scrolling").toBe(false);
   await clickElement(policyButton("I have read it"));
   expect(field("terms-accepted").checked, "acknowledging must tick the terms box").toBe(true);
   expect(dialog(), "acknowledging must close the Terms").toBeNull();
   // Back to the top for whichever document opens next: `acknowledgePolicy` asserts the
-  // gate is closed at mount, and the metrics are shared.
+  // button is enabled with the region at its top, and the metrics are shared.
   metrics.scrollTop = TOP.scrollTop;
 }
 
@@ -700,29 +678,21 @@ describe("sign-up card ↔ privacy policy modal", () => {
       .toBe(false);
   });
 
-  /* The conditional-mount pin (orchestrator ruling 2026-09-07, CODE-REV-S02-C5C6 r1 N7).
-     The card mounts the modal as `{policyOpen && <PrivacyPolicyModal …/>}`, so every open is
-     a FRESH read: the scroll gate resets, the reader starts at the top, and `I have read it`
-     is disabled again until they reach the end. A persistently mounted modal — one that only
-     flips its `open` prop — keeps `reachedEnd` across the close and shows an ENABLED
-     acknowledgement over an unread top-of-policy view. That is the mutant this case catches,
-     and it is the only case in the slice that can. */
-  it("resets the read gate on every reopen, because the policy is mounted per open", async () => {
+  /* No scroll-to-end gate (2026-11-29): the reader may accept the moment the policy pops, on the
+     first open and on every reopen, with the region still at its top. */
+  it("offers an enabled I have read it on every open, without scrolling", async () => {
     await mount();
     await clickElement(field("privacy-accepted"));
-    await driveScrollToEnd();
-    expect(isLocked(policyButton("I have read it")), "enabled at the end of the first read")
-      .toBe(false);
+    expect(isLocked(policyButton("I have read it")), "enabled on the first open").toBe(false);
 
     await clickElement(closeControl());
     expect(dialog(), "the close control must close the policy").toBeNull();
 
-    // A fresh render starts at the top of the policy, so the metrics go back to the top too.
     metrics.scrollTop = TOP.scrollTop;
     await clickElement(field("privacy-accepted"));
 
     expect(dialog(), "the policy must reopen").not.toBeNull();
-    expect(isLocked(policyButton("I have read it")), "disabled again on a fresh read").toBe(true);
+    expect(isLocked(policyButton("I have read it")), "enabled again on reopen").toBe(false);
     expect(field("privacy-accepted").checked, "reopening ticks nothing").toBe(false);
   });
 });

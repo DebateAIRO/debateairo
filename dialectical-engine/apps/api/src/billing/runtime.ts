@@ -153,7 +153,7 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
   // P2-I4 (D5 5h): a refund of a charge paid in another payment system ends DEAD before any call.
   const refunds = new RefundDesk({
     repository, jobs, policy: deps.policy, audit: deps.audit, clock: deps.clock,
-    // N14 (spec §2.12): NETOPIA refunds go to the owner (the port has no `refund` until N-10).
+    // N14 (spec §2.12.3): the port's `refund` (NETOPIA's credit call) sends each refund; the owner's hand is the fallback.
     netopia: { payments: deps.connectors.payments, paymentEnvironment: deps.connectors.paymentEnvironment, jobs }
   });
   outbox.register("PAYMENT_REFUND", refunds.handle);

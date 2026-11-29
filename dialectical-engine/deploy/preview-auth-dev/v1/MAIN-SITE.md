@@ -40,10 +40,11 @@ setting stops that service, and the journal names the setting with a short code.
 - *The release guide* is `deploy/preview-release/v1/README.md`.
 - *The upload folder* is the folder on your Mac at exactly the commit you upload (REV), made in the preparation (1.8).
 - *M1, M2, M8* are mails to the buyer: M1 is the confirmation (with the Terms the account accepted, as a file, when they
-  are the launch texts: 7.8), M2 the receipt, M8 the mail that confirms a withdrawal's refund. *O2_REFUND_DUE*,
-  *O2_WITHDRAWAL* and *O3* are mails to you: O2_REFUND_DUE is a refund you must make in NETOPIA's admin; O2_WITHDRAWAL
-  is a withdrawal whose refund you must settle by hand; O3 is a billing job that failed for good (for example an invoice
-  SmartBill refused).
+  are the launch texts: 7.8), M2 the receipt, M8 the mail that confirms a withdrawal's refund. *O2_REFUND_DUE*, *O2*,
+  *O2_WITHDRAWAL* and *O3* are mails to you. The site sends each refund to NETOPIA by itself; O2_REFUND_DUE comes only
+  when it could not reach NETOPIA for about 15 hours, and asks you to make that refund in NETOPIA's admin. O2 is a
+  refund that NETOPIA refused or whose outcome stayed unknown; O2_WITHDRAWAL is a withdrawal whose refund you must
+  settle by hand; O3 is a billing job that failed for good (for example an invoice SmartBill refused).
 - *A bcrypt hash* is the scrambled form of the site password that Caddy keeps. The password itself is never stored.
 - *A stranger* is a browser that sends no site password and holds no sign-in cookie of this site.
 - *The NETOPIA review window* (5.8) lets strangers read the public pages of dezbatere.ro; everything else keeps the
@@ -170,8 +171,8 @@ These can also hold you up:
   buyer blocks real payments for about 14.6 hours. A payment page that anyone left unfinished blocks them for up to
   24 hours (3.2, 6).
 - ANAF's answer to an invoice or a credit note can take hours. Record it when it comes (7.9).
-- The refund of the first real payment may be recorded only the next day (7.10). Going back to the sandbox (7.11)
-  waits for it and for its credit note.
+- The refund of the first real payment and its credit note can take hours, or a day if NETOPIA cannot be reached
+  (7.10). Going back to the sandbox (7.11) waits for both.
 
 It is fine to end the upload day with the review window open and payments still on NETOPIA's sandbox: that is the
 state 5.8 leaves. Part 7, on its own day, leaves real payments on, behind the site password, with asks for the team
@@ -808,7 +809,7 @@ text on its own (the release guide's section "The legal texts' day", `deploy/pre
 whose current version the live site already carries keeps its day, and a new version takes the upload day, because it
 goes live on the site at DR6. Today the Terms 1.1 and the Privacy Policy 1.2 are on the live site and keep their days,
 24 November 2026 and 25 November 2026; a newer version of either takes the upload day. This upload carries the Terms
-1.2 and the Privacy Policy 1.4, both new versions, which take the upload day. Check both, in the same folder:
+1.3 and the Privacy Policy 1.5, both new versions, which take the upload day. Check both, in the same folder:
 
 ```sh
 grep -Ho 'Version [0-9.]* · Effective [0-9]* [A-Za-z]* 20[0-9]*' apps/ui/legal/en/terms-of-service.md apps/ui/legal/en/privacy-policy.md
@@ -1028,10 +1029,10 @@ text under that step, or the repair map (after step 23), or ask. Never put a `.b
 
 **1. The texts' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version
 the live site already carries must show its live day (in this upload neither text), and a new version must show
-today (in this upload both, the Terms 1.2 and the Privacy Policy 1.4; the release guide's section "The legal texts'
+today (in this upload both, the Terms 1.3 and the Privacy Policy 1.5; the release guide's section "The legal texts'
 day", `deploy/preview-release/v1/README.md`). If a line shows another day, stop before piece 1 and ask. PRECHECK (step
-14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.2, new in this release,
-takes <today>` and `legal day: privacy-policy 1.4, new in this release, takes <today>`. Its `legal-date`
+14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.3, new in this release,
+takes <today>` and `legal day: privacy-policy 1.5, new in this release, takes <today>`. Its `legal-date`
 subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide's
 section says how).
 
@@ -1273,8 +1274,9 @@ the commit with its release key), it names:
 For the Amazon gate, it also says that no Privacy Policy section 14 notice is owed at this upload: Amazon receives
 nothing until Luna is switched on, and only your and the team's accounts exist. Your own test sign-ups (4.3) do not
 count as accounts outside the team; a friend's or NETOPIA's tester's would. If someone outside the team already has an
-account, ask before the yes. Amazon's dated Register row comes with this release, and from DR6 the AI providers page
-lists Amazon while Luna stays off. Before Luna is switched on (the release guide's piece 4), if any account outside the
+account, ask before the yes. Amazon's dated Register row comes with this release, but the AI providers page does not
+list Amazon: Amazon refuses OpenAI's models for the site's AWS account, so the app refuses to seat Amazon's Luna, and
+Luna reaches the site through NanoGPT only (`deploy/preview-gate/v3/README-bedrock.md`, "Not in use now"). Before Luna is switched on (the release guide's piece 4), if any account outside the
 team exists by then, the notice goes out first (by e-mail and in the product, naming Amazon and what it will receive),
 and the Amazon key and Luna wait until the time to object has passed.
 
@@ -1773,12 +1775,17 @@ after the cancel). That is closed enough for real payments: PAY0 and the live st
 below). It ends by itself about 24 hours after its `at` time.
 
 - **Your own sandbox accounts** (the ones from earlier sandbox purchases too): sign in to each and **Cancel** in
-  Settings. Cancel is the quickest way. **Withdraw** (within 14 days of the purchase) also works, but it adds a
-  sandbox refund to make and record.
-- **A refund handed to you** (an O2_REFUND_DUE mail): refund exactly that amount in NETOPIA's **sandbox** admin. If it
-  is not recorded by itself, record it with the script below. Fill in the charge reference and the exact amount from
-  that mail. Run it first without `--confirm` (it only shows what it would record). Then run it again with a space and
-  `--confirm` added right after the amount's closing `'`, before the `||`.
+  Settings. Cancel is the quickest way. **Withdraw** (within 14 days of the purchase) also works: the site then sends
+  the refund to NETOPIA's sandbox by itself and records it, so you have nothing to do unless a mail below comes.
+- **A refund handed to you** (an O2_REFUND_DUE mail): the site could not reach NETOPIA for about 15 hours and stopped
+  trying. Refund exactly that amount in NETOPIA's **sandbox** admin, once. A whole refund is then recorded by itself;
+  if it is not recorded by the next day, or the mail says it is part of a payment, record it with the script below.
+  The same goes for an O2 mail ("A refund could not be completed"): NETOPIA refused the refund, or its outcome stayed
+  unknown. Look at the payment in NETOPIA's sandbox admin first: if it already shows the refund, do not refund again;
+  if not, refund it there. Then record it the same way, with the charge reference and amount from the O2 mail. Fill
+  in the charge reference and the exact amount from that mail. Run it first without `--confirm` (it only shows what
+  it would record). Then run it again with a space and `--confirm` added right after the amount's closing `'`, before
+  the `||`. The command printed in the mail is the same as this script's RUNAPI line; either works.
 
 ```sh
 set -euo pipefail
@@ -5977,7 +5984,9 @@ SmartBill issued nothing, and ask. Then either issue it by hand in SmartBill and
 the cause is fixed, send the job again (INVOICE_REQUEUE). For a credit note's job, write `--kind CREDIT_NOTE` instead
 of `--kind INVOICE`. Fill in `<ref>` with the charge reference the O3 mail names (the long code after the word
 `charge`), and `<SERIES-NUMBER>` with the number SmartBill shows on the invoice you issued by hand, as
-`<series>-<number>`. The command in the O3 mail is written for another server: use these blocks instead.
+`<series>-<number>`. Use these blocks. From the release with refunds by API on, the command in the O3 mail is written
+for this server too (it starts `bash -euo pipefail -c '. /root/preview-archive/main-site/names.sh; RUNAPI`) and does
+the same; an older release wrote it for another server.
 
 ```sh
 set -euo pipefail
@@ -5999,12 +6008,26 @@ exit 0
 
 ### 7.10 The refund
 
-1. In Settings, **Withdraw** (within 14 days). The plan becomes WITHDRAWN, and you get O2_REFUND_DUE with the charge
-   reference, NETOPIA's payment number and the exact amount.
-2. In NETOPIA's **live** admin, refund exactly that amount on that payment, once.
-3. A whole refund is recorded by itself. M8 and the SmartBill credit note (storno) follow, and e-Factura sends the
-   credit note. Record ANAF's answer for the credit note with EFACTURA, as in 7.9.
-4. If the refund is not recorded by the next day, use REFUNDDONE (3.3): first without `--confirm`, then with it.
+**What is proven, and what the first real refund still shows.** The site's refund call was tried in NETOPIA's
+sandbox on 29 November 2026: a whole refund and a refund in two parts were approved, a refund of more than the payment
+still held and a second refund of a payment already given back were refused, and the payment then showed as refunded.
+The same call has not yet run on the live system, so the first real refund is one to watch: do step 2's check, and if
+anything differs from the steps below, stop and ask before refunding by hand.
+
+1. In Settings, **Withdraw** (within 14 days). The plan becomes WITHDRAWN. The site works out the refund (the whole
+   payment, since you used none of the plan's credit: 7.8) and sends it to NETOPIA by itself. You get no mail when it
+   works.
+2. When NETOPIA says yes, the site records the refund, and M8 and the SmartBill credit note (storno) follow, and
+   e-Factura sends the credit note. Check in NETOPIA's **live** admin that the payment shows one refund of exactly the
+   price you paid, and that M8 came. Record ANAF's answer for the credit note with EFACTURA, as in 7.9.
+3. **If O2_REFUND_DUE comes** (about 15 hours later at the most): the site could not reach NETOPIA and has stopped
+   trying. Refund exactly the mail's amount on that payment in NETOPIA's **live** admin, once. A whole refund is then
+   recorded by itself; if it is not recorded by the next day, use REFUNDDONE (3.3): first without `--confirm`, then
+   with it.
+4. **If an O2 mail comes** ("A refund could not be completed"; NETOPIA refused the refund, or its outcome stayed
+   unknown): look at the payment in NETOPIA's **live** admin first. If it already shows the refund, do not refund
+   again; if not, refund exactly the mail's amount there, once. Then record it with REFUNDDONE (3.3), with the charge
+   reference and amount from that mail, if it is not recorded by itself by the next day.
 
 Until the refund is recorded and the credit-note job has ended, the way back (7.11) stays closed by the code.
 

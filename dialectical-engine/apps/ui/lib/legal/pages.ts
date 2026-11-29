@@ -395,7 +395,9 @@ export const ANTHROPIC_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
  * Amazon keeps nothing but the requests its abuse filter flags, for up to 30 days; zero data retention exists only on
  * request, which we have not made. Amazon Web Services, Inc. is certified under the EU–US Data Privacy Framework, and
  * the data processing addendum carries the standard contractual clauses. The wording of the row is the owner's
- * (approved 20 November 2026). Listed when the API's declared targets reach Bedrock's address (company `amazon`).
+ * (approved 20 November 2026). Listed when the API names company `amazon`. Amazon refuses OpenAI's models for our
+ * account, so the API no longer names it for this model and the no-answer list leaves it out
+ * (`COMPANIES_NOT_SERVING_US`); the entry and its words stay for the day Amazon serves the model to us.
  */
 export const AMAZON_BEDROCK_PROVIDER: ProviderRegisterEntry = Object.freeze({
   ...UNCHECKED_CLOUD,
@@ -556,6 +558,15 @@ const REVIEWED_PROVIDER_COMPANIES = Object.freeze([
   ["nanogpt", NANOGPT_PROVIDER]
 ] as const);
 const REVIEWED_COMPANY_KEYS: ReadonlySet<string> = new Set(REVIEWED_PROVIDER_COMPANIES.map(([company]) => company));
+/**
+ * The reviewed companies that serve none of the site's models to our account: Amazon, whose one reviewed model (OpenAI's
+ * GPT-6 Luna) it refuses for the account, so the site reaches that model through NanoGPT only. The website's own copy of
+ * the providers' mark (`notServedToUs` on the model's row in `@debateai/providers`; this bundle does not import that
+ * package, and tests/render/preview-provider-register.test.tsx keeps the two equal). No settings version can seat such a
+ * company's model, so no debate text goes to it: the API leaves it out of its answer, and the no-answer list leaves it
+ * out too. Named by the API, it still gets its checked row.
+ */
+const COMPANIES_NOT_SERVING_US: ReadonlySet<string> = new Set(["amazon"]);
 /** The prefix the API gives a public host no catalogue row knows yet (ruling R20). */
 const HOST_COMPANY_PREFIX = "host:";
 
@@ -584,18 +595,19 @@ function uncheckedCompanyEntry(company: string): ProviderRegisterEntry {
  * not the models, listed automatically"). `companies` is the API's answer (`readAiProviderCompanies`): the
  * companies its declared provider targets reach. Each reviewed company it names gets its checked row, Anthropic
  * then DeepInfra then Amazon then NanoGPT; each other company (`host:<hostname>`) one unchecked row headed by its host
- * name, sorted; the support chat's model always last. No answer (`null`) or an empty list lists the whole reviewed catalogue: a legal
- * page discloses rather than hides. No row names a model, so a model or line-up change never changes the page, and
- * the hosted cloud rows (`MODEL_PROVIDERS`: OpenAI, xAI, Google, the own-servers Qwen) never show, since no
- * declared target reaches them. Perplexity (`PERPLEXITY_PROVIDER`) is always listed, just before the support chat's
- * model, and never twice. Never throws.
+ * name, sorted; the support chat's model always last. No answer (`null`) or an empty list lists the whole reviewed
+ * catalogue but the companies that serve none of the site's models to us (`COMPANIES_NOT_SERVING_US`): a legal page
+ * discloses rather than hides, and no text goes to those. No row names a model, so a model or line-up change never
+ * changes the page, and the hosted cloud rows (`MODEL_PROVIDERS`: OpenAI, xAI, Google, the own-servers Qwen) never
+ * show, since no declared target reaches them. Perplexity (`PERPLEXITY_PROVIDER`) is always listed, just before the
+ * support chat's model, and never twice. Never throws.
  */
 export function providerRegister(companies: readonly string[] | null): readonly ProviderRegisterEntry[] {
   const named = companies === null || companies.length === 0
     ? null
     : new Set(companies.filter((company) => typeof company === "string" && company.length > 0));
   const reviewed = REVIEWED_PROVIDER_COMPANIES
-    .filter(([company]) => named === null || named.size === 0 || named.has(company))
+    .filter(([company]) => named === null || named.size === 0 ? !COMPANIES_NOT_SERVING_US.has(company) : named.has(company))
     .map(([, entry]) => entry);
   const unchecked = named === null ? [] : [...named]
     .filter((company) => !REVIEWED_COMPANY_KEYS.has(company) && company !== PERPLEXITY_PROVIDER.key).sort()
@@ -632,7 +644,9 @@ export type TermsVersion = Readonly<{
  * terms change, the version they replace gets a row that links to its archived English text, by that text's sha256.
  */
 export const TERMS_VERSIONS: readonly TermsVersion[] = Object.freeze([
-  { version: "1.2", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.3", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.2", noteKey: "legal.archive.meta", current: false,
+    href: "/terms/versions/d63614a6fd2fd15bbd86a41054a452139b64459413a89f7f52f0b4787f0ea99a" },
   { version: "1.1", noteKey: "legal.archive.meta", current: false,
     href: "/terms/versions/49412a20009903fb70679a9fe0451fa27dd92aa2643af4566cee6064575ee8c8" },
   { version: "1.0", noteKey: "legal.archive.meta", current: false,

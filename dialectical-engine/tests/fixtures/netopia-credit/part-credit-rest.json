@@ -1,0 +1,13 @@
+{
+  "format": "debateai.netopia-credit-capture.v1",
+  "kind": "part-credit-rest",
+  "environment": "sandbox",
+  "recordedOn": "2026-11-29",
+  "request": {
+    "method": "POST",
+    "path": "/operation/credit",
+    "bodyText": "{\"ntpID\":\"3177713\",\"amount\":6}"
+  },
+  "httpStatus": 200,
+  "bodyText": "{\"error\":{\"code\":\"00\",\"message\":\"[TEST P] Approved\"},\"payment\":{\"amount\":6,\"binding\":{\"expireMonth\":0,\"expireYear\":0},\"currency\":\"RON\",\"instrument\":{\"country\":0},\"ntpID\":\"3177713\",\"operationDate\":\"2026-11-29T16:28:57\",\"options\":{\"bonus\":0,\"installments\":0},\"status\":8}}"
+}

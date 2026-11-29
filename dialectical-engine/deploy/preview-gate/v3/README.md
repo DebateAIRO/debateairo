@@ -107,7 +107,7 @@ gate's GO file; the two caps below are in the caps file.
 | DeepInfra (this gate) | in its GO | in its GO | 10 | this README |
 | Anthropic (Claude Haiku) | in its GO | in its GO | 2 | its own gate: README-anthropic.md |
 | Perplexity (web search, $0.001 a search) | in its GO | in its GO | 10 | its own gate: README-perplexity.md |
-| Amazon Bedrock (GPT-6 Luna) | in its GO | in its GO | 4 | its own gate: README-bedrock.md |
+| Amazon Bedrock (GPT-6 Luna) | in its GO | in its GO | 4 | its own gate, installed but not in use now: README-bedrock.md |
 | NanoGPT (GPT-6 Luna) | in its GO | in its GO | in its GO | its own gate: README-nanogpt.md |
 | Google | none | - | - | parked; the split is set again if it comes back |
 

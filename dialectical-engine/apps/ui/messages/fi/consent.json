@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Tietosuojailmoitus",
   "consent.policy.close": "Sulje",
   "consent.policy.questions": "Kysyttävää:",
-  "consent.policy.gateHint": "Jatka vierittämällä käytännön loppuun.",
-  "consent.policy.gateOpened": "Olet lopussa. Voit nyt jatkaa.",
   "consent.policy.acknowledge": "Olen lukenut sen",
   "consent.preferences.factCount": "21 kohdetta, jokainen välttämätön palvelun toiminnalle.",
   "consent.preferences.factNothing": "Mikään tässä ei ole valinnaista, eikä mitään jaeta muille.",

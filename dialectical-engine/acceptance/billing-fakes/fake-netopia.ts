@@ -1,6 +1,7 @@
 // acceptance/billing-fakes/fake-netopia.ts
 // A loopback stand-in for NETOPIA Payments API v2 (spec 2026-10-05 §2.20.1): `payment/card/start` (hosted starts and
-// saved-card charges), `operation/status`, the payment page's outcomes, the signed message (the IPN) and failure controls.
+// saved-card charges), `operation/status`, `operation/credit` (refunds), the payment page's outcomes, the signed message (the
+// IPN) and failure controls.
 // Deliberately an INDEPENDENT implementation (node: modules only, never @debateai/payments-netopia), written from NETOPIA's
 // OpenAPI file and the research notes, so it can catch the client's mistakes. It also backs the dev stack (N8, N24).
 import { createHash, generateKeyPairSync, randomBytes, randomInt, sign, type KeyObject } from "node:crypto";
@@ -9,7 +10,7 @@ import type { AddressInfo } from "node:net";
 
 export type FakeNetopiaOutcome = "APPROVE" | "DECLINE" | "THREE_DS_PENDING" | "WALLET_NO_TOKEN";
 export type FakeNetopiaChargeOutcome = "APPROVE" | "DECLINE" | "THREE_DS";
-export type FakeNetopiaRoute = "START" | "CHARGE" | "STATUS";
+export type FakeNetopiaRoute = "START" | "CHARGE" | "STATUS" | "REFUND";
 export type FakeNetopiaFailure = "UNAVAILABLE" | "OUTCOME_UNKNOWN" | "CREDENTIALS" | "MERCHANT_SETTINGS";
 export type FakeNetopiaOptions = Readonly<{
   port?: number; apiKey?: string; posSignature?: string;
@@ -70,6 +71,12 @@ const MERCHANT_SETTINGS: Result = Object.freeze({ status: 200, text: '{"error":{
 // What the sandbox answered on 2026-10-11 for a status read with an empty payment id and for a made-up one: HTTP 200,
 // error 99 "Invalid ntpID", every payment field zero. NETOPIA documents no "no such order" answer (see notFoundCodes).
 const INVALID_NTP_ID: Result = Object.freeze({ status: 200, text: '{"bnpl":{"oney":{},"paypo":{}},"card":{"clickpay":{}},"config":{},"customerAction":{"qrCode":{}},"error":{"code":"99","message":"Invalid ntpID"},"merchant":{"posID":0,"posType":0,"qrType":0,"showCancel":false},"order":{"amount":0,"billing":{"country":0},"dateTime":"0001-01-01T00:00:00","installments":{"selected":0},"shipping":{"country":0}},"payment":{"amount":0,"binding":{"expireMonth":0,"expireYear":0},"instrument":{"country":0},"operationDate":"0001-01-01T00:00:00","options":{"bonus":0,"installments":0},"status":0}}' });
+
+// What the sandbox answered on 2026-11-29 to a credit it would not make (a payment already given back in full, or more
+// than the payment still held): HTTP 400 and a general error. And to a credit on a payment number it does not hold: HTTP
+// 200, error 103, every payment field zero.
+const CREDIT_REFUSED: Result = Object.freeze({ status: 400, text: '{"code":"400","message":"general error. Please try again latter."}' });
+const CREDIT_UNKNOWN_PAYMENT: Result = Object.freeze({ status: 200, text: '{"error":{"code":"103","message":"Unable to retrieve order information"},"payment":{"amount":0,"binding":{"expireMonth":0,"expireYear":0},"instrument":{"country":0},"operationDate":"0001-01-01T00:00:00","options":{"bonus":0,"installments":0},"status":0}}' });
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -284,12 +291,39 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
     if (order === undefined || (ntpId === "" ? statusWithoutNtpId === "INVALID_NTP_ID" : ntpId !== order.ntpId)) return INVALID_NTP_ID;
     const touched = order.status !== 1;
     return { status: 200, text: withAmount({
-      merchant: { posID: 1, posName: "fake" }, card: {}, error: { code: "00", message: "OK" },
+      // The sandbox's status read of a refunded payment (2026-11-29) carries error 99 "Error" beside status 8.
+      merchant: { posID: 1, posName: "fake" }, card: {}, error: order.status === 8 ? { code: "99", message: "Error" } : { code: "00", message: "OK" },
       payment: { ...paymentMembers(order), operationDate: operationDate(order),
         binding: { expireMonth: order.token === null ? 0 : 12, expireYear: order.token === null ? 0 : 2030 },
         instrument: { panMasked: touched ? "9****5098" : "", country: touched ? order.cardCountry : 0 } },
       order: { orderID: order.orderId, ...(order.clientId === null ? {} : { clientID: order.clientId }) }
     }, order.amountText) };
+  };
+
+  /**
+   * `operation/credit`: gives part or all of a paid payment back; never more than what the payment still holds. As the
+   * sandbox answered on 2026-11-29: approved with the amount given back (not the payment's own), and status 8 after a
+   * part as after the whole. The message it queues is this fake's assumption: no message was recorded.
+   */
+  const creditAnswer = (json: unknown): Result => {
+    const body = record(json);
+    if (typeof body.amount !== "string" || !AMOUNT_TEXT.test(body.amount) || cents(body.amount) === 0 || typeof body.ntpID !== "string") {
+      return { status: 400, text: '{"code":"400","message":"Bad Request"}' };
+    }
+    const order = [...orders.values()].find((candidate) => candidate.ntpId === body.ntpID);
+    if (order === undefined) return CREDIT_UNKNOWN_PAYMENT;
+    const total = cents(order.amountText) * 10_000;
+    const asked = cents(body.amount) * 10_000;
+    if (![3, 5, 8].includes(order.status) || asked > total - order.refundedMicros) return CREDIT_REFUSED;
+    order.refundedMicros += asked;
+    order.status = 8;
+    order.updatedAt = clock();
+    queueNotice(order, null, "00", "Refunded");
+    return { status: 200, text: withAmount({
+      error: { code: "00", message: "[TEST P] Approved" },
+      payment: { amount: "__AMOUNT__", binding: { expireMonth: 0, expireYear: 0 }, currency: order.currency, instrument: { country: 0 },
+        ntpID: order.ntpId, operationDate: operationDate(order), options: { bonus: 0, installments: 0 }, status: order.status }
+    }, body.amount) };
   };
 
   const answer = (response: ServerResponse, result: Result): void => {
@@ -306,7 +340,8 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
     const json = parseRequest(bodyText);
     const hasToken = typeof record(record(record(json).payment).instrument).token === "string";
     const route: FakeNetopiaRoute | "UNKNOWN" = request.method !== "POST" ? "UNKNOWN"
-      : path === "/payment/card/start" ? (hasToken ? "CHARGE" : "START") : path === "/operation/status" ? "STATUS" : "UNKNOWN";
+      : path === "/payment/card/start" ? (hasToken ? "CHARGE" : "START") : path === "/operation/status" ? "STATUS"
+        : path === "/operation/credit" ? "REFUND" : "UNKNOWN";
     const authorization = typeof request.headers.authorization === "string" ? request.headers.authorization : null;
     requests.push(Object.freeze({ route, path, authorization, bodyText }));
     if (route === "UNKNOWN") return answer(response, { status: 404, text: '{"code":"404","message":"Not Found"}' });
@@ -316,8 +351,9 @@ export async function startFakeNetopia(options: FakeNetopiaOptions = {}): Promis
     if (failure === "UNAVAILABLE") return answer(response, { status: 429, text: '{"code":"429","message":"Too Many Requests"}' });
     if (failure === "MERCHANT_SETTINGS") return answer(response, MERCHANT_SETTINGS);
     if (json === undefined) return answer(response, { status: 400, text: '{"code":"400","message":"Bad Request"}' });
-    const result = route === "STATUS" ? statusAnswer(json) : route === "CHARGE" ? chargeAnswer(json) : startAnswer(json);
-    // OUTCOME_UNKNOWN: everything above happened (a charge is made); only the answer is lost.
+    const result = route === "STATUS" ? statusAnswer(json) : route === "CHARGE" ? chargeAnswer(json)
+      : route === "REFUND" ? creditAnswer(json) : startAnswer(json);
+    // OUTCOME_UNKNOWN: everything above happened (a charge or a refund is made); only the answer is lost.
     if (failure === "OUTCOME_UNKNOWN") {
       request.socket.destroy();
       return;

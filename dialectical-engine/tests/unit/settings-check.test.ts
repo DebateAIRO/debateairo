@@ -323,6 +323,22 @@ describe("check-version on the preview: the line-up and every model it can seat 
     expect((await checkApi(api.readers, previewApi())).codes).toEqual([]);
   });
 
+  it("SETTINGS_GATE_NOT_SERVED_TO_US:<model>: a version that seats Amazon's GPT-6 Luna, in a list of AIs or in an answer seat, under its own code", async () => {
+    // Amazon refuses OpenAI's models for our account; the same model through NanoGPT is seatable.
+    const LUNA = "us.openai.gpt-6-luna";
+    expect(previewModelRow(LUNA)?.notServedToUs).toBe(true);
+    const withBedrockGate = previewRunner({ PREVIEW_GATE_SETTINGS: parsePreviewEnvironmentConfig(JSON.stringify({ ...SOCKETS,
+      bedrock_budget_socket: "/run/debateai-v3-preview/bedrock-budget-v1.sock" }))!.gate });
+    const listed = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, LUNA])) });
+    expect((await checkRunner(listed.readers, withBedrockGate)).codes).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    const seated = runnerReaders({ readRoleRefs: async () => [REF_A, "preview:gpt-6-luna", REF_A, REF_B] });
+    expect((await checkRunner(seated.readers, withBedrockGate)).codes).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    // Beside Qwen, each keeps its own code.
+    const both = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, QWEN, LUNA])) });
+    expect((await checkRunner(both.readers, withBedrockGate)).codes)
+      .toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`, `SETTINGS_GATE_PARTNER_SERVED:${QWEN}`]);
+  });
+
   it("SETTINGS_GATE_THINKING_UNREVIEWED:<model>:<level>: a table an older, wider menu sealed, read as sealed and checked against this code's menus", async () => {
     const table = { [QWEN]: { level: "high" }, [GLM]: { level: "low", steps: { judge_panel: "max", opening: "high" } } };
     // Today's row parser refuses such a table at publish (Qwen has no "high", GLM no "max"): only an older code sealed it.

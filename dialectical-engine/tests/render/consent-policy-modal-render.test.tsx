@@ -29,7 +29,7 @@ async function render(element: ReactNode): Promise<void> {
 
 /** Every element inside the dialog whose own text is exactly `label`. */
 function textControls(dialog: HTMLElement, label: string): HTMLElement[] {
-  return [...dialog.querySelectorAll<HTMLElement>("*")].filter(
+  return [...dialog.querySelectorAll<HTMLElement>("button")].filter(
     (element) => element.textContent === label
   );
 }
@@ -94,7 +94,7 @@ describe("privacy policy modal — rendered", () => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
 
     expect(dialog.querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
-      `PRIVACY POLICY, v1.4, EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`
+      `PRIVACY POLICY, v1.5, EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`
     );
     expect(dialog.querySelector(".lm-head h2")!.textContent).toBe("What we store, and why");
     expect(dialog.querySelector(".lm-head p.read")!.textContent).toBe(
@@ -227,7 +227,7 @@ describe("privacy policy modal — rendered", () => {
     const last = scrollRegion.lastElementChild!;
     // The end marker, drawn as the design draws it: its parts joined by commas, under an ink tick.
     expect(last.classList.contains("lm-end")).toBe(true);
-    expect(last.textContent).toBe("END OF POLICY, GDPR (EU) 2016/679, v1.4");
+    expect(last.textContent).toBe("END OF POLICY, GDPR (EU) 2016/679, v1.5");
 
     // The honesty rule: this repository generates no policy PDF, so no control claims one.
     const pdf = [...dialog.querySelectorAll("*")].filter(

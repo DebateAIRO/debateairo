@@ -24,14 +24,15 @@ describe("web search, in the English legal texts", () => {
 
   it("the no-training promise names the model providers we have checked, never Perplexity", () => {
     for (const [name, text] of [["terms-of-service.md", terms], ["privacy-policy.md", privacy]] as const) {
-      expect(text, name).toContain("The terms of DeepInfra, Anthropic and Amazon do not allow them to use your content to train or improve their models");
+      expect(text, name).toContain("The terms of DeepInfra and Anthropic do not allow them to use your content to train or improve their models");
       expect(text, name).not.toMatch(COVERS_SEARCH);
     }
-    expect(privacy).toContain("the terms of DeepInfra, Anthropic and Amazon do not allow them to; section 5 says what the web search provider may do with the search phrases the models write.");
+    expect(privacy).toContain("the terms of DeepInfra and Anthropic do not allow them to; section 5 says what we have not yet confirmed for NanoGPT, and what the web search provider may do with the search phrases the models write.");
   });
 
   it("each text points from the promise to the web search paragraph", () => {
-    expect(terms).toContain("Web search is different, and the paragraph on Perplexity below says how.");
+    // The Terms point to NanoGPT's paragraph in the same sentence, since its training is not confirmed either.
+    expect(terms).toContain("Web search is different, and so is NanoGPT; the paragraphs on them below say how.");
     expect(privacy).toContain("Web search is different, and the paragraph on Perplexity above says how.");
     expect(terms).toContain("The web search provider receives only the short search phrases the models write (section 8).");
     expect(privacy).toContain("The web search provider receives only the short search phrases the models write (section 5).");

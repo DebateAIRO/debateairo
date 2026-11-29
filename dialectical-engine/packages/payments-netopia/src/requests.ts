@@ -6,8 +6,8 @@ import { isNetopiaPaymentId } from "./hosts.js";
 import { microsToNetopiaAmount } from "./money.js";
 
 /*
- * Spec 2026-10-05 §2.4.2: the three requests as exact JSON TEXT in NETOPIA's member order; the amount's digits are written
- * as they are (JsonNumberText). Every refusal happens before a byte is sent and names a FIELD, never its value.
+ * Spec 2026-10-05 §2.4.2 and §2.12.3: the four requests as exact JSON TEXT in NETOPIA's member order; the amount's digits
+ * are written as they are (JsonNumberText). Every refusal happens before a byte is sent and names a FIELD, never its value.
  */
 export type NetopiaRequestFacts = Readonly<{ clientIdLocation: "order" | "instrument"; installments: number }>;
 export const DEFAULT_REQUEST_FACTS: NetopiaRequestFacts = Object.freeze({
@@ -128,4 +128,14 @@ export function buildStatusBody(input: Readonly<{ orderId: string; providerPayme
   checkCommon(input.orderId, DEFAULT_REQUEST_FACTS);
   if (input.providerPaymentId !== null && !isNetopiaPaymentId(input.providerPaymentId)) throw paymentError("PAYMENT_CONFIGURATION_REFUSED", "ntpID");
   return writeJson({ posID: posSignature, ntpID: input.providerPaymentId ?? "", orderID: input.orderId });
+}
+
+/**
+ * `POST {base}/operation/credit` (spec §2.12.3): NETOPIA's payment id and the amount to give back, in major units like
+ * every other amount. The key alone names the merchant: this request carries no POS signature and no order id.
+ */
+export function buildCreditBody(input: Readonly<{ providerPaymentId: string; amountMicros: number }>): string {
+  if (!isNetopiaPaymentId(input.providerPaymentId)) throw paymentError("PAYMENT_CONFIGURATION_REFUSED", "ntpID");
+  if (!Number.isSafeInteger(input.amountMicros) || input.amountMicros <= 0) throw paymentError("PAYMENT_CONFIGURATION_REFUSED", "amount");
+  return writeJson({ ntpID: input.providerPaymentId, amount: new JsonNumberText(microsToNetopiaAmount(input.amountMicros)) });
 }

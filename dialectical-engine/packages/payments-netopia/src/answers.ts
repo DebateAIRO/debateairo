@@ -175,3 +175,20 @@ export function readPaymentAnswer(json: unknown, context: Readonly<{ orderId: st
   if (NETOPIA_FACTS.cardDeclineCodes.includes(code)) return report("DECLINED");
   throw paymentError("PAYMENT_CONFIGURATION_REFUSED", code);
 }
+
+/**
+ * The credit call's answer (spec §2.12.3). The refund counts as made only when NETOPIA says so plainly: no error code or
+ * an approving one, and the payment asked for, with a status. Any other code is NETOPIA's refusal (nothing was given
+ * back); an answer that says neither is invalid, and its caller treats the outcome as unknown.
+ */
+export function readCreditAnswer(
+  json: unknown, context: Readonly<{ orderId: string; providerPaymentId: string; now: Date }>
+): PaymentReport {
+  const answer = answerRecord(json);
+  const code = answerCode(answer);
+  if (code !== null && !SUCCESS_CODES.has(code)) throw paymentError("PAYMENT_CONFIGURATION_REFUSED", code);
+  const payment = paymentOf(answer);
+  if (payment === null || statusTextOf(payment) === null) invalid("payment");
+  const report = reportOf(answer, context, code, null);
+  return report.providerPaymentId === context.providerPaymentId ? report : invalid("ntpID");
+}

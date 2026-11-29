@@ -3095,7 +3095,7 @@ or `PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-partner-served` for a seat. T
 SB3's files aside with SB3b, take Qwen out (the steps below), and start the upload again from SB1 (SB1 records the active
 version; the new one must be the base). The new release's API and runner never refuse to start over it: they load an
 older version that seats Qwen for the debates admitted on it, and its check (SV3) names such a version
-`SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash` (with the default hint until the operator folder learns the code), so
+`SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash` (its hint says to take that AI out of the line-up and the seats), so
 it is never activated on that release, by SV4 or by SV6 going back to it.
 
 **The steps (with the release that runs now).**
@@ -3333,6 +3333,16 @@ echo "the new release passes its own site version $V"
   `ui.env` and the build name the same list.
 
 ## The Amazon Bedrock gate: the upload that brings it
+
+**Not in use now.** Amazon refuses OpenAI's models for the site's AWS account, so Luna reaches the site through NanoGPT
+("The NanoGPT gate: the upload that brings it", below). The steps of this section still run in every upload: the Amazon
+gate stays installed, and Luna's Amazon row and its socket stay in the server's settings. But the app refuses to seat
+Amazon's Luna in a line-up, and the AI providers page does not list Amazon, so piece 4 below cannot be done while that
+holds. A line-up or seat that names it is refused with `PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_served_to_us` (or
+`answer-seat-not-served-to-us`) when the version is planned, and with `SETTINGS_GATE_NOT_SERVED_TO_US:us.openai.gpt-6-luna`
+when it is checked. Bringing Amazon back is its own change: first the Privacy Policy, the Terms and the Provider Register name Amazon
+again, then a reviewed code change lets the app seat Amazon's Luna, then piece 4 (`README-bedrock.md`, "Not in use
+now").
 
 **In plain words.** From this release on the site can use OpenAI's GPT-6 Luna, which Amazon serves through its own
 spending gate (`deploy/preview-gate/v3/README-bedrock.md`). The upload that first carries this code has three pieces of
@@ -3751,9 +3761,9 @@ whose `activate` went wrong in piece 1 answers `window open false`, or no answer
 redeploy, restart or `activate` a gate now.
 
 **What Amazon receives, and the notice.** The website's own file (`ui-$LABEL.env`) does not change: its build list is
-only the page's fallback, and the page reads the live line-up from the API. The AI providers page lists Amazon Web
-Services from this upload on (from the switch), with its checked Register row, because the API reaches its address. The
-Privacy Policy and the Terms of this release (version 1.0) already name Amazon; they go live with this upload. Amazon
+only the page's fallback, and the page reads the live line-up from the API. The AI providers page does not list Amazon
+Web Services now ("Not in use now", above); on the day Amazon is brought back it lists it, with its checked Register row,
+because the API reaches its address. The Privacy Policy and the Terms of this release (version 1.0) already name Amazon; they go live with this upload. Amazon
 receives nothing before piece 4: no line-up seats Luna, and an ask checks only the models its line-up seats, so no ask
 reaches the Amazon gate. The first call Amazon receives is the owner's probe in piece 4.
 - **No Privacy Policy §14 notice is owed at this upload**: Amazon receives nothing until Luna is switched on, and only
@@ -3840,7 +3850,9 @@ gate itself can stay installed and unused: `stop` makes sure it spends nothing.
 sells access to many AI models through one prepaid account, with its own spending gate
 (`deploy/preview-gate/v3/README-nanogpt.md`). Its upload has the same shape as the Amazon gate's, and it runs through the
 same steps of the section above, which now carry the NanoGPT gate too. Nothing in it sends NanoGPT anything: no line-up
-seats Luna through NanoGPT before its own day. The Amazon gate stays installed beside it, with or without its key.
+seats Luna through NanoGPT before its own day. The Amazon gate stays installed beside it, with or without its key, but
+unused: a line-up seats Luna through NanoGPT only, and the app refuses to seat Amazon's Luna ("Not in use now", in the
+section above). So the line-up activation of piece 4 adds `openai/gpt-6-luna`, never `us.openai.gpt-6-luna`.
 
 In the order the upload meets them:
 

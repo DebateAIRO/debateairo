@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Trumpai
-eyebrow: PASLAUGŲ TEIKIMO SĄLYGOS · v1.2 · ĮSIGALIOJA 2026 M. LAPKRIČIO 28 D.
+eyebrow: PASLAUGŲ TEIKIMO SĄLYGOS · v1.3 · ĮSIGALIOJA 2026 M. LAPKRIČIO 30 D.
 title: Su kuo sutinkate
 lede: Jūsų ir DMS Merchandise Shop S.R.L. sutartis, paaiškinta paprastai. Devyniolika skyrių ir A priedas — slinkite iki pabaigos.
-endMarker: SĄLYGŲ PABAIGA · v1.2
+endMarker: SĄLYGŲ PABAIGA · v1.3
 bodyLabel: Paslaugų teikimo sąlygų tekstas
 annexTitle: A priedas — Regioninės sąlygos
 jumps:
@@ -21,9 +21,9 @@ jumps:
 18 TAIKYTINA TEISĖ
 -->
 
-**Version 1.2 · Effective 2026 m. lapkričio 28 d. · Ankstesnės versijos adresu dezbatere.ro/terms/versions · Kalba: lietuvių.**
+**Version 1.3 · Effective 2026 m. lapkričio 30 d. · Ankstesnės versijos adresu dezbatere.ro/terms/versions · Kalba: lietuvių.**
 
-**In short.** Turite būti ne jaunesni kaip 18 metų. Dialectical Engine kuria argumentus naudodama DI modelius, todėl viskas, ką ji sugeneruoja, gali būti klaidinga — tai nėra konsultacija. Nemokamame plane jūsų debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane jie yra privatūs, nebent juos paskelbiate. Viešus tapusius debatus gali skaityti bet kas, ir jie lieka vieši. Jūsų pateiktas tekstas siunčiamas mūsų Paslaugų teikėjų registre nurodytiems DI paslaugų teikėjams, daugiausia DeepInfra, Jungtinėse Amerikos Valstijose. DeepInfra, Anthropic ir Amazon sąlygos neleidžia jiems pagal jį mokyti modelių. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (8 skyrius). Apie neteisėtą turinį praneškite adresu support@dezbatere.ro, nesvarbu, ar turite paskyrą. Taikoma Rumunijos teisė, tačiau jums ir toliau taikoma vietos vartotojų apsauga.
+**In short.** Turite būti ne jaunesni kaip 18 metų. Dialectical Engine kuria argumentus naudodama DI modelius, todėl viskas, ką ji sugeneruoja, gali būti klaidinga — tai nėra konsultacija. Nemokamame plane jūsų debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane jie yra privatūs, nebent juos paskelbiate. Viešus tapusius debatus gali skaityti bet kas, ir jie lieka vieši. Jūsų pateiktas tekstas siunčiamas mūsų Paslaugų teikėjų registre nurodytiems DI paslaugų teikėjams, daugiausia DeepInfra, Jungtinėse Amerikos Valstijose. DeepInfra ir Anthropic sąlygos neleidžia jiems pagal jį mokyti modelių. Vienas modelis mus pasiekia per NanoGPT; 8 skyriuje nurodyta, ko apie jį dar nepatvirtinome. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (8 skyrius). Apie neteisėtą turinį praneškite adresu support@dezbatere.ro, nesvarbu, ar turite paskyrą. Taikoma Rumunijos teisė, tačiau jums ir toliau taikoma vietos vartotojų apsauga.
 
 ## 1. Kas mes esame ir kaip su mumis susisiekti
 
@@ -124,7 +124,7 @@ Jei abejojate, ar kas nors leidžiama, prieš paskelbdami paklauskite mūsų.
 
 **Jūsų turinys lieka jūsų.** Išsaugote visas turimas teises į jūsų pateikiamus klausimus, teiginius, pastabas ir prieštaravimus. Suteikiate mums neišimtinę, visame pasaulyje galiojančią, neatlygintiną licenciją teikti šio turinio prieglobą, jį saugoti, atgaminti, pritaikyti ir tvarkyti paslaugos teikimo tikslais: debatams vykdyti ir saugoti, kad galėtumėte juos vėl atverti ir pakartoti, pagalbai teikti, mūsų teisinėms prievolėms vykdyti ir — tik jei nuspręsite paskelbti — 9 skyriuje nurodytais tikslais. Ši licencija baigiasi ištrynus turinį, išskyrus mūsų atsarginėse kopijose esančias kopijas (Privatumo politikos 7 skyrius) arba atvejus, kai pagal 9 skyrių ar teisės aktus reikalaujama kitaip.
 
-**Jūsų turinio nenaudojame mokymui.** DeepInfra, Anthropic ir Amazon sąlygos taip pat neleidžia jiems naudoti jūsų turinio savo modeliams mokyti ar tobulinti. Tai patikrinome pagal sąlygas, kurias kiekvienas iš jų skelbia savo klientams; DI paslaugų teikėjų registre nurodomas kiekvieno teikėjo patikros rezultatas ir tai, kada tikrinome. Su interneto paieška yra kitaip; kaip, paaiškinta toliau pateiktoje pastraipoje apie Perplexity.
+**Jūsų turinio nenaudojame mokymui.** DeepInfra ir Anthropic sąlygos taip pat neleidžia jiems naudoti jūsų turinio savo modeliams mokyti ar tobulinti. Tai patikrinome pagal sąlygas, kurias kiekvienas iš jų skelbia savo klientams; DI paslaugų teikėjų registre nurodomas kiekvieno teikėjo patikros rezultatas ir tai, kada tikrinome. Su interneto paieška yra kitaip, kaip ir su NanoGPT; kaip, paaiškinta toliau pateiktose pastraipose apie jas.
 
 **Kaip jūsų turinys pasiekia DI paslaugų teikėjus.** Kad galėtume vykdyti debatus, tekstą siunčiame vienam ar keliems išoriniams modelių teikėjams. Teikėjas gauna jūsų klausimą, jūsų nustatytas valdymo pastabas ir teiginius, kuriuos variklis sudaro debatų metu, todėl jis mato iš jūsų įvesto teksto išvestą ir aplink jį sudarytą tekstą, o ne vien pirminius jūsų žodžius. Jis niekada negauna jūsų el. pašto adreso, paskyros identifikatorių, seansų įrašų ar mokėjimo duomenų. Kai debatai pasibaigia, jų apibendrinimą taip pat siunčiame modeliui, kuris jį tikrina pagal keturias kategorijas — galimas terorizmas, bet kokios rūšies neapykantos kalba, polinkiai į savižudybę arba kenkimą kitiems žmonėms ir ginklų ar narkotikų gaminimas — kaip paaiškinta 9 skyriuje. Pasibaigusius debatus matote, kai ta patikra atsako, ne vėliau kaip po dviejų minučių nuo debatų pabaigos, nebent patikra juos ištrina (9 skyrius). Prieš debatų pradžią taip pat siunčiame jų klausimą, be jokių duomenų, pagal kuriuos būtų galima nustatyti jus, modeliui, kuris tikrina, ar debatai gali prasidėti (7 ir 10 skyriai).
 
@@ -132,7 +132,7 @@ Jei abejojate, ar kas nors leidžiama, prieš paskelbdami paklauskite mūsų.
 
 **Debatų modeliai per DeepInfra.** Didžioji dalis debatų teksto siunčiama **DeepInfra** (Deep Infra Inc., Jungtinės Amerikos Valstijos), kuri aptarnauja daugumą DI modelių, rašančių ir vertinančių debatus, ir kuri įtraukta į DI paslaugų teikėjų registrą. DeepInfra šiuos modelius paleidžia savo serveriuose Jungtinėse Amerikos Valstijose ir, remdamasi savo sąlygomis, nesaugo teksto ir nemoko pagal jį modelių. DeepInfra niekada negauna jūsų el. pašto adreso, paskyros identifikatorių, seansų įrašų ar mokėjimo duomenų.
 
-**Debatų modelis per Amazon.** Vieną iš DI modelių, rašančių ir vertinančių debatus, – OpenAI sukurtą modelį – teikia **Amazon Web Services** (per savo paslaugą Amazon Bedrock) pagal mūsų sutartį su Amazon Web Services EMEA SARL Liuksemburge. Amazon šį modelį paleidžia Jungtinėse Amerikos Valstijose ir yra įtraukta į DI paslaugų teikėjų registrą. OpenAI, modelį sukūrusi bendrovė, jūsų teksto negauna, o Amazon sąlygos neleidžia nei Amazon, nei OpenAI mokyti pagal jį modelių. Amazon teksto nesaugo, išskyrus vieną atvejį: užklausos, kurias pažymi jos automatinis piktnaudžiavimo filtras, saugomos iki 30 dienų Jungtinėse Amerikos Valstijose, ir Amazon gali jas peržiūrėti. Amazon niekada negauna jūsų el. pašto adreso, paskyros identifikatorių, seansų įrašų ar mokėjimo duomenų.
+**Debatų modelis per NanoGPT.** Vienas iš DI modelių, rašančių ir vertinančių debatus, – OpenAI sukurtas modelis – teikiamas per **NanoGPT** (NanoGPT LLC, Jungtinės Amerikos Valstijos), kuri įtraukta į DI paslaugų teikėjų registrą. NanoGPT pati modelio nepaleidžia: ji perduoda tekstą kitai bendrovei, kuri jį paleidžia, ir mums nepranešė, kuri tai bendrovė ir kurioje šalyje. Ta bendrovė gali būti pati OpenAI. Parašėme NanoGPT, kad to paklaustume. NanoGPT teigia, kad nesaugo teksto ir nemoko pagal jį modelių, o savo prieigą nustatėme taip, kad užklausa būtų siunčiama tik bendrovei, kuri deklaruoja, kad nesaugo jokių užklausų ir jokių atsakymų, kitaip užklausa nepavyksta. NanoGPT negali patikrinti tos bendrovės, todėl tai laikome deklaruotu, o ne patvirtintu dalyku, ir tas pats pasakytina apie tos bendrovės vykdomą modelių mokymą. NanoGPT niekada negauna jūsų el. pašto adreso, paskyros identifikatorių, seansų įrašų ar mokėjimo duomenų.
 
 **Paieška internete per Perplexity.** Siekdami rasti įrodymų debatams, modeliai gali ieškoti internete per **Perplexity** (Perplexity AI, Inc., Jungtinės Amerikos Valstijos), kuri įtraukta į DI paslaugų teikėjų registrą. Perplexity gauna trumpas paieškos frazes, kurias modeliai parašo remdamiesi debatais, panašias į kelis žodžius, kuriuos įvestumėte į paieškos sistemą; jose gali būti žodžių iš jūsų klausimo. Ji niekada negauna jūsų el. pašto adreso, paskyros identifikatorių, seansų įrašų ar mokėjimo duomenų. Perplexity sąlygos leidžia jai saugoti šias paieškos frazes ir rezultatus bei naudoti juos savo verslui, pavyzdžiui, savo paieškai tobulinti.
 
@@ -255,7 +255,7 @@ Patvariojoje laikmenoje iš anksto pranešame, kas ir kada keisis. Jei pakeitima
 
 **Šių Sąlygų pakeitimai.** Šias Sąlygas galime keisti dėl tokių pačių priežasčių. Jei pakeitimai nesumažina jūsų teisių, paskelbiame naują versiją su pakeitimų santrauka ir išsiunčiame jums el. laišką bent prieš **30 dienų** iki jos įsigaliojimo; jei po tos dienos toliau naudositės Dialectical Engine, tai reikš, kad su pakeitimais sutinkate, o iki tol galite uždaryti paskyrą. Jei pakeitimais sumažinamos jūsų teisės — įskaitant esamo plano kainos padidinimą, mažesnes ribas, pašalintas funkcijas, naujus jūsų turinio naudojimo būdus arba atsakomybės, taikytinos teisės ar ginčų sprendimo pakeitimus — kitą kartą prisijungus prašome aiškiai sutikti su nauja versija, o pakeitimas taikomas tik ateityje. Niekada netaikome pakeitimo atgaline data ir niekada nesinaudojame šiuo skyriumi tam, kad sutarties laikotarpio viduryje pakeistume esminius dalykus, už kuriuos sumokėjote, nepasiūlydami galimybės atsisakyti sutarties. Ankstesnes versijas galima rasti adresu dezbatere.ro/terms/versions.
 
-1.2 versija pakeitė 1.1 versiją: 9 skyriuje dabar nurodyta, kas yra balsas už viešą debatą, kad kiekviena paskyra turi po vieną balsą kiekvienam debatui ir gali jį atšaukti, kad sąraše rodoma, kiek balsų turi debatas, ir niekada – kas juos atidavė, ir kad balsų skaičiaus negalima keisti naudojant daugiau nei vieną paskyrą ar automatizuotas priemones. 1.1 versija pakeitė 1.0 versiją: 8 skyriuje dabar nurodyta, kad DeepInfra savo serveriuose paleidžia kiekvieną modelį, kurį debatai gauna per ją, o santrauka atitinkamai pakeista.
+1.3 versija pakeitė 1.2 versiją: 8 skyriuje dabar nurodyta, kad OpenAI sukurtas modelis teikiamas per NanoGPT – bendrovę Jungtinėse Amerikos Valstijose, kuri perduoda tekstą kitai bendrovei, – ir ką šiuo klausimu patvirtinome, o ko ne. Jame nebenurodyta, kad šį modelį teikia Amazon. Santrauka ir A priedas atitinkamai pakeisti. 1.2 versija pakeitė 1.1 versiją: 9 skyriuje dabar nurodyta, kas yra balsas už viešą debatą, kad kiekviena paskyra turi po vieną balsą kiekvienam debatui ir gali jį atšaukti, kad sąraše rodoma, kiek balsų turi debatas, ir niekada – kas juos atidavė, ir kad balsų skaičiaus negalima keisti naudojant daugiau nei vieną paskyrą ar automatizuotas priemones. 1.1 versija pakeitė 1.0 versiją: 8 skyriuje dabar nurodyta, kad DeepInfra savo serveriuose paleidžia kiekvieną modelį, kurį debatai gauna per ją, o santrauka atitinkamai pakeista.
 
 ## 15. Atsakomybė
 
@@ -307,7 +307,7 @@ Kaip tvarkome asmens duomenis, nustatyta **Privatumo politikoje** adresu dezbate
 
 ## Annex A — Regioninės sąlygos
 
-Kiekvienas įrašas taikomas žmonėms, gyvenantiems jo regione, ir jame nurodoma tik tai, kas skiriasi nuo pagrindinės dalies. Jei įrašas prieštarauja pagrindinei daliai, to regiono gyventojams taikomas įrašas.
+Kiekvienas įrašas taikomas žmonėms, gyvenantiems jo regione, ir jame nurodoma tik tai, kas skiriasi nuo pagrindinės dalies. Jei įrašas prieštarauja pagrindinei daliai, to regiono gyventojams taikomas įrašas. Kai šiame priede nurodyta, kad mūsų DI paslaugų teikėjus saisto sutartis, kuri apsaugo jūsų duomenis, NanoGPT kol kas yra išimtis: 8 skyriuje nurodyta, ko jos paprašėme.
 
 ### A.1 Europos Sąjunga ir Europos ekonominė erdvė
 

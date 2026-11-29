@@ -2,11 +2,11 @@
 
 /**
  * The Terms of Service modal — a twin of the privacy policy modal (design 10c), rendering the
- * Terms draft as data. It shares the chrome, the scroll-to-end consent gate and the modal
+ * Terms draft as data. It shares the chrome, the consent acknowledgement and the modal
  * semantics with the privacy modal through one shared component, so what is pinned here is the
  * Terms-specific surface: its own chrome strings, its own DOM ids (the two modals must be
- * distinguishable by an assistive technology and by a test), its sections, and that the gate
- * behaves identically.
+ * distinguishable by an assistive technology and by a test), its sections, and that the
+ * acknowledgement behaves identically.
  */
 
 import { act, type ReactNode } from "react";
@@ -138,7 +138,7 @@ describe("terms of service modal — rendered", () => {
 
     // The version line's parts, joined by commas as the design draws them (no middle dots), in the document's own words.
     expect(dialog().querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
-      `TERMS OF SERVICE, v1.2, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
+      `TERMS OF SERVICE, v1.3, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
     );
     expect(dialog().querySelector(".lm-head h2")!.textContent).toBe("What you agree to");
     expect(dialog().querySelector(".lm-head p.read")!.textContent).toBe(
@@ -160,7 +160,7 @@ describe("terms of service modal — rendered", () => {
 
     const last = dialog().querySelector(".lm-body")!.lastElementChild!;
     expect(last.classList.contains("lm-end")).toBe(true);
-    expect(last.textContent).toBe("END OF TERMS, v1.2");
+    expect(last.textContent).toBe("END OF TERMS, v1.3");
 
     const pdf = [...dialog().querySelectorAll("*")].filter(
       (element) => element.textContent?.trim() === "Download PDF"
@@ -252,7 +252,7 @@ describe("terms of service modal — rendered", () => {
     expect(onAcknowledge).toHaveBeenCalledTimes(0);
   });
 
-  it("gates the acknowledgement on reaching the end, then acknowledges before closing", async () => {
+  it("offers the acknowledgement without scrolling, then acknowledges before closing", async () => {
     const calls: string[] = [];
     const onClose = vi.fn(() => calls.push("close"));
     const onAcknowledge = vi.fn(() => calls.push("acknowledge"));
@@ -261,25 +261,9 @@ describe("terms of service modal — rendered", () => {
     );
 
     expect(textControls("Close").length).toBe(0);
-    const button = acknowledgeButton();
-    expect(isLocked(button)).toBe(true);
-    expect(button.getAttribute("aria-describedby")).toBe("terms-modal-gate-hint");
-    expect(document.getElementById("terms-modal-gate-hint")!.textContent).toBe(
-      "Scroll to the end of the policy to continue."
-    );
-    expect(document.getElementById("policy-modal-gate-hint")).toBeNull();
-
-    metrics = { scrollTop: 292, clientHeight: 200, scrollHeight: 500 };
-    await act(async () => {
-      dialog().querySelector(".lm-body")!.dispatchEvent(new Event("scroll", { bubbles: false }));
-    });
-
+    // The region is at its top, the end far out of view: the button is enabled all the same.
     expect(isLocked(acknowledgeButton())).toBe(false);
-    // The design's LegalModalEnd: the line under the button stays, and now tells the reader they may go on.
-    expect(document.getElementById("terms-modal-gate-hint")!.textContent).toBe(
-      "You have reached the end. You can now continue."
-    );
-    expect(document.getElementById("terms-modal-gate-hint")!.className).toBe("lm-why tell");
+    expect(dialog().textContent).not.toContain("Scroll to the end of the policy to continue.");
 
     await act(async () => {
       acknowledgeButton().click();
