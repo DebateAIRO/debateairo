@@ -44,7 +44,9 @@ export const snapshotA: ExportSnapshot = {
     // V4 start step, Task 39e: the questions not started yet.
     questions_not_started: [],
     // 0194: the public debates the person upvoted.
-    debates_you_upvoted: [] },
+    debates_you_upvoted: [],
+    // 0196: the later attempts of the person's digs.
+    dig_attempts: [] },
   security: { mfa_factors: [], passkeys: [], recovery_codes: { unused_count: 4, generated_at: "2024-01-02T00:00:00.000Z" },
     sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [] },
   consents: { legal_acceptances: [], sensitive_data_consents: [] },

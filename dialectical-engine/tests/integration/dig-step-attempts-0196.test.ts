@@ -66,6 +66,7 @@ describe("0196: a dig's last step gets another try", () => {
     for (const role of ROLES) {
       expect(await may(role, "identity.read_dig_attempts(uuid)"), role).toBe(role === "debateai_rls_all_accounts" || role === "debateai_billing_runtime");
       expect(await may(role, "identity.failed_dig_steps(integer,integer)"), role).toBe(false);
+      expect(await may(role, "identity.read_data_export_dig_attempts(uuid,uuid)"), role).toBe(role === "debateai_data_export_worker");
       for (const door of ["staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)"]) {
         expect(await may(role, door), `${role} ${door}`).toBe(role === "debateai_billing_runtime");
       }

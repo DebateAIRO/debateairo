@@ -27,7 +27,8 @@
 -- New functions: identity.take_public_path_turn_attempt (a turn of a later attempt), identity.open_dig_attempt,
 -- identity.read_dig_attempts, identity.record_dig_attempt_end, identity.read_dig_attempt_candidates (the release sweep's list),
 -- identity.read_open_climb_attempts, identity.failed_dig_steps (the Team page's list, codes and ids only), and the Owner's two
--- doors staff.read_failed_dig_steps and staff.open_dig_retry. No question, answer or path text is stored or returned.
+-- doors staff.read_failed_dig_steps and staff.open_dig_retry, and identity.read_data_export_dig_attempts (the account's export).
+-- No question, answer or path text is stored or returned.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: drained
@@ -535,6 +536,37 @@ BEGIN
  RETURN v_opened;
 END $$;
 
+-- 8b. The account's export ------------------------------------------------------------------------------------------------------
+-- The later attempts of the account's own digs, for account.json, behind 0128's lease gate as 0194's reader: which dig, which step,
+-- the attempt's number, who opened it as a word (SITE: the sweep after a release; STAFF: the team), when it opened, and when and how
+-- it ended. Never which staff member, which release, the staff operation or the models. A CLIMB attempt's end is its dig_attempt_end
+-- row. A CONTRIBUTION attempt ends when its contribution settles again, so only the newest one has an end time: ALLOWED or
+-- REFUSED is FINISHED, UNAVAILABLE is FAILED. An earlier CONTRIBUTION attempt was followed by another, so it FAILED; the time it
+-- ended was overwritten by the next settle and is not kept. An attempt still running has no end and no outcome.
+CREATE OR REPLACE FUNCTION identity.read_data_export_dig_attempts(p_export_id uuid, p_worker uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_user uuid;
+  v_owner_ref uuid;
+BEGIN
+  v_user := identity.data_export_lease_user(p_export_id, p_worker);
+  SELECT identity_user.owner_ref INTO v_owner_ref FROM identity."user" AS identity_user WHERE identity_user.user_id = v_user;
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('dig_run_id', opened.dig_run_id, 'step', opened.step,
+        'attempt', opened.attempt, 'opened_by', CASE opened.opened_by WHEN 'STAFF' THEN 'STAFF' ELSE 'SITE' END, 'opened_at', opened.opened_at,
+        'ended_at', CASE WHEN opened.step = 'CLIMB' THEN ended.ended_at
+          WHEN newer.attempt IS NULL AND contribution.outcome IS NOT NULL THEN contribution.checked_at END,
+        'outcome', CASE WHEN opened.step = 'CLIMB' THEN ended.outcome WHEN newer.attempt IS NOT NULL THEN 'FAILED'
+          WHEN contribution.outcome = 'UNAVAILABLE' THEN 'FAILED' WHEN contribution.outcome IS NOT NULL THEN 'FINISHED' END)
+      ORDER BY opened.opened_at, opened.dig_run_id, opened.attempt)
+    FROM identity.dig_attempt AS opened
+    LEFT JOIN identity.dig_attempt_end AS ended ON ended.dig_run_id = opened.dig_run_id AND ended.attempt = opened.attempt
+    LEFT JOIN identity.public_contribution AS contribution ON contribution.dig_run_id = opened.dig_run_id
+    LEFT JOIN LATERAL (SELECT later.attempt FROM identity.dig_attempt AS later WHERE later.dig_run_id = opened.dig_run_id
+        AND later.step = 'CONTRIBUTION' AND later.attempt > opened.attempt LIMIT 1) AS newer ON opened.step = 'CONTRIBUTION'
+    WHERE opened.owner_ref = v_owner_ref), '[]'::jsonb);
+END
+$$;
+
 -- 9. Owners and the exact grants ----------------------------------------------------------------------------------------------------
 -- The two tables and the identity functions keep the migration's owner, as 0147's do; the Owner's two doors are the staff owner's, as
 -- 0186's are, and that owner may call the two identity functions they call. No login may read or write a table.
@@ -546,7 +578,8 @@ REVOKE ALL ON identity.dig_attempt, identity.dig_attempt_end
 REVOKE ALL ON FUNCTION identity.take_public_path_turn_attempt(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint),
   identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text), identity.read_dig_attempts(uuid), identity.record_dig_attempt_end(uuid,smallint,text),
   identity.read_dig_attempt_candidates(timestamptz,text,integer), identity.read_open_climb_attempts(integer), identity.failed_dig_steps(integer,integer),
-  staff.read_failed_dig_steps(jsonb,text,integer,integer), staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)
+  staff.read_failed_dig_steps(jsonb,text,integer,integer), staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb),
+  identity.read_data_export_dig_attempts(uuid,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 GRANT EXECUTE ON FUNCTION identity.take_public_path_turn_attempt(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text) TO debateai_rls_all_accounts;
@@ -559,6 +592,8 @@ GRANT EXECUTE ON FUNCTION identity.open_dig_attempt(uuid,text,text,text,uuid,uui
 GRANT EXECUTE ON FUNCTION identity.failed_dig_steps(integer,integer) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION staff.read_failed_dig_steps(jsonb,text,integer,integer) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb) TO debateai_billing_runtime;
+-- The account's export, behind 0128's lease gate.
+GRANT EXECUTE ON FUNCTION identity.read_data_export_dig_attempts(uuid,uuid) TO debateai_data_export_worker;
 
 -- 10. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ---------------------------------------------------------------------
 DO $dig_step_attempts_contract$
@@ -594,6 +629,15 @@ BEGIN
     OR pg_catalog.has_function_privilege('debateai_billing_runtime', 'identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)', 'EXECUTE')
     OR pg_catalog.has_function_privilege('debateai_runtime', 'identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'DIG_STEP_ATTEMPTS_0196_CONTRACT identity doors';
+  END IF;
+  FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
+    'debateai_erasure_runtime', 'debateai_replay', 'debateai_rls_all_accounts'] LOOP
+    IF pg_catalog.has_function_privilege(v_role, 'identity.read_data_export_dig_attempts(uuid,uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'DIG_STEP_ATTEMPTS_0196_CONTRACT export reader %', v_role;
+    END IF;
+  END LOOP;
+  IF NOT pg_catalog.has_function_privilege('debateai_data_export_worker', 'identity.read_data_export_dig_attempts(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'DIG_STEP_ATTEMPTS_0196_CONTRACT export reader worker';
   END IF;
 END
 $dig_step_attempts_contract$;
