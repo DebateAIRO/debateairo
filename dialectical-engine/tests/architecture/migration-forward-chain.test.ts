@@ -1379,9 +1379,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains a dig's last step getting another try 0196 after 0194 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head.
-    expect(names.slice(-2)).toEqual(["0194_public_debate_upvotes.sql", "0196_dig_step_attempts.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // Found by name: 0197 follows it.
+    const at = names.indexOf("0196_dig_step_attempts.sql");
+    expect(names[at - 1]).toBe("0194_public_debate_upvotes.sql");
+    const [previous, step] = [plan.forwardChain[at - 1]!, plan.forwardChain[at]!] as [ChainStep, ChainStep];
     const amendments = [
       { step: "0137_public_debates.sql", field: "function_definition", functions: ["identity.guard_public_debate_record()"] },
       { step: "0138_tree_updates.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"], relations: ["identity.path_update_turn"],
@@ -1420,6 +1421,57 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "debateai_rls_all_accounts", "debateai_billing_runtime", "debateai_staff_security_owner", "tests/integration/dig-step-attempts-0196.test.ts"
     ]) expect(section, needle).toContain(needle);
     expect(readme.replace(/\s+/gu, " ")).toContain("(0194, below) the eighty-fourth, and a dig's last step getting another try (0196, below) the eighty-fifth");
+  });
+
+  it("chains a private dig's rewrite getting another try 0197 after 0196 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head.
+    expect(names.slice(-2)).toEqual(["0196_dig_step_attempts.sql", "0197_private_dig_rewrite_attempts.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    const amendments = [
+      { step: "0134_dig_model_and_month_pause.sql", field: "function_definition",
+        functions: ["identity.read_path_rewrite_turn(uuid)", "identity.path_rewrite_entry_json(identity.path_rewrite_turn)", "identity.path_rewrites_json(uuid)"],
+        relations: ["identity.path_rewrite", "identity.path_rewrite_turn"], columns: ["attempt"],
+        constraints: ["path_rewrite_attempt_check", "path_rewrite_one_per_attempt", "path_rewrite_turn_attempt_check", "path_rewrite_turn_pkey"] },
+      { step: "0135_dig_picks.sql", field: "function_definition", functions: ["identity.read_unwritten_path_rewrites(timestamptz,integer)"] },
+      { step: "0138_tree_updates.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"] },
+      { step: "0139_passage_retention.sql", field: "function_definition", functions: ["identity.debate_nothing_runs(uuid)"] },
+      { step: "0149_public_report_team_month.sql", field: "function_definition", functions: ["identity.debate_nothing_runs(uuid)"] },
+      { step: "0196_dig_step_attempts.sql", field: "function_definition",
+        functions: ["identity.path_line_entries(uuid,text)", "identity.debate_nothing_runs(uuid)", "staff.read_failed_dig_steps(jsonb,text,integer,integer)",
+          "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)", "identity.read_data_export_dig_attempts(uuid,uuid)"],
+        relations: ["identity.dig_attempt"], columns: ["contribution_run_id", "rewrite_run_id", "rewrite_first_attempt"],
+        constraints: ["dig_attempt_contribution_fk", "dig_attempt_rewrite_fk", "dig_attempt_step_check"] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/private-dig-rewrite-attempts-forward0197.json")).toString("utf8"))).toEqual({
+      version: "private-dig-rewrite-attempts-forward0197-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0196_dig_step_attempts.sql", manifestSha256: sha256(await bytesOf("lineage/dig-step-attempts-forward0196.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0197_private_dig_rewrite_attempts.sql", sha256: sha256(await bytesOf("0197_private_dig_rewrite_attempts.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-dig-rewrite-attempts-forward0197.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    expect(step.sql).not.toContain("current_setting");
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private dig's rewrite gets another try (0197)"));
+    expect(section.startsWith("## A private dig's rewrite gets another try (0197)")).toBe(true);
+    for (const needle of ["0196", "0197_private_dig_rewrite_attempts.sql", "private-dig-rewrite-attempts-forward0197.json", "packages/db/src/migration-forward0197.ts",
+      "MIGRATION_FORWARD0197_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "identity.dig_attempt", "path_rewrite_one_per_attempt", "debateai_rls_all_accounts",
+      "tests/integration/private-dig-rewrite-attempts-0197.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    expect(readme.replace(/\s+/gu, " ")).toContain("(0196, below) the eighty-fifth, and a private dig's rewrite getting another try (0197, below) the eighty-sixth");
   });
 
   // The release before refuses, at its restart on a database ahead of it, an amendment recorded by a step it does not

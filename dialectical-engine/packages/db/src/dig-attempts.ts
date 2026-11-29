@@ -7,10 +7,11 @@ import { guardedAuthorityQuery } from "./staff-access.js";
  * the main answer) that ended in a failure on our side may be tried again, at most three attempts in all: by the runner's sweep once after
  * a new release (`PostgresDigAttemptRunnerRepository`, the cross-account marker's), or by the Owner on the Team page
  * (`PostgresFailedDigStepsRepository`, the API's billing role, through 0196's two staff doors). Ids, codes, models and times only.
+ * Migration 0197: a private dig's rewrite (step REWRITE) has the same three attempts, opened and listed beside the public ones.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
 
-export type DigAttemptStep = "CONTRIBUTION" | "CLIMB";
+export type DigAttemptStep = "CONTRIBUTION" | "CLIMB" | "REWRITE";
 export type DigAttemptOpened = Readonly<{ outcome: "OPENED" | "ALREADY" | "NOT_FOUND" | "NO_ATTEMPT_LEFT" | "NOT_FAILED"; attempt: number | null }>;
 export type DigAttemptRead = Readonly<{
   attempt: number; step: DigAttemptStep; opened_by: "SWEEP" | "STAFF"; release_key: string | null; writer_ref: string | null; checker_ref: string | null;
@@ -25,6 +26,11 @@ export class PostgresDigAttemptRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
   async open(input: Readonly<{ runId: string; step: DigAttemptStep; releaseKey: string }>): Promise<DigAttemptOpened> {
+    // 0197: a private dig's rewrite has its own opener; the rows and the limit are 0196's.
+    if (input.step === "REWRITE") {
+      return (await this.pool.query<{ opened: DigAttemptOpened }>("SELECT identity.open_private_dig_attempt($1,'SWEEP',$2,NULL,NULL,NULL,NULL) AS opened",
+        [input.runId, input.releaseKey])).rows[0]!.opened;
+    }
     return (await this.pool.query<{ opened: DigAttemptOpened }>("SELECT identity.open_dig_attempt($1,$2,'SWEEP',$3,NULL,NULL,NULL,NULL) AS opened",
       [input.runId, input.step, input.releaseKey])).rows[0]!.opened;
   }
@@ -39,8 +45,11 @@ export class PostgresDigAttemptRunnerRepository {
   }
 
   async readCandidates(since: Date, releaseKey: string, limit = 100): Promise<readonly DigAttemptCandidate[]> {
-    return (await this.pool.query<{ listed: DigAttemptCandidate[] }>("SELECT identity.read_dig_attempt_candidates($1,$2,$3) AS listed",
-      [since, releaseKey, limit])).rows[0]!.listed;
+    const row = (await this.pool.query<{ listed: DigAttemptCandidate[]; private_listed: DigAttemptCandidate[] }>(
+      "SELECT identity.read_dig_attempt_candidates($1,$2,$3) AS listed, identity.read_private_dig_attempt_candidates($1,$2,$3) AS private_listed",
+      [since, releaseKey, limit])).rows[0]!;
+    // Public and private digs, oldest failure first (0197's list beside 0196's).
+    return [...row.listed, ...row.private_listed].sort((one, other) => Date.parse(one.failed_at) - Date.parse(other.failed_at)).slice(0, limit);
   }
 
   async readOpenClimbs(limit = 50): Promise<readonly Readonly<{ dig_run_id: string; attempt: number }>[]> {
@@ -48,9 +57,9 @@ export class PostgresDigAttemptRunnerRepository {
   }
 }
 
-/** One dig's last step as the Team page lists it (0196's identity.failed_dig_steps). */
+/** One dig's last step as the Team page lists it (0196's identity.failed_dig_steps; 0197's private ones marked `private`, with no publication). */
 export type FailedDigStep = Readonly<{
-  dig_run_id: string; debate_run_id: string; publication_ref: string; position_ref: string | null; pseudonym: string | null; contributed_at: string;
+  private?: true | undefined; dig_run_id: string; debate_run_id: string; publication_ref: string | null; position_ref: string | null; pseudonym: string | null; contributed_at: string;
   outcome: "ALLOWED" | "REFUSED" | "UNAVAILABLE" | null; checked_at: string | null;
   levels: readonly Readonly<{ update_id: string; step: number; attempt: number; taken_at: string; outcome: string; failure_code: string | null;
     recorded_at: string | null; rounds: number | null; writer: string | null; checker: string | null }>[];

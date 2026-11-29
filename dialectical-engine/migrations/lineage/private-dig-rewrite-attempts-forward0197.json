@@ -1,0 +1,93 @@
+{
+  "version": "private-dig-rewrite-attempts-forward0197-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0196_dig_step_attempts.sql",
+    "manifestSha256": "dde0c391ea4e30594ae6c57f574f8fda5f463bac037ecaee3f64f1e57dc0b133",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0197_private_dig_rewrite_attempts.sql",
+    "sha256": "dfe9efe787e6f140df9c5d6e5fbe58b436fffe5b8e93ba347db05cb37d939167"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0134_dig_model_and_month_pause.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_path_rewrite_turn(uuid)",
+        "identity.path_rewrite_entry_json(identity.path_rewrite_turn)",
+        "identity.path_rewrites_json(uuid)"
+      ],
+      "relations": [
+        "identity.path_rewrite",
+        "identity.path_rewrite_turn"
+      ],
+      "columns": [
+        "attempt"
+      ],
+      "constraints": [
+        "path_rewrite_attempt_check",
+        "path_rewrite_one_per_attempt",
+        "path_rewrite_turn_attempt_check",
+        "path_rewrite_turn_pkey"
+      ]
+    },
+    {
+      "step": "0135_dig_picks.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_unwritten_path_rewrites(timestamptz,integer)"
+      ]
+    },
+    {
+      "step": "0138_tree_updates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)"
+      ]
+    },
+    {
+      "step": "0139_passage_retention.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.debate_nothing_runs(uuid)"
+      ]
+    },
+    {
+      "step": "0149_public_report_team_month.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.debate_nothing_runs(uuid)"
+      ]
+    },
+    {
+      "step": "0196_dig_step_attempts.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)",
+        "identity.debate_nothing_runs(uuid)",
+        "staff.read_failed_dig_steps(jsonb,text,integer,integer)",
+        "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
+        "identity.read_data_export_dig_attempts(uuid,uuid)"
+      ],
+      "relations": [
+        "identity.dig_attempt"
+      ],
+      "columns": [
+        "contribution_run_id",
+        "rewrite_run_id",
+        "rewrite_first_attempt"
+      ],
+      "constraints": [
+        "dig_attempt_contribution_fk",
+        "dig_attempt_rewrite_fk",
+        "dig_attempt_step_check"
+      ]
+    }
+  ]
+}

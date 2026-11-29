@@ -99,7 +99,8 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0192_registration_country_read.sql", "expand"],
   ["0193_google_return_connects_account.sql", "expand"],
   ["0194_public_debate_upvotes.sql", "expand"],
-  ["0196_dig_step_attempts.sql", "drained"]
+  ["0196_dig_step_attempts.sql", "drained"],
+  ["0197_private_dig_rewrite_attempts.sql", "drained"]
 ];
 
 /** Every step's file name, in chain order. */
