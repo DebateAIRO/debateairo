@@ -215,9 +215,9 @@ describe("the owner's answer: the top pages of each chosen path, truly like a fi
     const readerOne = ais.haiku.bodies.filter((body) => frameOf(body).contractId.startsWith("web.read-all"));
     for (const pick of THREE) {
       const word = wordsOf(pick.text);
-      // Reader 1: this pick's 10 pages, read against this pick's words; none of another pick's.
+      // Reader 1: this pick's best 6 of its 10 pages (a Quick look dig's cap), read against this pick's words; none of another pick's.
       const own = readerOne.filter((body) => field(body, "answer") === pick.text).flatMap(pagesOf);
-      expect(own).toHaveLength(10);
+      expect(own).toHaveLength(6);
       expect(own.every((page) => page.title.startsWith(word))).toBe(true);
       // Readers 2 and 3, one maker each: this pick's top 3, against this pick's words.
       for (const vendor of [ais.deepseek, ais.glm]) {
@@ -262,8 +262,10 @@ describe("the owner's answer: the top pages of each chosen path, truly like a fi
       dig: { picks: THREE as never, alreadyInvestigated: "[]", reuse: source } }));
     expect(result.dig!.reusedPageIds).toHaveLength(1);
     const sent = ais.haiku.bodies.filter((body) => frameOf(body).contractId.startsWith("web.read-all"));
-    expect(sent.filter((body) => field(body, "answer") === THREE[0]!.text).flatMap(pagesOf)).toHaveLength(9);
-    expect(sent.filter((body) => field(body, "answer") === THREE[1]!.text).flatMap(pagesOf)).toHaveLength(10);
+    // The reused page is not read and not counted: each path reads its best 6 new pages (a Quick look dig's cap).
+    expect(sent.filter((body) => field(body, "answer") === THREE[0]!.text).flatMap(pagesOf)).toHaveLength(6);
+    expect(sent.filter((body) => field(body, "answer") === THREE[0]!.text).flatMap(pagesOf).map((page) => page.title)).not.toContain("rent report 1");
+    expect(sent.filter((body) => field(body, "answer") === THREE[1]!.text).flatMap(pagesOf)).toHaveLength(6);
   });
 });
 

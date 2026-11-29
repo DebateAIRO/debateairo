@@ -12,7 +12,7 @@ import { WEB_DIG_PLANNER_V4_CONTRACT_ID } from "@debateai/judgement";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
-import { runRunnerWebStep, runWebStep, storedAskSiteLanguage, webStepRowId, type WebStepDig } from "../../apps/runner/src/web-step.js";
+import { WEB_DIG_QUICK_PAGES_READ_MAX, runRunnerWebStep, runWebStep, storedAskSiteLanguage, webStepRowId, type WebStepDig } from "../../apps/runner/src/web-step.js";
 import type { WebReuseSource, WebReusedPage } from "../../apps/runner/src/web-reuse.js";
 import {
   CANARY, RUN_ID, membersOf, memoryStore, openedValue, recorded, searchMoney, stepInput, team
@@ -104,12 +104,13 @@ describe("W4-2 a dig's web step: one search per pick, 5 results, the readers, on
     expect(rows.map((row) => [row.side, row.languageKind, row.language, row.country, row.outcome, row.resultCount])
       .every((row) => JSON.stringify(row) === JSON.stringify(["dig", "english", "en", null, "FOUND", 5]))).toBe(true);
     expect(rows.map((row) => row.pathRef).sort()).toEqual(["dig-pick-1", "dig-pick-1", "dig-pick-2", "dig-pick-2"]);
-    // Every page stored (5 a search), each pick's reader 1 reads its 10 against that pick; each pick keeps 3; readers 2 and 3 read those.
-    expect(store.pages.size).toBe(20);
+    // 5 pages a search, 10 a pick; a Quick look dig reads and stores each pick's best 6 (WEB_DIG_QUICK_PAGES_READ_MAX), reader 1
+    // against that pick; each pick keeps 3; readers 2 and 3 read those.
+    expect(store.pages.size).toBe(12);
     const readAll = readAllBodies(ais.haiku.bodies);
-    expect(readAll.flatMap(pageIdsSent)).toHaveLength(20);
+    expect(readAll.flatMap(pageIdsSent)).toHaveLength(12);
     expect(readAll.map((body) => field(body, "answer")).sort()).toEqual([PICKS[0]!.text, PICKS[1]!.text].sort());
-    expect([...store.readings.values()].filter((row) => row.reader === 1)).toHaveLength(20);
+    expect([...store.readings.values()].filter((row) => row.reader === 1)).toHaveLength(12);
     for (const body of [...ais.deepseek.bodies, ...ais.glm.bodies]) expect(pageIdsSent(body)).toHaveLength(3);
     expect(ais.deepseek.bodies.length + ais.glm.bodies.length).toBe(4);
     // One pack per pick, each under its own ref; every path of the dig's own map reads both, in pick order, with their words.
@@ -155,6 +156,45 @@ describe("W4-2 a dig's web step: one search per pick, 5 results, the readers, on
   });
 });
 
+describe("a Quick look dig reads at most 6 new pages per chosen path, best-ranked first", () => {
+  const titlesRead = (bodies: readonly string[], pick: string): string[] => readAllBodies(bodies).filter((body) => field(body, "answer") === pick)
+    .flatMap((body) => (JSON.parse(field(body, "pages")) as { title: string }[]).map((page) => page.title));
+
+  it("each search's best pages first: ranks 1 to 3 of both searches; the other 4 pages are neither stored nor read", async () => {
+    const ais = team({ haiku: { planner: PLAN_TWO } });
+    const store = memoryStore();
+    const input = digInput({ members: membersOf(ais.all), search: digPerplexity().port, prepare: store.prepare });
+    const result = await runWebStep(input);
+    expect(WEB_DIG_QUICK_PAGES_READ_MAX).toBe(6);
+    expect(titlesRead(ais.haiku.bodies, PICKS[0]!.text).sort()).toEqual([1, 2, 3].flatMap((rank) => [`${Q1} ${String(rank)}`,
+      `${against(Q1)} ${String(rank)}`]).sort());
+    expect(result.paths[0]!.pageIds).toHaveLength(12);
+    const stored = [...store.pages.values()].map((row) => row.rank as number);
+    expect(stored.filter((rank) => rank > 3)).toEqual([]);
+    expect(input.logged.filter((event) => event === "WEB_DIG_PAGES_CAPPED")).toHaveLength(2);
+    // The pick still chooses: 6 helpful pages, 3 kept.
+    expect(store.picks.get("dig-pick-1")).toHaveLength(3);
+  });
+
+  it("Thorough reads every page, as before", async () => {
+    const ais = team({ haiku: { planner: PLAN_TWO } });
+    const input = digInput({ members: membersOf(ais.all), search: digPerplexity().port, prepare: memoryStore().prepare, mode: "thorough" });
+    await runWebStep(input);
+    expect(titlesRead(ais.haiku.bodies, PICKS[0]!.text)).toHaveLength(10);
+    expect(input.logged).not.toContain("WEB_DIG_PAGES_CAPPED");
+  });
+
+  it("a page reused from the investigation costs no reading and is not counted: 6 new pages are read beside it", async () => {
+    const ais = team({ haiku: { planner: PLAN_TWO } });
+    const store = memoryStore();
+    const source = investigation(new Map([[addressKey(urlOf(Q1, 1))!, readBefore()]]));
+    const result = await runWebStep(digInput({ members: membersOf(ais.all), search: digPerplexity().port, prepare: store.prepare }, { reuse: source }));
+    expect(titlesRead(ais.haiku.bodies, PICKS[0]!.text)).toHaveLength(6);
+    expect(titlesRead(ais.haiku.bodies, PICKS[0]!.text)).not.toContain(`${Q1} 1`);
+    expect(result.dig!.reusedPageIds).toEqual([pageIdOf(1, 1)]);
+  });
+});
+
 describe("W4-2 pages already read in the investigation", () => {
   it("a page another debate of the investigation read is reused: no reader reads it again, its readings and extracts carried", async () => {
     const ais = team({ haiku: { planner: PLAN_TWO } });
@@ -168,9 +208,10 @@ describe("W4-2 pages already read in the investigation", () => {
     expect(result.dig!.refetchedPageIds).toEqual([]);
     // Looked up once per pick, after its searches, with every page it found.
     expect(source.asked.map((pages) => pages.length)).toEqual([10, 10]);
-    // Reader 1 read the other 19 only; readers 2 and 3 never got the reused page, its earlier text never sent again.
+    // Reader 1 read each pick's best 6 new pages only (the reused one is not counted); readers 2 and 3 never got the reused page,
+    // its earlier text never sent again.
     const sentToReaderOne = readAllBodies(ais.haiku.bodies).flatMap(pageIdsSent);
-    expect(sentToReaderOne).toHaveLength(19);
+    expect(sentToReaderOne).toHaveLength(12);
     for (const body of [...readAllBodies(ais.haiku.bodies), ...ais.deepseek.bodies, ...ais.glm.bodies]) {
       expect(body).not.toContain("two thirds of the pay gap");
     }
@@ -201,7 +242,7 @@ describe("W4-2 pages already read in the investigation", () => {
     expect(result.dig!.refetchedPageIds).toEqual([pageId]);
     // The text the search just brought back is kept; reader 1 is not paid for it again.
     expect(openedValue({ envelope: store.texts.get(pageId)!.envelope } as unknown as WebSealed)).toBe(pageText(Q1, 1));
-    expect(readAllBodies(ais.haiku.bodies).flatMap(pageIdsSent)).toHaveLength(19);
+    expect(readAllBodies(ais.haiku.bodies).flatMap(pageIdsSent)).toHaveLength(12);
     // The fetch again is the search itself: one charge per answered search, nothing more.
     expect(money.charged).toHaveLength(4);
     expect([...store.searches.values()].map((row) => row.chargeMicros)).toEqual([1_000, 1_000, 1_000, 1_000]);
@@ -219,7 +260,7 @@ describe("W4-2 pages already read in the investigation", () => {
     const input = digInput({ members: membersOf(ais.all), search: digPerplexity().port, prepare: store.prepare }, { reuse: broken });
     const result = await runWebStep(input);
     expect(result.paths.map((path) => path.status)).toEqual(["SEARCHED", "SEARCHED"]);
-    expect(readAllBodies(ais.haiku.bodies).flatMap(pageIdsSent)).toHaveLength(20);
+    expect(readAllBodies(ais.haiku.bodies).flatMap(pageIdsSent)).toHaveLength(12);
     expect(input.logged).toContain("WEB_REUSE_UNREAD");
   });
 
@@ -280,7 +321,7 @@ describe("W4-2 a dig's failed search is free", () => {
       prepare: memoryStore().prepare, searchSeam: money.seam }));
     expect(result.paths.map((path) => path.status)).toEqual(["SEARCHED", "SEARCHED"]);
     expect(money.charged.sort()).toEqual(["FAILED", "FAILED", "SUCCEEDED", "SUCCEEDED"]);
-    expect(result.paths[0]!.pageIds).toHaveLength(10);
+    expect(result.paths[0]!.pageIds).toHaveLength(6);
   });
 });
 

@@ -102,6 +102,13 @@ export const WEB_TOP_READER_MODEL_ORDER = Object.freeze([
 ] as const);
 /** The most extracts one pack names (0132's `extract_labels` limit). */
 export const WEB_PACK_EXTRACTS_MAX = 64 as const;
+/**
+ * The most new pages reader 1 reads for one chosen path of a Quick look dig: twice the 3 top pages, so the pick still has a
+ * choice. A path of four searches finds up to 20; each page is read whole, alone in its call when it is long. The best-ranked
+ * pages of every search are read first, so each search keeps its own best; pages reused from the investigation cost no
+ * reading and are not counted.
+ */
+export const WEB_DIG_QUICK_PAGES_READ_MAX = 6 as const;
 
 /* ----------------------------------------------------------------- the shapes */
 
@@ -776,7 +783,16 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       log("WEB_REUSE_UNREAD", { runId, path: index, code: codeOf(error) });
     }
   }
-  for (const page of chosen) {
+  // A Quick look dig reads at most WEB_DIG_QUICK_PAGES_READ_MAX new pages per chosen path, best-ranked first across its searches.
+  // The pages left out are not stored: no reader reads them and nothing shows them.
+  const reusedHere = (page: (typeof chosen)[number]): boolean => readBefore.has(addressKey(page.url) ?? "");
+  const capped = group.searchMode === "DIG" && input.mode === "quick";
+  const readNew = new Set(capped
+    ? chosen.filter((page) => !reusedHere(page)).sort((a, b) => a.rank - b.rank || a.order - b.order).slice(0, WEB_DIG_QUICK_PAGES_READ_MAX)
+    : chosen.filter((page) => !reusedHere(page)));
+  const kept = chosen.filter((page) => reusedHere(page) || readNew.has(page));
+  if (kept.length < chosen.length) log("WEB_DIG_PAGES_CAPPED", { runId, path: index, found: chosen.length, kept: kept.length });
+  for (const page of kept) {
     const pageId = webStepRowId(runId, "page", page.searchId, String(page.rank));
     const site = siteOf(page.url)!;
     const reusedFrom = readBefore.get(addressKey(page.url) ?? "") ?? null;
