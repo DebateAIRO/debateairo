@@ -105,6 +105,29 @@ describe("a path card after a contribution rewrote its path", () => {
   });
 });
 
+describe("a path's \"How sure\" follows one rule, closed and opened", () => {
+  it("a path with its own word says that word inside too, never the count over its points", async () => {
+    const page = await mount(publicReadsDebate());
+    const b1 = pathCard(page, "b1");
+    expect(b1.querySelector(".pd-pathM .tw")!.textContent).toBe("Still argued");
+    expect(b1.querySelector(".pd-b2 [data-public-how-sure]")!.textContent).toBe("How sure: Still argued.");
+    expect(b1.querySelector(".pd-b2")!.textContent).not.toContain("Mostly");
+  });
+
+  it("a path a dig rewrote says what the dig came to, in the story's fate words, and no word or bar sentence from before", async () => {
+    const page = await mount(publicReadsDebate());
+    const b2 = pathCard(page, "b2");
+    expect(b2.querySelector(".pd-pathM .tw")).toBeNull();
+    const sure = b2.querySelector(".pd-b2")!;
+    expect(sure.querySelector("[data-public-how-sure]")).toBeNull();
+    expect(sure.querySelector("[data-public-path-fate]")!.textContent).toBe(`How sure: ${PUBLIC["public.story.fate.partlyHeld"]}`);
+    expect(sure.querySelector(".mix")).toBeNull();
+    for (const key of ["v4.sure.SURE_FOR_CASE.all", "v4.sure.SURE_FOR_CASE.most", "v4.sure.argued.one", "v4.sure.argued.some"]) {
+      if (V4[key] !== undefined) expect(sure.textContent).not.toContain(V4[key]);
+    }
+  });
+});
+
 describe("a report's answer", () => {
   it("shows the short answer once, and the whole answer under a closed \"Read the whole answer\"", async () => {
     const page = await mount(publicReadsDebate());

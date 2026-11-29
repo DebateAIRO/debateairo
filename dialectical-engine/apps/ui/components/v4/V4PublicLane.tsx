@@ -646,7 +646,7 @@ function PublicDigPathSources({ sources, targets, catalog, locale }: Readonly<{
   if (sources.length === 0) return null;
   return (
     <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.investigation.heading.sources")} defaultOpen>
-      <div className="cards" data-public-dig-sources>
+      <div className="cards pd-srcs" data-public-dig-sources>
         {sources.map((source) => (
           <PublicSourceCard key={source.extract_id} code={source.extract_id} anchorId={targets.get(source.extract_id)} catalog={catalog} site={source.site} link={source.link} title={source.title}
             about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}

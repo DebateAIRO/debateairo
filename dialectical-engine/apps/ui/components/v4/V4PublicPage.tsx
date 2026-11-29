@@ -9,7 +9,8 @@ import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
 import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
-import { pointPointer, publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
+import { pathSureOf, pointPointer, publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
+import { storyFateWords } from "@/lib/v3/storyWords";
 import type { PublicPathView } from "@/lib/v4/publicPage";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion, type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
@@ -419,6 +420,25 @@ function PublicFound({ points, level, catalog, locale }: Readonly<{ points: read
   );
 }
 
+/**
+ * An opened path's "How sure", by pathSureOf's one rule: its own word with its bar (as the answer's), what a dig that rewrote it came to in
+ * the story's fate words, or the sentence over its points when it has neither; nothing when there is nothing to say.
+ */
+function PathHowSure({ path, view, words, catalog, publicCatalog }: Readonly<{
+  path: V4Path; view: PublicPathView | undefined; words: boolean; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+}>) {
+  const sure = pathSureOf(path, view);
+  if (sure === null) return null;
+  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} />;
+  const said = sure.kind === "word" ? t(catalog, answerSureKey(sure.word)) : storyFateWords(sure.fate, publicCatalog);
+  return (
+    <div className="howSure" {...(sure.kind === "word" ? { "data-public-how-sure": sure.word } : { "data-public-path-fate": sure.fate })}>
+      <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{said}</span></p>
+      {sure.kind === "word" && words && path.points.some((point) => point.trust !== null) ? <Mix {...shadesOf(path.counts)} /> : null}
+    </div>
+  );
+}
+
 /** One path: a living card whose whole face opens it; opened, its card heads a well holding everything the page holds about it. */
 function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
   path: V4Path; view: PublicPathView | undefined; open: boolean; onToggle: () => void; words: boolean; props: V4PublicPageProps;
@@ -501,7 +521,9 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
           {found === null ? null : <div className="pd-blk pd-b3">{found}</div>}
         </div>
         <div className="pd-col">
-          {checked ? <div className="pd-blk pd-b2"><PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} /></div> : null}
+          {pathSureOf(path, view) === null ? null : (
+            <div className="pd-blk pd-b2"><PathHowSure path={path} view={view} words={words} catalog={catalog} publicCatalog={props.publicCatalog} /></div>
+          )}
           <div className="pd-blk pd-b4">{dig}</div>
         </div>
       </div>

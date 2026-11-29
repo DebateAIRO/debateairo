@@ -1,4 +1,4 @@
-import { cutQuoteAtWordEdge, type PublicDebate } from "@debateai/contract";
+import { cutQuoteAtWordEdge, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { restarMap } from "./mapModel.js";
@@ -196,4 +196,26 @@ export function publicSidesOf(debate: PublicDebate, catalog: MessageCatalog): Re
     return argument === null || text.length === 0 ? null : { line: text, nodeId: argument.nodeId };
   };
   return { forSide: side(presentation.strongestPro), againstSide: side(presentation.strongestCon) };
+}
+
+/**
+ * What a path's "How sure" says on the public page, by one rule wherever it shows (the closed card, the opened card):
+ *  - "word": the path's own trust word (its branch's or its position's, or "Didn't hold" for a path that fell); the count over its
+ *    points never speaks for it then, since a majority of agreed points can read "Mostly sure" over a path that is still argued;
+ *  - "fate": a path a contribution rewrote has no word that speaks of its new line, and its points are the old line's: what the
+ *    dig came to, in the story's fate words ("Partly held"), and no bar sentence;
+ *  - "counts": a path with neither, whose published points are checked: the sentence over its points, as before;
+ *  - null: nothing to say.
+ */
+export type PathSure =
+  | Readonly<{ kind: "word"; word: NonNullable<V4Path["trust"]> }>
+  | Readonly<{ kind: "fate"; fate: StoryFate }>
+  | Readonly<{ kind: "counts" }>
+  | null;
+
+export function pathSureOf(path: V4Path, view: PublicPathView | undefined): PathSure {
+  const word = path.trust ?? null;
+  if (word !== null) return { kind: "word", word };
+  if (view !== undefined && view.additions.length > 0) return { kind: "fate", fate: view.fate };
+  return path.points.some((point) => point.trust !== null) ? { kind: "counts" } : null;
 }
