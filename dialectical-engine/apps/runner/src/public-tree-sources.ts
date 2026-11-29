@@ -12,7 +12,7 @@ import type { DossierDig, DossierInput, DossierPath, DossierText } from "./inves
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
-import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
+import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
 /**
@@ -220,7 +220,10 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         const kept = await picks.read(runId);
         const stored = await storedInput();
         if (kept === null || stored === null) return null;
-        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), digPaths: stored.digPaths });
+        // Stored with no path: rebuilt from the dig's stored result; still none while a path of it is answered is ours, for a later try (null).
+        const rebuilt = stored.digPaths.length > 0 ? null : await storedResultDigPathsOf(pool, runId);
+        if (rebuilt !== null && rebuilt.digPaths.length === 0 && rebuilt.answered) return null;
+        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), digPaths: rebuilt?.digPaths ?? stored.digPaths });
       }
       // A debate above the dig: an allowed contribution's, or the first debate's, read from the copy; only its paths and points: its person's own words were checked as its rewrite.
       const page = await material();

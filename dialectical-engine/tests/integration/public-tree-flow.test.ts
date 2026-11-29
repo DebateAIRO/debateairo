@@ -34,6 +34,10 @@ import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPrevie
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
+import { GraphRepository } from "@debateai/graph";
+import { LedgerRepository } from "@debateai/ledger";
+import { PostgresPathResultsRepository } from "@debateai/db";
+import { outcomeFixture } from "../support/branchesFixture.js";
 import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
@@ -3325,16 +3329,48 @@ async function delegate(): Promise<Actor> {
 describe("a paid dig's result is never lost to a failure on our side", () => {
   type Logged = Array<readonly [string, Record<string, unknown>]>;
   /** A dig as the asks route starts it, joined and settled, with its after-settle step not run yet (`afterSettle` runs it). */
-  async function digUnsettled(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string }>): Promise<Readonly<{ run: string; workItemId: string }>> {
+  async function digUnsettled(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string }>,
+    beforeSettle?: (run: string) => Promise<void>): Promise<Readonly<{ run: string; workItemId: string }>> {
     const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
     const parent = (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref,
       places: [`path:${target.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text: "My own view: tourists keep it full." }] };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
       contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+    await beforeSettle?.(run);
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     return { run, workItemId };
   }
+  /**
+   * The dig as a path debate of one path, b1, as dig 2 on the live site was: b1's root node and one point arguing it in its own run, the root
+   * in force for b1 (0160), and b1's answer so far READY.
+   */
+  async function oneReadyPath(run: string): Promise<Readonly<{ root: string; point: string }>> {
+    const artifactId = randomUUID();
+    await new LedgerRepository(database.pool).appendRawArtifact({
+      artifactId, attemptId: randomUUID(), runId: run, providerRef: "provider:house-a", provider: "test-layer", model: "model:house-a",
+      maker: "house-a", modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: "PARSED",
+      inputHash: "a".repeat(64), contractHash: "b".repeat(64), contentHash: "c".repeat(64)
+    });
+    const node = (writer: Parameters<Parameters<GraphRepository["withGraphWrite"]>[1]>[0], text: string, parent: string | null) => writer.addNode({
+      runId: run, claimType: "unknown", generationStatus: "complete", pathStatus: "active", explorationDecision: "continue", wayOfKnowing: "REASONING",
+      locator: null, valueLaden: false, statementText: text, parentNodeId: parent, childKind: parent === null ? null : "support", siblingOrdinal: parent === null ? 0 : 1, provenanceRef: artifactId });
+    const [root, point] = await new GraphRepository(database.pool).withGraphWrite(run, async (writer) => {
+      const top = await node(writer, "Yes: tourists keep the second pier full all year.", null);
+      return [top, await node(writer, "Summer ferries already run full.", top)] as const;
+    });
+    const results = new PostgresPathResultsRepository(runner);
+    expect(await results.writePathRoot({ runId: run, pathId: "b1", rootIndex: 0, rootNodeId: root, maker: "house-a" })).toBe("INSERTED");
+    expect(await results.recordPathOutcome({ runId: run, pathId: "b1", outcome: outcomeFixture("READY") })).toBe("RECORDED");
+    return { root, point };
+  }
+  const storedInputPaths = async (run: string): Promise<readonly string[]> => {
+    const row = (await database.pool.query<{ content_ciphertext: unknown }>("SELECT content_ciphertext FROM identity.public_dig_input WHERE dig_run_id=$1", [run])).rows[0];
+    if (row === undefined) return [];
+    const opened = await withRunContentLease(runner, [run], () => decryptContentForRun<unknown>(runner, run, "identity.public_dig_input" as never, run.toLowerCase(),
+      row.content_ciphertext as never, null));
+    return (opened as { dig_paths: { positionRef: string }[] }).dig_paths.map((path) => path.positionRef);
+  };
   const sweepOf = (world: ReturnType<typeof vendors>, logged: Logged) => (extra: Partial<Parameters<typeof sweepPublicTree>[0]> = {}) =>
     sweepPublicTree({ ...world.composed.publicTree, staleMs: 0, wait: { pollMs: 1, maxWaitMs: 20 }, log: (event, detail) => { logged.push([event, detail]); }, ...extra });
   const levelRows = async (run: string) => (await database.pool.query<{ outcome: string; failure_code: string | null }>(
@@ -3415,6 +3451,39 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     expect(logged.filter(([event]) => event === "DIG_RESULT_NEEDS_A_PERSON").map(([, detail]) => detail))
       .toEqual([{ runId: run, step: 0, failureCode: "PATH_REWRITE_INPUT_EMPTY", givenUp: false }]);
     expect(await lineOf(dan, run, new Date())).toBe("NOT_FINISHED");
+  });
+
+  it("dig 2's cause: a path debate whose one path's root is set aside in its snapshot (a halted leg under it) stored its input with no path; now b1 is stored and written back", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    let path: Readonly<{ root: string; point: string }> | null = null;
+    const { run, workItemId } = await digUnsettled(dan, debate, async (dug) => { path = await oneReadyPath(dug); });
+    const snapshot = settledSnapshot(run, world, workItemId);
+    // The snapshot holds b1's root as a position whose node-scoped mark set it aside (UNAUTHORED-BRANCH-HALTED names the root itself).
+    const position = snapshot.nodes.find((entry) => entry.isPosition)!;
+    const halted = { ...snapshot, nodes: [...snapshot.nodes, { ...position, nodeId: path!.root, claim: "Yes: tourists keep the second pier full all year.",
+      excludedReason: "Expansion halted after transport exhaustion; no node was authored to hide or reveal" }] } as StoryWriteInput;
+    expect(await runDigPathRewrite(world.composed.settings, halted)).toBe(true);
+    // The live site stored this input with no path (178 characters) and failed PATH_REWRITE_INPUT_UNREAD.
+    expect(await storedInputPaths(run)).toEqual(["b1"]);
+    expect(await levelRows(run)).toEqual([{ outcome: "READY", failure_code: null }]);
+  });
+
+  it("an input already stored with no path while the dig's b1 is READY (the live dig 2) is rebuilt from the dig's stored result on the next try, never final", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const logged: Logged = [];
+    const { run, workItemId } = await digUnsettled(dan, debate, async (dug) => { await oneReadyPath(dug); });
+    const { PUBLIC_DIG_INPUT_CARRIER } = await import("@debateai/db");
+    const sealed = await withRunContentLease(runner, [run], () => encryptAttestedContentForRun(runner, run, PUBLIC_DIG_INPUT_CARRIER, run.toLowerCase(), digPathsForStore([])));
+    expect(await new PostgresPublicTreeRunnerRepository(runner).recordDigInput(run, workItemId, sealed!)).toBe("RECORDED");
+    await sweepOf(world, logged)();
+    expect(await levelRows(run)).toEqual([{ outcome: "READY", failure_code: null }]);
+    // Written from b1 as the run stored it: its root's words are in the writer's material.
+    expect(world.sent.some((packet) => contractOf(packet) === "path-rewrite.writer.v2" && JSON.stringify(packet.messages).includes("tourists keep the second pier full"))).toBe(true);
+    expect(logged.filter(([event]) => event === "DIG_RESULT_NEEDS_A_PERSON")).toEqual([]);
   });
 
   it("every checker's reply unusable: the written draft waits, its passages kept; a later try after its wait checks the same draft, which is never written again, and the person pays each call once", async () => {

@@ -612,6 +612,16 @@ describe("pathRewriteDigPathsOfRoots", () => {
     expect(pathRewriteDigPathsOfRoots(snapshot, enrichment, new Map(), [{ ref: DIG_NODES.no, rootNodeId: DIG_NODES.no },
       { ref: DIG_NODES.yes, rootNodeId: DIG_NODES.yes }])).toEqual(pathRewriteDigPathsOf(snapshot, enrichment));
   });
+
+  it("a root in force that a mark set aside (a halted leg under it names the root) still gives its path; a set-aside point under it is left out", () => {
+    const halted = "Expansion halted after transport exhaustion; no node was authored to hide or reveal";
+    const marked = { ...snapshot, nodes: snapshot.nodes.map((node) => node.nodeId === DIG_NODES.no || node.nodeId === DIG_NODES.bridge ? { ...node, excludedReason: halted } : node) };
+    const paths = pathRewriteDigPathsOfRoots(marked, enrichment, new Map(), [{ ref: "b1", rootNodeId: DIG_NODES.no }]);
+    expect(paths.map((path) => [path.positionRef, path.statement, path.points.map((one) => one.id)])).toEqual([
+      ["b1", "No: winter ridership falls by half.", [DIG_NODES.queues]]]);
+    // An R22 dig's set-aside position is still left out, as before.
+    expect(pathRewriteDigPathsOf(marked, enrichment).map((path) => path.positionRef)).toEqual([DIG_NODES.yes]);
+  });
 });
 
 /* ----------------------------------------------------------------- the backup checker */

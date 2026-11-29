@@ -302,9 +302,10 @@ export function pathRewriteDigPathsOfDig(
 
 /**
  * V4 start step, Task 49: the same walk from the roots given, in their order (a path run's roots, from 0160's `readPathRoots`), each
- * path named by its own ref (`b<n>`) instead of its root's node id. Each point is still given once across the paths. A root the
- * snapshot does not hold, or one set aside, is left out. Given the judges' order and each root's own id, it is
- * `pathRewriteDigPathsOf` exactly.
+ * path named by its own ref (`b<n>`) instead of its root's node id. Each point is still given once across the paths, and a point set
+ * aside is left out. A root the snapshot does not hold is left out; a root in force that a mark set aside is NOT: it is its path's own
+ * answer, argued and answered (a halted leg under it marks the root itself as set aside, and a dig of one path then wrote back nothing).
+ * Given the judges' order and each root's own id, it is `pathRewriteDigPathsOf` exactly.
  */
 export function pathRewriteDigPathsOfRoots(
   snapshot: Pick<StoryWriteInput, "nodes" | "arrows">,
@@ -314,8 +315,9 @@ export function pathRewriteDigPathsOfRoots(
 ): readonly PathRewriteDigPath[] {
   const live = snapshot.nodes.filter((node) => node.excludedReason === null);
   const byId = new Map(live.map((node) => [node.nodeId, node] as const));
+  const anyById = new Map(snapshot.nodes.map((node) => [node.nodeId, node] as const));
   const held = roots.flatMap((root) => {
-    const position = byId.get(root.rootNodeId);
+    const position = anyById.get(root.rootNodeId);
     return position === undefined ? [] : [{ ref: root.ref, position }];
   });
   const claimed = new Set<string>(held.map((root) => root.position.nodeId));
