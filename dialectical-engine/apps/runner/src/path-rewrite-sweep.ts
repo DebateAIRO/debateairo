@@ -1,6 +1,6 @@
 import type { UnwrittenPathRewrite } from "@debateai/db";
 import {
-  pathRewriteIdOf, rewriteThePath, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
+  rewriteThePath, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
   type PathRewriteStoredInput
 } from "./path-rewrite.js";
 
@@ -75,6 +75,9 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
   let rewritten = 0;
   let skipped = 0;
   for (const open of listed) {
+    // A dig whose rewrite was kept for a later try waits its turn: each try after a failed one comes after a growing wait. An attempt
+    // just opened (0197: no turn yet) starts at once, whoever opened it.
+    if (open.pathSeq !== null && rewrite.delays?.due(open.runId, now.getTime()) === false) { skipped += 1; continue; }
     const release = rewrite.inFlight === undefined ? () => undefined : rewrite.inFlight.begin(open.runId);
     if (release === null) { skipped += 1; continue; }
     try {
@@ -107,7 +110,7 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
           }
         }
       }
-      log("PATH_REWRITE_SWEEP_RESUMED", { runId: open.runId, rewriteId: pathRewriteIdOf(open.runId), pathSeq: open.pathSeq,
+      log("PATH_REWRITE_SWEEP_RESUMED", { runId: open.runId, pathSeq: open.pathSeq,
         failureCode });
       await rewriteThePath(rewrite, Object.freeze({
         digRunId: open.runId, parentRunId: open.parentRunId, positionRef: open.positionRef,

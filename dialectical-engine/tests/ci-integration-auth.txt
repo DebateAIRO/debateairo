@@ -161,3 +161,5 @@ tests/integration/public-debate-upvotes-repository.test.ts
 tests/integration/public-vote-flow.test.ts
 # A dig's last step gets another try (0196): the one-turn rule over the attempt, two tables no login reads, the restated guard reading no setting, who may call each door, and what the doors refuse; the attempts on real digs are public-tree-flow.test.ts's.
 tests/integration/dig-step-attempts-0196.test.ts
+# A private dig's rewrite gets another try (0197): the live shapes kept for a later try and finished by another attempt, the rules, the Team page's list and the erasure.
+tests/integration/private-dig-rewrite-attempts-0197.test.ts
