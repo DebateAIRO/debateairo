@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Adatvédelmi tájékoztató",
   "consent.policy.close": "Bezárás",
   "consent.policy.questions": "Kérdések:",
-  "consent.policy.gateHint": "A folytatáshoz görgessen a szabályzat végére.",
-  "consent.policy.gateOpened": "Elérte a végét. Most már folytathatja.",
   "consent.policy.acknowledge": "Elolvastam",
   "consent.preferences.factCount": "21 elem, mindegyik szükséges a szolgáltatás működéséhez.",
   "consent.preferences.factNothing": "Itt semmi sem opcionális, és semmit sem osztunk meg másokkal.",

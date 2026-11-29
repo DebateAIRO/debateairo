@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Уведомление за поверителност",
   "consent.policy.close": "Затваряне",
   "consent.policy.questions": "Въпроси:",
-  "consent.policy.gateHint": "За да продължите, превъртете до края на политиката.",
-  "consent.policy.gateOpened": "Стигнахте до края. Вече можете да продължите.",
   "consent.policy.acknowledge": "Прочетох я",
   "consent.preferences.factCount": "21 елемента, всеки от които е нужен, за да работи услугата.",
   "consent.preferences.factNothing": "Нищо тук не е по избор и нищо не се споделя с някой друг.",

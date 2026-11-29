@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Informativa sulla privacy",
   "consent.policy.close": "Chiudi",
   "consent.policy.questions": "Domande:",
-  "consent.policy.gateHint": "Per continuare, scorri fino alla fine dell’informativa.",
-  "consent.policy.gateOpened": "Hai raggiunto la fine. Ora puoi continuare.",
   "consent.policy.acknowledge": "Dichiaro di averla letta",
   "consent.preferences.factCount": "21 elementi, ciascuno necessario al funzionamento del servizio.",
   "consent.preferences.factNothing": "Qui niente è facoltativo e niente viene condiviso con altri.",

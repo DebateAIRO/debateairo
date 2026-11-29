@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Aviso de privacidade",
   "consent.policy.close": "Fechar",
   "consent.policy.questions": "Perguntas:",
-  "consent.policy.gateHint": "Desloque-se até ao fim da política para continuar.",
-  "consent.policy.gateOpened": "Chegou ao fim. Já pode continuar.",
   "consent.policy.acknowledge": "Li a política",
   "consent.preferences.factCount": "21 itens, cada um necessário para o serviço funcionar.",
   "consent.preferences.factNothing": "Nada aqui é opcional e nada é partilhado com mais ninguém.",
