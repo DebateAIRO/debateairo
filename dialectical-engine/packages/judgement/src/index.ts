@@ -15,6 +15,7 @@ import {
   readerField,
   replyLanguageCheckFor,
   processTalkIssues,
+  dignityOpeningAskedOnce,
   withQuestionLanguageField,
   type DebateRole,
   type LengthGuide,
@@ -984,12 +985,16 @@ export class Judge {
     const inQuestionLanguage = replyLanguageCheckFor(input.questionLine, input.questionLanguage, JUDGE_ARTIFACT_PROSE);
     // A path's root claim is the text the person reads first on the map: after its language, it may not tell the person how the
     // answer was made (packages/kernel process-talk.ts); a slip is asked again through the call's own follow-up.
-    const check = input.leg.kind === "path-root"
-      ? (value: unknown) => {
-          const language = inQuestionLanguage(value);
-          return language.length > 0 ? language : processTalkIssues(value, PATH_ROOT_CLAIM_PROSE, input.questionLine);
-        }
-      : inQuestionLanguage;
+    // Every arguing leg: a text that opens with the content rule's dignity framing is asked about once (the second reply is
+    // accepted whatever it says), after the language and, on a path's root, the process-talk check. A call allowed one attempt only
+    // is not asked: asking would end it, and this check may never fail a call.
+    const dignity = input.bound.maxAttempts >= 2 ? dignityOpeningAskedOnce(JUDGE_ARTIFACT_PROSE) : () => [];
+    const check = (value: unknown) => {
+      const language = inQuestionLanguage(value);
+      if (language.length > 0) return language;
+      const process = input.leg.kind === "path-root" ? processTalkIssues(value, PATH_ROOT_CLAIM_PROSE, input.questionLine) : [];
+      return process.length > 0 ? process : dignity(value);
+    };
     const reading = rememberingAcceptedReply((content, reply) =>
       classifyStructuredArtifact(content, judgeArtifactSchema, reply, JUDGE_ARTIFACT_READING, check));
     let response;

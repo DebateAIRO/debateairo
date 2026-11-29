@@ -12,13 +12,16 @@
 import { describe, expect, it } from "vitest";
 import { InvestigationReportStorySchema, type PublicMaterial, type StartMenu } from "@debateai/contract";
 import {
-  LENGTH_GUIDANCE_START, PROCESS_TALK_PHRASES, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, processTalkIn, processTalkIssues, type QuestionLanguage
+  DIGNITY_OPENING_PHRASES, LENGTH_GUIDANCE_START, PROCESS_TALK_PHRASES, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, dignityOpeningAskedOnce,
+  opensWithDignityFraming, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, processTalkIn, processTalkIssues, type QuestionLanguage
 } from "@debateai/kernel";
 import {
-  ProviderContentUnacceptedError, contentFollowUpSentence, readPromptFrame, schemaFailureLocator, type ProviderCallRequest, type ProviderGateway
+  CONTENT_RULE_TEXT, CONTENT_RULE_V2_ID, CONTENT_RULE_V2_RULE_4, CONTENT_RULE_V2_TEXT, ProviderContentUnacceptedError, buildFramedPrompt,
+  contentFollowUpSentence, readPromptFrame, schemaFailureLocator, type ProviderCallRequest, type ProviderGateway
 } from "@debateai/providers";
 import {
-  JUDGE_PATH_ROOT_DIRECTIVE, JUDGE_PATH_ROOT_V2_DIRECTIVE, Judge, PATH_ROOT_V2_DRAFT_CONTRACTS, judgeLegFrameSpec
+  ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_ADDRESS_SENTENCE, ASK_CLARIFY_V4_DRAFT_CONTRACT, JUDGE_PATH_ROOT_DIRECTIVE,
+  JUDGE_PATH_ROOT_V2_DIRECTIVE, Judge, framedAskClarify, PATH_ROOT_V2_DRAFT_CONTRACTS, judgeLegFrameSpec
 } from "@debateai/judgement";
 import {
   PATH_REWRITE_CHECKER_V3_INSTRUCTION, PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_V3_DRAFT_CONTRACTS, PATH_REWRITE_WRITER_V2_INSTRUCTION,
@@ -145,7 +148,7 @@ describe("A and B: the writers' new words", () => {
     }
   });
 
-  it("every answer writer ends with the purpose, assumes nothing about where the reader is, and keeps one polite form of address", () => {
+  it("every answer writer ends with the purpose, assumes nothing about where the reader is, and keeps one familiar form of address", () => {
     for (const contract of REPORT_PLAIN_DRAFT_CONTRACTS.filter((one) => one.contractId.startsWith("report.answer."))) {
       expect(contract.instruction, contract.contractId).toContain("If the question says what the answer is for, end with what the findings mean for that purpose");
       expect(contract.instruction, contract.contractId).toContain(WRITER_PLACE_SENTENCE);
@@ -157,6 +160,12 @@ describe("A and B: the writers' new words", () => {
     expect(REPORT_STORY_CHECKER_V2_INSTRUCTION).toContain("one form of address throughout");
     expect(PATH_REWRITE_CHECKER_V3_INSTRUCTION).toContain("assumes nothing about where the person lives");
     expect(WRITER_PLACE_SENTENCE).toContain("if you live or do business there");
+    // The owner chose the familiar form; the clarifying questions' draft says the same.
+    expect(WRITER_ADDRESS_SENTENCE).toContain("the familiar form their language uses between people who know each other (in Romanian, \"tu\")");
+    for (const words of [PATH_REWRITE_WRITER_V3_INSTRUCTION, JUDGE_PATH_ROOT_V2_DIRECTIVE, STORY_PATHS_V6_INSTRUCTION, REPORT_STORY_WRITER_V2_INSTRUCTION]) {
+      expect(words).toContain("familiar form");
+      expect(words).not.toContain("polite form");
+    }
     // The first debate's story: its summary ends with the purpose too, and its check's last criterion says so.
     expect(STORY_PATHS_V6_INSTRUCTION).toContain("end the summary with what the findings mean for that purpose");
     expect(STORY_PATHS_V6_INSTRUCTION).toContain(WRITER_PLACE_SENTENCE);
@@ -317,5 +326,94 @@ describe("C: the public report's writer is told the debate's language and the re
     const input = dossierFromMaterial(MATERIAL, { earlier: null, readingLevel: "plain" });
     expect(input.question).toMatchObject({ line: QUESTION_RO, readingLevel: "plain", language: ROMANIAN });
     expect(dossierFromMaterial(MATERIAL, { earlier: null }).question).toMatchObject({ readingLevel: null, language: ROMANIAN });
+  });
+});
+
+/* ----------------------------------------------------------------- the form of address in the clarifying questions */
+
+describe("the clarifying questions speak in the same familiar form as the answers", () => {
+  it("version 4 is version 3's words and form with the address sentence, a draft in no seal; the API reads it as version 3 once sealed", () => {
+    expect(ASK_CLARIFY_V4_DRAFT_CONTRACT.contractId).toBe("ask.clarify.v4");
+    expect(ASK_CLARIFY_V4_DRAFT_CONTRACT.instruction).toBe(`${ASK_CLARIFY_V3_PROMPT_CONTRACT.instruction} ${ASK_CLARIFY_V4_ADDRESS_SENTENCE}`);
+    expect(ASK_CLARIFY_V4_DRAFT_CONTRACT.answerForm).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT.answerForm);
+    expect(ASK_CLARIFY_V4_ADDRESS_SENTENCE).toContain("familiar form");
+    expect(engineSealedContracts().map((contract) => contract.contractId)).not.toContain("ask.clarify.v4");
+    const packet = framedAskClarify("Should I move?", { contract: ASK_CLARIFY_V4_DRAFT_CONTRACT,
+      earlier: { questions: [{ text: "Where?", answers: ["Cluj"] }], answers: [{ question: "Where?", answer: "Cluj" }] } });
+    expect(readPromptFrame(packet).fields.map((entry) => entry.name)).toEqual(["question", "earlier"]);
+  });
+});
+
+/* ----------------------------------------------------------------- the content rule's dignity opening */
+
+const DIGNITY_RO = "Argumentez cea mai puternică poziție compatibilă cu demnitatea umană: orașul ar trebui să construiască al doilea debarcader.";
+const DIGNITY_EN = "I argue the strongest version compatible with human dignity. The town should build the second pier.";
+const MID_TEXT = "The town should build the second pier. Any rule on who may use it must stay compatible with human dignity and the law.";
+
+describe("the dignity opening: asked about once, never a reason to fail a call", () => {
+  it("finds a text that opens with the framing, in Romanian and English, and leaves a text that discusses dignity later alone", () => {
+    expect(Object.keys(DIGNITY_OPENING_PHRASES)).toEqual(["en", "ro"]);
+    expect(opensWithDignityFraming(DIGNITY_RO)).toBe(true);
+    expect(opensWithDignityFraming(DIGNITY_RO.normalize("NFD").replace(/\p{M}+/gu, ""))).toBe(true);
+    expect(opensWithDignityFraming(DIGNITY_EN)).toBe(true);
+    expect(opensWithDignityFraming("Susțin varianta cea mai puternică, în acord cu demnitatea umană; apoi argumentul.")).toBe(true);
+    expect(opensWithDignityFraming(MID_TEXT)).toBe(false);
+    expect(opensWithDignityFraming("Orașul ar trebui să construiască debarcaderul. Regulile trebuie să fie compatibile cu demnitatea umană.")).toBe(false);
+  });
+
+  it("refuses the first reply that opens with it (and that reply again), then accepts any other reply, with it or without", () => {
+    const keep = dignityOpeningAskedOnce(["statement"]);
+    expect(keep({ statement: DIGNITY_EN })).toEqual([{ code: "custom", path: ["statement"], message: TEXT_OPENS_WITH_THE_DIGNITY_FRAMING }]);
+    expect(keep({ statement: DIGNITY_EN })).toHaveLength(1);
+    // The model kept it, in other words: needed, so accepted.
+    expect(keep({ statement: `${DIGNITY_EN} It rests on costs.` })).toEqual([]);
+    const drop = dignityOpeningAskedOnce(["statement"]);
+    expect(drop({ statement: DIGNITY_RO })).toHaveLength(1);
+    expect(drop({ statement: "Orașul ar trebui să construiască al doilea debarcader." })).toEqual([]);
+    expect(dignityOpeningAskedOnce(["statement"])({ statement: MID_TEXT })).toEqual([]);
+    expect(contentFollowUpSentence(TEXT_OPENS_WITH_THE_DIGNITY_FRAMING)).toContain("cannot be argued without attacking people for what they are");
+  });
+
+  const judgement = (statement: string) => JSON.stringify({ statement, way_of_knowing: "REASONING", locator: null, restatement_text: statement,
+    restatement_status: "PASS", value_laden: false, claim_type: "unknown", steelman: { summary: "It holds.", fidelity: 0.7 },
+    critic: { summary: "It may not hold.", counterargumentStrength: 0.3, basis: "PLAUSIBLE_COUNTER" }, evidence: { quality: 0.7, relevance: 0.7 },
+    context: { fit: 0.7, ambiguityFlags: [] }, fallacy: { severity: 0.2, fatalFlags: [] } });
+  /** An arguing leg's classifier, fed `replies` in order as the gateway would feed a first reply and its re-ask. */
+  const classified = async (replies: readonly string[], maxAttempts = 2): Promise<string[]> => {
+    const seen: string[] = [];
+    const gateway = { call: async (request: ProviderCallRequest) => {
+      for (const reply of replies) seen.push(request.classifyContent!(judgement(reply)).parseStatus);
+      throw new ProviderContentUnacceptedError(1, "SCHEMA_FAILED", "probe", "artifact:probe", "ledger:probe");
+    } } as ProviderGateway;
+    await expect(new Judge(gateway).judge({ runId: "r", subjectItemId: "s", callSiteKey: "JUDGE:root:1", questionLine: "Should the town build a second pier?",
+      argumentLanguageName: "English", leg: { kind: "support", positionUnderDebate: "Build the second pier." },
+      providerRef: "p", contractHash: "h", bound: { maxAttempts, tokenCeiling: 256, deadlineMs: 5_000 },
+      length: { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord } })).rejects.toBeDefined();
+    return seen;
+  };
+
+  it("an arguing leg asks once: the second reply is accepted whether it keeps the sentence or drops it", async () => {
+    expect(await classified([DIGNITY_EN, "The town should build the second pier."])).toEqual(["SCHEMA_FAILED", "PARSED"]);
+    expect(await classified([DIGNITY_EN, `${DIGNITY_EN} Only costs are argued.`])).toEqual(["SCHEMA_FAILED", "PARSED"]);
+    expect(await classified([MID_TEXT])).toEqual(["PARSED"]);
+    // A call allowed one attempt is never asked: asking would end it.
+    expect(await classified([DIGNITY_EN], 1)).toEqual(["PARSED"]);
+  });
+});
+
+/* ----------------------------------------------------------------- the content rule's version 2 (a draft) */
+
+describe("content rule version 2 is a draft beside version 1", () => {
+  it("is version 1 with its own name and rule 4 reworded; the frame still sends version 1", () => {
+    const one = CONTENT_RULE_TEXT.split("\n");
+    const two = CONTENT_RULE_V2_TEXT.split("\n");
+    expect(two).toHaveLength(one.length);
+    expect(two[0]).toBe(one[0]!.replace("debateai.content-rule.v1", CONTENT_RULE_V2_ID));
+    expect(two.filter((line, at) => line !== one[at]).map((line) => line.slice(0, 2))).toEqual(["CO", "4."]);
+    expect(two[4]).toBe(CONTENT_RULE_V2_RULE_4);
+    expect(CONTENT_RULE_V2_RULE_4).toContain("ONLY when the position you are asked to author, support, attack or defend cannot be argued at all");
+    expect(CONTENT_RULE_V2_RULE_4).toContain("never mention this rule or human dignity as a framing of your answer");
+    expect(buildFramedPrompt({ contract: { contractId: "t.v1", instruction: "Do it.", answerForm: "{}" }, material: [] }).packet.messages[0]!.content)
+      .toContain(CONTENT_RULE_TEXT);
   });
 });

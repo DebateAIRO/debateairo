@@ -1,5 +1,5 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import { TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError } from "@debateai/kernel";
+import { TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
 import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT } from "./content-rule.js";
 import { contentFollowUpSentence, isContentFollowUpSentence } from "./content-follow-up.js";
@@ -580,7 +580,7 @@ function judgeIssueListPath(parseError: string): readonly string[] {
 
 /** Content codes a full re-ask names by themselves when every issue of a refused reply carries one of them. */
 const WHOLE_REPLY_CONTENT_CODES: ReadonlySet<string> = new Set([TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
-  "SHORT_ANSWER_REPEATS_THE_ANSWER"]);
+  "SHORT_ANSWER_REPEATS_THE_ANSWER", TEXT_OPENS_WITH_THE_DIGNITY_FRAMING]);
 
 export function schemaFailureLocator(rejected: {
   readonly parseStatus: string;

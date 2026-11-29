@@ -956,6 +956,9 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       TEXT_NOT_IN_QUESTION_LANGUAGE: "Part of the earlier answer was written in a different language from the question.",
       TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: "Part of the earlier answer speaks about how the answer was made (an earlier answer or report, a check, "
         + "the material, how a view was weighed, or what the question did not give) instead of about the question itself.",
+      TEXT_OPENS_WITH_THE_DIGNITY_FRAMING: "The earlier answer opens by saying it argues the version compatible with human dignity. That opening "
+        + "belongs only where the position cannot be argued without attacking people for what they are or denying an established genocide; "
+        + "otherwise the same answer is wanted without it.",
       SHORT_ANSWER_REPEATS_THE_ANSWER: "The earlier answer's short answer repeats a sentence of the full answer word for word instead of saying it in its own words.",
       COMPOSED_TEXT_NAMES_A_NODE: "The earlier answer's text names an internal point id, which a reader cannot use.",
       COMPOSED_REF_NOT_IN_DIGEST: "The earlier answer cites a point that is not in the material.",
@@ -975,7 +978,7 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       MAP_CHECK_REASON_MISSING: "The earlier answer says an answer fails a check but gives no reason for it.",
       DEFAULT: "The earlier answer did not meet the answer form at the listed place."
     });
-    expect(Object.keys(CONTENT_FOLLOW_UP_SENTENCES)).toHaveLength(22);
+    expect(Object.keys(CONTENT_FOLLOW_UP_SENTENCES)).toHaveLength(23);
   });
 });
 

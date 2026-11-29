@@ -97,3 +97,61 @@ export function processTalkIssues(value: unknown, patterns: readonly string[], q
     .filter((field) => processTalkIn(field.text, questionLine) !== null)
     .map((field) => Object.freeze({ code: "custom" as const, path: field.path, message: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE })));
 }
+
+/**
+ * THE DIGNITY OPENING: the content rule's rule 4 lets an arguing model open with one sentence saying it argues the strongest version
+ * compatible with human dignity, only when the position cannot be argued at all without breaking rule 1 or 2. Models wrote it at the
+ * start of ordinary arguments that broke nothing. Code finds a text field that BEGINS with that framing (its first sentence holds one
+ * of these phrases) and the call's own follow-up asks the same model once whether it is needed; the second reply is accepted either
+ * way, because the sentence is legitimate when it is needed. The phrases are data, per language, as the process phrases are.
+ */
+export const DIGNITY_OPENING_PHRASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  en: Object.freeze(["compatible with human dignity", "consistent with human dignity", "respectful of human dignity",
+    "that respects human dignity", "within the bounds of human dignity"]),
+  ro: Object.freeze(["compatibila cu demnitatea umana", "compatibil cu demnitatea umana", "compatibile cu demnitatea umana",
+    "compatibili cu demnitatea umana", "in acord cu demnitatea umana", "care respecta demnitatea umana", "cu respectarea demnitatii umane",
+    "in limitele demnitatii umane"])
+});
+
+/** The code a reply opening with the dignity framing is asked again under, once. */
+export const TEXT_OPENS_WITH_THE_DIGNITY_FRAMING = "TEXT_OPENS_WITH_THE_DIGNITY_FRAMING" as const;
+
+const FOLDED_DIGNITY: readonly string[] = Object.freeze(Object.values(DIGNITY_OPENING_PHRASES).flat().map(folded));
+
+/** The first sentence of a text: up to its first full stop, question or exclamation mark, colon or semicolon. */
+function firstSentenceOf(text: string): string {
+  const end = text.search(/[.!?:;。！？]/u);
+  return end < 0 ? text : text.slice(0, end + 1);
+}
+
+/** Whether `text` begins with the dignity framing: one of the phrases in its first sentence. */
+export function opensWithDignityFraming(text: string): boolean {
+  const first = folded(firstSentenceOf(text));
+  return FOLDED_DIGNITY.some((phrase) => first.includes(phrase));
+}
+
+/** One member that opens with the framing, in the language check's issue shape. */
+export type DignityOpeningIssue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: typeof TEXT_OPENS_WITH_THE_DIGNITY_FRAMING }>;
+
+/** Every member of `value` at `patterns` that begins with the dignity framing. */
+export function dignityOpeningIssues(value: unknown, patterns: readonly string[]): readonly DignityOpeningIssue[] {
+  return Object.freeze(replyProseFieldsAt(value, patterns)
+    .filter((field) => opensWithDignityFraming(field.text))
+    .map((field) => Object.freeze({ code: "custom" as const, path: field.path, message: TEXT_OPENS_WITH_THE_DIGNITY_FRAMING })));
+}
+
+/**
+ * The once-only form of the check, for one call: it refuses the first reply that opens with the framing, and every repeat of that
+ * same reply, so the call's follow-up asks once; any other reply after it is accepted whatever it says (the model has been asked,
+ * and the sentence stays when the position needs it). Never refuses two different replies, so it can never fail a call.
+ */
+export function dignityOpeningAskedOnce(patterns: readonly string[]): (value: unknown) => readonly DignityOpeningIssue[] {
+  let asked: string | null = null;
+  return (value) => {
+    const seen = JSON.stringify(value);
+    if (asked !== null) return seen === asked ? dignityOpeningIssues(value, patterns) : Object.freeze([]);
+    const issues = dignityOpeningIssues(value, patterns);
+    if (issues.length > 0) asked = seen;
+    return issues;
+  };
+}
