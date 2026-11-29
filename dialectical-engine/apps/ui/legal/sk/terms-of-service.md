@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Stručne
-eyebrow: PODMIENKY POSKYTOVANIA SLUŽBY · v1.2 · ÚČINNÉ OD 28. NOVEMBRA 2026
+eyebrow: PODMIENKY POSKYTOVANIA SLUŽBY · v1.3 · ÚČINNÉ OD 30. NOVEMBRA 2026
 title: S čím súhlasíte
 lede: Zmluva medzi vami a DMS Merchandise Shop S.R.L. zrozumiteľným jazykom. Devätnásť častí a príloha A — prejdite až na koniec.
-endMarker: KONIEC PODMIENOK · v1.2
+endMarker: KONIEC PODMIENOK · v1.3
 bodyLabel: Text Podmienok poskytovania služby
 annexTitle: Príloha A — Regionálne podmienky
 jumps:
@@ -21,9 +21,9 @@ jumps:
 18 ROZHODNÉ PRÁVO
 -->
 
-**Version 1.2 · Effective 28. novembra 2026 · Predchádzajúce verzie na dezbatere.ro/terms/versions · Jazyk: slovenčina.**
+**Version 1.3 · Effective 30. novembra 2026 · Predchádzajúce verzie na dezbatere.ro/terms/versions · Jazyk: slovenčina.**
 
-**In short.** Musíte mať aspoň 18 rokov. Dialectical Engine vytvára argumenty pomocou modelov umelej inteligencie a všetko, čo vygeneruje, môže byť nesprávne — nejde o poradenstvo. V bezplatnom programe sú vaše debaty po dokončení verejné, po kontrole umelou inteligenciou; v platenom programe sú súkromné, pokiaľ ich nezverejníte. Keď je debata verejná, môže ju čítať ktokoľvek a zostáva verejná. Text, ktorý zadáte, sa odosiela poskytovateľom umelej inteligencie uvedeným v našom Registri poskytovateľov, najmä poskytovateľovi DeepInfra, v Spojených štátoch. Podmienky spoločností DeepInfra, Anthropic a Amazon im nedovoľujú trénovať na ňom modely. Poskytovateľ vyhľadávania na webe dostáva iba krátke vyhľadávacie frázy, ktoré napíšu modely (časť 8). Nezákonný obsah nahláste na support@dezbatere.ro bez ohľadu na to, či máte účet. Rozhodným právom je rumunské právo, vaše miestne práva na ochranu spotrebiteľa vám však zostávajú zachované.
+**In short.** Musíte mať aspoň 18 rokov. Dialectical Engine vytvára argumenty pomocou modelov umelej inteligencie a všetko, čo vygeneruje, môže byť nesprávne — nejde o poradenstvo. V bezplatnom programe sú vaše debaty po dokončení verejné, po kontrole umelou inteligenciou; v platenom programe sú súkromné, pokiaľ ich nezverejníte. Keď je debata verejná, môže ju čítať ktokoľvek a zostáva verejná. Text, ktorý zadáte, sa odosiela poskytovateľom umelej inteligencie uvedeným v našom Registri poskytovateľov, najmä poskytovateľovi DeepInfra, v Spojených štátoch. Podmienky spoločností DeepInfra a Anthropic im nedovoľujú trénovať na ňom modely. Jeden model využívame prostredníctvom služby NanoGPT; časť 8 uvádza, čo sme o ňom zatiaľ nepotvrdili. Poskytovateľ vyhľadávania na webe dostáva iba krátke vyhľadávacie frázy, ktoré napíšu modely (časť 8). Nezákonný obsah nahláste na support@dezbatere.ro bez ohľadu na to, či máte účet. Rozhodným právom je rumunské právo, vaše miestne práva na ochranu spotrebiteľa vám však zostávajú zachované.
 
 ## 1. Kto sme a ako nás kontaktovať
 
@@ -124,7 +124,7 @@ Ak si nie ste istí, či je niečo dovolené, opýtajte sa nás pred zverejnení
 
 **Váš obsah zostáva váš.** Ponechávate si všetky práva, ktoré máte k otázkam, tvrdeniam, poznámkam a námietkam, ktoré zadáte. Udeľujete nám nevýhradnú, celosvetovú a bezodplatnú licenciu tento obsah hosťovať, ukladať, rozmnožovať, upravovať a spracúvať na účely prevádzky služby: vedenia debaty, jej ukladania, aby ste ju mohli znova otvoriť a prehrať, poskytovania podpory, plnenia našich právnych povinností a — iba ak sa rozhodnete obsah zverejniť — na účely uvedené v časti 9. Táto licencia zaniká odstránením obsahu, s výnimkou kópií v našich zálohách (Zásady ochrany osobných údajov, časť 7) alebo prípadov, keď časť 9 alebo zákon vyžaduje niečo iné.
 
-**Na vašom obsahu netrénujeme.** Podmienky spoločností DeepInfra, Anthropic a Amazon im tiež nedovoľujú používať váš obsah na trénovanie alebo zlepšovanie ich modelov. Skontrolovali sme to v podmienkach, ktoré každá z nich zverejňuje pre svojich zákazníkov; Register poskytovateľov umelej inteligencie pri každom poskytovateľovi uvádza výsledok a kedy sme to kontrolovali. Pri vyhľadávaní na webe je to inak; ako, uvádza odsek o Perplexity nižšie.
+**Na vašom obsahu netrénujeme.** Podmienky spoločností DeepInfra a Anthropic im tiež nedovoľujú používať váš obsah na trénovanie alebo zlepšovanie ich modelov. Skontrolovali sme to v podmienkach, ktoré každá z nich zverejňuje pre svojich zákazníkov; Register poskytovateľov umelej inteligencie pri každom poskytovateľovi uvádza výsledok a kedy sme to kontrolovali. Pri vyhľadávaní na webe je to inak a rovnako pri NanoGPT; ako, uvádzajú odseky o nich nižšie.
 
 **Ako sa váš obsah dostáva k poskytovateľom umelej inteligencie.** Na vedenie debaty posielame text jednému alebo viacerým externým poskytovateľom modelov. Poskytovateľ dostane vašu otázku, vami nastavené usmerňujúce poznámky a vyjadrenia, ktoré systém zostavuje v priebehu debaty — vidí teda text odvodený od toho, čo ste zadali, a vytvorený na tomto základe, nielen vaše pôvodné slová. Nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje. Keď debata skončí, odosielame jej syntézu aj modelu, ktorý ju kontroluje z hľadiska štyroch kategórií — možný terorizmus, nenávistné prejavy akéhokoľvek druhu, sklony k samovražde alebo k ubližovaniu iným ľuďom a výroba zbraní alebo drog — ako vysvetľuje časť 9. Dokončenú debatu uvidíte, až keď táto kontrola odpovie, najneskôr dve minúty po skončení debaty, pokiaľ ju kontrola neodstráni (časť 9). Skôr ako debata začne, odosielame aj jej otázku, bez čohokoľvek, čo by identifikovalo vás, modelu, ktorý kontroluje, či debata môže začať (časti 7 a 10).
 
@@ -132,7 +132,7 @@ Ak si nie ste istí, či je niečo dovolené, opýtajte sa nás pred zverejnení
 
 **Modely debát prostredníctvom DeepInfra.** Väčšina textu debaty ide službe **DeepInfra** (Deep Infra Inc., Spojené štáty), ktorá poskytuje väčšinu modelov umelej inteligencie, ktoré debatu píšu a posudzujú, a je uvedená v Registri poskytovateľov umelej inteligencie. DeepInfra tieto modely prevádzkuje na vlastných serveroch v Spojených štátoch a podľa svojich podmienok text neuchováva ani na ňom netrénuje modely. DeepInfra nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje.
 
-**Model debaty prostredníctvom Amazonu.** Jeden z modelov umelej inteligencie, ktoré debatu píšu a posudzujú, model vytvorený spoločnosťou OpenAI, poskytuje **Amazon Web Services** (prostredníctvom svojej služby Amazon Bedrock) na základe našej zmluvy so spoločnosťou Amazon Web Services EMEA SARL v Luxembursku. Amazon tento model prevádzkuje v Spojených štátoch a je uvedený v Registri poskytovateľov umelej inteligencie. OpenAI, spoločnosť, ktorá model vytvorila, váš text nedostáva a podmienky spoločnosti Amazon nedovoľujú spoločnosti Amazon ani OpenAI trénovať na ňom modely. Amazon text neuchováva, s jednou výnimkou: požiadavky, ktoré označí jeho automatický filter zneužitia, sa uchovávajú najviac 30 dní v Spojených štátoch a Amazon ich môže preskúmať. Amazon nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje.
+**Model debaty prostredníctvom NanoGPT.** Jeden z modelov umelej inteligencie, ktoré debatu píšu a posudzujú, model vytvorený spoločnosťou OpenAI, sa poskytuje prostredníctvom služby **NanoGPT** (NanoGPT LLC, Spojené štáty), ktorá je uvedená v Registri poskytovateľov umelej inteligencie. NanoGPT model sama neprevádzkuje: odovzdáva text inej spoločnosti, ktorá ho prevádzkuje, a neoznámila nám, o ktorú spoločnosť ide ani v ktorej krajine. Touto spoločnosťou môže byť samotná OpenAI. Napísali sme NanoGPT s otázkou. NanoGPT uvádza, že text neuchováva a netrénuje na ňom modely, a náš prístup sme nastavili tak, aby požiadavka išla iba spoločnosti, ktorá vyhlasuje, že neuchováva žiadne zadania ani odpovede, inak požiadavka zlyhá. NanoGPT nemôže túto spoločnosť kontrolovať, preto to považujeme za vyhlásené, nie potvrdené, a to isté platí pre trénovanie touto spoločnosťou. NanoGPT nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje.
 
 **Vyhľadávanie na webe prostredníctvom Perplexity.** Aby našli dôkazy pre debatu, modely môžu vyhľadávať na webe prostredníctvom služby **Perplexity** (Perplexity AI, Inc., Spojené štáty), ktorá je uvedená v Registri poskytovateľov umelej inteligencie. Perplexity dostáva krátke vyhľadávacie frázy, ktoré modely napíšu na základe debaty, podobne ako niekoľko slov, ktoré by ste zadali do vyhľadávača; môžu obsahovať slová z vašej otázky. Nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje. Podmienky služby Perplexity jej umožňujú tieto vyhľadávacie frázy a výsledky uchovávať a používať ich na vlastné obchodné účely, napríklad na zlepšovanie svojho vyhľadávania.
 
@@ -255,7 +255,7 @@ O tom, čo a kedy sa mení, vás vopred informujeme na trvanlivom médiu. Ak má
 
 **Zmeny týchto Podmienok.** Tieto Podmienky môžeme meniť z rovnakých druhov dôvodov. Pri zmenách, ktoré neobmedzujú vaše práva, zverejníme novú verziu so zhrnutím zmien a najmenej **30 dní** pred nadobudnutím účinnosti vám zašleme e-mail; pokračovaním v používaní Dialectical Engine po tomto dátume zmenu prijímate a pred týmto dátumom môžete svoj účet odstrániť. Pri zmenách, ktoré obmedzujú vaše práva — vrátane zvýšenia ceny existujúceho programu, zníženia limitov, odstránenia funkcií, nového spôsobu použitia vášho obsahu alebo zmien zodpovednosti, rozhodného práva či riešenia sporov — vás pri nasledujúcom prihlásení požiadame, aby ste novú verziu výslovne prijali, a zmena platí iba do budúcnosti. Žiadnu zmenu nikdy neuplatníme spätne a túto časť nikdy nepoužijeme na zmenu podstaty toho, za čo ste počas obdobia zaplatili, bez toho, aby sme vám ponúkli možnosť zmluvu ukončiť. Predchádzajúce verzie zostávajú dostupné na adrese dezbatere.ro/terms/versions.
 
-Verzia 1.2 nahradila verziu 1.1: časť 9 teraz uvádza, čo je hlas za verejnú debatu, že každý účet má za každú debatu jeden hlas a môže ho vziať späť, že zoznam ukazuje, koľko hlasov má debata, a nikdy nie, kto ich dal, a že počet hlasov sa nesmie meniť pomocou viac ako jedného účtu ani automatizovanými prostriedkami. Verzia 1.1 nahradila verziu 1.0: časť 8 teraz uvádza, že DeepInfra prevádzkuje na vlastných serveroch každý model debaty, ktorý sa poskytuje jej prostredníctvom, a zhrnutie bolo zodpovedajúco upravené.
+Verzia 1.3 nahradila verziu 1.2: časť 8 teraz uvádza, že model vytvorený spoločnosťou OpenAI sa poskytuje prostredníctvom NanoGPT, spoločnosti v Spojených štátoch, ktorá odovzdáva text inej spoločnosti, a čo sme v tejto súvislosti potvrdili a čo nie. Už neuvádza, že tento model poskytuje Amazon. Zhrnutie a príloha A boli zodpovedajúco upravené. Verzia 1.2 nahradila verziu 1.1: časť 9 teraz uvádza, čo je hlas za verejnú debatu, že každý účet má za každú debatu jeden hlas a môže ho vziať späť, že zoznam ukazuje, koľko hlasov má debata, a nikdy nie, kto ich dal, a že počet hlasov sa nesmie meniť pomocou viac ako jedného účtu ani automatizovanými prostriedkami. Verzia 1.1 nahradila verziu 1.0: časť 8 teraz uvádza, že DeepInfra prevádzkuje na vlastných serveroch každý model debaty, ktorý sa poskytuje jej prostredníctvom, a zhrnutie bolo zodpovedajúco upravené.
 
 ## 15. Zodpovednosť
 
@@ -307,7 +307,7 @@ Spôsob, akým nakladáme s osobnými údajmi, stanovujú **Zásady ochrany osob
 
 ## Annex A — Regionálne podmienky
 
-Každá položka sa uplatňuje na osoby, ktoré žijú v jej regióne, a stanovuje iba odchýlky od hlavnej časti. Ak je položka v rozpore s hlavnou časťou, na osoby v danom regióne sa uplatní táto položka.
+Každá položka sa uplatňuje na osoby, ktoré žijú v jej regióne, a stanovuje iba odchýlky od hlavnej časti. Ak je položka v rozpore s hlavnou časťou, na osoby v danom regióne sa uplatní táto položka. Ak táto príloha uvádza, že naši poskytovatelia umelej inteligencie sú viazaní zmluvou, ktorá chráni vaše údaje, NanoGPT je zatiaľ výnimkou: časť 8 uvádza, o čo sme ju požiadali.
 
 ### A.1 Európska únia a Európsky hospodársky priestor
 

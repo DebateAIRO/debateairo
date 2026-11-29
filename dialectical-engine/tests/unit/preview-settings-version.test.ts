@@ -255,6 +255,9 @@ describe('check <label> <version>', () => {
     ]);
     expect(hintFor('SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:preview:x')).toBe('the release\'s environment would have to change: that needs an upload');
     expect(hintFor('DEFAULT')).toBe(CHECK_HINTS.DEFAULT);
+    // A version that seats an AI it may not seat gets a hint that says which kind, and what to do.
+    expect(hintFor('SETTINGS_GATE_NOT_SERVED_TO_US:us.openai.gpt-6-luna')).toBe('the version seats an AI its provider does not serve to the site\'s account (Amazon\'s Luna): take it out of the line-up and the answer seats; Luna is seated through NanoGPT');
+    expect(hintFor('SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash')).toContain('take that AI out of the line-up and the answer seats');
   });
 
   it('V4 start step, Task 42: keeps a half\'s notes with their hints; the verdict stays PASS, the receipt keeps them, the operator never sees them', async () => {

@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Kısaca
-eyebrow: HİZMET KOŞULLARI · v1.2 · YÜRÜRLÜK TARİHİ 28 KASIM 2026
+eyebrow: HİZMET KOŞULLARI · v1.3 · YÜRÜRLÜK TARİHİ 30 KASIM 2026
 title: Kabul ettiğiniz hükümler
 lede: Sizinle DMS Merchandise Shop S.R.L. arasındaki sözleşme, sade bir dille. On dokuz bölüm ve Ek A — sonuna kadar kaydırın.
-endMarker: KOŞULLARIN SONU · v1.2
+endMarker: KOŞULLARIN SONU · v1.3
 bodyLabel: Hizmet Koşulları metni
 annexTitle: Ek A — Bölgesel koşullar
 jumps:
@@ -21,9 +21,9 @@ jumps:
 18 UYGULANACAK HUKUK
 -->
 
-**Version 1.2 · Effective 28 Kasım 2026 · Önceki sürümler: dezbatere.ro/terms/versions · Dil: Türkçe.**
+**Version 1.3 · Effective 30 Kasım 2026 · Önceki sürümler: dezbatere.ro/terms/versions · Dil: Türkçe.**
 
-**In short.** En az 18 yaşında olmalısınız. Dialectical Engine, yapay zekâ modelleriyle argümanlar oluşturur ve ürettiği her şey yanlış olabilir — bunlar tavsiye değildir. Ücretsiz plandaki tartışmalarınız, tamamlandığında ve bir yapay zekâ kontrolünden geçtikten sonra herkese açık olur; ücretli planda ise siz yayımlamadıkça özeldir. Herkese açık olduktan sonra herkes bir tartışmayı okuyabilir ve tartışma herkese açık kalır. Gönderdiğiniz metin, Sağlayıcı Sicilimizde belirtilen yapay zekâ sağlayıcılarına, ağırlıklı olarak Amerika Birleşik Devletleri'ndeki DeepInfra'ya iletilir. DeepInfra, Anthropic ve Amazon'un koşulları, bu metinle model eğitmelerine izin vermez. Web arama sağlayıcısı yalnızca modellerin yazdığı kısa arama ifadelerini alır (8. bölüm). Hesabınız olsun veya olmasın, hukuka aykırı içerikleri support@dezbatere.ro adresine bildirin. Romanya hukuku uygulanır; ancak yerel tüketici korumalarınız saklıdır.
+**In short.** En az 18 yaşında olmalısınız. Dialectical Engine, yapay zekâ modelleriyle argümanlar oluşturur ve ürettiği her şey yanlış olabilir — bunlar tavsiye değildir. Ücretsiz plandaki tartışmalarınız, tamamlandığında ve bir yapay zekâ kontrolünden geçtikten sonra herkese açık olur; ücretli planda ise siz yayımlamadıkça özeldir. Herkese açık olduktan sonra herkes bir tartışmayı okuyabilir ve tartışma herkese açık kalır. Gönderdiğiniz metin, Sağlayıcı Sicilimizde belirtilen yapay zekâ sağlayıcılarına, ağırlıklı olarak Amerika Birleşik Devletleri'ndeki DeepInfra'ya iletilir. DeepInfra ve Anthropic'in koşulları, bu metinle model eğitmelerine izin vermez. Bir model bize NanoGPT üzerinden ulaşır; bu model hakkında henüz neyi teyit etmediğimizi 8. bölüm açıklar. Web arama sağlayıcısı yalnızca modellerin yazdığı kısa arama ifadelerini alır (8. bölüm). Hesabınız olsun veya olmasın, hukuka aykırı içerikleri support@dezbatere.ro adresine bildirin. Romanya hukuku uygulanır; ancak yerel tüketici korumalarınız saklıdır.
 
 ## 1. Biz kimiz ve bize nasıl ulaşabilirsiniz
 
@@ -124,7 +124,7 @@ Bir şeye izin verilip verilmediğinden emin değilseniz, göndermeden önce biz
 
 **İçeriğiniz size ait olmaya devam eder.** Gönderdiğiniz sorular, iddialar, notlar ve itirazlar üzerindeki haklarınızı korursunuz. Hizmeti işletmek amacıyla söz konusu içeriği barındırmak, saklamak, çoğaltmak, uyarlamak ve işlemek üzere bize münhasır olmayan, dünya çapında ve bedelsiz bir lisans verirsiniz: tartışmayı yürütmek, yeniden açıp oynatabilmeniz için saklamak, destek sunmak, hukuki yükümlülüklerimizi yerine getirmek ve — yalnızca yayımlamayı seçerseniz — 9. bölümdeki amaçlar. Bu lisans, yedeklerimizdeki kopyalar (Gizlilik Politikası, 7. bölüm) veya 9. bölümün ya da hukukun gerektirdiği durumlar dışında, içerik silindiğinde sona erer.
 
-**İçeriğinizle eğitim yapmayız.** DeepInfra, Anthropic ve Amazon'un koşulları da içeriğinizi modellerini eğitmek veya iyileştirmek için kullanmalarına izin vermez. Bunu her birinin müşterileri için yayımladığı koşullarda kontrol ettik; Sağlayıcı Sicilimiz her sağlayıcı için sonucu ve ne zaman kontrol ettiğimizi gösterir. Web araması farklıdır; nasıl farklı olduğunu aşağıdaki Perplexity paragrafı açıklar.
+**İçeriğinizle eğitim yapmayız.** DeepInfra ve Anthropic'in koşulları da içeriğinizi modellerini eğitmek veya iyileştirmek için kullanmalarına izin vermez. Bunu her birinin müşterileri için yayımladığı koşullarda kontrol ettik; Sağlayıcı Sicilimiz her sağlayıcı için sonucu ve ne zaman kontrol ettiğimizi gösterir. Web araması farklıdır, NanoGPT de öyle; nasıl farklı olduklarını aşağıda bunlarla ilgili paragraflar açıklar.
 
 **İçeriğiniz yapay zekâ sağlayıcılarına nasıl ulaşır.** Bir tartışmayı yürütmek için metni bir veya daha fazla harici model sağlayıcısına göndeririz. Sağlayıcının aldığı içerik; sorunuz, belirlediğiniz yönlendirme notları ve motorun tartışma sırasında oluşturduğu ifadelerdir — dolayısıyla sağlayıcı yalnızca ilk yazdığınız sözcükleri değil, yazdıklarınızdan türetilen ve bunların çevresinde oluşturulan metni de görür. E-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz. Bir tartışma bittiğinde sentezini, dört kategori bakımından — olası terörizm, her türlü nefret söylemi, intihara veya başkalarına zarar vermeye yönelik eğilimler ve silah veya uyuşturucu yapımı — kontrol eden bir modele de göndeririz; bunu 9. bölüm açıklar. Biten tartışmayı, bu kontrol yanıtladıktan sonra, en geç tartışma bittikten iki dakika sonra görürsünüz; kontrol onu silmedikçe (9. bölüm). Bir tartışma başlamadan önce sorusunu da, sizi tanımlayan hiçbir şey eklemeden, tartışmanın başlayıp başlayamayacağını kontrol eden bir modele göndeririz (7. ve 10. bölümler).
 
@@ -132,7 +132,7 @@ Bir şeye izin verilip verilmediğinden emin değilseniz, göndermeden önce biz
 
 **DeepInfra üzerinden tartışma modelleri.** Bir tartışmanın metninin çoğu **DeepInfra**'ya (Deep Infra Inc., Amerika Birleşik Devletleri) gider; DeepInfra, bir tartışmayı yazan ve değerlendiren yapay zekâ modellerinin çoğunu sunar ve Sağlayıcı Sicilimizde listelenmiştir. DeepInfra bu modelleri Amerika Birleşik Devletleri'ndeki kendi sunucularında çalıştırır ve koşulları gereği metni saklamaz ve modelleri onunla eğitmez. DeepInfra e-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz.
 
-**Amazon üzerinden bir tartışma modeli.** Bir tartışmayı yazan ve değerlendiren yapay zekâ modellerinden biri, OpenAI'ın yaptığı bir model, Lüksemburg'daki Amazon Web Services EMEA SARL ile yaptığımız sözleşme uyarınca **Amazon Web Services** tarafından (Amazon Bedrock hizmeti aracılığıyla) sunulur. Amazon bu modeli Amerika Birleşik Devletleri'nde çalıştırır ve Sağlayıcı Sicilimizde listelenmiştir. Modeli yapan şirket olan OpenAI metninizi almaz ve Amazon'un koşulları, Amazon'un veya OpenAI'ın bu metinle model eğitmesine izin vermez. Amazon metni saklamaz; tek bir istisna vardır: otomatik kötüye kullanım filtresinin işaretlediği istekler Amerika Birleşik Devletleri'nde 30 güne kadar saklanır ve Amazon bunları inceleyebilir. Amazon e-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz.
+**NanoGPT üzerinden bir tartışma modeli.** Bir tartışmayı yazan ve değerlendiren yapay zekâ modellerinden biri, OpenAI'ın yaptığı bir model, Sağlayıcı Sicilimizde listelenen **NanoGPT** (NanoGPT LLC, Amerika Birleşik Devletleri) üzerinden sunulur. NanoGPT modeli kendisi çalıştırmaz: metni, modeli çalıştıran başka bir şirkete iletir ve bize bu şirketin hangisi olduğunu veya modelin hangi ülkede çalıştırıldığını söylemedi. Bu şirket OpenAI'ın kendisi olabilir. Bunu sormak için NanoGPT'ye yazdık. NanoGPT, metni saklamadığını ve onunla model eğitmediğini söyler; erişimimizi de bir isteğin yalnızca hiçbir istemi ve hiçbir yanıtı saklamadığını beyan eden bir şirkete gideceği, aksi hâlde isteğin başarısız olacağı şekilde ayarladık. NanoGPT bu şirketi denetleyemez; bu nedenle bunu teyit edilmemiş, beyan edilmiş bir husus olarak kabul ederiz ve aynısı o şirketin yapacağı model eğitimi için de geçerlidir. NanoGPT e-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz.
 
 **Perplexity üzerinden web araması.** Bir tartışma için kanıt bulmak amacıyla modeller, Sağlayıcı Sicilimizde listelenen **Perplexity** (Perplexity AI, Inc., Amerika Birleşik Devletleri) üzerinden internette arama yapabilir. Perplexity'nin aldığı içerik, modellerin tartışmadan yola çıkarak yazdığı kısa arama ifadeleridir; bunlar, bir arama motoruna yazacağınız birkaç sözcüğe benzer ve sorunuzdaki sözcükleri içerebilir. E-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz. Perplexity'nin koşulları, bu arama ifadelerini ve sonuçları saklamasına ve bunları örneğin aramasını geliştirmek gibi kendi ticari faaliyetleri için kullanmasına izin verir.
 
@@ -255,7 +255,7 @@ Neyin ne zaman değişeceğini kalıcı veri saklayıcısıyla önceden bildirir
 
 **Bu Koşullarda.** Bu Koşulları aynı tür nedenlerle değiştirebiliriz. Haklarınızı azaltmayan değişiklikler için yeni sürümü, değişikliklerin özetiyle yayımlar ve yürürlüğe girmesinden en az **30 gün önce** size e-posta göndeririz; o tarihten sonra Dialectical Engine'i kullanmaya devam etmeniz değişikliği kabul ettiğiniz anlamına gelir ve hesabınızı o tarihten önce kapatabilirsiniz. Mevcut bir plandaki fiyat artışları, daha düşük sınırlar, kaldırılan özellikler, içeriğinizin yeni kullanım biçimleri veya sorumluluk, uygulanacak hukuk ya da uyuşmazlık çözümüne ilişkin değişiklikler dâhil, haklarınızı azaltan değişiklikler için bir sonraki oturum açışınızda yeni sürümü açıkça kabul etmenizi isteriz ve değişiklik yalnızca ileriye dönük uygulanır. Hiçbir değişikliği geriye yürütmeyiz ve size bir çıkış yolu sunmadan, sürenin ortasında ücretini ödediğiniz hususun özünü değiştirmek için bu bölümü kullanmayız. Önceki sürümler dezbatere.ro/terms/versions adresinde erişilebilir kalır.
 
-Sürüm 1.2, sürüm 1.1'in yerini almıştır: 9. bölüm artık herkese açık bir tartışmaya verilen oyun ne olduğunu, her hesabın her tartışma için bir oyu olduğunu ve bunu geri alabileceğini, listenin bir tartışmanın kaç oyu olduğunu gösterip oyları kimin verdiğini asla göstermediğini ve bir sayının birden fazla hesapla veya otomatik araçlarla değiştirilmemesi gerektiğini belirtmektedir. Sürüm 1.1, sürüm 1.0'ın yerini almıştır: 8. bölüm artık DeepInfra'nın, bir tartışmaya kendisi aracılığıyla verilen her modeli kendi sunucularında çalıştırdığını belirtmektedir; özet de buna uygun olarak değiştirilmiştir.
+Sürüm 1.3, sürüm 1.2'nin yerini almıştır: 8. bölüm artık OpenAI'ın yaptığı modelin, Amerika Birleşik Devletleri'nde bulunan ve metni başka bir şirkete ileten bir şirket olan NanoGPT üzerinden sunulduğunu ve bu konuda neyi teyit ettiğimizi ve neyi etmediğimizi belirtmektedir. Artık bu modeli Amazon'un sunduğunu belirtmemektedir. Özet ve Ek A da buna uygun olarak değiştirilmiştir. Sürüm 1.2, sürüm 1.1'in yerini almıştır: 9. bölüm artık herkese açık bir tartışmaya verilen oyun ne olduğunu, her hesabın her tartışma için bir oyu olduğunu ve bunu geri alabileceğini, listenin bir tartışmanın kaç oyu olduğunu gösterip oyları kimin verdiğini asla göstermediğini ve bir sayının birden fazla hesapla veya otomatik araçlarla değiştirilmemesi gerektiğini belirtmektedir. Sürüm 1.1, sürüm 1.0'ın yerini almıştır: 8. bölüm artık DeepInfra'nın, bir tartışmaya kendisi aracılığıyla verilen her modeli kendi sunucularında çalıştırdığını belirtmektedir; özet de buna uygun olarak değiştirilmiştir.
 
 ## 15. Sorumluluk
 
@@ -307,7 +307,7 @@ Kişisel verileri nasıl işlediğimiz dezbatere.ro/privacy adresindeki **Gizlil
 
 ## Annex A — Bölgesel koşullar
 
-Her bir madde, bölgesinde yaşayan kişilere uygulanır ve yalnızca ana metinden farklı olan hususları belirtir. Bir madde ile ana metin çelişirse ilgili bölgedeki kişiler bakımından madde uygulanır.
+Her bir madde, bölgesinde yaşayan kişilere uygulanır ve yalnızca ana metinden farklı olan hususları belirtir. Bir madde ile ana metin çelişirse ilgili bölgedeki kişiler bakımından madde uygulanır. Bu ekin, yapay zekâ sağlayıcılarımızın verilerinizi koruyan bir sözleşmeyle bağlı olduğunu söylediği yerlerde NanoGPT şimdilik istisnadır: ondan ne istediğimizi 8. bölüm açıklar.
 
 ### A.1 Avrupa Birliği ve Avrupa Ekonomik Alanı
 

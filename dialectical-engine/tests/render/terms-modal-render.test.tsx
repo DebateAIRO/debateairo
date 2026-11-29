@@ -134,7 +134,7 @@ describe("terms of service modal — rendered", () => {
     await render(<TermsOfServiceModal open mode="consent" onClose={vi.fn()} />);
 
     expect(dialog().querySelector(".policyEyebrow")!.textContent).toBe(
-      `TERMS OF SERVICE · v1.2 · EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
+      `TERMS OF SERVICE · v1.3 · EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
     );
     expect(dialog().querySelector(".policyTitle")!.textContent).toBe("What you agree to");
     expect(dialog().querySelector(".policyLede")!.textContent).toBe(
@@ -153,7 +153,7 @@ describe("terms of service modal — rendered", () => {
     expect(contacts.length).toBeGreaterThanOrEqual(1);
 
     const last = dialog().querySelector(".policyBody")!.lastElementChild!;
-    expect(last.textContent).toBe("END OF TERMS · v1.2");
+    expect(last.textContent).toBe("END OF TERMS · v1.3");
 
     const pdf = [...dialog().querySelectorAll("*")].filter(
       (element) => element.textContent?.trim() === "Download PDF"

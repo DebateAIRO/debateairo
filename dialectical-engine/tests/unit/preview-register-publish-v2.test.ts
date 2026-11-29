@@ -817,6 +817,10 @@ describe('publish kit v2: the optional previewLineUpPolicy row and the answer se
       [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, QWEN] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:partner_served'],
       [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, QWEN] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:partner_served'],
       [undefined, { writer: 'preview:qwen-3-8-flash', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-partner-served'],
+      // Amazon's Luna, which Amazon does not serve to the site's account, in either list or in a seat: the same, with its own code.
+      [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:not_served_to_us'],
+      [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us'],
+      [undefined, { writer: 'preview:gpt-6-luna', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-not-served-to-us'],
       // Ruling R28 (final fix wave F3): the storyteller as its own story checker, printed like R27b's code.
       [undefined, { writer: HAIKU_REF, checker: PREVIEW_EVALUATOR_ROLE_REF, storyteller: PREVIEW_DEEPSEEK_CHECKER_ROLE_REF, storyChecker: PREVIEW_DEEPSEEK_CHECKER_ROLE_REF },
         'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seats-storyteller-is-story-checker']

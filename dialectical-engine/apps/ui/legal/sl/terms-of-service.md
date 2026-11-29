@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Na kratko
-eyebrow: POGOJI UPORABE · v1.2 · VELJAVNI OD 28. NOVEMBRA 2026
+eyebrow: POGOJI UPORABE · v1.3 · VELJAVNI OD 30. NOVEMBRA 2026
 title: S čim soglašate
 lede: Pogodba med vami in družbo DMS Merchandise Shop S.R.L. v razumljivem jeziku. Devetnajst razdelkov in Priloga A — pomaknite se do konca.
-endMarker: KONEC POGOJEV · v1.2
+endMarker: KONEC POGOJEV · v1.3
 bodyLabel: Besedilo Pogojev uporabe
 annexTitle: Priloga A — Regionalni pogoji
 jumps:
@@ -21,9 +21,9 @@ jumps:
 18 PRAVO, KI SE UPORABLJA
 -->
 
-**Version 1.2 · Effective 28. novembra 2026 · Prejšnje različice so na dezbatere.ro/terms/versions · Jezik: slovenščina.**
+**Version 1.3 · Effective 30. novembra 2026 · Prejšnje različice so na dezbatere.ro/terms/versions · Jezik: slovenščina.**
 
-**In short.** Stari morate biti najmanj 18 let. Dialectical Engine z modeli umetne inteligence oblikuje argumente in vse, kar ustvari, je lahko napačno — to ni nasvet. Na brezplačnem paketu so vaše razprave po zaključku javne, po preverjanju z umetno inteligenco; na plačljivem paketu so zasebne, razen če jih objavite. Ko je razprava javna, jo lahko prebere vsakdo, in ostane javna. Besedilo, ki ga pošljete, se posreduje ponudnikom umetne inteligence, navedenim v našem Registru ponudnikov, predvsem ponudniku DeepInfra, v Združenih državah. Pogoji družb DeepInfra, Anthropic in Amazon jim ne dovoljujejo učenja modelov na njem. Ponudnik spletnega iskanja prejme samo kratke iskalne fraze, ki jih napišejo modeli (razdelek 8). Nezakonito vsebino prijavite na support@dezbatere.ro, ne glede na to, ali imate račun. Uporablja se romunsko pravo, vendar ohranite varstvo potrošnikov po svojem lokalnem pravu.
+**In short.** Stari morate biti najmanj 18 let. Dialectical Engine z modeli umetne inteligence oblikuje argumente in vse, kar ustvari, je lahko napačno — to ni nasvet. Na brezplačnem paketu so vaše razprave po zaključku javne, po preverjanju z umetno inteligenco; na plačljivem paketu so zasebne, razen če jih objavite. Ko je razprava javna, jo lahko prebere vsakdo, in ostane javna. Besedilo, ki ga pošljete, se posreduje ponudnikom umetne inteligence, navedenim v našem Registru ponudnikov, predvsem ponudniku DeepInfra, v Združenih državah. Pogoji družb DeepInfra in Anthropic jim ne dovoljujejo učenja modelov na njem. En model uporabljamo prek storitve NanoGPT; razdelek 8 pojasnjuje, česa o njem še nismo potrdili. Ponudnik spletnega iskanja prejme samo kratke iskalne fraze, ki jih napišejo modeli (razdelek 8). Nezakonito vsebino prijavite na support@dezbatere.ro, ne glede na to, ali imate račun. Uporablja se romunsko pravo, vendar ohranite varstvo potrošnikov po svojem lokalnem pravu.
 
 ## 1. Kdo smo in kako lahko stopite v stik z nami
 
@@ -124,7 +124,7 @@ Ta pravila veljajo za vsebino, ki jo pošljete in objavite, ter za način uporab
 
 **Vaša vsebina ostane vaša.** Ohranite vse pravice, ki jih imate na vprašanjih, trditvah, opombah in izpodbijanjih, ki jih pošljete. Podeljujete nam neizključno, svetovno in brezplačno licenco za gostovanje, shranjevanje, razmnoževanje, prilagajanje ter obdelavo te vsebine za namene delovanja storitve: izvajanje razprave, njeno shranjevanje, da jo lahko znova odprete in si ogledate njeno ponovitev, zagotavljanje podpore, izpolnjevanje naših pravnih obveznosti in — samo če se odločite za objavo — namene iz razdelka 9. Ta licenca preneha z izbrisom vsebine, razen za kopije v naših varnostnih kopijah (Pravilnik o zasebnosti, razdelek 7) ali kadar razdelek 9 ali zakon zahteva drugače.
 
-**Na vaši vsebini ne učimo modelov.** Pogoji družb DeepInfra, Anthropic in Amazon jim tudi ne dovoljujejo uporabe vaše vsebine za učenje ali izboljševanje njihovih modelov. To smo preverili v pogojih, ki jih vsaka od njih objavlja za svoje stranke; Register ponudnikov umetne inteligence za vsakega ponudnika prikaže rezultat in kdaj smo preverjali. Spletno iskanje je drugačno; kako, pove spodnji odstavek o storitvi Perplexity.
+**Na vaši vsebini ne učimo modelov.** Pogoji družb DeepInfra in Anthropic jim tudi ne dovoljujejo uporabe vaše vsebine za učenje ali izboljševanje njihovih modelov. To smo preverili v pogojih, ki jih vsaka od njih objavlja za svoje stranke; Register ponudnikov umetne inteligence za vsakega ponudnika prikaže rezultat in kdaj smo preverjali. Spletno iskanje je drugačno in prav tako NanoGPT; kako, povesta spodnja odstavka o njiju.
 
 **Kako vaša vsebina doseže ponudnike umetne inteligence.** Za izvedbo razprave pošljemo besedilo enemu ali več zunanjim ponudnikom modelov. Ponudnik prejme vaše vprašanje, usmerjevalne opombe, ki jih nastavite, in izjave, ki jih sistem sestavi med razpravo — ponudnik torej vidi besedilo, izpeljano iz tega, kar ste vnesli, in zgrajeno okoli tega, ne samo vaših izvirnih besed. Nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu. Ko se razprava zaključi, njeno sintezo pošljemo tudi modelu, ki jo preveri glede štirih kategorij — morebitni terorizem, sovražni govor katere koli vrste, nagnjenja k samomoru ali škodovanju drugim ljudem in izdelava orožja ali drog — kot pojasnjuje razdelek 9. Zaključeno razpravo vidite šele, ko preverjanje odgovori, najpozneje dve minuti po koncu razprave, razen če jo preverjanje izbriše (razdelek 9). Preden se razprava začne, modelu, ki preveri, ali se razprava sme začeti, pošljemo tudi njeno vprašanje, brez česar koli, kar bi identificiralo vas (razdelka 7 in 10).
 
@@ -132,7 +132,7 @@ Ta pravila veljajo za vsebino, ki jo pošljete in objavite, ter za način uporab
 
 **Modeli razprav prek storitve DeepInfra.** Večina besedila razprave gre storitvi **DeepInfra** (Deep Infra Inc., Združene države), ki ponuja večino modelov umetne inteligence, ki razpravo pišejo in ocenjujejo, in je navedena v Registru ponudnikov umetne inteligence. DeepInfra te modele izvaja na lastnih strežnikih v Združenih državah in v skladu s svojimi pogoji besedila ne hrani ter na njem ne uči modelov. DeepInfra nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu.
 
-**Model razprave prek družbe Amazon.** Enega od modelov umetne inteligence, ki razpravo pišejo in ocenjujejo, model, ki ga je izdelala družba OpenAI, ponuja **Amazon Web Services** (njegova storitev Amazon Bedrock) na podlagi naše pogodbe z družbo Amazon Web Services EMEA SARL v Luksemburgu. Amazon ta model izvaja v Združenih državah in je naveden v Registru ponudnikov umetne inteligence. OpenAI, družba, ki je model izdelala, vašega besedila ne prejme, Amazonovi pogoji pa ne dovoljujejo niti Amazonu niti družbi OpenAI, da bi na njem učila modele. Amazon besedila ne hrani, z eno izjemo: zahteve, ki jih označi njegov samodejni filter zlorab, se hranijo do 30 dni v Združenih državah in jih Amazon lahko pregleda. Amazon nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu.
+**Model razprave prek storitve NanoGPT.** Eden od modelov umetne inteligence, ki razpravo pišejo in ocenjujejo, model, ki ga je izdelala družba OpenAI, je na voljo prek storitve **NanoGPT** (NanoGPT LLC, Združene države), ki je navedena v Registru ponudnikov umetne inteligence. NanoGPT modela ne izvaja sama: besedilo posreduje drugi družbi, ki ga izvaja, in nam ni sporočila, katera družba je to ali v kateri državi. Ta družba je lahko sama družba OpenAI. Družbi NanoGPT smo pisali z vprašanjem. NanoGPT navaja, da besedila ne hrani in na njem ne uči modelov, naš dostop pa smo nastavili tako, da gre zahteva samo družbi, ki izjavlja, da ne hrani nobenih navodil in nobenih odgovorov, sicer zahteva ne uspe. NanoGPT te družbe ne more pregledati, zato to štejemo za izjavljeno, ne za potrjeno, enako pa velja za učenje modelov pri tej družbi. NanoGPT nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu.
 
 **Spletno iskanje prek storitve Perplexity.** Da bi našli dokaze za razpravo, lahko modeli iščejo po spletu prek storitve **Perplexity** (Perplexity AI, Inc., Združene države), ki je navedena v Registru ponudnikov umetne inteligence. Perplexity prejme kratke iskalne fraze, ki jih modeli napišejo iz razprave, podobno kot nekaj besed, ki bi jih vnesli v iskalnik; lahko vsebujejo besede iz vašega vprašanja. Nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu. Pogoji storitve Perplexity ji dovoljujejo, da te iskalne fraze in rezultate hrani ter jih uporablja za lastno poslovanje, na primer za izboljševanje svojega iskanja.
 
@@ -255,7 +255,7 @@ Na trajnem nosilcu vas vnaprej obvestimo, kaj se spreminja in kdaj. Če ima spre
 
 **Spremembe teh Pogojev.** Te Pogoje lahko spremenimo iz enakih vrst razlogov. Pri spremembah, ki ne zmanjšujejo vaših pravic, objavimo novo različico s povzetkom sprememb in vam najmanj **30 dni** pred začetkom veljavnosti pošljemo e-poštno sporočilo; nadaljnja uporaba Dialectical Engine po tem datumu pomeni, da spremembo sprejemate, pred tem pa lahko zaprete račun. Pri spremembah, ki zmanjšujejo vaše pravice — vključno z zvišanjem cen obstoječega paketa, nižjimi omejitvami, odstranjenimi funkcijami, novimi načini uporabe vaše vsebine ali spremembami odgovornosti, prava, ki se uporablja, oziroma reševanja sporov — vas ob naslednji prijavi prosimo, da novo različico izrecno sprejmete, sprememba pa velja samo za naprej. Sprememb nikoli ne uveljavljamo za nazaj in tega razdelka nikoli ne uporabimo za spremembo bistva tega, kar ste plačali, med trajanjem pogodbe, ne da bi vam ponudili možnost odstopa. Prejšnje različice ostanejo dostopne na dezbatere.ro/terms/versions.
 
-Različica 1.2 je nadomestila različico 1.1: razdelek 9 zdaj navaja, kaj je glas za javno razpravo, da ima vsak račun za vsako razpravo en glas in ga lahko prekliče, da seznam prikazuje, koliko glasov ima razprava, in nikoli, kdo jih je oddal, ter da se števila glasov ne sme spreminjati z več kot enim računom ali s samodejnimi sredstvi. Različica 1.1 je nadomestila različico 1.0: razdelek 8 zdaj navaja, da DeepInfra vsak model, ki ga razprava prejme prek nje, izvaja na lastnih strežnikih, povzetek pa je bil ustrezno spremenjen.
+Različica 1.3 je nadomestila različico 1.2: razdelek 8 zdaj navaja, da je model, ki ga je izdelala družba OpenAI, na voljo prek NanoGPT, družbe v Združenih državah, ki besedilo posreduje drugi družbi, ter kaj smo v zvezi s tem potrdili in česa ne. Ne navaja več, da ta model ponuja Amazon. Povzetek in Priloga A sta bila ustrezno spremenjena. Različica 1.2 je nadomestila različico 1.1: razdelek 9 zdaj navaja, kaj je glas za javno razpravo, da ima vsak račun za vsako razpravo en glas in ga lahko prekliče, da seznam prikazuje, koliko glasov ima razprava, in nikoli, kdo jih je oddal, ter da se števila glasov ne sme spreminjati z več kot enim računom ali s samodejnimi sredstvi. Različica 1.1 je nadomestila različico 1.0: razdelek 8 zdaj navaja, da DeepInfra vsak model, ki ga razprava prejme prek nje, izvaja na lastnih strežnikih, povzetek pa je bil ustrezno spremenjen.
 
 ## 15. Odgovornost
 
@@ -307,7 +307,7 @@ Način ravnanja z osebnimi podatki je opisan v **Pravilniku o zasebnosti** na de
 
 ## Annex A — Regionalni pogoji
 
-Vsak vnos velja za osebe, ki živijo v njegovi regiji, in navaja samo razlike od splošnega dela. Če sta vnos in splošni del v nasprotju, za osebe v tej regiji velja vnos.
+Vsak vnos velja za osebe, ki živijo v njegovi regiji, in navaja samo razlike od splošnega dela. Če sta vnos in splošni del v nasprotju, za osebe v tej regiji velja vnos. Kjer ta priloga navaja, da naše ponudnike umetne inteligence zavezuje pogodba, ki varuje vaše podatke, je NanoGPT za zdaj izjema: razdelek 8 pojasnjuje, za kaj smo jo zaprosili.
 
 ### A.1 Evropska unija in Evropski gospodarski prostor
 

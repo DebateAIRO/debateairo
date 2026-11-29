@@ -355,8 +355,8 @@ describe("the terms versions page lists only versions that exist", () => {
   const minor = (version: string): number => Number(version.split(".")[1]);
 
   // Version 1.0 is the first published text: the pre-launch drafts were never offered to the public and are not kept.
-  // Version 1.1 replaced it, and version 1.2 replaced 1.1, so the page lists 1.2, in force, and 1.1 and 1.0, each
-  // linked to its archived text.
+  // Version 1.1 replaced it, version 1.2 replaced 1.1 and version 1.3 replaced 1.2, so the page lists 1.3, in force,
+  // and 1.2, 1.1 and 1.0, each linked to its archived text.
   it("names the current version, linked to its text, and the version it replaced, linked to its archived text", () => {
     expect(TERMS_OF_SERVICE.eyebrow).toContain(`v${TERMS_VERSIONS[0]?.version}`);
     const view = render(<LegalVersionsBody legalCatalog={legalEnglish} />);
@@ -364,9 +364,9 @@ describe("the terms versions page lists only versions that exist", () => {
     expect(rows).toHaveLength(TERMS_VERSIONS.length);
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("/terms");
     expect(rows[0]?.querySelector(".legalVersionTag")?.textContent).toBe(legalEnglish["legal.versions.current"]);
-    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.2", "1.1", "1.0"]);
+    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.3", "1.2", "1.1", "1.0"]);
     // Each earlier version's row links to its archived English text.
-    for (const [index, version] of [[1, "1.1"], [2, "1.0"]] as const) {
+    for (const [index, version] of [[1, "1.2"], [2, "1.1"], [3, "1.0"]] as const) {
       const older = rows[index]?.querySelector("a")?.getAttribute("href") ?? "";
       expect(rows[index]?.querySelector(".legalVersionTag")).toBeNull();
       expect(rows[index]?.textContent).toContain(legalEnglish["legal.archive.meta"]);
@@ -585,11 +585,13 @@ describe("the model providers page lists the companies the API's targets reach (
   });
 
   it("renders one register entry per provider, the support chat's model last", () => {
-    // No answer from the API: every reviewed company (Anthropic, DeepInfra, Amazon and NanoGPT), not the hosted cloud rows. No
-    // row for a partner of DeepInfra: no model DeepInfra forwards to one is seated (tests/unit/partner-served-line-up.test.ts).
+    // No answer from the API: every reviewed company that serves one of the site's models to us (Anthropic, DeepInfra and
+    // NanoGPT), not the hosted cloud rows. Amazon is left out: it refuses OpenAI's models for our account, so no text goes
+    // to it (COMPANIES_NOT_SERVING_US in pages.ts). No row for a partner of DeepInfra: no model DeepInfra forwards to one
+    // is seated (tests/unit/partner-served-line-up.test.ts).
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
     const headings = texts(view.querySelectorAll(".legalProviderEntry h2"));
-    expect(headings).toEqual(["Anthropic", "DeepInfra", "Amazon (OpenAI models)", "NanoGPT (OpenAI models)", "Perplexity", "Support chat model"]);
+    expect(headings).toEqual(["Anthropic", "DeepInfra", "NanoGPT (OpenAI models)", "Perplexity", "Support chat model"]);
     expect(PROVIDER_REGISTER.at(-1)?.key).toBe("support");
   });
 

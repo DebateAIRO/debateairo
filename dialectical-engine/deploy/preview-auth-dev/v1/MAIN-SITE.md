@@ -808,7 +808,7 @@ text on its own (the release guide's section "The legal texts' day", `deploy/pre
 whose current version the live site already carries keeps its day, and a new version takes the upload day, because it
 goes live on the site at DR6. Today the Terms 1.1 and the Privacy Policy 1.2 are on the live site and keep their days,
 24 November 2026 and 25 November 2026; a newer version of either takes the upload day. This upload carries the Terms
-1.2 and the Privacy Policy 1.4, both new versions, which take the upload day. Check both, in the same folder:
+1.3 and the Privacy Policy 1.5, both new versions, which take the upload day. Check both, in the same folder:
 
 ```sh
 grep -Ho 'Version [0-9.]* · Effective [0-9]* [A-Za-z]* 20[0-9]*' apps/ui/legal/en/terms-of-service.md apps/ui/legal/en/privacy-policy.md
@@ -1028,10 +1028,10 @@ text under that step, or the repair map (after step 23), or ask. Never put a `.b
 
 **1. The texts' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version
 the live site already carries must show its live day (in this upload neither text), and a new version must show
-today (in this upload both, the Terms 1.2 and the Privacy Policy 1.4; the release guide's section "The legal texts'
+today (in this upload both, the Terms 1.3 and the Privacy Policy 1.5; the release guide's section "The legal texts'
 day", `deploy/preview-release/v1/README.md`). If a line shows another day, stop before piece 1 and ask. PRECHECK (step
-14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.2, new in this release,
-takes <today>` and `legal day: privacy-policy 1.4, new in this release, takes <today>`. Its `legal-date`
+14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.3, new in this release,
+takes <today>` and `legal day: privacy-policy 1.5, new in this release, takes <today>`. Its `legal-date`
 subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide's
 section says how).
 
@@ -1273,8 +1273,9 @@ the commit with its release key), it names:
 For the Amazon gate, it also says that no Privacy Policy section 14 notice is owed at this upload: Amazon receives
 nothing until Luna is switched on, and only your and the team's accounts exist. Your own test sign-ups (4.3) do not
 count as accounts outside the team; a friend's or NETOPIA's tester's would. If someone outside the team already has an
-account, ask before the yes. Amazon's dated Register row comes with this release, and from DR6 the AI providers page
-lists Amazon while Luna stays off. Before Luna is switched on (the release guide's piece 4), if any account outside the
+account, ask before the yes. Amazon's dated Register row comes with this release, but the AI providers page does not
+list Amazon: Amazon refuses OpenAI's models for the site's AWS account, so the app refuses to seat Amazon's Luna, and
+Luna reaches the site through NanoGPT only (`deploy/preview-gate/v3/README-bedrock.md`, "Not in use now"). Before Luna is switched on (the release guide's piece 4), if any account outside the
 team exists by then, the notice goes out first (by e-mail and in the product, naming Amazon and what it will receive),
 and the Amazon key and Luna wait until the time to object has passed.
 

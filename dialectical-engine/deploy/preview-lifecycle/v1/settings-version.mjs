@@ -113,6 +113,8 @@ export const CHECK_HINTS = Object.freeze({
   SETTINGS_GATE_TOKEN_CEILING: 'a sealed answer length is above what one of the AIs may answer: lower it to that AI\'s limit',
   SETTINGS_GATE_HELPER_DIFFERS: 'a spending gate does not run this release\'s gate code: align that gate first (the release guide\'s same-helper steps), then activate again',
   SETTINGS_GATE_MODEL_DISABLED: 'that AI is switched off at its spending gate: switch it on there, then try again',
+  SETTINGS_GATE_PARTNER_SERVED: 'the version seats an AI that its provider passes to a company the legal texts do not name: take that AI out of the line-up and the answer seats',
+  SETTINGS_GATE_NOT_SERVED_TO_US: 'the version seats an AI its provider does not serve to the site\'s account (Amazon\'s Luna): take it out of the line-up and the answer seats; Luna is seated through NanoGPT',
   SETTINGS_GATE_UNANSWERED: 'a spending gate did not answer: check it is running, then try again',
   SETTINGS_GATE_LIVE_CHECK_FAILED: 'an AI this version can use is not ready at its spending gate: read the codes listed with it, fix those, then try again',
   PREVIEW_LINE_UP_REQUIRED: 'the version names no list of AIs and the server setting has none either: publish the version with a line-up',

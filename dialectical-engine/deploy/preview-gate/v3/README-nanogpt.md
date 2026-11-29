@@ -2,9 +2,10 @@
 
 ## In plain words
 
-This is one more spending gate, beside the DeepInfra, Anthropic, Perplexity and Amazon Bedrock ones. It is a second
-road to OpenAI's GPT-6 Luna: NanoGPT (nano-gpt.com) sells access to many AI models through one account, Luna among
-them. It is the same program as the other gates (same code, same rules), started with NanoGPT's settings. It is the
+This is one more spending gate, beside the DeepInfra, Anthropic, Perplexity and Amazon Bedrock ones. It is the road
+to OpenAI's GPT-6 Luna: NanoGPT (nano-gpt.com) sells access to many AI models through one account, Luna among them.
+Amazon refuses OpenAI's models for the site's AWS account, so the Amazon gate stays installed but unused: a line-up
+seats Luna through NanoGPT only, and the app refuses to seat Amazon's Luna (README-bedrock.md, "Not in use now"). It is the same program as the other gates (same code, same rules), started with NanoGPT's settings. It is the
 only program on the server that holds the NanoGPT key.
 
 How a call works: the website (API) and the runner ask the gate for each Luna call through a local socket file. The
@@ -497,7 +498,9 @@ activation (step 6).
   (`preview:gpt-6-luna-nanogpt`).
 
 **6. The line-up, by a settings activation** (no upload, no restart): a new line-up file with `openai/gpt-6-luna`
-added to `free_model_ids` and `premium_model_ids` (the owner's choice), then the plan, the publish, the check, the
+added to `free_model_ids` and `premium_model_ids` (the owner's choice). This is the only Luna a line-up may seat: the
+app refuses Amazon's (`us.openai.gpt-6-luna`; the refusal is `PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_served_to_us`),
+so never add that one. Then the plan, the publish, the check, the
 owner's fresh yes and the activation (`deploy/preview-release/v1/README.md`, "The line-up, the thinking levels and the
 answer seats", part "A model that is not switched on at its gate yet": step 1 there is this gate's work above, step 2
 is the activation). The activation refuses while this gate does not switch Luna on, and while any gate runs other gate

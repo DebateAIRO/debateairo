@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: In short
-eyebrow: TERMS OF SERVICE · v1.2 · EFFECTIVE 28 NOVEMBER 2026
+eyebrow: TERMS OF SERVICE · v1.3 · EFFECTIVE 30 NOVEMBER 2026
 title: What you agree to
 lede: The contract between you and DMS Merchandise Shop S.R.L., in plain language. Nineteen sections and Annex A — scroll to the end.
-endMarker: END OF TERMS · v1.2
+endMarker: END OF TERMS · v1.3
 bodyLabel: Terms of Service text
 annexTitle: Annex A — Regional terms
 jumps:
@@ -21,9 +21,9 @@ jumps:
 18 GOVERNING LAW
 -->
 
-**Version 1.2 · Effective 28 November 2026 · Previous versions at dezbatere.ro/terms/versions · Language: English.**
+**Version 1.3 · Effective 30 November 2026 · Previous versions at dezbatere.ro/terms/versions · Language: English.**
 
-**In short.** You must be 18 or over. Dialectical Engine builds arguments with AI models and everything it generates may be wrong — it is not advice. On the Free plan your debates are public when finished, after an AI check; on a paid plan they are private unless you publish them. Once public, anyone can read a debate, and it stays public. Text you submit is sent to the AI providers listed in our Provider Register, mainly DeepInfra, in the United States. The terms of DeepInfra, Anthropic and Amazon do not allow them to train models on it. The web search provider receives only the short search phrases the models write (section 8). Report illegal content at support@dezbatere.ro whether or not you have an account. Romanian law governs, but your local consumer protections stay with you.
+**In short.** You must be 18 or over. Dialectical Engine builds arguments with AI models and everything it generates may be wrong — it is not advice. On the Free plan your debates are public when finished, after an AI check; on a paid plan they are private unless you publish them. Once public, anyone can read a debate, and it stays public. Text you submit is sent to the AI providers listed in our Provider Register, mainly DeepInfra, in the United States. The terms of DeepInfra and Anthropic do not allow them to train models on it. One model reaches us through NanoGPT; section 8 says what we have not yet confirmed about it. The web search provider receives only the short search phrases the models write (section 8). Report illegal content at support@dezbatere.ro whether or not you have an account. Romanian law governs, but your local consumer protections stay with you.
 
 ## 1. Who we are and how to reach us
 
@@ -124,7 +124,7 @@ If you are unsure whether something is allowed, ask us before you post it.
 
 **Your content stays yours.** You keep any rights you have in the questions, claims, annotations and challenges you submit. You grant us a non-exclusive, worldwide, royalty-free licence to host, store, reproduce, adapt and process that content for the purposes of operating the service: running the debate, storing it so you can reopen and replay it, providing support, meeting our legal obligations, and — only if you choose to publish — the purposes in section 9. This licence ends when the content is deleted, except for the copies in our backups (Privacy Policy, section 7), or as section 9 or the law requires.
 
-**We do not train on your content.** The terms of DeepInfra, Anthropic and Amazon do not allow them to use your content to train or improve their models either. We have checked this in the terms each of them publishes for its customers; the Provider Register shows the result for each provider, and when we checked. Web search is different, and the paragraph on Perplexity below says how.
+**We do not train on your content.** The terms of DeepInfra and Anthropic do not allow them to use your content to train or improve their models either. We have checked this in the terms each of them publishes for its customers; the Provider Register shows the result for each provider, and when we checked. Web search is different, and so is NanoGPT; the paragraphs on them below say how.
 
 **How your content reaches AI providers.** To run a debate we send text to one or more external model providers. What a provider receives is your question, the steering annotations you set, and statements the engine composes during the debate — so a provider sees text derived from and built around what you typed, not only your original words. It never receives your email address, your account identifiers, your session records or your payment details. When a debate finishes, we also send its synthesis to a model that checks it for four categories — possible terrorism, hate speech of any kind, tendencies to suicide or harming other people, and crafting weapons or drugs — as section 9 explains. You see the finished debate once that check has answered, at most two minutes after the debate finishes, unless the check deletes it (section 9). Before a debate starts, we also send its question, with nothing that identifies you, to a model that checks whether the debate may start (sections 7 and 10).
 
@@ -132,7 +132,7 @@ If you are unsure whether something is allowed, ask us before you post it.
 
 **Debate models through DeepInfra.** Most of a debate's text goes to **DeepInfra** (Deep Infra Inc., United States), which serves most of the AI models that write and judge a debate and is listed in the Provider Register. DeepInfra runs these models on its own servers in the United States and, under its terms, does not store the text or train models on it. DeepInfra never receives your email address, your account identifiers, your session records or your payment details.
 
-**A debate model through Amazon.** One of the AI models that write and judge a debate, a model made by OpenAI, is served by **Amazon Web Services** (its service Amazon Bedrock), under our contract with Amazon Web Services EMEA SARL in Luxembourg. Amazon runs this model in the United States and is listed in the Provider Register. OpenAI, the company that made the model, does not receive your text, and Amazon's terms do not allow Amazon or OpenAI to train models on it. Amazon does not keep the text, with one exception: requests that its automatic abuse filter flags are kept for up to 30 days, in the United States, and Amazon may review them. Amazon never receives your email address, your account identifiers, your session records or your payment details.
+**A debate model through NanoGPT.** One of the AI models that write and judge a debate, a model made by OpenAI, is served through **NanoGPT** (NanoGPT LLC, United States), which is listed in the Provider Register. NanoGPT does not run the model itself: it passes the text to another company that does, and it has not told us which company or in which country. The company may be OpenAI itself. We have written to NanoGPT to ask. NanoGPT says that it does not keep the text and does not train models on it, and we have set our access so that a request goes only to a company that declares it keeps no prompts and no answers, or the request fails. NanoGPT cannot inspect that company, so we treat this as declared, not confirmed, and the same holds for training by that company. NanoGPT never receives your email address, your account identifiers, your session records or your payment details.
 
 **Web search through Perplexity.** To find evidence for a debate, the models may search the web through **Perplexity** (Perplexity AI, Inc., United States), which is listed in the Provider Register. What Perplexity receives is the short search phrases the models write from the debate, much like the few words you would type into a search engine; they can contain words from your question. It never receives your email address, your account identifiers, your session records or your payment details. Perplexity's terms let it keep these search phrases and the results, and use them for its own business, such as improving its search.
 
@@ -255,7 +255,7 @@ We tell you in advance, on a durable medium, what is changing and when. If the c
 
 **To these Terms.** We may change these Terms for the same kinds of reasons. For changes that do not reduce your rights, we post the new version with a summary of what changed and email you at least **30 days** before it takes effect; continuing to use Dialectical Engine after that date means you accept it, and you may close your account before then. For changes that reduce your rights — including price increases on an existing plan, lower limits, removed features, new uses of your content, or changes to liability, governing law or dispute resolution — we ask you to accept the new version expressly at your next sign-in, and the change applies only going forward. We never make a change retroactive, and we never use this section to change the core of what you have paid for mid-term without offering you a way out. Prior versions stay available at dezbatere.ro/terms/versions.
 
-Version 1.2 replaced version 1.1: section 9 now says what an upvote on a public debate is, that each account has one for each debate and can take it back, that the list shows how many upvotes a debate has and never who gave them, and that a count must not be changed with more than one account or by automated means. Version 1.1 replaced version 1.0: section 8 now says that DeepInfra runs on its own servers every model a debate is given through it, and the summary was changed to match.
+Version 1.3 replaced version 1.2: section 8 now says that the model made by OpenAI is served through NanoGPT, a company in the United States that passes the text to another company, and what we have and have not confirmed about it. It no longer says that Amazon serves that model. The summary and Annex A were changed to match. Version 1.2 replaced version 1.1: section 9 now says what an upvote on a public debate is, that each account has one for each debate and can take it back, that the list shows how many upvotes a debate has and never who gave them, and that a count must not be changed with more than one account or by automated means. Version 1.1 replaced version 1.0: section 8 now says that DeepInfra runs on its own servers every model a debate is given through it, and the summary was changed to match.
 
 ## 15. Liability
 
@@ -307,7 +307,7 @@ How we handle personal data is set out in the **Privacy Policy** at dezbatere.ro
 
 ## Annex A — Regional terms
 
-Each entry applies to people who live in its region and only states what differs from the body. Where an entry and the body conflict, the entry applies to people in that region.
+Each entry applies to people who live in its region and only states what differs from the body. Where an entry and the body conflict, the entry applies to people in that region. Where this annex says that our AI providers are bound by a contract that protects your data, NanoGPT is the exception for now: section 8 says what we have asked it for.
 
 ### A.1 European Union and European Economic Area
 

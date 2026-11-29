@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PROVIDER_COMPANY_HOSTS } from "@debateai/providers";
+import { PREVIEW_MODEL_ROWS, PROVIDER_COMPANY_HOSTS } from "@debateai/providers";
 import en from "../../apps/ui/messages/en/legal.json";
 import ro from "../../apps/ui/messages/ro/legal.json";
 import { LegalProvidersBody } from "../../apps/ui/components/legal/LegalBodies.js";
@@ -74,9 +74,11 @@ const CASES: ReadonlyArray<readonly [label: string, companies: readonly string[]
   ["the answer's order does not matter", ["deepinfra", "anthropic"], ["claude", "deepinfra", "perplexity", "support"]],
   ["deepinfra alone (the GLM-only set)", ["deepinfra"], ["deepinfra", "perplexity", "support"]],
   ["anthropic alone", ["anthropic"], ["claude", "perplexity", "support"]],
-  ["no answer", null, ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
-  ["an empty answer", [], ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
-  // Amazon Bedrock serves one debate model: its row comes after DeepInfra's, whatever the answer's order.
+  // No answer lists every reviewed company but Amazon, which serves none of the site's models to us: Amazon refuses
+  // OpenAI's models for our account, so the site reaches GPT-6 Luna through NanoGPT only.
+  ["no answer", null, ["claude", "deepinfra", "nanogpt", "perplexity", "support"]],
+  ["an empty answer", [], ["claude", "deepinfra", "nanogpt", "perplexity", "support"]],
+  // Named by the API, Amazon still gets its checked row, after DeepInfra's, whatever the answer's order.
   ["amazon + anthropic + deepinfra", ["amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "perplexity", "support"]],
   ["deepinfra + amazon", ["deepinfra", "amazon"], ["deepinfra", "amazon", "perplexity", "support"]],
   // NanoGPT serves the same model under its own id: its row comes after Amazon's, whatever the answer's order.
@@ -107,6 +109,19 @@ describe("the rows are the companies the API answers (addition D24)", () => {
   it("unknown hosts come after the reviewed rows, sorted, once each", () => {
     expect(keysOf(providerRegister(["host:b.example", "deepinfra", "host:a.example", "host:b.example", "anthropic"])))
       .toEqual(["claude", "deepinfra", "host:a.example", "host:b.example", "perplexity", "support"]);
+  });
+
+  it("the no-answer list leaves out exactly the companies whose every reviewed model is not served to us", () => {
+    // The website's own copy (pages.ts COMPANIES_NOT_SERVING_US) of the providers' row mark (notServedToUs).
+    const serving = new Set(PREVIEW_MODEL_ROWS.filter((row) => row.notServedToUs !== true)
+      .map((row) => PROVIDER_COMPANY_HOSTS[new URL(row.baseUrl).hostname]));
+    const fallback = providerRegister(null);
+    for (const company of new Set(Object.values(PROVIDER_COMPANY_HOSTS))) {
+      expect(fallback.includes(providerRegister([company])[0]!), company).toBe(serving.has(company));
+    }
+    expect([...serving].sort()).toEqual(["anthropic", "deepinfra", "nanogpt"]);
+    expect(fallback).not.toContain(AMAZON_BEDROCK_PROVIDER);
+    expect(providerRegister(["amazon"])[0]).toBe(AMAZON_BEDROCK_PROVIDER);
   });
 
   it("every company the API's host table can name is a reviewed row, never an unchecked one", () => {
