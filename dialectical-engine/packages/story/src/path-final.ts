@@ -137,7 +137,7 @@ export const PATH_FINAL_DRAFT_CONTRACTS: readonly PromptContract[] = Object.free
 /**
  * VERSION 6 of the first debate's story and its check: v5's words, with the person's own words said as theirs (never described as
  * weighed), and one more paragraph before the last: the summary ends with what the findings mean for what the answer is for, nothing
- * is assumed about where the person lives or what they are, one polite form of address, and no talk of how the answer was made. The
+ * is assumed about where the person lives or what they are, one familiar form of address, and no talk of how the answer was made. The
  * check's last criterion says the same. The forms are v5's. DRAFTS, as v5 is: in no seal until the owner has read them.
  */
 const STORY_PATHS_V5_OWN_WORDS = "A path the person proposed or rewrote, and any words of their own, are theirs: "

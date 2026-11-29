@@ -179,7 +179,7 @@ export const PATH_REWRITE_V2_SEALED_CONTRACTS: readonly PromptContract[] = Objec
 /**
  * The reader met the old view sentence's words back ("your wording is weighed as your view, not as a finding"). Version 3 says the
  * person's view as theirs or leaves it out, and adds one paragraph: the path's text speaks about the question, never about how it was
- * made; an assumption is one about the world; nothing is assumed about where the person lives or what they are; one polite form of
+ * made; an assumption is one about the world; nothing is assumed about where the person lives or what they are; one familiar form of
  * address. Every other word is v2's. DRAFTS: in no seal until the owner has read them; v2 stays sealed and is no longer asked.
  */
 const PATH_REWRITE_V2_VIEW_SENTENCE = "The person's view is theirs: weigh it, and never present it as a finding.";
@@ -190,7 +190,8 @@ export const PATH_REWRITE_V3_VIEW_SENTENCE = "The person's view is theirs: say i
 export const PATH_REWRITE_V3_PLAIN_PARAGRAPH = "In every text the person reads, speak about the question itself: never mention an earlier "
   + "text, a report, a check, the material, or what the question does not give, and state an assumption as an assumption about the "
   + "world (\"this assumes that…\"). Do not assume where the person lives or works, or what they are, unless the question says so. "
-  + "Speak to the person as \"you\", in the polite form their language uses with someone they do not know.";
+  + "Speak to the person as \"you\", in the familiar form their language uses between people who know each other (in Romanian, "
+  + "\"tu\"), and keep that one form everywhere.";
 const PATH_REWRITE_V2_LAST_PARAGRAPH = "Use only what the material shows:";
 
 function withV3Words(v2: string): string {

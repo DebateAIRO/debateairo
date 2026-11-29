@@ -10,7 +10,7 @@ export const WRITER_PLACE_SENTENCE =
   + "says so. Give advice for the purpose stated; where it depends on where the person is, say so in a clause (\"if you live "
   + "or do business there…\") instead of speaking to them as if they were there.";
 
-/** One form of address, the polite one, throughout. */
+/** One form of address, the familiar one (the owner's choice), throughout: the clarifying questions use it too. */
 export const WRITER_ADDRESS_SENTENCE =
-  "Speak to the person as \"you\", in the polite form their language uses with someone they do not know, and keep that "
-  + "same form everywhere.";
+  "Speak to the person as \"you\", in the familiar form their language uses between people who know each other (in Romanian, "
+  + "\"tu\"), and keep that one form everywhere.";

@@ -88,8 +88,8 @@ export const JUDGE_PATH_ROOT_V2_DIRECTIVE = "Write one claim on what this angle 
   + "state it as an assumption about the world (\"this assumes that…\"), never as something the question or anything you were "
   + "given does not provide. Never mention the material you were given or how the debate works, and never restate the main "
   + "question. Do not assume where the person lives or works, or what they are, unless the question says so, and never call "
-  + "them by a role such as voter or reader: speak to them as \"you\", in the polite form their language uses with someone "
-  + "they do not know.";
+  + "them by a role such as voter or reader: speak to them as \"you\", in the familiar form their language uses between "
+  + "people who know each other (in Romanian, \"tu\").";
 
 export function judgePathRootV2PromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
   return Object.freeze({

@@ -416,7 +416,7 @@ export const REPORT_GOAL_SEALED_CONTRACTS: readonly PromptContract[] = Object.fr
  *  - when the question says what the answer is for, the answer ends with what the findings mean for that purpose (the goal sentence,
  *    extended, and its check criterion);
  *  - nothing is assumed about where the person lives or what they are; advice that depends on it says so in a clause;
- *  - the person is spoken to as "you", in one polite form throughout;
+ *  - the person is spoken to as "you", in one familiar form throughout;
  *  - the story's short answer is at most three sentences in its own words, never a sentence of the answer again.
  * DRAFTS: they await the owner's reading and are in no seal yet, as the goal versions were before 17 Nov; the sealed v4 and v5 writers,
  * the v3 and v4 checks and the v1 story pair stay sealed and are no longer asked. Code's checks back the words: process phrases

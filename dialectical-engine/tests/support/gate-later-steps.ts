@@ -62,7 +62,9 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "ask.clarify.v2": "ASK_CLARIFY",
   // Design Document v2 (16b): version 3, version 2 and the sentence that says the question back (sealed 17 Nov: the version the API
   // asks with). A reply without the sentence is whole (code then sends the questions alone), so the same default answers it.
-  "ask.clarify.v3": "ASK_CLARIFY"
+  "ask.clarify.v3": "ASK_CLARIFY",
+  // Version 4 (a draft): version 3's form, with the form of address in its words, so the same default answers it.
+  "ask.clarify.v4": "ASK_CLARIFY"
 });
 
 const LATER_PROSE = Object.freeze({
