@@ -466,5 +466,9 @@
   "staff.publicReports.dismissed": "Dismissed.",
   "staff.publicReports.done": "Done. It is in the log.",
   "staff.publicReports.failed": "That did not work. Nothing changed.",
-  "staff.publicReview.longHidden": "Hidden for over 6 months. Its text is not deleted until you correct or remove it, so decide: put it back or take parts out."
+  "staff.publicReview.longHidden": "Hidden for over 6 months. Its text is not deleted until you correct or remove it, so decide: put it back or take parts out.",
+  "staff.tabs.spending": "Spending limits",
+  "staff.tabs.recovery": "Account recovery",
+  "staff.tabs.public": "Public debates",
+  "staff.tabs.waiting": "{count} waiting"
 }

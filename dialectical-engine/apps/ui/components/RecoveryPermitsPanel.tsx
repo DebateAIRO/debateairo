@@ -158,7 +158,7 @@ export function RecoveryPermitsPanel({ client, catalog = staffEnglish, locale = 
 
   /* The group is orange while someone is asking; each request is a panel with all twelve facts the Owner judges by, the
      first one lit. Approve and Refuse decide, so they stay still; the reason Approve is off is written above them. */
-  return <Tray id="recovery" icon="help" kind={asks.length > 0 ? "ask" : ""} title={t(catalog, `${K}.title`)} hint={t(catalog, `${K}.hint`)} busy={busy} attrs={{ "data-recovery-permits-panel": "" }}
+  return <Tray id="recovery" icon="help" kind={asks.length > 0 ? "ask" : ""} count={asks.length} title={t(catalog, `${K}.title`)} hint={t(catalog, `${K}.hint`)} busy={busy} attrs={{ "data-recovery-permits-panel": "" }}
     fact={<span data-recovery-permits-used>{t(catalog, `${K}.used`, { count: String(page.approved_today), cap: String(page.daily_cap) })}</span>}>
     {asks.length === 0 ? <None data-recovery-permits-empty="">{t(catalog, `${K}.empty`)}</None> : <div className="sf-contents" data-recovery-permits-list>
       {asks.map((request, index) => {
