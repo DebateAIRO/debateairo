@@ -581,6 +581,45 @@ describe("the report page's versions", () => {
     expect(buttonOf(node, "Keep digging")).toBeNull();
   });
 
+  it("a public debate's written report offers \"Update my report\" (a new report, asked on purpose), never \"Keep digging\"", async () => {
+    vi.setSystemTime(new Date("2026-10-31T09:02:00.000Z"));
+    const runId = crypto.randomUUID();
+    const shown = (versions: InvestigationReportVersion[]) => InvestigationReportsSchema.parse({ ...investigation(runId, "CLOSED", versions, 0), public_debate: true });
+    const load = vi.fn(async () => shown([finished(1, "2026-10-29T10:00:00.000Z")]));
+    const write = vi.fn(async (): Promise<WriteReportResult> => ({ kind: "WRITING", reportVersion: 2, waitingForDigs: 0 }));
+    reports.load = load;
+    reports.write = write;
+    const node = versionSection(await mountReport(runId))!;
+    expect(node.textContent).toContain(STORY.short_answer);
+    expect(buttonOf(node, "Keep digging")).toBeNull();
+    expect(node.textContent).not.toContain("You can dig more from the map.");
+    expect(buttonOf(node, "Write my report")).toBeNull();
+    load.mockImplementation(async () => shown([finished(1, "2026-10-29T10:00:00.000Z"), writing(2, 0)]));
+    await press(buttonOf(node, "Update my report")!);
+    expect(write).toHaveBeenCalledWith(runId);
+    expect(versionLabels(node)[0]).toBe("Version 2 · being written");
+    expect(buttonOf(node, "Update my report")).toBeNull();
+  });
+
+  it("a public debate's report that could not be written says so and offers \"Write it again\", as a private one does", async () => {
+    vi.setSystemTime(new Date("2026-10-31T09:30:00.000Z"));
+    const runId = crypto.randomUUID();
+    const shown = (versions: InvestigationReportVersion[]) => InvestigationReportsSchema.parse({ ...investigation(runId, "CLOSED", versions, 0), public_debate: true });
+    const load = vi.fn(async () => shown([finished(1, "2026-10-30T09:20:00.000Z"), failed(2)]));
+    const write = vi.fn(async (): Promise<WriteReportResult> => ({ kind: "WRITING", reportVersion: 3, waitingForDigs: 0 }));
+    reports.load = load;
+    reports.write = write;
+    const node = versionSection(await mountReport(runId))!;
+    expect(node.querySelector("[data-report-status]")!.textContent).toContain(word("v4.investigation.failed"));
+    expect([...node.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Write it again")).toHaveLength(1);
+    expect(buttonOf(node, "Update my report")).toBeNull();
+    expect(buttonOf(node, "Keep digging")).toBeNull();
+    load.mockImplementation(async () => shown([finished(1, "2026-10-30T09:20:00.000Z"), failed(2), writing(3, 0)]));
+    await press(buttonOf(node, "Write it again")!);
+    expect(write).toHaveBeenCalledWith(runId);
+    expect(versionLabels(node)[0]).toBe("Version 3 · being written");
+  });
+
   it("f6: Keep digging whose answer is lost says it could not confirm digging is open", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));

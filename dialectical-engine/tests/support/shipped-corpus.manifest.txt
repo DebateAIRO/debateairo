@@ -199,6 +199,8 @@ apps/api/src/recovery.ts
 apps/api/src/registration.ts
 apps/api/src/release-loops.ts
 apps/api/src/release-state.ts
+apps/api/src/report-mail.ts
+apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
 apps/api/src/retention-purge.ts
 apps/api/src/risk-signal-identity.ts
@@ -1000,12 +1002,14 @@ apps/ui/lib/report/ReportDocument.tsx
 apps/ui/lib/report/ReportTable.tsx
 apps/ui/lib/report/fonts.test.mjs
 apps/ui/lib/report/investigationReportModel.ts
+apps/ui/lib/report/mailReportPdf.ts
 apps/ui/lib/report/pathTrust.ts
 apps/ui/lib/report/pdfAiMark.ts
 apps/ui/lib/report/pdfkit.d.ts
 apps/ui/lib/report/pointNumbers.ts
 apps/ui/lib/report/renderReport.ts
 apps/ui/lib/report/reportCharts.ts
+apps/ui/lib/report/reportFilename.ts
 apps/ui/lib/report/reportFonts.ts
 apps/ui/lib/report/reportGlyphs.ts
 apps/ui/lib/report/reportLanguage.ts
@@ -1385,6 +1389,8 @@ packages/db/src/migration-forward0191.ts
 packages/db/src/migration-forward0192.ts
 packages/db/src/migration-forward0193.ts
 packages/db/src/migration-forward0194.ts
+packages/db/src/migration-forward0195.ts
+packages/db/src/migration-forward0198.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1419,6 +1425,7 @@ packages/db/src/recovery-permits.ts
 packages/db/src/recovery.ts
 packages/db/src/registration-country.ts
 packages/db/src/release-state.ts
+packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/run-cost-substitution.ts
 packages/db/src/run-supersession.ts

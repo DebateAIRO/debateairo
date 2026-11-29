@@ -3738,6 +3738,36 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.delete_gone_public_debate_upvotes(integer)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0195_public_report_states.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0198_report_mail_wish.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.wish_report_mail(uuid,uuid,uuid,integer,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0198_report_mail_wish.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.claim_report_mail_wishes(integer)",
+        "EXECUTE ON FUNCTION identity.read_report_mail_wish(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.complete_report_mail_wish(uuid,uuid,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0198_report_mail_wish.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -15,7 +15,7 @@ import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPause
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, type FailedRunContinueOptions } from "./run-continue.js";
 import {
-  readInvestigationReports, reopenInvestigation, writeInvestigationReport, type InvestigationReportPorts
+  readInvestigationReports, reopenInvestigation, withPublicReports, writeInvestigationReport, type InvestigationReportPorts
 } from "./investigation-report.js";
 import type { PasswordResetApplication } from "./password-reset.js";
 import { settingsVersionPassed, type ReleaseLifecycleState, type ReleaseState, type ReleaseWatcher } from "./release-state.js";
@@ -36,14 +36,15 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
 import { runInRequestScope, setRequestCredential } from "@debateai/db";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
-import { resolveSourceMailLocale } from "./mail-locale.js";
+import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
+import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
 import { AsyncResource } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -175,6 +176,7 @@ import {
   InvestigationReportAcceptedSchema,
   InvestigationReportsSchema,
   InvestigationReportWritingSchema,
+  webRanOnFree,
   INVESTIGATION_REPORT_WRITING,
   RunContinueRefusedSchema,
   RUN_PAUSED_UNTIL_RESET,
@@ -1849,6 +1851,8 @@ declare module "fastify" {
   // every whole minute while this release is current. Without ApiOptions.carryOn it answers zeros.
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
+    /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
+    readReportForMail(ownerRef: string, runId: string): Promise<ReportForMail | null>;
   }
 }
 
@@ -2153,6 +2157,8 @@ export interface ApiOptions {
    * routes answer the closed 404, as Continue does without `digModel`.
    */
   readonly investigationReports?: InvestigationReportPorts;
+  /** The report by email (0198): where a ticked press keeps its wish. Absent: a tick is accepted and nothing is kept or mailed. */
+  readonly reportMailWishes?: Pick<PostgresReportMailWishRepository, "wish">;
   /** W4-4: "Add to researched" (./web-researched.ts): 0132's writer and 0133's clock. Absent: the route answers the closed 404. */
   readonly webResearched?: Readonly<{
     record(ownerRef: string, runId: string, pageId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED" | "NOT_OTHER_PAGE">;
@@ -3876,6 +3882,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (reports === undefined || options.ownClosings === undefined || !(await reports.owns(ownerRef, runId))) return false;
     const own = await ownClosingsOf({ ownerRef, runId, publicationRef }, { reports: reports.reports, ownClosings: options.ownClosings });
     return own !== null && ownFirstClosingLeft(own);
+  };
+  // Decision 13: the public debate a run's report belongs to: the debate itself once it is public, or the public debate an allowed dig
+  // of it was dug on (a dig on a public debate lives on the publication, never in an investigation of its own). `rootRunId`: the public
+  // debate's own run, which decides whether a press is its owner's first report; null when it cannot be read (the press is then not the
+  // owner's first). Null for a private debate, and for a dig not allowed onto the page (kept private, or still checked).
+  const publicReportTreeOf = async (runId: string): Promise<Readonly<{ publicationRef: string; rootRunId: string | null }> | null> => {
+    const tree = await options.publicTree?.tree.readTreeOfRun(runId);
+    if (tree === null || tree === undefined) return null;
+    if (tree.dig_update_id === null) return Object.freeze({ publicationRef: tree.publication_ref, rootRunId: runId });
+    const root = await options.publicFlags?.repository.readTarget(tree.publication_ref) ?? null;
+    return Object.freeze({ publicationRef: tree.publication_ref, rootRunId: root });
   };
   // Task 56b: the same rule on the public page, where the presser names the publication: its debate is 0151's read of the run the
   // publication is of (the flag route's `readTarget`); without that read the press is a stranger's, as today.
@@ -5951,22 +5968,80 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.get<{ Params: { id: string } }>("/v1/runs/:id/investigation", routePolicy("GET /v1/runs/{id}/investigation"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    const read = await readInvestigationReports(target, options.investigationReports);
-    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const privateRead = await readInvestigationReports(target, options.investigationReports);
+    if (privateRead === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Decision 13: on a public debate (or an allowed dig on one) "Write my report" writes the public report, so the read carries where
+    // each public report stands (0195) with the content of those the page shows. A page hidden under review, or a debate whose report
+    // states are not the person's to know, reads as the private read alone.
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+    const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(target.ownerRef, publicTree.publicationRef);
+    const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || states === null || debate === null ? privateRead
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
     // Task 56b: whether the person's next press would be the debate's first report (the owner's read only; absent without the counts).
     if (options.ownClosings === undefined) return reply.send(read);
-    const own = await ownClosingsOf({ ...target, publicationRef: await publicRootOf(target.runId) },
+    if (publicTree !== null) {
+      // The press's own rule (writeReportAsOwner): only the public debate's owner has a first report, counted on that debate.
+      const left = publicTree.rootRunId !== null && await ownFirstReportLeft(target.ownerRef, publicTree.rootRunId, publicTree.publicationRef);
+      return reply.send(InvestigationReportsSchema.parse({ ...read, first_closing_left: left }));
+    }
+    const own = await ownClosingsOf({ ...target, publicationRef: null },
       { reports: options.investigationReports.reports, ownClosings: options.ownClosings });
     return reply.send(own === null ? read : InvestigationReportsSchema.parse({ ...read, first_closing_left: ownFirstClosingLeft(own) }));
   });
   api.post<{ Params: { id: string } }>("/v1/runs/:id/report", credentialRoutePolicy("POST /v1/runs/{id}/report"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    if (!InvestigationCloseRequestSchema.safeParse(request.body ?? {}).success) {
+    const body = InvestigationCloseRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
     // V4 start step, Task 56: the press itself is the person's own report step (writeReportAsOwner, below, shared with the carry-on).
-    return sendAnswer(reply, await writeReportAsOwner(askAskerOf(request), target.runId));
+    const answer = await writeReportAsOwner(askAskerOf(request), target.runId);
+    // The report by email: a ticked press keeps the wish with the version it started or joined. A wish that cannot be kept never
+    // undoes the press; the answer then simply does not say the report will be emailed.
+    if (answer.kind !== "WRITING" || body.data.email_report !== true || options.reportMailWishes === undefined) return sendAnswer(reply, answer);
+    const kept = await keepReportMailWish(target, answer.reportVersion, sourceFor(request).mailLocale);
+    return kept ? reply.status(202).send(InvestigationReportAcceptedSchema.parse({ ...answer.body, email_report: true })) : sendAnswer(reply, answer);
+  });
+  /** The wish behind a ticked press: the public report on a public debate (as the press wrote it), else the private closing. */
+  const keepReportMailWish = async (target: Readonly<{ ownerRef: string; runId: string }>, reportVersion: number, mailLocale: string): Promise<boolean> => {
+    try {
+      const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+      return await options.reportMailWishes!.wish({ ownerRef: target.ownerRef, runId: target.runId, publicationRef: publicTree?.publicationRef ?? null,
+        reportVersion, mailLocale: catalogLocaleOf(mailLocale) });
+    } catch {
+      console.error("[REPORT_MAIL_WISH_FAILED]");
+      return false;
+    }
+  };
+  /**
+   * The report by email: what the mail sweep needs to make the same PDF the owner's download makes, read as the owner's own
+   * GET /v1/runs/{id}/investigation reads it (the public reports with it on a public debate) and as the PDF route reads the first
+   * question: its own words, whether it ran on Free and its language tag. Null when there is no finished current version now
+   * (the debate is no longer the owner's, or its report is not readable): the mail is then dropped.
+   */
+  api.decorate("readReportForMail", async (ownerRef: string, runId: string): Promise<ReportForMail | null> => {
+    const reports = options.investigationReports;
+    if (reports === undefined) return null;
+    const target = Object.freeze({ ownerRef, runId });
+    const privateRead = await readInvestigationReports(target, reports);
+    if (privateRead === null) return null;
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(runId);
+    const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(ownerRef, publicTree.publicationRef);
+    const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || states === null || debate === null ? privateRead
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
+    const version = read.versions.find((entry) => entry.report_version === read.current && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION"));
+    if (version === undefined || !("answer" in version)) return null;
+    const ownership = Object.freeze({ ownerRef, legacyAskerId: null });
+    const session = Object.freeze({ asker_id: `owner:${ownerRef}`, session_id: randomUUID(), caller_scope: "ASKER" as const,
+      ownership_provenance: "server_session" as const, provisional_identity_model: false as const });
+    const rootAnswer = await options.application.readRunAnswer(read.root_run_id, session, ownership);
+    const rootRun = rootAnswer === null ? null : await options.application.readRun(read.root_run_id, session, ownership);
+    if (rootAnswer === null || rootRun === null) return null;
+    return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
+      questionTag: rootRun.argument_language?.tag ?? null, version });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision
@@ -5983,16 +6058,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (asker.owner === null || reports === undefined) return refused(404, { error: "RUN_NOT_FOUND" });
     const target = Object.freeze({ runId, ownerRef: asker.owner.ownerRef });
     const request: AskerOfRequest = Object.freeze({ session: asker.session, authenticatedSession: asker.owner });
-    // Decision 13: a public debate never closes: its author's press is the same public report as anyone's, on the public copy.
-    const publicTree = await options.publicTree?.tree.readTreeOfRun(target.runId);
-    if (publicTree !== null && publicTree !== undefined && publicTree.dig_update_id === null && options.publicTree !== undefined) {
+    // Decision 13: a public debate never closes: its author's press is the same public report as anyone's, on the public copy. So is a
+    // press from the map of an allowed dig on it: the dig lives on the publication, and its report is the public debate's.
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+    if (publicTree !== null && options.publicTree !== undefined) {
       const room = await roomOfPerson(request, target.ownerRef);
       // Task 56b (owner answer Q20 B): the debate's first report uses the kept reserve (charged as today, to the person, on the public
       // report's seam); a further one, after the person's own or a visitor's, waits for the reset like a dig.
-      if (room.waitsForReset && !(await ownFirstReportLeft(target.ownerRef, target.runId, publicTree.publication_ref))) {
+      if (room.waitsForReset && !(publicTree.rootRunId !== null && await ownFirstReportLeft(target.ownerRef, publicTree.rootRunId, publicTree.publicationRef))) {
         return refused(409, PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }));
       }
-      const press = await pressPublicReport({ ownerRef: target.ownerRef, publicationRef: publicTree.publication_ref, reportId: randomUUID(), free: room.planId === "FREE", now: new Date(),
+      const press = await pressPublicReport({ ownerRef: target.ownerRef, publicationRef: publicTree.publicationRef, reportId: randomUUID(), free: room.planId === "FREE", now: new Date(),
         pool: options.publicTree.pool, tree: options.publicTree.tree, readPublicDebate: options.publicTree.readPublicDebate });
       switch (press.kind) {
         case "WRITING": return writing(press.reportVersion, 0);

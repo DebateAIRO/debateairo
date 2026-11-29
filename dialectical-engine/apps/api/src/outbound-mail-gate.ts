@@ -41,6 +41,7 @@ export type MailPurpose =
   | "email-recovery"
   | "billing"
   | "data-export"
+  | "report-mail"
   | "owner-notice"
   | "team-notice"
   | "moderation-notice"
@@ -53,6 +54,8 @@ const PURPOSE_CLASS: Readonly<Record<MailPurpose, MailPurposeClass>> = Object.fr
   "email-change-confirmation": "standard",
   "email-change-unavailable": "standard",
   "data-export": "standard",
+  // A report the person asked to get by email: a convenience, so it never takes the reserve kept for security and billing mail.
+  "report-mail": "standard",
   "email-change-notice": "security",
   "account-erasure-notice": "security",
   "consumer-recovery": "security",

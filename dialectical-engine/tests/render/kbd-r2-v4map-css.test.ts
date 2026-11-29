@@ -166,3 +166,38 @@ describe("CSS-1 / CSS-5 / CSS-8", () => {
     expect(stack.indexOf("m4StackGoodClose")).toBeLessThan(stack.indexOf("m4StackGoodReport"));
   });
 });
+
+describe("the strip \"Write my report\" opens in the map's head row", () => {
+  /** The body of the first `@media (<query>)` block that holds `selector`. */
+  function mediaBlock(css: string, query: string, selector: string): string {
+    let from = 0;
+    for (;;) {
+      const at = css.indexOf(`@media (${query}){`, from);
+      expect(at, `@media (${query}) holding ${selector}`).toBeGreaterThanOrEqual(0);
+      let depth = 0, end = at;
+      for (let i = css.indexOf("{", at); i < css.length; i += 1) {
+        if (css[i] === "{") depth += 1;
+        if (css[i] === "}" && --depth === 0) { end = i; break; }
+      }
+      const body = css.slice(css.indexOf("{", at) + 1, end);
+      if (body.includes(selector)) return body;
+      from = end;
+    }
+  }
+
+  it("on a computer it hangs under the row's end, out of the row, so the row keeps its height and nothing under it moves", () => {
+    const desk = mediaBlock(map, "min-width:760px", ".m4RepStrip-top");
+    expect(declarations(desk, ".mp-headEnd .m4RepStrip-top")).toMatch(/position:absolute;top:8px;right:0;z-index:6/u);
+    expect(declarations(desk, ".mp-headEnd")).toContain("position:relative");
+    // The row stays aligned at its end, as it is with the button.
+    expect(declarations(desk, ".mp-head.mp-headStrip")).toContain("align-items:end");
+    expect(declarations(map, ".mp-head")).toContain("align-items:end");
+  });
+
+  it("on a phone it stays in the row, never wider than the row", () => {
+    // The rule that takes it out of the row is for a computer only; the head's end never grows past the row on a phone.
+    expect(map.replace(mediaBlock(map, "min-width:760px", ".m4RepStrip-top"), "")).not.toMatch(/m4RepStrip-top\s*\{[^}]*position:absolute/u);
+    expect(declarations(map, ".mp-headEnd > *")).toContain("max-width:100%");
+    expect(declarations(map, ".mp-strip")).toContain("max-width:100%");
+  });
+});

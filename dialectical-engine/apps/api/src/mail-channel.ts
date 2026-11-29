@@ -381,6 +381,12 @@ export interface TemplatedMailChannel {
   sendTemplated(mail: TemplatedMail): Promise<void>;
 }
 
+/**
+ * What one templated mail may carry in attachments, before base64: 8 MiB, which as base64 with the mail's own text stays under
+ * the 12 MiB the release guide asks the server's mail program and Amazon SES to accept.
+ */
+export const MAIL_ATTACHMENTS_MAX_BYTES = 8 * 1024 * 1024;
+
 const TEMPLATED_MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function composeTemplatedMessage(from: string, mail: TemplatedMail, boundary: string): string {
@@ -390,7 +396,7 @@ function composeTemplatedMessage(from: string, mail: TemplatedMail, boundary: st
   }
   const attachments = mail.attachments ?? [];
   const attachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.content.byteLength, 0);
-  if (attachments.length > 4 || attachmentBytes > 8 * 1024 * 1024) {
+  if (attachments.length > 4 || attachmentBytes > MAIL_ATTACHMENTS_MAX_BYTES) {
     throw new MailDeliveryError("MAIL_ATTACHMENTS_TOO_LARGE");
   }
   let rendered: ReturnType<typeof renderTemplatedMail>;
@@ -441,7 +447,8 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   MODERATION_STATEMENT_CONTRIBUTION_BACK: "moderation-notice", MODERATION_STATEMENT_REPORT_BACK: "moderation-notice",
   PUBLIC_FLAG_ANSWER_RECEIPT: "moderation-notice", PUBLIC_FLAG_ANSWER_AUTO_HIDDEN: "moderation-notice",
   PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND: "moderation-notice", PUBLIC_FLAG_ANSWER_NO_BREACH: "moderation-notice", PUBLIC_FLAG_ANSWER_ACTED: "moderation-notice",
-  OUTBOUND_MAIL_SHARE: "owner-limit-alert", OUTBOUND_MAIL_SIGN_UP_STOPPED: "owner-limit-alert", OUTBOUND_MAIL_ALL_STOPPED: "owner-limit-alert"
+  OUTBOUND_MAIL_SHARE: "owner-limit-alert", OUTBOUND_MAIL_SIGN_UP_STOPPED: "owner-limit-alert", OUTBOUND_MAIL_ALL_STOPPED: "owner-limit-alert",
+  REPORT_READY: "report-mail"
 });
 
 export class TemplatedMailSender implements TemplatedMailChannel {

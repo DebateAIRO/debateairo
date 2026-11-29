@@ -28,6 +28,8 @@ import {ConsumerSecurityNoticeReconciler} from "./consumer-security-notices.js";
 import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository} from "@debateai/db";
 import { PostgresModerationStatementRepository, PostgresPublicFlagMailRepository } from "@debateai/db";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "./moderation-statements.js";
+import { ReportMailReconciler } from "./report-mail.js";
+import { reportPdfMaker } from "./report-pdf.js";
 import {readConsumerRecoveryPolicy} from "@debateai/register";
 import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
@@ -99,6 +101,7 @@ import { crossAccount, crossAccountPool, setCrossAccountTarget } from "@debateai
 import { PostgresRegistrationCountryReader } from "@debateai/db";
 import { PostgresPublicDebateUpvoteRepository } from "@debateai/db";
 import { PostgresPublicDebateUpvoteSweepRepository } from "@debateai/db";
+import { PostgresReportMailSweepRepository, PostgresReportMailWishRepository } from "@debateai/db";
 // FIX-S01-p1b (COR-B1): the boot attestations' routes, from the module itself (packages/db/src/index.ts is hash-pinned
 // by tools/orphan-audit; the module's state is process-global, so this instance routes the same pools).
 import { assertAccountContextLogins, attestEveryRoute, onOwnConnections } from "../../../packages/db/src/account-context.js";
@@ -2199,6 +2202,8 @@ const api = buildApi({
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool)
   },
+  // The report by email (0198): a ticked press keeps its wish on the request login, inside the person's own request.
+  reportMailWishes: new PostgresReportMailWishRepository(pool),
   // W4-4: "Add to researched" through 0132's and 0133's definers on the same runtime pool; adding counts as activity for the 30 days (owner F12).
   webResearched: {
     record: (ownerRef, runId, pageId) => new PostgresWebResearchedRepository(pool).record(ownerRef, runId, pageId),
@@ -2397,6 +2402,25 @@ const api = buildApi({
 // only said, content-free), every whole minute while this release is current (below, beside the ask waker); stopped on close.
 const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error("[CARRY_ON_TICK_PENDING]"));
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
+// The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
+// (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
+// PDF is made by the website's report code in a worker thread (./report-pdf.ts); a failed send waits and is tried again.
+const reportMail = new ReportMailReconciler({
+  repository: new PostgresReportMailSweepRepository(pool),
+  users: dekStore,
+  channel: new TemplatedMailSender({
+    executable: environment.MAIL_SENDMAIL_PATH,
+    from: environment.MAIL_FROM,
+    timeoutMs: authPolicy.channel.transportTimeoutMs,
+    gate: outboundMailGate
+  }),
+  readReport: (ownerRef, runId) => api.readReportForMail(ownerRef, runId),
+  makePdf: reportPdfMaker(),
+  appUrl: environment.PUBLIC_APP_URL
+});
+const reportMailTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => { await reportMail.reconcile(); },
+  () => console.error("[REPORT_MAIL_PENDING]")), 60_000);
+api.addHook("onClose", async () => clearInterval(reportMailTimer));
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.

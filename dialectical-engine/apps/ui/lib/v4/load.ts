@@ -281,7 +281,8 @@ export async function loadInvestigation(runId: string, client: InvestigationClie
 }
 
 export type WriteReportResult =
-  | Readonly<{ kind: "WRITING"; reportVersion: number; waitingForDigs: number }>
+  /** `emailed`: the server kept the person's wish to get this version by email. */
+  | Readonly<{ kind: "WRITING"; reportVersion: number; waitingForDigs: number; emailed: boolean }>
   /** A finished version stands: the page offers "Keep digging", which reopens the investigation. */
   | Readonly<{ kind: "CLOSED" }>
   /**
@@ -295,10 +296,12 @@ export type WriteReportResult =
 const REPORT_WAITS_FOR_RESET = "PUBLIC_DEBATE_WAITS_FOR_RESET";
 
 /** "Write my report": closes the investigation and numbers the version being written (a second press: the same one). */
-export async function writeReport(runId: string, client: Pick<ContractClient, "writeReport"> = contractClient): Promise<WriteReportResult> {
+export async function writeReport(runId: string, client: Pick<ContractClient, "writeReport"> = contractClient,
+  options: Readonly<{ emailReport?: boolean }> = {}): Promise<WriteReportResult> {
   try {
-    const answer = await Promise.resolve().then(() => client.writeReport(runId));
-    if ("state" in answer) return { kind: "WRITING", reportVersion: answer.report_version, waitingForDigs: answer.waiting_for_digs };
+    // The report by email: a press with the box unticked sends the body it always sent.
+    const answer = await Promise.resolve().then(() => options.emailReport === true ? client.writeReport(runId, { emailReport: true }) : client.writeReport(runId));
+    if ("state" in answer) return { kind: "WRITING", reportVersion: answer.report_version, waitingForDigs: answer.waiting_for_digs, emailed: answer.email_report === true };
     return { kind: "CLOSED" };
   } catch (failure) {
     if (failure instanceof ContractHttpError && failure.status === 409 && failure.serverCode === REPORT_WAITS_FOR_RESET) return { kind: "WAITS_FOR_RESET" };

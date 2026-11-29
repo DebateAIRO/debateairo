@@ -239,6 +239,8 @@ export function useMapReport(input: MapReportInput): MapReport {
       waitLine={stripWaitLine}
       onWrite={start.write}
       onNotYet={start.notYet}
+      emailReport={start.emailReport}
+      onEmailReport={start.setEmailReport}
       catalog={catalog}
     />
   );
@@ -369,6 +371,7 @@ export function useMapReport(input: MapReportInput): MapReport {
         checkedAt={watch.checkedAt}
         reconnecting={watch.reconnecting}
         onTryNow={watch.tryNow}
+        emailed={start.emailed}
         focusPending={start.focusCard}
         onFocused={start.cardFocused}
         onFocusGone={focusAfterWait}
