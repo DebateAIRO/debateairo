@@ -173,6 +173,10 @@ describe("the mode, on the scripted gates (nothing spent)", () => {
     // Three groups (b1×A of 3, b1×B of 2, b2×A of 2); the script leaves out each group's last node, which the single call scores.
     expect(summary.calls).toMatchObject({ perArgument: 7, perPathGroups: 3, perPathFallbacks: 3 });
     expect(summary).toMatchObject({ compared: 7, viaPath: 4, viaFallback: 3, notScored: 0 });
+    // The places the grouped calls showed their scored arguments in, and no critic's basis says REAL_ATTACK either way.
+    expect(summary.byPlace.reduce((sum, row) => sum + row.compared, 0)).toBe(4);
+    expect(summary.realAttack).toEqual({ perArgument: 0, perPath: 0 });
+    expect(summary.control).toBeNull();
     expect(readFileSync(join(transcripts, "q1", "transcript.json"), "utf8")).toBe(text);
     const log = readFileSync(join(out, "panel-compare.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { kind: string });
     expect(log[0]!.kind).toBe("start");
@@ -194,6 +198,11 @@ describe("the mode, on the scripted gates (nothing spent)", () => {
     await expect(runPracticePanelCompareMode({ ...base, runId: "33333333-3333-4333-8333-333333333333", folder: folder() }))
       .rejects.toMatchObject({ code: "PRACTICE_PANEL_COMPARE_RUN_NOT_FOUND" });
     expect(await runPracticePanelCompareMode({ ...base, runId: RUN_ID, folder: folder() })).toMatchObject({ verdict: "PASS" });
+    // --control: today's call asked once more for every pair (the noise), through its own gateway (never counted as the grouped way's).
+    const controlled = await runPracticePanelCompareMode({ ...base, runId: RUN_ID, control: true, folder: folder() });
+    const summary = controlled.summary as ReturnType<typeof practicePanelCompareSummary>;
+    expect(summary.control).toMatchObject({ compared: 7 });
+    expect(summary.calls).toMatchObject({ perPathGroups: 3, perPathFallbacks: 3 });
     const lines: string[] = [];
     const result = await runPractice(["panel-compare", "--dry", "--transcripts", transcripts, "--run", RUN_ID, "--threshold", "0.4", "--out", join(folder(), "out")],
       {}, { log: (line) => { lines.push(line); } });

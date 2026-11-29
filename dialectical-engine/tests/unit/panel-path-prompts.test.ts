@@ -41,7 +41,8 @@ describe("the three drafted contracts", () => {
   it("say to assess every node on its own, never compared or ranked, the order meaning nothing; then the single panel's rules", () => {
     expect(PANEL_PATH_INSTRUCTIONS).toBe("Assess each debate node listed in nodes; each was authored by another participant. Assess every "
       + "node on its own, exactly as you would if it were the only node you were shown: do not compare the nodes with one another, do not "
-      + "rank them, and never let what you think of one node change your assessment of another. The order of the nodes means nothing. "
+      + "rank them, and never let what you think of one node change your assessment of another. The order of the nodes means nothing, "
+      + "and no other node is a supplied attack on the node you assess. "
       + "Do not restate, rewrite or re-author any statement; assess each statement exactly as supplied. Never invent evidence, citations, "
       + "or sources. Score relevance against the question asked. Use REAL_ATTACK only for a supplied attack; otherwise use "
       + "PLAUSIBLE_COUNTER and say so.");

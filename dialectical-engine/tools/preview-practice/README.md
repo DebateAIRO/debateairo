@@ -528,8 +528,11 @@ PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRA
 echo "exit: $?"
 ```
 
-Add `--run <run id>` to compare one debate of several. It spends real money: per path, one call per AI that scored there,
-plus one single call per argument a grouped reply did not score. `--dry` answers from a script and spends nothing (a
+Add `--run <run id>` to compare one debate of several. Add `--control` to also ask today's single call once more for every
+argument and AI: the AI's own noise, the yardstick to read the grouped call's difference against (it doubles the single
+calls' spend). The report also gives the grouped call's shift by the place an argument was shown in (first, middle, last)
+and how often the critic's basis reads REAL_ATTACK each way (a single call is shown no attack). It spends real money: per
+path, one call per AI that scored there, plus one single call per argument a grouped reply did not score. `--dry` answers from a script and spends nothing (a
 scripted grouped call leaves out its last argument, so the fallback runs too; its grades say nothing about the AIs):
 
 ```bash

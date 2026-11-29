@@ -15,8 +15,12 @@
  * the transcript carries it, else the start values), and over them: the mean absolute difference (in all, per model, per path),
  * the rank correlation of the arguments within each path per model, how many argument pairs change order, whether a path's
  * strongest argument changes, how many arguments' grade (the median over their models) crosses the threshold (`--threshold`,
- * the hidden-point threshold's start value 0.35 by default), and the calls and tokens each way. Counts, codes and grades only:
- * no reply text in report.md; panel-compare.jsonl holds the same rows as they come.
+ * the hidden-point threshold's start value 0.35 by default), and the calls and tokens each way. Two signs of a grouped call's
+ * own bias are measured too: the grade's shift by the place an argument was shown in (first, middle, last), and how often the
+ * critic's basis says REAL_ATTACK (a single call supplies no attack, so a grouped call that reads another argument as one
+ * shows up here). With --control, today's single call is asked once more for every pair: the model's own noise, the yardstick
+ * the grouped call's difference is read against. Counts, codes and grades only: no reply text in report.md;
+ * panel-compare.jsonl holds the same rows as they come.
  */
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -186,6 +190,12 @@ export type PanelCompareScore = Readonly<{
   perArgument: number; perPath: number | null;
   /** How the per-path score came: the grouped call, today's single call as its fallback, or not at all. */
   via: "PATH" | "SINGLE" | "NONE";
+  /** Its place in the grouped call (0 first) and how many it was shown with; null unless the grouped call scored it. */
+  shownAt?: number | null; shownWith?: number | null;
+  /** Whether the critic's basis was REAL_ATTACK: in the recorded single call, and in the per-path score. */
+  realAttack?: Readonly<{ perArgument: boolean; perPath: boolean | null }>;
+  /** --control: today's single call asked once more (null: not asked, or no usable reply). */
+  perArgumentAgain?: number | null;
 }>;
 /** What one group cost. */
 export type PanelCompareCost = Readonly<{ debate: string; pathRef: string; maker: string; arguments: number;
@@ -253,6 +263,14 @@ export type PanelCompareSummary = Readonly<{
   pathOrderFlips: number; pathTopChanges: number; paths: number;
   calls: Readonly<{ perArgument: number; perArgumentTries: number; perPathGroups: number; perPathFallbacks: number; perPathTries: number }>;
   tokens: Readonly<{ perArgument: Readonly<{ input: number; output: number }>; perPath: Readonly<{ input: number; output: number }> }>;
+  /** The mean of the per-path rankings' correlations (null: none measured). */
+  meanRankCorrelation: number | null;
+  /** The grouped call's shift by place: mean (per path − per argument) for the first, the middle and the last argument shown. */
+  byPlace: readonly Readonly<{ place: "FIRST" | "MIDDLE" | "LAST"; compared: number; meanSignedDifference: number | null }>[];
+  /** How many scores' critic basis is REAL_ATTACK, each way (over the pairs compared). */
+  realAttack: Readonly<{ perArgument: number; perPath: number }>;
+  /** --control: today's call against itself asked again (null without --control). */
+  control: Readonly<{ compared: number; meanAbsoluteDifference: number | null; meanRankCorrelation: number | null }> | null;
 }>;
 
 /** The comparison over every score and cost. Pure. */
@@ -290,6 +308,15 @@ export function practicePanelCompareSummary(scores: readonly PanelCompareScore[]
     }
   }
   const sum = (pick: (cost: PanelCompareCost) => number): number => costs.reduce((total, cost) => total + pick(cost), 0);
+  const placeOf = (score: PanelCompareScore): "FIRST" | "MIDDLE" | "LAST" | null => {
+    if (score.shownAt === null || score.shownAt === undefined || score.shownWith === null || score.shownWith === undefined) return null;
+    return score.shownAt === 0 ? "FIRST" : score.shownAt === score.shownWith - 1 ? "LAST" : "MIDDLE";
+  };
+  const controlled = compared.filter((score) => typeof score.perArgumentAgain === "number");
+  const controlRankings = [...new Set(controlled.map((score) => `${score.debate}\u0000${score.pathRef}\u0000${score.maker}`))].map((id) => {
+    const mine = controlled.filter((score) => `${score.debate}\u0000${score.pathRef}\u0000${score.maker}` === id);
+    return rankCorrelation(mine.map((score) => score.perArgument), mine.map((score) => score.perArgumentAgain!));
+  }).filter((value): value is number => value !== null);
   return Object.freeze({
     pairs: scores.length, compared: compared.length,
     viaPath: scores.filter((score) => score.via === "PATH").length,
@@ -313,7 +340,19 @@ export function practicePanelCompareSummary(scores: readonly PanelCompareScore[]
     tokens: Object.freeze({
       perArgument: Object.freeze({ input: sum((cost) => cost.perArgument.inputTokens), output: sum((cost) => cost.perArgument.outputTokens) }),
       perPath: Object.freeze({ input: sum((cost) => cost.perPath.inputTokens), output: sum((cost) => cost.perPath.outputTokens) })
-    })
+    }),
+    meanRankCorrelation: mean(rankings.flatMap((row) => (row.rankCorrelation === null ? [] : [row.rankCorrelation]))),
+    byPlace: Object.freeze((["FIRST", "MIDDLE", "LAST"] as const).map((place) => {
+      const mine = compared.filter((score) => placeOf(score) === place);
+      return Object.freeze({ place, compared: mine.length, meanSignedDifference: mean(mine.map((score) => score.perPath - score.perArgument)) });
+    })),
+    realAttack: Object.freeze({
+      perArgument: compared.filter((score) => score.realAttack?.perArgument === true).length,
+      perPath: compared.filter((score) => score.realAttack?.perPath === true).length
+    }),
+    control: controlled.length === 0 ? null : Object.freeze({ compared: controlled.length,
+      meanAbsoluteDifference: mean(controlled.map((score) => Math.abs(score.perArgument - score.perArgumentAgain!))),
+      meanRankCorrelation: mean(controlRankings) })
   });
 }
 
@@ -340,7 +379,13 @@ export function practicePanelCompareLines(report: PracticeReport): readonly stri
     "Grouped panel scoring (one call per model per path) against today's (one call per argument):", "",
     `- arguments scored by a model, both ways: ${String(summary.compared)} of ${String(summary.pairs)} `
       + `(grouped call ${String(summary.viaPath)}, single fallback ${String(summary.viaFallback)}, not scored ${String(summary.notScored)})`,
-    `- mean absolute difference of the grade: ${fixed(summary.meanAbsoluteDifference)}`,
+    `- mean absolute difference of the grade: ${fixed(summary.meanAbsoluteDifference)}; mean rank correlation within a path: `
+      + `${fixed(summary.meanRankCorrelation)}`,
+    ...(summary.control === null ? [] : [`- today's call asked again (the noise): ${String(summary.control.compared)} pairs, mean absolute `
+      + `difference ${fixed(summary.control.meanAbsoluteDifference)}, mean rank correlation ${fixed(summary.control.meanRankCorrelation)}`]),
+    `- shift by place in the grouped call (per path − per argument): ${summary.byPlace.map((row) =>
+      `${row.place.toLowerCase()} ${fixed(row.meanSignedDifference)} (${String(row.compared)})`).join(", ")}`,
+    `- critic's basis REAL_ATTACK: per argument ${String(summary.realAttack.perArgument)}, per path ${String(summary.realAttack.perPath)}`,
     `- arguments whose grade crosses the threshold ${String(report.threshold)}: ${String(summary.thresholdCrossings)} of ${String(summary.argumentsCompared)}`,
     `- paths whose strongest argument changes: ${String(summary.pathTopChanges)} of ${String(summary.paths)}; argument pairs that change order: ${String(summary.pathOrderFlips)}`,
     `- calls: per argument ${String(summary.calls.perArgument)} (${String(summary.calls.perArgumentTries)} tries); per path `
@@ -435,6 +480,8 @@ export type PracticePanelCompareRunInput = Readonly<{
   transcripts: string;
   /** Only this run id's transcript (null: every one). */
   runId: string | null;
+  /** --control: also ask today's single call once more for every pair (the model's own noise). */
+  control?: boolean;
   threshold: number;
   folder: string;
   dry: boolean;
@@ -504,6 +551,7 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
         const job = practiceJobGateway({ target, config: input.config, guardedFetch, ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
         const runId = randomUUID();
         let failedCode: string | null = null;
+        const shown = new Map<string, Readonly<{ at: number; of: number }>>();
         const askGroup = async (keys: readonly string[]) => {
           const singleCeiling = recordedOf(keys[0]!).tokenCeiling ?? input.bound.tokenCeiling;
           const bound: CallBound = Object.freeze({ ...input.bound, tokenCeiling: Math.min(GROUP_TOKEN_CEILING_MAX, singleCeiling * keys.length) });
@@ -521,16 +569,17 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
             role: "JUDGE", lane: "served", modelRole: "JUDGE", bound, contractHash, providerRef: target.providerRef, packet: framed.packet,
             buildRepairPacket: (rejected) => appendFramedRejection(framed.packet, schemaFailureLocator(rejected)),
             classifyContent: reading.classifyContent, ...(guided === null ? {} : { guidedWords: guided * keys.length }) });
+          order.forEach((key, place) => { shown.set(key, Object.freeze({ at: place, of: order.length })); });
           return readPanelPathAssessments({ content: response.content, reply: reading.acceptedAs(response.content).reply, order,
             questionLine: first.questionLine, questionLanguage: first.questionLanguage });
         };
-        const askOne = async (key: string): Promise<JudgeAssessment> => {
+        const askOneWith = (gateway: typeof job.gateway) => async (key: string): Promise<JudgeAssessment> => {
           const recorded = recordedOf(key);
           const argument = byKey.get(key)!;
           const check = replyLanguageCheckFor(argument.questionLine, argument.questionLanguage, JUDGE_ASSESSMENT_PROSE);
           const reading = rememberingAcceptedReply((content, reply) =>
             classifyStructuredArtifact(content, judgeAssessmentSchema, reply, JUDGE_ARTIFACT_READING, check));
-          const response = await job.gateway.call({ runId, subjectItemId: randomUUID(), callSiteKey: `PANEL:${key}:${group.providerRef}`,
+          const response = await gateway.call({ runId, subjectItemId: randomUUID(), callSiteKey: `PANEL:${key}:${group.providerRef}`,
             role: "JUDGE", lane: "served", modelRole: "JUDGE", contractHash, providerRef: target.providerRef, packet: recorded.packet,
             bound: Object.freeze({ ...input.bound, tokenCeiling: recorded.tokenCeiling ?? input.bound.tokenCeiling }),
             buildRepairPacket: (rejected) => appendFramedRejection(recorded.packet, schemaFailureLocator(rejected)),
@@ -539,6 +588,9 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
           if (parsed.kind !== "PARSED") throw new Error("PRACTICE_PANEL_COMPARE_FALLBACK_UNREADABLE");
           return parsed.value;
         };
+        const askOne = askOneWith(job.gateway);
+        const controlJob = input.control === true
+          ? practiceJobGateway({ target, config: input.config, guardedFetch, ...(input.sleep === undefined ? {} : { sleep: input.sleep }) }) : null;
         let result: Awaited<ReturnType<typeof panelPathWithFallback<JudgeAssessment>>> | null = null;
         try {
           result = await panelPathWithFallback<JudgeAssessment>({ keys: group.keys, askGroup, askOne });
@@ -549,9 +601,18 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
         for (const key of group.keys) {
           const recorded = recordedOf(key);
           const got = result?.assessed.get(key) ?? null;
+          let again: number | null = null;
+          if (input.control === true) {
+            try { again = honestGrade(await askOneWith(controlJob!.gateway)(key), scoring).grade; } catch { again = null; }
+          }
+          const place = got?.via === "PATH" ? shown.get(key) ?? null : null;
           const row: PanelCompareScore = Object.freeze({ debate: plan.debate, pathRef: group.pathRef, key, maker: group.maker, model: group.model,
             perArgument: honestGrade(recorded.assessment, scoring).grade,
-            perPath: got === null ? null : honestGrade(got.value, scoring).grade, via: got === null ? "NONE" as const : got.via });
+            perPath: got === null ? null : honestGrade(got.value, scoring).grade, via: got === null ? "NONE" as const : got.via,
+            shownAt: place?.at ?? null, shownWith: place?.of ?? null,
+            realAttack: Object.freeze({ perArgument: recorded.assessment.critic.basis === "REAL_ATTACK",
+              perPath: got === null ? null : got.value.critic.basis === "REAL_ATTACK" }),
+            ...(input.control === true ? { perArgumentAgain: again } : {}) });
           scores.push(row);
           log.append({ kind: "score", score: row });
         }
@@ -574,7 +635,7 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
     const summary = practicePanelCompareSummary(scores, costs, input.threshold);
     return Object.freeze({
       schema: "preview-practice-report-v1",                     // PRACTICE_REPORT_SCHEMA, written out (as practice-judge-order.ts does)
-      mode: "panel-compare", dry: input.dry, threshold: input.threshold, runId: input.runId,
+      mode: "panel-compare", dry: input.dry, threshold: input.threshold, runId: input.runId, control: input.control === true,
       ...practicePanelCompareVerdict({ groups: groupsPlanned, asked, summary, skipped, stopped }),
       startedAt: input.startedAt.toISOString(), finishedAt: finishedAt.toISOString(),
       transcripts: files.length, summary, scores: Object.freeze(scores), costs: Object.freeze(costs), skipped: Object.freeze(skipped),

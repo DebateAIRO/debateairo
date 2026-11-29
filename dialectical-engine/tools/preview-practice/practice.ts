@@ -217,7 +217,7 @@ const JUDGE_ORDER_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out"
 const JUDGE_ORDER_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
 /** The flags panel-compare reads (practice-panel-compare.ts); every other flag is refused there. A dry run reads no settings or gate status. */
 const PANEL_COMPARE_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--run", "--threshold", "--settings", "--gate-status-deepinfra",
-  "--gate-status-anthropic", "--dry", "--line-up"]);
+  "--gate-status-anthropic", "--dry", "--control", "--line-up"]);
 const PANEL_COMPARE_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
 
 /** panel-compare's grades: each transcript's own scoring, else the start values' (the rescore's start file). */
@@ -570,8 +570,8 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       if (args.flags.has(flag) && args.mode !== "panel-compare") throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${flag} (panel-compare mode only)`);
     }
     const panelCompareThreshold = args.mode === "panel-compare" ? panelCompareThresholdOf(args.flags.get("--threshold")) : PRACTICE_PANEL_COMPARE_DEFAULTS.threshold;
-    if (args.switches.has("--control") && args.mode !== "judge-order") {
-      throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--control (judge-order mode only)");
+    if (args.switches.has("--control") && args.mode !== "judge-order" && args.mode !== "panel-compare") {
+      throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--control (judge-order or panel-compare mode only)");
     }
     // The line-up to try (addition D23; S plan Q-S1): read and checked here, before any socket, settings file or gate is
     // touched, so a line-up the providers' parser refuses never starts a paid run (report mode refuses the flag; the --dry runs
@@ -697,7 +697,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         ports: Object.freeze({ deepinfra: watched.wrap("deepinfra", dry.deepinfra), anthropic: watched.wrap("anthropic", dry.anthropic) }),
         observer: watched, bound: practiceRunnerPolicy(config).bounds.JUDGE, ...panelCompareScoring(),
         transcripts: required(args, "--transcripts"), runId: args.flags.get("--run") ?? null, threshold: panelCompareThreshold,
-        folder, dry: true, startedAt, sleep: async () => undefined, progress: log, shouldStop: () => stopRequested }));
+        control: args.switches.has("--control"), folder, dry: true, startedAt, sleep: async () => undefined, progress: log, shouldStop: () => stopRequested }));
     }
     directory = assertOutsideRepository(args.flags.get("--out") ?? defaultReportDirectory(mode, startedAt), repositoryRoot());
     const sockets = practiceSocketsFromEnvironment(env);
@@ -851,7 +851,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         targets: onePerModel(practiceDeclaredTargets(settings.runner.PROVIDER_DISCOVERY_TARGETS_JSON), models),
         ports: budgetPorts, observer, bound: practiceRunnerPolicy(lined.previewConfig).bounds.JUDGE, ...panelCompareScoring(),
         transcripts: required(args, "--transcripts"), runId: args.flags.get("--run") ?? null, threshold: panelCompareThreshold,
-        folder: directory, dry: false, startedAt, ...(options.sleep === undefined ? {} : { sleep: options.sleep }), progress: log,
+        control: args.switches.has("--control"), folder: directory, dry: false, startedAt, ...(options.sleep === undefined ? {} : { sleep: options.sleep }), progress: log,
         shouldStop: () => stopRequested }));
     }
     if (args.mode === "language") {

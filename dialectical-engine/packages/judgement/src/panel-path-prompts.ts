@@ -33,11 +33,12 @@ export const PANEL_PATH_CONTRACT_IDS = Object.freeze({
   sources: "judge.panel.path.length.sources.v1"
 } as const);
 
-// OWNER WORDING — approve before switch-on (draft; the sentences after the first two are the single panel's own).
+// OWNER WORDING — approve before switch-on (draft; the sentences from "Do not restate" on are the single panel's own).
 export const PANEL_PATH_INSTRUCTIONS =
   "Assess each debate node listed in nodes; each was authored by another participant. Assess every node on its own, exactly "
   + "as you would if it were the only node you were shown: do not compare the nodes with one another, do not rank them, and "
-  + "never let what you think of one node change your assessment of another. The order of the nodes means nothing. "
+  + "never let what you think of one node change your assessment of another. The order of the nodes means nothing, and no "
+  + "other node is a supplied attack on the node you assess. "
   + "Do not restate, rewrite or re-author any statement; assess each statement exactly as supplied. Never invent evidence, "
   + "citations, or sources. Score relevance against the question asked. Use REAL_ATTACK only for a supplied attack; otherwise "
   + "use PLAUSIBLE_COUNTER and say so.";
