@@ -100,6 +100,8 @@ export type PathRewriteSources = Readonly<{
    * something to write back. Absent: no rebuild.
    */
   digPathsFromStore?: (runId: string) => Promise<Readonly<{ digPaths: readonly PathRewriteDigPath[]; answered: boolean }>>;
+  /** Each of a path-debate dig's paths' own verdict (its answer so far's fate), by path id. Absent: none read. */
+  digVerdictsOf?: (runId: string) => Promise<ReadonlyMap<string, StoryFate>>;
   /** W3-7 (0135): stores the dig's own paths and its work item before it takes its turn; absent: nothing stored. */
   recordInput?: (runId: string, workItemId: string, digPaths: readonly PathRewriteDigPath[]) => Promise<string>;
   /** W3-7: what `recordInput` stored, for the sweep; null when nothing was. */
@@ -346,10 +348,15 @@ export async function digPathsOf(settings: PathRewriteRunnerSettings, input: Sto
   const pathsWithoutSources = pathRewriteDigPathsOfDig(input, enrichment, new Map(), roots);
   const extracts = settings.sources.digExtractsOf === undefined ? new Map<string, readonly PathRewriteExtract[]>()
     : await lease(() => settings.sources.digExtractsOf!(digRunId, pathsWithoutSources.flatMap((path) => path.points.map((point) => point.id))));
-  const digPaths = pathRewriteDigPathsOfDig(input, enrichment, extracts, roots);
+  const built = pathRewriteDigPathsOfDig(input, enrichment, extracts, roots);
   // A path debate whose snapshot gave no path (a root it does not hold): its paths as its run stored them, so its result is never stored empty.
-  if (digPaths.length > 0 || roots.length === 0 || settings.sources.digPathsFromStore === undefined) return digPaths;
-  return (await lease(() => settings.sources.digPathsFromStore!(digRunId))).digPaths;
+  if (built.length === 0 && roots.length > 0 && settings.sources.digPathsFromStore !== undefined) {
+    return (await lease(() => settings.sources.digPathsFromStore!(digRunId))).digPaths;
+  }
+  // A path debate's own verdict on each path, so the rewrite can say plainly that a position did not hold.
+  const verdicts = roots.length === 0 || settings.sources.digVerdictsOf === undefined ? new Map<string, StoryFate>()
+    : await lease(() => settings.sources.digVerdictsOf!(digRunId));
+  return Object.freeze(built.map((path) => verdicts.has(path.positionRef) ? Object.freeze({ ...path, verdict: verdicts.get(path.positionRef)! }) : path));
 }
 
 function safeLog(settings: PathRewriteRunnerSettings): (event: string, detail: Record<string, unknown>) => void {

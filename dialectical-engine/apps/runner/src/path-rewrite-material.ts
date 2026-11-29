@@ -111,6 +111,11 @@ export type PathRewriteDigPath = Readonly<{
   statement: string;
   points: readonly PathRewritePoint[];
   extracts: readonly PathRewriteExtract[];
+  /**
+   * A path debate dig's own finding for this path, its answer so far's fate (HELD_UP, PARTLY_HELD, FELL, SET_ASIDE), so the rewrite can
+   * say plainly that a position did not hold. Absent: none read (an R22 dig, or a path with no answer so far).
+   */
+  verdict?: StoryFate;
 }>;
 
 export type PathRewriteMaterialInput = Readonly<{
@@ -215,8 +220,8 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     const ownRef = refs.digRef.get(digPath.positionRef)!;
     const keptHere = keptPoints(digPath.points, step.digPoints);
     for (const point of keptHere) kept.add(refs.pointRef.get(point.id)!);
-    return { ref: ownRef, place: at + 1, statement: digPath.statement, points: pointsJson(keptHere, refs, ownRef),
-      sources: sourcesJson(digPath.extracts, keptHere, refs) };
+    return { ref: ownRef, place: at + 1, statement: digPath.statement, ...(digPath.verdict === undefined ? {} : { verdict: digPath.verdict }),
+      points: pointsJson(keptHere, refs, ownRef), sources: sourcesJson(digPath.extracts, keptHere, refs) };
   });
   return Object.freeze({ keptRefs: kept, fields: Object.freeze([
     field("question", question.line),
