@@ -1379,6 +1379,9 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const [chosen, setChosen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<PressNote | null>(null);
+  // The report by email: the box beside "Write my report", unticked when the page opens; `emailed` once the server kept the wish.
+  const [emailReport, setEmailReport] = useState(false);
+  const [emailed, setEmailed] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
   // report-f16: after a press, focus moves to the status line (once the page has drawn what the press led to).
   const [focusAsked, setFocusAsked] = useState(0);
@@ -1430,8 +1433,13 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
     // Review F1: the press is noted as the report is asked for (after any dig in its Undo window), so a version that closed
     // with it says when writing started.
     if (kind === "write") investigation.notePress();
-    const result = kind === "write" ? await writeReport(runId) : await reopenInvestigation(runId);
+    const written = kind === "write" ? await writeReport(runId, undefined, { emailReport }) : null;
+    const result = written ?? await reopenInvestigation(runId);
     if (!alive.current) return;
+    if (written !== null) {
+      setEmailed(written.kind === "WRITING" && written.emailed);
+      setEmailReport(false);
+    }
     if (result.kind === "WAITS_FOR_RESET") {
       // Task 56c: refused before anything started (the room changed since it was read): the note says when the report can start, with
       // no Try again; the room and the versions are read again, so the line names the reset and the button waits from now on.
@@ -1476,8 +1484,19 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   // refused press's note, which says the same); a press shows the line again and sends nothing.
   const waiting = waitLine !== null;
   const lineShown = waiting || refusedWait;
+  // The report by email: a real check box (hidden, with the design's drawn box) before the button, kept focusable and unchanged
+  // while a press is on its way, as the button is. Not shown while the report waits for the reset (nothing can be asked then).
+  const emailBox = (
+    <label className={cx("chk", emailReport && "on", "rp-emailMe rp-noPrint")} data-report-email="">
+      <input type="checkbox" className="sr" checked={emailReport} aria-disabled={busy ? "true" : undefined}
+        onChange={(event) => { if (!busy) setEmailReport(event.target.checked); }} />
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      <span className="sm t2">{t(catalog, "v4.reportStrip.emailMe")}</span>
+    </label>
+  );
   const writeButton = (label: string, size: "lg" | "" = "") => (
     <>
+      {waiting ? null : emailBox}
       <button type="button" className={cx("btn", size, waiting && "off rp-waits")} data-report-write=""
         aria-disabled={waiting || busy ? "true" : undefined} aria-busy={busy ? "true" : undefined}
         aria-describedby={lineShown ? REPORT_WAITS_LINE : undefined}
@@ -1635,7 +1654,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
     <div className="rp-status" ref={statusRef} tabIndex={-1} data-report-status="">
       {statusVersion !== null ? (
         <VersionStatus version={statusVersion} investigation={investigation} runningDig={runningDig} locale={locale} language={language}
-          catalog={catalog} question={finished === null ? question : null}
+          catalog={catalog} question={finished === null ? question : null} emailed={emailed}
           actions={actionsWithFailure ? <>{publicLine}{writeButton(writeLabel)}</> : null} />
       ) : null}
       {noteLine}
@@ -1703,7 +1722,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
  * "taking longer" part with Check again after 15 minutes (report-f8), and "You can leave this page. It keeps going.". With no
  * finished version under it, the card stands in the tray with the question (the page's title) and the threads.
  */
-function VersionStatus({ version, investigation, runningDig, locale, language, catalog, question, actions }: Readonly<{
+function VersionStatus({ version, investigation, runningDig, locale, language, catalog, question, actions, emailed }: Readonly<{
   version: Exclude<InvestigationReportVersion, FinishedReportVersion>;
   investigation: Investigation;
   runningDig: string | null;
@@ -1714,6 +1733,8 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
   question: ReactNode | null;
   /** "Write it again" (with the public line) beside a failed version's line. */
   actions: ReactNode;
+  /** The report by email: this visit's press asked for it and the server kept the wish. */
+  emailed: boolean;
 }>) {
   if (version.state === "FAILED") {
     const failedCard = (
@@ -1759,6 +1780,7 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
             </p>
           )}
           {keepsGoing(wait) ? <p className="t2" data-wait-leave="">{t(catalog, "v4.wait.leave")}</p> : null}
+          {emailed ? <p className="sm t2" data-report-emailed="">{t(catalog, "v4.reportWait.emailed")}</p> : null}
           {line === null && investigation.slow ? (
             // report-f8: never "we're still writing it", which the page cannot know.
             <div className="stack g8" role="status" data-report-slow="">
