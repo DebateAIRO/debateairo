@@ -163,8 +163,12 @@ describe("the preview's one safe repair try on story v5", () => {
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CONTRACT_ID, "CHECKER"))).toBe(1);
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CHECK_CONTRACT_ID, "CHECKER"))).toBe(2);
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CHECK_CONTRACT_ID, "STORYTELLER"))).toBe(1);
+    // Version 6 (the plain-words drafts) keeps it on its own sites too.
+    expect(await attemptsThisCall(storyRequest("story.paths.v6", "STORYTELLER"))).toBe(2);
+    expect(await attemptsThisCall(storyRequest("story.paths-check.v6", "CHECKER"))).toBe(2);
+    expect(await attemptsThisCall(storyRequest("story.paths.v6", "CHECKER"))).toBe(1);
     // A version not on the list keeps none: the prefix alone is not enough.
-    expect(await attemptsThisCall(storyRequest("story.paths.v6", "STORYTELLER"))).toBe(1);
-    expect(await attemptsThisCall(storyRequest("story.paths-check.v6", "CHECKER"))).toBe(1);
+    expect(await attemptsThisCall(storyRequest("story.paths.v7", "STORYTELLER"))).toBe(1);
+    expect(await attemptsThisCall(storyRequest("story.paths-check.v7", "CHECKER"))).toBe(1);
   });
 });

@@ -6,7 +6,7 @@ import {
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import type { InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
@@ -111,6 +111,8 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   newer?: ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>;
   own?: DossierDig;
   earlier: Readonly<{ version: number; segments: readonly string[] }> | null;
+  /** The reading level the writer is told; absent: none (the copy holds none of its own). */
+  readingLevel?: ReadingLevel | null;
 }>): DossierInput {
   const current = (path: PublicMaterialPath): DossierText | null => {
     const newer = input.newer?.get(path.ref.toLowerCase());
@@ -138,11 +140,25 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
     });
   }));
   return Object.freeze({
-    question: Object.freeze({ line: material.question, place: null, time: null, purpose: null, readingLevel: null, language: null }),
+    question: Object.freeze({ line: material.question, place: null, time: null, purpose: null, readingLevel: input.readingLevel ?? null, language: publicLanguageOf(material) }),
     first: Object.freeze({ runId: material.publication_ref, answer: material.answer, paths }),
     digs: input.own === undefined ? digs : Object.freeze([...digs, input.own]),
     earlier: input.earlier
   });
+}
+
+/**
+ * The debate's language as the copy names it ("ro", or "sr-Latn"), as the lock every writer of the debate's private copy is told, so a
+ * public report or a public dig's update is written and checked in it. Null when the copy names none or a tag no lock is made from.
+ */
+export function publicLanguageOf(material: Pick<PublicMaterial, "language" | "question">): QuestionLanguage | null {
+  const primary = material.language?.trim().split("-")[0];
+  return primary === undefined || primary === "" ? null : questionLanguageOf(primary, material.question);
+}
+
+/** The dossier with the reading level its writer is told (the dig's own, as the dig's own rewrite is told it). */
+function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel | null): DossierInput {
+  return Object.freeze({ ...input, question: Object.freeze({ ...input.question, readingLevel }) });
 }
 
 /** Whether the root's key still lives: 0138's reader answers null once it does not. */
@@ -223,7 +239,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const [ask, kept, page] = [await runs.readStoredAsk(runId), await picks.read(runId), await material()];
       if (ask === null) return unread("ask");
       return Object.freeze({ parentRunId: contribution.parent_run_id, positionRef: contribution.position_ref, level: await levelOf(publicTree, runId), free: ask.planTier === "free",
-        question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: null }),
+        question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: publicLanguageOf(page) }),
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))) });
     },
     ownRewriteOf: async () => null,
@@ -294,7 +310,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
         earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
-      return Object.freeze({ input, free: ask.planTier === "free", questionLine: page.question });
+      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question });
     },
     payerOf: async (runId: string) => {
       const asker = (await runs.readStoredAsk(runId))?.askerId;

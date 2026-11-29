@@ -6,11 +6,13 @@
 // sweep retrying an update left undone, and nothing for a first debate, an R22 dig under the question or a runner without the read. The
 // database side runs in tests/integration/v2-paths-report.test.ts. Every id, question and text here is made up.
 // Task 50c: an update whose root question states what the person cares about says how that goal fares (the drafts).
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { MainAnswerUpdateRead, MainAnswerUpdateRecord, WebSealed } from "@debateai/db";
-import { readPromptFrame, type ProviderCallRequest } from "@debateai/providers";
-import { REPORT_ANSWER_LATER_V4_PROMPT_CONTRACT } from "@debateai/story";
+import type { ProviderCallRequest } from "@debateai/providers";
+import {
+  REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT, REPORT_CHECKER_GOAL_AND_PURPOSE_CRITERION, REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE,
+  REPORT_WRITER_LATER_VERSION_LINE
+} from "@debateai/story";
 import { AnswerMainAnswerSchema, MAIN_ANSWER_TRIGGERS, MainAnswerVersionSchema } from "../../packages/contract/src/web.js";
 import { serveMainAnswer } from "../../packages/serve/src/path-rewrites.js";
 import {
@@ -235,64 +237,41 @@ describe("a deeper dig under the new path climbs to the main answer", () => {
   });
 });
 
-/* ----------------------------------------------------------------- Task 50c: the person's stated goal */
+/* ----------------------------------------------------------------- the person's goal and purpose */
 
-// V4 start step, Task 50c (follow-up to Task 50b; the owner, 4 Nov, "Always say it": "the main answer always says in one or two plain
-// sentences how a stated goal fares"): an update of the main answer after a dig says how the person's stated goal fares too. Nothing
-// earlier stored: Task 50b's report.answer.v5; a later version: report.answer.later.v5; both checked by Task 50b's
-// report.answer-check.v4. Whether a goal was stated is the ROOT's purpose lines' (the tree reads the closing's own material reader). Without
-// a goal, every byte is today's: the digests below were taken on this file's world before Task 50c changed any code (wave16-t50c-1.log
-// and -2.log).
-const GOAL_WRITER_SENTENCE = "If the question says what the person cares about, say in one or two plain sentences how that goal fares across the paths.";
-const GOAL_CHECKER_SENTENCE = "If the question says what the person cares about, the answer must say how that goal fares across the paths.";
+// An update of the main answer after a dig says how a stated goal fares and ends with what the findings mean for what the answer is for.
+// The material holds the dig, so the writer is a v6 follow-ups draft (its later version once an earlier answer is stored), checked by
+// report.answer-check.v5; both carry the goal and purpose lines for every question, so a stated goal changes no byte sent.
 const instructionOf = (request: ProviderCallRequest): string => request.packet.messages[0]!.content;
-/** Every call's bytes as sent, in each member's order, the fence and the canary masked (each update draws its own). */
-function sentDigest(requests: readonly ProviderCallRequest[]): string {
-  return createHash("sha256").update(JSON.stringify(requests.map((request) => {
-    const frame = readPromptFrame({ messages: request.packet.messages.slice(0, 2) });
-    return [request.callSiteKey, request.providerRef,
-      JSON.stringify(request.packet.messages).split(frame.fence).join("<fence>").split(frame.canary).join("<canary>")];
-  })), "utf8").digest("hex");
-}
 
-describe("Task 50c: the update after a dig says how the person's stated goal fares", () => {
-  it("the first version of a root that stated a goal (nothing earlier stored): report.answer.v5, checked by report.answer-check.v4", async () => {
+describe("the update after a dig says how a stated goal fares and what the findings mean for the purpose", () => {
+  it("the first version (nothing earlier stored): report.answer.follow-ups.v6, checked by report.answer-check.v5, the same bytes with or without a goal", async () => {
+    const plain = treeOf({ added: MORE });
+    expect(await advanceTree(plain.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
     const tree = treeOf({ added: MORE, goalStated: true });
     expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
-    expect(tree.vendors.haiku.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([["ANSWER_UPDATE:ANSWER:1", "report.answer.v5"]]);
+    expect(tree.vendors.haiku.requests.map((request) => [request.callSiteKey, contractOf(request.packet)]))
+      .toEqual([["ANSWER_UPDATE:ANSWER:1", "report.answer.follow-ups.v6"]]);
     expect(tree.vendors.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)]))
-      .toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v4"]]);
-    expect(instructionOf(tree.vendors.haiku.requests[0]!)).toContain(GOAL_WRITER_SENTENCE);
-    expect(instructionOf(tree.vendors.glm.requests[0]!)).toContain(GOAL_CHECKER_SENTENCE);
+      .toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"]]);
+    expect(instructionOf(tree.vendors.haiku.requests[0]!)).toContain(REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE);
+    expect(instructionOf(tree.vendors.glm.requests[0]!)).toContain(REPORT_CHECKER_GOAL_AND_PURPOSE_CRITERION);
     expect(tree.recorded.map((record) => [record.basedOnUpdateId, record.outcome])).toEqual([[null, "READY"]]);
-  });
-
-  it("a later version of a root that stated a goal: report.answer.later.v5 (later.v4 and the one sentence), checked by report.answer-check.v4, over the same material", async () => {
-    const plain = treeOf({ added: MORE, stored: true });
-    await advanceTree(plain.settings, MORE_DIG);
-    const tree = treeOf({ added: MORE, stored: true, goalStated: true });
-    expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
-    expect(tree.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.v5"]);
-    expect(tree.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v4"]);
-    expect(instructionOf(tree.vendors.haiku.requests[0]!).startsWith(`${REPORT_ANSWER_LATER_V4_PROMPT_CONTRACT.instruction}\n\n${GOAL_WRITER_SENTENCE}`)).toBe(true);
-    expect(instructionOf(tree.vendors.glm.requests[0]!)).toContain(GOAL_CHECKER_SENTENCE);
-    expect(tree.recorded.map((record) => [record.basedOnUpdateId, record.outcome])).toEqual([[STORED_VERSION.update_id, "READY"]]);
-    // Only the instructions change: the same material, the earlier answer included, field for field.
-    expect(JSON.parse(fieldsOf(tree.vendors.haiku.requests[0]!.packet).get("earlier_report")!)).toMatchObject({ version: 1 });
     for (const member of ["haiku", "glm"] as const) {
       expect(tree.vendors[member].requests.map((request) => [...fieldsOf(request.packet)]))
         .toEqual(plain.vendors[member].requests.map((request) => [...fieldsOf(request.packet)]));
     }
   });
 
-  it("without a goal, the first and a later version send today's bytes", async () => {
-    const first = treeOf({ added: MORE });
-    expect(await advanceTree(first.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
-    const later = treeOf({ added: MORE, stored: true });
-    expect(await advanceTree(later.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
-    expect([first, later].map((tree) => [...tree.vendors.haiku.requests, ...tree.vendors.glm.requests].map((request) => contractOf(request.packet))))
-      .toEqual([["report.answer.v4", "report.answer-check.v3"], ["report.answer.later.v4", "report.answer-check.v3"]]);
-    expect(sentDigest([...first.vendors.haiku.requests, ...first.vendors.glm.requests])).toBe("9cf243d841e5e29022dbfca1ecba1f2fb1fca3cffa46acae8cf44fc132acc170");
-    expect(sentDigest([...later.vendors.haiku.requests, ...later.vendors.glm.requests])).toBe("d0095301ddb0c7d7f656c118ee4effd9ca75fa3af0fa23c615540d92f435e717");
+  it("a later version: report.answer.later.follow-ups.v6, which reads the earlier answer and is told never to name it", async () => {
+    const tree = treeOf({ added: MORE, stored: true, goalStated: true });
+    expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
+    expect(tree.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6"]);
+    expect(tree.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5"]);
+    expect(instructionOf(tree.vendors.haiku.requests[0]!).startsWith(REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(instructionOf(tree.vendors.haiku.requests[0]!)).not.toContain(REPORT_WRITER_LATER_VERSION_LINE);
+    expect(tree.recorded.map((record) => [record.basedOnUpdateId, record.outcome])).toEqual([[STORED_VERSION.update_id, "READY"]]);
+    expect(JSON.parse(fieldsOf(tree.vendors.haiku.requests[0]!.packet).get("earlier_report")!)).toMatchObject({ version: 1 });
   });
 });
+

@@ -78,6 +78,46 @@ export const PATH_ROOT_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freez
 ]);
 
 /**
+ * VERSION 2 OF THE PATH ROOT WRITER. Real claims obeyed half of v1's assumption sentence and broke the other half ("the question
+ * gives no data on…", "since the material offers no points…"), and called the reader by a role ("the voter should…"). Version 2
+ * says the person's words as theirs or leaves them out, states an assumption as one about the world, assumes nothing about where
+ * the person lives or what they are, and speaks to the person as "you". Every other word, the shared rules and the forms are v1's.
+ * DRAFTS, as v1 is: in no seal until the owner has read them; v1 stays as it is and is no longer asked.
+ */
+// OWNER WORDING DRAFT — approve before switch-on (no reader sentence: code adds it with a level).
+export const JUDGE_PATH_ROOT_V2_DIRECTIVE = "Write one claim on what this angle shows about the person's question, and where it "
+  + "comes out. Argue it with the views and the points you were given, where they help. Words the person wrote are theirs: "
+  + "say them as theirs or leave them out, and never present them as a finding. When the claim needs a fact that is not known, "
+  + "state it as an assumption about the world (\"this assumes that…\"), never as something the question or anything you were "
+  + "given does not provide. Never mention the material you were given or how the debate works, and never restate the main "
+  + "question. Do not assume where the person lives or works, or what they are, unless the question says so, and never call "
+  + "them by a role such as voter or reader: speak to them as \"you\", in the familiar form their language uses between "
+  + "people who know each other (in Romanian, \"tu\").";
+
+export function judgePathRootV2PromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
+  return Object.freeze({
+    contractId: `judge.path-root.${claim}.v2`,
+    instruction: [JUDGE_PATH_ROOT_V2_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
+    answerForm: JUDGE_ANSWER_FORM
+  });
+}
+
+export function judgePathRootSourcesV2PromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
+  return Object.freeze({
+    contractId: `judge.path-root.${claim}.sources.v2`,
+    instruction: [JUDGE_PATH_ROOT_V2_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim],
+      LENGTH_SENTENCE_WRITING].join(" "),
+    answerForm: JUDGE_ANSWER_FORM
+  });
+}
+
+/** Version 2's four drafts, in the order a seal would append them. */
+export const PATH_ROOT_V2_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  judgePathRootV2PromptContract("unknown"), judgePathRootV2PromptContract("resolved"),
+  judgePathRootSourcesV2PromptContract("unknown"), judgePathRootSourcesV2PromptContract("resolved")
+]);
+
+/**
  * The reader sentence, the storyteller's rule mirrored exactly: no level (null), the same contract; a level, the writers'
  * sentence (READER_SENTENCE_WRITING) after a blank line, the id unchanged. Code's sentence, never sealed with the draft.
  * Call it before the language step, so the language line stays last.

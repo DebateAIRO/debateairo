@@ -740,6 +740,9 @@ function V4AskForm({
   // Task 50b (owner answer Q4, "Goal in answer"): the words of each "What do you care about most?" a reading brought, so Start marks
   // its answer in the purpose lines (`cares: true`) and the run knows the person stated a goal without reading the words.
   const [caresAsked, setCaresAsked] = useState<readonly string[]>([]);
+  // The words of each "What do you want the answer for?" a reading brought: when the AIs choose the paths and the person answered it,
+  // Start asks for at least one path that says what the findings mean for that purpose (pathPlanFromMenuForPurpose).
+  const [purposeAsked, setPurposeAsked] = useState<readonly string[]>([]);
   // Task 76g: a new line's call is told the earlier wording's questions (the reply's own: the site's country is the page's) and
   // the answers given, within the request's bounds.
   const earlier = useMemo((): AskClarifyEarlier | null => {
@@ -768,6 +771,8 @@ function V4AskForm({
     const fresh = clarifyingQuestions(landed.reply);
     const caresText = landed.reply.source === "AI" ? landed.reply.cares?.text : undefined;
     if (caresText !== undefined && !caresAsked.includes(caresText)) setCaresAsked([...caresAsked, caresText]);
+    const purposeText = landed.reply.source === "AI" ? landed.reply.purpose?.text : undefined;
+    if (purposeText !== undefined && !purposeAsked.includes(purposeText)) setPurposeAsked([...purposeAsked, purposeText]);
     const after = fresh.map((one) => withSiteCountryFirst(one, siteCountry));
     const onScreen = [...shown.questions, ...shown.kept];
     if (onScreen.length === 0) {
@@ -1162,7 +1167,8 @@ function V4AskForm({
         // names the question the account keeps, which the server removes once it accepts the debate.
         await save.flush();
         if (sending.chosenBy === "PERSON" && start.plan?.paths.some((path) => path.wording === "WRITING") === true) setPendingPhase("WRITING");
-        const handed = await start.handOver({ chosenBy: sending.chosenBy, questionLine: sending.line });
+        const forPurpose = sending.purposeLines?.answers?.some((answer) => purposeAsked.includes(answer.question)) === true;
+        const handed = await start.handOver({ chosenBy: sending.chosenBy, questionLine: sending.line, forPurpose });
         setPendingPhase("SENDING");
         handOver = sending.carryOn ? { ...handed, carryOnToReport: true as const } : handed;
         const kept = savedIdRef.current;

@@ -33,6 +33,7 @@ import {
   pathPlanChanged,
   pathPlanCombineMembers,
   pathPlanFromMenu,
+  pathPlanFromMenuForPurpose,
   pathPlanOwnWords,
   pathPlanReduce,
   pathPlanToStartPaths,
@@ -115,7 +116,11 @@ export type V4StartCardState = Readonly<{
   shareDelta: number | null;
   startReady: boolean;
   online: boolean;
-  handOver(input: Readonly<{ chosenBy: "PERSON" | "AIS"; questionLine: string }>): Promise<V4StartHandOver>;
+  /**
+   * `forPurpose`: the person said what the answer is for, so when the AIs choose, at least one path run looks from a practical or
+   * "what it means for you" angle when the menu has one (pathPlanFromMenuForPurpose). Never read when the person chose the paths.
+   */
+  handOver(input: Readonly<{ chosenBy: "PERSON" | "AIS"; questionLine: string; forPurpose?: boolean }>): Promise<V4StartHandOver>;
   width: number;
   noneReason: StartStepNoneReason | null;
   noneLine: StartNoneLine | null;
@@ -957,7 +962,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
    * it"): the menu's top paths at How wide, never the shaped plan. With no list: the check alone; before the reading: the
    * line alone. Never asked while Start is greyed (answer Q10).
    */
-  const handOver = useCallback(async (asked: Readonly<{ chosenBy: "PERSON" | "AIS"; questionLine: string }>): Promise<V4StartHandOver> => {
+  const handOver = useCallback(async (asked: Readonly<{ chosenBy: "PERSON" | "AIS"; questionLine: string; forPurpose?: boolean }>): Promise<V4StartHandOver> => {
     const run = runRef.current;
     const current = readingRef.current;
     const given = latest.current;
@@ -978,7 +983,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       // Answer Q8: never more paths than the room now allows (after a site update the person removed down to its widest, and
       // How wide may still say more); the server would refuse them as START_PATHS_NARROWED.
       const widest = widestOf(given.room, given.freePlan);
-      const top = pathPlanFromMenu(menu.menu, widest === null ? mine.plan.width : Math.min(mine.plan.width, widest), given.freePlan);
+      const top = (asked.forPurpose === true ? pathPlanFromMenuForPurpose : pathPlanFromMenu)(menu.menu,
+        widest === null ? mine.plan.width : Math.min(mine.plan.width, widest), given.freePlan);
       const late = lateListsOf(mine);
       const startPaths: StartPaths = { source: "MENU", menu, paths: [...pathPlanToStartPaths(top)], width: top.width, chosen_by: "AIS",
         ...(late.length === 0 ? {} : { late_lists: [...late] }) };

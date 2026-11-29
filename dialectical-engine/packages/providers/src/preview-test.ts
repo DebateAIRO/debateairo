@@ -496,7 +496,9 @@ export function previewCallTierOf(request: Readonly<{ callSiteKey: string; lane:
 export const PREVIEW_STORY_REPAIR_CONTRACT_IDS = Object.freeze(
   ["story.storyteller.v3", "story.checker.v3", "story.storyteller.v4", "story.checker.v4",
     // V4 start step (Task 52).
-    "story.paths.v5", "story.paths-check.v5"] as const);
+    "story.paths.v5", "story.paths-check.v5",
+    // The first debate's story in plain words (path-final.ts version 6), the one a path run now asks.
+    "story.paths.v6", "story.paths-check.v6"] as const);
 /** Each story site's contract families: a contract keeps the try only on its own site (V4 start step, Task 52: story v5's two). */
 const PREVIEW_STORY_SITE_CONTRACT_PREFIXES = Object.freeze({
   STORYTELLER: Object.freeze(["story.storyteller.", "story.paths.v"]),

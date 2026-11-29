@@ -3,7 +3,9 @@ import {
   DIG_MODEL_LIMITS, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, WEB_CONTRACT_LIMITS, type MakerLineage,
   type StoryFate
 } from "@debateai/contract";
-import { TypedDomainError, backupCheckerCallSiteKey, readWithBackupCheckerKey } from "@debateai/kernel";
+import {
+  TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TypedDomainError, backupCheckerCallSiteKey, processTalkIssues, readWithBackupCheckerKey
+} from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT,
   buildFramedPrompt,
@@ -167,9 +169,55 @@ export const PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT: PromptContract = Object.fre
 export const PATH_REWRITE_CHECKER_V2_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: "path-rewrite.checker.v2", instruction: PATH_REWRITE_CHECKER_V2_INSTRUCTION, answerForm: PATH_REWRITE_CHECKER_ANSWER_FORM
 });
-/** What a rewrite sends from R22 on; v1 stays sealed, unused. */
+/** What a rewrite sent from R22 on; v1 stays sealed, unused. */
 export const PATH_REWRITE_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V2_PROMPT_CONTRACT
+]);
+
+/* ----------------------------------------------------------------- version 3: words a reader can be shown */
+
+/**
+ * The reader met the old view sentence's words back ("your wording is weighed as your view, not as a finding"). Version 3 says the
+ * person's view as theirs or leaves it out, and adds one paragraph: the path's text speaks about the question, never about how it was
+ * made; an assumption is one about the world; nothing is assumed about where the person lives or what they are; one familiar form of
+ * address. Every other word is v2's. DRAFTS: in no seal until the owner has read them; v2 stays sealed and is no longer asked.
+ */
+const PATH_REWRITE_V2_VIEW_SENTENCE = "The person's view is theirs: weigh it, and never present it as a finding.";
+// OWNER WORDING DRAFT — approve before switch-on.
+export const PATH_REWRITE_V3_VIEW_SENTENCE = "The person's view is theirs: say it as theirs (\"you suggested that…\") or leave it out; never "
+  + "present it as a finding, and never say how it was weighed.";
+// OWNER WORDING DRAFT — approve before switch-on.
+export const PATH_REWRITE_V3_PLAIN_PARAGRAPH = "In every text the person reads, speak about the question itself: never mention an earlier "
+  + "text, a report, a check, the material, or what the question does not give, and state an assumption as an assumption about the "
+  + "world (\"this assumes that…\"). Do not assume where the person lives or works, or what they are, unless the question says so. "
+  + "Speak to the person as \"you\", in the familiar form their language uses between people who know each other (in Romanian, "
+  + "\"tu\"), and keep that one form everywhere.";
+const PATH_REWRITE_V2_LAST_PARAGRAPH = "Use only what the material shows:";
+
+function withV3Words(v2: string): string {
+  if (!v2.includes(PATH_REWRITE_V2_VIEW_SENTENCE) || !v2.includes(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`)) {
+    throw new TypedDomainError("PATH_REWRITE_V2_WORDS_MOVED", "the v2 writer no longer holds the sentences version 3 replaces");
+  }
+  return v2.replace(PATH_REWRITE_V2_VIEW_SENTENCE, PATH_REWRITE_V3_VIEW_SENTENCE)
+    .replace(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`, `\n\n${PATH_REWRITE_V3_PLAIN_PARAGRAPH}\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`);
+}
+export const PATH_REWRITE_WRITER_V3_INSTRUCTION = withV3Words(PATH_REWRITE_WRITER_V2_INSTRUCTION);
+// OWNER WORDING DRAFT — approve before switch-on: v2's checker with one more line before the last.
+export const PATH_REWRITE_CHECKER_V3_LINE = "- it speaks about the question, never about an earlier text, a report, a check, the material, how a "
+  + "view was weighed, or what the question does not give, and assumes nothing about where the person lives or what they are that "
+  + "the question does not say;";
+const PATH_REWRITE_V2_CHECKER_LAST_LINE = "- what became of the path, and of each answer the dig weighed, matches their points.";
+export const PATH_REWRITE_CHECKER_V3_INSTRUCTION = PATH_REWRITE_CHECKER_V2_INSTRUCTION.replace(PATH_REWRITE_V2_CHECKER_LAST_LINE,
+  `${PATH_REWRITE_CHECKER_V3_LINE}\n${PATH_REWRITE_V2_CHECKER_LAST_LINE}`);
+export const PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.writer.v3", instruction: PATH_REWRITE_WRITER_V3_INSTRUCTION, answerForm: PATH_REWRITE_WRITER_ANSWER_FORM
+});
+export const PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.checker.v3", instruction: PATH_REWRITE_CHECKER_V3_INSTRUCTION, answerForm: PATH_REWRITE_CHECKER_ANSWER_FORM
+});
+/** The two drafts a rewrite sends now, in the order a seal would append them. */
+export const PATH_REWRITE_V3_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT
 ]);
 
 /* ----------------------------------------------------------------- the call sites */
@@ -293,13 +341,17 @@ export type PathRewriteIndex = Readonly<{
   personWords: boolean;
   /** Words shaped like a ref that the material's own text uses (a "D3" in "vitamin D3"): ordinary words, never a slip. */
   ordinaryRefWords?: ReadonlySet<string>;
+  /** The question as asked: a process phrase it uses itself is not refused (packages/kernel process-talk.ts). */
+  questionLine?: string;
 }>;
 
 export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
   noSentenceLeft: "PATH_REWRITE_NO_SENTENCE_RESTS_ON_THE_MATERIAL",
   viewPresence: "PATH_REWRITE_VIEW_PRESENCE",
   digPaths: "PATH_REWRITE_DIG_PATHS_INVALID",
-  refInProse: "PATH_REWRITE_REF_IN_PROSE"
+  refInProse: "PATH_REWRITE_REF_IN_PROSE",
+  /** A text that tells the reader how the answer was made. */
+  processTalk: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE
 } as const);
 
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
@@ -341,6 +393,8 @@ export function pathRewriteReplyIssues(reply: PathRewriteDraft, index: PathRewri
     issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.digPaths, ["dig_paths"]));
   }
   for (const path of refsInProse(reply, index)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.refInProse, path));
+  // Last, and only when nothing above is wrong: a reply asked again names one kind of slip, so its follow-up says what it is.
+  if (issues.length === 0) issues.push(...processTalkIssues(reply, PATH_REWRITE_PROSE, index.questionLine));
   return Object.freeze(issues);
 }
 
@@ -525,7 +579,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         // A revision goes to the maker that wrote the draft it revises.
         const author = revision === null ? teller : (draftWriter.get(round - 1) ?? teller);
         const request = rewriteRequest(call, { site: "WRITER", round, providerRef: author.providerRef,
-          contract: PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, material: call.material.writer, classifyContent: reading.classifyContent, revision });
+          contract: PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, material: call.material.writer, classifyContent: reading.classifyContent, revision });
         const result = await call.send(author, request);
         draftWriter.set(round, author);
         const accepted = reading.acceptedAs(result.content);
@@ -545,7 +599,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     const reading = rememberingAcceptedReply((content, reply) =>
       classifyPathRewriteCheckerContent(content, reply, call.checkerLanguageCheck));
     const request = rewriteRequest(call, { site: "CHECKER", round, providerRef: maker.providerRef,
-      contract: PATH_REWRITE_CHECKER_V2_PROMPT_CONTRACT, material: call.material.checkerOf(candidate),
+      contract: PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT, material: call.material.checkerOf(candidate),
       classifyContent: reading.classifyContent, revision: null, backup });
     const result = await call.send(maker, request);
     const accepted = reading.acceptedAs(result.content);
