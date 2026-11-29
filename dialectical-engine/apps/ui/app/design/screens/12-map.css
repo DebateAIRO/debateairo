@@ -210,8 +210,15 @@ li.mp-reason{padding:2px}
    check answers its place is held, empty */
 .mp-headEnd{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
 .mp-headEnd:empty{display:none}
-.mp-headEnd > *{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
+.mp-headEnd > *{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0;max-width:100%}
 .mp-head.mp-headStrip{align-items:start}
+/* on a computer the strip "Write my report" opened in the head row hangs under the row's end, over the page, so the row keeps
+   its height and nothing under it moves; on a phone (one column) it stays in the row */
+@media (min-width:760px){
+  .mp-head.mp-headStrip{align-items:end}
+  .mp-headEnd{position:relative}
+  .mp-headEnd .m4RepStrip-top{position:absolute;top:8px;right:0;z-index:6;max-width:calc(100vw - var(--gut) * 2)}
+}
 .mp-reportLabel{display:inline-grid}
 .mp-reportLabel > span,.mp-reportLabel::before,.mp-reportLabel::after{grid-area:1/1}
 .mp-reportLabel::before{content:attr(data-size-write);visibility:hidden}
