@@ -2214,6 +2214,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_audit_page_v2(jsonb,text,integer,timestamp with time zone,uuid)", "staff.read_preview_buyers(jsonb,text)",
     // 0188: the Owner's list of asks to get back into an account, behind a staff privilege token.
     "staff.read_recovery_permits(jsonb,text)",
+    // 0196: the Owner's list of a public dig's failed last steps and another try of one, behind a staff privilege token; and a dig's own
+    // attempts for its digger's line, which asks identity.request_owner_matches.
+    "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
+    "identity.read_dig_attempts(uuid)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",
