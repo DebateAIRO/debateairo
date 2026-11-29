@@ -53,11 +53,22 @@ function accessClient(capabilities: string[]): StaffApiClient {
 function Group({ id, title, count }: { id: string; title: string; count?: number }) {
   return createElement(Tray, { id, title, icon: "user", ...(count === undefined ? {} : { count }), children: createElement("p", null, `${title} body`) });
 }
-/** A group whose read answers a moment after the page opens. */
+/**
+ * A group whose read answers after the page opens: only when the test says so (`drawLate`), never on a timer, so a busy
+ * machine cannot draw it before the test has looked at the page without it.
+ */
+const lateDraws = new Set<() => void>();
 function LateGroup({ id, title }: { id: string; title: string }) {
   const [shown, setShown] = useState(false);
-  useEffect(() => { const timer = setTimeout(() => setShown(true), 20); return () => clearTimeout(timer); }, []);
+  useEffect(() => {
+    const draw = () => setShown(true);
+    lateDraws.add(draw);
+    return () => { lateDraws.delete(draw); };
+  }, []);
   return shown ? createElement(Group, { id, title }) : null;
+}
+async function drawLate() {
+  await act(async () => { for (const draw of lateDraws) draw(); await settle(); });
 }
 const Nothing = () => null;
 
@@ -182,7 +193,7 @@ describe("the Team page's tabs", () => {
     await verify(host);
     expect(shown(host)).toEqual(["access"]);
     expect(location.search).toBe("?tab=late");
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); await settle(); });
+    await drawLate();
     expect(names(host).at(-1)).toBe("Late group");
     expect(shown(host)).toEqual(["late"]);
 
@@ -237,7 +248,7 @@ describe("who sees which tab is decided as before", () => {
     await verify(host);
     const inAccess = host.querySelector<HTMLElement>("#sf-tab-access button")!;
     inAccess.focus();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); await settle(); });
+    await drawLate();
     expect(shown(host)).toEqual(["late"]);
     expect(document.activeElement).toBe(tab(host, "late"));
   });
