@@ -24,11 +24,21 @@ function whenSettled(item: HTMLElement, done: () => void): void {
   for (let body = item.closest<HTMLElement>(".foldB"); body !== null; body = body.parentElement?.closest<HTMLElement>(".foldB") ?? null) bodies.push(body);
   let last: string | null = null;
   let still = 0;
+  let finished = false;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(latest);
+    done();
+  };
+  // Frames stop in a page that is not shown: the timer ends the wait all the same.
+  const latest = setTimeout(finish, SETTLE_MOST_MS);
   const look = (): void => {
+    if (finished) return;
     const now = [item, ...bodies].map((box) => { const rect = box.getBoundingClientRect(); return `${rect.top}:${rect.height}`; }).join("|");
     still = now === last ? still + 1 : 0;
     last = now;
-    if (still >= STILL_FRAMES || Date.now() - started > SETTLE_MOST_MS) done();
+    if (still >= STILL_FRAMES || Date.now() - started > SETTLE_MOST_MS) finish();
     else requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
