@@ -1,0 +1,112 @@
+/**
+ * The Team page's reads (/admin/team), so the page can be looked at against the mock: the Owner's enrollment, the
+ * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
+ * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
+ * requests to get back into an account) in the shapes the render tests use.
+ *
+ * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
+ * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
+ * page stands in a pretend key in the page first (see the README, "The Team page").
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const fixture: any = JSON.parse(readFileSync(join(here, "../../tests/render/fixtures/staff-team-ui.json"), "utf8"));
+const owner = fixture.scenarios.owner;
+
+const OWNER = "11111111-1111-4111-8111-111111111111";
+const MEMBER = "33333333-3333-4333-8333-333333333333";
+const HOLDER = "44444444-4444-4444-8444-444444444444";
+const DAY = 86_400_000;
+const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+
+/** The staff cookies in the exact forms the website's proxy passes (app/api/[...path]/route.ts lawfulSetCookie). */
+function staffCookies(): string[] {
+  const token = () => randomBytes(32).toString("base64url");
+  return [
+    `__Host-debateai-staff=${token()}; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict`,
+    `__Host-debateai-staff-csrf=${token()}; Path=/; Max-Age=28800; Secure; SameSite=Strict`
+  ];
+}
+
+function teamLimit() {
+  const now = new Date();
+  return {
+    amount_micros: 40_000_000, revision: 3, spent_micros: 12_500_000, committed_micros: 2_250_000,
+    month_starts_at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
+    month_ends_at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(),
+    is_owner: true, partner: null, log: []
+  };
+}
+function allowances() {
+  const name = (id: string) => `staff-${id.replaceAll("-", "")}`;
+  return {
+    limits: { maximum_grant_micros: 50_000_000, maximum_day_micros: 5_000_000, maximum_week_micros: 20_000_000, maximum_lifetime_ms: 2_592_000_000 },
+    members: [
+      { staff_id: OWNER, pseudonym: name(OWNER), is_owner: true, revision: 0, allowance: null },
+      { staff_id: MEMBER, pseudonym: name(MEMBER), is_owner: false, revision: 2, allowance: null },
+      { staff_id: HOLDER, pseudonym: name(HOLDER), is_owner: false, revision: 4,
+        allowance: { grant_id: "55555555-5555-4555-8555-555555555555", amount_micros: 30_000_000, day_micros: 3_000_000, week_micros: 10_000_000, starts_at: at(-5 * DAY), expires_at: at(15 * DAY), spent_micros: 1_250_000 } }
+    ],
+    log: [{ kind: "GIVEN", subject_staff_id: HOLDER, actor_staff_id: OWNER, amount_micros: 30_000_000, day_micros: 3_000_000, week_micros: 10_000_000, expires_at: at(15 * DAY), at: at(-5 * DAY), notice: "SENT" }]
+  };
+}
+function buyers() {
+  return {
+    applies: true, environment: "sandbox", team_count: 2, cap: 20, revision: 4,
+    buyers: [{ ref: "11111111-1111-4111-8111-111111111111", masked_address: "a•••@example.com", since: at(-3 * DAY) },
+      { ref: "22222222-2222-4222-8222-222222222222", masked_address: null, since: at(-7 * DAY) }]
+  };
+}
+function recovery() {
+  const ask = (ref: string, masked: string | null, changes: Record<string, unknown> = {}) => ({
+    ref, revision: 3, stage: "REQUESTED", masked_address: masked, requested_at: at(-DAY), request_expires_at: at(2 * DAY),
+    approved_at: null, not_before: null, finish_expires_at: null, account_created_at: at(-400 * DAY), last_sign_in_at: at(-20 * DAY),
+    passkeys: 2, authenticator_app: true, saved_codes_left: false, security_hold: false, risk_mark: false, ever_paid: true, earlier_requests: 1, ...changes
+  });
+  return {
+    daily_cap: 3, approved_today: 1,
+    requests: [ask("11111111-1111-4111-8111-111111111111", "a•••@example.com"),
+      ask("22222222-2222-4222-8222-222222222222", null, { passkeys: 0, authenticator_app: false, saved_codes_left: true, ever_paid: null, earlier_requests: 0, revision: 7 }),
+      ask("33333333-3333-4333-8333-333333333333", "c•••@example.com", { stage: "WAITING", approved_at: at(-DAY), not_before: at(2 * DAY), finish_expires_at: at(9 * DAY), revision: 5 })]
+  };
+}
+
+export type StaffSend = (status: number, body: unknown, schema?: string, headers?: Record<string, string | string[]>) => void;
+
+/** Answers the Team page's reads; false for a path that is not one of them. `parts` is the path without "/v1". */
+export function routeStaff(req: IncomingMessage, parts: readonly string[], method: string, send: StaffSend): boolean {
+  if (parts[0] !== "admin") return false;
+  const route = `${method} /${parts.slice(1).join("/")}`;
+  const holdsStaff = (req.headers.cookie ?? "").includes("__Host-debateai-staff-csrf=");
+  switch (route) {
+    case "GET /enrollment": send(200, owner.enrollment, "SelectedStaffEnrollmentResponseSchema"); return true;
+    case "POST /webauthn/elevation/options": {
+      // The fixture's handle is fine for the render tests' stand-in browser; the real one decodes it, and 43 "A"s are 32 whole bytes.
+      const handle = "A".repeat(43);
+      send(200, { ...fixture.webauthnOptions, challenge_handle: handle, options: { ...fixture.webauthnOptions.options, challenge: handle } }, "StaffAuthenticationOptionsResponseSchema");
+      return true;
+    }
+    case "POST /webauthn/elevation/verify":
+      send(200, { ...owner.elevation, capabilities: [...owner.elevation.capabilities, "PUBLICATION_REVIEW"], expires_at: at(DAY / 3) }, "StaffElevationResponseSchema", { "set-cookie": staffCookies() });
+      return true;
+    default: break;
+  }
+  if (method !== "GET") { send(403, { error: "STAFF_REQUEST_REFUSED" }); return true; }
+  // The team reads need the team sign-in, as the API's do.
+  if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+  switch (`/${parts.slice(1).join("/")}`) {
+    case "/team": send(200, { ...owner.team, next_cursor: null }, "StaffTeamPageSchema"); return true;
+    case "/audit": send(200, { ...owner.audit, next_cursor: null }, "StaffAuditPageSchema"); return true;
+    case "/team-limit": send(200, teamLimit(), "TeamLimitPageSchema"); return true;
+    case "/team-allowances": send(200, allowances(), "TeamAllowancePageSchema"); return true;
+    case "/preview-buyers": send(200, buyers(), "PreviewBuyersPageSchema"); return true;
+    case "/recovery-permits": send(200, recovery(), "RecoveryPermitsPageSchema"); return true;
+    default: return false;
+  }
+}
