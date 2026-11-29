@@ -2,7 +2,7 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
@@ -13,7 +13,7 @@ import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
 import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
-import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
  * THE PUBLIC TREE'S SOURCES (plan 2026-10-31-r22-owner-changes decisions 13 and 22; migration 0147). What a dig on a public debate reads, whoever it belongs to, whether or not the
@@ -292,8 +292,13 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     answerSpentMicros: async (runId: string) => Number((await pool.query<{ spent: string | null }>(
       `SELECT COALESCE(sum(charge_micros), 0)::text AS spent FROM ledger.model_spend WHERE run_id = $1 AND spend_source = 'ANSWER_UPDATE'`, [runId])).rows[0]?.spent ?? 0),
     replayBookOf: (runId: string, subjectItemId: string | readonly string[]) => readReplayBook(pool, runId, subjectItemId),
-    // A delayed step's later tries: their own subjects, and an earlier try's unanswered charged calls are the site's once bought again (0165).
+    // A delayed step's later tries: their own subjects, each replaying what an earlier try was answered.
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
-    waiveCalls: async (runId: string, attemptIds: readonly string[]) => { await waiveRedoneCalls(pool, runId, attemptIds); }
+    // 0196: the dig's newest later attempt, with the roles the Owner chose for it; none: attempt 1.
+    attemptOf: async (runId: string) => {
+      const newest = (await new PostgresDigAttemptRunnerRepository(pool).read(runId)).at(-1);
+      return newest === undefined ? Object.freeze({ attempt: 1, writerRef: null, checkerRef: null })
+        : Object.freeze({ attempt: newest.attempt, writerRef: newest.writer_ref, checkerRef: newest.checker_ref });
+    }
   });
 }
