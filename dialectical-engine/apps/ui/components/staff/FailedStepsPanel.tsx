@@ -24,11 +24,12 @@ type Message = Readonly<{ dig: string; text: string; good: boolean }>;
 function stateKey(step: FailedDigStep): string {
   if (step.outcome === "UNAVAILABLE") return `${K}.state.ended`;
   if (step.outcome === null) return `${K}.state.still`;
-  return `${K}.state.above`;
+  // 0197: a private dig has no page; its rewrite is written and a step above it failed.
+  return step.private === true ? `${K}.state.privateAbove` : `${K}.state.above`;
 }
 
 /**
- * The Owner's list of public digs whose last step failed (migration 0196): which AI wrote, which checked and which failed, the failure
+ * The Owner's list of digs whose last step failed (migration 0196; private digs too since 0197, marked "Private dig"): which AI wrote, which checked and which failed, the failure
  * code, the last failed calls as the ledger keeps them and what the dig was charged, by ids and codes only. "Try again" opens the next
  * attempt with today's order of AIs; "Try again with…" chooses a writer and/or a checker from the dig's panel (never the same one for
  * both). The server is the only judge of who the Owner is: any failed read renders nothing at all.
@@ -89,7 +90,7 @@ export function FailedStepsPanel({ client, catalog = staffEnglish, locale = "en"
           const used = 1 + step.attempts.length;
           const choosing = pending?.dig === step.dig_run_id ? pending : null;
           return <li className="stack g8" key={step.dig_run_id} data-failed-step={step.dig_run_id}>
-            <p className="b">{t(catalog, `${K}.dig`, { dig: step.dig_run_id, debate: step.debate_run_id })}</p>
+            <p className="b" {...(step.private === true ? { "data-failed-step-private": "" } : {})}>{t(catalog, step.private === true ? `${K}.digPrivate` : `${K}.dig`, { dig: step.dig_run_id, debate: step.debate_run_id })}</p>
             <p className="sm t2">{step.pseudonym === null ? t(catalog, `${K}.byGone`) : t(catalog, `${K}.by`, { name: step.pseudonym })}{" · "}{t(catalog, stateKey(step))}{" · "}
               {t(catalog, `${K}.attempts`, { used: String(used) })}{" · "}{when(step.checked_at ?? step.contributed_at)}</p>
             <ul className="sm" data-failed-step-levels>

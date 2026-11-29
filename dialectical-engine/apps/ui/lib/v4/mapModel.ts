@@ -316,6 +316,14 @@ export function isFinishedRewrite(rewrite: PathRewrite): rewrite is Extract<Path
   return rewrite.state === "READY" || rewrite.state === "READY_WITH_RESERVATION";
 }
 
+/**
+ * 0197: a private dig's rewrite that failed on our side and is kept for a later try or another attempt: the person reads that it is
+ * late, not lost (the same line as a public dig's DELAYED contribution).
+ */
+export function rewriteDelayed(rewrite: PathRewrite | null | undefined): boolean {
+  return rewrite !== null && rewrite !== undefined && (rewrite.state === "WRITING" || rewrite.state === "FAILED") && rewrite.retry === "DELAYED";
+}
+
 /** W4-6: what became of a path's newest rewrite (draft 5.5's four states); null when no dig rewrote it (only marked below). */
 export function rewriteStateOf(rewrite: PathRewrite | null | undefined): RewriteState | null {
   if (rewrite === null || rewrite === undefined) return null;
