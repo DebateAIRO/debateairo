@@ -112,6 +112,8 @@ function apiOver(world: World, input: Readonly<{ ownClosings?: boolean; publicFl
       pool: {} as never,
       tree: {
         readTreeOfRun: async (runId: string) => runId === RUN ? { publication_ref: PUBLICATION, dig_update_id: null } : null,
+        // 0147's dig parent read: whether a report is being written on the page (the owner's read shows it).
+        readDigParent: async () => ({ root_run_id: RUN, parent_run_id: RUN, level: 1, writing: world.versions.some((version) => version.outcome === null) }),
         openReport: async (ownerRef: string, publicationRef: string, reportId: string) => {
           if (publicationRef !== PUBLICATION) return { outcome: "NOT_PUBLIC", reportId: null, reportVersion: null, carrierRunId: null };
           world.versions.push({ writer: ownerRef, outcome: null });

@@ -15,7 +15,7 @@ import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPause
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, type FailedRunContinueOptions } from "./run-continue.js";
 import {
-  readInvestigationReports, reopenInvestigation, writeInvestigationReport, type InvestigationReportPorts
+  readInvestigationReports, reopenInvestigation, withPublicReports, writeInvestigationReport, type InvestigationReportPorts
 } from "./investigation-report.js";
 import type { PasswordResetApplication } from "./password-reset.js";
 import { settingsVersionPassed, type ReleaseLifecycleState, type ReleaseState, type ReleaseWatcher } from "./release-state.js";
@@ -3877,6 +3877,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const own = await ownClosingsOf({ ownerRef, runId, publicationRef }, { reports: reports.reports, ownClosings: options.ownClosings });
     return own !== null && ownFirstClosingLeft(own);
   };
+  // Decision 13: the public debate a run's report belongs to: the debate itself once it is public, or the public debate an allowed dig
+  // of it was dug on (a dig on a public debate lives on the publication, never in an investigation of its own). `rootRunId`: the public
+  // debate's own run, which decides whether a press is its owner's first report; null when it cannot be read (the press is then not the
+  // owner's first). Null for a private debate, and for a dig not allowed onto the page (kept private, or still checked).
+  const publicReportTreeOf = async (runId: string): Promise<Readonly<{ publicationRef: string; rootRunId: string | null }> | null> => {
+    const tree = await options.publicTree?.tree.readTreeOfRun(runId);
+    if (tree === null || tree === undefined) return null;
+    if (tree.dig_update_id === null) return Object.freeze({ publicationRef: tree.publication_ref, rootRunId: runId });
+    const root = await options.publicFlags?.repository.readTarget(tree.publication_ref) ?? null;
+    return Object.freeze({ publicationRef: tree.publication_ref, rootRunId: root });
+  };
   // Task 56b: the same rule on the public page, where the presser names the publication: its debate is 0151's read of the run the
   // publication is of (the flag route's `readTarget`); without that read the press is a stranger's, as today.
   const ownFirstReportLeftOnPage = async (ownerRef: string, publicationRef: string): Promise<boolean> => {
@@ -5951,11 +5962,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.get<{ Params: { id: string } }>("/v1/runs/:id/investigation", routePolicy("GET /v1/runs/{id}/investigation"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    const read = await readInvestigationReports(target, options.investigationReports);
-    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const privateRead = await readInvestigationReports(target, options.investigationReports);
+    if (privateRead === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Decision 13: on a public debate (or an allowed dig on one) "Write my report" writes the public report, so the read carries the
+    // reports the public page shows and the one being written there. A page hidden under review reads as the private read alone.
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+    const debate = publicTree === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || debate === null ? privateRead : withPublicReports(privateRead, {
+      publicationRef: publicTree.publicationRef, reports: debate.reports ?? [], now: new Date(),
+      writing: (await options.publicTree!.tree.readDigParent(publicTree.publicationRef, null))?.writing === true });
     // Task 56b: whether the person's next press would be the debate's first report (the owner's read only; absent without the counts).
     if (options.ownClosings === undefined) return reply.send(read);
-    const own = await ownClosingsOf({ ...target, publicationRef: await publicRootOf(target.runId) },
+    if (publicTree !== null) {
+      // The press's own rule (writeReportAsOwner): only the public debate's owner has a first report, counted on that debate.
+      const left = publicTree.rootRunId !== null && await ownFirstReportLeft(target.ownerRef, publicTree.rootRunId, publicTree.publicationRef);
+      return reply.send(InvestigationReportsSchema.parse({ ...read, first_closing_left: left }));
+    }
+    const own = await ownClosingsOf({ ...target, publicationRef: null },
       { reports: options.investigationReports.reports, ownClosings: options.ownClosings });
     return reply.send(own === null ? read : InvestigationReportsSchema.parse({ ...read, first_closing_left: ownFirstClosingLeft(own) }));
   });
@@ -5983,16 +6006,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (asker.owner === null || reports === undefined) return refused(404, { error: "RUN_NOT_FOUND" });
     const target = Object.freeze({ runId, ownerRef: asker.owner.ownerRef });
     const request: AskerOfRequest = Object.freeze({ session: asker.session, authenticatedSession: asker.owner });
-    // Decision 13: a public debate never closes: its author's press is the same public report as anyone's, on the public copy.
-    const publicTree = await options.publicTree?.tree.readTreeOfRun(target.runId);
-    if (publicTree !== null && publicTree !== undefined && publicTree.dig_update_id === null && options.publicTree !== undefined) {
+    // Decision 13: a public debate never closes: its author's press is the same public report as anyone's, on the public copy. So is a
+    // press from the map of an allowed dig on it: the dig lives on the publication, and its report is the public debate's.
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+    if (publicTree !== null && options.publicTree !== undefined) {
       const room = await roomOfPerson(request, target.ownerRef);
       // Task 56b (owner answer Q20 B): the debate's first report uses the kept reserve (charged as today, to the person, on the public
       // report's seam); a further one, after the person's own or a visitor's, waits for the reset like a dig.
-      if (room.waitsForReset && !(await ownFirstReportLeft(target.ownerRef, target.runId, publicTree.publication_ref))) {
+      if (room.waitsForReset && !(publicTree.rootRunId !== null && await ownFirstReportLeft(target.ownerRef, publicTree.rootRunId, publicTree.publicationRef))) {
         return refused(409, PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }));
       }
-      const press = await pressPublicReport({ ownerRef: target.ownerRef, publicationRef: publicTree.publication_ref, reportId: randomUUID(), free: room.planId === "FREE", now: new Date(),
+      const press = await pressPublicReport({ ownerRef: target.ownerRef, publicationRef: publicTree.publicationRef, reportId: randomUUID(), free: room.planId === "FREE", now: new Date(),
         pool: options.publicTree.pool, tree: options.publicTree.tree, readPublicDebate: options.publicTree.readPublicDebate });
       switch (press.kind) {
         case "WRITING": return writing(press.reportVersion, 0);

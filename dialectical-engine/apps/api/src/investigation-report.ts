@@ -6,7 +6,8 @@ import {
   InvestigationReportsSchema,
   InvestigationReportStorySchema,
   type InvestigationReports,
-  type InvestigationReportVersion
+  type InvestigationReportVersion,
+  type PublicReportVersion
 } from "@debateai/contract";
 import {
   decryptLeasedContentForRun,
@@ -111,15 +112,7 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
       sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened };
   });
-  // Decision 27: a path's points and what a dig changed are for the PDF, which prints only the current version; earlier versions stay
-  // as written in the store and light here. V4 start step, review of Task 55b (spec §4.6, report-f4): a path debate's path id, trust word
-  // and the person's own words with their verdict are light, and the page shows "Your point of view" on every version: earlier ones keep them.
-  // Task 55f: so does the mark of a dig on the main question, which the page folds under the question on every version.
-  const current = versions.filter(finished).at(-1)?.report_version ?? null;
-  const served = versions.map((version) => version.report_version === current || !finished(version) || !("paths" in version) || version.paths === undefined ? version
-    : { ...version, paths: version.paths.map(({ line, summary, fate, level, path_id, trust, own, under }) => ({ line, summary, fate, level,
-      ...(path_id === undefined ? {} : { path_id }), ...(trust === undefined ? {} : { trust }), ...(own === undefined ? {} : { own }),
-      ...(under === undefined ? {} : { under }) })) });
+  const { versions: served, current } = servedVersions(versions);
   const digs = investigation.members.filter((member) => member.run_id.toLowerCase() !== rootRunId.toLowerCase()).length;
   return InvestigationReportsSchema.parse({
     investigation_id: investigation.investigation_id,
@@ -128,6 +121,63 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     digs: Math.min(digs, INVESTIGATION_REPORT_LIMITS.digsMax),
     versions: served,
     current
+  });
+}
+
+/**
+ * The versions as the read serves them, with `current`, the newest finished one's number.
+ * Decision 27: a path's points and what a dig changed are for the PDF, which prints only the current version; earlier versions stay
+ * as written in the store and light here. V4 start step, review of Task 55b (spec §4.6, report-f4): a path debate's path id, trust word
+ * and the person's own words with their verdict are light, and the page shows "Your point of view" on every version: earlier ones keep them.
+ * Task 55f: so does the mark of a dig on the main question, which the page folds under the question on every version.
+ */
+function servedVersions(versions: readonly InvestigationReportVersion[]): Readonly<{ versions: InvestigationReportVersion[]; current: number | null }> {
+  const current = versions.filter(finished).at(-1)?.report_version ?? null;
+  const served = versions.map((version) => version.report_version === current || !finished(version) || !("paths" in version) || version.paths === undefined ? version
+    : { ...version, paths: version.paths.map(({ line, summary, fate, level, path_id, trust, own, under }) => ({ line, summary, fate, level,
+      ...(path_id === undefined ? {} : { path_id }), ...(trust === undefined ? {} : { trust }), ...(own === undefined ? {} : { own }),
+      ...(under === undefined ? {} : { under }) })) });
+  return { versions: served, current };
+}
+
+/**
+ * The owner's read of a public debate (or of an allowed dig on one). There "Write my report" writes the report on the public page
+ * (decision 13: a public debate never closes), so the read the owner's map and report page watch carries the public reports too:
+ *  - after any version written while the debate was private, each report the public page shows, oldest first, whoever wrote it (a
+ *    visitor's report is the debate's report as much as the owner's: it is what the page shows, and the next report waits for the reset
+ *    after it all the same). They are numbered on from the private ones, so the numbers can differ from the public page's, which also
+ *    counts reports that were never shown there;
+ *  - then, while a report is being written on the public page (`writing`), that one as WRITING. Only one is written at a time per debate,
+ *    and the owner's own press while it is written answers that same report, so the page waits for it whoever pressed.
+ * The read is CLOSED from then on, as a private investigation is while its report is written and once it stands: the map then says "See my
+ * report", and a new report is asked for on purpose from the report page ("Update my report"), never by a second press of the map's
+ * button. A report that could not be written, or that the page's check kept off the page, is not shown here: the database gives the
+ * API's request role nothing that tells it apart from one the check has not seen yet.
+ * A private version still being written (asked before the debate went public) stays the newest: the read is then served as it was.
+ */
+export function withPublicReports(read: InvestigationReports, input: Readonly<{
+  publicationRef: string; reports: readonly PublicReportVersion[]; writing: boolean; now: Date;
+}>): InvestigationReports {
+  if (read.versions.at(-1)?.state === "WRITING") return InvestigationReportsSchema.parse({ ...read, public_debate: true });
+  const room = INVESTIGATION_REPORT_LIMITS.versionsMax - read.versions.length - (input.writing ? 1 : 0);
+  const shown = [...input.reports].sort((a, b) => a.report_version - b.report_version).slice(Math.max(0, input.reports.length - Math.max(0, room)));
+  const after = read.versions.length;
+  const published: InvestigationReportVersion[] = shown.map((report, at) => ({
+    report_version: after + at + 1, closed_at: report.written_at, state: "READY", written_at: report.written_at, answer: report.answer,
+    story: report.story, sources: report.sources, ...(report.paths === undefined ? {} : { paths: report.paths }), shortened: report.shortened
+  }));
+  const writing: InvestigationReportVersion[] = input.writing && room >= 0
+    ? [{ report_version: after + published.length + 1, closed_at: input.now.toISOString(), state: "WRITING", waiting_for_digs: 0 }] : [];
+  const added = [...published, ...writing];
+  if (added.length === 0) return InvestigationReportsSchema.parse({ ...read, public_debate: true });
+  const { versions, current } = servedVersions([...read.versions, ...added]);
+  return InvestigationReportsSchema.parse({
+    ...read,
+    investigation_id: read.investigation_id ?? input.publicationRef,
+    state: "CLOSED",
+    versions,
+    current,
+    public_debate: true
   });
 }
 
