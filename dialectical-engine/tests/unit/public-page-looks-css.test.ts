@@ -57,8 +57,8 @@ describe("a dig path's sources", () => {
 });
 
 describe("a greyed tick box on the map", () => {
-  it("keeps the kit's switched-off look alone (base.css), filled so it is still seen, not faded a second time", () => {
+  it("keeps the kit's switched-off look alone (base.css), its edge in the muted ink so it is still seen, not faded a second time", () => {
     expect(map).not.toMatch(/\.chk:has\(> input:disabled\) \.chkBox\{[^}]*opacity/u);
-    expect(map).toContain(".chk:has(> input:disabled) .chkBox{background:var(--raised)}");
+    expect(map).toContain(".chk:has(> input:disabled) .chkBox{border-color:var(--muted);background:transparent}");
   });
 });
