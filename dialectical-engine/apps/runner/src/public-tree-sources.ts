@@ -8,11 +8,12 @@ import {
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { InvestigationCloseInput } from "./investigation-close.js";
-import type { DossierDig, DossierInput, DossierPath, DossierText } from "./investigation-dossier.js";
+import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
 import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
+import { readPublicDigSources } from "./public-dig-sources.js";
 import { readReplayBook } from "./run-replay.js";
 
 /**
@@ -41,6 +42,9 @@ export { openPublicMaterial };
 
 const pointsOfPath = (path: PublicMaterialPath): readonly PathRewritePoint[] => Object.freeze(path.points.map((point) => Object.freeze({
   id: point.id, text: point.text, onId: point.on_id, side: point.side, trust: null, disputed: point.disputed })));
+/** A path's sources as the report reads them: each by the point that cites it. */
+const dossierSourcesOfPath = (path: PublicMaterialPath): readonly DossierSource[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
+  pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title, quote: cutQuoteAtWordEdge(extract.quote), line: extract.note })));
 const extractsOfPath = (path: PublicMaterialPath): readonly PathRewriteExtract[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
   pointId: extract.point_id, label: extract.label, site: extract.site, title: extract.title, quote: extract.quote, ...(extract.note === null ? {} : { note: extract.note }) })));
 
@@ -115,8 +119,7 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   };
   const paths: readonly DossierPath[] = Object.freeze(material.paths.map((path) => Object.freeze({
     ref: path.ref, storyLine: path.story_line, storyFate: path.story_fate, points: pointsOfPath(path),
-    sources: Object.freeze(path.extracts.map((extract) => Object.freeze({ pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title,
-      quote: cutQuoteAtWordEdge(extract.quote), line: extract.note }))),
+    sources: dossierSourcesOfPath(path),
     current: current(path)
   })));
   const digs: readonly DossierDig[] = Object.freeze(material.digs.map((dig) => {
@@ -130,7 +133,8 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
         after: Object.freeze({ line: dig.line, summary: dig.summary, fate: dig.fate }),
         whatChanged: Object.freeze([...dig.what_changed]), view: null,
         digPaths: Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, line: path.line, fate: path.fate }))) }),
-      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze([]) })
+      // A dig's sources stay with its own paths' points (their ids name the dig), so its codes never meet another dig's.
+      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) })
     });
   }));
   return Object.freeze({
@@ -184,6 +188,15 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     return found === undefined ? null : { ref: found.positionRef, story_line: found.statement, story_fate: "SET_ASIDE", line: found.statement, summary: null, fate: "SET_ASIDE", written_at: null,
       points: found.points.map((point) => ({ id: point.id, text: point.text, on_id: point.onId, side: point.side, disputed: point.disputed })), extracts: [] };
   };
+  /** The dig's own sources for the report, as its page lists them, each by the point that cites it; none when they cannot be read. */
+  const ownDossierSources = async (paths: readonly PathRewriteDigPath[]): Promise<readonly DossierSource[]> => {
+    const listed = await readPublicDigSources(pool, digRunId, paths).catch(() => new Map<string, never>());
+    return Object.freeze(paths.flatMap((path) => (listed.get(path.positionRef) ?? []).flatMap((source) => source.cited_by.flatMap((place) => {
+      const point = path.points[place - 1];
+      return point === undefined ? [] : [Object.freeze({ pointId: point.id, site: source.site, link: source.link, title: source.title, quote: source.quote,
+        line: source.explanation?.text ?? null })];
+    }))));
+  };
   const sealUnder = (runId: string, carrier: string, id: string, content: unknown, failure: string): Promise<WebSealed> => withRunContentLease(pool, [runId], async () => {
     const sealed = await encryptAttestedContentForRun(pool, runId, carrier as never, id, content);
     if (sealed === null) throw new TypedDomainError(failure, "Kept only under its run's key");
@@ -235,6 +248,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const paths = dig?.paths ?? page.paths;
       return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(paths.map(atNew)) });
     },
+    digSourcesOf: (runId: string, digPaths: readonly PathRewriteDigPath[]) => readPublicDigSources(pool, runId, digPaths),
     sealUpdate: (runId: string, updateId: string, content: PathRewriteContent) => sealUnder(runId, PATH_UPDATE_CARRIER, updateId, content, "PATH_CLIMB_ENCRYPTION_REQUIRED"),
     sealMainAnswer: async (rootRunId: string, updateId: string, content: MainAnswerContent) => (await rootLives(liveTree, rootRunId))
       ? sealUnder(rootRunId, MAIN_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED")
@@ -277,7 +291,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const ownDig: DossierDig | undefined = stored === null || after === undefined ? undefined : Object.freeze({
         runId: digRunId, parentRunId: page.publication_ref, positionRef: contribution.position_ref, level: await levelOf(publicTree, digRunId), finishedAt: contribution.contributed_at,
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), rewrite: null,
-        ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: Object.freeze([]) }) });
+        ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
         earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
       return Object.freeze({ input, free: ask.planTier === "free", questionLine: page.question });

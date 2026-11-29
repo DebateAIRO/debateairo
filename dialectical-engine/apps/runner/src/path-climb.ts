@@ -1,5 +1,5 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import type { StoryFate } from "@debateai/contract";
+import type { PublicDigSource, StoryFate } from "@debateai/contract";
 import type {
   MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
@@ -146,6 +146,11 @@ export type TreeUpdatePorts = Readonly<{
    * Null for anything else. Absent (the public tree's ports): none, as before.
    */
   addedPathOf?: (runId: string, pathRef: string | null) => Promise<AddedPath | null>;
+  /**
+   * A public dig's own paths' sources, by position ref: the dig's checked extracts its points cite (public-dig-sources.ts), sealed beside its
+   * points so the page lists them. Absent (the private tree's ports): none listed.
+   */
+  digSourcesOf?: (digRunId: string, digPaths: readonly PathRewriteDigPath[]) => Promise<ReadonlyMap<string, readonly PublicDigSource[]>>;
 }>;
 
 export type TreeUpdateSettings = Readonly<{
@@ -503,10 +508,12 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
     const body = outcome.body;
-    // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read.
+    // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
+    // them the sources they cite, so each code in their words names a listed page.
     const content: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
       : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs),
-        public_points: Object.freeze(child.digPaths.map((path) => Object.freeze({ position_ref: path.positionRef, points: Object.freeze(path.points) }))) });
+        public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
+          (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
     const sealed = await ports.sealUpdate(runId, updateId, content);
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
@@ -524,6 +531,30 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     log("PATH_CLIMB_COMPOSE_FAILED", { runId, step: level.step, code: codeOf(error) });
     return failed("PATH_REWRITE_UNEXPECTED_ERROR");
   }
+}
+
+/**
+ * The sources a public dig's own paths cite. A read that fails costs the dig nothing but the list: its rewrite is written and paid for, so it is
+ * stored without one (the page then shows the points as before) and the failure is logged.
+ */
+export async function publicSourcesOf(ports: Pick<TreeUpdatePorts, "digSourcesOf">, lease: StepLease, digRunId: string, digPaths: readonly PathRewriteDigPath[],
+  log: Log): Promise<ReadonlyMap<string, readonly PublicDigSource[]> | null> {
+  if (ports.digSourcesOf === undefined) return null;
+  try {
+    return await lease(() => ports.digSourcesOf!(digRunId, digPaths));
+  } catch (error) {
+    log("PATH_CLIMB_DIG_SOURCES_UNREAD", { code: codeOf(error) });
+    return null;
+  }
+}
+
+/** A public dig's paths as its row seals them for the page: each path's points, and the sources they cite when there are any. */
+export function publicPointsOf(digPaths: readonly PathRewriteDigPath[], sources: ReadonlyMap<string, readonly PublicDigSource[]> | null):
+  NonNullable<PathRewriteContent["public_points"]> {
+  return Object.freeze(digPaths.map((path) => {
+    const listed = sources?.get(path.positionRef) ?? [];
+    return Object.freeze({ position_ref: path.positionRef, points: Object.freeze(path.points), ...(listed.length === 0 ? {} : { sources: listed }) });
+  }));
 }
 
 /* ----------------------------------------------------------------- the main answer */

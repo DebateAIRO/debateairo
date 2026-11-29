@@ -225,6 +225,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       "apps/runner/src/path-rewrite-sources.ts",
       // The public tree (0147): a dig's or a report's material opened, and a dig's paths and a report sealed, under the dig's or the carrier's key inside withRunContentLease.
       "apps/runner/src/public-contribution.ts",
+      // A public dig's sources: its checked extracts, its pages and reader 1's notes opened under the dig's own key through
+      // prepareLeasedContentEncryptionForRun, closed once the list is made, to list beside its paths' points on the page.
+      "apps/runner/src/public-dig-sources.ts",
       "apps/runner/src/public-tree-sources.ts",
       // Reclaim resume (spec 2026-10-14): the replay book reads the run's recorded prompts and replies through
       // prepareLeasedContentEncryptionForRun, which borrows the lease the runner already holds when it is read.
