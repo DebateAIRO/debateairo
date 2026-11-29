@@ -353,8 +353,11 @@ export function renderMail(
     if (typeof paragraph === "string") return [interpolate(lookup(paragraph), values, paragraph)];
     if ("ifAttached" in paragraph) {
       // A26(b): a sentence may say "attached" only when the message carries the file.
-      const key = attached.has(paragraph.ifAttached) ? paragraph.attached : paragraph.missing;
-      return [interpolate(lookup(key), values, key)];
+      // A missing file's sentence may itself depend on a param (why the file is not there).
+      const missing = paragraph.missing;
+      const key = attached.has(paragraph.ifAttached) ? paragraph.attached
+        : typeof missing === "string" ? missing : conditionKey(missing, params);
+      return key === null ? [] : [interpolate(lookup(key), values, key)];
     }
     if ("ifParam" in paragraph) {
       const key = conditionKey(paragraph, params);

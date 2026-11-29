@@ -39,6 +39,10 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   happened: "2026-11-05T09:30:00.000Z",
   // 0157: the statement of reasons links the item and the full statement in the account.
   itemUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
+  reportUrl: "https://dezbatere.ro/v4/debate/11111111-1111-4111-8111-111111111111/report",
+  publicUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
+  pdfLanguage: "false",
+  pdfTooLarge: "false",
   statementUrl: "https://dezbatere.ro/settings/notices#22222222-2222-4222-8222-222222222222",
   // Its flags all "true" here, each sentence of a chain shown in turn by the variant ("false") and the cases below.
   sourceReport: "true",

@@ -218,7 +218,9 @@ export type InvestigationReports = z.infer<typeof InvestigationReportsSchema>;
 export const InvestigationReportAcceptedSchema = z.object({
   state: z.literal("WRITING"),
   report_version: z.number().int().positive(),
-  waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax)
+  waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax),
+  /** The press asked for the report by email and the wish is kept with this version: it is mailed once it is ready. */
+  email_report: z.literal(true).optional()
 }).strict();
 export type InvestigationReportAccepted = z.infer<typeof InvestigationReportAcceptedSchema>;
 

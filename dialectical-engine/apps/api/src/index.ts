@@ -36,14 +36,15 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
 import { runInRequestScope, setRequestCredential } from "@debateai/db";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
-import { resolveSourceMailLocale } from "./mail-locale.js";
+import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
+import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
 import { AsyncResource } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -175,6 +176,7 @@ import {
   InvestigationReportAcceptedSchema,
   InvestigationReportsSchema,
   InvestigationReportWritingSchema,
+  webRanOnFree,
   INVESTIGATION_REPORT_WRITING,
   RunContinueRefusedSchema,
   RUN_PAUSED_UNTIL_RESET,
@@ -1849,6 +1851,8 @@ declare module "fastify" {
   // every whole minute while this release is current. Without ApiOptions.carryOn it answers zeros.
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
+    /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
+    readReportForMail(ownerRef: string, runId: string): Promise<ReportForMail | null>;
   }
 }
 
@@ -2153,6 +2157,8 @@ export interface ApiOptions {
    * routes answer the closed 404, as Continue does without `digModel`.
    */
   readonly investigationReports?: InvestigationReportPorts;
+  /** The report by email (0198): where a ticked press keeps its wish. Absent: a tick is accepted and nothing is kept or mailed. */
+  readonly reportMailWishes?: Pick<PostgresReportMailWishRepository, "wish">;
   /** W4-4: "Add to researched" (./web-researched.ts): 0132's writer and 0133's clock. Absent: the route answers the closed 404. */
   readonly webResearched?: Readonly<{
     record(ownerRef: string, runId: string, pageId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED" | "NOT_OTHER_PAGE">;
@@ -5986,11 +5992,56 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.post<{ Params: { id: string } }>("/v1/runs/:id/report", credentialRoutePolicy("POST /v1/runs/{id}/report"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    if (!InvestigationCloseRequestSchema.safeParse(request.body ?? {}).success) {
+    const body = InvestigationCloseRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
     // V4 start step, Task 56: the press itself is the person's own report step (writeReportAsOwner, below, shared with the carry-on).
-    return sendAnswer(reply, await writeReportAsOwner(askAskerOf(request), target.runId));
+    const answer = await writeReportAsOwner(askAskerOf(request), target.runId);
+    // The report by email: a ticked press keeps the wish with the version it started or joined. A wish that cannot be kept never
+    // undoes the press; the answer then simply does not say the report will be emailed.
+    if (answer.kind !== "WRITING" || body.data.email_report !== true || options.reportMailWishes === undefined) return sendAnswer(reply, answer);
+    const kept = await keepReportMailWish(target, answer.reportVersion, sourceFor(request).mailLocale);
+    return kept ? reply.status(202).send(InvestigationReportAcceptedSchema.parse({ ...answer.body, email_report: true })) : sendAnswer(reply, answer);
+  });
+  /** The wish behind a ticked press: the public report on a public debate (as the press wrote it), else the private closing. */
+  const keepReportMailWish = async (target: Readonly<{ ownerRef: string; runId: string }>, reportVersion: number, mailLocale: string): Promise<boolean> => {
+    try {
+      const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+      return await options.reportMailWishes!.wish({ ownerRef: target.ownerRef, runId: target.runId, publicationRef: publicTree?.publicationRef ?? null,
+        reportVersion, mailLocale: catalogLocaleOf(mailLocale) });
+    } catch {
+      console.error("[REPORT_MAIL_WISH_FAILED]");
+      return false;
+    }
+  };
+  /**
+   * The report by email: what the mail sweep needs to make the same PDF the owner's download makes, read as the owner's own
+   * GET /v1/runs/{id}/investigation reads it (the public reports with it on a public debate) and as the PDF route reads the first
+   * question: its own words, whether it ran on Free and its language tag. Null when there is no finished current version now
+   * (the debate is no longer the owner's, or its report is not readable): the mail is then dropped.
+   */
+  api.decorate("readReportForMail", async (ownerRef: string, runId: string): Promise<ReportForMail | null> => {
+    const reports = options.investigationReports;
+    if (reports === undefined) return null;
+    const target = Object.freeze({ ownerRef, runId });
+    const privateRead = await readInvestigationReports(target, reports);
+    if (privateRead === null) return null;
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(runId);
+    const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(ownerRef, publicTree.publicationRef);
+    const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || states === null || debate === null ? privateRead
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
+    const version = read.versions.find((entry) => entry.report_version === read.current && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION"));
+    if (version === undefined || !("answer" in version)) return null;
+    const ownership = Object.freeze({ ownerRef, legacyAskerId: null });
+    const session = Object.freeze({ asker_id: `owner:${ownerRef}`, session_id: randomUUID(), caller_scope: "ASKER" as const,
+      ownership_provenance: "server_session" as const, provisional_identity_model: false as const });
+    const rootAnswer = await options.application.readRunAnswer(read.root_run_id, session, ownership);
+    const rootRun = rootAnswer === null ? null : await options.application.readRun(read.root_run_id, session, ownership);
+    if (rootAnswer === null || rootRun === null) return null;
+    return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
+      questionTag: rootRun.argument_language?.tag ?? null, version });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision

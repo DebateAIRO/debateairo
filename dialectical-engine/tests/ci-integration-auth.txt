@@ -161,3 +161,5 @@ tests/integration/public-debate-upvotes-repository.test.ts
 tests/integration/public-vote-flow.test.ts
 # Where each report on a public debate stands (0195): only the debate's owner (or a digger on it) learns each version's state, on the request login inside their own request, and the owner's investigation read through the real API shows a public report being written, written, failed or kept off the page.
 tests/integration/public-report-states-0195.test.ts
+# The report by email (0198): a ticked press keeps one wish per version on the real route; the API's mail sweep mails it once when it is written (the real PDF made by the website's report code in a worker thread), never for a version not written; a failed send waits and is given up; who may call what; the wishes leave with their closings.
+tests/integration/report-mail-wish-0198.test.ts

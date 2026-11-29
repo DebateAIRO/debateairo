@@ -346,8 +346,12 @@ export const DebateInvestigationSchema = z.object({
 });
 export type DebateInvestigation = z.infer<typeof DebateInvestigationSchema>;
 
-/** POST body of "Write my report": nothing but the request; the route names the investigation. */
-export const InvestigationCloseRequestSchema = z.object({}).strict();
+/**
+ * POST body of "Write my report": the route names the investigation. `email_report`: the person ticked "Email me the report as
+ * a PDF when it is ready", so the report version this press starts or joins is mailed to them once it is ready. Absent or false:
+ * no mail (a second press that ticked nothing keeps a first press's wish).
+ */
+export const InvestigationCloseRequestSchema = z.object({ email_report: z.boolean().optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The new dig model (plan 2026-10-30-dig-model-revision.md, task W2-7; owner answers of 30 Oct, "Dig model revision").

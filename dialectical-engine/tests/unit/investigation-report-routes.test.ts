@@ -121,13 +121,16 @@ function portsOver(world: World) {
   return { ports, close, reopen, opened };
 }
 
-function apiOver(world: World) {
+type Wish = Readonly<{ ownerRef: string; runId: string; publicationRef: string | null; reportVersion: number; mailLocale: string }>;
+
+function apiOver(world: World, wishes?: Readonly<{ wish(input: Wish): Promise<boolean> }>) {
   const over = portsOver(world);
   const api = buildApi({
     application: {} as unknown as AskApplication,
     sessions: testSessionApplication([OWNER, OTHER]),
     allowedOrigin: TEST_APP_ORIGIN,
-    investigationReports: over.ports
+    investigationReports: over.ports,
+    ...(wishes === undefined ? {} : { reportMailWishes: wishes })
   });
   return { api, ...over };
 }
@@ -340,6 +343,59 @@ describe("POST /v1/runs/{id}/report (\"Write my report\")", () => {
   });
 });
 
+describe("the report by email: the box ticked where \"Write it\" is pressed", () => {
+  const kept = () => {
+    const seen: Wish[] = [];
+    return { seen, wishes: { wish: vi.fn(async (input: Wish) => { seen.push(input); return true; }) } };
+  };
+
+  it("a ticked press keeps the wish with the version it started (the private closing, in the request's mail language) and says so", async () => {
+    const { seen, wishes } = kept();
+    const { api } = apiOver(worldOf(), wishes);
+    const response = await api.inject({ method: "POST", url: `/v1/runs/${ROOT}/report`, payload: { email_report: true },
+      headers: { ...testSessionHeaders(OWNER, true), cookie: `${testSessionHeaders(OWNER, true).cookie}; debateai.locale=ro` } });
+    expect(response.statusCode).toBe(202);
+    expect(InvestigationReportAcceptedSchema.parse(response.json())).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0, email_report: true });
+    expect(seen).toEqual([{ ownerRef: OWNER.authenticated.ownerRef, runId: ROOT, publicationRef: null, reportVersion: 1, mailLocale: "ro" }]);
+    await api.close();
+  });
+
+  it("a press that answers the same version keeps the wish again (the database keeps one); an unticked press asks nothing of mail", async () => {
+    const { seen, wishes } = kept();
+    const { api } = apiOver(worldOf(), wishes);
+    expect((await post(api, OWNER, "report")).json()).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0 });
+    expect((await post(api, OWNER, "report", ROOT, { email_report: false })).json()).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0 });
+    expect(seen).toEqual([]);
+    expect((await post(api, OWNER, "report", ROOT, { email_report: true })).json()).toMatchObject({ report_version: 1, email_report: true });
+    expect(seen.map((wish) => wish.reportVersion)).toEqual([1]);
+    await api.close();
+  });
+
+  it("a wish that cannot be kept never undoes the press: the answer then does not say the report will be emailed", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const refused = apiOver(worldOf(), { wish: async () => false });
+    expect((await post(refused.api, OWNER, "report", ROOT, { email_report: true })).json()).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0 });
+    await refused.api.close();
+    const broken = apiOver(worldOf(), { wish: async () => { throw new Error("DATABASE_GONE"); } });
+    const response = await post(broken.api, OWNER, "report", ROOT, { email_report: true });
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0 });
+    expect(errors.mock.calls).toEqual([["[REPORT_MAIL_WISH_FAILED]"]]);
+    errors.mockRestore();
+    await broken.api.close();
+  });
+
+  it("a refused press keeps no wish, and a malformed tick is 400", async () => {
+    const { seen, wishes } = kept();
+    const { api } = apiOver(worldOf({ state: "closed", closings: [closing(1, 1)], reports: [report(1, REPORT_ONE, "READY", 3)],
+      sealed: new Map([[REPORT_ONE.toLowerCase(), content()]]) }), wishes);
+    expect((await post(api, OWNER, "report", ROOT, { email_report: true })).statusCode).toBe(409);
+    expect((await post(api, OWNER, "report", ROOT, { email_report: "yes" })).statusCode).toBe(400);
+    expect(seen).toEqual([]);
+    await api.close();
+  });
+});
+
 describe("POST /v1/runs/{id}/reopen (\"Keep digging\")", () => {
   it("while the newest version is being written: 409 INVESTIGATION_REPORT_WRITING, nothing changed", async () => {
     const { api, reopen } = apiOver(worldOf({ state: "closed", closings: [closing(1, 1)] }));
@@ -403,6 +459,16 @@ describe("the typed client's report calls", () => {
     const closed = clientOver(409, { error: "INVESTIGATION_CLOSED", message: "INVESTIGATION_CLOSED" });
     expect(await closed.client.writeReport(ROOT)).toEqual({ error: "INVESTIGATION_CLOSED", message: "INVESTIGATION_CLOSED" });
     await expect(clientOver(404, { error: "RUN_NOT_FOUND" }).client.writeReport(ROOT)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("a ticked \"Write my report\" posts email_report: true and reads the answer that says it will be emailed", async () => {
+    const accepted = clientOver(202, { state: "WRITING", report_version: 2, waiting_for_digs: 0, email_report: true });
+    expect(await accepted.client.writeReport(ROOT, { emailReport: true })).toEqual({ state: "WRITING", report_version: 2, waiting_for_digs: 0, email_report: true });
+    expect(accepted.seen[0]?.body).toEqual({ email_report: true });
+    // Unticked, the body is the one it always was.
+    const plain = clientOver(202, { state: "WRITING", report_version: 2, waiting_for_digs: 0 });
+    await plain.client.writeReport(ROOT, { emailReport: false });
+    expect(plain.seen[0]?.body).toEqual({});
   });
 
   it("\"Keep digging\" answers OPEN, or the 409 INVESTIGATION_REPORT_WRITING as data", async () => {
