@@ -715,7 +715,8 @@ it('offers passkey-only password continuation and cancellation cannot produce pa
     await database.pool.query('UPDATE identity."user" SET email_blind_index=$2,password_hash=$3 WHERE user_id=$1',[a.userId,createEmailBlindIndex(blindIndexKey,email),passwordHash]);
     const actual=await SessionService.create({repository:new PostgresSessionRepository(runtime,audit),riskSignals:{recordForSession:async()=> 'recorded'} as never,onRiskSignalFailure:()=>{},dekStore:{} as never,argon2,authPolicy,mfaPolicy:mfaPolicyFromValue(MFA_POLICY_REGISTER_ROW.value),sessionPolicy:sessionPolicyFromValue(SESSION_POLICY_DEPLOYMENT_REGISTER_ROW.value,SESSION_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef),blindIndexKey,dummyPasswordHash:passwordHash});
     const begun=await actual.beginLogin({email,password},source);
-    expect(begun.availableMethods).toEqual(['passkey']);expect((await state(a)).sessions).toBe(1);
+    // 0200: an account with a password and a verified sign-in address is offered an emailed code too, last.
+    expect(begun.availableMethods).toEqual(['passkey','email_code']);expect((await state(a)).sessions).toBe(1);
     const passkeys=new ConsumerWebAuthnService(repo,actual.consumerProducer(),{publicAppUrl:origin});
     const cancelled=await passkeys.beginPasskeyLogin({continuation_token:begun.challengeToken},source);
     expect(cancelled.options.userVerification).toBe('required');
@@ -767,6 +768,22 @@ it('checks the verified TOTP bearer deadline after waiting for a factor lock',as
     const denial=expect(operation).rejects.toThrow('CONSUMER_AUTH_INVALID');await pending(pid);await new Promise(r=>setTimeout(r,300));await blocker.query('ROLLBACK');blockerOpen=false;await denial;
     expect(await state(a)).toEqual({state:'pending_mfa',credentials:0,sessions:0});
   } finally {if(blockerOpen)await blocker.query('ROLLBACK');blocker.release();client.release();}
+});
+
+it('0200: a session made by finishing sign-up says so, with the passkey or authenticator app set up in that step',async()=>{
+  const a=await enrolled();
+  const passkey=(await database.pool.query('SELECT consumer_credential_id::text id FROM identity.consumer_passkey_credential WHERE user_id=$1',[a.userId])).rows[0].id;
+  expect((await database.pool.query('SELECT first_step,second_step,passkey_id::text FROM identity.session_sign_in_step WHERE user_id=$1',[a.userId])).rows)
+    .toEqual([{first_step:'SIGN_UP',second_step:'NEW_PASSKEY',passkey_id:passkey}]);
+  const b=await account(),mfa=totpService(),begun=await mfa.beginTotp({enrollmentToken:b.bearer},source);
+  await expect(mfa.verifyTotp({enrollmentToken:b.bearer,code:totpCode(begun.secret)},source)).resolves.toMatchObject({status:'authenticated'});
+  expect((await database.pool.query('SELECT first_step,second_step,passkey_id FROM identity.session_sign_in_step WHERE user_id=$1',[b.userId])).rows)
+    .toEqual([{first_step:'SIGN_UP',second_step:'NEW_TOTP',passkey_id:null}]);
+  // A passkey sign-in of the first account says which passkey.
+  const {input}=await login(a,1);
+  expect((await service.completePasskeyLogin(input,source)).status).toBe('authenticated');
+  expect((await database.pool.query("SELECT first_step,second_step,passkey_id::text FROM identity.session_sign_in_step WHERE user_id=$1 AND first_step='PASSKEY'",[a.userId])).rows)
+    .toEqual([{first_step:'PASSKEY',second_step:'PASSKEY',passkey_id:passkey}]);
 });
 
 it('retains interrupted enrollment resume while retiring every runtime type-back activation capability',async()=>{

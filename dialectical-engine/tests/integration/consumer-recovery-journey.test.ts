@@ -96,6 +96,9 @@ describe('real consumer recovery crypto and replacement journeys', () => {
         secret.fill(0);
         expect(result.status).toBe('authenticated');
         expect((await db.pool.query("SELECT count(*)::int n FROM identity.mfa_factor WHERE user_id=$1 AND state='active'", [a.userId])).rows[0].n).toBe(1);
+        // 0200: the session /recover made says so, with the authenticator app set up in the same step.
+        expect((await db.pool.query("SELECT s.first_step,s.second_step,s.passkey_id FROM identity.session_sign_in_step s JOIN identity.session x USING(session_id) WHERE s.user_id=$1 AND x.revoked_at IS NULL", [a.userId])).rows)
+            .toEqual([{ first_step: 'RECOVERY', second_step: 'NEW_TOTP', passkey_id: null }]);
     });
     it('restarts after capability expiry using a fresh mailed token plus another saved code, never a refilled one', async () => {
         const a = await account(), p = await proof(a), another = await secondCode(a);
