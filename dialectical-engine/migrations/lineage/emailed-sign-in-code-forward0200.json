@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0200_emailed_sign_in_code.sql",
-    "sha256": "7f3d69c921909d9d4ae23166ebc4b14cecd702fadb4cbebb919178ce5bb3371c"
+    "sha256": "f8d0efa65c2f0f94119d5ddb6d5379a2780a36b7dda0ed637f483c13640c2c7a"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

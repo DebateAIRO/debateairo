@@ -648,13 +648,14 @@ BEGIN
  RETURN r;
 END $$;
 
--- The account's export: the switch and what signed each session in. No code, no hash, no sealed mail.
+-- The account's export: the switch (a list of at most one row; none when never changed) and what signed each session in.
+-- No code, no hash, no sealed mail.
 CREATE OR REPLACE FUNCTION identity.read_data_export_email_sign_in(p_export_id uuid,p_worker uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE u uuid:=identity.data_export_lease_user(p_export_id,p_worker);
 BEGIN
  RETURN jsonb_build_object(
-  'setting',(SELECT jsonb_build_object('enabled',s.enabled,'changed_at',s.changed_at) FROM identity.email_code_setting s WHERE s.user_id=u),
+  'email_code_setting',COALESCE((SELECT jsonb_agg(jsonb_build_object('enabled',s.enabled,'changed_at',s.changed_at)) FROM identity.email_code_setting s WHERE s.user_id=u),'[]'::jsonb),
   'sign_in_steps',COALESCE((SELECT jsonb_agg(jsonb_build_object('session_id',x.session_id,'first_step',x.first_step,'second_step',x.second_step,'passkey_id',x.passkey_id,'recorded_at',x.recorded_at)
    ORDER BY x.recorded_at,x.session_id) FROM identity.session_sign_in_step x WHERE x.user_id=u),'[]'::jsonb));
 END $$;

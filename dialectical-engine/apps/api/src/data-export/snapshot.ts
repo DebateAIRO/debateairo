@@ -39,7 +39,7 @@ export const RAW_SECTIONS = [
   "report_mail_wishes",
   // Sign in with an emailed code (0200, identity.read_data_export_email_sign_in): the switch, and what signed each session in.
   // Never a code, its hash or its sealed mail: those live minutes and are erased, not kept.
-  "email_sign_in",
+  "email_code_setting", "sign_in_steps",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
 export type RawExportRows = Readonly<Record<RawSection, unknown>>;
@@ -173,10 +173,8 @@ export const KEEP_COLUMNS = {
   // 0198's reader, per wish. No address and no report text are kept with a wish.
   report_mail_wishes: ["run_id", "public", "report_version", "requested_at", "outcome", "settled_at"],
   // 0200's reader: the switch as the account last set it (no row: never changed, so on), and per session its two sign-in steps.
-  email_sign_in: {
-    setting: ["enabled", "changed_at"],
-    sign_in_steps: ["session_id", "first_step", "second_step", "passkey_id", "recorded_at"],
-  },
+  email_code_setting: ["enabled", "changed_at"],
+  sign_in_steps: ["session_id", "first_step", "second_step", "passkey_id", "recorded_at"],
 } as const;
 
 type RawRow = Record<string, unknown>;
@@ -614,8 +612,7 @@ export async function collectSnapshot(input: {
         quote: await opened(source.quote, "quote"), emailed_at: source.emailed_at ?? null });
     }
     const earlierNotices: Row[] = listOf(moderation.earlier_notices).map(({ kind, publication_ref, happened_at, emailed_at }) => ({ kind, debate_reference: string(publication_ref), happened_at, emailed_at: emailed_at ?? null }));
-    const simple = <K extends Exclude<RawSection, "billing" | "web_evidence" | "investigations" | "public_flags" | "moderation" | "saved_questions" | "email_sign_in">>(section: K): Row[] => rows(raw[section]).map((source) => project(source, KEEP_COLUMNS[section]));
-    const emailSignIn = row(raw.email_sign_in);
+    const simple = <K extends Exclude<RawSection, "billing" | "web_evidence" | "investigations" | "public_flags" | "moderation" | "saved_questions">>(section: K): Row[] => rows(raw[section]).map((source) => project(source, KEEP_COLUMNS[section]));
     return utcTimestampStrings({
       exportId: claim.exportId, userId: claim.userId, locale: claim.locale,
       requestedAt: claim.requestedAt, generatedAt: input.now(), recipient: email ?? "",
@@ -660,8 +657,8 @@ export async function collectSnapshot(input: {
         email_changes: emailChanges, recovery_email_changes: recoveryEmailChanges, recovery_requests: simple("recovery_requests"),
         // 0200: whether emailed sign-in codes were switched off or on, and when (null: never changed, so on); and which steps signed
         // each session in, for the sessions made since that step (an older session has none).
-        email_codes: emailSignIn.setting == null ? null : project(row(emailSignIn.setting), KEEP_COLUMNS.email_sign_in.setting),
-        sign_in_steps: rows(emailSignIn.sign_in_steps).map((source) => project(source, KEEP_COLUMNS.email_sign_in.sign_in_steps)),
+        email_codes: simple("email_code_setting")[0] ?? null,
+        sign_in_steps: simple("sign_in_steps"),
       },
       consents: { legal_acceptances: legalAcceptances, sensitive_data_consents: simple("sensitive_data_consents") },
       debates: { debates: await collectDebates(raw, input.ownerView, claim.ownerRef),
