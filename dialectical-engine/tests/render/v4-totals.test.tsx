@@ -19,6 +19,7 @@ import { CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, u
 const totalsRead = vi.hoisted(() => ({
   calls: null as RunCalls | null,
   asked: [] as Array<Readonly<{ runId: string | null; ready: boolean }>>,
+  followed: [] as Array<Readonly<{ runId: string | null; key: string; freshOnOpen: boolean }>>,
   load: (async () => null) as (runId: string) => Promise<unknown>
 }));
 vi.mock("@/lib/v4/runCalls", async (original) => ({
@@ -26,6 +27,9 @@ vi.mock("@/lib/v4/runCalls", async (original) => ({
   useRunCalls: (runId: string | null, ready: boolean) => {
     totalsRead.asked.push({ runId, ready });
     return runId !== null && ready ? totalsRead.calls : null;
+  },
+  useRunCallsFollow: (runId: string | null, key: string, options: Readonly<{ freshOnOpen?: boolean }> = {}) => {
+    totalsRead.followed.push({ runId, key, freshOnOpen: options.freshOnOpen === true });
   }
 }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -145,6 +149,7 @@ describe("the owner's map page", () => {
     vi.useFakeTimers();
     resetHarness();
     totalsRead.asked = [];
+    totalsRead.followed = [];
   });
   afterEach(async () => {
     await unmountMap();
@@ -158,6 +163,10 @@ describe("the owner's map page", () => {
     const card = page().querySelector(".m4AnswerCard");
     expect(flat(card?.querySelector("[data-v4-totals]") ?? null)).toContain(FULL_LINE);
     expect(totalsRead.asked).toContainEqual({ runId, ready: true });
+    // The page follows its digs' states (and the digs below it) for this debate, so a dig that settles reads it again.
+    const followed = totalsRead.followed.filter((one) => one.runId === runId);
+    expect(followed.length).toBeGreaterThan(0);
+    expect(followed.every((one) => !one.freshOnOpen && /\|\d+:(moving|still)$/u.test(one.key))).toBe(true);
   });
 
   it("shows nothing when the read gave no totals", async () => {
@@ -184,6 +193,7 @@ describe("the report", () => {
     vi.useFakeTimers();
     resetHarness();
     totalsRead.asked = [];
+    totalsRead.followed = [];
     window.history.replaceState(null, "", "/");
   });
   afterEach(async () => {
@@ -207,6 +217,8 @@ describe("the report", () => {
     await settle();
     const version = host.querySelector("[data-report-version-body]");
     expect(version?.getAttribute("data-version")).toBe("2");
+    // The report reads the totals afresh when it opens, and follows its digs' states.
+    expect(totalsRead.followed).toContainEqual(expect.objectContaining({ runId, freshOnOpen: true }));
     const shown = version?.querySelector("#rp-answer [data-v4-totals]") ?? null;
     expect(flat(shown)).toContain(FULL_LINE);
     // On paper as on screen: neither the line nor what holds it is kept off the page.
