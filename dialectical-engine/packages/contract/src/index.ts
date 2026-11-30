@@ -1072,10 +1072,16 @@ export const RunProjectionSchema = z.object({
   // V4 start step, Task 57m (owner 8 Nov: "We should stop after 2 continues that fail"), last: true when this FAILED debate would be
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
-  keeps_failing: z.literal(true).optional()
+  keeps_failing: z.literal(true).optional(),
+  // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
+  // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
+  quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional()
 }).strict().superRefine((run, context) => {
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
+  }
+  if (run.quota_share_basis_points !== undefined && run.state !== "SETTLED") {
+    context.addIssue({ code: "custom", path: ["quota_share_basis_points"], message: "only a finished debate says its share of the month" });
   }
   if (run.quota_used !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["quota_used"], message: "only a failed debate says whether any quota was used" });

@@ -87,9 +87,10 @@ describe("F4 · the prices are the vendor's, the gate's and the parity file's, a
         cacheWriteMicrosPerMillionTokens: 625_000, cacheWriteOneHourMicrosPerMillionTokens: 1_000_000, cacheReadMicrosPerMillionTokens: 50_000 }
     });
     expect(REAL.inputMicrosPerMillionTokens).toBe(HAIKU.inputPriceMicrosPerMillion);
-    // A DeepInfra row bills every prompt token alike: no vendor prices, today's charge.
+    // A DeepInfra row has no price steps: its replies state each call's cost instead (tests/unit/vendor-figure-charge.test.ts).
     expect(previewVendorPrices(previewModelRow("zai-org/GLM-5.3-Flash")!)).toBeUndefined();
-    expect(previewTargetChargePrice(true, { baseUrl: "https://api.deepinfra.com/v1/openai", model: "zai-org/GLM-5.3-Flash" }, PLAIN)).toBe(PLAIN);
+    expect(previewTargetChargePrice(true, { baseUrl: "https://api.deepinfra.com/v1/openai", model: "zai-org/GLM-5.3-Flash" }, PLAIN))
+      .toEqual({ ...PLAIN, reportedCostMember: "estimated_cost" });
     // The vendor's bill does not depend on the preview's gate (tests/unit/f4-cache-charge-end-to-end.test.ts).
     expect(previewTargetChargePrice(false, { baseUrl: "https://api.anthropic.com/v1", model: "claude-haiku-5-5" }, PLAIN)).toEqual(REAL);
   });

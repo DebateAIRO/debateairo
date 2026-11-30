@@ -756,9 +756,14 @@ function runProjection(run: MockRun, now = Date.now()) {
     // V4 start step, Task 57g (the contract's RunProjectionSchema.continuable, last; Task 57e's `reusable`): Continue would continue it.
     ...(state === "FAILED" && run.continuable === true ? { continuable: true } : {}),
     // V4 start step, Task 57m (the contract's RunProjectionSchema.keeps_failing, last): two continues of it failed again.
-    ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {})
+    ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {}),
+    // The contract's RunProjectionSchema.quota_share_basis_points, last: a finished run's share of its owner's month (made-up figures).
+    ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {})
   };
 }
+
+/** A few finished runs with their own made-up share; every other finished run shows 3.2%. */
+const MOCK_RUN_SHARE_BASIS_POINTS: Readonly<Record<string, number>> = Object.freeze({});
 
 /**
  * Draft (owner's screen review 3 Nov, map-f9; web-draft.ts DraftQuestionShareSchema): what this question has used of its

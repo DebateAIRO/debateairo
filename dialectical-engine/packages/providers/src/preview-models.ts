@@ -3,8 +3,10 @@
  *
  * Plain words: the preview may call exactly these models, each at its own list price, with its
  * own largest answer size ("output bound"), its own reviewed thinking-level menu and its own
- * JSON-answer switch. Every prompt token is charged at the full input price, cached or not (the
- * cheaper cached-input price some vendors list is never used, so a reservation never undercounts).
+ * JSON-answer switch. Reservations and the gates count every prompt token at the full input price,
+ * cached or not (the cheaper cached-input price some vendors list is never used, so a reservation
+ * never undercounts). A person's settled charge is the vendor's own cost figure where the reply
+ * states one, never above the list price (`previewTargetChargePrice`).
  * The root gate holds the same table in Python; a parity test reads
  * tests/unit/fixtures/preview-model-rows.json so the two copies cannot drift. Changing a row is a
  * reviewed code change on both sides, never a configuration edit.
@@ -450,7 +452,8 @@ function microsPerMillion(usdPerM: string): number {
 /**
  * F4: the real prices the quota charges a reviewed row's calls at (the shape of `@debateai/budget`'s
  * `ProviderTargetPrice.vendorPrices`, structurally: this file imports nothing), or undefined for a row whose vendor
- * bills every prompt token alike (DeepInfra: its cached tokens are charged at the full input price, never less).
+ * states no cache prices of its own here (DeepInfra and NanoGPT state each call's cost instead,
+ * `PREVIEW_REPORTED_COST_MEMBER`).
  */
 export function previewVendorPrices(row: PreviewModelRow): Readonly<{
   lower: Readonly<{ cacheWriteMicrosPerMillionTokens: number; cacheWriteOneHourMicrosPerMillionTokens: number; cacheReadMicrosPerMillionTokens: number }>;
@@ -480,8 +483,9 @@ export function previewVendorPrices(row: PreviewModelRow): Readonly<{
 
 /**
  * F4: the price a target's calls are CHARGED at — its declared price, plus the vendor's real prices of its reviewed row
- * (`previewVendorPrices`) when that vendor bills the cache and the prompt's size (Anthropic). The runner and the
- * practice runner both build their money seams' price with it, so the two cannot drift.
+ * (`previewVendorPrices`) when that vendor bills the cache and the prompt's size (Anthropic), and where its replies state
+ * the call's own cost (`PREVIEW_REPORTED_COST_MEMBER`) when they do. The runner and the practice runner both build their
+ * money seams' price with it, so the two cannot drift.
  *
  * With or without the preview's gate: the vendor's bill does not depend on the gate, and the wire marks the instruction
  * part on every Anthropic call (anthropicCacheableSystem), so a hosted target with no gate has cache writes and reads
@@ -491,12 +495,31 @@ export function previewTargetChargePrice<P extends Readonly<{ inputMicrosPerMill
   _previewOn: boolean,
   target: Readonly<{ baseUrl: string; model: string }>,
   price: P | null
-): (P & Readonly<{ vendorPrices?: NonNullable<ReturnType<typeof previewVendorPrices>> }>) | null {
+): (P & Readonly<{ vendorPrices?: NonNullable<ReturnType<typeof previewVendorPrices>>; reportedCostMember?: PreviewReportedCostMember }>) | null {
   if (price === null) return price;
   const reviewed = previewModelRowForEndpoint(target.baseUrl, target.model);
   const vendorPrices = reviewed === undefined ? undefined : previewVendorPrices(reviewed);
-  return vendorPrices === undefined ? price : Object.freeze({ ...price, vendorPrices });
+  const reportedCostMember = reviewed === undefined ? undefined : PREVIEW_REPORTED_COST_MEMBER[reviewed.provider];
+  if (vendorPrices === undefined && reportedCostMember === undefined) return price;
+  return Object.freeze({ ...price, ...(vendorPrices === undefined ? {} : { vendorPrices }),
+    ...(reportedCostMember === undefined ? {} : { reportedCostMember }) });
 }
+
+/** The `usage` member in which a vendor's reply states what it billed for the call, in US dollars. */
+export type PreviewReportedCostMember = "estimated_cost" | "cost";
+
+/**
+ * Per provider, where its replies state the call's own cost: a settled charge is that figure, never above the
+ * list-price figure (`@debateai/budget`'s settledChargeForUsage). DeepInfra sends `usage.estimated_cost` (decimal
+ * text), NanoGPT `usage.cost`. Anthropic and Amazon Bedrock state none: Anthropic's calls are priced at its own steps
+ * (`previewVendorPrices`), Bedrock's at the row's list prices. Reservations and the gates do not read this.
+ */
+export const PREVIEW_REPORTED_COST_MEMBER: Readonly<Record<PreviewProviderName, PreviewReportedCostMember | undefined>> = Object.freeze({
+  deepinfra: "estimated_cost",
+  anthropic: undefined,
+  bedrock: undefined,
+  nanogpt: "cost"
+});
 
 /** Every reviewed row, providers in the order above. */
 export const PREVIEW_MODEL_ROWS: readonly PreviewModelRow[] = Object.freeze(

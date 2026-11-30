@@ -558,7 +558,9 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
           policy: costEnvelopeGuardPolicy(debateEnvelope, storyPolicy, closingReserves?.ceilingMicros),
           ...(money.sharedWall === undefined ? {} : { sharedWall: money.sharedWall }),
           ...(money.fundingAdmission === undefined ? {} : { fundingAdmission: money.fundingAdmission }),
-          inFlight: money.inFlight
+          inFlight: money.inFlight,
+          // A call whose vendor stated no usable cost is charged at its list price; the line says which and why.
+          reportListFallback: (note) => log({ ...note, kind: "DEBATEAI_MONEY", event: "CHARGE_LIST_FALLBACK" })
         })
       });
   const loaded: RunnerVersionSettings = Object.freeze({

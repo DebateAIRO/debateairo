@@ -2147,6 +2147,11 @@ export interface ApiOptions {
   readonly digSuggestionText?: DigSuggestionTextReader;
   /** W3-2: whether a person's month has room again after a month pause (the ask room's `monthHasRoom`). */
   readonly monthRoom?: MonthRoomReader;
+  /**
+   * A finished debate's or dig's share of its owner's month, in basis points (./billing/usage.ts runQuotaShareBasisPoints), or null when it
+   * is not their subscription run or took nothing. Absent: no run read carries a share.
+   */
+  readonly runQuotaShare?: (ownerRef: string, runId: string) => Promise<number | null>;
   /** R22 W3-8: after Continue, the paused debate's work item is handed to its runner again (./month-pause.ts). */
   readonly continuedRunWake?: ContinuedRunWake;
   /** Decision 12 (./month-pause.ts): where Continue hands a debate of another release; absent: Continue resumes it where it is. */
@@ -5673,6 +5678,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // W3-2 (the money rule): a debate paused at the month wall says until when, and whether Continue is offered.
     const ownerRef = request.authenticatedSession?.ownerRef;
+    if (run.state === "SETTLED") {
+      // A finished debate or dig tells its owner what share of their month it took; nothing where the server cannot say.
+      const share = ownerRef === undefined || options.runQuotaShare === undefined ? null
+        : await options.runQuotaShare(ownerRef, runId).catch(() => null);
+      return reply.send(share === null ? run : RunProjectionSchema.parse({ ...run, quota_share_basis_points: share }));
+    }
     if (options.digModel === undefined || ownerRef === undefined
       || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(run);
     const pause = await options.digModel.readPause(ownerRef, runId);
