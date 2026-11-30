@@ -425,7 +425,8 @@ describe("S7 deny-by-default authorization", () => {
     // DELETE …/{ref}): 212. 0188 adds the five person routes of the Owner's permit for a locked-out account and the Owner's three: 220.
     // Upvotes on public debates add three (PUT and DELETE /v1/public/debates/{id}/vote, GET /v1/account/public-debate-votes): 223.
     // 0196 adds the Owner's two of a public dig's failed last step (GET /v1/admin/failed-steps, POST …/{dig}/retry): 225.
-    expect(contractInventory.routes).toHaveLength(225);
+    // The count of a debate's AI calls (GET /v1/runs/{id}/calls): 226.
+    expect(contractInventory.routes).toHaveLength(226);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 
