@@ -67,14 +67,15 @@ describe("Review Focus 1: a step that fails (or a kill) between steps", () => {
   it("a failing step leaves every earlier step committed", async () => {
     const real = (await loadMigrationPlan()).forwardChain.map((step) => step.name);
     expect(real).toEqual([...FORWARD_STEPS]);
-    chain.shape = extendedBy((last) => probe(last, "0199_probe_fail.sql", "SELECT 1/0"));
+    // A probe numbered 0901 sorts after every real step, whichever step is the chain head.
+    chain.shape = extendedBy((last) => probe(last, "0901_probe_fail.sql", "SELECT 1/0"));
     await expect(migrate(db.pool)).rejects.toMatchObject({ code: "22012" });
     chain.shape = undefined;
     // Every real step was applied by that same run and stays committed; the probe left nothing.
     expect(await receipts()).toEqual(real);
     expect((await db.pool.query("SELECT count(*)::int AS n FROM public.debateai_schema_migration_step")).rows[0].n).toBe(FORWARD_STEPS.length);
     expect(await ledger()).toEqual(expect.arrayContaining(real));
-    expect(await ledger()).not.toContain("0199_probe_fail.sql");
+    expect(await ledger()).not.toContain("0901_probe_fail.sql");
     // The next run continues where the last one stopped: everything replays, nothing is left to apply.
     await migrate(db.pool);
     expect(await receipts()).toEqual(real);
@@ -280,7 +281,7 @@ describe("Review Focus 2: a page read holding a lock on core.run while 0123's AL
   it("an outside-transaction step is recorded only over a valid index of its own table (A6 review)", async () => {
     // applyForwardStep alone, as migrate() runs it after runOutsideTransactionStep: here the build never ran, or left an
     // invalid index, or an index of that name sits on another table. Each is refused and leaves no ledger row or receipt.
-    const name = "0199_probe_index_check.sql";
+    const name = "0901_probe_index_check.sql";
     const sql = "-- probe (side-by-side §5)\n-- n1: expand\n-- n1: keeps-verifier\n-- n1: outside-transaction\n"
       + "CREATE INDEX CONCURRENTLY IF NOT EXISTS probe_check_idx ON core.run (created_at_seq);\n";
     const real = await loadMigrationPlan();
@@ -324,7 +325,7 @@ describe("Review Focus 2: a page read holding a lock on core.run while 0123's AL
   }, 120_000);
 
   it("an outside-transaction step builds its index concurrently", async () => {
-    const name = "0199_probe_concurrent_index.sql";
+    const name = "0901_probe_concurrent_index.sql";
     const sql = "-- probe (side-by-side §5)\n-- n1: expand\n-- n1: keeps-verifier\n-- n1: outside-transaction\n"
       + "CREATE INDEX CONCURRENTLY IF NOT EXISTS probe_run_seq_idx ON core.run (created_at_seq);\n";
     chain.shape = extendedBy((last) => probe(last, name, sql, parseN1Header(name, sql)));
