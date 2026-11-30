@@ -79,7 +79,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "dig_tree_settled",
       "email_change_request", "email_change_send_window",
       // 0200 sign in with an emailed code: the permission to switch codes back on, the switch, each code (a keyed hash) and its mails.
-      "email_code_grant", "email_code_setting", "email_sign_in_code", "email_sign_in_mail",
+      "email_code_grant", "email_code_setting",
+      // 0201: each emailed code that confirms an everyday action (a keyed hash), with its mail.
+      "email_confirm_code",
+      "email_sign_in_code", "email_sign_in_mail",
       // 0137 public debates: a free ask, a public dig's contribution, the debate's updates, the report's writer and charges.
       "free_public_ask",
       // 0133 investigations: a debate and its digs, their closings and the one reserve.
@@ -102,6 +105,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0170 the daily outbound mail limit.
       "outbound_mail_daily_count", "outbound_mail_suppression",
       "page_reading_level",
+      // 0201 a new passkey waits: each passkey born new, the grants and enrollments that make one so, the permission to trust one early.
+      "passkey_trust_grant", "passkey_wait", "passkey_wait_grant",
       "password_recovery_control", "password_recovery_feed", "password_recovery_notice",
       "password_recovery_retry_lock", "password_recovery_source_window", "password_recovery_staged_code",
       "password_reset_control", "password_reset_notice", "password_reset_notice_binding", "password_reset_retry_lock", "password_reset_source_window",

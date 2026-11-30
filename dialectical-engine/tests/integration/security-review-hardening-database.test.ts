@@ -2302,6 +2302,16 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_consumer_auth_methods_v3(jsonb)", "identity.read_email_code_challenge(jsonb)", "identity.read_secure_login_identity_v2(bytea)",
     "identity.request_email_sign_in_code(jsonb,jsonb)", "identity.rotate_email_codes_step_up(jsonb,jsonb)",
     "identity.switch_off_email_codes(jsonb,jsonb)", "identity.switch_on_email_codes(jsonb,jsonb)",
+    // 0201, a new passkey waits. Gated as the security functions beside them are, by the session's current token they are
+    // handed (and, for the enrollment, the challenge's handle and the browser's binding): the grant after a sign-in, the
+    // enrollment, the passkey and provider confirmations, the sign-in methods, a method's removal, "It was me", "Remove it",
+    // the notice's reader (no lock, the same token check) and the emailed confirmation code.
+    "identity.begin_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb)", "identity.begin_consumer_security_step_up_v2(jsonb)",
+    "identity.complete_consumer_passkey_enrollment_v3(jsonb,jsonb,jsonb)", "identity.complete_consumer_security_step_up_v2(jsonb,jsonb)",
+    "identity.complete_email_confirm_code(jsonb,jsonb)", "identity.complete_social_step_up_v2(jsonb,jsonb)", "identity.grant_passkey_after_sign_in_v2(jsonb,jsonb)",
+    "identity.read_consumer_auth_methods_v4(jsonb)", "identity.read_email_confirm_code(jsonb)", "identity.read_new_passkeys(jsonb)",
+    "identity.remove_consumer_auth_method_v2(jsonb,jsonb)", "identity.remove_new_passkey(jsonb,jsonb)", "identity.request_email_confirm_code(jsonb,jsonb)",
+    "identity.rotate_passkey_trust_step_up(jsonb,jsonb)", "identity.trust_new_passkey(jsonb,jsonb)",
     // 0186: the one door of the preview's approved buyers, gated by the Owner's hardware-key proof it is handed.
     "staff.preview_buyer_act(jsonb,uuid,jsonb,jsonb,jsonb)",
     // 0188: the one door of the Owner's permit for a locked-out account, gated by the Owner's hardware-key proof it is handed.

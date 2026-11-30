@@ -50,6 +50,8 @@ it("A-9: the five queued-mail tables have mail_locale NOT NULL with no default, 
     { table_name: "account_erasure_notification_outbox", is_nullable: "NO", column_default: null },
     { table_name: "backup_email_notice", is_nullable: "NO", column_default: null },
     { table_name: "consumer_security_notice", is_nullable: "NO", column_default: null },
+    // 0201: the emailed code that confirms an everyday action, with its mail's language, written by its own function.
+    { table_name: "email_confirm_code", is_nullable: "NO", column_default: null },
     // 0200: the emailed sign-in code's mails (the code and the "new sign-in" notice), the language written by its own functions.
     { table_name: "email_sign_in_mail", is_nullable: "NO", column_default: null },
     { table_name: "mfa_recovery_notice", is_nullable: "NO", column_default: null },
@@ -71,6 +73,7 @@ it("the CHECKs name the 37 values on every table but the two moderation-mail tab
     "account_erasure_notification_outbox_mail_locale_check",
     "backup_email_notice_mail_locale_check",
     "consumer_security_notice_mail_locale_check",
+    "email_confirm_code_mail_locale_check",
     "email_sign_in_mail_mail_locale_check",
     "mfa_recovery_notice_mail_locale_check",
     "moderation_notice_mail_locale_check",
