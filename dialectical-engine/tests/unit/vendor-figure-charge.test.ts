@@ -102,7 +102,7 @@ describe("the settled charge of one call", () => {
   it("names where each reviewed provider states its cost, and reads it from DeepInfra's and NanoGPT's rows only", () => {
     expect(PREVIEW_REPORTED_COST_MEMBER).toEqual({ deepinfra: "estimated_cost", anthropic: undefined, bedrock: undefined, nanogpt: "cost" });
     const declared = Object.freeze({ inputMicrosPerMillionTokens: 1, outputMicrosPerMillionTokens: 1 });
-    for (const model of ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"]) {
+    for (const model of ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro"]) {
       const row = previewModelRow(model)!;
       expect(previewTargetChargePrice(true, row, declared), model).toEqual({ ...declared, reportedCostMember: "estimated_cost" });
     }
