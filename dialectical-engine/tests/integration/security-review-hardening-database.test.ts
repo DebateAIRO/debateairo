@@ -2311,6 +2311,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0193's return beside 0178's, gated as it is (the flow's state, cookie, claim and provider configuration); the account it may connect is
     // found from the address the provider's verified proof names, never from an owner or account the caller hands it.
     "identity.finish_social_callback_v3(jsonb,jsonb)",
+    // 0199's two beside 0100's step-up and reader, gated as they are (the session's current token): the ADD_PASSKEY grant while the
+    // sign-in is at most 10 minutes old, and the sign-in methods with whether each passkey syncs.
+    "identity.grant_passkey_after_sign_in(jsonb,jsonb)", "identity.read_consumer_auth_methods_v2(jsonb)",
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [
