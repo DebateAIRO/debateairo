@@ -221,7 +221,7 @@
   "settings.export.download.reopenTitle": "Open the download link from your email again.",
   "settings.export.download.reopenText": "It still works until it expires.",
   "settings.export.download.wrongAccountTitle": "This download link belongs to a different account.",
-  "settings.export.download.wrongAccountText": "Sign out and sign in to the account that requested it.",
+  "settings.export.download.wrongAccountText": "Log out and log in to the account that requested it.",
   "settings.export.download.unavailableTitle": "Data export is not available right now.",
   "settings.export.download.unavailableText": "Try again later.",
   "settings.sessions.logOut": "Log out"

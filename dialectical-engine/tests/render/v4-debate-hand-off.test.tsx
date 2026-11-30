@@ -238,7 +238,9 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     expect(header()).toBe(held);
     expect(held!.isConnected).toBe(true);
     expect(page().querySelectorAll(".v4StandInHeader")).toHaveLength(1);
-    expect(page().querySelector(".m4MapRoot")).not.toBeNull();
+    // 12-map.js MapRunning (2026-11-30): while the AIs look into it the question is the page's title, so the run map
+    // draws no question card; the waiting card takes the column the hand-off's question card held.
+    expect(page().querySelector(".m4MapRoot")).toBeNull();
     expect(firstCard).not.toBeNull();
     expect(page().querySelector(".m4DebOutline")).toBeNull();
     // Used: a reload, or this map opened again, finds none.

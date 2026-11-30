@@ -1019,5 +1019,9 @@
   "v4.public.ownKnowledge": "От собствените знания на моделите с ИИ, проверено от втори модел с ИИ",
   "v4.public.signedOut.logIn": "Вход",
   "v4.public.source.opens": "Отваря се в нов раздел",
-  "v4.public.openQuestions": "Отворени въпроси"
+  "v4.public.openQuestions": "Отворени въпроси",
+  "v4.public.flag.sentTitle": "Благодарим Ви.",
+  "v4.public.flag.sentWait": "Сигналът е изпратен. Отговорът ни ще се покаже тук.",
+  "v4.public.flag.WITH_A_PERSON.text": "Човек ще прочете това.",
+  "v4.public.flag.HIDDEN.text": "Автоматична проверка се съгласи със сигнала Ви и скри този дебат, без участие на човек. Сега човек ще го прегледа."
 }

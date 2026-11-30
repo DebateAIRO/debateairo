@@ -144,6 +144,11 @@ describe("the emailed link", () => {
     expect(host.querySelector("#auth-title")?.textContent).toBe(say("requested.title"));
     expect(text()).toContain(say("requested.description"));
     expect(text()).toContain(say("requested.next"));
+    // The design (30-auth.js, RecoverHelpRequested): three facts. The one that starts with a number ("72 hours later"),
+    // which the sentence rules do not break before, is a fact of its own.
+    const facts = [...host.querySelectorAll(".facts > .fact")].map(fact => fact.textContent!.trim());
+    expect(facts).toHaveLength(3);
+    expect(facts[1]!.startsWith(say("requested.laterEmphasis"))).toBe(true);
     expect(password()).toBeNull();
     // A new step: focus is on its headline.
     expect(document.activeElement?.id).toBe("auth-title");
@@ -200,6 +205,12 @@ describe("the finish link", () => {
     expect(api.calls.map(call => [call.path, call.body])).toEqual([["finish/status", { token: LINK }]]);
     expect(host.querySelector("#auth-title")?.textContent).toBe(say("finishWait.title"));
     expect(text()).toContain(say("finishWait.when").replace("{date}", formatDateAndTime("en", notBefore)));
+    // The design (30-auth.js, RecoverHelpWait): the date and its time are each unbroken ("30 November 2026," / "14:20"),
+    // so a line too short for both breaks between them.
+    const kept = [...host.querySelectorAll(".au-date .nowrap")].map(part => part.textContent);
+    expect(kept).toHaveLength(2);
+    expect(kept.join(" ")).toBe(formatDateAndTime("en", notBefore));
+    expect(kept[0]!.endsWith(",")).toBe(true);
     expect(password()).toBeNull();
   });
   it("when ready, asks for the password, then runs evidence, a new sign-in method and new recovery codes", async () => {

@@ -162,10 +162,20 @@ class PlanPriceUnavailable extends Error {
  * P12d's answer: a refund, nothing due back ("0.00"), or null when the owner settles what is still due; the refund is
  * in the answer's `currency`, the subscription's own (spec 2026-10-05 §2.16.5).
  */
-function withdrawDoneText(catalog: MessageCatalog, locale: LocaleCode, refund: string | null, currency: BillingCurrency): string {
-  if (refund === null) return t(catalog, "billing.subscription.withdrawOwnerReview");
-  if (/^0+\.00$/u.test(refund)) return t(catalog, "billing.subscription.withdrawNothingDue");
-  return t(catalog, "billing.subscription.withdrawDone", { amount: formatMoney(locale, refund, currency) });
+function withdrawDoneText(catalog: MessageCatalog, locale: LocaleCode, refund: string | null, currency: BillingCurrency): Readonly<{ text: string; split: boolean }> {
+  if (refund === null) return { text: t(catalog, "billing.subscription.withdrawOwnerReview"), split: true };
+  if (/^0+\.00$/u.test(refund)) return { text: t(catalog, "billing.subscription.withdrawNothingDue"), split: false };
+  return { text: t(catalog, "billing.subscription.withdrawDone", { amount: formatMoney(locale, refund, currency) }), split: true };
+}
+
+/**
+ * A result whose first sentence says what happened ("We've received your withdrawal."): the design's statement card sets
+ * that sentence as its title and the rest under it (40-settings SettingsInvoices). A Latin full stop counts only before a
+ * space, so an amount ("121.00") never splits; a text with one sentence stays whole.
+ */
+function splitFirstSentence(text: string): readonly [string, string] {
+  const found = /^(.+?(?:[.!?](?=\s)|[。！？।]))\s*(\S.*)$/su.exec(text);
+  return found === null ? [text, ""] : [found[1]!, found[2]!];
 }
 
 function withdrawFailureWords(failure: unknown): FailureWords {
@@ -249,9 +259,10 @@ export function SubscriptionControls({
   // screen L4 shows (a full page load, never a client-side move). Every other sentence is plain text.
   // `success`: a result that only says something was done (a move scheduled, a withdrawal received): the design's
   // statement card. Every other sentence is a refusal or a "try again", on the red tint.
-  const [message, setMessageState] = useState<Readonly<{ text: string; linksHome: boolean; success: boolean }> | null>(null);
-  const setMessage = useCallback((text: string | null, linksHome = false, success = false): void => {
-    setMessageState(text === null ? null : { text, linksHome, success });
+  // `split`: a result whose first sentence the statement card sets as its title (splitFirstSentence).
+  const [message, setMessageState] = useState<Readonly<{ text: string; linksHome: boolean; success: boolean; split: boolean }> | null>(null);
+  const setMessage = useCallback((text: string | null, linksHome = false, success = false, split = false): void => {
+    setMessageState(text === null ? null : { text, linksHome, success, split });
   }, []);
 
   /**
@@ -359,7 +370,8 @@ export function SubscriptionControls({
       const withdrawn = await client.withdrawSubscription();
       setPanel("NONE");
       await reload();
-      setMessage(withdrawDoneText(catalog, locale, withdrawn.refund, withdrawn.currency), false, true);
+      const done = withdrawDoneText(catalog, locale, withdrawn.refund, withdrawn.currency);
+      setMessage(done.text, false, true, done.split);
     }, withdrawFailureWords);
   }
 
@@ -465,7 +477,10 @@ export function SubscriptionControls({
     <section className="st-sec st-says" id="subscription" aria-labelledby="subscription-heading">
       {message !== null ? (
         message.success
-          ? <div role="status"><Says icon="tick" kind="done" title={message.text} h="h-sec" tag="p" cls="st-one" /></div>
+          ? <div role="status">{(() => {
+            const [title, rest] = message.split ? splitFirstSentence(message.text) : [message.text, ""];
+            return <Says icon="tick" kind="done" title={title} text={rest === "" ? undefined : rest} h="h-sec" tag="p" cls="st-one" />;
+          })()}</div>
           : (
             <div className="note bad" role="status">
               <I.warn />

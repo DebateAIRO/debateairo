@@ -617,7 +617,7 @@ describe("the model providers page lists the companies the API's targets reach (
     expect(cells).toEqual({
       "Company": "Anthropic Ireland, Limited",
       "Home country": "Ireland",
-      "What it receives, and why": "What you type in the support chat — to answer you",
+      "What it receives, and why": "What you type in the support chat: to answer you",
       "Where it processes": legalEnglish["legal.providers.locationAnthropic"],
       "How long it keeps data": legalEnglish["legal.providers.retentionAnthropic"],
       "Zero data retention": "No",
@@ -664,17 +664,17 @@ describe("the model providers page lists the companies the API's targets reach (
     const jobs = new Set(texts(view.querySelectorAll(".lg-prov td li")));
     expect([...jobs].sort()).toEqual(
       [
-        "Debate text — to write the arguments",
-        "Debate text — to judge and check the arguments",
-        "The finished debate — to write the verdict story",
-        "Search questions the models write from the debate — to find evidence on the web",
-        "The synthesis of a finished debate — to check it for four categories",
-        "A debate's public text before it goes public, and what is added to a public debate — to check it against our rule on content",
-        "A question before a debate starts — to check whether the debate may start",
+        "Debate text: to write the arguments",
+        "Debate text: to judge and check the arguments",
+        "The finished debate: to write the verdict story",
+        "Search questions the models write from the debate: to find evidence on the web",
+        "The synthesis of a finished debate: to check it for four categories",
+        "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content",
+        "A question before a debate starts: to check whether the debate may start",
         REPORT_CHECK_LINE,
         "Before a debate starts: suggesting clarifying questions",
         "Before a debate starts: suggesting what to look into",
-        "What you type in the support chat — to answer you"
+        "What you type in the support chat: to answer you"
       ].sort()
     );
     WITH_UNCHECKED.forEach((entry, index) => {

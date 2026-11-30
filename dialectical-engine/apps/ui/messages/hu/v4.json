@@ -1019,5 +1019,9 @@
   "v4.public.ownKnowledge": "Az MI-modellek saját tudásából, egy második MI-modell ellenőrizte",
   "v4.public.signedOut.logIn": "Bejelentkezés",
   "v4.public.source.opens": "Új lapon nyílik meg",
-  "v4.public.openQuestions": "Nyitott kérdések"
+  "v4.public.openQuestions": "Nyitott kérdések",
+  "v4.public.flag.sentTitle": "Köszönjük.",
+  "v4.public.flag.sentWait": "Elküldtük. A válasz itt fog megjelenni.",
+  "v4.public.flag.WITH_A_PERSON.text": "Ezt egy ember fogja elolvasni.",
+  "v4.public.flag.HIDDEN.text": "Egy automatikus ellenőrzés egyetértett a bejelentésével, és emberi közreműködés nélkül elrejtette ezt a vitát. Most egy ember is felülvizsgálja."
 }

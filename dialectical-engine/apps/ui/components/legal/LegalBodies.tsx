@@ -195,9 +195,9 @@ export function LegalNoticeBody({
         <p>{withFacts(t(legalCatalog, "legal.notice.s06.body"), { reports: COMPANY.emails.reports, legal: COMPANY.emails.legal })}</p>
         <p>
           {t(legalCatalog, "legal.notice.s06.adr")}{" "}
-          <bdi>
-            <a href={ADR_URL}>{new URL(ADR_URL).host}</a>
-          </bdi>
+          {/* A plain link, as the design draws it: an isolating <bdi> stops the paragraph's balanced wrap (text-wrap: pretty).
+              The host is letters and dots, so it keeps its order on a right-to-left page without one. */}
+          <a href={ADR_URL}>{new URL(ADR_URL).host}</a>
         </p>
         <p>{t(legalCatalog, "legal.notice.s06.courts")}</p>
         <p>
@@ -385,7 +385,8 @@ export function LegalProvidersBody({ legalCatalog, entries }: {
 }) {
   return (
     <>
-      <p>{t(legalCatalog, "legal.providers.intro")}</p>
+      {/* The intro is one catalogue value whose paragraphs are parted by a blank line: the design sets it as paragraphs. */}
+      {t(legalCatalog, "legal.providers.intro").split(/\n\n+/u).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
       {entries.map((entry) => {
         const name = entry.nameKey === null ? entry.provider : t(legalCatalog, entry.nameKey);
         const [icon, kind] = providerTile(entry);

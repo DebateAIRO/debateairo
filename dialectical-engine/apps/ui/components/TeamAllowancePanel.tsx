@@ -102,7 +102,9 @@ export function TeamAllowancePanel({ client, catalog = staffEnglish, locale = "e
   }
   useEffect(() => {
     if (pending === null) return;
-    if (focusIsLost() || document.activeElement?.matches(":disabled")) confirmButton.current?.focus();
+    // A confirmation opens only when the person has just asked for one, and the rest of the panel stays available
+    // (design 60-staff.js), so Confirm takes the focus each time one opens.
+    confirmButton.current?.focus();
   }, [pending]);
   useEffect(() => {
     if (!backToAsker.current || pending !== null || busy) return;
@@ -164,7 +166,10 @@ export function TeamAllowancePanel({ client, catalog = staffEnglish, locale = "e
     const { gift } = change;
     return t(catalog, "staff.teamAllowance.confirmGive", { name: nameOf(change.member), amount: dollars(gift.amountMicros), day: dollars(gift.dayMicros), week: dollars(gift.weekMicros), days: String(gift.days) });
   }
-  const locked = busy || pending !== null;
+  // Design 60-staff.js (StaffTeam, StaffTeamDebate): the other controls stay available while a confirmation waits; a
+  // new action replaces the waiting one (nothing is written until the security key confirms). Only a request in flight
+  // locks the panel.
+  const locked = busy;
   const withoutOne = members.filter(member => member.allowance === null);
 
   const confirmBox = (change: Pending) => <AskBox attrs={{ "data-team-allowance-confirm": change.kind }} line={pendingLine(change)} keyLine={t(catalog, "staff.teamAllowance.passkey")}

@@ -324,9 +324,9 @@ test("/pricing and /cancel say the plans renew monthly until cancelled, and the 
     "Paid plans are monthly subscriptions, paid in advance, that renew every month until you cancel. Every paid plan has the same features and differs only in AI credit each month, with a daily and a weekly share so it lasts all month.");
   const refund = "If you cancel during a month you have paid for, you can also ask at support@dezbatere.ro for a refund of the share of that month's price you have not used, measured by the plan's credit, however many days have passed; once we refund, the plan ends.";
   assert.equal(english["billing.pricing.faqCancelAnswer"],
-    `Yes, at any time, in Settings or on the cancel page without signing in. You keep your plan until the month you paid for ends. ${refund}`);
+    `Yes, at any time, in Settings or on the cancel page without logging in. You keep your plan until the month you paid for ends. ${refund}`);
   assert.equal(english["billing.cancelPage.lede"],
-    `Cancelling stops the renewal: you keep your plan until the end of the month you paid for. ${refund} Enter the email address of your account. We'll send you a link that cancels your plan. You don't need to sign in.`);
+    `Cancelling stops the renewal: you keep your plan until the end of the month you paid for. ${refund} Enter the email address of your account. We'll send you a link that cancels your plan. You don't need to log in.`);
   // The same refund rule, in the same words, as the English Terms (section 12, "Statutory rights first.").
   const terms = readFileSync(join(root, "legal/en/terms-of-service.md"), "utf8");
   for (const words of ["measured by the plan's credit, however many days have passed", "Ask at support@dezbatere.ro; once we refund, the plan ends."]) {

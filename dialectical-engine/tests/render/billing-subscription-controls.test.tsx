@@ -79,10 +79,11 @@ async function render(): Promise<void> {
   });
   await settle();
 }
-// The design draws a question as its heading and the line under it (40-settings `askPanel`): read as one sentence.
+// The design draws a question as its heading and the line under it (40-settings `askPanel`), and a result as its first
+// sentence over the rest (the statement card, SettingsInvoices): each read as one sentence.
 const text = (): string => {
   const copy = container.cloneNode(true) as HTMLElement;
-  for (const heading of copy.querySelectorAll(".st-head h3")) if (heading.nextElementSibling?.matches("p") === true) heading.append(" ");
+  for (const heading of copy.querySelectorAll(".st-head h3, .saysT > .h-sec")) if (heading.nextElementSibling?.matches("p") === true) heading.append(" ");
   return copy.textContent ?? "";
 };
 /** The design's invoice row (40-settings `invRow`): the number, the date and the total as three cells. */

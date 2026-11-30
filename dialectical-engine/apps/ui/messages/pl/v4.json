@@ -1067,5 +1067,9 @@
   "v4.public.ownKnowledge": "Z własnej wiedzy modeli AI, sprawdzone przez drugi model AI",
   "v4.public.signedOut.logIn": "Zaloguj się",
   "v4.public.source.opens": "Otwiera się w nowej karcie",
-  "v4.public.openQuestions": "Otwarte pytania"
+  "v4.public.openQuestions": "Otwarte pytania",
+  "v4.public.flag.sentTitle": "Dziękujemy.",
+  "v4.public.flag.sentWait": "Zgłoszenie zostało wysłane. Odpowiedź pojawi się tutaj.",
+  "v4.public.flag.WITH_A_PERSON.text": "Przeczyta je człowiek.",
+  "v4.public.flag.HIDDEN.text": "Automatyczne sprawdzenie zgodziło się z Twoim zgłoszeniem i ukryło tę debatę, bez udziału człowieka. Teraz sprawdzi ją człowiek."
 }

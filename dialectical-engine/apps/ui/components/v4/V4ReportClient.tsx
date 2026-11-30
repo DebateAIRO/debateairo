@@ -1643,12 +1643,12 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
       <div className="rp-keepT">
         <Tile icon="map" kind="pair" />
         <div className="stack g8">
-          {canKeepDigging ? (
-            <p className="sm t2">
-              {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}
-              <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
-            </p>
-          ) : null}
+          {/* 22-report.js Report: the panel always says what digging on does, beside its tile (also while the investigation is
+              open again and the button is "Write my report": the panel is never a tile alone). */}
+          <p className="sm t2">
+            {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}
+            <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
+          </p>
           {canWrite ? publicLine : null}
         </div>
       </div>

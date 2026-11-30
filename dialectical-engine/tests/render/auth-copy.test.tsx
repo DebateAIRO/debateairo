@@ -66,7 +66,7 @@ describe("sign-in has one Can't sign in? entry", () => {
     // choices route rows, each a link holding its words and the plain sentence under them.
     const help = host.querySelector<HTMLElement>(".au-fold .fold")!;
     const head = help.querySelector<HTMLButtonElement>(".foldH")!;
-    expect(head.textContent).toBe("Can't sign in?");
+    expect(head.textContent).toBe("Can't log in?");
     expect(head.getAttribute("aria-expanded")).toBe("false");
     const choices = [...help.querySelectorAll(".au-routes a.rowLink")].map((item) => ({ href: item.getAttribute("href"), sentence: item.querySelector(".sm.t2")?.textContent ?? "" }));
     expect(choices.map((choice) => choice.href)).toEqual(["/reset-password", "/recover-authenticator", "/recover"]);

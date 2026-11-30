@@ -136,7 +136,9 @@ export default async function ContactPage() {
               <p>{withLinks(t(legal, "legal.notice.s06.body"), { reports: mailLink(COMPANY.emails.reports), legal: mailLink(COMPANY.emails.legal) })}</p>
               <p>
                 {t(legal, "legal.notice.s06.adr")}{" "}
-                <bdi><a href={ADR_URL}>{new URL(ADR_URL).host}</a></bdi>
+                {/* A plain link, as the design draws it: an isolating <bdi> (or dir) stops the paragraph's balanced wrap. The host
+                    is letters and dots, so it keeps its order on a right-to-left page without one. */}
+                <a href={ADR_URL}>{new URL(ADR_URL).host}</a>
               </p>
             </div>
           </section>

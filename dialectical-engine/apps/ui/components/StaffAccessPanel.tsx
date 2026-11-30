@@ -378,7 +378,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
         <Fold className="sf-fin" head={t(catalog, "staff.ownerSetup")} open={ownerSetupOpen} onToggle={() => { if (busy) return; setOwnerSetupOpen(!ownerSetupOpen); }}>
           {ownerSetupOpen ? <div className="stack g24">
             <p className="t2 read">{t(catalog, "staff.recovery")}</p>
-            <OwnerPossessionPanel client={api} catalog={catalog} disabled={!eligible || busy} onAuthorityEnded={clearAuthority} onBusyChange={setBusy} record={ownerRecord} onRecordChange={setOwnerRecord}/>
+            <OwnerPossessionPanel client={api} catalog={catalog} locale={locale} disabled={!eligible || busy} onAuthorityEnded={clearAuthority} onBusyChange={setBusy} record={ownerRecord} onRecordChange={setOwnerRecord}/>
           </div> : null}
         </Fold>
       </div> : null}
@@ -429,7 +429,9 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     /* Only for a person who may disable compromised access but may not view the team: the Staff ID and revision are typed. */
     const emergencyCard = !has("TEAM_READ") && has("EMERGENCY_DISABLE") ? <section className="tray" id="sf-emergency" aria-labelledby="sf-emergency-t" data-nav-section="emergency"><div className="panel"><div className="sf-form">
       <Hd icon="warn" kind="bad" lead><div className="stack g4"><h2 className="sf-h" id="sf-emergency-t">{t(catalog, "staff.emergency")}</h2><p className="sm t2">{t(catalog, "staff.help.compromise")}</p></div></Hd>
-      {action("compromise")}
+      {/* Its one opener is drawn spent while the form it opened is out, as the design draws it; it stays in the tab order and
+         names the open form by aria-expanded (pressing it again only keeps that form open). */}
+      {action("compromise", undefined, isOpen("compromise") ? "out sm off" : "out sm")}
       {form("compromise", undefined, "none")}
       {placed("emergency")}
     </div></div></section> : null;

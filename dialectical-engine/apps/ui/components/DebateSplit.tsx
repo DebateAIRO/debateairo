@@ -163,7 +163,8 @@ export function DebateSplit({
                   {...(!isRoot && node.claim ? textLang : {})}
                   data-ai-generated={!isRoot && node.claim ? "true" : undefined}
                 >
-                  {isRoot ? t(catalog, "debateViews.root") : shownClaim(node, debateChromeCatalog)}
+                  {/* The words sit in their own box, so a long claim ends in an ellipsis (a flex box gives its text none). */}
+                  <span className="cl-crumbT">{isRoot ? t(catalog, "debateViews.root") : shownClaim(node, debateChromeCatalog)}</span>
                 </button>
               </Fragment>
             );

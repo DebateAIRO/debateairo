@@ -81,8 +81,9 @@
 /* a moderation notice: a surface that unfolds, with a tile on its head. Closed, it answers the pointer; open, the statement under it stays still */
 .st-nts{display:flex;flex-direction:column;gap:12px}
 .st-nt.panel{padding:8px;scroll-margin-top:24px}
+.st-nt.panel > *{--in:calc(20px - 8px - 1px)}
 .st-nts .fold,.st-nts .fold:last-child{border:0}
-.st-nts .foldH{padding:14px 18px 14px 16px;border-radius:14px;transition:background-color .2s var(--ease)}
+.st-nts .foldH{padding:14px 18px 14px 16px;border-radius:var(--in,14px);transition:background-color .2s var(--ease)}
 .st-ntH{display:flex;align-items:center;gap:14px;min-width:0}
 .st-nts .foldH .mut{font-weight:400}
 .st-nts .foldH:hover,.st-nts .foldH.is-hot{background:var(--raised)}
@@ -133,6 +134,12 @@
 .st-back{align-self:flex-start;margin-inline-start:-12px}
 /* a usage reading with no billing around it (local mode) is a surface of its own */
 .st-sec > .st-usage{scroll-margin-top:24px}
+/* "Schedule deletion" is the design's ready red button while the phrase is still empty (Settings): it is marked
+   aria-disabled only so a press goes to the phrase box, so it keeps its look (the shared rule dims aria-disabled buttons) */
+#delete .st-phrase + .btn.danger[aria-disabled="true"]:not(:disabled){opacity:1}
+/* and the identity check's "Confirm action" is the design's ready button while the password and the code are still empty
+   (SettingsCheckCode): aria-disabled only so a press goes to the first empty box */
+.st-scrim .authSecurityConfirmation form .btn[type="submit"][aria-disabled="true"]:not(:disabled){opacity:1}
 
 /* ---------- app: Card and notices ---------- */
 /* A notice's row is a button inside a real heading (h2), so the open fold's mark is reached through it. */
@@ -145,6 +152,9 @@
 .st-nts .foldB > *{margin-inline:0}
 /* the real box of the card agreement keeps the design's focus ring on its drawn box */
 .st-agree .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
+/* "Check my new card" is the design's ready button while the agreement is still unticked (UpdateCard): it is marked
+   aria-disabled only so a press goes to the box and says why, so it keeps its look (the shared rule dims aria-disabled buttons) */
+.st-form .st-agree + .row > .btn[aria-disabled="true"]:not(:disabled){opacity:1}
 @media (prefers-reduced-motion: reduce){.st-nts .fold.open > .st-ntHd > .foldH:hover > svg{transform:rotate(180deg)}}
 
 /* ---------- app: Security ---------- */
@@ -158,3 +168,6 @@
 .st-key{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border-radius:12px;background:var(--raised)}
 .st-keyT{min-width:0;font-size:1.125rem;font-weight:600;line-height:1.4;letter-spacing:.04em;word-spacing:.3em;font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
 .st-retry{margin-top:10px}
+/* the backup address's state is announced, so its label sits in a status box; the box is no taller than the label,
+   as in the design's row (an inline box would add a line's strut and push the sections below down 1px) */
+.st-sec#backup p.row > [role="status"]{display:flex}

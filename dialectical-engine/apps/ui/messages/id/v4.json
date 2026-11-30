@@ -995,5 +995,9 @@
   "v4.public.ownKnowledge": "Dari pengetahuan AI sendiri, diperiksa oleh AI kedua",
   "v4.public.signedOut.logIn": "Masuk",
   "v4.public.source.opens": "Dibuka di tab baru",
-  "v4.public.openQuestions": "Pertanyaan terbuka"
+  "v4.public.openQuestions": "Pertanyaan terbuka",
+  "v4.public.flag.sentTitle": "Terima kasih.",
+  "v4.public.flag.sentWait": "Sudah terkirim. Jawabannya akan muncul di sini.",
+  "v4.public.flag.WITH_A_PERSON.text": "Seorang petugas akan membacanya.",
+  "v4.public.flag.HIDDEN.text": "Pemeriksaan otomatis menyetujui laporan Anda dan menyembunyikan debat ini, tanpa campur tangan manusia. Sekarang seorang petugas akan meninjaunya."
 }

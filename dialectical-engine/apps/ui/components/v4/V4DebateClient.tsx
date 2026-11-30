@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
   canDigFromLevel,
   type Answer,
@@ -12,6 +12,7 @@ import {
   type RunProjection
 } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
+import { startThreads } from "@/components/ui/threads.mjs";
 import { TAB_PREFIX_ATTRIBUTE } from "@/components/DocumentTitle";
 import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
 import { RoomNotice } from "@/components/billing/RoomNotice";
@@ -1193,6 +1194,8 @@ function V4Debate({
   const [focusRequest, setFocusRequest] = useState(0);
   const [scrollRequest, setScrollRequest] = useState(0);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  // 12-map.js MapRunning: the stage the running map's threads fill (RunThreads).
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const panelColRef = useRef<HTMLElement | null>(null);
   // Task 62 (map-f4, "Kept where you were"): the selection lives above both maps and survives the switch from the run map to
   // the served one (the same `path:b<n>` ids). A part that left the map opens the part right above it (the path of the last
@@ -1529,9 +1532,9 @@ function V4Debate({
   });
 
   // ── The map as shown (V4 screen review, 3 Nov): components/v4/useMapView.ts ─────────────────────────────────────
-  // The star moved off what is dug (map-f5), the cards that turn over (dig-d4 B), the answer card's fold (map-d1), the
-  // phone's sideways swipe (map-d3 B) and the report moment (dig-f29).
-  const { shownMap, reveal, shortWindow, answerUnfolded, setAnswerUnfolded, position, swipe, moment: viewMoment } = useMapView({
+  // The star moved off what is dug (map-f5), the cards that turn over (dig-d4 B), the phone's sideways swipe (map-d3 B) and
+  // the report moment (dig-f29).
+  const { shownMap, reveal, position, swipe, moment: viewMoment } = useMapView({
     map, digs, changed, shownSelection, select
   });
   // report-d2: while the report waits, is written or stands, no "good time to write your report" moment.
@@ -1716,19 +1719,44 @@ function V4Debate({
     // the four steps, the question it is about, then the statement card. A page that cannot be shown is centred.
     const status = load === null || load.kind !== "RUN";
     const outline = status && loadProblem !== "NOT_FOUND" && loadProblem !== "UNREACHABLE";
+    // 12-map.js MapRunning, before any path exists: a run that waits or runs (not paused, not failed) is the design's map
+    // before the answer, in its own column: the four steps and the question as the page's title, then the map's first column
+    // under "Your question", which holds the waiting card. A paused run keeps MapPaused's narrow page.
+    const firstRun = load !== null && load.kind === "RUN" && load.run.state !== "FAILED" ? load.run : null;
+    const runningFirst = firstRun !== null && pauseOfRun(firstRun) === null;
+    const runRootAlone = load === null || load.kind !== "RUN" ? null : (
+      // Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place.
+      <V4RunRoot
+        map={null}
+        run={load.run}
+        startedAt={startedAt}
+        reconnecting={loadProblem === "UNREACHABLE"}
+        carryOn={null}
+        free={planTier === "free"}
+        layout={layout === "phone" ? "phone" : layout === "mid" ? "mid" : "desktop"}
+        selected="root"
+        onSelect={select}
+        catalog={catalog}
+        locale={locale}
+        pauseFocusAfter={firstCardHeading}
+      />
+    );
     return (
-      <div className="mp-stage m4DebPage" {...tabPrefix}>
+      <div ref={stageRef} className="mp-stage m4DebPage" {...tabPrefix}>
+        {/* 12-map.js MapRunning: a debate with no paths yet draws the same threads behind its waiting card while the AIs work. */}
+        {load?.kind === "RUN" && runIsRunning(load.run) ? <RunThreads stage={stageRef} /> : null}
         {ready.announcer}
         {heldHeader}
         {/* UI-4: the layout already holds the page's one <main>. */}
         <div
-          className={outline ? "mp-main m4DebCentre" : status ? "mp-one mp-mid m4DebCentre" : "mp-one m4DebCentre"}
+          className={outline || runningFirst ? "mp-main m4DebCentre" : status ? "mp-one mp-mid m4DebCentre" : "mp-one m4DebCentre"}
           id="page-content"
           tabIndex={-1}
           aria-busy={outline ? "true" : undefined}
         >
-          {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four. */}
-          {load?.kind === "RUN" && load.run.state !== "FAILED" ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
+          {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four (a running one draws them in
+              its head, below). */}
+          {firstRun !== null && !runningFirst ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}
@@ -1755,28 +1783,31 @@ function V4Debate({
               catalog={catalog}
               homeCatalog={homeCatalog}
             />
+          ) : runningFirst ? (
+            // 12-map.js MapRunning (runningBody): the head (the steps and the question, quiet under the threads), then the map
+            // with its first column's head and the waiting card in that column. No path column until a path exists.
+            <div className="mp-runFirst m4DebStatus m4DebProgress m4DebFirstCard">
+              <header className="stack g16" data-quiet="1">
+                <V4Steps current="map" shape="line" catalog={catalog} />
+                {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
+                <h1 className="q big mp-runQ m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+              </header>
+              <section className="mp-map mp-run" aria-label={t(catalog, "v4.debate.mapRegion")}>
+                <div className="mp-heads" aria-hidden="true"><span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span></div>
+                <div className="mp-tree">
+                  <div className="mp-qcol">{runRootAlone}</div>
+                </div>
+              </section>
+            </div>
           ) : (
+            // 12-map.js MapPaused: the question under its small label, then the one pause block.
             <section className="stack g24 m4DebStatus m4DebProgress m4DebFirstCard">
               <div className="stack g8">
                 <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
                 <h1 className="q big m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
               </div>
-              {/* Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place. */}
-              <V4RunRoot
-                map={null}
-                run={load.run}
-                startedAt={startedAt}
-                reconnecting={loadProblem === "UNREACHABLE"}
-                carryOn={null}
-                free={planTier === "free"}
-                layout={layout === "phone" ? "phone" : layout === "mid" ? "mid" : "desktop"}
-                selected="root"
-                onSelect={select}
-                catalog={catalog}
-                locale={locale}
-                pauseFocusAfter={firstCardHeading}
-              />
+              {runRootAlone}
             </section>
           )}
         </div>
@@ -1909,10 +1940,11 @@ function V4Debate({
       pauseFocusAfter={firstCardHeading}
     />
   ) : null;
-  // map-d1: the answer card folds into its line when another question is open or the window is short. On a phone its
-  // line goes back to "Your question"; elsewhere it unfolds in place.
+  // The design (12-map.js Map, MapDigRunning, MapPhone) keeps the whole answer card above the map, whatever is open beside
+  // it and whatever the window's height. Only a phone away from "Your question", a screen the design does not draw, keeps it
+  // as one line, which goes back to "Your question".
   const rootShown = shownSelection === "root";
-  const answerFolded = !answerUnfolded && (!rootShown || shortWindow);
+  const answerFolded = layout === "phone" && !rootShown;
   const answerCard = (
     <V4AnswerCard
       map={view}
@@ -1923,8 +1955,7 @@ function V4Debate({
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
       folded={answerFolded}
-      onUnfold={() => (layout === "phone" && !rootShown ? select("root", false) : setAnswerUnfolded(true))}
-      {...(answerUnfolded ? { onFold: () => setAnswerUnfolded(false) } : {})}
+      onUnfold={() => select("root", false)}
       catalog={catalog}
       locale={locale}
     >
@@ -2020,7 +2051,9 @@ function V4Debate({
   // what the marks mean) with the opened item beside it.
   const headerExtras = header;
   return (
-    <div className={pageClass} {...tabPrefix}>
+    <div ref={stageRef} className={pageClass} {...tabPrefix}>
+      {/* 12-map.js MapRunning: while the AIs look into it, the threads run behind the page and meet at the waiting card. */}
+      {runPhase ? <RunThreads stage={stageRef} /> : null}
       {/* The tab title follows this heading (DocumentTitle): the person's own words, not the added lines. R2TIME-9: it
           sits outside the inert wrapper, so the title stays while the phone map is open. wait-f4: the state word above
           (data-tab-prefix) and the one live region sit outside it too. */}
@@ -2052,9 +2085,10 @@ function V4Debate({
               catalog={catalog}
             />
             {/* map-f9: the question on one line and what this question has used. While the AIs look into it, the question is
-                the page's large title (12-map.js MapRunning). */}
+                the page's large title (12-map.js MapRunning), as it was sent, its answers' sentences in it (r2-8, answer Q17:
+                the words the map's first card held before the design took that card away). */}
             {runPhase
-              ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{ownWords(view.question)}</p>
+              ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{firstCardQuestion(view)}</p>
               // map-f9: on a phone, away from the question's own screen, the pinned bar says the share instead (said once).
               : <V4TopLine question={ownWords(view.question)} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
           </div>
@@ -2162,7 +2196,10 @@ function V4Debate({
                 {/* map-f10: past the map in one step, to the answer of the question open in the panel. */}
                 {/* Task 62: during the wait, with the question open, there is no panel to skip to. */}
                 {panelShown ? <V4SkipToAnswer onSkip={() => headingRef.current?.focus()} catalog={catalog} /> : null}
-                {layout === "mid" ? <V4Outline {...mapPieces} /> : <V4MapTree {...mapPieces} fold={layout === "laptop"} />}
+                {/* 12-map.js MapRunning: while the AIs look into it the question is the page's title, so the tree draws no
+                    question card, only the waiting card in its first column. */}
+                {layout === "mid" ? <V4Outline {...mapPieces} />
+                  : <V4MapTree {...mapPieces} fold={layout === "laptop"} {...(runPhase ? { questionCard: false } : {})} />}
               </section>
             ) : null}
             {panelShown ? (
@@ -2286,6 +2323,28 @@ function V4Debate({
  * read answers, the map the ask page showed: the question as it was sent and each path being looked into (b1..bn, so the run
  * map's cards come where these were), with one quiet "Starting…" under the question; nothing pulses, picks or opens a panel.
  */
+/**
+ * 12-map.js MapRunning (`.mp-stage.flowHost`, data-flow .3): the threads behind the map while the AIs look into it, meeting at
+ * the waiting card (the design's data-flow-focus), dimmed behind the head. A canvas laid under the page's column, not a wrapper,
+ * so nothing of the page is remounted when the answer comes and the threads go (the stage keeps no overflow clip either).
+ */
+function RunThreads({ stage }: Readonly<{ stage: RefObject<HTMLDivElement | null> }>) {
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const host = stage.current, cvs = canvas.current;
+    if (host === null || cvs === null || typeof cvs.getContext !== "function" || cvs.getContext("2d") === null) return undefined;
+    const focus = host.querySelector(".mp-wait") ?? host.querySelector(".m4MapRoot") ?? host;
+    let threads: ReturnType<typeof startThreads> | null = null;
+    try {
+      threads = startThreads({ host, cvs, focus, lands: [], tall: false, dens: 0.3, quiet: [[".mp-head", 22, 0.66], [".m4DebFirstCard > .stack", 22, 0.66]] });
+    } catch {
+      threads = null; // a browser without what the threads need shows the page without them
+    }
+    return () => threads?.destroy();
+  }, [stage]);
+  return <canvas ref={canvas} className="flow mp-runFlow" aria-hidden="true" />;
+}
+
 function HandOffMap({ handOff, catalog, locale }: Readonly<{ handOff: StartHandOff; catalog: MessageCatalog; locale: string }>) {
   const map = useMemo(() => buildV4PendingMap({ questionLine: handOff.questionLine, paths: handOff.paths }), [handOff]);
   return (
@@ -2322,7 +2381,10 @@ function HandOffPage(props: Readonly<{ handOff: StartHandOff; catalog: MessageCa
  * focus, it goes to the question it was under (the first card's heading, or the map's question card), found on the page.
  */
 function firstCardHeading(): HTMLElement | null {
-  const heading = document.querySelector<HTMLElement>(".m4DebFirstCard .m4DebStatusQuestion, .m4DebMapCol .m4MapRoot, .m4Panel-root .m4PanelH2");
+  // 12-map.js MapRunning: while the debate runs the map has no question card, so the map's one tab stop (the card last
+  // pressed, else the first path) takes the place.
+  const heading = document.querySelector<HTMLElement>(".m4DebFirstCard .m4DebStatusQuestion, .m4DebMapCol .m4MapRoot, .m4Panel-root .m4PanelH2")
+    ?? document.querySelector<HTMLElement>(".m4DebMapCol [data-rove][tabindex='0']");
   if (heading !== null && heading.tagName !== "BUTTON" && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
   return heading;
 }

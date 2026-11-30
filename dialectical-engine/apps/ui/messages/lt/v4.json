@@ -1067,5 +1067,9 @@
   "v4.public.ownKnowledge": "Iš pačių DI modelių žinių, patikrino antrasis DI modelis",
   "v4.public.signedOut.logIn": "Prisijungti",
   "v4.public.source.opens": "Atsidaro naujame skirtuke",
-  "v4.public.openQuestions": "Atviri klausimai"
+  "v4.public.openQuestions": "Atviri klausimai",
+  "v4.public.flag.sentTitle": "Ačiū.",
+  "v4.public.flag.sentWait": "Pranešimas išsiųstas. Atsakymas bus rodomas čia.",
+  "v4.public.flag.WITH_A_PERSON.text": "Tai perskaitys žmogus.",
+  "v4.public.flag.HIDDEN.text": "Automatinė patikra sutiko su jūsų pranešimu ir paslėpė šiuos debatus, nedalyvaujant jokiam žmogui. Dabar juos peržiūrės žmogus."
 }

@@ -40,6 +40,8 @@ describe("SUP-04 widget mount boundary", () => {
       // S01-R39: a deleted debate's notice shows on this address's 404 (taken from the browser), beside the chat.
       "apps/ui/app/debate/[id]/not-found.tsx",
       "apps/ui/app/new/NewDebatePageClient.tsx",
+      // The library (the signed-in home); round two of the redesign (30 Nov 2026) took it off the signed-out landing,
+      // where the design draws none (the import stays for the signed-in branch).
       "apps/ui/app/page.tsx",
       "apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx",
       // The redesign (owner, 28 Nov 2026: "the support agent widget is missing"): the new product pages, the ask page and

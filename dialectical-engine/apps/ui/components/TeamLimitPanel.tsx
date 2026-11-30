@@ -121,7 +121,9 @@ export function TeamLimitPanel({ client, catalog = staffEnglish, locale = "en" }
   }
   useEffect(() => {
     if (pending === null) return;
-    if (focusIsLost() || document.activeElement?.matches(":disabled")) confirmButton.current?.focus();
+    // A confirmation opens only when the person has just asked for one, and the rest of the panel stays available
+    // (design 60-staff.js), so Confirm takes the focus each time one opens.
+    confirmButton.current?.focus();
   }, [pending]);
   useEffect(() => {
     if (!backToAsker.current || pending !== null || busy) return;
@@ -214,7 +216,10 @@ export function TeamLimitPanel({ client, catalog = staffEnglish, locale = "en" }
   const month = formatDate(locale, page.month_starts_at, { month: "long", year: "numeric", timeZone: "UTC" });
   const pickable = members.filter(member => member.status === "ACTIVE" && !member.capabilities.includes("TEAM_GRANT"));
   const log = [...page.log].sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
-  const locked = busy || pending !== null;
+  // Design 60-staff.js (StaffTeam, StaffTeamDebate): the other controls stay available while a confirmation waits; a
+  // new action replaces the waiting one (nothing is written until the security key confirms). Only a request in flight
+  // locks the panel.
+  const locked = busy;
 
   /* The group is orange while no limit is set (new team questions wait on it), grey once one is. */
   return <Tray id="limit" icon="gear" kind={page.amount_micros === null ? "ask" : ""} title={t(catalog, "staff.teamLimit.title")} busy={busy} attrs={{ "data-team-limit-panel": "" }}>

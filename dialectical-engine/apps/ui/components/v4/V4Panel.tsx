@@ -627,20 +627,18 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   // The design's parts of the label: the button's words, and the share line beside it ("Up to 3% of today. You can still
   // finish your report."); while new digs wait for a reset, "after 08:00" beside it instead.
   const parts = labelParts(label);
-  const shareLine = waiting ? null : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);
+  // MapDigUndo: while this place's dig counts down its Undo window the foot says only that it starts (the greyed button stays,
+  // dig-f7, so focus can come back to it); the share of a press already made is not said again beside it.
+  const shareLine = waiting || starting !== null ? null : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);
   const after = shareLine === null && waiting ? parts.rest : null;
   const modesId = `${waitId}-modes`;
   return (
     // dig-f24: `id` is where "Skip to the dig button" lands (the block itself takes focus only when its button cannot).
     // The design's foot of the panel (.mp-pFoot); its lines with an id stay its own children (the tray reads them).
     <section ref={block} className="mp-pFoot m4PanelDig" {...(props.id === undefined ? {} : { id: props.id, tabIndex: -1 })}>
-      {starting !== null && props.startingAbove !== true ? (
-        // The design's starting state: the clock on the pair tile and "Your dig starts in a few seconds. You can still undo it."
-        <div className="mp-tHead mp-pStarting">
-          <Tile icon="clock" kind="pair" size="sm" />
-          <div className="mp-pStartingLine">{starting}</div>
-        </div>
-      ) : null}
+      {/* The design's starting state (MapDigUndo): the clock on the pair tile and "Your dig starts in a few seconds. You can
+          still undo it." The line (V4DigStartingLine) draws the tile itself, so the foot adds none: one clock, as drawn. */}
+      {starting !== null && props.startingAbove !== true ? starting : null}
       {panel.showDigModes === false || starting !== null ? null : (
         <>
           {/* Design Document v2: the switch's name is shown over it (the group itself keeps the same name for screen readers). */}

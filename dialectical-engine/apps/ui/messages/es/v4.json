@@ -1043,5 +1043,9 @@
   "v4.public.ownKnowledge": "Del propio conocimiento de las IA, verificado por un segundo modelo de IA",
   "v4.public.signedOut.logIn": "Iniciar sesión",
   "v4.public.source.opens": "Se abre en una pestaña nueva",
-  "v4.public.openQuestions": "Preguntas abiertas"
+  "v4.public.openQuestions": "Preguntas abiertas",
+  "v4.public.flag.sentTitle": "Gracias.",
+  "v4.public.flag.sentWait": "Se ha enviado. La respuesta aparecerá aquí.",
+  "v4.public.flag.WITH_A_PERSON.text": "Una persona leerá esto.",
+  "v4.public.flag.HIDDEN.text": "Una comprobación automática estuvo de acuerdo con su denuncia y ocultó este debate, sin intervención de ninguna persona. Ahora lo revisará una persona."
 }

@@ -1043,5 +1043,9 @@
   "v4.public.ownKnowledge": "מהידע של המודלים עצמם, נבדק בידי מודל בינה מלאכותית נוסף",
   "v4.public.signedOut.logIn": "התחברות",
   "v4.public.source.opens": "נפתח בכרטיסייה חדשה",
-  "v4.public.openQuestions": "שאלות פתוחות"
+  "v4.public.openQuestions": "שאלות פתוחות",
+  "v4.public.flag.sentTitle": "תודה.",
+  "v4.public.flag.sentWait": "הדיווח נשלח. התשובה תופיע כאן.",
+  "v4.public.flag.WITH_A_PERSON.text": "אדם יקרא את זה.",
+  "v4.public.flag.HIDDEN.text": "בדיקה אוטומטית הסכימה עם הדיווח שלכם והסתירה את הדיון הזה, ללא מעורבות של אדם. כעת אדם יבחן אותו."
 }

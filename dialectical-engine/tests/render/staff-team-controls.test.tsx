@@ -9,6 +9,7 @@ import { StaffAccessPanel } from "../../apps/ui/components/StaffAccessPanel.js";
 import { StaffInvitationPanel } from "../../apps/ui/components/StaffInvitationPanel.js";
 import { OwnerPossessionPanel } from "../../apps/ui/components/OwnerPossessionPanel.js";
 import { createStaffApiClient } from "../../apps/ui/lib/staffApi.js";
+import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 const selfId = "11111111-1111-4111-8111-111111111111", targetId = "22222222-2222-4222-8222-222222222222";
 const handle = "a".repeat(43), expires = "2099-01-01T00:00:00.000Z";
 const credential = { id: "aA", rawId: "aA", type: "public-key" as const, response: { clientDataJSON: "aA", authenticatorData: "aA", signature: "aA", userHandle: null }, clientExtensionResults: {} };
@@ -259,8 +260,9 @@ it("hands both distinct returned possession receipt IDs and expiries to the cand
     expect(receipts).not.toBeNull();
     expect(receipts!.textContent).toContain("33333333-3333-4333-8333-333333333333");
     expect(receipts!.textContent).toContain("44444444-4444-4444-8444-444444444444");
-    expect(receipts!.textContent).toContain("2099-02-01T00:00:00.000Z");
-    expect(receipts!.textContent).toContain("2099-03-01T00:00:00.000Z");
+    // Each expiry is read as a date and time, as the design draws it, and keeps its exact instant on its <time>.
+    expect(receipts!.querySelector('time[datetime="2099-02-01T00:00:00.000Z"]')?.textContent).toBe(formatDate("en", "2099-02-01T00:00:00.000Z", { dateStyle: "medium", timeStyle: "short" }));
+    expect(receipts!.querySelector('time[datetime="2099-03-01T00:00:00.000Z"]')?.textContent).toBe(formatDate("en", "2099-03-01T00:00:00.000Z", { dateStyle: "medium", timeStyle: "short" }));
     expect(receipts!.textContent).not.toContain(handle);
     expect(paths().filter(path => path.endsWith("/owner-possession/verify"))).toHaveLength(2);
 });
@@ -271,7 +273,7 @@ it("retains the first completed receipt if the second possession fails", async (
     const receipts = host.querySelector('[data-owner-receipts]');
     expect(receipts).not.toBeNull();
     expect(receipts!.textContent).toContain("33333333-3333-4333-8333-333333333333");
-    expect(receipts!.textContent).toContain("2099-02-01T00:00:00.000Z");
+    expect(receipts!.querySelector('time[datetime="2099-02-01T00:00:00.000Z"]')).not.toBeNull();
     expect(receipts!.textContent).not.toContain("44444444-4444-4444-8444-444444444444");
     expect(content()).not.toContain("Possession receipts recorded.");
     expect(content()).toContain("The action could not be completed");

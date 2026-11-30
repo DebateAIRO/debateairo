@@ -995,5 +995,9 @@
   "v4.public.ownKnowledge": "来自 AI 自身的知识，经第二个 AI 核查",
   "v4.public.signedOut.logIn": "登录",
   "v4.public.source.opens": "在新标签页中打开",
-  "v4.public.openQuestions": "未决问题"
+  "v4.public.openQuestions": "未决问题",
+  "v4.public.flag.sentTitle": "谢谢。",
+  "v4.public.flag.sentWait": "已提交。处理结果会显示在这里。",
+  "v4.public.flag.WITH_A_PERSON.text": "会有专人阅读这条举报。",
+  "v4.public.flag.HIDDEN.text": "自动检查认同您的举报，并在无人参与的情况下隐藏了这场辩论。接下来会有专人审核。"
 }

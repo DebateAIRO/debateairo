@@ -120,7 +120,7 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
       .toEqual(["In your account, in two steps", "By email", "Model withdrawal form"]);
     const steps = [...inner.querySelectorAll("ol[data-withdraw-steps] > li")];
     expect(steps.map((step) => step.textContent)).toEqual([
-      `Sign in and open Settings. Under Subscription, press “${billingEnglish["billing.subscription.withdraw"]}”.`,
+      `Log in and open Settings. Under Subscription, press “${billingEnglish["billing.subscription.withdraw"]}”.`,
       "Check your name, your plan and the day it started, and the email address we will write to. Then press"
         + ` “${billingEnglish["billing.subscription.withdrawConfirm"]}”.`
     ]);
@@ -130,7 +130,7 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
     expect(steps.every((step) => step.querySelector(".withdrawLabel")?.classList.contains("b"))).toBe(true);
     expect(inner.querySelector("[data-withdraw-after-confirm]")?.textContent)
       .toBe("Your plan ends at once, and we email you a confirmation with the date and time of your withdrawal.");
-    expect(document.querySelector('a[href="/login?next=%2Fsettings"]')?.textContent).toBe("Sign in");
+    expect(document.querySelector('a[href="/login?next=%2Fsettings"]')?.textContent).toBe("Log in");
     expect(document.querySelector('.wd-doc a[href="/settings"]')?.textContent).toBe("Open Settings");
     // The email route (Terms §13: the model form or any clear statement), and when a withdrawal is in time.
     expect(inner.querySelector("[data-withdraw-by-email]")?.textContent).toBe(

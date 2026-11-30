@@ -17,8 +17,8 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 
 /*
  * Decision 3 of 31 Oct: on the V4 debate page, the latest version of the main answer, why it changed, and the earlier ones
- * readable. V4 screen review (3 Nov): map-d1 A puts that answer in one card across the top, folded to one line while another
- * question is open; map-f2: only the newest answer is called current, the others (the first answer included) are under
+ * readable. V4 screen review (3 Nov): map-d1 A puts that answer in one card across the top (the redesign keeps it whole on a
+ * computer; only a phone away from "Your question" keeps its one line); map-f2: only the newest answer is called current, the others (the first answer included) are under
  * "Earlier versions of the answer", with their dates, and the panel of "Your question" shows the evidence, not a second copy.
  */
 const version = (at: number, text: string, more: Partial<MainAnswerVersion> = {}): MainAnswerVersion => ({
@@ -101,25 +101,20 @@ describe("the answer card on the debate page", () => {
     expect(card().querySelector(".m4AnswerEarlier")!.textContent).toContain(FIRST_WORDS);
   });
 
-  it("folds into one line when another question is open, and unfolds in place when that line is pressed", async () => {
+  // The design (12-map.js Map, MapDigRunning) keeps the whole answer card above the map while a path is open beside it,
+  // and draws no fold for a short window (the 3 Nov map-d1 fold is gone on a computer).
+  it("stays whole when another question is open, with no folded line and nothing inert", async () => {
     const runId = crypto.randomUUID();
     harness.answer = AnswerSchema.parse(seededAnswer(runId, {}));
     await mountMap(1600, runId);
     await openPath(PATHS.mix);
-    expect(card().classList.contains("m4AnswerCardFolded")).toBe(true);
-    const line = card().querySelector<HTMLButtonElement>(".m4AnswerFoldLine")!;
-    expect(line.hidden).toBe(false);
-    expect(line.getAttribute("aria-expanded")).toBe("false");
-    expect(line.textContent).toContain(CATALOG["v4.answerCard.folded"]);
-    expect(card().querySelector(".m4AnswerFold")!.hasAttribute("inert")).toBe(true);
-    // A fold the page made by itself (another question opened) leaves focus where it was.
-    expect(document.activeElement).not.toBe(line);
-    await click(line);
-    expect(card().classList.contains("m4AnswerCardFolded")).toBe(false);
-    // dig-f7: the pressed line hides itself, so focus moves on to the card's eyebrow, never to the page's top.
-    expect(document.activeElement).toBe(card().querySelector(".m4Eyebrow"));
-    // The path stays open in the panel.
     expect(page().querySelector(".m4Panel-path")).not.toBeNull();
+    expect(card().classList.contains("m4AnswerCardFolded")).toBe(false);
+    expect(card().querySelector<HTMLButtonElement>(".m4AnswerFoldLine")!.hidden).toBe(true);
+    expect(card().querySelector(".m4AnswerFold")!.hasAttribute("inert")).toBe(false);
+    expect(card().querySelector(".m4AnswerHeadline")!.textContent).toContain(FIRST_WORDS);
+    // No fold button either: the card has nothing to fold.
+    expect(card().querySelector(".m4AnswerFoldBtn")).toBeNull();
   });
 
   it("on a phone, the folded line goes back to \"Your question\"", async () => {

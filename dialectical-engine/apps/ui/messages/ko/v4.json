@@ -995,5 +995,9 @@
   "v4.public.ownKnowledge": "AI들이 원래 알고 있는 지식, 두 번째 AI가 확인함",
   "v4.public.signedOut.logIn": "로그인",
   "v4.public.source.opens": "새 탭에서 열림",
-  "v4.public.openQuestions": "미해결 질문"
+  "v4.public.openQuestions": "미해결 질문",
+  "v4.public.flag.sentTitle": "감사합니다.",
+  "v4.public.flag.sentWait": "신고가 접수되었습니다. 처리 결과는 여기에 표시됩니다.",
+  "v4.public.flag.WITH_A_PERSON.text": "담당자가 이 신고를 읽어 봅니다.",
+  "v4.public.flag.HIDDEN.text": "자동 검사에서 신고 내용이 타당하다고 판단해, 사람의 개입 없이 이 토론을 숨겼습니다. 이제 담당자가 검토합니다."
 }

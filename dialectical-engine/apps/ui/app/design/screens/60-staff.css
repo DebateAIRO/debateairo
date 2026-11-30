@@ -75,7 +75,7 @@
 .sf-hint{max-width:76ch}
 .sf-fact{margin-top:6px}
 /* a group with nothing in it: an open slot, not a card, so the eye passes to what can be done */
-.sf-none{padding:18px 27px;border:1px dashed color-mix(in srgb,var(--muted) 50%,transparent);border-radius:20px;color:var(--text-2)}
+.sf-none{padding:18px 27px;border:1px dashed color-mix(in srgb,var(--muted) 50%,transparent);border-radius:var(--in,20px);color:var(--text-2)}
 /* the audit table is an object like the panels beside it, and its columns are named */
 .sf-audit{box-shadow:var(--depth)}
 .sf-audit thead th{background:color-mix(in srgb,var(--raised) 55%,transparent)}

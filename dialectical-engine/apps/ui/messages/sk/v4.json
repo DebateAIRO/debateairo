@@ -1067,5 +1067,9 @@
   "v4.public.ownKnowledge": "Z vlastných znalostí modelov AI, overil druhý model AI",
   "v4.public.signedOut.logIn": "Prihlásiť sa",
   "v4.public.source.opens": "Otvorí sa na novej karte",
-  "v4.public.openQuestions": "Otvorené otázky"
+  "v4.public.openQuestions": "Otvorené otázky",
+  "v4.public.flag.sentTitle": "Ďakujeme.",
+  "v4.public.flag.sentWait": "Hlásenie je odoslané. Našu odpoveď uvidíte tu.",
+  "v4.public.flag.WITH_A_PERSON.text": "Toto si prečíta človek.",
+  "v4.public.flag.HIDDEN.text": "Automatická kontrola súhlasila s vaším hlásením a túto debatu skryla bez zásahu človeka. Teraz ju posúdi človek."
 }

@@ -1091,5 +1091,9 @@
   "v4.public.ownKnowledge": "Mill-għarfien tal-mudelli tal-IA stess, iċċekkjat mit-tieni mudell tal-IA",
   "v4.public.signedOut.logIn": "Idħol fil-kont",
   "v4.public.source.opens": "Jinfetaħ f’tab ġdida",
-  "v4.public.openQuestions": "Mistoqsijiet miftuħa"
+  "v4.public.openQuestions": "Mistoqsijiet miftuħa",
+  "v4.public.flag.sentTitle": "Grazzi.",
+  "v4.public.flag.sentWait": "Intbagħat. It-tweġiba se tidher hawn.",
+  "v4.public.flag.WITH_A_PERSON.text": "Persuna se taqra dan.",
+  "v4.public.flag.HIDDEN.text": "Verifika awtomatika qablet mar-rapport tiegħek u ħbiet dan id-dibattitu, mingħajr l-involviment ta’ persuna. Issa persuna se tirrieżaminah."
 }

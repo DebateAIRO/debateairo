@@ -149,7 +149,9 @@ describe("what the public page shows", () => {
     await mount(debate());
     await openRows();
     const paths = rows();
-    expect(paths[0]!.querySelector(".pd-pathH")!.textContent).toContain("also in small towns");
+    // The redesign (18-public-help.js, PublicDebateUpdated): the card keeps the path's short name; its newest text is the open card's line.
+    expect(paths[0]!.querySelector(".pd-pathH")!.textContent).toBe("Free fares for everyone");
+    expect(paths[0]!.querySelector(".pd-line")!.textContent).toContain("also in small towns");
     // r2-17, kept by the owner's answer to question 4 (5 Nov): the credit line's day has no year.
     expect(paths[0]!.textContent).toContain("Quiet Heron added to this on 28 October");
     expect(paths[0]!.textContent).not.toContain("added to this on 28 October 2026");
@@ -185,6 +187,23 @@ describe("what the public page shows", () => {
     await click(head());
     expect(path().querySelectorAll(".mix")).toHaveLength(1);
     expect(path().querySelector(".howSure")).toBeNull();
+  });
+
+  it("the redesign (18-public-help.js): under the two sides the slab lists the starred open question first, also when it hangs under a path", async () => {
+    await mount(debate());
+    const slab = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("ul.pd-open > li")];
+    const starred = slab().filter((item) => item.querySelector("[data-public-star]") !== null);
+    expect(starred).toHaveLength(1);
+    expect(slab()[0]).toBe(starred[0]);
+    const words = starred[0]!.querySelector("p")!.textContent!;
+    // The question's own open questions follow it, as before.
+    expect(slab().slice(1).map((item) => item.querySelector(".sm.mut")!.textContent))
+      .toEqual([V4["v4.map.openKind.OBJECTION"], V4["v4.map.openKind.WOULD_CHANGE"]]);
+    // Its path still lists it under "Where to dig from here", with the star there too.
+    await openRows();
+    const underPath = rows().flatMap((row) => [...row.querySelectorAll<HTMLElement>("[data-public-star]")]);
+    expect(underPath).toHaveLength(1);
+    expect(underPath[0]!.closest("li")!.textContent).toContain(words);
   });
 
   it("the main answer shows its update, and the date it changed", async () => {

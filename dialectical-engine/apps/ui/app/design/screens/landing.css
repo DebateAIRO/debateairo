@@ -348,7 +348,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .plansLede{display:grid}
 .de .plansLede > span{grid-area:1/1}
 /* Watermelon's nested look: a soft tray, and the panels sit in it with a smaller corner */
-.de .tray{padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}
+.de .tray{--in:calc(28px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}
 .de .place{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:10px 12px 18px}
 .de .place label{font-size:.875rem;font-weight:500;line-height:1.45;color:var(--muted)}
 .de .selWrap{position:relative;display:inline-flex}
@@ -402,7 +402,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .go:hover::after{animation:sheen .7s linear}
 .de .go:focus-visible{outline:2px solid var(--slab-ink);outline-offset:3px;border-radius:999px}
 
-.de .pFree{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:16px 40px;align-items:center;margin-top:8px;padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.de .pFree{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:16px 40px;align-items:center;margin-top:8px;padding:24px 28px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface)}
 .de .pName{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
 .de .frAmt{margin:6px 0 0;font-size:1.125rem;font-weight:700;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--ink)}
 .de .frBody p{margin:0}
@@ -426,13 +426,13 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .cTitle{max-width:21ch;font-size:3.75rem;line-height:1.04;letter-spacing:-.02em;text-wrap:balance}
 .de .cLede{margin-top:24px;max-width:60ch}
 /* the list sits on its own ground, so the threads pass behind it on their way to the button */
-.de .top5{width:min(100%,1040px);margin-top:64px;padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg);text-align:left}
+.de .top5{width:min(100%,1040px);margin-top:64px;--in:calc(28px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg);text-align:left}
 .de .topHead{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 24px;padding:14px 14px 18px}
 .de .topT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
 .de .topBy{display:flex;gap:14px;margin:0;font-size:.875rem;line-height:1.45;color:var(--text-2)}
 .de .topList{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:8px}
 /* a living card, as in the app: it lifts and leans toward the pointer, and two threads meet on its edge there */
-.de .topItem{--mx:50%;--px:0;--py:0;position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;align-items:start;padding:18px 20px;border:1px solid var(--line);border-radius:20px;background:var(--surface);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .3s var(--ease),border-color .2s var(--ease)}
+.de .topItem{--mx:50%;--px:0;--py:0;position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;align-items:start;padding:18px 20px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .3s var(--ease),border-color .2s var(--ease)}
 .de .topItem::before,.de .topItem::after{content:"";position:absolute;top:-1px;width:0;height:2px;border-radius:2px;opacity:0;pointer-events:none;transition:width .35s var(--ease),opacity .25s var(--ease)}
 .de .topItem::before{left:20px;background:var(--pro)}
 .de .topItem::after{right:20px;background:var(--con)}
@@ -505,12 +505,12 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   .de .sec{padding:72px 0}
   .de .mStep{padding:18px 20px 20px 18px;gap:2px 16px}
   .de .mStep::after{left:43px}
-  .de .top5{margin-top:44px;padding:6px;border-radius:24px}
-  .de .topItem{padding:16px;border-radius:18px}
+  .de .top5{margin-top:44px;--in:calc(24px - 6px - 1px);padding:6px;border-radius:24px}
+  .de .topItem{padding:16px;border-radius:var(--in,18px)}
   .de .topLead{padding:20px 18px 22px}
   .de .topLead .topN{font-size:2.25rem}
   .de .cActions{margin-top:44px}
-  .de .tray{padding:6px;border-radius:24px}
+  .de .tray{--in:calc(24px - 6px - 1px);padding:6px;border-radius:24px}
   .de .place{padding:10px 8px 14px}
   .de .slab{padding:14px;border-radius:18px}
   .de .tiles{grid-template-columns:minmax(0,1fr)}
@@ -525,7 +525,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   .de .qc{border-radius:5px}
   .de .pFoot{margin-top:22px;padding:20px 4px 4px}
   .de .pGo,.de .go{width:100%}
-  .de .pFree{grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 18px 22px;border-radius:18px}
+  .de .pFree{grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 18px 22px;border-radius:var(--in,18px)}
   .de .pFree .btn2{justify-self:start}
   .de .closing{padding:88px 0 96px}
   .de .cTitle{font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}

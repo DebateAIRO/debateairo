@@ -32,11 +32,11 @@ function rule(css: string, selector: string, from = 0): string {
 }
 
 describe("the Help button never covers the control that has the keyboard", () => {
-  it("the Help button sits 24px in from the corner (16px on a phone), a 56px pill: the room below counts on that", () => {
+  it("the Help button sits 24px in from the corner (16px above the foot and 12px from the sides on a phone, as the design draws it), a 56px pill: the room below counts on that", () => {
     expect(rule(help, ".supportWidget.sw-dock")).toBe("position:fixed");
     expect(rule(help, ".sw-dock")).toMatch(/right:24px;bottom:24px;/);
     expect(rule(help, ".sw-launch")).toMatch(/height:56px;/);
-    expect(help).toContain("@media (max-width:759px){.supportWidget.sw-dock{right:16px;bottom:16px}}");
+    expect(help).toContain("@media (max-width:759px){.supportWidget.sw-dock{right:12px;bottom:16px}}");
   });
 
   it("a focused control is scrolled clear of the Help button as well as the cookie notice", () => {
@@ -51,7 +51,7 @@ describe("the Help button never covers the control that has the keyboard", () =>
 
   it("while the cookie notice shows, the Help button and its panel sit above it", () => {
     expect(rule(base, ".appShell:has(> .consentBar) .supportWidget")).toBe("bottom:calc(24px + var(--consent-bar-room,0px))");
-    expect(rule(base, ".appShell:has(> .consentBar) .supportWidget .sw-panel")).toMatch(/max-height:calc\(70vh - var\(--consent-bar-room,0px\)\)/);
+    expect(rule(base, ".appShell:has(> .consentBar) .supportWidget .sw-panel")).toMatch(/max-height:min\(710px,calc\(100vh - 112px - var\(--consent-bar-room,0px\)\)\)/);
   });
 
   it("both footers keep the Help button's corner empty", () => {

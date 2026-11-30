@@ -1019,5 +1019,9 @@
   "v4.public.ownKnowledge": "From the AIs' own knowledge, checked by a second AI",
   "v4.public.signedOut.logIn": "Log in",
   "v4.public.source.opens": "Opens in a new tab",
-  "v4.public.openQuestions": "Open questions"
+  "v4.public.openQuestions": "Open questions",
+  "v4.public.flag.sentTitle": "Thank you.",
+  "v4.public.flag.sentWait": "It's sent. The answer will show here.",
+  "v4.public.flag.WITH_A_PERSON.text": "A person will read this.",
+  "v4.public.flag.HIDDEN.text": "An automatic check agreed with your report and hid this debate, with no person involved. A person will now review it."
 }

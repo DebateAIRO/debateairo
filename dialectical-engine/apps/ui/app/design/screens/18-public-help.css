@@ -61,6 +61,8 @@
 /* a source: a small living card that is one link to the page */
 .card.tight.pd-srcC{gap:4px;max-width:480px}
 .cards > .card.tight.pd-srcC{max-width:none}
+/* a point's own sources (PublicPoint lists them in .cards): each card as wide as the design's lone card under the fold */
+.pd-pt .cards > .card.tight.pd-srcC{max-width:480px}
 .pd-srcC q{quotes:"“" "”"}
 .pd-srcTop{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .pd-srcTop > p{min-width:0;overflow-wrap:anywhere}
@@ -151,6 +153,9 @@
 .hp-foot{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 .tray.hp-turns .hp-foot{flex-direction:row;align-items:center;gap:8px 16px;margin-top:0;padding-left:20px}
 .tray.hp-turns .hp-foot > .card{flex:1 1 0}
+/* the app lists a reply's sources (role="list"): the list takes the card's place in the row, and its cards its width */
+.tray.hp-turns .hp-foot > [role="list"]{flex:1 1 0;min-width:0}
+.tray.hp-turns .hp-foot > [role="list"] .card.tight.hp-src{width:100%}
 /* a reply's source: a small card that is one link to the guide page */
 .card.tight.hp-src{flex-direction:row;align-items:center;gap:12px;width:min(440px,100%);padding:12px 14px}
 .hp-src .cardLink{font-size:.875rem;line-height:1.45;font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;transition:text-decoration-thickness .2s var(--ease)}
@@ -237,6 +242,8 @@
 .pd-skRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px}
 .pd-skAnswer .panel{min-height:220px}
 @media (max-width:759px){.pd-acts{width:100%}}
+/* a report on a phone: its labels over their lines, as the shared key-value list sets them there (the design draws no report at this width) */
+@media (max-width:759px){.pd-kv{grid-template-columns:minmax(0,1fr)}}
 
 /* help: the page's own part fills the layout's column (focus can rest on it); its column is the screen's */
 .hp-page{flex:1;display:flex;flex-direction:column;min-width:0}

@@ -1019,5 +1019,9 @@
   "v4.public.ownKnowledge": "Uit de eigen kennis van de AI’s, nagegaan door een tweede AI",
   "v4.public.signedOut.logIn": "Aanmelden",
   "v4.public.source.opens": "Opent in een nieuw tabblad",
-  "v4.public.openQuestions": "Open vragen"
+  "v4.public.openQuestions": "Open vragen",
+  "v4.public.flag.sentTitle": "Dank u.",
+  "v4.public.flag.sentWait": "De melding is verstuurd. Het antwoord verschijnt hier.",
+  "v4.public.flag.WITH_A_PERSON.text": "Een mens leest dit.",
+  "v4.public.flag.HIDDEN.text": "Een automatische controle was het eens met uw melding en heeft dit debat verborgen, zonder dat er een mens bij betrokken was. Een mens zal het nu beoordelen."
 }

@@ -11,7 +11,7 @@
 .lb-ask{display:flex;flex-direction:column;gap:16px;min-width:0}
 /* the box wears the crest and the two lights, so its ground is a colour only (a background shorthand would put them out) */
 .lb-comp{border:1px solid var(--line-strong);border-radius:20px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
-.lb-ta{display:block;width:100%;min-height:0;padding:20px 24px 6px;border:0;border-radius:20px 20px 0 0;background:transparent;resize:none}
+.lb-ta{display:block;width:100%;min-height:0;padding:20px 24px 6px;border:0;border-radius:calc(20px - 1px) calc(20px - 1px) 0 0;background:transparent;resize:none}
 .lb-ta::placeholder{color:var(--muted);opacity:1;font-weight:400}
 .lb-ta:focus-visible{outline:2px solid var(--pro);outline-offset:-2px;border-radius:20px}
 .lb-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 12px 24px}
@@ -91,7 +91,7 @@
 /* the questions saved and not started sit in a tray of their own, under an orange tile: they ask to be picked up */
 .mq-side .trayTop{padding:10px 12px 6px}
 .mq-drafts{gap:8px}
-.mq-draft{gap:12px;border-radius:20px}
+.mq-draft{gap:12px;border-radius:var(--in,20px)}
 .mq-acts{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .mq-acts .btn.quiet{color:var(--text-2)}
 .mq-side{position:sticky;top:24px}
