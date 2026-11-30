@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "V tem zavihku hrani povezavo za izvoz iz e-pošte za prijavo in ponovni poskus.",
   "legal.cookies.exportLinkOutcome.purpose": "Zapomni si, katero sporočilo o povezavi za prenos prikazati v tem zavihku.",
   "legal.cookies.exportPending.life": "Do zaprtja zavihka, odjave, nove povezave, prvega uspešnega prenosa ali izida neveljavne povezave oziroma napačnega računa",
-  "legal.cookies.exportLinkOutcome.life": "Do zaprtja zavihka, odjave ali nove povezave"
+  "legal.cookies.exportLinkOutcome.life": "Do zaprtja zavihka, odjave ali nove povezave",
+  "legal.contact.lead": "Vsako e-sporočilo prebere človek, odgovarjamo pa v romunščini in angleščini.",
+  "legal.contact.ways": "Načini za stik z nami",
+  "legal.contact.email": "Pišite nam",
+  "legal.contact.emailMore": "Napišite e-sporočilo",
+  "legal.contact.call": "Pokličite nas",
+  "legal.contact.callFor": "Ko bi se raje pogovorili.",
+  "legal.contact.callMore": "Pokličite",
+  "legal.contact.assistant": "Vprašajte pomočnika",
+  "legal.contact.assistantWhere": "Na strani Pomoč",
+  "legal.contact.assistantFor": "Naš pomočnik UI odgovarja na podlagi strani pomoči in navede svoj vir.",
+  "legal.contact.assistantMore": "Odprite Pomoč",
+  "legal.contact.boxes": "Pišite na pravi naslov",
+  "legal.contact.authorities": "Javni organi",
+  "legal.contact.company": "Družba",
+  "legal.contact.legalNotice": "Preberite impresum"
 }

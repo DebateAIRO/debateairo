@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "在此标签页保存邮件中的导出链接，以便登录和重试。",
   "legal.cookies.exportLinkOutcome.purpose": "记住此标签页应显示哪条下载链接提示。",
   "legal.cookies.exportPending.life": "直到关闭标签页、退出登录、打开新链接、首次成功下载，或得到链接无效或账户不符的结果",
-  "legal.cookies.exportLinkOutcome.life": "直到关闭标签页、退出登录或打开新链接"
+  "legal.cookies.exportLinkOutcome.life": "直到关闭标签页、退出登录或打开新链接",
+  "legal.contact.lead": "每封邮件都由真人阅读，我们用罗马尼亚语和英语回复。",
+  "legal.contact.ways": "联系方式",
+  "legal.contact.email": "给我们发邮件",
+  "legal.contact.emailMore": "写邮件",
+  "legal.contact.call": "给我们打电话",
+  "legal.contact.callFor": "当您更想直接通话时。",
+  "legal.contact.callMore": "拨打电话",
+  "legal.contact.assistant": "询问助理",
+  "legal.contact.assistantWhere": "在帮助页面",
+  "legal.contact.assistantFor": "我们的 AI 助理根据帮助页面作答，并注明来源。",
+  "legal.contact.assistantMore": "打开帮助",
+  "legal.contact.boxes": "请写信至对应地址",
+  "legal.contact.authorities": "公共机关",
+  "legal.contact.company": "公司",
+  "legal.contact.legalNotice": "阅读法律声明"
 }

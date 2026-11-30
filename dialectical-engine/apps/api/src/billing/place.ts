@@ -59,8 +59,17 @@ export type PricingPlace = Readonly<{
 }>;
 
 /**
- * Terms §12: the place the plans list prices for. Three sources in order: the country the visitor chose (the checkout's
- * declared country), else the signed-in account's sign-up country, else the connection's; none known is COUNTRY_NEEDED.
+ * The country the plans list prices for when nothing else names one (owner's decision of 29 November 2026): a visitor
+ * the GeoIP lookup cannot place (a VPN, a Tor exit, an address the country file lacks) sees the seller's own country's
+ * prices on load, in its currency and with its tax, instead of an empty picker. They can still pick their own country,
+ * and the checkout still asks for it before any payment: this only chooses what the pages show first.
+ */
+export const PRICING_DEFAULT_COUNTRY = "RO";
+
+/**
+ * Terms §12: the place the plans list prices for. Four sources in order: the country the visitor chose (the checkout's
+ * declared country), else the signed-in account's sign-up country, else the connection's, else the default country the
+ * route is given; none of them is COUNTRY_NEEDED.
  * In the US and Canada the state's or province's tax comes from the postal code, so a price there waits for one that
  * fits the country's format (the kernel's own check, as the checkout's); elsewhere a postal code is not used.
  */
@@ -68,9 +77,12 @@ export function pricingPlace(input: Readonly<{
   geo: GeoLookup | undefined; ip: string; country: string | undefined;
   /** The signed-in account's sign-up country; null or absent when there is none. */
   accountCountry?: string | null;
+  /** The country priced when no other source names one; null or absent asks for a country instead. */
+  defaultCountry?: string | null;
   postalCode: string | undefined;
 }>): PricingPlace {
-  const country = input.country ?? input.accountCountry ?? connectionCountry({ geo: input.geo, ip: input.ip });
+  const country = input.country ?? input.accountCountry ?? connectionCountry({ geo: input.geo, ip: input.ip })
+    ?? input.defaultCountry ?? null;
   if (country === null) return Object.freeze({ country: null, postalCode: null, status: "COUNTRY_NEEDED" as const });
   if (!PRICED_REGION_COUNTRIES.has(country)) return Object.freeze({ country, postalCode: null, status: "READY" as const });
   if (input.postalCode === undefined) return Object.freeze({ country, postalCode: null, status: "POSTAL_CODE_NEEDED" as const });

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Giữ liên kết xuất dữ liệu trong email ở thẻ này để đăng nhập và thử lại.",
   "legal.cookies.exportLinkOutcome.purpose": "Ghi nhớ thông báo về liên kết tải xuống cần hiển thị trong thẻ này.",
   "legal.cookies.exportPending.life": "Cho đến khi đóng thẻ, đăng xuất, mở liên kết mới, tải xuống thành công lần đầu hoặc nhận kết quả liên kết không hợp lệ hay sai tài khoản",
-  "legal.cookies.exportLinkOutcome.life": "Cho đến khi đóng thẻ, đăng xuất hoặc mở liên kết mới"
+  "legal.cookies.exportLinkOutcome.life": "Cho đến khi đóng thẻ, đăng xuất hoặc mở liên kết mới",
+  "legal.contact.lead": "Mọi email đều do người thật đọc, và chúng tôi trả lời bằng tiếng Romania và tiếng Anh.",
+  "legal.contact.ways": "Các cách liên hệ",
+  "legal.contact.email": "Gửi email cho chúng tôi",
+  "legal.contact.emailMore": "Viết email",
+  "legal.contact.call": "Gọi cho chúng tôi",
+  "legal.contact.callFor": "Khi bạn muốn trao đổi trực tiếp.",
+  "legal.contact.callMore": "Gọi",
+  "legal.contact.assistant": "Hỏi trợ lý",
+  "legal.contact.assistantWhere": "Trên trang Trợ giúp",
+  "legal.contact.assistantFor": "Trợ lý AI của chúng tôi trả lời dựa trên các trang trợ giúp và nêu nguồn.",
+  "legal.contact.assistantMore": "Mở Trợ giúp",
+  "legal.contact.boxes": "Viết đến đúng địa chỉ",
+  "legal.contact.authorities": "Cơ quan công quyền",
+  "legal.contact.company": "Công ty",
+  "legal.contact.legalNotice": "Đọc thông tin pháp lý"
 }

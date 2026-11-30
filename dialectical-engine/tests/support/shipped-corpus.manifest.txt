@@ -529,6 +529,7 @@ apps/ui/app/api/[...path]/route.ts
 apps/ui/app/cancel/page.tsx
 apps/ui/app/checkout/page.tsx
 apps/ui/app/checkout/return/page.tsx
+apps/ui/app/contact/page.tsx
 apps/ui/app/cookies/page.tsx
 apps/ui/app/debate/[id]/DebatePageClient.tsx
 apps/ui/app/debate/[id]/DebatePageGate.tsx

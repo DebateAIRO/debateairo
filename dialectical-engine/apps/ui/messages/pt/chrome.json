@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Fornecedores de modelos",
   "chrome.legal.health": "Privacidade de dados de saúde (EUA)",
   "chrome.footer.label": "Rodapé do sítio Web",
-  "chrome.footer.office": "Sede social: {office}",
-  "chrome.footer.codes": "CUI {cui} · N.º de registo comercial {register}",
-  "chrome.footer.phone": "Telefone:",
-  "chrome.footer.email": "E-mail:",
   "chrome.footer.product": "Produto",
   "chrome.footer.home": "Início",
   "chrome.footer.cookiePreferences": "Cookies que guardamos",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "No total",
   "v4.header.quotaDetails": "A sua quota usada, por período",
   "chrome.lightOrDarkToDark": "Claro ou escuro: mudar para escuro",
-  "chrome.lightOrDarkToLight": "Claro ou escuro: mudar para claro"
+  "chrome.lightOrDarkToLight": "Claro ou escuro: mudar para claro",
+  "chrome.footer.contact": "Contacto"
 }

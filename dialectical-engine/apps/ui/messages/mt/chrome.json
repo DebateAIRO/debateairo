@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Fornituri tal-mudelli",
   "chrome.legal.health": "Privatezza tad-data tas-saħħa fl-Istati Uniti",
   "chrome.footer.label": "Qiegħ is-sit",
-  "chrome.footer.office": "Uffiċċju reġistrat: {office}",
-  "chrome.footer.codes": "CUI {cui} · Nru tar-Reġistru tal-Kummerċ {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "Prodott",
   "chrome.footer.home": "Paġna ewlenija",
   "chrome.footer.cookiePreferences": "Il-cookies li naħżnu",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "B’kollox",
   "v4.header.quotaDetails": "Il-kwota li użajt, skont il-perjodu",
   "chrome.lightOrDarkToDark": "Ċar jew skur: aqleb għal skur",
-  "chrome.lightOrDarkToLight": "Ċar jew skur: aqleb għal ċar"
+  "chrome.lightOrDarkToLight": "Ċar jew skur: aqleb għal ċar",
+  "chrome.footer.contact": "Kuntatt"
 }

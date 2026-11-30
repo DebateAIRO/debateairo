@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Bewahrt den per E-Mail gesendeten Exportlink in diesem Tab für Anmeldung und erneute Versuche auf.",
   "legal.cookies.exportLinkOutcome.purpose": "Merkt sich, welche Meldung zum Downloadlink in diesem Tab angezeigt werden soll.",
   "legal.cookies.exportPending.life": "Bis zum Schließen des Tabs, zur Abmeldung, zu einem neuen Link, zum ersten erfolgreichen Download oder zu einem Ergebnis für einen ungültigen Link oder ein falsches Konto",
-  "legal.cookies.exportLinkOutcome.life": "Bis zum Schließen des Tabs, zur Abmeldung oder zu einem neuen Link"
+  "legal.cookies.exportLinkOutcome.life": "Bis zum Schließen des Tabs, zur Abmeldung oder zu einem neuen Link",
+  "legal.contact.lead": "Jede E-Mail liest ein Mensch, und wir antworten auf Rumänisch und Englisch.",
+  "legal.contact.ways": "So erreichen Sie uns",
+  "legal.contact.email": "Schreiben Sie uns",
+  "legal.contact.emailMore": "E-Mail schreiben",
+  "legal.contact.call": "Rufen Sie uns an",
+  "legal.contact.callFor": "Wenn Sie es lieber im Gespräch klären.",
+  "legal.contact.callMore": "Anrufen",
+  "legal.contact.assistant": "Fragen Sie den Assistenten",
+  "legal.contact.assistantWhere": "Auf der Seite Hilfe",
+  "legal.contact.assistantFor": "Unser KI-Assistent antwortet auf Grundlage der Hilfeseiten und nennt seine Quelle.",
+  "legal.contact.assistantMore": "Hilfe öffnen",
+  "legal.contact.boxes": "Schreiben Sie an die richtige Adresse",
+  "legal.contact.authorities": "Öffentliche Stellen",
+  "legal.contact.company": "Das Unternehmen",
+  "legal.contact.legalNotice": "Impressum lesen"
 }

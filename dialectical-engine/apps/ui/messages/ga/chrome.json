@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Soláthraithe samhlacha",
   "chrome.legal.health": "Príobháideachas sonraí sláinte (SAM)",
   "chrome.footer.label": "Buntásc an tsuímh",
-  "chrome.footer.office": "Oifig chláraithe: {office}",
-  "chrome.footer.codes": "CUI {cui} · Uimhir sa Chlár Trádála {register}",
-  "chrome.footer.phone": "Fón:",
-  "chrome.footer.email": "Ríomhphost:",
   "chrome.footer.product": "Táirge",
   "chrome.footer.home": "Baile",
   "chrome.footer.cookiePreferences": "Na fianáin a stórálaimid",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "San iomlán",
   "v4.header.quotaDetails": "An méid de do chuóta a úsáideadh, de réir tréimhse",
   "chrome.lightOrDarkToDark": "Geal nó dorcha: athraigh go dorcha",
-  "chrome.lightOrDarkToLight": "Geal nó dorcha: athraigh go geal"
+  "chrome.lightOrDarkToLight": "Geal nó dorcha: athraigh go geal",
+  "chrome.footer.contact": "Teagmháil"
 }

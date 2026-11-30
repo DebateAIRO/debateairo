@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Modelleverantörer",
   "chrome.legal.health": "Hälsouppgifter i USA",
   "chrome.footer.label": "Sidfot",
-  "chrome.footer.office": "Säte: {office}",
-  "chrome.footer.codes": "CUI {cui} · Nr i handelsregistret: {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-post:",
   "chrome.footer.product": "Produkt",
   "chrome.footer.home": "Startsida",
   "chrome.footer.cookiePreferences": "Cookies vi sparar",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Totalt",
   "v4.header.quotaDetails": "Din använda kvot, per period",
   "chrome.lightOrDarkToDark": "Ljust eller mörkt: byt till mörkt",
-  "chrome.lightOrDarkToLight": "Ljust eller mörkt: byt till ljust"
+  "chrome.lightOrDarkToLight": "Ljust eller mörkt: byt till ljust",
+  "chrome.footer.contact": "Kontakt"
 }

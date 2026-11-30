@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Säilyttää sähköpostitse lähetetyn vientilinkin tässä välilehdessä kirjautumista ja uutta yritystä varten.",
   "legal.cookies.exportLinkOutcome.purpose": "Muistaa, mikä latauslinkkiä koskeva viesti tässä välilehdessä näytetään.",
   "legal.cookies.exportPending.life": "Kunnes välilehti suljetaan, kirjaudut ulos, avaat uuden linkin, ensimmäinen lataus onnistuu tai linkki todetaan virheelliseksi tai väärän tilin linkiksi",
-  "legal.cookies.exportLinkOutcome.life": "Kunnes välilehti suljetaan, kirjaudut ulos tai avaat uuden linkin"
+  "legal.cookies.exportLinkOutcome.life": "Kunnes välilehti suljetaan, kirjaudut ulos tai avaat uuden linkin",
+  "legal.contact.lead": "Jokaisen sähköpostin lukee ihminen, ja vastaamme romaniaksi ja englanniksi.",
+  "legal.contact.ways": "Yhteydenottotavat",
+  "legal.contact.email": "Lähetä meille sähköpostia",
+  "legal.contact.emailMore": "Kirjoita sähköposti",
+  "legal.contact.call": "Soita meille",
+  "legal.contact.callFor": "Kun haluat mieluummin puhua asiasta.",
+  "legal.contact.callMore": "Soita",
+  "legal.contact.assistant": "Kysy avustajalta",
+  "legal.contact.assistantWhere": "Ohje-sivulla",
+  "legal.contact.assistantFor": "Tekoälyavustajamme vastaa ohjesivujen perusteella ja kertoo lähteensä.",
+  "legal.contact.assistantMore": "Avaa Ohje",
+  "legal.contact.boxes": "Kirjoita oikeaan osoitteeseen",
+  "legal.contact.authorities": "Viranomaiset",
+  "legal.contact.company": "Yritys",
+  "legal.contact.legalNotice": "Lue palveluntarjoajan tiedot"
 }

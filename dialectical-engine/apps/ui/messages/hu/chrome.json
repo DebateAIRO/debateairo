@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Modellszolgáltatók",
   "chrome.legal.health": "Amerikai egészségügyi adatok védelme",
   "chrome.footer.label": "Webhely lábléce",
-  "chrome.footer.office": "Székhely: {office}",
-  "chrome.footer.codes": "CUI {cui} · Cégjegyzékszám: {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-mail:",
   "chrome.footer.product": "Termék",
   "chrome.footer.home": "Kezdőlap",
   "chrome.footer.cookiePreferences": "Az általunk tárolt sütik",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Összesen",
   "v4.header.quotaDetails": "Az Ön felhasznált kerete időszakonként",
   "chrome.lightOrDarkToDark": "Világos vagy sötét: váltás sötétre",
-  "chrome.lightOrDarkToLight": "Világos vagy sötét: váltás világosra"
+  "chrome.lightOrDarkToLight": "Világos vagy sötét: váltás világosra",
+  "chrome.footer.contact": "Kapcsolat"
 }

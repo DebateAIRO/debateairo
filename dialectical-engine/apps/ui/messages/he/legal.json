@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "שומר את קישור הייצוא שנשלח בדוא״ל בלשונית זו לצורך כניסה וניסיון חוזר.",
   "legal.cookies.exportLinkOutcome.purpose": "זוכר איזו הודעה על קישור ההורדה להציג בלשונית זו.",
   "legal.cookies.exportPending.life": "עד לסגירת הלשונית, יציאה מהחשבון, קישור חדש, ההורדה המוצלחת הראשונה או תוצאה של קישור לא תקין או חשבון שגוי",
-  "legal.cookies.exportLinkOutcome.life": "עד לסגירת הלשונית, יציאה מהחשבון או קישור חדש"
+  "legal.cookies.exportLinkOutcome.life": "עד לסגירת הלשונית, יציאה מהחשבון או קישור חדש",
+  "legal.contact.lead": "כל הודעת דוא״ל נקראת בידי אדם, ואנו עונים ברומנית ובאנגלית.",
+  "legal.contact.ways": "דרכים ליצירת קשר",
+  "legal.contact.email": "כתבו לנו",
+  "legal.contact.emailMore": "לכתיבת דוא״ל",
+  "legal.contact.call": "התקשרו אלינו",
+  "legal.contact.callFor": "כשאתם מעדיפים לדבר על זה בשיחה.",
+  "legal.contact.callMore": "להתקשרות",
+  "legal.contact.assistant": "שאלו את המסייע",
+  "legal.contact.assistantWhere": "בדף עזרה",
+  "legal.contact.assistantFor": "מסייע הבינה המלאכותית שלנו עונה על סמך דפי העזרה ומציין את המקור.",
+  "legal.contact.assistantMore": "לדף עזרה",
+  "legal.contact.boxes": "כתבו לכתובת הנכונה",
+  "legal.contact.authorities": "רשויות ציבוריות",
+  "legal.contact.company": "החברה",
+  "legal.contact.legalNotice": "לקריאת ההודעה המשפטית"
 }

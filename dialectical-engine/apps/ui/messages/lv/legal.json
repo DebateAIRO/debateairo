@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Saglabā e-pastā saņemto eksporta saiti šajā cilnē, lai varētu pierakstīties un mēģināt vēlreiz.",
   "legal.cookies.exportLinkOutcome.purpose": "Atceras, kurš lejupielādes saites ziņojums jārāda šajā cilnē.",
   "legal.cookies.exportPending.life": "Līdz cilnes aizvēršanai, izrakstīšanai, jaunai saitei, pirmajai veiksmīgajai lejupielādei vai nederīgas saites vai nepareiza konta rezultātam",
-  "legal.cookies.exportLinkOutcome.life": "Līdz cilnes aizvēršanai, izrakstīšanai vai jaunai saitei"
+  "legal.cookies.exportLinkOutcome.life": "Līdz cilnes aizvēršanai, izrakstīšanai vai jaunai saitei",
+  "legal.contact.lead": "Katru e-pastu lasa cilvēks, un mēs atbildam rumāņu un angļu valodā.",
+  "legal.contact.ways": "Saziņas veidi",
+  "legal.contact.email": "Rakstiet mums",
+  "legal.contact.emailMore": "Rakstīt e-pastu",
+  "legal.contact.call": "Zvaniet mums",
+  "legal.contact.callFor": "Kad vēlaties to pārrunāt sarunā.",
+  "legal.contact.callMore": "Zvanīt",
+  "legal.contact.assistant": "Jautājiet asistentam",
+  "legal.contact.assistantWhere": "Lapā „Palīdzība”",
+  "legal.contact.assistantFor": "Mūsu MI asistents atbild, balstoties uz palīdzības lapām, un norāda savu avotu.",
+  "legal.contact.assistantMore": "Atvērt lapu „Palīdzība”",
+  "legal.contact.boxes": "Rakstiet uz pareizo adresi",
+  "legal.contact.authorities": "Publiskās iestādes",
+  "legal.contact.company": "Uzņēmums",
+  "legal.contact.legalNotice": "Lasīt rekvizītus"
 }

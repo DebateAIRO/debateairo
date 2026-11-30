@@ -1,0 +1,35 @@
+/* The design code of build/app/screens/52-contact.js, copied exactly: the classes of its screen Contact (owner, 29 Nov 2026: the company's facts moved from the footer to this page). */
+.ct-head{display:flex;align-items:center;gap:22px}
+.ct-head .lead{margin-top:8px;max-width:62ch}
+.ct-sec{margin-top:48px}
+.ct-sec > .h-sec{margin-bottom:14px}
+.ct-way{justify-content:space-between;gap:18px;min-height:100%}
+@media (min-width:760px){.ct-cards:not(:has(> :nth-child(3))){grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ct-way .ct-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ct-way .ct-txt{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ct-val{font-family:var(--f-head);font-optical-sizing:auto;font-size:1.125rem;font-weight:600;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
+.ct-way .cardMore{align-self:flex-start}
+.ct-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px;align-items:start;margin-top:48px}
+.ct-grid .ct-sec{margin-top:0}
+.ct-box{display:flex;align-items:center;gap:16px;min-width:0}
+.ct-box .ct-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ct-addr{flex:none;margin-left:auto;font-size:.875rem;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.ct-co{display:flex;flex-direction:column;gap:18px}
+.ct-coHead{display:flex;align-items:center;gap:12px}
+.ct-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 20px;margin:0}
+.ct-facts dt{font-size:.875rem;color:var(--text-2)}
+.ct-facts dd{margin:0;font-size:.875rem;color:var(--ink);overflow-wrap:anywhere}
+.ct-facts dd.ct-name{font-weight:600}
+.ct-more{display:flex;flex-wrap:wrap;gap:8px 24px;padding-top:14px;border-top:1px solid var(--line)}
+.ct-more a{font-size:.875rem;font-weight:500;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.ct-sal{margin-top:28px}
+.ct-sal p + p{margin-top:6px}
+@media (max-width:759px){
+  .ct-head{flex-direction:column;align-items:flex-start;gap:16px}
+  .ct-sec{margin-top:36px}
+  .ct-grid{grid-template-columns:minmax(0,1fr);gap:36px;margin-top:36px}
+  .ct-box{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:start;column-gap:16px;row-gap:6px}
+  .ct-addr{grid-column:2;margin-left:0;justify-self:start}
+  .ct-facts{grid-template-columns:minmax(0,1fr);gap:2px}
+  .ct-facts dd + dt{margin-top:10px}
+}

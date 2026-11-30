@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Uchovává odkaz pro export zaslaný e-mailem na této kartě pro přihlášení a opakovaný pokus.",
   "legal.cookies.exportLinkOutcome.purpose": "Pamatuje si, která zpráva o odkazu ke stažení se má na této kartě zobrazit.",
   "legal.cookies.exportPending.life": "Do zavření karty, odhlášení, otevření nového odkazu, prvního úspěšného stažení nebo výsledku neplatného odkazu či jiného účtu",
-  "legal.cookies.exportLinkOutcome.life": "Do zavření karty, odhlášení nebo otevření nového odkazu"
+  "legal.cookies.exportLinkOutcome.life": "Do zavření karty, odhlášení nebo otevření nového odkazu",
+  "legal.contact.lead": "Každý e-mail čte člověk a odpovídáme rumunsky a anglicky.",
+  "legal.contact.ways": "Způsoby, jak nás kontaktovat",
+  "legal.contact.email": "Napište nám e-mail",
+  "legal.contact.emailMore": "Napsat e-mail",
+  "legal.contact.call": "Zavolejte nám",
+  "legal.contact.callFor": "Když si to chcete raději probrat po telefonu.",
+  "legal.contact.callMore": "Zavolat",
+  "legal.contact.assistant": "Zeptejte se asistenta",
+  "legal.contact.assistantWhere": "Na stránce Nápověda",
+  "legal.contact.assistantFor": "Náš asistent AI odpovídá podle stránek nápovědy a uvádí svůj zdroj.",
+  "legal.contact.assistantMore": "Otevřít stránku Nápověda",
+  "legal.contact.boxes": "Napište na správnou adresu",
+  "legal.contact.authorities": "Orgány veřejné moci",
+  "legal.contact.company": "Společnost",
+  "legal.contact.legalNotice": "Přečtěte si informace o provozovateli"
 }

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Bewaart de per e-mail ontvangen exportlink in dit tabblad om in te loggen en opnieuw te proberen.",
   "legal.cookies.exportLinkOutcome.purpose": "Onthoudt welk bericht over de downloadlink in dit tabblad moet worden getoond.",
   "legal.cookies.exportPending.life": "Tot het tabblad sluit, u zich afmeldt, een nieuwe link opent, de eerste download slaagt of een ongeldige link of verkeerd account wordt vastgesteld",
-  "legal.cookies.exportLinkOutcome.life": "Tot het tabblad sluit, u zich afmeldt of een nieuwe link opent"
+  "legal.cookies.exportLinkOutcome.life": "Tot het tabblad sluit, u zich afmeldt of een nieuwe link opent",
+  "legal.contact.lead": "Elke e-mail wordt door een mens gelezen en wij antwoorden in het Roemeens en het Engels.",
+  "legal.contact.ways": "Manieren om ons te bereiken",
+  "legal.contact.email": "Stuur ons een e-mail",
+  "legal.contact.emailMore": "Schrijf een e-mail",
+  "legal.contact.call": "Bel ons",
+  "legal.contact.callFor": "Als u het liever even doorspreekt.",
+  "legal.contact.callMore": "Bel",
+  "legal.contact.assistant": "Vraag het de assistent",
+  "legal.contact.assistantWhere": "Op de pagina Hulp",
+  "legal.contact.assistantFor": "Onze AI-assistent antwoordt op basis van de hulppagina's en noemt zijn bron.",
+  "legal.contact.assistantMore": "Open Hulp",
+  "legal.contact.boxes": "Schrijf naar het juiste adres",
+  "legal.contact.authorities": "Overheidsinstanties",
+  "legal.contact.company": "Het bedrijf",
+  "legal.contact.legalNotice": "Lees de wettelijke informatie"
 }

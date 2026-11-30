@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Iżomm il-link tal-esportazzjoni mibgħut bl-email f’din it-tab biex tidħol u terġa’ tipprova.",
   "legal.cookies.exportLinkOutcome.purpose": "Jiftakar liema messaġġ dwar il-link tat-tniżżil għandu jintwera f’din it-tab.",
   "legal.cookies.exportPending.life": "Sakemm tingħalaq it-tab, toħroġ, jinfetaħ link ġdid, jirnexxi l-ewwel tniżżil jew jirriżulta link invalidu jew kont ħażin",
-  "legal.cookies.exportLinkOutcome.life": "Sakemm tingħalaq it-tab, toħroġ jew jinfetaħ link ġdid"
+  "legal.cookies.exportLinkOutcome.life": "Sakemm tingħalaq it-tab, toħroġ jew jinfetaħ link ġdid",
+  "legal.contact.lead": "Persuna taqra kull email, u nwieġbu bir-Rumen u bl-Ingliż.",
+  "legal.contact.ways": "Modi kif tikkuntattjana",
+  "legal.contact.email": "Ibgħatilna email",
+  "legal.contact.emailMore": "Ikteb email",
+  "legal.contact.call": "Ċempilna",
+  "legal.contact.callFor": "Meta tippreferi titkellem magħna.",
+  "legal.contact.callMore": "Ċempel",
+  "legal.contact.assistant": "Staqsi lill-assistent",
+  "legal.contact.assistantWhere": "Fil-paġna Għajnuna",
+  "legal.contact.assistantFor": "L-assistent tal-IA tagħna jwieġeb abbażi tal-paġni tal-għajnuna u jsemmi s-sors tiegħu.",
+  "legal.contact.assistantMore": "Iftaħ il-paġna Għajnuna",
+  "legal.contact.boxes": "Ikteb lill-indirizz it-tajjeb",
+  "legal.contact.authorities": "Awtoritajiet pubbliċi",
+  "legal.contact.company": "Il-kumpanija",
+  "legal.contact.legalNotice": "Aqra l-informazzjoni dwar il-kumpanija"
 }

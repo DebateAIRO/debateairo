@@ -47,6 +47,7 @@ export function AgeRefusal({ catalog, focusTitle = false }: Readonly<{
       </div>
       <div className="authFoot">
         <span>{`© ${new Date().getFullYear()} ${COMPANY.legalName}`}</span>
+        <a href="/contact">{t(chrome, "chrome.footer.contact")}</a>
         <a href="/legal">{t(chrome, "chrome.legalPages")}</a>
         <ReportProblemLink />
       </div>

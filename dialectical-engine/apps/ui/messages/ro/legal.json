@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Păstrează în această filă linkul de export primit prin e-mail pentru autentificare și reîncercare.",
   "legal.cookies.exportLinkOutcome.purpose": "Reține ce mesaj despre linkul de descărcare trebuie afișat în această filă.",
   "legal.cookies.exportPending.life": "Până la închiderea filei, deconectare, un link nou, prima descărcare reușită sau un rezultat de link invalid ori cont greșit",
-  "legal.cookies.exportLinkOutcome.life": "Până la închiderea filei, deconectare sau un link nou"
+  "legal.cookies.exportLinkOutcome.life": "Până la închiderea filei, deconectare sau un link nou",
+  "legal.contact.lead": "Fiecare e-mail este citit de o persoană și răspundem în română și în engleză.",
+  "legal.contact.ways": "Modalități de contact",
+  "legal.contact.email": "Scrieți-ne",
+  "legal.contact.emailMore": "Scrieți un e-mail",
+  "legal.contact.call": "Sunați-ne",
+  "legal.contact.callFor": "Când preferați să discutați direct.",
+  "legal.contact.callMore": "Sunați",
+  "legal.contact.assistant": "Întrebați asistentul",
+  "legal.contact.assistantWhere": "Pe pagina Ajutor",
+  "legal.contact.assistantFor": "Asistentul nostru de IA răspunde pe baza paginilor de ajutor și își citează sursa.",
+  "legal.contact.assistantMore": "Deschideți pagina Ajutor",
+  "legal.contact.boxes": "Scrieți la adresa potrivită",
+  "legal.contact.authorities": "Autorități publice",
+  "legal.contact.company": "Societatea",
+  "legal.contact.legalNotice": "Citiți informațiile legale"
 }

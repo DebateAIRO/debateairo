@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Penyedia model",
   "chrome.legal.health": "Privasi data kesehatan AS",
   "chrome.footer.label": "Kaki halaman situs",
-  "chrome.footer.office": "Registered office: {office}",
-  "chrome.footer.codes": "CUI {cui} · Nomor Daftar Perdagangan {register}",
-  "chrome.footer.phone": "Phone:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "Produk",
   "chrome.footer.home": "Beranda",
   "chrome.footer.cookiePreferences": "Kuki yang kami simpan",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Keseluruhan",
   "v4.header.quotaDetails": "Kuota Anda yang terpakai, per periode",
   "chrome.lightOrDarkToDark": "Terang atau gelap: beralih ke gelap",
-  "chrome.lightOrDarkToLight": "Terang atau gelap: beralih ke terang"
+  "chrome.lightOrDarkToLight": "Terang atau gelap: beralih ke terang",
+  "chrome.footer.contact": "Kontak"
 }

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Gemmer eksportlinket fra e-mailen i denne fane til login og nye forsøg.",
   "legal.cookies.exportLinkOutcome.purpose": "Husker, hvilken besked om downloadlinket der skal vises i denne fane.",
   "legal.cookies.exportPending.life": "Indtil fanen lukkes, du logger ud, et nyt link åbnes, den første vellykkede download eller et resultat om ugyldigt link eller forkert konto",
-  "legal.cookies.exportLinkOutcome.life": "Indtil fanen lukkes, du logger ud, eller et nyt link åbnes"
+  "legal.cookies.exportLinkOutcome.life": "Indtil fanen lukkes, du logger ud, eller et nyt link åbnes",
+  "legal.contact.lead": "Et menneske læser hver e-mail, og vi svarer på rumænsk og engelsk.",
+  "legal.contact.ways": "Måder at kontakte os på",
+  "legal.contact.email": "Send os en e-mail",
+  "legal.contact.emailMore": "Skriv en e-mail",
+  "legal.contact.call": "Ring til os",
+  "legal.contact.callFor": "Når du hellere vil tale det igennem.",
+  "legal.contact.callMore": "Ring",
+  "legal.contact.assistant": "Spørg assistenten",
+  "legal.contact.assistantWhere": "På siden Hjælp",
+  "legal.contact.assistantFor": "Vores AI-assistent svarer ud fra hjælpesiderne og angiver sin kilde.",
+  "legal.contact.assistantMore": "Åbn Hjælp",
+  "legal.contact.boxes": "Skriv til den rigtige adresse",
+  "legal.contact.authorities": "Offentlige myndigheder",
+  "legal.contact.company": "Virksomheden",
+  "legal.contact.legalNotice": "Læs de juridiske oplysninger"
 }

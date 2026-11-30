@@ -88,7 +88,6 @@
 .anpcSm img{display:block;height:22px;width:auto}
 .footl .lang{height:30px;padding:0 10px}
 .footl .anpcSm:hover{text-decoration:none}
-.fCo address,.fCo{font-style:normal}
 /* The Help button is fixed in the window's bottom right corner (95-help-widget.css .sw-dock: 24px in, 16px on a phone, a
    56px pill: the mark and the word). At the foot of the page both footers end in that corner (ANPC's badge), so while
    the button shows they keep the corner clear: the last line stops short of it, and on a phone, where the line wraps,

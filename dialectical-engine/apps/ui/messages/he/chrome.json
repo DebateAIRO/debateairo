@@ -54,10 +54,6 @@
   "chrome.legal.providers": "ספקי מודלים",
   "chrome.legal.health": "פרטיות נתוני בריאות בארה״ב",
   "chrome.footer.label": "כותרת תחתונה של האתר",
-  "chrome.footer.office": "משרד רשום: {office}",
-  "chrome.footer.codes": "CUI {cui} · מס׳ במרשם המסחר {register}",
-  "chrome.footer.phone": "טלפון:",
-  "chrome.footer.email": "דוא״ל:",
   "chrome.footer.product": "מוצר",
   "chrome.footer.home": "דף הבית",
   "chrome.footer.cookiePreferences": "העוגיות שאנחנו שומרים",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "בסך הכול",
   "v4.header.quotaDetails": "ניצול המכסה שלכם, לפי תקופה",
   "chrome.lightOrDarkToDark": "בהיר או כהה: מעבר לכהה",
-  "chrome.lightOrDarkToLight": "בהיר או כהה: מעבר לבהיר"
+  "chrome.lightOrDarkToLight": "בהיר או כהה: מעבר לבהיר",
+  "chrome.footer.contact": "יצירת קשר"
 }

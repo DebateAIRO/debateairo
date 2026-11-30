@@ -31,7 +31,9 @@ const ownedFiles = [
   "lib/legal/archive.ts",
   "app/privacy/versions/page.tsx",
   "app/terms/versions/[sha256]/page.tsx",
-  "app/privacy/versions/[sha256]/page.tsx"
+  "app/privacy/versions/[sha256]/page.tsx",
+  // Owner, 29 Nov 2026: the Contact page, which holds the company's facts the footer held.
+  "app/contact/page.tsx"
 ];
 const source = (path) => readFileSync(join(root, path), "utf8");
 const english = JSON.parse(source(`messages/en/${namespace}.json`));
@@ -92,7 +94,10 @@ test("every locale translates the footer and navigation labels", () => {
   // 21 -> 22: the CONSUMER PROTECTION head above ANPC's SAL badge (design 15a/15c).
   // 22 -> 24: the made-in sentence, and the plain form of it a screen reader hears.
   // 24 -> 28: the registered office, the company codes, phone and e-mail, and the delivery link; the town line goes.
-  assert.equal(added.length, 28);
+  // 28 -> 26: the office, codes, phone and e-mail lines move to /contact (owner, 29 Nov 2026); the Contact link and the
+  // wordmark's line come in.
+  // 26 -> 25: the landing page's closing line leaves the footer (owner, 29 Nov 2026: "the footer should be very small").
+  assert.equal(added.length, 25);
   for (const locale of locales.filter((code) => code !== "en")) {
     const chrome = JSON.parse(source(`messages/${locale}/chrome.json`));
     for (const key of added) {

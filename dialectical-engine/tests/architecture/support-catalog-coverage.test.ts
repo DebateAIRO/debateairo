@@ -41,6 +41,7 @@ describe("Support catalog route coverage", () => {
       "/cancel",
       "/checkout",
       "/checkout/return",
+      "/contact",
       "/cookies",
       "/debate/[id]",
       "/enroll-mfa",

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Przechowuje w tej karcie link do eksportu otrzymany e-mailem na czas logowania i ponownej próby.",
   "legal.cookies.exportLinkOutcome.purpose": "Zapamiętuje, który komunikat o linku do pobrania wyświetlić w tej karcie.",
   "legal.cookies.exportPending.life": "Do zamknięcia karty, wylogowania, otwarcia nowego linku, pierwszego udanego pobrania lub wyniku wskazującego nieprawidłowy link albo inne konto",
-  "legal.cookies.exportLinkOutcome.life": "Do zamknięcia karty, wylogowania lub otwarcia nowego linku"
+  "legal.cookies.exportLinkOutcome.life": "Do zamknięcia karty, wylogowania lub otwarcia nowego linku",
+  "legal.contact.lead": "Każdy e-mail czyta człowiek, a odpowiadamy po rumuńsku i po angielsku.",
+  "legal.contact.ways": "Sposoby kontaktu",
+  "legal.contact.email": "Napisz do nas",
+  "legal.contact.emailMore": "Napisz e-mail",
+  "legal.contact.call": "Zadzwoń do nas",
+  "legal.contact.callFor": "Gdy wolisz omówić sprawę w rozmowie.",
+  "legal.contact.callMore": "Zadzwoń",
+  "legal.contact.assistant": "Zapytaj asystenta",
+  "legal.contact.assistantWhere": "Na stronie Pomoc",
+  "legal.contact.assistantFor": "Nasz asystent AI odpowiada na podstawie stron pomocy i podaje źródło.",
+  "legal.contact.assistantMore": "Otwórz Pomoc",
+  "legal.contact.boxes": "Napisz na właściwy adres",
+  "legal.contact.authorities": "Organy publiczne",
+  "legal.contact.company": "Spółka",
+  "legal.contact.legalNotice": "Przeczytaj notę prawną"
 }

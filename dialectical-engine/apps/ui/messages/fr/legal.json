@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Conserve dans cet onglet le lien d’exportation reçu par e-mail pour la connexion et une nouvelle tentative.",
   "legal.cookies.exportLinkOutcome.purpose": "Mémorise le message concernant le lien de téléchargement à afficher dans cet onglet.",
   "legal.cookies.exportPending.life": "Jusqu’à la fermeture de l’onglet, la déconnexion, un nouveau lien, le premier téléchargement réussi ou un résultat de lien invalide ou de mauvais compte",
-  "legal.cookies.exportLinkOutcome.life": "Jusqu’à la fermeture de l’onglet, la déconnexion ou un nouveau lien"
+  "legal.cookies.exportLinkOutcome.life": "Jusqu’à la fermeture de l’onglet, la déconnexion ou un nouveau lien",
+  "legal.contact.lead": "Chaque e-mail est lu par une personne, et nous répondons en roumain et en anglais.",
+  "legal.contact.ways": "Moyens de nous joindre",
+  "legal.contact.email": "Écrivez-nous",
+  "legal.contact.emailMore": "Écrire un e-mail",
+  "legal.contact.call": "Appelez-nous",
+  "legal.contact.callFor": "Quand vous préférez en parler de vive voix.",
+  "legal.contact.callMore": "Appeler",
+  "legal.contact.assistant": "Demandez à l’assistant",
+  "legal.contact.assistantWhere": "Sur la page Aide",
+  "legal.contact.assistantFor": "Notre assistant IA répond à partir des pages d’aide et cite sa source.",
+  "legal.contact.assistantMore": "Ouvrir l’Aide",
+  "legal.contact.boxes": "Écrivez à la bonne adresse",
+  "legal.contact.authorities": "Autorités publiques",
+  "legal.contact.company": "La société",
+  "legal.contact.legalNotice": "Lire les mentions légales"
 }

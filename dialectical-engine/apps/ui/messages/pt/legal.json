@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Guarda neste separador a ligação de exportação recebida por e-mail para iniciar sessão e tentar novamente.",
   "legal.cookies.exportLinkOutcome.purpose": "Memoriza a mensagem da ligação de transferência a apresentar neste separador.",
   "legal.cookies.exportPending.life": "Até fechar o separador, terminar sessão, abrir uma nova ligação, concluir a primeira transferência ou obter um resultado de ligação inválida ou conta errada",
-  "legal.cookies.exportLinkOutcome.life": "Até fechar o separador, terminar sessão ou abrir uma nova ligação"
+  "legal.cookies.exportLinkOutcome.life": "Até fechar o separador, terminar sessão ou abrir uma nova ligação",
+  "legal.contact.lead": "Cada e-mail é lido por uma pessoa e respondemos em romeno e em inglês.",
+  "legal.contact.ways": "Formas de nos contactar",
+  "legal.contact.email": "Escreva-nos",
+  "legal.contact.emailMore": "Escrever um e-mail",
+  "legal.contact.call": "Ligue-nos",
+  "legal.contact.callFor": "Quando prefere tratar o assunto de viva voz.",
+  "legal.contact.callMore": "Ligar",
+  "legal.contact.assistant": "Pergunte ao assistente",
+  "legal.contact.assistantWhere": "Na página Ajuda",
+  "legal.contact.assistantFor": "O nosso assistente de IA responde com base nas páginas de ajuda e cita a sua fonte.",
+  "legal.contact.assistantMore": "Abrir a Ajuda",
+  "legal.contact.boxes": "Escreva para o endereço certo",
+  "legal.contact.authorities": "Autoridades públicas",
+  "legal.contact.company": "A empresa",
+  "legal.contact.legalNotice": "Ler o aviso legal"
 }

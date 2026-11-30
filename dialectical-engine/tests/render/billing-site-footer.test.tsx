@@ -52,7 +52,7 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
 
   // The redesign (build/app/kit.js fullFoot, footLine): both footers reach the seven legal pages through one "Legal" link to
   // /legal, the first of them, whose own menu lists all seven (legal-pages.test.tsx).
-  it("with billing on: links pricing, delivery, cancel and withdraw, and keeps the company block and the legal pages' link", () => {
+  it("with billing on: links pricing, delivery, cancel and withdraw, and keeps the Contact and legal pages' links", () => {
     expect(LEGAL_PAGES[0]!.href).toBe("/legal");
     const root = full(on(false, false));
     expect(hrefs(root)).toEqual(expect.arrayContaining([...BILLING_LINKS, "/legal"]));
@@ -60,6 +60,14 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     expect(root.querySelector('a[href="/terms#legal-section-12"]')?.textContent).toBe("Delivery");
     expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
     expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
+    // Owner, 29 Nov 2026: the company's facts are on /contact, not in the footer; the copyright line still names the company.
+    expect(root.querySelector('a[href="/contact"]')?.textContent).toBe("Contact");
+    // Owner, 29 Nov 2026: the landing page's closing line left the footer as well.
+    expect(root.querySelector(".fSay")).toBeNull();
+    expect(root.querySelector("address, .fCo, a[href^='tel:']")).toBeNull();
+    for (const fact of [COMPANY.registeredOffice, COMPANY.cui, COMPANY.tradeRegisterNo, COMPANY.phone, COMPANY.emails.privacy]) {
+      expect(root.textContent, fact).not.toContain(fact);
+    }
     expect(root.textContent).toContain(COMPANY.legalName);
     // Delivery, cancel and withdraw are consumer information: the LEGAL column, after the legal pages' link, in that order,
     // and cookie preferences closes it.
@@ -95,9 +103,13 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     expect([...full(on(true, false)).querySelectorAll(".marks img")].map((image) => image.getAttribute("src"))).toEqual(["/payment-marks/visa.svg"]);
     const both = full(on(true, true));
     expect([...both.querySelectorAll(".marks img")].map((image) => image.getAttribute("alt"))).toEqual(["Visa", "Mastercard"]);
-    // Each mark file in the design's placeholder box, under the group's head (kit.fullFoot: "Cards we accept").
+    // Each mark file in the design's placeholder box, under the group's head (kit.fullFoot: "Cards we accept"), which a
+    // screen reader reads and the small footer does not draw (owner, 29 Nov 2026).
     expect([...both.querySelectorAll(".marks > .ph > img")]).toHaveLength(2);
-    expect(both.querySelector(".fTrust .fGroup .fLbl")?.textContent).toBe("Cards we accept");
+    expect(both.querySelector(".fTrust .fGroup .fLbl.sr")?.textContent).toBe("Cards we accept");
+    // With no mark to show, the band has no part for them: no head naming absent cards, no gap before ANPC's badge.
+    const none = full(on(false, false));
+    expect([...none.querySelectorAll(".fTrust > .fGroup")].map((part) => part.textContent)).toEqual(["Consumer protection"]);
     expect(both.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Cards we accept");
   });
 
@@ -121,16 +133,16 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     }
   });
 
-  it("leaves the one-line footer to the legal pages' link, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
+  it("leaves the one-line footer to the Contact and legal pages' links, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
     for (const root of [line(), line(null), line({ billingOn: false })]) {
-      expect(pageHrefs(root)).toEqual(["/legal", "https://reclamatiisal.anpc.ro/"]);
+      expect(pageHrefs(root)).toEqual(["/contact", "/legal", "https://reclamatiisal.anpc.ro/"]);
       expect(reportHrefs(root)).toHaveLength(1);
     }
   });
 
   it("adds cancel and withdraw to the one-line footer while billing is on, after the legal links; never delivery, a mark or the logo", () => {
     const root = line({ billingOn: true });
-    expect(pageHrefs(root)).toEqual(["/legal", "/cancel", "/withdraw", "https://reclamatiisal.anpc.ro/"]);
+    expect(pageHrefs(root)).toEqual(["/contact", "/legal", "/cancel", "/withdraw", "https://reclamatiisal.anpc.ro/"]);
     // The report link (a mail to the support address) follows the page links.
     expect(reportHrefs(root)).toHaveLength(1);
     expect(hrefs(root).indexOf(reportHrefs(root)[0]!)).toBe(hrefs(root).indexOf("/withdraw") + 1);

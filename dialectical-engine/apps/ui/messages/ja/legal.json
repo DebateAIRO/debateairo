@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "メールで届いたエクスポートリンクを、ログインや再試行のためにこのタブに保持します。",
   "legal.cookies.exportLinkOutcome.purpose": "このタブに表示するダウンロードリンクのメッセージを記憶します。",
   "legal.cookies.exportPending.life": "タブを閉じる、ログアウトする、新しいリンクを開く、最初のダウンロードが成功する、または無効なリンクか別のアカウントという結果になるまで",
-  "legal.cookies.exportLinkOutcome.life": "タブを閉じる、ログアウトする、または新しいリンクを開くまで"
+  "legal.cookies.exportLinkOutcome.life": "タブを閉じる、ログアウトする、または新しいリンクを開くまで",
+  "legal.contact.lead": "すべてのメールに担当者が目を通し、ルーマニア語と英語で返信します。",
+  "legal.contact.ways": "お問い合わせ方法",
+  "legal.contact.email": "メールでのお問い合わせ",
+  "legal.contact.emailMore": "メールを書く",
+  "legal.contact.call": "電話でのお問い合わせ",
+  "legal.contact.callFor": "直接話して相談したいときに。",
+  "legal.contact.callMore": "電話する",
+  "legal.contact.assistant": "アシスタントに聞く",
+  "legal.contact.assistantWhere": "ヘルプページで",
+  "legal.contact.assistantFor": "当社のAIアシスタントがヘルプページの内容に基づいて回答し、情報源を示します。",
+  "legal.contact.assistantMore": "ヘルプを開く",
+  "legal.contact.boxes": "用件に合った宛先へご連絡ください",
+  "legal.contact.authorities": "公的機関",
+  "legal.contact.company": "運営会社",
+  "legal.contact.legalNotice": "特定商取引法に基づく表記を読む"
 }

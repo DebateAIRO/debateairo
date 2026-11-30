@@ -462,31 +462,24 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .cFree{margin:16px 0 0;font-size:.875rem;line-height:1.45;color:var(--muted)}
 .de .notice .inr p{max-width:none}
 
-/* ---------- footer: the name and the company behind it, seven links, the marks a shop has to show, one closing line ---------- */
-.de .foot{background:var(--surface);border-top:1px solid var(--line);padding:72px 0 28px;line-height:1.5;color:var(--text-2)}
-.de .fTop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:40px 96px;align-items:start}
-.de .fWord{display:inline-block;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink);text-decoration:none}
+/* ---------- footer (owner, 29 Nov 2026: very small): the marks a shop has to show on the left, the links on the right, the copyright line under them ---------- */
+.de .foot{background:var(--surface);border-top:1px solid var(--line);padding:24px 0 20px;line-height:1.5;color:var(--text-2)}
+.de .fTop{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px 32px}
 /* who runs the shop: the name, the office, the two registry numbers, how to reach us */
-.de .fCo{display:flex;flex-direction:column;gap:4px;margin:18px 0 0;max-width:56ch;font-size:.875rem;font-style:normal;line-height:1.5;color:var(--text-2)}
-.de .fCo p{margin:0}
-.de .fName{font-weight:600;color:var(--ink)}
-.de .fPair{display:flex;flex-wrap:wrap;gap:0 24px}
-.de .fCo a{color:var(--text-2);text-decoration:underline;text-underline-offset:3px}
-.de .fNav{display:grid;grid-template-columns:repeat(2,auto);gap:12px 72px;padding-top:8px}
-.de .fList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.de .fNav{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-left:auto}
+.de .fList{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 16px;font-size:.8125rem;line-height:1.5}
 .de .fList a,.de .fLink{color:var(--ink);font-weight:500;text-decoration:none}
 .de .fLink{padding:0;border:0;background:none;font:inherit;font-weight:500;text-align:left;cursor:pointer}
 .de .fList a:hover,.de .fLink:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
-/* the marks NETOPIA's shop approval asks for and ANPC's badge, in one tray like the one the plans sit in */
-.de .fTrust{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px 40px;margin-top:56px;padding:16px 16px 16px 24px;border:1px solid var(--line);border-radius:20px;background:var(--bg)}
-.de .fGroup{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}
-.de .fLbl{font-size:.875rem;line-height:1.45;color:var(--muted)}
+/* the marks NETOPIA's shop approval asks for and ANPC's badge, left of the links; their names are the groups' labels */
+.de .fTrust{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px}
+.de .fGroup{display:flex;align-items:center}
 .de .marks{display:flex;flex-wrap:wrap;gap:8px}
 /* a stand-in for artwork we do not redraw here: the real marks are already in the app */
 .de .ph{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);font-size:.875rem;font-weight:600;line-height:1.2;color:var(--ink);white-space:nowrap}
 .de .ph.anpc{width:250px;height:50px;max-width:100%}
-.de .footLine{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;margin-top:24px;font-size:.875rem}
-.de .footMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 24px}
+.de .footLine{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 24px;margin-top:16px;font-size:.75rem}
+.de .footMeta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px}
 .de .footMeta a{color:var(--text-2);text-decoration:underline;text-underline-offset:3px}
 .de .madeIn{display:inline-flex;align-items:center;gap:6px}
 .de .madeIn .heart{width:14px;height:14px;color:var(--con)}
@@ -500,8 +493,6 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 @media (max-width:1099px){
   .de .pStage{gap:20px 40px}
   .de .pFree{grid-template-columns:minmax(0,220px) minmax(0,1fr) auto;gap:16px 28px}
-  .de .fTop{gap:40px 56px}
-  .de .fNav{gap:12px 40px}
 }
 @media (max-width:999px){
   .de .hideM{display:none}
@@ -541,15 +532,12 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   .de .pFree .btn2{justify-self:start}
   .de .closing{padding:88px 0 96px}
   .de .cTitle{font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
-  .de .foot{padding-top:48px}
-  /* owner, 28 Nov 2026: only a phone stacks the footer's link columns under the company block */
-  .de .fTop{grid-template-columns:minmax(0,1fr)}
-  .de .fNav{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;padding-top:0;justify-content:start}
-  .de .fList{gap:0}
-  .de .fList a,.de .fLink{display:inline-block;padding:11px 0}
-  .de .fTrust{margin-top:32px;padding:16px;border-radius:18px}
-  .de .fGroup{width:100%}
-  .de .fLbl{width:100%}
+  .de .foot{padding:20px 0 16px}
+  /* owner, 29 Nov 2026: a phone stacks the badge over the links, each link a 44px row to tap */
+  .de .fTop{flex-direction:column;align-items:flex-start;gap:8px}
+  .de .fNav{align-items:flex-start;gap:0;margin-left:0}
+  .de .fList{justify-content:flex-start;gap:0 20px}
+  .de .fList a,.de .fLink{display:inline-flex;align-items:center;min-height:44px}
 }
 @media (max-width:379px){
   .de .beta{display:none}

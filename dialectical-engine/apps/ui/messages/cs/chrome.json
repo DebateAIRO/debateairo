@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Poskytovatelé modelů",
   "chrome.legal.health": "Ochrana údajů o zdraví v USA",
   "chrome.footer.label": "Zápatí webu",
-  "chrome.footer.office": "Sídlo: {office}",
-  "chrome.footer.codes": "CUI {cui} · Č. obchodního rejstříku {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-mail:",
   "chrome.footer.product": "Produkt",
   "chrome.footer.home": "Domů",
   "chrome.footer.cookiePreferences": "Soubory cookie, které ukládáme",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Celkem",
   "v4.header.quotaDetails": "Využití vaší kvóty podle období",
   "chrome.lightOrDarkToDark": "Světlý nebo tmavý režim: přepnout na tmavý",
-  "chrome.lightOrDarkToLight": "Světlý nebo tmavý režim: přepnout na světlý"
+  "chrome.lightOrDarkToLight": "Světlý nebo tmavý režim: přepnout na světlý",
+  "chrome.footer.contact": "Kontakt"
 }
