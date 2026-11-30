@@ -700,6 +700,7 @@ apps/ui/components/billing/ChargeOutcome.tsx
 apps/ui/components/billing/ChargeStatusPoller.tsx
 apps/ui/components/billing/CheckoutFlow.tsx
 apps/ui/components/billing/LegalAcceptGate.tsx
+apps/ui/components/billing/PlanComparison.tsx
 apps/ui/components/billing/PricingCards.tsx
 apps/ui/components/billing/PricingPlaceForm.tsx
 apps/ui/components/billing/ResetSentence.tsx
@@ -805,6 +806,7 @@ apps/ui/components/v4/V4MapUndoNote.tsx
 apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4Outline.tsx
+apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
 apps/ui/components/v4/V4PendingMap.tsx
@@ -863,6 +865,7 @@ apps/ui/lib/billing/format.ts
 apps/ui/lib/billing/formatReset.ts
 apps/ui/lib/billing/fundingFailure.ts
 apps/ui/lib/billing/paymentMarks.ts
+apps/ui/lib/billing/planWork.ts
 apps/ui/lib/billing/plans.ts
 apps/ui/lib/billing/room.ts
 apps/ui/lib/billing/roomCatalog.ts

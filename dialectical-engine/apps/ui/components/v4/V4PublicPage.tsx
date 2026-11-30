@@ -23,7 +23,8 @@ import { V4MapTree, type MapPiecesProps } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold } from "./V4Calls";
-import { pathCallCounts } from "@/lib/v4/runCalls";
+import { V4PaidPlanBand } from "./V4PaidPlanBand";
+import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 
 /*
  * Owner's screen review, 3 Nov 2026 (public-d1 A, with the chat answers and Round 2): the public page, answer first. A stranger reads, in this order:
@@ -76,6 +77,8 @@ type V4PublicPageProps = Readonly<{
    * answer and "Read" on each side's strongest point, which open the review's local panels. A stranger's page never has them.
    */
   reviewDoors?: Readonly<{ onDetails: () => void; onRead: (nodeId: string) => void }>;
+  /** The plans page's address while paid plans are sold: a debate that looked nothing up on the web then says what a paid plan adds. */
+  plansHref?: string;
 }>;
 
 /** A text the AIs wrote as paragraphs (a blank line between them), each paragraph once, empty ones left out. */
@@ -678,6 +681,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   if (showMap) return <PublicMapView map={map} catalog={catalog} locale={locale} onBack={closeMap} focusBack={openedByButton.current} />;
 
   const hasSides = forSide !== null || againstSide !== null;
+  const paidBandCalls = props.plansHref === undefined ? null : callsWithoutWeb(debate.calls, map.paths.flatMap((path) => path.points));
   // The design (18-public-help.js): under the two sides the slab lists the starred open question first, also when it hangs
   // under a path ("Still argued", "A good place to start"), then the question's own; the map's root panel does the same
   // (rootPanelOpen, map-f14). The path's card still lists it under "Where to dig from here".
@@ -738,6 +742,10 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
           </div>
         </Section>
       ) : null}
+
+      {paidBandCalls === null || props.plansHref === undefined ? null : (
+        <V4PaidPlanBand calls={paidBandCalls} plansHref={props.plansHref} catalog={catalog} locale={locale} />
+      )}
 
       <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} />
 

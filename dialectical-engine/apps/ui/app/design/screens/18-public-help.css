@@ -33,6 +33,14 @@
 .pd-secH{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 /* a path: a living card. Its whole face is the button that opens it; its round mark points down, and up once open */
 .pd-paths{display:flex;flex-direction:column;gap:12px}
+/* under a debate that looked nothing up on the web: what a paid plan adds to the same question. White marks are the
+   debate's own AI calls, blue ones what a paid debate makes besides. */
+.pd-paid{display:grid;gap:14px;justify-items:start;padding:24px 28px;border-radius:20px;background:var(--slab);color:var(--slab-ink)}
+.pd-paid h2{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.5rem;line-height:1.2;letter-spacing:-.01em;color:var(--slab-ink)}
+.pd-paid p{max-width:62ch;color:var(--slab-2)}
+.pd-paidMarks{display:flex;flex-wrap:wrap;gap:4px}
+.pd-paidMarks i{width:8px;height:8px;border-radius:2px;background:var(--slab-ink)}
+.pd-paidMarks i.more{background:#7C9DFF}
 .pd-path{flex-direction:row;align-items:center;gap:10px 20px}
 .pd-path > h3{flex:1 1 0;min-width:0}
 .card button.pd-pathH{position:static;display:block;width:100%;padding:0;border:0;background:none;text-align:left;color:inherit}
