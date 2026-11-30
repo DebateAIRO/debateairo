@@ -1131,9 +1131,9 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
    * names a root-owned JSON file holding the plan member `check-thinking-levels --print-line-up` prints, or the bare line-up;
    * `--answer-seats` is one JSON object. Both on `plan` only; publish carries the plan's values unchanged.
    */
-  const LINE_UP = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash'],
-    premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'XiaomiMiMo/MiMo-V2.6-Pro', 'Qwen/Qwen3.8-Flash', 'claude-haiku-5-5'],
-    thinking_levels: JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) };
+  const LINE_UP = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'],
+    premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'XiaomiMiMo/MiMo-V2.6-Pro', 'Qwen/Qwen3.8-Flash', 'claude-haiku-5-5'],
+    thinking_levels: JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) };
   const SEATS = { writer: 'preview:claude-haiku-5-5', checker: 'preview:fixture-b' };
 
   it('plan --line-up <file> and --answer-seats: the plan carries both, publish carries them on, and none is the default', async () => {
@@ -1190,7 +1190,7 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     // Ruling R27b: one AI must not check its own answer.
     ['the writer as its own checker', ['--answer-seats', JSON.stringify({ writer: SEATS.writer, checker: SEATS.writer })]],
     // Ruling R28 (final fix wave F3): nor the storyteller its own story (storyteller ?? writer vs storyChecker ?? checker).
-    ['the storyteller as its own story checker', ['--answer-seats', JSON.stringify({ ...SEATS, storyteller: 'preview:deepseek-v4-1-flash', storyChecker: 'preview:deepseek-v4-1-flash' })]],
+    ['the storyteller as its own story checker', ['--answer-seats', JSON.stringify({ ...SEATS, storyteller: 'preview:deepseek-v4-1-flash-1017', storyChecker: 'preview:deepseek-v4-1-flash-1017' })]],
     ['a storyteller seated on the checker', ['--answer-seats', JSON.stringify({ ...SEATS, storyteller: SEATS.checker })]],
     // One way to set the checker.
     ['beside --checker', ['--answer-seats', JSON.stringify(SEATS), '--checker', 'glm']],

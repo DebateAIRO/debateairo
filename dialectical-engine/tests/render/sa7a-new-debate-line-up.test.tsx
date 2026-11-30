@@ -42,7 +42,7 @@ const catalogue = (namespace: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(MESSAGES, "en", `${namespace}.json`), "utf8")) as Record<string, string>;
 const en = catalogue("newDebate");
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";

@@ -22,6 +22,8 @@ import {
   type ReadingLevel,
   type PurposeLines
 } from "@debateai/contract";
+import { PublicRunCallsSchema, type PublicRunCalls } from "@debateai/contract";
+import { readRunCallRows, runCallsOf } from "@debateai/serve";
 import {
   hashToken,
   PublicationCipher,
@@ -342,6 +344,29 @@ export async function readPublishableMapView(
   }
 }
 
+/**
+ * Each path's AI calls for the public snapshot: counts only, read under the owner's own check (runCallsOf, packages/serve). A
+ * debate with no path's calls, or a read that fails, publishes none, with one content-free journal line for a failure.
+ */
+async function readPublishableCalls(
+  repository: PostgresPublicationRepository,
+  input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+): Promise<PublicRunCalls | null> {
+  try {
+    const rows = await repository.readOwnRun(input.runId, input.owner.userId, input.owner.ownerRef, (executor) => readRunCallRows(executor, input.runId));
+    if (rows === null) return null;
+    const calls = runCallsOf({ runRef: input.runId, tries: rows.tries, pathOfNode: (nodeId) => rows.rootPlaceOf.get(nodeId) ?? null });
+    return calls.paths.length === 0 ? null : PublicRunCallsSchema.parse({ paths: calls.paths });
+  } catch (error) {
+    console.error(JSON.stringify(Object.freeze({
+      event: "api.publication.calls_not_published",
+      requestId: input.source.requestId,
+      diagnostic: storyReadDiagnostic(error)
+    })));
+    return null;
+  }
+}
+
 export type PublicDebateBody = Omit<PublicDebate, "public_ref" | "author_pseudonym" | "published_at">;
 
 /** The same owner-scoped body is used for a published copy and a staff review snapshot. */
@@ -357,6 +382,7 @@ export async function buildPublicDebateBody(input: Readonly<{
   const floor = await readPublishableFloor(input.readers.repository, input);
   const mapView = await readPublishableMapView(input.readers.mapViews, input);
   const readingLevel = await readPublishableReadingLevel(input.readers.repository, input);
+  const calls = input.answer.branches === undefined ? null : await readPublishableCalls(input.readers.repository, input);
   return PublicDebateSchema.omit({ public_ref: true, author_pseudonym: true, published_at: true }).parse({
     question: input.answer.question_line,
     answer: {
@@ -382,7 +408,9 @@ export async function buildPublicDebateBody(input: Readonly<{
     // node id (publicBranchesOf). An R22 answer has no paths, so its snapshot keeps its bytes.
     ...(input.answer.branches === undefined ? {} : { branches: publicBranchesOf(input.answer.branches) }),
     // V4 start step, Task 75d: the level the debate was asked at, last; none for a debate asked without one.
-    ...(readingLevel === null ? {} : { reading_level: readingLevel })
+    ...(readingLevel === null ? {} : { reading_level: readingLevel }),
+    // Each path's AI calls (contract run-calls.ts), counts only, on a path debate; last, and none when they cannot be read.
+    ...(calls === null ? {} : { calls })
   });
 }
 

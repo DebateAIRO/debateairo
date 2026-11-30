@@ -291,7 +291,7 @@ class GateUnitTests(unittest.TestCase):
     def test_the_first_debate_config_is_all_five_and_matches_the_reviewed_ui_flag(self):
         readme = README.read_text()
         api = json.loads(re.search(r"`(\{\"deployment\":\"v3-preview\"[^`]*)`", readme).group(1))
-        five = ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'XiaomiMiMo/MiMo-V2.6-Pro',
+        five = ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'XiaomiMiMo/MiMo-V2.6-Pro',
                 'Qwen/Qwen3.8-Flash', 'claude-haiku-5-5']
         self.assertEqual((api['free_model_ids'], api['premium_model_ids']), (five, five))
         self.assertEqual((api['budget_socket'], api['anthropic_budget_socket']),

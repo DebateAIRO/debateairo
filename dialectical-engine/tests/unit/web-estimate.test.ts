@@ -55,7 +55,7 @@ const DEEPSEEK = price(200_000, 600_000);
 /** The hosted site's priced targets at R22 (the leaner line-up: GLM, DeepSeek, Qwen, Haiku). */
 const SITE_PRICES = new Map<string, ProviderTargetPrice>([
   ["preview:fixture-a", price(150_000, 500_000)],
-  ["preview:deepseek-v4-1-flash", DEEPSEEK],
+  ["preview:deepseek-v4-1-flash-1017", DEEPSEEK],
   ["preview:qwen-3-8-flash", price(113_000, 382_000)],
   ["preview:claude-haiku-5-5", price(100_000, 500_000)]
 ]);
@@ -321,8 +321,8 @@ describe("W2-2 · the hosted room's estimate of a web debate", () => {
 
 describe("W2-2 · the preview's gate check counts the web calls on their own gates", () => {
   const GLM = "zai-org/GLM-5.3-Flash";
-  const DS = "deepseek-ai/DeepSeek-V4.1-Flash";
-  const PANEL = Object.freeze([{ provider_ref: "preview:fixture-a", model_id: GLM }, { provider_ref: "preview:deepseek-v4-1-flash", model_id: DS }]);
+  const DS = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+  const PANEL = Object.freeze([{ provider_ref: "preview:fixture-a", model_id: GLM }, { provider_ref: "preview:deepseek-v4-1-flash-1017", model_id: DS }]);
   const OUTPUT = Object.freeze({ debate: 8192, storyteller: 32_768, storytellerRetry: 65_536, storyChecker: 8192 });
   const SETTINGS = { roleModels: Object.freeze({ answerWriter: GLM, answerChecker: GLM, storyteller: GLM, storyChecker: GLM }),
     roleProviderRefs: ["preview:fixture-a", "preview:fixture-b"], storyRounds: 2, callOutputTokens: OUTPUT, maxCooldownHoldsPerRun: 2 };
@@ -390,7 +390,7 @@ describe("Task 91k · two more reader-1 calls per pack in the estimate", () => {
 
   it("the preview's Anthropic share for 5 Quick paths rises by exactly those 10 calls with the 15% margin; DeepInfra's does not move", () => {
     const GLM = "zai-org/GLM-5.3-Flash";
-    const DS = "deepseek-ai/DeepSeek-V4.1-Flash";
+    const DS = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
     const rows = [previewModelRow(GLM)!, previewModelRow(DS)!];
     const now = previewWebGateShares(webSitesOf({ kind: "START", depth: "QUICK", paths: 5 }), rows);
     const then = previewWebGateShares(before({ kind: "START", depth: "QUICK", paths: 5 }), rows);
@@ -404,7 +404,7 @@ describe("Task 91k · two more reader-1 calls per pack in the estimate", () => {
 
   it("a debate already started is held at its own receipt's reserve, one started now at the new one", () => {
     const PANEL = Object.freeze([{ provider_ref: "preview:fixture-a", model_id: "zai-org/GLM-5.3-Flash" },
-      { provider_ref: "preview:deepseek-v4-1-flash", model_id: "deepseek-ai/DeepSeek-V4.1-Flash" }]);
+      { provider_ref: "preview:deepseek-v4-1-flash-1017", model_id: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }]);
     const SETTINGS = { roleModels: Object.freeze({ answerWriter: "zai-org/GLM-5.3-Flash", answerChecker: "zai-org/GLM-5.3-Flash",
       storyteller: "zai-org/GLM-5.3-Flash", storyChecker: "zai-org/GLM-5.3-Flash" }), roleProviderRefs: ["preview:fixture-a", "preview:fixture-b"],
     storyRounds: 2, callOutputTokens: Object.freeze({ debate: 8192, storyteller: 32_768, storytellerRetry: 65_536, storyChecker: 8192 }), maxCooldownHoldsPerRun: 2 };

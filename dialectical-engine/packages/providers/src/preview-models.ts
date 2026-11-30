@@ -3,8 +3,10 @@
  *
  * Plain words: the preview may call exactly these models, each at its own list price, with its
  * own largest answer size ("output bound"), its own reviewed thinking-level menu and its own
- * JSON-answer switch. Every prompt token is charged at the full input price, cached or not (the
- * cheaper cached-input price some vendors list is never used, so a reservation never undercounts).
+ * JSON-answer switch. Reservations and the gates count every prompt token at the full input price,
+ * cached or not (the cheaper cached-input price some vendors list is never used, so a reservation
+ * never undercounts). A person's settled charge is the vendor's own cost figure where the reply
+ * states one, never above the list price (`previewTargetChargePrice`).
  * The root gate holds the same table in Python; a parity test reads
  * tests/unit/fixtures/preview-model-rows.json so the two copies cannot drift. Changing a row is a
  * reviewed code change on both sides, never a configuration edit.
@@ -165,6 +167,14 @@ export type PreviewModelRow = Readonly<{
    * tests/unit/partner-served-line-up.test.ts pins the set of marked models.
    */
   notServedToUs?: true;
+  /**
+   * Present on a row whose model a newer row of the same provider and maker replaces (DeepSeek-V4.1-Flash, replaced by
+   * its "-1017" build). No new settings version may seat it (`previewModelSeatable`); the row, its reference and its
+   * price parity stay, so a version sealed before the newer row existed is still read, a debate admitted on it finishes,
+   * and the records already made keep their model row. The gate keeps the row too, for those debates' calls. App only,
+   * like `partnerServed`. tests/unit/partner-served-line-up.test.ts pins the set of marked models.
+   */
+  replaced?: true;
 }>;
 
 /** The DeepInfra connection's base URL and window, shared by every DeepInfra row. */
@@ -242,6 +252,7 @@ type RowInput = Readonly<{
   cacheWriteInputUsdPerM?: string;
   partnerServed?: true;
   notServedToUs?: true;
+  replaced?: true;
 }>;
 const PROVIDER_CONNECTIONS = Object.freeze({
   deepinfra: Object.freeze({ provider: "deepinfra", baseUrl: PREVIEW_DEEPINFRA_BASE_URL,
@@ -337,7 +348,15 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
       effortsByStrength: ["high", "low"], jsonObject: true }),
     // Thinking levels (spec 2026-10-12 §2): DeepSeek documents none, low, high and max ("medium" is treated as high).
     // L26: DeepInfra's max_output_tokens 131,072 (…/deepseek-ai/DeepSeek-V4.1-Flash, read 2026-10-15); a fast storyteller asks it all.
+    // Replaced by its "-1017" build below: no new settings version may seat it (`replaced`).
     row("deepinfra", { model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek", inputUsdPerM: "0.20", outputUsdPerM: "0.60",
+      outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: 128 * 1024, finalWriterOutputBound: 128 * 1024, efforts: ["high", "low", "none"],
+      effortsByStrength: ["high", "low", "none"], jsonObject: false, replaced: true }),
+    // DeepInfra's newer build of DeepSeek-V4.1-Flash: the same maker, list prices, thinking levels (none to max; DeepInfra
+    // offers the reasoning_effort menu), JSON mode and 1,048,576-token window, not partner-served, zero data retention
+    // (…/deepseek-ai/DeepSeek-V4.1-Flash-1017, read 2026-11-30). L26: its max_output_tokens is 393,216; the answer bounds
+    // stay the older row's 131,072, so a fast storyteller asks that.
+    row("deepinfra", { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek", inputUsdPerM: "0.20", outputUsdPerM: "0.60",
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: 128 * 1024, finalWriterOutputBound: 128 * 1024, efforts: ["high", "low", "none"],
       effortsByStrength: ["high", "low", "none"], jsonObject: false }),
     // Owner approval 2026-10-12: in a live practice run MiMo closed Romanian quotation marks („…) with a straight double
@@ -450,7 +469,8 @@ function microsPerMillion(usdPerM: string): number {
 /**
  * F4: the real prices the quota charges a reviewed row's calls at (the shape of `@debateai/budget`'s
  * `ProviderTargetPrice.vendorPrices`, structurally: this file imports nothing), or undefined for a row whose vendor
- * bills every prompt token alike (DeepInfra: its cached tokens are charged at the full input price, never less).
+ * states no cache prices of its own here (DeepInfra and NanoGPT state each call's cost instead,
+ * `PREVIEW_REPORTED_COST_MEMBER`).
  */
 export function previewVendorPrices(row: PreviewModelRow): Readonly<{
   lower: Readonly<{ cacheWriteMicrosPerMillionTokens: number; cacheWriteOneHourMicrosPerMillionTokens: number; cacheReadMicrosPerMillionTokens: number }>;
@@ -480,8 +500,9 @@ export function previewVendorPrices(row: PreviewModelRow): Readonly<{
 
 /**
  * F4: the price a target's calls are CHARGED at — its declared price, plus the vendor's real prices of its reviewed row
- * (`previewVendorPrices`) when that vendor bills the cache and the prompt's size (Anthropic). The runner and the
- * practice runner both build their money seams' price with it, so the two cannot drift.
+ * (`previewVendorPrices`) when that vendor bills the cache and the prompt's size (Anthropic), and where its replies state
+ * the call's own cost (`PREVIEW_REPORTED_COST_MEMBER`) when they do. The runner and the practice runner both build their
+ * money seams' price with it, so the two cannot drift.
  *
  * With or without the preview's gate: the vendor's bill does not depend on the gate, and the wire marks the instruction
  * part on every Anthropic call (anthropicCacheableSystem), so a hosted target with no gate has cache writes and reads
@@ -491,12 +512,31 @@ export function previewTargetChargePrice<P extends Readonly<{ inputMicrosPerMill
   _previewOn: boolean,
   target: Readonly<{ baseUrl: string; model: string }>,
   price: P | null
-): (P & Readonly<{ vendorPrices?: NonNullable<ReturnType<typeof previewVendorPrices>> }>) | null {
+): (P & Readonly<{ vendorPrices?: NonNullable<ReturnType<typeof previewVendorPrices>>; reportedCostMember?: PreviewReportedCostMember }>) | null {
   if (price === null) return price;
   const reviewed = previewModelRowForEndpoint(target.baseUrl, target.model);
   const vendorPrices = reviewed === undefined ? undefined : previewVendorPrices(reviewed);
-  return vendorPrices === undefined ? price : Object.freeze({ ...price, vendorPrices });
+  const reportedCostMember = reviewed === undefined ? undefined : PREVIEW_REPORTED_COST_MEMBER[reviewed.provider];
+  if (vendorPrices === undefined && reportedCostMember === undefined) return price;
+  return Object.freeze({ ...price, ...(vendorPrices === undefined ? {} : { vendorPrices }),
+    ...(reportedCostMember === undefined ? {} : { reportedCostMember }) });
 }
+
+/** The `usage` member in which a vendor's reply states what it billed for the call, in US dollars. */
+export type PreviewReportedCostMember = "estimated_cost" | "cost";
+
+/**
+ * Per provider, where its replies state the call's own cost: a settled charge is that figure, never above the
+ * list-price figure (`@debateai/budget`'s settledChargeForUsage). DeepInfra sends `usage.estimated_cost` (decimal
+ * text), NanoGPT `usage.cost`. Anthropic and Amazon Bedrock state none: Anthropic's calls are priced at its own steps
+ * (`previewVendorPrices`), Bedrock's at the row's list prices. Reservations and the gates do not read this.
+ */
+export const PREVIEW_REPORTED_COST_MEMBER: Readonly<Record<PreviewProviderName, PreviewReportedCostMember | undefined>> = Object.freeze({
+  deepinfra: "estimated_cost",
+  anthropic: undefined,
+  bedrock: undefined,
+  nanogpt: "cost"
+});
 
 /** Every reviewed row, providers in the order above. */
 export const PREVIEW_MODEL_ROWS: readonly PreviewModelRow[] = Object.freeze(
@@ -513,14 +553,15 @@ export function previewModelRow(model: unknown): PreviewModelRow | undefined {
 }
 
 /**
- * Why a new settings version may not seat a reviewed model, by its row's mark: "partner_served" (`partnerServed`) or
- * "not_served_to_us" (`notServedToUs`); null for a reviewed row with neither mark and for a model that is no reviewed
+ * Why a new settings version may not seat a reviewed model, by its row's mark: "partner_served" (`partnerServed`),
+ * "not_served_to_us" (`notServedToUs`) or "replaced" (`replaced`); null for a reviewed row with neither mark and for a model that is no reviewed
  * row (the unreviewed checks name that one). The word is the one the refusal codes carry.
  */
-export type PreviewUnseatableReason = "partner_served" | "not_served_to_us";
+export type PreviewUnseatableReason = "partner_served" | "not_served_to_us" | "replaced";
 export function previewModelUnseatableReason(model: unknown): PreviewUnseatableReason | null {
   const reviewed = previewModelRow(model);
-  return reviewed?.partnerServed === true ? "partner_served" : reviewed?.notServedToUs === true ? "not_served_to_us" : null;
+  return reviewed?.partnerServed === true ? "partner_served" : reviewed?.notServedToUs === true ? "not_served_to_us"
+    : reviewed?.replaced === true ? "replaced" : null;
 }
 
 /**
@@ -545,6 +586,7 @@ export const PREVIEW_PROVIDER_REF_MODELS: Readonly<Record<string, string>> = Obj
   "preview:fixture-a": "zai-org/GLM-5.3-Flash",
   "preview:fixture-b": "zai-org/GLM-5.3-Flash",
   "preview:deepseek-v4-1-flash": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "preview:deepseek-v4-1-flash-1017": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
   "preview:mimo-v2-6-pro": "XiaomiMiMo/MiMo-V2.6-Pro",
   "preview:qwen-3-8-flash": "Qwen/Qwen3.8-Flash",
   "preview:claude-haiku-5-5": "claude-haiku-5-5",
@@ -554,16 +596,24 @@ export const PREVIEW_PROVIDER_REF_MODELS: Readonly<Record<string, string>> = Obj
 /** The reviewed provider set, in register order. */
 export const PREVIEW_REVIEWED_PROVIDER_REFS = Object.freeze(Object.keys(PREVIEW_PROVIDER_REF_MODELS));
 /**
+ * Refs added to a provider that already had refs (DeepSeek's "-1017" build beside its older one). A register or a
+ * server's list of model addresses written before such a ref existed lacks it and is still a reviewed set.
+ */
+export const PREVIEW_LATER_PROVIDER_REFS: readonly string[] = Object.freeze(["preview:deepseek-v4-1-flash-1017"]);
+
+/**
  * The reviewed ref sets a preview register may name, besides the sealed two-GLM pair: the DeepInfra
  * refs, plus the refs of any other reviewed providers, always in register order. So a register
- * published before a provider's gate existed keeps booting after that provider's rows are added.
+ * published before a provider's gate existed keeps booting after that provider's rows are added, and
+ * one published before a later ref of its provider (PREVIEW_LATER_PROVIDER_REFS) does too.
  */
 export function previewRefsAreReviewedSet(refs: readonly string[]): boolean {
   const providerOf = (ref: string) => previewModelRowForRef(ref)?.provider;
   if (refs.some((ref) => providerOf(ref) === undefined) || new Set(refs).size !== refs.length) return false;
   const providers = new Set(refs.map((ref) => providerOf(ref)!));
   if (!providers.has("deepinfra")) return false;
-  const expected = PREVIEW_REVIEWED_PROVIDER_REFS.filter((ref) => providers.has(providerOf(ref)!));
+  const expected = PREVIEW_REVIEWED_PROVIDER_REFS.filter((ref) => providers.has(providerOf(ref)!)
+    && (!PREVIEW_LATER_PROVIDER_REFS.includes(ref) || refs.includes(ref)));
   return expected.length === refs.length && expected.every((ref, index) => ref === refs[index]);
 }
 

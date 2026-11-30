@@ -19,7 +19,9 @@ OPS = Path(__file__).resolve().parents[2] / 'packages/providers/ops'
 SOURCE = OPS / 'preview_budget_authority.py'
 HELPER_SOURCE = OPS / 'preview_budget_helper.py'
 MODEL = 'zai-org/GLM-5.3-Flash'
-DEEPSEEK = 'deepseek-ai/DeepSeek-V4.1-Flash'
+DEEPSEEK = 'deepseek-ai/DeepSeek-V4.1-Flash-1017'
+# DeepSeek's older build: a row the gate keeps for debates admitted on a settings version that seats it.
+DEEPSEEK_OLDER = 'deepseek-ai/DeepSeek-V4.1-Flash'
 MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro'
 QWEN = 'Qwen/Qwen3.8-Flash'
 # The reviewed rows, written out independently of the gate (contract A section 1):
@@ -27,6 +29,7 @@ QWEN = 'Qwen/Qwen3.8-Flash'
 # every row (owner ruling 2026-10-10). efforts is the reviewed thinking-level menu (spec 2026-10-12 section 4.1):
 # None is no reasoning_effort member, and the first entry is the level a default request carries.
 ROWS = {MODEL: ('Z.AI', '0.15', '0.50', 32768, ('high', 'low'), True),
+        DEEPSEEK_OLDER: ('DeepSeek', '0.20', '0.60', 32768, ('high', 'low', 'none'), False),
         DEEPSEEK: ('DeepSeek', '0.20', '0.60', 32768, ('high', 'low', 'none'), False),
         MIMO: ('Xiaomi', '0.43', '0.87', 32768, (None, 'none'), False),
         QWEN: ('Alibaba', '0.113', '0.382', 32768, (None, 'low', 'medium', 'none'), False)}

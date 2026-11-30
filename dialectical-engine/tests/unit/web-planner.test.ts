@@ -362,14 +362,14 @@ describe("W2-3 the web planner: replay, the cap and who plans", () => {
   });
 
   it("who plans: Claude Haiku first (owner, 30 Oct), then the next of another company: Qwen, GLM, DeepSeek", () => {
-    expect(WEB_PLANNER_MODEL_ORDER).toEqual(["claude-haiku-5-5", "Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"]);
+    expect(WEB_PLANNER_MODEL_ORDER).toEqual(["claude-haiku-5-5", "Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
     const member = (model: string, maker: string) => ({ model, maker, providerRef: `ref-${model}` });
-    const panel = [member("deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek"), member("zai-org/GLM-5.3-Flash", "Z.AI"),
+    const panel = [member("deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek"), member("zai-org/GLM-5.3-Flash", "Z.AI"),
       member("Qwen/Qwen3.8-Flash", "Alibaba"), member("claude-haiku-5-5", "Anthropic")];
     expect(webPlannerSeats(panel).map((m) => m.model)).toEqual(["claude-haiku-5-5", "Qwen/Qwen3.8-Flash"]);
     expect(webPlannerSeats(panel.slice(0, 3)).map((m) => m.model)).toEqual(["Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash"]);
-    expect(webPlannerSeats(panel.slice(0, 2)).map((m) => m.model)).toEqual(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"]);
-    expect(webPlannerSeats([panel[0]!, panel[3]!]).map((m) => m.model)).toEqual(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash"]);
+    expect(webPlannerSeats(panel.slice(0, 2)).map((m) => m.model)).toEqual(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
+    expect(webPlannerSeats([panel[0]!, panel[3]!]).map((m) => m.model)).toEqual(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
     expect(webPlannerSeats([member("claude-haiku-5-5", "Anthropic")]).map((m) => m.model)).toEqual(["claude-haiku-5-5"]);
     expect(webPlannerSeats([member("Qwen/Qwen3.8-Flash", "Alibaba")]).map((m) => m.model)).toEqual(["Qwen/Qwen3.8-Flash"]);
     expect(webPlannerSeats([member("XiaomiMiMo/MiMo-V2.6-Pro", "Xiaomi")])).toEqual([]);

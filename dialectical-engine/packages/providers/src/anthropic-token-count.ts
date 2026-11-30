@@ -9,7 +9,7 @@ import type { PromptPacket } from "./index.js";
  * It never throws and never stops a call: a failed count is null, logged by code only, and the caller falls back to its byte guard.
  * It imports no value from ./index.ts, for the reason anthropic-messages.ts gives. Only the number is read.
  */
-export type TokenCounter = (input: Readonly<{ packet: PromptPacket; sharedFirstFieldCount?: number }>) => Promise<number | null>;
+export type TokenCounter = (input: Readonly<{ packet: PromptPacket; sharedFirstFieldCount?: number; sharedFirstFieldName?: string }>) => Promise<number | null>;
 
 /**
  * `line`: Haiku's price steps up above it. `fromEstimate`: "close to the line", on the byte guard's own estimate (bytes / 2). The estimate
@@ -32,14 +32,15 @@ export function createAnthropicTokenCounter(options: Readonly<{
     options.log?.("ANTHROPIC_TOKEN_COUNT_FAILED", { reason });
     return null;
   };
-  return async ({ packet, sharedFirstFieldCount }) => {
+  return async ({ packet, sharedFirstFieldCount, sharedFirstFieldName }) => {
     try {
       const response = await fetcher(`${options.endpoint}${ANTHROPIC_COUNT_TOKENS_PATH}`, {
         method: "POST",
         headers: anthropicMessagesRequestHeaders(options.authorizationHeader),
         signal: AbortSignal.timeout(ANTHROPIC_TOKEN_COUNT.timeoutMs),
         body: anthropicCountTokensRequestBody({ model: options.model, messages: packet.messages,
-          ...(sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount }) })
+          ...(sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount }),
+          ...(sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName }) })
       });
       if (!response.ok) return failed(`HTTP_${String(response.status)}`);
       const tokens = (await response.json() as Readonly<{ input_tokens?: unknown }>).input_tokens;

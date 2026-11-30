@@ -115,7 +115,7 @@ import { runnerPoolOrSuperuser, shareContentCipher } from "./rls-logins.js";
 import type { TestDatabase } from "./testDatabase.js";
 
 export const GLM = "zai-org/GLM-5.3-Flash";
-export const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+export const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 export const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 export const QWEN = "Qwen/Qwen3.8-Flash";
 export const HAIKU = "claude-haiku-5-5";
@@ -123,7 +123,7 @@ export const HAIKU = "claude-haiku-5-5";
 export const UNBILLED_RESEND_MS = 60_000;
 /** The frozen panel the ask admitted with GLM busy (spec §3): the four makers that answered, in register order. */
 export const PANEL_REFS = Object.freeze([
-  "preview:deepseek-v4-1-flash", "preview:mimo-v2-6-pro", "preview:qwen-3-8-flash", "preview:claude-haiku-5-5"
+  "preview:deepseek-v4-1-flash-1017", "preview:mimo-v2-6-pro", "preview:qwen-3-8-flash", "preview:claude-haiku-5-5"
 ]);
 export const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
   deployment: "v3-preview", free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, MIMO, QWEN, HAIKU],
@@ -149,7 +149,7 @@ export const POLICY = previewRunnerPolicy({
 }, PREVIEW);
 /** Register v11's sealed answer roles: GLM writes, DeepSeek checks (deploy/preview-auth-dev/v1/publish-register-v2.ts). */
 export const SEALED_WRITER_REF = "preview:fixture-a";
-export const SEALED_CHECKER_REF = "preview:deepseek-v4-1-flash";
+export const SEALED_CHECKER_REF = "preview:deepseek-v4-1-flash-1017";
 /** The v11 story rows: the storyteller follows the sealed writer, the story checker the sealed checker. */
 export const STORY_POLICY = readStoryPolicy(buildStoryRegisterRows({
   synthesizerRoleRef: SEALED_WRITER_REF, evaluatorRoleRef: SEALED_CHECKER_REF,

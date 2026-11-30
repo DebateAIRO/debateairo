@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  chargeMicrosForUsage, chargeableUsage, costEnvelopeDay, preStartSpendRef, readUsageCounters, type PreStartChargeEntry, type PreStartChargeKind,
+  settledChargeForUsage, chargeableUsage, costEnvelopeDay, preStartSpendRef, readUsageCounters, type PreStartChargeEntry, type PreStartChargeKind,
   type ProviderTargetPrice, type ReportedUsage
 } from "@debateai/budget";
 import { TypedDomainError, type FundingBasis } from "@debateai/kernel";
@@ -88,7 +88,7 @@ export function createStartCharges(deps: Readonly<{
             if (usage === null || price === null || provider === null) return;
             entry = Object.freeze({ spendId: newId(), ownerRef: input.ownerRef, kind: input.kind,
               providerRef: preStartSpendRef(input.kind, provider, input.target.model), chargedOn: costEnvelopeDay(deps.clock()),
-              chargeMicros: chargeMicrosForUsage(price, usage), inputTokens: usage.promptTokens, outputTokens: usage.completionTokens, grant,
+              chargeMicros: settledChargeForUsage(price, usage, observed.usage).chargeMicros, inputTokens: usage.promptTokens, outputTokens: usage.completionTokens, grant,
               ...(input.tryRef === undefined ? {} : { tryRef: input.tryRef }) });
           } catch {
             unrecorded("");

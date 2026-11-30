@@ -7,9 +7,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { practiceSideBySideHtml } from "../../tools/preview-practice/practice-side-by-side.js";
 import { repositoryRoot, runPractice } from "../../tools/preview-practice/practice.js";
 
-const base = { providerRef: "preview:deepseek-v4-1-flash", gate: "deepinfra", attempts: [], inputTokens: 100, outputTokens: 900,
+const base = { providerRef: "preview:deepseek-v4-1-flash-1017", gate: "deepinfra", attempts: [], inputTokens: 100, outputTokens: 900,
   cachedInputTokens: null, unbilledRefusals: 0, repairKind: null, issues: [], recheckIssues: [], errorCode: null, replyText: null, detail: null } as const;
-const sample = (over: Record<string, unknown>) => ({ ...base, model: "deepseek-ai/DeepSeek-V4.1-Flash", lane: "PANEL", sample: 1,
+const sample = (over: Record<string, unknown>) => ({ ...base, model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", lane: "PANEL", sample: 1,
   questionId: "q-en-1", status: "PARSED", latencyMs: 41_000, costNanoUsd: "540000", reasoningTokens: 700, cutOff: false, ...over });
 
 describe("the side-by-side page (spec 2026-10-12 §4.8)", () => {

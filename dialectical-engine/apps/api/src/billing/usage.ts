@@ -1,6 +1,6 @@
 import type { PersonAllowanceSource, PersonWindow } from "@debateai/budget";
 import { TypedDomainError, type FundingBasis, type InternalGrant } from "@debateai/kernel";
-import type { PlanId } from "@debateai/register";
+import type { BillingPlans, PlanId } from "@debateai/register";
 import type { BillingUsageReader } from "./index.js";
 import { borrowersOf, readWindowBorrow, type AskRoomSpend } from "../ask-room.js";
 
@@ -20,6 +20,37 @@ export function usagePercent(spentMicros: number, limitMicros: number): number {
   }
   const shown = (BigInt(spentMicros) * 100n) / BigInt(limitMicros);
   return Number(shown > 110n ? 110n : shown);
+}
+
+/**
+ * What a finished debate or dig shows of its owner's month: its counted charge as a share of the monthly quota of the
+ * plan it ran on, in basis points (320 is 3.2%), rounded to the nearest one, half up. `null` when nothing was charged,
+ * so the page says nothing rather than "0%". Never an amount of money.
+ */
+export function runQuotaShareBasisPoints(chargeMicros: number, monthlyCreditMicros: number): number | null {
+  if (!Number.isSafeInteger(chargeMicros) || chargeMicros < 0
+    || !Number.isSafeInteger(monthlyCreditMicros) || monthlyCreditMicros < 1) {
+    throw new TypeError("BILLING_RUN_SHARE_INPUT_INVALID");
+  }
+  if (chargeMicros === 0) return null;
+  const monthly = BigInt(monthlyCreditMicros);
+  return Number((BigInt(chargeMicros) * 20_000n + monthly) / (2n * monthly));
+}
+
+/**
+ * The run read's share port: the run's counted charges over the monthly quota of the plan it was admitted on (a plan the
+ * plans in force no longer hold: nothing). The person's own runs only: the store's reader is owner-filtered.
+ */
+export function runQuotaShareOf(
+  store: Readonly<{ readOwnerRunCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> }>,
+  plans: BillingPlans
+): (ownerRef: string, runId: string) => Promise<number | null> {
+  return async (ownerRef, runId) => {
+    const charge = await store.readOwnerRunCharge(ownerRef, runId);
+    if (charge === null) return null;
+    const plan = plans.plans.find((candidate) => candidate.planId === charge.planId);
+    return plan === undefined || plan.monthlyCreditMicros < 1 ? null : runQuotaShareBasisPoints(charge.chargeMicros, plan.monthlyCreditMicros);
+  };
 }
 
 const WINDOW_ORDER: Readonly<Record<PersonWindow["scope"], number>> = Object.freeze({

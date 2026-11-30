@@ -20,7 +20,9 @@ import {
 import { framedFixture, framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -48,11 +50,11 @@ const fixture = (name: string) => (JSON.parse(readFileSync(new URL(`./fixtures/$
 describe("each row's own maximum and the tier limits", () => {
   it("the rows carry the vendors' maxima; the fast storytellers ask them, the slow ones keep 16,384", () => {
     expect(Object.fromEntries(PREVIEW_MODEL_ROWS.map((r) => [r.model, [r.outputBound, r.finalWriterOutputBound, r.storytellerTokenCeiling]])))
-      .toEqual({ [GLM]: [32768, 131072, 16384], [DEEPSEEK]: [32768, 131072, 131072], [MIMO]: [32768, 65536, 16384],
+      .toEqual({ [GLM]: [32768, 131072, 16384], [DEEPSEEK_OLDER]: [32768, 131072, 131072], [DEEPSEEK]: [32768, 131072, 131072], [MIMO]: [32768, 65536, 16384],
         [QWEN]: [32768, 131072, 16384], [HAIKU]: [32768, 128000, 128000], "us.openai.gpt-6-luna": [32768, 128000, 16384],
         "openai/gpt-6-luna": [32768, 128000, 16384] });
     // A slow storyteller's length retry stays held to today's 32,768; a fast one's to its own maximum.
-    expect(PREVIEW_MODEL_ROWS.map((r) => previewStorytellerOutputCap(r))).toEqual([32768, 131072, 32768, 32768, 128000, 32768, 32768]);
+    expect(PREVIEW_MODEL_ROWS.map((r) => previewStorytellerOutputCap(r))).toEqual([32768, 131072, 131072, 32768, 32768, 128000, 32768, 32768]);
     expect(PREVIEW_MODEL_ROWS.map((r) => [previewTierOutputBound(r, "STANDARD"), previewTierOutputBound(r, "FINAL_WRITER")]))
       .toEqual(PREVIEW_MODEL_ROWS.map((r) => [r.outputBound, r.finalWriterOutputBound]));
   });
@@ -68,7 +70,7 @@ describe("each row's own maximum and the tier limits", () => {
     const deepinfra = fixture("preview-model-rows.json");
     expect([deepinfra.request_bytes, deepinfra.per_call_cap_usd]).toEqual([MIB, "0.75"]);
     expect(deepinfra.rows.map((r) => [r.model, r.output_bound, r.worst_case_reservation_usd])).toEqual([
-      [GLM, 131072, "0.223129600"], [DEEPSEEK, 131072, "0.288768000"], [MIMO, 65536, "0.508784640"], [QWEN, 131072, "0.168790016"]]);
+      [GLM, 131072, "0.223129600"], [DEEPSEEK_OLDER, 131072, "0.288768000"], [DEEPSEEK, 131072, "0.288768000"], [MIMO, 65536, "0.508784640"], [QWEN, 131072, "0.168790016"]]);
     for (const r of deepinfra.rows) {
       const reserved = previewReservationNanoUsd(row(r.model), MIB, { tier: "FINAL_WRITER" });
       expect(previewNanoUsdText(reserved)).toBe(r.worst_case_reservation_usd);

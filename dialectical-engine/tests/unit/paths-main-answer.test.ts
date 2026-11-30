@@ -104,7 +104,7 @@ const sentOf = async (request: ProviderCallRequest, packet: PromptPacket): Promi
   request.vendorPacketOf === undefined ? packet : request.vendorPacketOf(packet);
 function resultOf(request: ProviderCallRequest, content: string): ProviderCallResult {
   const seat = request.providerRef === HAIKU.providerRef ? HAIKU : request.providerRef === "ref-deepseek"
-    ? { model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek" } : GLM;
+    ? { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" } : GLM;
   return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: `ledger:${request.callSiteKey}`, content, provider: "openai-compatible-http",
     model: seat.model, maker: seat.maker, modelVersion: "test" };
 }
@@ -680,7 +680,7 @@ describe("seven full paths in \"中\"", () => {
 /* ----------------------------------------------------------------- the backup checker */
 
 describe("a path run's main answer whose checker cannot be reached", () => {
-  const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek" });
+  const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" });
   const unreachable: Answer = (request) => {
     if (request.providerRef === GLM.providerRef) throw new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead");
     return SATISFIED;

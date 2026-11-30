@@ -77,7 +77,7 @@ describe("readers 2 and 3 of one path are one step", () => {
       pathIndex: 1, mode: "quick" as never, question: "Should the pier stay?", answer: "Yes.",
       pages: [{ pageId: "p1", title: "A", site: "s.example", date: null, text: "Some text.", textDigest: Buffer.alloc(32, 9) }] as never,
       readerOne: [], readerOneMaker: "anthropic",
-      candidates: [{ maker: "deepseek", providerRef: "ref:deepseek" }, { maker: "zhipu", providerRef: "ref:glm" }, { maker: "qwen", providerRef: "ref:qwen" }],
+      candidates: [{ maker: "deepseek", providerRef: "ref:deepseek" }, { maker: "zhipu", providerRef: "ref:glm" }],
       verbatim: () => true,
       openReplayStep: (members) => {
         expect(order).toEqual([]);

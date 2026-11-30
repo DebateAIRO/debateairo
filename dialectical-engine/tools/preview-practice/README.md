@@ -774,7 +774,7 @@ set.
 line-up debate first:
 
 1. Write the planned line-up to a file. Either the bare three members, for example
-   `{"free_model_ids":["zai-org/GLM-5.3-Flash","claude-haiku-5-5"],"premium_model_ids":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","claude-haiku-5-5"],"thinking_levels":{"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"low"}}}`,
+   `{"free_model_ids":["zai-org/GLM-5.3-Flash","claude-haiku-5-5"],"premium_model_ids":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","claude-haiku-5-5"],"thinking_levels":{"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"low"}}}`,
    or what `check-thinking-levels.ts --print-line-up` prints (`{"lineUp":{…}}`). It is the same file the release tool's
    `native-plan --line-up` takes, so the line-up you try is the line-up you then publish.
 2. Run S-6's debate command plus `--line-up FILE`. The row goes into the practice's own throwaway database only, in the
@@ -1079,7 +1079,7 @@ newest = export['versions'][-1]['register_version']
 rows = {row['row_key']: row['value_json'] for row in export['rows'] if row['register_version'] == newest}
 ref = json.loads(rows['evaluatorRoleRef']) if 'evaluatorRoleRef' in rows else None
 ref = ref.get('providerRef') if isinstance(ref, dict) else None
-checker = {'preview:deepseek-v4-1-flash': 'deepseek', 'preview:fixture-b': 'glm'}.get(ref, 'other')
+checker = {'preview:deepseek-v4-1-flash': 'deepseek', 'preview:deepseek-v4-1-flash-1017': 'deepseek', 'preview:fixture-b': 'glm'}.get(ref, 'other')
 print('newest version: %s; answer checker: %s; line-up row: %s' % (newest, checker, 'yes' if 'previewLineUpPolicy' in rows else 'no'))
 PY
 ```
@@ -1578,7 +1578,7 @@ Step A (spec 2026-10-12 §6, a few small calls): does each level really work? On
 `D` and `P` as in S-5, fresh status files from S-3:
 
 ```sh
-PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --lanes PANEL --samples 1 --levels "zai-org/GLM-5.3-Flash=high,low;deepseek-ai/DeepSeek-V4.1-Flash=high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,none;claude-haiku-5-5=high,medium,low" --out "$P/levels-step-a"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --lanes PANEL --samples 1 --levels "zai-org/GLM-5.3-Flash=high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,none;claude-haiku-5-5=high,medium,low" --out "$P/levels-step-a"
 echo "exit: $?"
 ```
 
@@ -1595,7 +1595,7 @@ English and the Romanian practice question, each twice), today's level run twice
 Take out of the `--levels` value any level Step A showed refused or ignored, then (fresh status files from S-3 again):
 
 ```sh
-PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;deepseek-ai/DeepSeek-V4.1-Flash=high,high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;claude-haiku-5-5=high,high,medium,low" --out "$P/levels-step-b"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;claude-haiku-5-5=high,high,medium,low" --out "$P/levels-step-b"
 echo "exit: $?"
 ```
 
@@ -1661,7 +1661,7 @@ upload right after the proof. Same `D` and `P` as in S-5.
    wait at the DeepInfra gate's one final-writer slot (up to 60 seconds) and be refused. One call at a time avoids
    that:
 
-       PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --models claude-haiku-5-5,deepseek-ai/DeepSeek-V4.1-Flash,XiaomiMiMo/MiMo-V2.6-Pro --lanes SYNTHESIZER,EVALUATOR,STORYTELLER,STORY_CHECKER --samples 1 --sequential --out "$P/lg-b-formats"
+       PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --models claude-haiku-5-5,deepseek-ai/DeepSeek-V4.1-Flash-1017,XiaomiMiMo/MiMo-V2.6-Pro --lanes SYNTHESIZER,EVALUATOR,STORYTELLER,STORY_CHECKER --samples 1 --sequential --out "$P/lg-b-formats"
 
 4. The storyteller A/B (B-1 measured before the server's table changes): MiMo with thinking on and off,
    Haiku at high and medium, two samples each, each run sending only its own level (S-6b). Then the side-by-side page

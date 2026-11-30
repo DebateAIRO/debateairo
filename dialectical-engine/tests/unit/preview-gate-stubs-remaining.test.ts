@@ -61,7 +61,7 @@ describe("the gate doubles answer real figures", () => {
     // No pot and no final-writer room given: neither is answered; the enabled models stay the doubles' own.
     const deepinfra = await remaining(gates, "deepinfra", true);
     expect(deepinfra).toMatchObject({ remainingNanoUsd: 5_500_000_000n, remainingCalls: 55, maxConcurrentCalls: 2, largestReservationNanoUsd: 22_000_000n,
-      enabledModels: [GLM, "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", QWEN] });
+      enabledModels: [GLM, "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", QWEN] });
     expect(Object.keys(deepinfra).sort()).toEqual(["enabledModels", "largestReservationNanoUsd", "maxConcurrentCalls", "remainingCalls",
       "remainingNanoUsd", "state", "windowOpen"]);
   });
@@ -128,7 +128,7 @@ describe("without the new inputs the doubles answer as today", () => {
       anthropic: { state: "active", window_open: true, remaining_usd: "9.500000000", remaining_calls: 1900, max_concurrent_calls: 2,
         largest_reservation_usd: "0.214016000", enabled_models: [HAIKU] },
       deepinfra: { state: "active", window_open: true, remaining_usd: "9.500000000", remaining_calls: 1900, max_concurrent_calls: 10,
-        largest_reservation_usd: "0.214016000", enabled_models: [GLM, "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", QWEN] }
+        largest_reservation_usd: "0.214016000", enabled_models: [GLM, "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", QWEN] }
     };
     const answers = await Promise.all([1, 2, 3].map(() => complete(gates, "anthropic", HAIKU)));
     expect(answers.map((one) => one.status)).toEqual([200, 200, 200]);

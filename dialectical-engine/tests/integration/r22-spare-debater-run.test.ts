@@ -33,7 +33,7 @@ const harness = previewDebateHarness({ pool: () => database.pool, database: () =
 const SHAPE_SETTINGS = { debateShape: { mapContractHash: mapPromptContractHash() } } as const;
 const STANDARD = { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const;
 const MODEL_REFS: Readonly<Record<string, string>> = Object.freeze({
-  [DEEPSEEK]: "preview:deepseek-v4-1-flash", [MIMO]: "preview:mimo-v2-6-pro", [QWEN]: "preview:qwen-3-8-flash", [HAIKU]: "preview:claude-haiku-5-5"
+  [DEEPSEEK]: "preview:deepseek-v4-1-flash-1017", [MIMO]: "preview:mimo-v2-6-pro", [QWEN]: "preview:qwen-3-8-flash", [HAIKU]: "preview:claude-haiku-5-5"
 });
 /** A pin whose positions are `order`'s models, in that order (the first opens); Qwen writes, DeepSeek checks. */
 const pinned = (order: readonly string[]): RotatedRoles => Object.freeze({

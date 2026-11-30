@@ -316,7 +316,7 @@ describe("check-version over a real database (side-by-side §13, S14)", () => {
  * reviewed targets. Both halves run on read-only pools under their runtime roles, as above.
  */
 describe("check-version on the preview's line-up (SA10, addition D19-D20)", () => {
-  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash", MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
+  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017", MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
   const QWEN = "Qwen/Qwen3.8-Flash", HAIKU = "claude-haiku-5-5";
   const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
     operatorSha256: "c".repeat(64), observedAt: "2026-10-22T08:00:00.000Z" };

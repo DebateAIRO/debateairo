@@ -79,7 +79,7 @@ export function parsePreviewLineUp(value: unknown): PreviewLineUp {
  * so a debate admitted on an older version that seats such a model still runs to its end. The thinking table is not
  * asked: an entry for a model no roster names seats nothing. Throws TypeError
  * `PREVIEW_LINE_UP_POLICY_INVALID:<roster>:<reason>`, the free list first, the reason that of the roster's first such
- * model (previewModelUnseatableReason: `partner_served` or `not_served_to_us`).
+ * model (previewModelUnseatableReason: `partner_served`, `not_served_to_us` or `replaced`).
  */
 export function assertPreviewLineUpSeatable(lineUp: Pick<PreviewLineUp, "free_model_ids" | "premium_model_ids">): void {
   for (const member of ["free_model_ids", "premium_model_ids"] as const) {
@@ -105,6 +105,10 @@ export function previewPartnerServedSeatRefs(refs: readonly string[]): readonly 
  */
 export function previewNotServedToUsSeatRefs(refs: readonly string[]): readonly string[] {
   return seatRefsUnseatableFor(refs, "not_served_to_us");
+}
+/** The answer seat refs among `refs` whose reviewed model a newer row replaces (`replaced`), each once, in order. */
+export function previewReplacedSeatRefs(refs: readonly string[]): readonly string[] {
+  return seatRefsUnseatableFor(refs, "replaced");
 }
 
 /**

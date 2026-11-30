@@ -227,7 +227,7 @@ describe("a preview debate survives a busy model and a halted gate (spec 2026-10
     expect([...vendorBusyModels].sort()).toEqual([GLM, QWEN].sort());
     const derived = `RUN_PANEL_REVISED:${FIVE_MAKER_REFS.filter((ref) => ref !== HAIKU_REF)
       .map((ref) => `${ref}=${vendorBusyModels.has(PREVIEW_PROVIDER_REF_MODELS[ref]!) ? "PROVIDER_BUSY" : "PROVIDER_GATE_UNAVAILABLE"}`).join(",")}`;
-    const T1_RUN_PANEL_REVISED = "RUN_PANEL_REVISED:preview:fixture-a=PROVIDER_BUSY,preview:deepseek-v4-1-flash=PROVIDER_GATE_UNAVAILABLE,"
+    const T1_RUN_PANEL_REVISED = "RUN_PANEL_REVISED:preview:fixture-a=PROVIDER_BUSY,preview:deepseek-v4-1-flash-1017=PROVIDER_GATE_UNAVAILABLE,"
       + "preview:mimo-v2-6-pro=PROVIDER_GATE_UNAVAILABLE,preview:qwen-3-8-flash=PROVIDER_BUSY";
     expect(derived).toBe(T1_RUN_PANEL_REVISED);
     // Nobody was absent at claim, so the CRITIQUE-UNAVAILABLE reason is the run-time revision alone.
@@ -238,7 +238,7 @@ describe("a preview debate survives a busy model and a halted gate (spec 2026-10
     // footing with a SINGLE-LINEAGE record naming the members that sat out; the owner's row has no spend stop and
     // counts the points left without a review (a number; null on a run that reviewed what it could).
     expect(calls.filter((call) => /^JUDGE(?::root:(?:secondary|\d+))?$/u.test(call.call_site_key) && call.outcome === "OK")
-      .map((call) => [call.call_site_key, call.actor_ref])).toEqual([["JUDGE", "preview:deepseek-v4-1-flash"]]);
+      .map((call) => [call.call_site_key, call.actor_ref])).toEqual([["JUDGE", "preview:deepseek-v4-1-flash-1017"]]);
     expect(answer!.condition_marks).toContain("SINGLE-LINEAGE");
     expect(records.filter((record) => record.mark === "SINGLE-LINEAGE")).toEqual([expect.objectContaining({
       mark: "SINGLE-LINEAGE", scope: "answer", reason: T1_RUN_PANEL_REVISED, lift_path: "RESTORE_PINNED_PROVIDER_AND_RUN_AGAIN"
@@ -430,7 +430,7 @@ describe("a preview debate survives a busy model and a halted gate (spec 2026-10
     // The same disclosure as T1, to the byte: GLM and Qwen busy, the other DeepInfra members behind an unavailable gate.
     const revised = records.find((record) => record.mark === "CRITIQUE-UNAVAILABLE" && record.reason.includes("RUN_PANEL_REVISED:"));
     expect(revised?.reason, `condition mark records: ${recordsText}`).toBe("RUN_PANEL_REVISED:preview:fixture-a=PROVIDER_BUSY,"
-      + "preview:deepseek-v4-1-flash=PROVIDER_GATE_UNAVAILABLE,preview:mimo-v2-6-pro=PROVIDER_GATE_UNAVAILABLE,preview:qwen-3-8-flash=PROVIDER_BUSY");
+      + "preview:deepseek-v4-1-flash-1017=PROVIDER_GATE_UNAVAILABLE,preview:mimo-v2-6-pro=PROVIDER_GATE_UNAVAILABLE,preview:qwen-3-8-flash=PROVIDER_BUSY");
     const calls = await modelCalls(debate.runId);
     const okActors = (key: string) => calls.filter((call) => call.call_site_key === key && call.outcome === "OK").map((call) => call.actor_ref);
     expect(okActors(WRITER_KEY)).toEqual([HAIKU_REF]);
@@ -500,7 +500,7 @@ describe("a preview debate survives a busy model and a halted gate (spec 2026-10
     expect(composed.holdWaits).toEqual([]);
     const calls = await modelCalls(debate.runId);
     expect(calls.filter((call) => call.call_site_key === "JUDGE").map((call) => [call.actor_ref, call.outcome])).toEqual([
-      [SEALED_WRITER_REF, "REFUSED"], [SEALED_WRITER_REF, "REFUSED"], ["preview:deepseek-v4-1-flash", "OK"]
+      [SEALED_WRITER_REF, "REFUSED"], [SEALED_WRITER_REF, "REFUSED"], ["preview:deepseek-v4-1-flash-1017", "OK"]
     ]);
     // The seats traded roots: root 1 (where GLM's seat went) is the gap; MiMo, Qwen and Haiku keep roots 2-4.
     expect(calls.filter((call) => call.call_site_key === "JUDGE:root:secondary")).toEqual([]);

@@ -66,16 +66,22 @@ export {
   readUsageCounters,
   runCostEnvelopeReached,
   runCostEnvelopeRoomKept,
+  settledChargeForUsage,
   sharedWallReached,
   storyCostEnvelopeReached,
+  vendorFigureMicros,
+  type ChargeBasis,
   type CostEnvelopePhase,
   type DailyCostEnvelopeDecision,
   type ProviderCachePrices,
   type ProviderTargetPrice,
   type ProviderVendorPrices,
+  type ReportedCostMember,
   type ReportedUsage,
   type RunCostEnvelopeDecision,
-  type UsageCounterRead
+  type SettledCharge,
+  type UsageCounterRead,
+  type VendorFigureFallback
 } from "./cost-envelope.js";
 
 /**
@@ -120,6 +126,7 @@ export {
   type InFlightSpend,
   type LanguageCheckSpendEntry,
   type QuestionCheckSpendEntry,
+  type ListFallbackNote,
   type ModelSpendEntry,
   type ModelSpendSource,
   type ModelSpendStore,

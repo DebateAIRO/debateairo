@@ -71,7 +71,7 @@ const plansPool = (rows: readonly unknown[]) => ({ query: async () => ({ rows })
 const POOL = plansPool([{ value_json: BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, source_ref: "test" }]);
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -115,7 +115,7 @@ function fakePolicy(change: Partial<Record<keyof DevelopmentRunnerPolicy, unknow
     panelPolicy: { sentinel: "panelPolicy" },
     stoppingPolicy: { sentinel: "stoppingPolicy" },
     synthesisRolePolicy: {
-      synthesizerRoleRef: "preview:fixture-a", evaluatorRoleRef: "preview:deepseek-v4-1-flash",
+      synthesizerRoleRef: "preview:fixture-a", evaluatorRoleRef: "preview:deepseek-v4-1-flash-1017",
       synthesizerBound: bound(2048), evaluatorBound: bound(2048)
     },
     hashes: { ...codePromptContractHashes(), propagation: "p".repeat(64), serve: "s".repeat(64) },
@@ -165,7 +165,7 @@ function readers(expected: number, change: Partial<RunnerVersionReaders> = {}) {
 }
 
 /** The fixture policy's synthesizer and evaluator refs (fakePolicy): the makers every fixture site configures. */
-const FIXTURE_ROLE_REFS = Object.freeze(["preview:fixture-a", "preview:deepseek-v4-1-flash"]);
+const FIXTURE_ROLE_REFS = Object.freeze(["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"]);
 /** A site: local or hosted (with the site's band), with or without the preview's env part. */
 function site(change: Partial<RunnerSiteContext> = {}): RunnerSiteContext {
   return Object.freeze({
@@ -358,7 +358,7 @@ describe("the loader's last check and its money (side-by-side spec §13, S6)", (
     const siteEnvelope = envelope(250000, "site-row");
     const hosted = site({ ...hostedSite(siteEnvelope), money: { store: {} as never, inFlight: createRunInFlight() } });
     const story = Object.freeze({ perStoryCeilingMicros: siteEnvelope.dailyCeilingMicros, perStoryOverrunBasisPoints: 0,
-      storytellerRoleRef: "preview:fixture-a", storyCheckerRoleRef: "preview:deepseek-v4-1-flash" }) as never;
+      storytellerRoleRef: "preview:fixture-a", storyCheckerRoleRef: "preview:deepseek-v4-1-flash-1017" }) as never;
     await expect(load(VERSION, hosted, readers(VERSION, { readStoryPolicyFromRegister: async () => story }).readers))
       .rejects.toMatchObject({ code: "STORY_DAILY_CEILING_INSUFFICIENT" });
   });

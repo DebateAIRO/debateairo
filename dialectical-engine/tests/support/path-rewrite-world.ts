@@ -153,7 +153,7 @@ export type Team = Readonly<{ haiku: Vendor; glm: Vendor; deepseek: Vendor; qwen
 export function team(scripts: Partial<Record<"haiku" | "glm" | "deepseek" | "qwen", Script>> = {}): Team {
   const haiku = vendor("haiku", "claude-haiku-5-5", "Anthropic", scripts.haiku ?? writesFitting);
   const glm = vendor("glm", "zai-org/GLM-5.3-Flash", "Z.AI", scripts.glm ?? writesFitting);
-  const deepseek = vendor("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek", scripts.deepseek ?? writesFitting);
+  const deepseek = vendor("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek", scripts.deepseek ?? writesFitting);
   const qwen = vendor("qwen", "Qwen/Qwen3.8-Flash", "Alibaba", scripts.qwen ?? writesFitting);
   return Object.freeze({ haiku, glm, deepseek, qwen, all: Object.freeze([haiku, glm, deepseek, qwen]) });
 }

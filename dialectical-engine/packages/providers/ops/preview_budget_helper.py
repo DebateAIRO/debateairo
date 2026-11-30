@@ -563,8 +563,11 @@ class DeepInfraProfile:
         # Thinking levels (spec 2026-10-12 section 2): Z.AI documents low, high and max only; thinking cannot be off.
         ModelRow('zai-org/GLM-5.3-Flash', 'Z.AI', Decimal('0.15'), Decimal('0.50'), 32768, ('high', 'low'), True,
                  final_writer_output_bound=131072),
-        # Thinking levels: DeepSeek documents none, low, high and max ('medium' is treated as high).
+        # Thinking levels: DeepSeek documents none, low, high and max ('medium' is treated as high). The older build
+        # stays for the debates admitted on a settings version that seats it; the app seats only its '-1017' build.
         ModelRow('deepseek-ai/DeepSeek-V4.1-Flash', 'DeepSeek', Decimal('0.20'), Decimal('0.60'), 32768,
+                 ('high', 'low', 'none'), False, final_writer_output_bound=131072),
+        ModelRow('deepseek-ai/DeepSeek-V4.1-Flash-1017', 'DeepSeek', Decimal('0.20'), Decimal('0.60'), 32768,
                  ('high', 'low', 'none'), False, final_writer_output_bound=131072),
         # Owner approval 2026-10-12: MiMo closed Romanian quotation marks with a straight double quote inside its JSON
         # in a live practice run. Its DeepInfra page recommends temperature 1.0 and top_p 0.95; owner ruling 2026-10-12

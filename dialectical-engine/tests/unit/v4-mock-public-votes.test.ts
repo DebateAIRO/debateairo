@@ -120,10 +120,11 @@ describe("V4 mock API: upvotes on public debates (public-votes.ts)", () => {
     expect(page.items.map((row) => row.public_ref)).toEqual([PUBLIC_REF_HOMEWORK, PUBLIC_REF_AUTHOR_GONE]);
     expect(votes.publicList(PAGES, isPublic, 50, 9)).toEqual({ items: [], total: 4 });
   });
-  it("each row's \"how sure\" mix is its page's, by the contract's one rule: four mixes, and none for the page that published no tree", () => {
+  it("each row's \"how sure\" mix is its page's, by the contract's one rule: three mixes, and none for the pages that published no tree", () => {
     const list = votes.publicList(PAGES, isPublic, 50, 0);
     expect(list.items.map((row) => [row.public_ref, row.trust_counts])).toEqual([
-      [PUBLIC_REF_FOUR_DAY, { sure: 1, sure_for_case: 3, still_argued: 1, didnt_hold: 0, unchecked: 0 }],
+      // the four-day page is a path debate carrying its calls (dev, PR #418): no published tree, so no mix
+      [PUBLIC_REF_FOUR_DAY, undefined],
       [PUBLIC_REF_HOMEWORK, { sure: 1, sure_for_case: 1, still_argued: 2, didnt_hold: 0, unchecked: 1 }],
       [PUBLIC_REF_BIKES, { sure: 3, sure_for_case: 2, still_argued: 1, didnt_hold: 1, unchecked: 0 }],
       [PUBLIC_REF_AUTHOR_GONE, undefined],

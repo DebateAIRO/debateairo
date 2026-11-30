@@ -205,7 +205,7 @@ describe("the practice can practise register 12 before it is published (--regist
     expect(next.deltaSha256).toBe(sha(JSON.stringify(kit.delta)));
     const value = (key: string) => JSON.parse(next.rows.find((row) => row.rowKey === key)!.valueJsonText);
     expect([value("composerContractHash"), value("conformanceContractHash")]).toEqual([COMPOSER_RULE_V2, CONFORMANCE_RULE_V2]);
-    expect(value("evaluatorRoleRef").providerRef).toBe("preview:deepseek-v4-1-flash");
+    expect(value("evaluatorRoleRef").providerRef).toBe("preview:deepseek-v4-1-flash-1017");
     expect(value("answerRoleRotationPolicy").enabled).toBe(true);
   });
 

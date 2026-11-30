@@ -15,7 +15,7 @@ import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import { PATH_REWRITE_BODY_MAX_BYTES } from "../../apps/runner/src/path-rewrite-material.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";

@@ -115,7 +115,7 @@ const HAIKU_LIST = JSON.stringify({
   ]
 });
 
-// deepseek-ai/DeepSeek-V4.1-Flash, MAP:choose (sequence 130), whole: answers.3 names kp15 both for and against.
+// deepseek-ai/DeepSeek-V4.1-Flash-1017, MAP:choose (sequence 130), whole: answers.3 names kp15 both for and against.
 const DEEPSEEK_CHOOSE = `{"answers":[{"answer_id":"an01","statement":"Calendar condiționat de indicatori: consolidare fiscală, reforme, doi ani în ERM II, apoi euro, cu revizuire periodică.","for":["kp04","kp28","kp20","kp24","kp35","kp01"],"against":["kp23","kp33","kp34","kp40","kp42"],"strongest_rival":"an03"},{"answer_id":"an03","statement":"Să se aștepte convergența salariilor și productivității spre media UE, fără dată fixă, înainte de a renunța la politica monetară proprie.","for":["kp07","kp12","kp18","kp34","kp40","kp11"],"against":["kp17","kp20","kp02","kp10","kp23","kp42"],"strongest_rival":"an01"},{"answer_id":"an06","statement":"Adoptarea rapidă a euro este preferabilă: accelerează investițiile productive, iar efectele inflaționiste au fost mici și temporare.","for":["kp05","kp06","kp10","kp21","kp29","kp43"],"against":["kp01","kp08","kp41","kp42","kp18","kp33"],"strongest_rival":"an01"},{"answer_id":"an02","statement":"Adoptarea euro împreună cu un pachet de protecție pentru consumatori: prețuri limitate, afișare dublă, monitorizarea alimentelor și chiriilor.","for":["kp15","kp06","kp27","kp08","kp26","kp38"],"against":["kp33","kp15","kp42","kp01","kp34","kp40"],"strongest_rival":"an06"}]}`;
 const KP_IDS = Array.from({ length: 45 }, (_, index) => `kp${String(index + 1).padStart(2, "0")}`);
 const keyPointOf = (keyPointId: string): MapKeyPoint => Object.freeze({ keyPointId, claim: `Punctul ${keyPointId} contează pentru răspuns.`,

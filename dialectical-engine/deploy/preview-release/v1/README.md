@@ -3014,7 +3014,7 @@ SV6. Examples of what the owner can ask for this way:
 - **"Take MiMo off Premium."** A new line-up file without MiMo in `premium_model_ids` (below), as SV1's `LINEUP`.
 - **"DeepSeek low for pros & cons."** The same file with DeepSeek's `pros_cons` step at `low`; DeepSeek's usual level and
   its other steps stay as they are.
-- **"Haiku in the writer seat."** SV1's `SEATS='{"writer":"preview:claude-haiku-5-5","checker":"preview:deepseek-v4-1-flash"}'`
+- **"Haiku in the writer seat."** SV1's `SEATS='{"writer":"preview:claude-haiku-5-5","checker":"preview:deepseek-v4-1-flash-1017"}'`
   with `DS=''` (`SEATS` replaces the DeepSeek checker). With role rotation on (the kit's default) each debate's writer
   and checker are picked from that debate's line-up and the seat is the stand-in; for Haiku to write every answer, set
   `ROT=off` as well.
@@ -3024,10 +3024,11 @@ SV6. Examples of what the owner can ask for this way:
   its default), from `--line-up <file>`. It seals the `previewLineUpPolicy` row. Left out, the active version's row is
   kept as it is.
 - `answerSeats`: `writer` and `checker`, optionally `storyteller` and `storyChecker` (which otherwise follow the writer
-  and the checker), each a reviewed preview ref (`preview:fixture-a`, `preview:fixture-b`, `preview:deepseek-v4-1-flash`,
+  and the checker), each a reviewed preview ref (`preview:fixture-a`, `preview:fixture-b`, `preview:deepseek-v4-1-flash-1017`,
   `preview:mimo-v2-6-pro`, `preview:claude-haiku-5-5`), from `--answer-seats '<JSON>'`. `preview:qwen-3-8-flash` is still
   a reviewed ref, for the debates recorded with it, but no seat may name it (`PREVIEW_REGISTER_SNAPSHOT_REFUSED:
-  answer-seat-partner-served`; "Taking Qwen out of the live line-up"). The
+  answer-seat-partner-served`; "Taking Qwen out of the live line-up"). `preview:deepseek-v4-1-flash` (DeepSeek's older
+  build) is kept the same way, for the debates admitted with it (`answer-seat-replaced`). The
   same seat ref as writer and checker is refused (`answer-seats-writer-is-checker`), and so is a storyteller that is its
   own story checker, counting a seat left out as the seat it follows (storyteller → writer, story checker → checker):
   `{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b","storyteller":"preview:fixture-b"}` is refused
@@ -3088,7 +3089,7 @@ given as SV1's `LINEUP`, for example:
 # "Take MiMo off Premium":
 jq -c '.lineUp.premium_model_ids -= ["XiaomiMiMo/MiMo-V2.6-Pro"]' "$SART/line-up-now.json" > "$SART/line-up-no-mimo-premium.json"
 # "DeepSeek low for pros & cons" (its level and other steps are kept):
-jq -c '.lineUp.thinking_levels["deepseek-ai/DeepSeek-V4.1-Flash"].steps.pros_cons = "low"' "$SART/line-up-now.json" > "$SART/line-up-deepseek-low.json"
+jq -c '.lineUp.thinking_levels["deepseek-ai/DeepSeek-V4.1-Flash-1017"].steps.pros_cons = "low"' "$SART/line-up-now.json" > "$SART/line-up-deepseek-low.json"
 ```
 
 The owner reads the change in SV1's delta as `previewLineUpPolicy` `changed`, with the old and the new value. A trial
@@ -3201,7 +3202,7 @@ echo QWENOUT_DONE
 **Then the gate.** Once the upload's old release has retired (SB14) and SV5's query (`open debates on version: …`)
 shows no open debate on a version from before the activation above, write the DeepInfra gate's GO again without Qwen:
 `deploy/preview-gate/v3/README.md`, "Switching on DeepSeek, MiMo and Qwen", step 2, with
-`enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro"]` and everything
+`enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro"]` and everything
 else the same, then `stop`, `activate` and the start check. From then on the gate itself refuses any Qwen call, and SV4
 refuses any version that seats it (`SETTINGS_GATE_MODEL_DISABLED`).
 
@@ -5214,7 +5215,9 @@ git push -u origin "chore/n1-baseline-$NN" && gh pr create --base dev --title "c
 
 The diff must change exactly the two lines `commit` and `reason`, and empty `knownRed` (the previous release's own stale
 tests; `setAside` stays). Once CI is green, merge it (the job itself runs on this PR: it checks `REV`'s suites against
-dev's schema). If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
+dev's schema). The job, `old-code-on-new-schema`, is not a required check, so read it yourself before merging. If it
+names a `setAside` entry as STALE (a test set aside for tables that `REV` now holds itself), delete that entry in
+this PR. If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
 without `DEBATEAI_TEST_SCHEMA_FROM` to tell), fix the test on dev in this PR and add its full name to `knownRed` with
 the reason; a test that tests the migration chain itself goes to `setAside` instead (tools/n1-baseline.mjs). Never list
 a failure that only the schema migrated ahead causes: that is the incompatibility the job exists to catch.
@@ -6756,7 +6759,9 @@ git push -u origin "chore/n1-baseline-$NN" && gh pr create --base dev --title "c
 
 The diff must change exactly the two lines `commit` and `reason`, and empty `knownRed` (the previous release's own stale
 tests; `setAside` stays). Once CI is green, merge it (the job itself runs on this PR: it checks `REV`'s suites against
-dev's schema). If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
+dev's schema). The job, `old-code-on-new-schema`, is not a required check, so read it yourself before merging. If it
+names a `setAside` entry as STALE (a test set aside for tables that `REV` now holds itself), delete that entry in
+this PR. If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
 without `DEBATEAI_TEST_SCHEMA_FROM` to tell), fix the test on dev in this PR and add its full name to `knownRed` with
 the reason; a test that tests the migration chain itself goes to `setAside` instead (tools/n1-baseline.mjs). Never list
 a failure that only the schema migrated ahead causes: that is the incompatibility the job exists to catch.

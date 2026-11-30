@@ -102,15 +102,18 @@ describe("the public mix's one rule (publicTrustCounts)", () => {
     expect(publicTrustCounts(debate)!.sure).toBe(1);
   });
 
-  it("each of the three plain pages' mixes, as the list's rows show them", () => {
+  // The four-day page (4) became a path debate carrying its calls (dev, PR #418) and publishes no tree, so it has no mix.
+  it("each of the plain pages' mixes, as the list's rows show them, and none for the path debate with no tree", () => {
     expect([2, 3, 4].map((at) => publicTrustCounts(seeded(at)))).toEqual([
       { sure: 3, sure_for_case: 2, still_argued: 1, didnt_hold: 1, unchecked: 0 },
       { sure: 1, sure_for_case: 1, still_argued: 2, didnt_hold: 0, unchecked: 1 },
-      { sure: 1, sure_for_case: 3, still_argued: 1, didnt_hold: 0, unchecked: 0 }
+      null
     ]);
+    // A page with no tree draws an empty mix where the rule says there is none (the row then draws no bar).
+    const none = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
     for (const at of [2, 3, 4]) {
-      expect(pageMix(seeded(at)), String(at)).toEqual(publicTrustCounts(seeded(at)));
-      expect(pagePointsMix(seeded(at)), String(at)).toEqual(publicTrustCounts(seeded(at)));
+      expect(pageMix(seeded(at)), String(at)).toEqual(publicTrustCounts(seeded(at)) ?? none);
+      expect(pagePointsMix(seeded(at)), String(at)).toEqual(publicTrustCounts(seeded(at)) ?? none);
     }
   });
 });

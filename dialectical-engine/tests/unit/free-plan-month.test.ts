@@ -45,10 +45,10 @@ import { START_SEAT_SPEED_ORDER } from "../../apps/api/src/start-step/seats.js";
 const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
   maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
   reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3 });
-const FREE_LINE_UP = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash",
+const FREE_LINE_UP = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash",
   "claude-haiku-5-5"] as const;
 const WRITER = "claude-haiku-5-5";
-const CHECKER = "deepseek-ai/DeepSeek-V4.1-Flash";
+const CHECKER = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const FREE_MONTH_MICROS = BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value.plans.find((plan) => plan.plan_id === "FREE")!.monthly_credit_micros;
 const DEBATES_PER_MONTH = 4;
 const BODY_ROLES: readonly DebateRole[] = DEBATE_ROLES.filter((role) => role !== "ANSWER_WRITER" && role !== "ANSWER_CHECKER");
@@ -148,7 +148,7 @@ describe("one Free month at the owner's shape (2 x (question at depth 1 + 1 dig)
  *    `premium_model_ids` and `thinking_levels` stay exactly as they are. Free's list then reads LEAN_FREE_MODEL_IDS.
  */
 const LEAN_FREE_SHAPE_SV1 = '{"kind":"DEBATE_SHAPE_POLICY","version":1,"plans":{"free":{"mapAIs":2,"answers":2,"graders":1,"pointsPerAnswer":2,"deeperTopPoints":1,"gapRoundsMax":0,"closeCallExtraGraders":0,"fixedDepthAllowed":false,"scrutiny":{"deep":null,"exhaustive":null,"scrutinyLeverageMin":0.05,"scrutinyWeakBelow":0.5},"opening":"ANGLE_MAP"},"plus":{"mapAIs":4,"answers":3,"graders":3,"pointsPerAnswer":4,"deeperTopPoints":2,"gapRoundsMax":2,"closeCallExtraGraders":2,"fixedDepthAllowed":true,"scrutiny":{"deep":{"roundsPerPoint":2,"pointsPerDebate":6},"exhaustive":{"roundsPerPoint":3,"pointsPerDebate":15},"scrutinyLeverageMin":0.05,"scrutinyWeakBelow":0.5},"opening":"ANGLE_MAP"},"pro":{"mapAIs":5,"answers":4,"graders":3,"pointsPerAnswer":4,"deeperTopPoints":2,"gapRoundsMax":2,"closeCallExtraGraders":2,"fixedDepthAllowed":true,"scrutiny":{"deep":{"roundsPerPoint":2,"pointsPerDebate":6},"exhaustive":{"roundsPerPoint":3,"pointsPerDebate":15},"scrutinyLeverageMin":0.05,"scrutinyWeakBelow":0.5},"opening":"ANGLE_MAP"},"max":{"mapAIs":7,"answers":4,"graders":3,"pointsPerAnswer":4,"deeperTopPoints":2,"gapRoundsMax":2,"closeCallExtraGraders":2,"fixedDepthAllowed":true,"scrutiny":{"deep":{"roundsPerPoint":2,"pointsPerDebate":6},"exhaustive":{"roundsPerPoint":3,"pointsPerDebate":15},"scrutinyLeverageMin":0.05,"scrutinyWeakBelow":0.5},"opening":"ANGLE_MAP"},"premium":{"mapAIs":5,"answers":4,"graders":3,"pointsPerAnswer":4,"deeperTopPoints":2,"gapRoundsMax":2,"closeCallExtraGraders":2,"fixedDepthAllowed":true,"scrutiny":{"deep":{"roundsPerPoint":2,"pointsPerDebate":6},"exhaustive":{"roundsPerPoint":3,"pointsPerDebate":15},"scrutinyLeverageMin":0.05,"scrutinyWeakBelow":0.5},"opening":"ANGLE_MAP"}},"answerLength":{"short":{"words":200,"writerBound":8192},"standard":{"words":350,"writerBound":12288},"detailed":{"words":1000,"writerBound":16384}},"mapStepBounds":{"merge":32768,"choose":32768}}';
-const LEAN_FREE_MODEL_IDS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"] as const;
+const LEAN_FREE_MODEL_IDS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"] as const;
 
 describe("the owner's leaner Free (R22 item 11): what four Free debates a month charge, with these exact settings", () => {
   const lean = parseDebateShapePolicy(JSON.parse(LEAN_FREE_SHAPE_SV1));

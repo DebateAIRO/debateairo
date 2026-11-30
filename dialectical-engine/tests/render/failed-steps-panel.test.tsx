@@ -21,9 +21,9 @@ const STEP = {
   levels: [{ update_id: "d4000000-0000-5000-8000-000000000004", step: 0, attempt: 1, taken_at: "2026-11-29T13:29:30.054Z", outcome: "FAILED",
     failure_code: "PATH_REWRITE_CHECK_UNAVAILABLE", recorded_at: "2026-11-29T13:29:30.091Z", rounds: 1, writer: "preview:haiku", checker: "preview:fixture-a" }],
   answers: [], attempts: [],
-  failed_calls: [{ call_site_key: "PATH_CLIMB:CHECKER:1:BACKUP", subject: "path-climb:x", model: "preview:deepseek-v4-1-flash", outcome: "FAILED",
+  failed_calls: [{ call_site_key: "PATH_CLIMB:CHECKER:1:BACKUP", subject: "path-climb:x", model: "preview:deepseek-v4-1-flash-1017", outcome: "FAILED",
     finished_at: "2026-11-29T13:29:29.000Z", reply_ref: null, parse_status: "UNPARSED", maker: "DeepSeek" }],
-  charged: { PATH_CLIMB: 4200 }, panel: ["preview:haiku", "preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:qwen"]
+  charged: { PATH_CLIMB: 4200 }, panel: ["preview:haiku", "preview:fixture-a", "preview:deepseek-v4-1-flash-1017", "preview:qwen"]
 };
 function server(steps: readonly unknown[] | null) {
   const retries: Array<Record<string, unknown>> = [];
@@ -59,7 +59,7 @@ describe("the Owner's failed steps", () => {
     await mount(api);
     expect(host.textContent).toContain("Failed steps");
     expect(host.textContent).toContain("The dig's own write-back, attempt 1: FAILED, code PATH_REWRITE_CHECK_UNAVAILABLE. Writer preview:haiku, checker preview:fixture-a.");
-    expect(host.textContent).toContain("PATH_CLIMB:CHECKER:1:BACKUP · preview:deepseek-v4-1-flash · FAILED · parse UNPARSED");
+    expect(host.textContent).toContain("PATH_CLIMB:CHECKER:1:BACKUP · preview:deepseek-v4-1-flash-1017 · FAILED · parse UNPARSED");
     expect(host.textContent).toContain("PATH_CLIMB $0.00");
     await act(async () => button("Try again")!.click());
     expect(host.textContent).toContain(english["staff.failedSteps.charge"]);
@@ -114,11 +114,11 @@ describe("the Owner's failed steps", () => {
   });
 
   it("opens on the first pair of different companies when the dig's own two are of one company", async () => {
-    const panel = ["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash"];
+    const panel = ["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash-1017"];
     const own = { ...STEP.levels[0]!, writer: "preview:fixture-a", checker: "preview:fixture-b" };
     await mount(server([{ ...STEP, panel, levels: [own] }]));
     await act(async () => button("Try again with…")!.click());
-    expect([...host.querySelectorAll<HTMLSelectElement>("[data-failed-step-confirm] select")].map((select) => select.value)).toEqual(["preview:fixture-a", "preview:deepseek-v4-1-flash"]);
+    expect([...host.querySelectorAll<HTMLSelectElement>("[data-failed-step-confirm] select")].map((select) => select.value)).toEqual(["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"]);
   });
 
   it("greys both tries, with a line saying why, while an attempt of the dig is still open", async () => {

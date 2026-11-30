@@ -10,7 +10,7 @@ import {
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { readAskRoom, type AskRoom, type AskRoomQuery } from "../billing/room.js";
-import { formatDate } from "../i18n/translate.js";
+import { dateLocale, formatDate, formatNumber } from "../i18n/translate.js";
 import { CLOCK_24H } from "./clock.js";
 
 /*
@@ -339,5 +339,36 @@ async function sendContinue(runId: string, client: Pick<ContractClient, "continu
     return { kind: "FAILED" };
   } catch {
     return { kind: "FAILED" };
+  }
+}
+
+/**
+ * A finished debate's or dig's share of its owner's month (`quota_share_basis_points` of its run read: 320 is 3.2%), as one
+ * line with one decimal; a share under 0.1% says "less than 0.1%". Nothing when the read carries no share. Never an amount.
+ */
+export function runShareLine(basisPoints: number | null | undefined, dig: boolean, locale: string): MoneyLine | null {
+  if (typeof basisPoints !== "number" || !Number.isInteger(basisPoints) || basisPoints < 0) return null;
+  if (basisPoints < 10) return { key: dig ? "v4.share.digUsedTiny" : "v4.share.debateUsedTiny", values: {} };
+  const tenths = Math.round(basisPoints / 10) / 10;
+  return { key: dig ? "v4.share.digUsed" : "v4.share.debateUsed",
+    values: { percent: formatNumber(dateLocale(locale), tenths, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) } };
+}
+
+/** How long the page waits before asking again for a share the run read did not carry yet (its last charges still settling). */
+export const RUN_SHARE_RETRY_MS = 20_000;
+/** How many times it asks in all; then the line simply does not show. */
+export const RUN_SHARE_READS_MAX = 6;
+
+/**
+ * The run read's share, asked once the answer is served; while the run is not finished yet (its story or closing still being
+ * charged) it is asked again later, up to RUN_SHARE_READS_MAX reads. `null`: nothing to show. Never throws.
+ */
+export async function readRunShare(runId: string, client: Pick<ContractClient, "readRun"> = contractClient):
+  Promise<Readonly<{ basisPoints: number | null; final: boolean }>> {
+  try {
+    const run = await Promise.resolve().then(() => client.readRun(runId));
+    return { basisPoints: run.quota_share_basis_points ?? null, final: run.state === "SETTLED" || run.state === "FAILED" };
+  } catch {
+    return { basisPoints: null, final: false };
   }
 }

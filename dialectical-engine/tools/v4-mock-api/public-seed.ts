@@ -10,6 +10,7 @@
  * shows three different mixes (mostly sure, mixed, mostly sure for the case named) beside the first page's, and none for the page with no tree.
  * The list counts each row's mix by the contract's one public rule (public-votes.ts), the rule the page itself counts with, so they agree.
  */
+import { mockRunCalls } from "./calls-seed.js";
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_AUTHOR_GONE = "f1000000-0000-4000-8000-000000000002";
 export const PUBLIC_UPDATE_REF = "f2000000-0000-4000-8000-000000000001";
@@ -158,19 +159,21 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       point("n-young", "Young children learn more from reading for fun than from set tasks.", "cannot-assess", 0.4),
       point("n-parents", "Homework shows parents what their children learn.", null, 0.3)
     ], "p-age", ["n-age", "n-young"], ["n-stress", "n-parents"])),
-    // Mostly sure for the case named: one point on a checked page, three argued and agreed, one still argued.
-    plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
-      headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
-      summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
-      path: { position_ref: "p-trials", fate: "HELD_UP", line: "Office trials kept the same output: held up.", node_refs: ["p-trials", "n-trials", "n-output", "n-tired", "n-meetings"] },
-      change: "Long trials in which output fell after the first year."
-    }, plainTree([
-      point("p-trials", "Offices that tried a four-day week kept the same output.", "agree", 0.7),
-      point("n-trials", "Large trials found output held while sick days fell.", "agree", 0.8, true),
-      point("n-output", "Teams that cut meetings got the same work done in four days.", "agree", 0.6),
-      point("n-tired", "People on a four-day week report feeling less tired.", "agree", 0.6),
-      point("n-meetings", "Customers notice when an office is shut one day a week.", "dispute", 0.4)
-    ], "p-trials", ["n-trials", "n-output", "n-tired"], ["n-meetings"]))
+    {
+      // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls, counted at publish (calls-seed.ts).
+      ...plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
+        headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
+        summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
+        path: { position_ref: "b1", fate: "HELD_UP", line: "Office trials kept the same output: held up.", node_refs: ["n-trials"] },
+        change: "Long trials in which output fell after the first year."
+      }),
+      branches: {
+        source: "MENU", width: 1, also_raised: [], main_trust: null,
+        paths: [{ path_id: "b1", order: 1, title: "Office trials kept the same output", question: "Did office trials of a four-day week keep the same output?",
+          author: "AI_SUGGESTION", viewpoints: [], state: "ARGUED", outcome: null }]
+      },
+      calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths }
+    }
   ];
 }
 

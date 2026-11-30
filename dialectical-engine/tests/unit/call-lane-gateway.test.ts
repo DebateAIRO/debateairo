@@ -291,8 +291,8 @@ describe("laneGateway: the call runs in its caller's async context", () => {
 });
 
 const PREVIEW: PreviewProviderTestConfig = Object.freeze({
-  deployment: "v3-preview", free_model_ids: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash"]),
-  premium_model_ids: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash", "claude-haiku-5-5"]),
+  deployment: "v3-preview", free_model_ids: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017"]),
+  premium_model_ids: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "claude-haiku-5-5"]),
   requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra.sock", scope_id: "scope-1",
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic.sock"
 });
@@ -300,8 +300,8 @@ const PREVIEW: PreviewProviderTestConfig = Object.freeze({
 describe("call subjects", () => {
   it("on the preview: the reviewed row's model, and its provider as both vendor and gate", () => {
     const subjects = previewCallSubjects(PREVIEW);
-    expect(subjects.subjectOf("preview:deepseek-v4-1-flash"))
-      .toEqual({ model: "deepseek-ai/DeepSeek-V4.1-Flash", vendor: "deepinfra", gate: "deepinfra" });
+    expect(subjects.subjectOf("preview:deepseek-v4-1-flash-1017"))
+      .toEqual({ model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", vendor: "deepinfra", gate: "deepinfra" });
     expect(subjects.subjectOf("preview:claude-haiku-5-5")).toEqual({ model: "claude-haiku-5-5", vendor: "anthropic", gate: "anthropic" });
     // Two refs of one model share the model's slots.
     expect(subjects.subjectOf("preview:fixture-a").model).toBe(subjects.subjectOf("preview:fixture-b").model);
@@ -314,7 +314,7 @@ describe("call subjects", () => {
     const { anthropic_budget_socket: _ignored, ...deepinfraOnly } = PREVIEW;
     expect(previewGateNames(deepinfraOnly as PreviewProviderTestConfig)).toEqual(["deepinfra"]);
     const subjects = previewCallSubjects(PREVIEW);
-    expect(new Set(["preview:deepseek-v4-1-flash", "preview:claude-haiku-5-5"].map((ref) => subjects.subjectOf(ref).gate)))
+    expect(new Set(["preview:deepseek-v4-1-flash-1017", "preview:claude-haiku-5-5"].map((ref) => subjects.subjectOf(ref).gate)))
       .toEqual(new Set(previewGateNames(PREVIEW)));
     // Perplexity plan W2-1: the search gate is no model provider's gate; its own reader gives its slots at boot.
     const withSearch = { ...PREVIEW, perplexity_budget_socket: "/run/debateai-v3-preview/perplexity-budget-v1.sock" };

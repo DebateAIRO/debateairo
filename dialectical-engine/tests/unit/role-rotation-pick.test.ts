@@ -8,7 +8,7 @@ import {
 const m = (provider_ref: string, maker: string, model_id: string): RotationPanelMember => ({ provider_ref, maker, model_id });
 const GLM_A = m("preview:fixture-a", "Z.AI", "zai-org/GLM-5.3-Flash");
 const GLM_B = m("preview:fixture-b", "Z.AI", "zai-org/GLM-5.3-Flash");
-const DEEPSEEK = m("preview:deepseek-v4-1-flash", "DeepSeek", "deepseek-ai/DeepSeek-V4.1-Flash");
+const DEEPSEEK = m("preview:deepseek-v4-1-flash-1017", "DeepSeek", "deepseek-ai/DeepSeek-V4.1-Flash-1017");
 const MIMO = m("preview:mimo-v2-6-pro", "Xiaomi", "XiaomiMiMo/MiMo-V2.6-Pro");
 const QWEN = m("preview:qwen-3-8-flash", "Alibaba", "Qwen/Qwen3.8-Flash");
 const HAIKU = m("preview:claude-haiku-5-5", "Anthropic", "claude-haiku-5-5");
@@ -39,7 +39,7 @@ describe("the seed is the ask's own, repeatable and never the run's", () => {
 describe("eligibility: the debate's own panel, one member per maker", () => {
   it("keeps the first member of each maker in panel order", () => {
     expect(rotationEligible([GLM_A, GLM_B, DEEPSEEK]).map((pick) => pick.providerRef))
-      .toEqual(["preview:fixture-a", "preview:deepseek-v4-1-flash"]);
+      .toEqual(["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"]);
   });
   it("a one-maker panel keeps today's fixed roles (null)", () => {
     expect(pickRotatedRoles({ panel: [GLM_A, GLM_B], counts: {}, seed: SEED })).toBeNull();

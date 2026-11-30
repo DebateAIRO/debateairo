@@ -200,7 +200,7 @@ describe("C — the checker's answer form says criteria are always required and 
   });
 });
 
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
@@ -221,7 +221,7 @@ function storyCall(site: "STORYTELLER" | "CHECKER", contractId: string, classify
     runId: "run:synthetic", subjectItemId: "story:synthetic", callSiteKey: `STORY:${site}:1`,
     role: site === "STORYTELLER" ? "SYNTHESIZER" : "EVALUATOR", lane: "story",
     bound: site === "STORYTELLER" ? { maxAttempts: 2, tokenCeiling: 12_000, deadlineMs: 300_000 } : { maxAttempts: 2, tokenCeiling: 2_048, deadlineMs: 180_000 },
-    contractHash: `contract:synthetic-${site}`, providerRef: "preview:deepseek-v4-1-flash", packet: framed.packet,
+    contractHash: `contract:synthetic-${site}`, providerRef: "preview:deepseek-v4-1-flash-1017", packet: framed.packet,
     preferredResponseFormat: "json_object", classifyContent: classify,
     buildRepairPacket: (rejected) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
   };

@@ -12,13 +12,13 @@ import {
 } from "../../tools/preview-practice/practice-tokens.js";
 import { buildTranscriptAttempts } from "../../tools/preview-practice/practice-transcript.js";
 
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const GLM = "zai-org/GLM-5.3-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const HAIKU = "claude-haiku-5-5";
 /** One stored try; its words belong to its own AI unless the change names another (a structure-repair try). */
 const attempt = (change: Partial<PracticeMeasuredAttempt>): PracticeMeasuredAttempt => Object.freeze({
-  model: DEEPSEEK, actorRef: "preview:deepseek-v4-1-flash", callSiteKey: "JUDGE:critic:n1", outcome: "OK", thinkingLevel: "high",
+  model: DEEPSEEK, actorRef: "preview:deepseek-v4-1-flash-1017", callSiteKey: "JUDGE:critic:n1", outcome: "OK", thinkingLevel: "high",
   replyForm: "ORIGINAL", parseStatus: "PARSED", finishReason: "stop", tokenCeiling: 8192, promptTokens: 1000, completionTokens: 900,
   thinkingTokens: 600, cachedInputTokens: 250, actualWords: 300, guidedWords: null, ...change,
   wordsModel: change.wordsModel ?? change.model ?? DEEPSEEK });

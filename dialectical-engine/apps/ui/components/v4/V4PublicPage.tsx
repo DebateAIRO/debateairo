@@ -22,6 +22,8 @@ import { V4PublicFlag } from "./V4PublicFlag";
 import { V4MapTree, type MapPiecesProps } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { howSureSentence } from "./V4TrustBar";
+import { V4CallsFold } from "./V4Calls";
+import { pathCallCounts } from "@/lib/v4/runCalls";
 
 /*
  * Owner's screen review, 3 Nov 2026 (public-d1 A, with the chat answers and Round 2): the public page, answer first. A stranger reads, in this order:
@@ -500,6 +502,8 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
         </div>
       ) : null}
       {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} />}
+      {/* Each path's AI calls, counted when the debate was published; counts only, never the owner's share of credits. */}
+      <V4CallsFold counts={pathCallCounts(props.debate.calls, path.positionRef ?? path.id)} scope="path" catalog={catalog} look="public" />
     </>
   );
   const found = checked ? <PublicFound points={path.points} level={publicDebateLevel(props.debate)} catalog={catalog} locale={locale} /> : null;

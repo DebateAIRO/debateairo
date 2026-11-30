@@ -23,6 +23,9 @@ import { ANSWER_BRANCH_LIMITS, AnswerBranchesSchema, PublicBranchesSchema } from
 // V4 start step, Task 57a: the run read's progress of each path and the carry-on part.
 export * from "./run-paths.js";
 import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
+// How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
+export * from "./run-calls.js";
+import { PublicRunCallsSchema, RunCallsSchema } from "./run-calls.js";
 // V4 start step, Task 39c: a question not started yet, as the account keeps it (saved questions spec 2026-11-04).
 export * from "./saved-questions.js";
 import { SavedQuestionIdSchema } from "./saved-questions.js";
@@ -1069,10 +1072,16 @@ export const RunProjectionSchema = z.object({
   // V4 start step, Task 57m (owner 8 Nov: "We should stop after 2 continues that fail"), last: true when this FAILED debate would be
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
-  keeps_failing: z.literal(true).optional()
+  keeps_failing: z.literal(true).optional(),
+  // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
+  // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
+  quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional()
 }).strict().superRefine((run, context) => {
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
+  }
+  if (run.quota_share_basis_points !== undefined && run.state !== "SETTLED") {
+    context.addIssue({ code: "custom", path: ["quota_share_basis_points"], message: "only a finished debate says its share of the month" });
   }
   if (run.quota_used !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["quota_used"], message: "only a failed debate says whether any quota was used" });
@@ -1836,6 +1845,9 @@ export const PublicDebateSchema = z.object({
   // the run (as `language` is), so the public page shows it at that level and a dig made there is kept at it. Last and optional:
   // every snapshot published before it parses, and a page reads one without it as Plain words.
   reading_level: ReadingLevelSchema.optional(),
+  // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
+  // published before it parses, and a page shows no calls line for one without it.
+  calls: PublicRunCallsSchema.optional(),
   // Upvotes on the page itself (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): how many accounts
   // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
   // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
@@ -2218,6 +2230,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/last-visit",
     "GET /v1/runs/{id}/dig-links",
     "POST /v1/runs/{id}/dig-links",
+    // How many AI calls the debate's paths made, and what for (./run-calls.ts).
+    "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
@@ -2281,6 +2295,7 @@ export const contractInventory = Object.freeze({
     AnswerStorySchema, AnswerDisclosureSchema, DebateMapViewSchema, BillingPlansResponseSchema,
     ReadingLevelStateSchema, ReadingLevelSaveRequestSchema, LastVisitSchema, LastVisitRecordRequestSchema, LastVisitRecordedSchema,
     DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema,
+    RunCallsSchema, PublicRunCallsSchema,
     // Plan 2026-10-30 W1-6: the web, dig-suggestion and investigation shapes (./web.ts); no route yet.
     WebSourceSchema, WebOtherPageSchema, WebPathSchema, AnswerWebSchema, DigSuggestionSchema, AskParentSchema,
     DebateInvestigationSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, InvestigationCloseRequestSchema,

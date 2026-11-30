@@ -45,6 +45,7 @@ import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
+import { mockRunCalls } from "./calls-seed.js";
 import {
   routeStartStep, setStartRoomScene, setStartStepLogging, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
@@ -755,9 +756,14 @@ function runProjection(run: MockRun, now = Date.now()) {
     // V4 start step, Task 57g (the contract's RunProjectionSchema.continuable, last; Task 57e's `reusable`): Continue would continue it.
     ...(state === "FAILED" && run.continuable === true ? { continuable: true } : {}),
     // V4 start step, Task 57m (the contract's RunProjectionSchema.keeps_failing, last): two continues of it failed again.
-    ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {})
+    ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {}),
+    // The contract's RunProjectionSchema.quota_share_basis_points, last: a finished run's share of its owner's month (made-up figures).
+    ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {})
   };
 }
+
+/** A few finished runs with their own made-up share; every other finished run shows 3.2%. */
+const MOCK_RUN_SHARE_BASIS_POINTS: Readonly<Record<string, number>> = Object.freeze({});
 
 /**
  * Draft (owner's screen review 3 Nov, map-f9; web-draft.ts DraftQuestionShareSchema): what this question has used of its
@@ -2267,6 +2273,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (sub === "progress") return sendProgress(req, res, run);
     if (sub === "last-visit") return sendJson(req, res, 200, lastVisits.get(run.runRef) ?? { seen_at: null, items: null }, C.LastVisitSchema);
     if (sub === "dig-links") return sendJson(req, res, 200, digLinksOf(run.runRef), C.DigLinksSchema);
+    // Each path's AI calls (calls-seed.ts): a debate's paths, or a dig's one; nothing yet before it settles.
+    if (sub === "calls") {
+      const settled = stateOf(run) === "SETTLED" && run.answer !== undefined ? answerNow(run) : null;
+      const dig = settled?.dig !== undefined && settled?.dig !== null;
+      const pathIds: string[] = settled === null ? [] : settled.branches?.paths.map((path: { path_id: string }) => path.path_id) ?? (dig ? ["b1"] : []);
+      const calls = settled === null ? { run_ref: run.runRef, paths: [], whole: [] } : mockRunCalls(run.runRef, pathIds, dig);
+      return sendJson(req, res, 200, calls, C.RunCallsSchema);
+    }
     if (sub === "investigation") {
       // Draft route (W1-6 / W3-2): the investigation this run belongs to.
       const investigation = investigationOf(run.runRef);
