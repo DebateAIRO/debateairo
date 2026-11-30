@@ -36,7 +36,7 @@ export function reportSupportedForLocale(locale: string): boolean {
  * knowing each point rests on (compose). Its set-aside and note lines are its
  * own plain `public.report.point.*` keys, never dev's machinery labels.
  */
-export type ReportNamespace = "public" | "compose";
+export type ReportNamespace = "public" | "compose" | "v4";
 
 /**
  * Loads one namespace's catalogue for one locale. The report route passes dev's
@@ -57,6 +57,8 @@ export interface ReportCatalogs {
   readonly publicCatalog: MessageCatalog;
   readonly composeCatalog: MessageCatalog;
   readonly metadataCatalog: MessageCatalog;
+  /** The final report's totals line (`v4.totals.*`, the page's own words): present only when there are totals to print. */
+  readonly totalsCatalog?: MessageCatalog;
 }
 
 /**
@@ -78,4 +80,19 @@ export async function loadReportCatalogs(input: Readonly<{
     input.load("en", "public")
   ]);
   return Object.freeze({ locale, publicCatalog, composeCatalog, metadataCatalog });
+}
+
+/**
+ * The catalogues with the words of the totals line added: the page's `v4` words in the report's language over the English ones,
+ * as the site shows them (only English and Romanian have their own; every other language reads the English). Words that
+ * cannot be loaded leave the catalogues as they were, and the PDF is then made without the line.
+ */
+export async function withTotalsWords(catalogs: ReportCatalogs, load: ReportCatalogLoader): Promise<ReportCatalogs> {
+  try {
+    const english = await load("en", "v4");
+    const own = catalogs.locale === "en" ? {} : await load(catalogs.locale, "v4").catch(() => ({}));
+    return Object.freeze({ ...catalogs, totalsCatalog: Object.freeze({ ...english, ...own }) });
+  } catch {
+    return catalogs;
+  }
 }
