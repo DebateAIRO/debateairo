@@ -23,7 +23,8 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "MODERATION_STATEMENT_CONTRIBUTION_KEPT_OFF", "MODERATION_STATEMENT_REPORT_KEPT_OFF", "MODERATION_STATEMENT_CONTRIBUTION_BACK", "MODERATION_STATEMENT_REPORT_BACK",
   "PUBLIC_FLAG_ANSWER_RECEIPT", "PUBLIC_FLAG_ANSWER_AUTO_HIDDEN", "PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND", "PUBLIC_FLAG_ANSWER_NO_BREACH", "PUBLIC_FLAG_ANSWER_ACTED",
   "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED",
-  "REPORT_READY"
+  "REPORT_READY",
+  "SIGN_IN_CODE"
 ] as const);
 
 export type MailTemplateId = (typeof MAIL_TEMPLATE_IDS)[number];
@@ -460,6 +461,13 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" },
     optional: { publicUrl: "url" }
+  }),
+  // Sign in with an emailed code (0200): the six digits, to the account's sign-in address only. The code is never in the
+  // subject. No date: the mail names the 10 minutes, and the person's time zone is not known here.
+  SIGN_IN_CODE: define({
+    catalogue: "mail", subject: "mail.signInCode.subject",
+    paragraphs: ["mail.signInCode.intro", "mail.signInCode.code", "mail.signInCode.validity", "mail.signInCode.notYou", "mail.signInCode.stop"],
+    params: { code: "text" }
   }),
   DATA_EXPORT: define({
     catalogue: "mail", subject: "mail.export.subject",
