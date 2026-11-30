@@ -7,6 +7,7 @@
  * Run ids never appear here: only the page's own references.
  * Upvotes (design 2026-11-26): three plain pages more (bikes, homework, a four-day week), so the list of public debates has five rows.
  */
+import { mockRunCalls } from "./calls-seed.js";
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_AUTHOR_GONE = "f1000000-0000-4000-8000-000000000002";
 export const PUBLIC_UPDATE_REF = "f2000000-0000-4000-8000-000000000001";
@@ -135,12 +136,21 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       path: { position_ref: "p-age", fate: "PARTLY_HELD", line: "Homework helps only older pupils: partly held.", node_refs: ["n-age"] },
       change: "Careful studies that find young children learn clearly more with homework."
     }),
-    plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
-      headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
-      summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
-      path: { position_ref: "p-trials", fate: "HELD_UP", line: "Office trials kept the same output: held up.", node_refs: ["n-trials"] },
-      change: "Long trials in which output fell after the first year."
-    })
+    {
+      // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls, counted at publish (calls-seed.ts).
+      ...plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
+        headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
+        summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
+        path: { position_ref: "b1", fate: "HELD_UP", line: "Office trials kept the same output: held up.", node_refs: ["n-trials"] },
+        change: "Long trials in which output fell after the first year."
+      }),
+      branches: {
+        source: "MENU", width: 1, also_raised: [], main_trust: null,
+        paths: [{ path_id: "b1", order: 1, title: "Office trials kept the same output", question: "Did office trials of a four-day week keep the same output?",
+          author: "AI_SUGGESTION", viewpoints: [], state: "ARGUED", outcome: null }]
+      },
+      calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths }
+    }
   ];
 }
 

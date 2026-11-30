@@ -132,12 +132,13 @@ describe("R2", () => {
   // leaves — own.own_words[] and own.view.reason checked, path_id excluded by its _id name: 110 → 113, 46 → 47, 64 → 66.
   // A public dig's path lists the sources its points cite, in a first debate's point's source shape: 7 string leaves — quote, title, site,
   // link and explanation.text checked, extract_id and published_on excluded: 113 → 120, 47 → 49, 66 → 71.
-  it("covers the schema with 71 checked paths and 49 excluded strings", async () => {
+  // Each path's AI calls (counts only) add 1 string leaf, calls.paths[].path_id, excluded by its _id name: 120 → 121, 49 → 50.
+  it("covers the schema with 71 checked paths and 50 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
-    expect(leaves).toHaveLength(120);
-    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(49);
+    expect(leaves).toHaveLength(121);
+    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(50);
     for (const leaf of walk(PublicDebateSchema)) {
       const checked = m.CHECKED_TEXT_PATHS.some(p => p.path === leaf.path);
       expect(Number(checked) + Number(m.isExcludedTextPath(leaf.path, leaf.type)), leaf.path).toBe(1);

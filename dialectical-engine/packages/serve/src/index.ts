@@ -44,7 +44,7 @@ import {
   withWriteTransaction,
   type RunOwnershipInput
 } from "@debateai/db";
-import { AnswerIndexSchema, ConditionMarkSchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
+import { AnswerIndexSchema, ConditionMarkSchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type RunCalls, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
 import type { AnswerBranches, RunPathProgress } from "@debateai/contract";
 import {
   postgresBranchReadPorts, postgresPathProgressReadPorts, readAnswerBranches, readRunPathProgress as readPathProgressOfRun, webPathRootsOfBranches
@@ -112,6 +112,10 @@ export * from "./web-sources.js";
 export * from "./dig-suggestions.js";
 // Dig-model revision W4-5: each path's rewrites by digs, and a dig's own `dig`, as the answer serves them.
 export * from "./path-rewrites.js";
+// How many AI calls a debate's paths made, and what for (counts only).
+export * from "./run-calls.js";
+export * from "./run-call-rows.js";
+import { readRunCalls } from "./run-calls.js";
 // V4 start step, Task 57: a path debate's paths and each path's progress, read from the stored paths, roots, outcomes and marks.
 export * from "./branches.js";
 
@@ -3584,6 +3588,16 @@ export class ServeRepository {
     if ((recorded.rows[0]?.request_ref ?? null) === null) return null;
     return Object.freeze({ request_ref: requestRef, status: "RECORDED" as const, replay_handle: replayHandle });
     });
+  }
+
+  /** How many AI calls the reader's own debate made, and what for (./run-calls.ts); null for another's debate or none. */
+  async readRunCallsProjection(runId: string, ownership: RunOwnershipInput): Promise<RunCalls | null> {
+    const access = normalizeRunOwnership(ownership);
+    const owner = await this.pool.query<{ run_id: string }>(
+      `SELECT run.run_id::text AS run_id FROM core.run AS run WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$2,$3) LIMIT 1`,
+      [runId, access.ownerRef, access.legacyAskerId]
+    );
+    return owner.rows[0] === undefined ? null : readRunCalls(this.pool, runId);
   }
 
   async readExecutionLedgerDigest(answerId: string, ownership: RunOwnershipInput): Promise<ExecutionLedgerDigest | null> {

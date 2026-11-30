@@ -778,6 +778,7 @@ apps/ui/components/v4/V4AskClient.tsx
 apps/ui/components/v4/V4AskGate.tsx
 apps/ui/components/v4/V4AskQuestions.tsx
 apps/ui/components/v4/V4BottomStack.tsx
+apps/ui/components/v4/V4Calls.tsx
 apps/ui/components/v4/V4ChangesBar.tsx
 apps/ui/components/v4/V4ChoiceChips.tsx
 apps/ui/components/v4/V4CitedText.tsx
@@ -1120,6 +1121,7 @@ apps/ui/lib/v4/readRestatement.ts
 apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
+apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/savedQuestion.ts
 apps/ui/lib/v4/siteVersion.ts
 apps/ui/lib/v4/sourceCodes.ts
@@ -1276,6 +1278,7 @@ packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
 packages/contract/src/romania-address.ts
+packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
 packages/contract/src/saved-questions.ts
 packages/contract/src/social-auth.ts
@@ -1678,6 +1681,8 @@ packages/serve/src/model-assignment.ts
 packages/serve/src/path-order.ts
 packages/serve/src/path-rewrites.ts
 packages/serve/src/publication-review.ts
+packages/serve/src/run-call-rows.ts
+packages/serve/src/run-calls.ts
 packages/serve/src/synthesis-check.ts
 packages/serve/src/synthesis.ts
 packages/serve/src/web-sources.ts
