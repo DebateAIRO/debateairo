@@ -71,6 +71,8 @@ import { digResultOf, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView,
 import { V4DigRunning } from "./V4DigRunning";
 import { dotParts, PanelFold, V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
 import { V4TrustBar } from "./V4TrustBar";
+import { V4CallsFold } from "./V4Calls";
+import { digCallCounts, pathCallCounts, useRunCalls } from "@/lib/v4/runCalls";
 
 /*
  * V4 initial (2026-10-28): what one question on the map knows (D3 panel), always in the same order: where you are,
@@ -1058,6 +1060,8 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     : { ...panel, onDig: (target: DigTarget) => (target.kind === "path" ? deeper(target.path.id) : panel.onDig(target)) };
   // Design Document v2: the path's bar and its "How sure" line close the card of "The answer here so far".
   const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} /> : null;
+  // Owner, 30 Nov: a chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
+  const calls = useRunCalls(branch === undefined ? null : panel.map.runId, !run);
   return (
     <>
       {branch === undefined ? null : <BranchAbout branch={branch} catalog={panel.catalog} />}
@@ -1099,6 +1103,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
           </PanelFold>
         )
         : null}
+      {run ? null : <V4CallsFold counts={pathCallCounts(calls, path.id)} scope="path" catalog={panel.catalog} look="panel" />}
       {run ? null : (
         <WhereToDig
           open={undugOpen(path.open, panel.digs)}
@@ -1298,6 +1303,8 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   const running = pause === null && dig.state !== "WAITING" && digWorking(dig);
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
   const boxed = digResultOf(dig, props.resolved.home.path) !== null;
+  // Owner, 30 Nov: a finished dig's AI calls, all of them (its paths' and its own), one folded line.
+  const digCalls = useRunCalls(dig.link.childRunId, dig.state === "DONE" && !running);
   const modeTag = dig.link.mode !== null && panel.showDigModes !== false
     ? <span className="tag m4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span>
     : null;
@@ -1373,6 +1380,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
           </div>
         )
         : null}
+      {dig.state === "DONE" ? <V4CallsFold counts={digCallCounts(digCalls)} scope="dig" catalog={panel.catalog} look="panel" /> : null}
       {dig.state === "DONE"
         ? (
           <Link

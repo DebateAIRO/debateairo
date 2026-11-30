@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { PathIdSchema } from "./start-paths.js";
+
+/**
+ * How many AI calls a debate made, and what for, so a person sees what their credits paid for. Counts only: never an
+ * amount, a price, a model or a token. A call is one try at one call site of the run's ledger; a later try at the same
+ * call site (a retry, a backup model, a structure repair) is a retry and is counted apart.
+ *
+ * Each path's calls are those that name the path: its web reading, its arguing, the scoring of its points, the checks of
+ * its points and its summing up. The calls for the debate as a whole (the final answer and its checks, the story, and
+ * anything that names no path) are `whole`.
+ */
+export const CALL_KINDS = Object.freeze(["WEB", "ARGUING", "SCORING", "CHECKING", "SUMMING", "ANSWER", "STORY", "OTHER"] as const);
+export type CallKind = typeof CALL_KINDS[number];
+/** The kinds a path's own calls can be, in the order the page shows them. */
+export const PATH_CALL_KINDS = Object.freeze(["WEB", "ARGUING", "SCORING", "CHECKING", "SUMMING"] as const satisfies readonly CallKind[]);
+export type PathCallKind = typeof PATH_CALL_KINDS[number];
+
+export const RUN_CALLS_LIMITS = Object.freeze({ pathsMax: 8, countMax: 100_000 });
+
+const count = z.number().int().min(0).max(RUN_CALLS_LIMITS.countMax);
+
+/** One kind's calls: first tries and retries. A kind with neither is left out. */
+export const CallCountSchema = z.object({ kind: z.enum(CALL_KINDS), calls: count, retries: count }).strict()
+  .refine((one) => one.calls + one.retries > 0, { message: "A kind with no calls is left out" });
+export type CallCount = z.infer<typeof CallCountSchema>;
+
+/** Kinds in CALL_KINDS order, each at most once. */
+const CallCountsSchema = z.array(CallCountSchema).max(CALL_KINDS.length).superRefine((counts, context) => {
+  const order = counts.map((one) => CALL_KINDS.indexOf(one.kind));
+  if (order.some((at, index) => index > 0 && at <= order[index - 1]!)) {
+    context.addIssue({ code: "custom", message: "Kinds are listed once each, in their order" });
+  }
+});
+
+export const RunCallsPathSchema = z.object({ path_id: PathIdSchema, counts: CallCountsSchema }).strict();
+export type RunCallsPath = z.infer<typeof RunCallsPathSchema>;
+
+/** Paths once each, in their order (b1, b2…). */
+const PathsSchema = z.array(RunCallsPathSchema).max(RUN_CALLS_LIMITS.pathsMax).superRefine((paths, context) => {
+  const numbers = paths.map((one) => Number(one.path_id.slice(1)));
+  if (numbers.some((at, index) => index > 0 && at <= numbers[index - 1]!)) {
+    context.addIssue({ code: "custom", message: "Paths are listed once each, in their order" });
+  }
+});
+
+/** GET /v1/runs/{id}/calls: the owner's read of one debate's or dig's calls. */
+export const RunCallsSchema = z.object({
+  run_ref: z.uuid(),
+  paths: PathsSchema,
+  whole: CallCountsSchema
+}).strict();
+export type RunCalls = z.infer<typeof RunCallsSchema>;
+
+/** What a shared debate carries: each path's calls, counted when the owner published it. */
+export const PublicRunCallsSchema = z.object({ paths: PathsSchema }).strict();
+export type PublicRunCalls = z.infer<typeof PublicRunCallsSchema>;

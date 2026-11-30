@@ -16,6 +16,7 @@ import {
   type AccountReadingLevel, type ReadingLevelState, type LastVisit, type LastVisitRecorded, type VisitItems,
   type DigLinks, type DigLinkRecordRequest, type DigLinkRecorded, type DigLinkMode
 } from "./account-memory.js";
+import { RunCallsSchema, type RunCalls } from "./run-calls.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04 §3.14).
 import {
   SavedQuestionCreateSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema,
@@ -598,6 +599,8 @@ export interface ContractClient {
   /** V4 account memory (N11): the dig this debate came from, and the digs made from it. */
   readDigLinks(runId: string): Promise<DigLinks>;
   recordDigLink(parentRunId: string, link: DigLinkRecordRequest): Promise<DigLinkRecorded>;
+  /** How many AI calls the debate's paths made, and what for: counts only (./run-calls.ts). */
+  readRunCalls(runId: string): Promise<RunCalls>;
   /**
    * R22 W3-8 (the money rule): Continue on a debate paused at the month wall. Pressed before the month reset it is
    * refused and nothing changes: the 409 RUN_PAUSED_UNTIL_RESET body is answered as data, with its `until`. V4 start step, Task 57f: the
@@ -1146,6 +1149,7 @@ export function createContractClient(
     recordLastVisit: (runId: string, items: VisitItems) => request(`/v1/runs/${encodeURIComponent(runId)}/last-visit`, LastVisitRecordedSchema,
       { method: "POST", body: JSON.stringify(LastVisitRecordRequestSchema.parse({ items })) }),
     readDigLinks: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/dig-links`, DigLinksSchema),
+    readRunCalls: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/calls`, RunCallsSchema),
     recordDigLink: (parentRunId: string, link: DigLinkRecordRequest) => request(`/v1/runs/${encodeURIComponent(parentRunId)}/dig-links`, DigLinkRecordedSchema,
       { method: "POST", body: JSON.stringify(DigLinkRecordRequestSchema.parse(link)) }),
     continueRun: (runId: string) => requestJson<RunContinued | RunContinueRefused | RunNotContinued>(

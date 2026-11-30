@@ -157,6 +157,7 @@ import {
   LastVisitRecordRequestSchema,
   LastVisitRecordedSchema,
   DigLinksSchema,
+  RunCallsSchema, type RunCalls,
   DigLinkRecordRequestSchema,
   DigLinkRecordedSchema,
   ACCOUNT_MEMORY_LIMITS,
@@ -1662,6 +1663,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/last-visit", auth: "user", resource: "run-owner", action: "record-last-visit" },
   { route: "GET /v1/runs/{id}/dig-links", auth: "user", resource: "run-owner", action: "read-dig-links" },
   { route: "POST /v1/runs/{id}/dig-links", auth: "user", resource: "run-owner", action: "record-dig-link" },
+  // How many AI calls the debate's paths made, and what for: counts only, the owner's own debate.
+  { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
@@ -1912,6 +1915,8 @@ export interface AskApplication {
    * after that debate's owner-gated read; null when it cannot be said (a legacy asker's debate). Absent: the run read says nothing of it.
    */
   readRunQuotaUsed?(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null>;
+  /** How many AI calls the reader's own debate made, and what for (counts only); null for another's. Absent: the route answers not found. */
+  readRunCalls?(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null>;
   /**
    * Task 57c (owner, 5 Nov: a failed question gives back its path-list charge): at Start, the person's charges before Start of one try
    * (Task 57d: the reading's random id its check carries, signing.ts's startTryRefOfCheck) not yet given to a debate, given to their new
@@ -5903,6 +5908,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const links = await memory.readDigLinks(target.ownerRef, target.runId);
     return links === null ? reply.status(404).send({ error: "RUN_NOT_FOUND" }) : reply.send(DigLinksSchema.parse(links));
   });
+  // How many AI calls the debate's paths made, and what for (packages/serve run-calls.ts): after the owner's own read of the
+  // run, so another account's debate, a malformed id and one the check removed all read as the one not found.
+  api.get<{ Params: { id: string } }>("/v1/runs/:id/calls", routePolicy("GET /v1/runs/{id}/calls"), async (request, reply) => {
+    const runId = ResourceIdSchema.safeParse(request.params.id);
+    const readCalls = options.application.readRunCalls?.bind(options.application);
+    if (!runId.success || readCalls === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const run = await readOwnerRun(options, runId.data, request.session, ownershipFor(request));
+    if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const calls = await readCalls(runId.data, ownershipFor(request));
+    return calls === null ? reply.status(404).send({ error: "RUN_NOT_FOUND" }) : reply.send(RunCallsSchema.parse(calls));
+  });
   api.post<{ Params: { id: string } }>("/v1/runs/:id/dig-links", credentialRoutePolicy("POST /v1/runs/{id}/dig-links"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
@@ -8532,6 +8548,11 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   /** V4 start step, Task 57c (0165): the person's own debate only (its latest owner); a legacy asker's: none. */
+  /** How many AI calls the person's own debate made, and what for (packages/serve run-calls.ts). */
+  readRunCalls(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null> {
+    return this.#serve.readRunCallsProjection(runId, ownership);
+  }
+
   async readRunQuotaUsed(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null> {
     return ownership.ownerRef === null ? null : readRunQuotaUsed(this.pool, { ownerRef: ownership.ownerRef, runId });
   }

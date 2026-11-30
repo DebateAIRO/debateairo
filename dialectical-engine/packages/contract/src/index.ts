@@ -23,6 +23,9 @@ import { ANSWER_BRANCH_LIMITS, AnswerBranchesSchema, PublicBranchesSchema } from
 // V4 start step, Task 57a: the run read's progress of each path and the carry-on part.
 export * from "./run-paths.js";
 import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
+// How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
+export * from "./run-calls.js";
+import { PublicRunCallsSchema, RunCallsSchema } from "./run-calls.js";
 // V4 start step, Task 39c: a question not started yet, as the account keeps it (saved questions spec 2026-11-04).
 export * from "./saved-questions.js";
 import { SavedQuestionIdSchema } from "./saved-questions.js";
@@ -1831,7 +1834,10 @@ export const PublicDebateSchema = z.object({
   // V4 start step, Task 75d (owner's second-round answers): the reading level the debate was asked at, copied at publish time from
   // the run (as `language` is), so the public page shows it at that level and a dig made there is kept at it. Last and optional:
   // every snapshot published before it parses, and a page reads one without it as Plain words.
-  reading_level: ReadingLevelSchema.optional()
+  reading_level: ReadingLevelSchema.optional(),
+  // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
+  // published before it parses, and a page shows no calls line for one without it.
+  calls: PublicRunCallsSchema.optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2210,6 +2216,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/last-visit",
     "GET /v1/runs/{id}/dig-links",
     "POST /v1/runs/{id}/dig-links",
+    // How many AI calls the debate's paths made, and what for (./run-calls.ts).
+    "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
@@ -2273,6 +2281,7 @@ export const contractInventory = Object.freeze({
     AnswerStorySchema, AnswerDisclosureSchema, DebateMapViewSchema, BillingPlansResponseSchema,
     ReadingLevelStateSchema, ReadingLevelSaveRequestSchema, LastVisitSchema, LastVisitRecordRequestSchema, LastVisitRecordedSchema,
     DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema,
+    RunCallsSchema, PublicRunCallsSchema,
     // Plan 2026-10-30 W1-6: the web, dig-suggestion and investigation shapes (./web.ts); no route yet.
     WebSourceSchema, WebOtherPageSchema, WebPathSchema, AnswerWebSchema, DigSuggestionSchema, AskParentSchema,
     DebateInvestigationSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, InvestigationCloseRequestSchema,

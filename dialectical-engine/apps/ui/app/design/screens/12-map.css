@@ -600,3 +600,22 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
   .tray[data-public-answer] .pd-ansH{line-height:1.12}
   .tray[data-public-answer] .pd-sides,.tray[data-public-answer] .pd-open{grid-template-columns:minmax(0,1fr)}
 }
+
+/* A path's or a dig's AI calls (owner, 30 Nov): the home page strip's language, one mark per call, grouped by what the
+   calls were for. Every kind is drawn in ink, so nothing here reads as a trust shade; a call made again is a faded mark. */
+.m4Calls{display:flex;flex-direction:column;gap:12px;min-width:0}
+.m4Calls-cap{margin:0;font-size:.875rem;line-height:1.45;color:var(--muted)}
+.m4Calls-strip{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:14px 12px;align-items:flex-end}
+.m4Calls-kind{flex-basis:0;min-width:92px;display:flex;flex-direction:column;gap:6px}
+.m4Calls-marks{display:flex;flex-wrap:wrap;gap:3px;align-content:flex-end}
+.m4Calls-m{display:inline-block;flex:none;width:8px;height:8px;border-radius:2px;background:var(--ink)}
+.m4Calls-m.again{background:var(--muted);opacity:.45}
+.m4Calls-bar{height:4px;border-radius:2px;background:var(--ink)}
+.m4Calls-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 8px}
+.m4Calls-name{font-size:.8125rem;line-height:1.3;color:var(--text-2)}
+.m4Calls-n{font-size:1rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ink)}
+.m4Calls-again{display:flex;align-items:center;gap:8px;margin:0;font-size:.8125rem;line-height:1.4;color:var(--muted)}
+.pd-calls > .foldB > div > .m4Calls{padding-top:10px}
+@media (max-width: 520px){
+  .m4Calls-kind{flex:0 0 calc(50% - 6px) !important;min-width:0}
+}
