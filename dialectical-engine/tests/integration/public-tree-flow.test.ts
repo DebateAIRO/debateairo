@@ -19,7 +19,7 @@ import {
   PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
   PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator
 } from "@debateai/db";
-import { ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
+import { ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
 import { renderMail } from "@debateai/mail-templates";
 import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "../../apps/api/src/moderation-statements.js";
@@ -273,6 +273,12 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
     pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
 const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */
+async function expectedDigCalls(run: string) {
+  const sites = await readRunCallRows(database.pool, run);
+  const counts = runCallCountsByKind(runCallsOf({ runRef: run, tries: sites.tries, pathOfNode: (nodeId) => sites.rootPlaceOf.get(nodeId) ?? null }));
+  return { total: counts.reduce((sum, one) => sum + one.calls + one.retries, 0), counts };
+}
 /** The totals the page should show: the published debate's runs counted together, and each dig on the page on its own; makers once. */
 async function expectedTotals(published: readonly string[], digs: readonly string[]) {
   const base = runTotalsOf(await readRowsOfRuns(database.pool, published));
@@ -424,6 +430,9 @@ describe("a stranger's dig on a public debate", () => {
     // before either had totals; only counts reach the page.
     expect(shown.calls?.totals).toEqual(await expectedTotals([debate.root], [run]));
     expect(shown.calls!.totals!.calls).toBeGreaterThan(0);
+    // The dig's own AI calls ride on its contribution, by kind, as the owner's page counts a dig's, from its newest copy on the page.
+    expect(shown.contributions![0]!.calls).toEqual(await expectedDigCalls(run));
+    expect(shown.contributions![0]!.calls!.total).toBe((await expectedTotals([debate.root], [run])).calls - (await expectedTotals([debate.root], [])).calls);
     expect(JSON.stringify(shown)).not.toMatch(/counts_ref|maker_refs|dig_ref/u);
     // Whoever is here, the first snapshot itself did not change.
     expect(shown.question).toBe(QUESTION);
@@ -502,6 +511,7 @@ describe("a stranger's dig on a public debate", () => {
     const refusedTries = (await readRowsOfRuns(database.pool, [refused])).tries.length;
     expect(refusedTries).toBeGreaterThan(0);
     expect((await page(debate.ref)).calls?.totals).toEqual(await expectedTotals([debate.root], [eveRun]));
+    expect((await page(debate.ref)).contributions!.map((one) => one.calls)).toEqual([await expectedDigCalls(eveRun)]);
     const press = await pressPublicReport({ ownerRef: eve.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree, readPublicDebate: (ref) => application().readPublicDebate(ref) });
     expect(press).toMatchObject({ kind: "WRITING" });
     await sweepPublicTree({ ...next.composed.publicTree, reports: next.reports, staleMs: 0 });
