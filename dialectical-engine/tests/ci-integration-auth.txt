@@ -32,6 +32,9 @@ tests/integration/sensitive-data-consent-database.test.ts
 tests/integration/session-database.test.ts
 tests/integration/consumer-auth-database.test.ts
 tests/integration/consumer-security-database.test.ts
+# 0199: a passkey added right after a sign-in: the grant without a second check inside the 10 minutes, spent by the real enrollment,
+# its notice, its refusals, and whether each passkey syncs.
+tests/integration/passkey-after-sign-in-0199.test.ts
 tests/integration/p2-auth-risk-database.test.ts
 tests/integration/p2-passkey-storage.test.ts
 tests/integration/social-auth-journey.test.ts
