@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  OwnPublicVotesSchema, PublicDebateListSchema, PublicDebateSummarySchema, PublicVoteAnswerSchema, PublicVoteRequestSchema,
+  OwnPublicVotesSchema, PublicDebateListSchema, PublicDebateSchema, PublicDebateSummarySchema, PublicVoteAnswerSchema, PublicVoteRequestSchema,
   contractInventory, type OwnPublicVotes, type PublicDebateList, type PublicVoteAnswer
 } from "../../packages/contract/src/index.js";
+import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { createContractClient } from "../../packages/contract/src/client.js";
 
 /**
@@ -38,7 +39,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 
 describe("upvotes on public debates: the contract", () => {
   it("the list's row carries an optional count: a whole number from zero, last, and still nothing about a person", () => {
-    expect(Object.keys(PublicDebateSummarySchema.shape).at(-1)).toBe("vote_count");
+    // The row's "how sure" mix (owner, 30 Nov 2026) came after it: the count is the last but one member, the mix the last.
+    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-2)).toEqual(["vote_count", "trust_counts"]);
     expect("vote_count" in PublicDebateSummarySchema.parse(ROW)).toBe(false);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 0 }).vote_count).toBe(0);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 1200 }).vote_count).toBe(1200);
@@ -50,6 +52,20 @@ describe("upvotes on public debates: the contract", () => {
     }
     const list = PublicDebateListSchema.parse({ items: [{ ...ROW, vote_count: 7 }, ROW], total: 2 });
     expect(list.items.map((item) => item.vote_count)).toEqual([7, undefined]);
+  });
+
+  it("the public page carries an optional count too (owner, 30 Nov 2026): a whole number from zero, last, and nothing about a person", () => {
+    const page = seedPublicDebates()[0]!;
+    expect(Object.keys(PublicDebateSchema.shape).at(-1)).toBe("vote_count");
+    expect("vote_count" in PublicDebateSchema.parse(page)).toBe(false);
+    expect(PublicDebateSchema.parse({ ...page, vote_count: 0 }).vote_count).toBe(0);
+    expect(PublicDebateSchema.parse({ ...page, vote_count: 12345 }).vote_count).toBe(12345);
+    for (const bad of [-1, 1.5, "3", null]) {
+      expect(PublicDebateSchema.safeParse({ ...page, vote_count: bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+    for (const extra of [{ voted: true }, { voters: [REF_B] }, { upvotes: 3 }]) {
+      expect(PublicDebateSchema.safeParse({ ...page, vote_count: 3, ...extra }).success, JSON.stringify(extra)).toBe(false);
+    }
   });
 
   it("the press's request is empty and its answer is exactly {voted, vote_count}", () => {

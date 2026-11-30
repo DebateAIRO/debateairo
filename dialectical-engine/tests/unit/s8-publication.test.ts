@@ -5,7 +5,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateSchema, type Answer, type Node } from "@debateai/contract";
+import { PublicDebateSchema, publicTrustCounts, type Answer, type Node } from "@debateai/contract";
 import type { Pool } from "pg";
 import {
   FilePublicationKeyStore,
@@ -25,6 +25,8 @@ import { MadeByNewerReleaseError } from "../../apps/api/src/index.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
 import {
   assertPublicationDatabaseRoleSeparation,
+  createPool,
+  runInRequestScope,
   PostgresPublicationRepository
 } from "@debateai/db";
 
@@ -214,7 +216,9 @@ function publicationHarness(releases: ConstructorParameters<typeof PostgresPubli
   );
   /** The publishing account as the public read finds it: its pseudonym, or null once the account is erased. */
   const author: { pseudonym: string | null } = { pseudonym: "Stable Public Name" };
-  const votes: { upvotes: Readonly<Record<string, number>> | undefined } = { upvotes: undefined };
+  const votes: { upvotes: Readonly<Record<string, number>> | undefined; page: () => Promise<number | null>; pageReads: string[] } = {
+    upvotes: undefined, page: async () => null, pageReads: []
+  };
   let storedSnapshot: Readonly<{
     publicationRef: string;
     runId: string;
@@ -253,6 +257,11 @@ function publicationHarness(releases: ConstructorParameters<typeof PostgresPubli
       total: storedSnapshot === null ? 0 : 1,
       ...(votes.upvotes === undefined ? {} : { upvotes: votes.upvotes })
     }),
+    // The public page's own count (owner, 30 Nov 2026): what `votes.page` answers, each asked ref recorded.
+    readPublicUpvoteCount: async (publicationRef: string) => {
+      votes.pageReads.push(publicationRef);
+      return votes.page();
+    },
     revalidatePublic: async () => true
   } as unknown as PostgresPublicationRepository;
   const application = new PostgresPublicationApplication(
@@ -314,6 +323,56 @@ function publicationHarness(releases: ConstructorParameters<typeof PostgresPubli
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+/*
+ * The public page's own upvote count (owner, 30 Nov 2026): the repository asks 0194's count reader for the one debate, in its own
+ * statement, inside the X10 frame. The request pool here is shaped as main.ts's (a cross-account target) and never connects: a
+ * statement that left the frame would go to its own unreachable server and fail, so an answer proves the frame sent it to the target.
+ */
+describe("the public page's upvote count read (PostgresPublicationRepository.readPublicUpvoteCount)", () => {
+  const REF = "7a1f0000-0000-4000-8000-0000000000c1";
+  function routedRepository(answer: (sql: string, values: unknown) => Promise<unknown>) {
+    const statements: { sql: string; values: unknown }[] = [];
+    const target = { query: async (sql: string, values: unknown) => { statements.push({ sql, values }); return answer(sql, values); } } as unknown as Pool;
+    const pool = createPool("postgres://127.0.0.1:1/unused", { max: 1, connectionTimeoutMillis: 1000, crossAccount: target });
+    return { statements, pool, repository: new PostgresPublicationRepository(pool, (() => "") as never) };
+  }
+
+  it("asks 0194's reader for this one debate on the cross-account target, from inside a request, and answers its count", async () => {
+    const { statements, pool, repository } = routedRepository(async () => ({ rows: [{ value: [{ publication_ref: REF, upvotes: 128 }] }] }));
+    try {
+      await expect(runInRequestScope(() => repository.readPublicUpvoteCount(REF))).resolves.toBe(128);
+      await expect(runInRequestScope(() => repository.readPublicUpvoteCount(REF.toUpperCase()))).resolves.toBe(128);
+      expect(statements).toEqual([
+        { sql: "SELECT identity.read_public_debate_upvote_counts($1::uuid[]) AS value", values: [[REF]] },
+        { sql: "SELECT identity.read_public_debate_upvote_counts($1::uuid[]) AS value", values: [[REF.toUpperCase()]] }
+      ]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("answers null for a debate that is not public now (0194 leaves it out), and 0 for a public one nobody upvoted", async () => {
+    const answers = [{ rows: [{ value: [] }] }, { rows: [{ value: null }] }, { rows: [] }, { rows: [{ value: [{ publication_ref: REF, upvotes: 0 }] }] },
+      { rows: [{ value: [{ publication_ref: "7a1f0000-0000-4000-8000-0000000000c2", upvotes: 9 }] }] }];
+    const { pool, repository } = routedRepository(async () => answers.shift());
+    try {
+      const read = () => runInRequestScope(() => repository.readPublicUpvoteCount(REF));
+      expect([await read(), await read(), await read(), await read(), await read()]).toEqual([null, null, null, 0, null]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("rejects when the read fails, so the API leaves the count out (the page is read by its own statement)", async () => {
+    const { pool, repository } = routedRepository(async () => { throw new Error("PUBLIC_DEBATE_UPVOTE_INVALID"); });
+    try {
+      await expect(runInRequestScope(() => repository.readPublicUpvoteCount(REF))).rejects.toThrow("PUBLIC_DEBATE_UPVOTE_INVALID");
+    } finally {
+      await pool.end();
+    }
+  });
 });
 
 describe("S8 publication crypto and projection", () => {
@@ -1142,6 +1201,50 @@ describe("S8 publication crypto and projection", () => {
     expect(listed.items[0]).toMatchObject({ public_ref: ref, vote_count: 3 });
     harness.votes.upvotes = {};
     expect((await harness.application.list(10, 0)).items[0]?.vote_count).toBe(0);
+  });
+
+  it("lists each debate's \"how sure\" mix, counted from the page it read by the contract's one public rule (owner, 30 Nov 2026)", async () => {
+    const harness = publicationHarness();
+    const ref = (await harness.publish(answerWithTree())).transition.public_ref;
+    const page = await harness.application.readPublicDebate(ref);
+    const counted = publicTrustCounts(page!);
+    expect(counted).not.toBeNull();
+    const row = (await harness.application.list(10, 0)).items[0]!;
+    expect(row.trust_counts).toEqual(counted);
+    expect(Object.isFrozen(row.trust_counts)).toBe(true);
+    expect(Object.keys(row).at(-1)).toBe("trust_counts");
+  });
+
+  it("lists no mix for a debate published without its tree", async () => {
+    const harness = publicationHarness();
+    await harness.storeLegacy();
+    const row = (await harness.application.list(10, 0)).items[0]!;
+    expect(row.public_ref).toBeDefined();
+    expect("trust_counts" in row).toBe(false);
+  });
+
+  it("reads the public page's count apart from the page: the repository's number, null when not public, null and one plain line when it fails", async () => {
+    const harness = publicationHarness();
+    const ref = (await harness.publish(answerWithTree())).transition.public_ref;
+    harness.votes.page = async () => 42;
+    await expect(harness.application.readVoteCount(ref)).resolves.toBe(42);
+    expect(harness.votes.pageReads).toEqual([ref]);
+    harness.votes.page = async () => null;
+    await expect(harness.application.readVoteCount(ref)).resolves.toBeNull();
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
+    try {
+      harness.votes.page = async () => { throw new Error("connection to 10.0.0.7 lost while reading 'secret-page'"); };
+      await expect(harness.application.readVoteCount(ref)).resolves.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ event: "api.publication.vote_count_unread", id: ref, diagnostic: "Error" }]);
+    // The page itself never waits on the count: it reads as before, and the list never asks for the page's count.
+    await expect(harness.application.readPublicDebate(ref)).resolves.toMatchObject({ public_ref: ref });
+    expect((await harness.application.readPublicDebate(ref))!.vote_count).toBeUndefined();
+    await harness.application.list(10, 0);
+    expect(harness.votes.pageReads).toEqual([ref, ref, ref]);
   });
 
   it("never reads the name a copy stored before this rule holds: the account's while it lives, none once it is gone", async () => {

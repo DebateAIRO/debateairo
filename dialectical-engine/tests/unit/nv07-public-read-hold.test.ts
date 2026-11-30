@@ -11,14 +11,25 @@ function harness(held: () => boolean) {
   const withContentLease = vi.fn(async <T>(_publicationRef: string, use: () => Promise<T>) => use());
   const readPublic = vi.fn(async () => null);
   const listPublicRefs = vi.fn(async () => ({ refs: [] as string[], total: 0 }));
-  const repository = { withContentLease, readPublic, listPublicRefs } as unknown as PostgresPublicationRepository;
+  const readPublicUpvoteCount = vi.fn(async () => 5);
+  const repository = { withContentLease, readPublic, listPublicRefs, readPublicUpvoteCount } as unknown as PostgresPublicationRepository;
   const application = new PostgresPublicationApplication(
     repository, cipher, () => new Date("2026-10-28T00:00:00.000Z"), repository, undefined, undefined, null, null, held
   );
-  return { application, withContentLease, readPublic, listPublicRefs };
+  return { application, withContentLease, readPublic, listPublicRefs, readPublicUpvoteCount };
 }
 
 describe("NV-07 the public read hold", () => {
+  it("reads no page count while held, and the repository's when not (owner, 30 Nov 2026: the count on a public page)", async () => {
+    let held = true;
+    const { application, readPublicUpvoteCount } = harness(() => held);
+    await expect(application.readVoteCount(randomUUID())).resolves.toBeNull();
+    expect(readPublicUpvoteCount).not.toHaveBeenCalled();
+    held = false;
+    await expect(application.readVoteCount(randomUUID())).resolves.toBe(5);
+    expect(readPublicUpvoteCount).toHaveBeenCalledTimes(1);
+  });
+
   it("answers not found and an empty library while held, touching no lease, pool or key", async () => {
     const { application, withContentLease, readPublic, listPublicRefs } = harness(() => true);
     await expect(application.readPublicDebate(randomUUID())).resolves.toBeNull();

@@ -168,8 +168,11 @@ describe("Accounts S8 publication architecture", () => {
     expect(schema).toContain("reading_level: ReadingLevelSchema.optional()");
     // Each path's AI calls ride on the snapshot, last and optional (old snapshots parse): counts by kind only, never an amount.
     expect(schema).toContain("calls: PublicRunCallsSchema.optional()");
+    // The owner's decision of 30 Nov 2026 (design frames PublicDebate and PublicDebateSignedIn): the page's upvote count, a number
+    // only and never who, last and optional. It is never sealed in the snapshot: the read route adds it at each read.
+    expect(schema).toContain("vote_count: z.number().int().nonnegative().optional()");
     expect([...schema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "vote_count"]);
     const floorStart = disclosure.indexOf("export const AnswerFloorSchema");
     const floorEnd = disclosure.indexOf("export type AnswerFloor =");
     expect(floorStart).toBeGreaterThan(-1);
@@ -203,10 +206,26 @@ describe("Accounts S8 publication architecture", () => {
     expect(summaryEnd).toBeGreaterThan(summaryStart);
     const summarySchema = contract.slice(summaryStart, summaryEnd);
     expect(summarySchema).toContain(".strict()");
+    // The owner's decision of 30 Nov 2026 (design frame LibraryPublic): the row's "how sure" mix, counts only, in its own strict
+    // shape (web.ts), counted by the page's own rule.
+    expect(summarySchema).toContain("trust_counts: PublicTrustCountsSchema.optional()");
     expect([...summarySchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts"]);
     for (const forbidden of [...ownerOnly, "leading_node_id", "basis_incomplete", "floor_reason"]) {
       expect(summarySchema).not.toContain(forbidden);
+    }
+    // The row's mix is pinned the same way: strict, the four trust words and the points not checked, nothing else.
+    const web = await read("packages/contract/src/web.ts");
+    const trustStart = web.indexOf("export const PublicTrustCountsSchema");
+    const trustEnd = web.indexOf("export type PublicTrustCounts =");
+    expect(trustStart).toBeGreaterThan(-1);
+    expect(trustEnd).toBeGreaterThan(trustStart);
+    const trustSchema = web.slice(trustStart, trustEnd);
+    expect(trustSchema).toContain(".strict()");
+    expect([...trustSchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
+      .toEqual(["sure", "sure_for_case", "still_argued", "didnt_hold", "unchecked"]);
+    for (const forbidden of [...ownerOnly, "node", "score", "strength", "model", "maker", "claim"]) {
+      expect(trustSchema, forbidden).not.toContain(forbidden);
     }
     const storyStart = story.indexOf("export const PublicStoryShortSchema");
     const storyEnd = story.indexOf("export type PublicStoryShort =");

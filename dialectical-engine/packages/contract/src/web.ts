@@ -512,6 +512,88 @@ export function webRanOnFree(web: Readonly<{ paths: readonly Readonly<{ search: 
   return (web?.paths ?? []).some((path) => path.search.status === "NOT_ON_PLAN");
 }
 
+/**
+ * A public debate's "how sure" mix (design frames LibraryPublic and PublicDebate; owner, 30 Nov 2026): how many of its published
+ * points carry each trust word, and how many no second AI checked (counted apart, never drawn in the bar). The public list's row
+ * (`PublicDebateSummary.trust_counts`, apps/api/src/publications.ts) and the debate's own page (apps/ui/lib/v4/publicMap.ts) both
+ * take it from `publicTrustCounts` below, so a row and the page it opens never show two mixes. Counts only: never a point, a
+ * score or a model.
+ */
+export const PublicTrustCountsSchema = z.object({
+  sure: z.number().int().nonnegative(),
+  sure_for_case: z.number().int().nonnegative(),
+  still_argued: z.number().int().nonnegative(),
+  didnt_hold: z.number().int().nonnegative(),
+  unchecked: z.number().int().nonnegative()
+}).strict();
+export type PublicTrustCounts = z.infer<typeof PublicTrustCountsSchema>;
+
+/** A story path, a contribution's path or a dig's own path, as the public rule reads it: which position, and what became of it. */
+type PublicFatedPath = Readonly<{ position_ref: string; fate: string }>;
+/**
+ * What the public rule reads of a public debate (PublicDebate carries all of it; this file never imports ./index.js): the
+ * published tree, the short story's paths and the contributions made since, oldest first (as the API serves them).
+ */
+export type PublicTrustSource = Readonly<{
+  answer: Readonly<{ tree_included?: boolean | undefined; nodes?: readonly (TrustRulePoint & Readonly<{ node_id: string }>)[] | undefined }>;
+  story_short?: Readonly<{ paths: readonly PublicFatedPath[] }> | undefined;
+  contributions?: readonly (PublicFatedPath & Readonly<{
+    update_ref?: string | undefined;
+    own_rewrite?: boolean | undefined;
+    on_ref?: string | null | undefined;
+    dig_paths?: readonly PublicFatedPath[] | undefined;
+  }>)[] | undefined;
+}>;
+
+/**
+ * The positions of a public debate's story paths whose newest fate is FELL: each path at its newest text, the contributions read
+ * oldest first, a contribution landing on the dig it names (`on_ref`) before the debate's own paths, as the public page lays them
+ * out (apps/ui/lib/v4/publicPage.ts publicPathViews). Only the debate's own paths count: a dig's path is not a published point.
+ */
+export function publicFellPositions(debate: PublicTrustSource): ReadonlySet<string> {
+  type Fated = { ref: string; fate: string };
+  const paths: Fated[] = (debate.story_short?.paths ?? []).map((path) => ({ ref: path.position_ref, fate: path.fate }));
+  const digs: { ref: string | null; paths: Fated[] }[] = [];
+  for (const contribution of debate.contributions ?? []) {
+    const ref = contribution.position_ref;
+    const path = digs.find((dig) => dig.ref === contribution.on_ref)?.paths.find((own) => own.ref === ref)
+      ?? paths.find((own) => own.ref === ref) ?? digs.flatMap((dig) => dig.paths).find((own) => own.ref === ref);
+    if (path === undefined) continue;
+    // A dig's own rewrite opens a dig (its own paths), under which a later contribution may land.
+    if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
+      digs.push({ ref: contribution.update_ref ?? null, paths: (contribution.dig_paths ?? []).map((own) => ({ ref: own.position_ref, fate: own.fate })) });
+    }
+    path.fate = contribution.fate;
+  }
+  return new Set(paths.filter((path) => path.fate === "FELL").map((path) => path.ref));
+}
+
+const PUBLIC_TRUST_KEYS: Readonly<Record<TrustWord, Exclude<keyof PublicTrustCounts, "unchecked">>> = {
+  SURE: "sure", SURE_FOR_CASE: "sure_for_case", STILL_ARGUED: "still_argued", DIDNT_HOLD: "didnt_hold"
+};
+
+/**
+ * The ONE counting rule of a public debate's mix: every published point once (the first copy of a node id), worded by
+ * `trustOfPoint`; a point no second AI checked is counted apart. A public snapshot carries no web part, so whether its debate
+ * ran on Free cannot be read: "Sure" rests on the server's own checked flag, which a Free debate never has, so the rule counts
+ * it as not Free. A point is "fell" when it is the position of a path whose newest fate is FELL (publicFellPositions). Null
+ * when the debate was published without its tree: nothing was published to count.
+ */
+export function publicTrustCounts(debate: PublicTrustSource): PublicTrustCounts | null {
+  if (debate.answer.tree_included !== true) return null;
+  const fell = publicFellPositions(debate);
+  const counts = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
+  const seen = new Set<string>();
+  for (const node of debate.answer.nodes ?? []) {
+    if (seen.has(node.node_id)) continue;
+    seen.add(node.node_id);
+    const { trust } = trustOfPoint(node, { free: false, fell: fell.has(node.node_id) });
+    if (trust === null) counts.unchecked += 1;
+    else counts[PUBLIC_TRUST_KEYS[trust]] += 1;
+  }
+  return counts;
+}
+
 /** A point named by the rewrite (a node id, as the answer's points are named). */
 const RewritePointRefSchema = z.string().trim().min(1).max(160);
 /**
