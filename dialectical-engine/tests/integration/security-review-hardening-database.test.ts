@@ -2290,6 +2290,18 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "serve.prepare_publication_key_provision(uuid,uuid,uuid,uuid,uuid,text)", "staff.authorize_alert_operation(uuid,text,uuid)",
     "staff.configure_internal_allowance(jsonb,uuid,jsonb,jsonb,jsonb)", "staff.disable(jsonb,uuid,jsonb,uuid,text,uuid,jsonb,jsonb)",
     "staff.grant_team_limit_partner(jsonb,uuid,jsonb,uuid,uuid,jsonb,jsonb)", "staff.invite(jsonb,uuid,jsonb,uuid,text[],uuid,jsonb,text,jsonb,jsonb)",
+    // 0200, sign in with an emailed code. Gated as the sign-in and security functions beside them are: the login challenge's token
+    // and the browser's binding it is handed (the code's steps, the readers that offer email_code, the sign-in's first row and the
+    // wrappers of the sign-in completions), or the session's current token (the switch, its confirmation and the methods' reader).
+    "identity.begin_email_codes_step_up(jsonb)", "identity.complete_email_code_login(jsonb,jsonb)", "identity.complete_email_codes_step_up(jsonb,jsonb)",
+    "identity.complete_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb)", "identity.complete_recovery_enrollment_v2(jsonb,jsonb,jsonb)",
+    "identity.complete_recovery_login_v2(uuid,uuid,text,uuid,uuid,text,text,uuid,text,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb)",
+    "identity.complete_secure_totp_enrollment_v2(jsonb,jsonb,jsonb)", "identity.complete_social_login_v2(jsonb,jsonb)",
+    "identity.complete_totp_login_v2(uuid,uuid,text,uuid,uuid,text,text,bigint,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb)",
+    "identity.create_login_challenge_v2(uuid,uuid,text,uuid,uuid,text,text,timestamp with time zone,timestamp with time zone,jsonb)",
+    "identity.read_consumer_auth_methods_v3(jsonb)", "identity.read_email_code_challenge(jsonb)", "identity.read_secure_login_identity_v2(bytea)",
+    "identity.request_email_sign_in_code(jsonb,jsonb)", "identity.rotate_email_codes_step_up(jsonb,jsonb)",
+    "identity.switch_off_email_codes(jsonb,jsonb)", "identity.switch_on_email_codes(jsonb,jsonb)",
     // 0186: the one door of the preview's approved buyers, gated by the Owner's hardware-key proof it is handed.
     "staff.preview_buyer_act(jsonb,uuid,jsonb,jsonb,jsonb)",
     // 0188: the one door of the Owner's permit for a locked-out account, gated by the Owner's hardware-key proof it is handed.
