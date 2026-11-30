@@ -183,7 +183,7 @@ describe("the page, a later dig and the report", () => {
     const input = dossierFromMaterial(material, { earlier: null });
     expect(input.digs.map((dig) => dig.ownMaterial!.sources.map((one) => one.site))).toEqual([["first.example.org"], ["second.example.org"]]);
     const refs = dossierRefsOf(input, digsInTreeOrder(input));
-    expect(refs.sources.map(({ source: one }) => [one.site, one.link, one.quote]).filter(([site]) => site!.endsWith("first.example.org") || site!.endsWith("second.example.org"))).toEqual([
+    expect(refs.sources.map(({ source: one }) => [one.site, one.link, one.quote]).filter(([site]) => site === "first.example.org" || site === "second.example.org")).toEqual([
       ["first.example.org", "https://first.example.org/page", "What first.example.org says."],
       ["second.example.org", "https://second.example.org/page", "What second.example.org says."]]);
   });
