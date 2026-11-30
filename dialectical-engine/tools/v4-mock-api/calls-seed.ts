@@ -1,4 +1,4 @@
-import type { CallCount, RunCalls, RunTotals } from "../../packages/contract/src/run-calls.js";
+import { CALL_KINDS, type CallCount, type PublicDigCalls, type RunCalls, type RunTotals } from "../../packages/contract/src/run-calls.js";
 
 /*
  * GET /v1/runs/{id}/calls in the mock: each path's AI calls and the debate's own, as the API counts them. The counts are
@@ -42,4 +42,14 @@ export function mockRunTotals(runs: readonly RunCalls[]): RunTotals {
     pages: web.reduce((sum, one) => sum + one.calls, 0),
     digs: Math.max(runs.length - 1, 0)
   };
+}
+
+/** A dig's own calls as a public page shows them under the dig: its paths' and its own added up by kind, and their total. */
+export function mockDigCalls(run: RunCalls): PublicDigCalls {
+  const all = [...run.paths.flatMap((path) => path.counts), ...run.whole];
+  const counts = CALL_KINDS.flatMap((kind) => {
+    const of = all.filter((one) => one.kind === kind);
+    return of.length === 0 ? [] : [{ kind, calls: of.reduce((sum, one) => sum + one.calls, 0), retries: of.reduce((sum, one) => sum + one.retries, 0) }];
+  });
+  return { total: counts.reduce((sum, one) => sum + one.calls + one.retries, 0), counts };
 }

@@ -13,7 +13,7 @@ import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
 import type { PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
-import { pageCountsIn, pageTotalsOf, type PageCounts } from "./public-page-counts.js";
+import { digCallsOf, pageCountsIn, pageTotalsOf, type PageCounts } from "./public-page-counts.js";
 
 /**
  * THE PUBLIC TREE, THE API'S HALF (plan 2026-10-31-r22-owner-changes decisions 13, 16, 22; migration 0147). The API holds the publication's key and the runner does not, so three things are
@@ -128,6 +128,12 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   for (const one of [...contributionCounts, ...(mainCounts === null ? [] : [mainCounts])].sort((a, b) => a.seq - b.seq)) shownCounts.push(one.counts);
   // The totals line counts the debate as published and every dig the page shows, as their copies counted them.
   const totals = pageTotalsOf(snapshot.calls?.totals, shownCounts);
+  // Each contribution carries its dig's own calls, from the newest copy of that dig the page shows (the copies the totals add up).
+  const digCalls = digCallsOf(shownCounts);
+  contributionCounts.forEach((one, at) => {
+    const calls = one.counts === null ? undefined : digCalls.get(one.counts.dig_ref);
+    if (calls !== undefined) contributions[at] = { ...contributions[at]!, calls };
+  });
   const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   const reports: PublicReportVersion[] = [];

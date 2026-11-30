@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { RUN_TOTALS_LIMITS, RunTotalsSchema, type RunTotals } from "@debateai/contract";
+import { PublicDigCallsSchema, RUN_TOTALS_LIMITS, RunTotalsSchema, type CallCount, type PublicDigCalls, type RunTotals } from "@debateai/contract";
 import { PostgresInvestigationRunnerRepository, type Pool } from "@debateai/db";
-import { makerKeysOf, readRowsOfRuns, runAndDigsBelow, runTotalsOf, type RunTotalsRows } from "@debateai/serve";
+import { makerKeysOf, readRowsOfRuns, readRunCallRows, runAndDigsBelow, runCallCountsByKind, runCallsOf, runTotalsOf, type RunTotalsRows } from "@debateai/serve";
 
 /**
  * WHAT A PUBLIC PAGE COUNTS, KEPT CURRENT AS DIGS LAND ON IT. The totals line under a public debate counts what a reader of the
@@ -12,7 +12,7 @@ import { makerKeysOf, readRowsOfRuns, runAndDigsBelow, runTotalsOf, type RunTota
  * the publication's key, and the public read adds up the counts of the copies it shows (`pageTotalsOf`).
  *
  * Plain words:
- *  - Each copy keeps its dig's own counts (that one run: its AI calls, the searches it sent, the pages it read) and the counts of
+ *  - Each copy keeps its dig's own counts (that one run: its AI calls, by kind too, the searches it sent, the pages it read) and the counts of
  *    the debate as published (the first debate and the digs that had joined its investigation by then), both counted when the
  *    copy is written. A dig with several copies is counted once, from its newest copy; the debate as published from the newest.
  *  - Makers are a union across the debate and every dig, so a copy keeps a digest of each maker (salted with the publication, so
@@ -37,7 +37,9 @@ export const PageCountsSchema = z.object({
   searches: count,
   pages: count,
   maker_refs: makerRefs,
-  base: z.object({ calls: count, searches: count, pages: count, digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax), maker_refs: makerRefs }).strict()
+  base: z.object({ calls: count, searches: count, pages: count, digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax), maker_refs: makerRefs }).strict(),
+  // The dig's calls by kind, its paths' and its own together (the owner's dig picture). Absent on a copy written before copies kept them.
+  kinds: PublicDigCallsSchema.shape.counts
 }).strict();
 export type PageCounts = z.infer<typeof PageCountsSchema>;
 
@@ -46,15 +48,16 @@ function digestOf(publicationRef: string, what: "maker" | "dig", value: string):
   return createHash("sha256").update(["debateai:public-page-counts:v1", publicationRef.toLowerCase(), what, value].join("\0"), "utf8").digest("hex").slice(0, 32);
 }
 
-/** The counts one copy keeps, from its dig's rows and the debate-as-published's rows. */
-export function pageCountsOf(input: Readonly<{ publicationRef: string; digRunId: string; dig: RunTotalsRows; base: RunTotalsRows }>): PageCounts {
+/** The counts one copy keeps, from its dig's rows and the debate-as-published's rows, with the dig's calls by kind when known. */
+export function pageCountsOf(input: Readonly<{ publicationRef: string; digRunId: string; dig: RunTotalsRows; base: RunTotalsRows; kinds?: readonly CallCount[] }>): PageCounts {
   const refs = (rows: RunTotalsRows): string[] => [...makerKeysOf(rows)].map((maker) => digestOf(input.publicationRef, "maker", maker)).sort();
   const dig = runTotalsOf(input.dig);
   const base = runTotalsOf(input.base);
   return PageCountsSchema.parse({
     dig_ref: digestOf(input.publicationRef, "dig", input.digRunId.toLowerCase()),
     calls: dig.calls, searches: dig.searches, pages: dig.pages, maker_refs: refs(input.dig).slice(0, RUN_TOTALS_LIMITS.aisMax),
-    base: { calls: base.calls, searches: base.searches, pages: base.pages, digs: base.digs, maker_refs: refs(input.base).slice(0, RUN_TOTALS_LIMITS.aisMax) }
+    base: { calls: base.calls, searches: base.searches, pages: base.pages, digs: base.digs, maker_refs: refs(input.base).slice(0, RUN_TOTALS_LIMITS.aisMax) },
+    ...(input.kinds === undefined || input.kinds.length === 0 ? {} : { kinds: [...input.kinds] })
   });
 }
 
@@ -67,9 +70,25 @@ export async function readPageCounts(pool: Pick<Pool, "query">, input: Readonly<
 }>): Promise<PageCounts> {
   const investigation = await new PostgresInvestigationRunnerRepository(pool).ofRun(input.rootRunId);
   const before = (investigation?.members ?? []).filter((member) => Date.parse(member.joined_at) <= input.publishedAt.getTime());
-  const [base, dig] = await Promise.all([readRowsOfRuns(pool, runAndDigsBelow(input.rootRunId, before)), readRowsOfRuns(pool, [input.digRunId])]);
+  const [base, dig, sites] = await Promise.all([readRowsOfRuns(pool, runAndDigsBelow(input.rootRunId, before)), readRowsOfRuns(pool, [input.digRunId]),
+    readRunCallRows(pool, input.digRunId)]);
+  // The dig's calls by kind, as the owner's page counts them (packages/serve run-calls.ts), its paths and its own together.
+  const kinds = runCallCountsByKind(runCallsOf({ runRef: input.digRunId, tries: sites.tries, pathOfNode: (nodeId) => sites.rootPlaceOf.get(nodeId) ?? null }));
   // The dig's own rows stand for one run: its "digs" count is not used.
-  return pageCountsOf({ publicationRef: input.publicationRef, digRunId: input.digRunId, dig, base });
+  return pageCountsOf({ publicationRef: input.publicationRef, digRunId: input.digRunId, dig, base, kinds });
+}
+
+/**
+ * Each shown dig's own calls, by its digest, from the newest copy of it the page shows (the same copies `pageTotalsOf` adds up):
+ * its total, and its calls by kind when that copy kept them.
+ */
+export function digCallsOf(shown: readonly (PageCounts | null)[]): ReadonlyMap<string, PublicDigCalls> {
+  const newest = new Map<string, PageCounts>();
+  for (const one of shown) if (one !== null) newest.set(one.dig_ref, one);
+  return new Map([...newest].flatMap(([ref, one]) => {
+    const calls = PublicDigCallsSchema.safeParse({ total: one.calls, ...(one.kinds === undefined ? {} : { counts: one.kinds }) });
+    return calls.success ? [[ref, calls.data] as const] : [];
+  }));
 }
 
 /**

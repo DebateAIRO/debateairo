@@ -1,6 +1,6 @@
 "use client";
 
-import { CALL_KINDS, type CallCount, type CallKind } from "@debateai/contract";
+import { CALL_KINDS, type CallCount, type CallKind, type PublicDigCalls } from "@debateai/contract";
 import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { callsTotal, mergedCallCounts } from "@/lib/v4/runCalls";
@@ -78,4 +78,17 @@ export function V4CallsFold(props: Readonly<{
   return props.look === "panel"
     ? <PanelFold className="m4PanelCalls" headClassName="m4PanelCallsHead" head={head}>{picture}</PanelFold>
     : <Fold className="pd-mini pd-miniS pd-calls" head={head}>{picture}</Fold>;
+}
+
+/**
+ * A dig's own AI calls on the public page, under the dig: the same fold as the debate's own paths there, opening to the dig's calls
+ * by kind. A dig whose page copy kept only its total says the closed line alone, with nothing to open; one with no count says nothing.
+ */
+export function V4PublicDigCalls(props: Readonly<{ calls: PublicDigCalls | null | undefined; catalog: MessageCatalog }>) {
+  const { calls } = props;
+  if (calls === null || calls === undefined) return null;
+  if (calls.counts !== undefined) return <V4CallsFold counts={calls.counts} scope="dig" catalog={props.catalog} look="public" />;
+  return calls.total > 0
+    ? <p className="sm mut pd-callsTotal" data-public-dig-calls-total>{t(props.catalog, "v4.calls.head", { count: calls.total })}</p>
+    : null;
 }
