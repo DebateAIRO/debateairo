@@ -214,6 +214,8 @@
   "settings.export.factEmail": "Odkaz ke stažení vám pošleme e-mailem.",
   "settings.export.factWindow": "Platí 24 hodin a funguje jen tehdy, když jste přihlášeni k tomuto účtu.",
   "settings.security.lastMethod": "Před odebráním této metody přidejte jiný způsob přihlášení.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "Další způsoby přihlášení",
   "settings.transparency.readCriticallyText": "Generovaný obsah může být nepřesný nebo neúplný: považujte jej za materiál k posouzení, nikoli za skutečnost. Skóre a verdikty hodnotí argumenty; nezaručují pravdivost. Než se na tvrzení spolehnete, ověřte je i jejich zdroje.",
   "settings.export.download.startingTitle": "Stahování začíná.",

@@ -213,6 +213,8 @@
   "settings.export.factEmail": "Enviamos-lhe uma ligação de transferência por e-mail.",
   "settings.export.factWindow": "Funciona durante 24 horas e apenas enquanto tiver sessão iniciada nesta conta.",
   "settings.security.lastMethod": "Adicione outro método de início de sessão antes de remover este.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "Outras formas de entrar",
   "settings.transparency.readCriticallyText": "O conteúdo gerado pode ser inexato ou incompleto: considere-o material a avaliar, não um facto. As pontuações e os vereditos avaliam argumentos; não garantem a verdade. Verifique as alegações e as respetivas fontes antes de confiar nelas.",
   "settings.export.download.startingTitle": "A transferência está a começar.",

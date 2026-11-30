@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
-import { ContractHttpError, type AuthMethodsResponse, type AuthProvidersResponse, type ContractClient, type MfaRecoveryPendingResponse, type RecoveryEmailSettings, type SocialLinksResponse, type StepUpAuthorizationRequest } from '@debateai/contract';
+import { ContractHttpError, PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS, type AuthMethodsResponse, type AuthProvidersResponse, type ContractClient, type MfaRecoveryPendingResponse, type RecoveryEmailSettings, type SocialLinksResponse, type StepUpAuthorizationRequest } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { ownedPhoneCompletionDraft, acknowledgePhoneDraftUpdate } from '@/lib/phoneCompletionDraft';
@@ -192,6 +192,26 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         openerList.current = list?.querySelector<HTMLElement>('h2.h-sec') ?? null;
         cancel(); setNotice(null); setError(null); setSelected(authorization); setRemoveRecovery(remove);
     }
+    /**
+     * "Create a passkey". In the first minutes after a full sign-in the site lets this session add a passkey without
+     * confirming again (the permission the sign-in page's offer uses), so the dialog goes straight to the set-up. Later,
+     * or when the site says no, the dialog asks the person to confirm it is them, as it always did.
+     */
+    async function createPasskey() {
+        choose({ action: 'ADD_PASSKEY' });
+        const epoch = generation.current;
+        flight.current = true; setBusy(true);
+        try {
+            const session = (await client.listSessions()).sessions.find(value => value.current);
+            if (!session || !active.current || epoch !== generation.current) return;
+            if (Date.now() - Date.parse(session.last_mfa_at) >= PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS * 1000) return;
+            const answer = await client.passkeyGrantAfterSignIn();
+            if (active.current && epoch === generation.current && matchingSecurityGrant(answer, { action: 'ADD_PASSKEY' }))
+                setEnrollment({ token: answer.step_up_grant.token, expiresAt: answer.step_up_grant.expires_at });
+        } catch {
+            // The dialog's own "confirm it is you" is already there, as outside those minutes.
+        } finally { if (active.current && epoch === generation.current) { flight.current = false; setBusy(false); } }
+    }
     /** Closes the card and gives focus back to the button that opened it (the page title when it is gone). */
     function dismiss() { cancel(); returnFocus.current = true; }
     // The step-up grant (or the set-up's own limit) ran out and the action was cancelled: say so, put focus on the
@@ -307,11 +327,14 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
             <div className="stack g12">
                 {methods && methods.methods.length > 0 ? <ul className="rows">{methods.methods.map(method => <li key={method.factor_id}><div className="st-meth st-row">
                     <StTile icon={method.type === 'passkey' ? 'key' : 'phone'} size="sm"/>
-                    <div className="stack g4 grow"><p className="b">{method.label ?? t(authCatalog, method.type === 'passkey' ? 'auth.passkey.use' : 'auth.login.useAuthenticatorCode')}</p>{!method.removable ? <p className="sm t2">{t(catalog, 'settings.security.lastMethod')}</p> : null}</div>
+                    <div className="stack g4 grow"><p className="b">{method.label ?? t(authCatalog, method.type === 'passkey' ? 'auth.passkey.use' : 'auth.login.useAuthenticatorCode')}</p>
+                        {/* Where a passkey lives, when the site knows: a synced one also signs in on the person's other devices. */}
+                        {method.type === 'passkey' && typeof method.synced === 'boolean' ? <p className="sm t2" data-passkey-where>{method.synced ? t(catalog, 'settings.security.passkeySynced') : t(catalog, 'settings.security.passkeyThisDevice')}</p> : null}
+                        {!method.removable ? <p className="sm t2">{t(catalog, 'settings.security.lastMethod')}</p> : null}</div>
                     <button type="button" className={off('btn out sm', busy || !method.removable)} data-remove-factor aria-label={removeMethodLabel(method)} disabled={busy || !method.removable} onClick={() => choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(catalog, 'settings.security.remove')}</button>
                 </div></li>)}</ul> : null}
                 <div className="row g12">
-                    <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ADD_PASSKEY' })}>{t(authCatalog, 'auth.passkey.create')}</button>
+                    <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => void createPasskey()}>{t(authCatalog, 'auth.passkey.create')}</button>
                     <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ADD_TOTP' })}>{t(authCatalog, 'auth.enroll.useAuthenticator')}</button>
                 </div>
             </div>

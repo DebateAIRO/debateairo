@@ -211,6 +211,8 @@
   "settings.export.factEmail": "ダウンロードリンクをメールで送信します。",
   "settings.export.factWindow": "リンクの有効期間は24時間で、このアカウントにログインしている場合にのみ利用できます。",
   "settings.security.lastMethod": "この方法を削除する前に、別のログイン方法を追加してください。",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "その他のログイン方法",
   "settings.transparency.readCriticallyText": "生成コンテンツは不正確または不完全な場合があります。事実ではなく、ご自身で判断するための材料として扱ってください。スコアと判定は論拠を評価するものであり、真実を保証するものではありません。主張に依拠する前に、その内容と出典を確認してください。",
   "settings.export.download.startingTitle": "ダウンロードを開始しています。",

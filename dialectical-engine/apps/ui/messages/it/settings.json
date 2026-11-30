@@ -213,6 +213,8 @@
   "settings.export.factEmail": "Ti invieremo un link per il download via email.",
   "settings.export.factWindow": "Funziona per 24 ore e solo mentre hai effettuato l’accesso a questo account.",
   "settings.security.lastMethod": "Aggiungi un altro metodo di accesso prima di rimuovere questo.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "Altri modi per accedere",
   "settings.transparency.readCriticallyText": "I contenuti generati possono essere inesatti o incompleti: si tratta di materiale da valutare, non di fatti accertati. I punteggi e i verdetti valutano le argomentazioni, ma non garantiscono che siano vere. Verifica le affermazioni e le relative fonti prima di farvi affidamento.",
   "settings.export.download.startingTitle": "Il download sta iniziando.",
