@@ -1950,6 +1950,25 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * each belongs to, so the part past a window's limit can be named by the runs that spent it. The same rows as
    * `readOwnerSpentMicros`, less step 2's small AI, which has no run to name; a subscription's only (an internal grant never borrows).
    */
+  /**
+   * What ONE debate or dig took from its owner's quota, for the share its page shows: the charges `readOwnerSpentMicros`
+   * counts (the same kinds, subscription runs only, waivers left out), of this run alone and at any time, with the plan
+   * the run was admitted on. `null` when the run is not this owner's subscription run (another person's, an internal
+   * grant's, or no run at all).
+   */
+  async readOwnerRunCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> {
+    const result = await this.pool.query<{ plan_id: string | null; total: string }>(
+      `SELECT pinned.plan_id,
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid)::text AS total
+       FROM billing.run_charge_scope AS pinned
+       WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
+      [ownerRef, "-infinity", "infinity", runId]
+    );
+    const row = result.rows[0];
+    if (row === undefined || typeof row.plan_id !== "string") return null;
+    return Object.freeze({ planId: row.plan_id, chargeMicros: this.#total(row.total) });
+  }
+
   async readOwnerChargesMicros(ownerRef: string, from: Date, to: Date): Promise<ReadonlyArray<Readonly<{
     runId: string; chargeMicros: number }>>> {
     const result = await this.pool.query<{ run_id: string; charge: string }>(

@@ -178,7 +178,7 @@ import { CountryGate, countryPolicyInForce } from "./country-gate.js";
 import { composeGeoLookup } from "./italy-approval.js";
 import { AskRoom, everyWholeMinute } from "./ask-room.js";
 import type { AskBilling } from "./ask-billing.js";
-import { PersonUsageReader } from "./billing/usage.js";
+import { PersonUsageReader, runQuotaShareOf } from "./billing/usage.js";
 import type { BillingRouteOptions } from "./billing/index.js";
 import { consoleBillingAudit } from "./billing/audit.js";
 import { NetopiaNoticeIntake } from "./billing/netopia-intake.js";
@@ -2279,6 +2279,9 @@ const api = buildApi({
   // V4 start step, Task 57f (the owner's 7 Nov answers): the same Continue on the person's own FAILED debate, through 0165's read and re-open on
   // this pool (the API's role); hosted, only while the person's pool (the ask room's) and the site's day have room for the rest. The wake and the
   // hand-over are the two above.
+  // A finished debate's or dig's share of the owner's month: its counted charges over the monthly quota of the plan it ran on.
+  ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
+    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
