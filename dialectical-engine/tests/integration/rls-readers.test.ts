@@ -508,7 +508,7 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
     expect(sightings("X8", login, seen, withMarks([refs.a], [refs.b]))).toEqual([]);
   });
 
-  it("S7.1-X10 PostgresPublicationRepository.listPublicRefs + readPublic (packages/db/src/publication.ts:560, :582, :589) on debateai_dev_api_system sees rows of A and of B", async () => {
+  it("S7.1-X10 PostgresPublicationRepository.listPublicRefs + readPublic + readPublicUpvoteCount (packages/db/src/publication.ts:560, :582, :589; the page's count, owner 30 Nov 2026) on debateai_dev_api_system sees rows of A and of B", async () => {
     const { pool, login } = reader(api.runtime, "debateai_dev_api_system");
     const repository = new PostgresPublicationRepository(pool, NO_AUDIT);
     const published = (await su().query<{ ref: string; run_id: string }>(`SELECT publication_ref::text AS ref, run_id::text AS run_id
@@ -516,9 +516,14 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
     const { seen } = await record(() => inRequest(null, async () => [
       await repository.listPublicRefs(100, 0),
       ...await Promise.all(published.map((row) => repository.readPublic(row.ref))),
-      ...await Promise.all(published.map((row) => repository.revalidatePublic(row.run_id, row.ref)))
+      ...await Promise.all(published.map((row) => repository.revalidatePublic(row.run_id, row.ref))),
+      ...await Promise.all(published.map((row) => repository.readPublicUpvoteCount(row.ref)))
     ]));
     expect(sightings("X10", login, seen)).toEqual([]);
+    // The page's own count (owner, 30 Nov 2026): every statement of it answered by the system login, inside the request's X10 frame.
+    const counted = await record(() => inRequest(null, () => Promise.all(published.map((row) => repository.readPublicUpvoteCount(row.ref)))));
+    expect([...new Set(counted.seen.map((one) => one.user))]).toEqual([login]);
+    expect(counted.result.some((count) => typeof count === "number")).toBe(true);
   });
 
   it("S7.1-X11 BillingJobQueries.liveSubscriptionIds on crossAccountPool(pool, \"X11\") (apps/api/src/main.ts:915, :1584) on debateai_dev_api_system sees rows of A and of B", async () => {

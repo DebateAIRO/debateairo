@@ -715,4 +715,21 @@ export class PostgresPublicationRepository {
       return Object.freeze({ refs, total: Number(result.rows[0]?.total ?? 0), upvotes: Object.freeze(upvotes) });
     });
   }
+
+  /**
+   * The public page's upvote count (owner, 30 Nov 2026: the count on the page's byline): 0194's count reader for this one
+   * debate, the list's reader above asked for a list of one. Row-level security (X10): the count is the cross-account
+   * marker's alone (every account's votes), so it runs in the X10 frame, on the API's system login, as the list's count does.
+   * Its own statement, never part of readPublic's, so the page is read whether or not its count can be. Null when the debate
+   * is not public now (0194 leaves such a page out); a failed read rejects, and the API then sends the page without a count.
+   */
+  async readPublicUpvoteCount(publicationRef: string): Promise<number | null> {
+    return crossAccount("X10", async () => {
+      const counted = await this.pool.query<{ value: readonly Readonly<{ publication_ref: string; upvotes: number }>[] | null }>(
+        "SELECT identity.read_public_debate_upvote_counts($1::uuid[]) AS value", [[publicationRef]]);
+      // The database writes the reference in its own lower-case form.
+      const entry = (counted.rows[0]?.value ?? []).find((row) => row.publication_ref === publicationRef.toLowerCase());
+      return entry === undefined ? null : entry.upvotes;
+    });
+  }
 }

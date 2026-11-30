@@ -1848,7 +1848,7 @@ describe("P3-01 production database-principal manifest", () => {
   ]
 },
 // 0194: how many accounts upvoted each public debate. The cross-account marker's: the API reads it on its system login inside
-// the public list's own frame, X10.
+// X10's frames, the public list's and (owner, 30 Nov 2026) the public page's own count.
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0194_public_debate_upvotes.sql",

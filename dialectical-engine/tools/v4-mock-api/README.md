@@ -35,7 +35,7 @@ On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs'
 | `start-step.ts` | V4 start step (Task 80): the step before Start (the lists stream, the merge, combine and fit), the clarifying questions, the room's start step and room scenes, what `POST /v1/asks` refuses for the step, and the counters. See "The step before Start" below. |
 | `saved-questions.ts` | V4 start step (Task 80b): the questions not started yet (the five saved-question routes), the `#pickup` scene, the removal at Start, and the counters. See "Questions not started yet" below. |
 | `branches.ts` | V4 start step (Task 81): a new question as a path debate (one path per path sent at Start, or the AIs' own), its paths filling in one by one, the carry-on line, the scenes `#slowfill`, `#pathfailed`, `#carryon` and `#reportwaits`. See "One path per path sent at Start" below. |
-| `public-votes.ts` | Upvotes on public debates (design 2026-11-26): the list of public debates with each row's `vote_count`, the three vote routes for the mock's person, other people's made-up counts, and the counters. See "Public debates" below. |
+| `public-votes.ts` | Upvotes on public debates (design 2026-11-26): the list of public debates with each row's `vote_count` and "how sure" mix (`trust_counts`, owner 30 Nov 2026), the count the public read adds to a page (`voteCountOf`), the three vote routes for the mock's person, other people's made-up counts, and the counters. See "Public debates" below. |
 | `check.ts` | Self-check. It reads every endpoint through the website's own code: the `/api` proxy, the typed client, and the V4 map builder. |
 
 The unit test `tests/unit/v4-mock-api.test.ts` checks the seed and the draft shapes without starting anything. `tests/unit/v4-mock-quaderno.test.ts` checks the Quaderno pricing against the acceptance fake of Quaderno. `tests/unit/v4-mock-start-step.test.ts` checks the step before Start, its routes run on a stand-in request. `tests/unit/v4-mock-saved-questions.test.ts` checks the questions not started yet the same way, and through the website's contract client. `tests/unit/v4-mock-public-votes.test.ts` checks the list of public debates and the three vote routes the same way, and through the website's contract client.
@@ -282,7 +282,7 @@ Quaderno adds a country's tax only where the account has a tax registration ther
 | `POST /v1/runs/:id/continue` | Draft route (W2-7): Continue on the month-paused debate. |
 | `GET /v1/runs/:id/progress` | Draft route (owner review 3 Nov, dig-d1 B): a dig's steps and the findings that passed their checks, `{run_ref, steps, now, findings: [{finding_id, text, trust, passed_at}]}`. Only with `live=ON`, only for a dig, never for one that failed; otherwise 404, as today's API (which has no such route). With a web search: Finding sources, Reading, Checking, Writing what changed; on Free or after a failed search: Arguing for and against, Checking, Writing what changed (and never "Sure" on Free). |
 | `GET /v1/runs/:id/events` | A live event stream. For a finished or failed run it replays three events and closes. For an open run it stays open with a keep-alive every 15 s, and a new debate's stream sends "finished" when it settles (a dig after 25 s, a new question 6 s after its last path). |
-| `GET /v1/public/debates?limit=&offset=` | One row per seeded public page that is public now (not hidden under review), newest first, each with `vote_count`. |
+| `GET /v1/public/debates?limit=&offset=` | One row per seeded public page that is public now (not hidden under review), newest first, each with `vote_count` and, for a page that published its tree, `trust_counts`: its "how sure" mix, counted by the contract's one public rule (`publicTrustCounts`), the rule the page itself counts with. |
 | `PUT`/`DELETE /v1/public/debates/:id/vote` | 200 `{voted, vote_count}`, safe to repeat. 404 `DEBATE_NOT_FOUND` for an unknown or hidden page (a vote can still be taken back from a hidden page), 400 for a PUT body other than nothing or `{}`. 401 with `session=OUT`. |
 | `GET /v1/account/public-debate-votes?refs=` | `{voted: [...]}`: which of 1 to 100 comma-separated references the mock's person upvotes; 400 otherwise. 401 with `session=OUT`. |
 | `GET /v1/geo/availability`, `/v1/public/ai-providers`, `/v1/deployment` | Simple valid replies. |
@@ -368,15 +368,15 @@ These differ from the step before Start's `#slowpaths`, `#failpaths` and `#fewpa
 
 ## Public debates (decisions 13, 16 and 22)
 
-Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`. The public page is drawn on the server, so it needs nothing but the mock.
+Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`, which adds the page's `vote_count` at each read (owner, 30 Nov 2026), as the API does. The public page is drawn on the server, so it needs nothing but the mock.
 
 | Page | What you see |
 |---|---|
 | `/public/debate/f1000000-0000-4000-8000-000000000001` | A changed main answer (the first answer one click away), one contribution by "Quiet Heron" on a path, the dig's own path under it, one report. |
 | `/public/debate/f1000000-0000-4000-8000-000000000002` | The author's name went ("a contributor"), no dig on it: "Write a report" is refused (the first author has left). |
-| `/public/debate/f4000000-0000-4000-8000-000000000001` | A plain page with one path: should cities build more bike lanes? |
-| `/public/debate/f4000000-0000-4000-8000-000000000002` | A plain page with one path: should schools stop giving homework? |
-| `/public/debate/f4000000-0000-4000-8000-000000000003` | A plain page with one path: should offices move to a four-day week? |
+| `/public/debate/f4000000-0000-4000-8000-000000000001` | A plain page: should cities build more bike lanes? Its small published tree is mostly sure; a second path did not hold. |
+| `/public/debate/f4000000-0000-4000-8000-000000000002` | A plain page with one path: should schools stop giving homework? Its small published tree is mixed, with one point no second AI checked. |
+| `/public/debate/f4000000-0000-4000-8000-000000000003` | A plain page with one path: should offices move to a four-day week? Its small published tree is mostly sure for the case named. |
 
 - **Dig here** (a path, or the dig's own path): `POST /v1/asks` with `public_parent`, sent only after the site's Undo window (owner screen review, public-f11). The person stays on the page; a card under the path says the dig is running (public-d2 A). The dig's own page says "checking", and about 10 seconds after the run finishes either it changes the public page (the dig's answer then carries its new text as `contribution.rewrite`, so the card shows before and after, new words underlined), or, with `#refuse` in the view, it stays private, or, with `#confirm` in the view, it goes on the page and changes nothing ("Confirmed: the answer holds."). The card reads it again when you come back to the tab.
 - **The path's own suggestions as chips** (public-d2 A, DRAFT field `dig_suggestions`): `/__mock/draft/v1/public/debates/f1000000-0000-4000-8000-000000000001` carries two for "Free fares for everyone" (one dug near on 28 Oct, which opens that dig's result) and one for "Better service first". The contract's public read is strict and does not name the field yet, so the website does not receive it and its dig box shows no chips.

@@ -174,6 +174,34 @@ describe("PostgresPublicationRepository.listPublicRefs with the counts", () => {
   });
 });
 
+describe("PostgresPublicationRepository.readPublicUpvoteCount, the public page's own count (owner, 30 Nov 2026)", () => {
+  it("answers the debate's count on the system login from inside any request, the list's number, and null once the debate is private", async () => {
+    const [eva, finn] = [await person("eva"), await person("finn")];
+    const [voted, quiet, guessed] = [await publish(eva.runId), await publish(finn.runId), randomUUID()];
+    await asking(eva, () => upvotes.cast(eva.ownerRef, voted));
+    await asking(finn, () => upvotes.cast(finn.ownerRef, voted));
+    const anonymous = await asking(null, () => publications.readPublicUpvoteCount(voted));
+    expect(anonymous).toBe(2);
+    expect(await asking(finn, () => publications.readPublicUpvoteCount(voted))).toBe(2);
+    expect(await asking(null, () => publications.readPublicUpvoteCount(voted.toUpperCase()))).toBe(2);
+    expect(await asking(null, () => publications.readPublicUpvoteCount(quiet))).toBe(0);
+    expect(await asking(null, () => publications.readPublicUpvoteCount(guessed))).toBeNull();
+    const listed = await asking(null, () => publications.listPublicRefs(100, 0));
+    expect([listed.upvotes[voted], listed.upvotes[quiet]]).toEqual([2, 0]);
+    await unpublish(eva.runId, voted);
+    expect(await asking(eva, () => publications.readPublicUpvoteCount(voted))).toBeNull();
+    expect(await rows(voted)).toBe(2);
+  });
+  it("asks in its own statement for that one debate, and a failed read rejects as the database said it", async () => {
+    const ref = randomUUID();
+    const query = vi.fn().mockResolvedValueOnce({ rows: [{ value: [{ publication_ref: ref, upvotes: 7 }] }] });
+    expect(await new PostgresPublicationRepository(fakePool(query), HASHER).readPublicUpvoteCount(ref)).toBe(7);
+    expect(query.mock.calls).toEqual([["SELECT identity.read_public_debate_upvote_counts($1::uuid[]) AS value", [[ref]]]]);
+    const failure = Object.assign(new Error("PUBLIC_DEBATE_UPVOTE_INVALID"), { code: "22023" });
+    await expect(new PostgresPublicationRepository(fakePool(async () => { throw failure; }), HASHER).readPublicUpvoteCount(ref)).rejects.toBe(failure);
+  });
+});
+
 describe("PostgresPublicDebateUpvoteSweepRepository on the API's pool, as main.ts builds it", () => {
   it("outside any request it deletes the votes of a debate that is gone for good, at most the limit a call, and leaves a public debate's", async () => {
     const sweep = new PostgresPublicDebateUpvoteSweepRepository(request);

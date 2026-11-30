@@ -6,6 +6,9 @@
  * PUBLIC_AUTHOR_GONE: the author's account is gone and no dig is on it (a report is written from what the page holds, Task 56h; a dig is allowed).
  * Run ids never appear here: only the page's own references.
  * Upvotes (design 2026-11-26): three plain pages more (bikes, homework, a four-day week), so the list of public debates has five rows.
+ * The "how sure" mix on each row (design frame LibraryPublic; owner, 30 Nov 2026): the three plain pages publish a small tree too, so the list
+ * shows three different mixes (mostly sure, mixed, mostly sure for the case named) beside the first page's, and none for the page with no tree.
+ * The list counts each row's mix by the contract's one public rule (public-votes.ts), the rule the page itself counts with, so they agree.
  */
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_AUTHOR_GONE = "f1000000-0000-4000-8000-000000000002";
@@ -41,15 +44,18 @@ function made(value: number) {
   return { value, kind: "probability", source: "mock", producer: "mock", provenance_ref: "REDACTED_OWNER_ONLY", replay_handle: "REDACTED_OWNER_ONLY" };
 }
 
-/** One published point with a second AI's review (agree / dispute); `checked`: it rests on a page this debate looked up and checked. */
-function point(id: string, claim: string, outcome: "agree" | "dispute", score: number, checked = false): Record<string, unknown> {
+/**
+ * One published point with a second AI's review (agree / dispute / cannot-assess), or none yet (null: not checked by a second AI);
+ * `checked`: it rests on a page this debate looked up and checked.
+ */
+function point(id: string, claim: string, outcome: "agree" | "dispute" | "cannot-assess" | null, score: number, checked = false): Record<string, unknown> {
   const page = { extract_id: "S1-1", quote: "Riders follow lines that come every ten minutes.", title: "A made-up study of bus lines", site: "example.org",
     link: "https://example.org/made-up-lines", read_depth: "WHOLE", explanation: { text: "A made-up page for the click-test.", language: "en" }, published_on: "2026-03-01" };
   return {
     node_id: id, claim, way_of_knowing: checked ? "LOOKED_UP" : "REASONING", base_score: made(score), final_strength: made(score), provenance_ref: "REDACTED_OWNER_ONLY",
     maker_lineage: { maker: "mock", model_id: "mock-model" },
-    review: { outcome, reasons: [outcome === "agree" ? "The second AI agreed." : "The second AI was not convinced."], provenance_ref: "REDACTED_OWNER_ONLY",
-      reviewer_lineage: { maker: "mock", model_id: "mock-model" } },
+    review: outcome === null ? null : { outcome, reasons: [outcome === "agree" ? "The second AI agreed." : outcome === "dispute" ? "The second AI was not convinced."
+      : "The second AI could not check it."], provenance_ref: "REDACTED_OWNER_ONLY", reviewer_lineage: { maker: "mock", model_id: "mock-model" } },
     locator: checked ? "S1-1" : null, stranger_restatement: { check_status: "NOT_SAMPLED" }, defeater_refs: [], defeater_exhaustion_marked: true,
     disagreement: null, condition_marks: [], abstention: null, staleness_state: "FRESH", relevant_as_of: "2026-10-20T08:00:00.000Z",
     ...(checked ? { sources: [page], looked_up_checked: true } : {})
@@ -123,36 +129,75 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         { position_ref: "p-teens", fate: "HELD_UP", line: "Teenagers gain the most: held up.", node_refs: ["n-teens"] }
       ], change: { text: "Long studies that find no gain in sleep.", node_refs: ["n-teens"] } }
     },
+    // Mostly sure: three points on checked pages, two argued and agreed, one still argued, and the position of a path that fell.
     plainPage(PUBLIC_REF_BIKES, "Brisk Wren", "Should cities build more bike lanes?", "2026-10-24T08:00:00.000Z", {
       headline: "Our answer: more bike lanes help when they join up into a network.",
       summary: "You asked whether cities should build more bike lanes. Lanes that connect into a network bring many new riders; single short lanes bring few.",
-      path: { position_ref: "p-network", fate: "HELD_UP", line: "Joined-up lanes bring new riders: held up.", node_refs: ["n-network"] },
+      path: { position_ref: "p-network", fate: "HELD_UP", line: "Joined-up lanes bring new riders: held up.", node_refs: ["p-network", "n-network", "n-riders", "n-safety", "n-cost", "n-shops"] },
+      more: [{ position_ref: "p-paint", fate: "FELL", line: "Painted lines alone bring many new riders: didn't hold.", node_refs: ["p-paint"] }],
       change: "Cities that built full networks and saw no more people cycling."
-    }),
+    }, plainTree([
+      point("p-network", "Lanes that join up into a network bring many new riders.", "agree", 0.8, true),
+      point("n-network", "Cities that joined their lanes up saw cycling grow year after year.", "agree", 0.8, true),
+      point("n-riders", "Most new riders say a safe route all the way is what made them start.", "agree", 0.7, true),
+      point("n-safety", "Separated lanes make streets safer for everyone on them.", "agree", 0.6),
+      point("n-cost", "A network costs less per trip than new roads do.", "agree", 0.6),
+      point("n-shops", "Shops on streets that lose parking lose customers.", "dispute", 0.4),
+      point("p-paint", "Painted lines on busy roads alone bring many new riders.", "agree", 0.3)
+    ], "p-network", ["n-network", "n-riders", "n-safety", "n-cost"], ["n-shops"])),
+    // Mixed: one point sure, one sure for the case named, two still argued, and one no second AI checked.
     plainPage(PUBLIC_REF_HOMEWORK, "Mild Badger", "Should schools stop giving homework?", "2026-10-26T08:00:00.000Z", {
       headline: "Our answer: a little homework helps older pupils; young children gain little from it.",
       summary: "You asked whether schools should stop giving homework. Short, regular homework helps older pupils a bit; for young children it adds stress and little learning.",
-      path: { position_ref: "p-age", fate: "PARTLY_HELD", line: "Homework helps only older pupils: partly held.", node_refs: ["n-age"] },
+      path: { position_ref: "p-age", fate: "PARTLY_HELD", line: "Homework helps only older pupils: partly held.", node_refs: ["p-age", "n-age", "n-stress", "n-young", "n-parents"] },
       change: "Careful studies that find young children learn clearly more with homework."
-    }),
+    }, plainTree([
+      point("p-age", "Homework helps older pupils and does little for young children.", "agree", 0.6),
+      point("n-age", "Studies find a small gain from homework from about age twelve.", "agree", 0.7, true),
+      point("n-stress", "Homework adds stress at home for young children.", "dispute", 0.4),
+      point("n-young", "Young children learn more from reading for fun than from set tasks.", "cannot-assess", 0.4),
+      point("n-parents", "Homework shows parents what their children learn.", null, 0.3)
+    ], "p-age", ["n-age", "n-young"], ["n-stress", "n-parents"])),
+    // Mostly sure for the case named: one point on a checked page, three argued and agreed, one still argued.
     plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
       headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
       summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
-      path: { position_ref: "p-trials", fate: "HELD_UP", line: "Office trials kept the same output: held up.", node_refs: ["n-trials"] },
+      path: { position_ref: "p-trials", fate: "HELD_UP", line: "Office trials kept the same output: held up.", node_refs: ["p-trials", "n-trials", "n-output", "n-tired", "n-meetings"] },
       change: "Long trials in which output fell after the first year."
-    })
+    }, plainTree([
+      point("p-trials", "Offices that tried a four-day week kept the same output.", "agree", 0.7),
+      point("n-trials", "Large trials found output held while sick days fell.", "agree", 0.8, true),
+      point("n-output", "Teams that cut meetings got the same work done in four days.", "agree", 0.6),
+      point("n-tired", "People on a four-day week report feeling less tired.", "agree", 0.6),
+      point("n-meetings", "Customers notice when an office is shut one day a week.", "dispute", 0.4)
+    ], "p-trials", ["n-trials", "n-output", "n-tired"], ["n-meetings"]))
   ];
 }
 
-/** Upvotes (design 2026-11-26): a plain page in the second page's shape, with its own summary, one path and its own change. */
+/**
+ * Upvotes (design 2026-11-26): a plain page in the second page's shape, with its own summary, its path (and `more` paths) and its own change;
+ * with `tree`, its published tree, whose points give the page its words and the public list's row its mix (owner, 30 Nov 2026).
+ */
 function plainPage(publicRef: string, pseudonym: string, question: string, publishedAt: string,
-  story: Readonly<{ headline: string; summary: string; path: Record<string, unknown>; change: string }>): Record<string, unknown> {
-  const nodeRefs = story.path.node_refs as readonly string[];
+  story: Readonly<{ headline: string; summary: string; path: Record<string, unknown>; more?: readonly Record<string, unknown>[]; change: string }>,
+  tree?: Readonly<{ nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; tree_included: true }>): Record<string, unknown> {
+  const nodeRefs = (story.path.node_refs as readonly string[]).filter((ref) => !ref.startsWith("p-"));
   return {
     public_ref: publicRef, author_pseudonym: pseudonym, question, published_at: publishedAt, language: "en",
-    answer: { ...answer, as_of: publishedAt, summary_segments: [{ text: story.summary }], reversal_point: story.change },
-    story_short: { ...storyShort, headline: story.headline, summary: story.summary, paths: [story.path], change: { text: story.change, node_refs: [...nodeRefs] } }
+    answer: { ...answer, as_of: publishedAt, summary_segments: [{ text: story.summary }], reversal_point: story.change, ...(tree ?? {}) },
+    story_short: { ...storyShort, headline: story.headline, summary: story.summary, paths: [story.path, ...(story.more ?? [])],
+      change: { text: story.change, node_refs: nodeRefs.slice(0, 1) } }
   };
+}
+
+/** A plain page's published tree: its points, each `pros` point arguing for the position, each `cons` point against it. */
+function plainTree(nodes: readonly Record<string, unknown>[], position: string, pros: readonly string[], cons: readonly string[]):
+  Readonly<{ nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; tree_included: true }> {
+  const edges = [
+    ...pros.map((from) => edge(`e-${from}`, from, position, "support")),
+    ...cons.map((from) => edge(`e-${from}`, from, position, "attack"))
+  ];
+  return { nodes, edges, tree_included: true };
 }
 
 /**

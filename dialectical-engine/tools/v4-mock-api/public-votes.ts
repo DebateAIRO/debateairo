@@ -2,7 +2,9 @@
  * Upvotes on public debates (design 2026-11-26 §4, §7.2): THE LIST OF PUBLIC DEBATES WITH ITS COUNTS, and the three vote routes, for the
  * mock's one person, so the home page's Public debates tab can be looked at without a database. Plain words:
  *  - GET /v1/public/debates: one row per seeded page that is public now (server.ts says which: not hidden under review), newest first,
- *    each with `vote_count`: other people's made-up upvotes (MOCK_OTHER_VOTES) plus one when the mock's person upvotes it.
+ *    each with `vote_count`: other people's made-up upvotes (MOCK_OTHER_VOTES) plus one when the mock's person upvotes it, and its
+ *    "how sure" mix (`trust_counts`, owner 30 Nov 2026), counted from the page by the contract's one public rule, as the API counts it.
+ *  - GET /v1/public/debates/{id} (server.ts) carries the same count (`voteCountOf`), as the API's read route adds it.
  *  - PUT /v1/public/debates/{id}/vote casts the person's vote, DELETE takes it back; both are safe to repeat and answer
  *    { voted, vote_count }. An unknown or hidden page is the one 404 DEBATE_NOT_FOUND; a vote can always be taken back, also from a
  *    hidden page, which keeps the votes it has. A PUT body other than nothing or {} is 400, before the page is looked at.
@@ -14,8 +16,8 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  OwnPublicVotesSchema, PublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicVotes, type PublicDebateList,
-  type PublicVoteAnswer
+  OwnPublicVotesSchema, PublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, publicTrustCounts, type OwnPublicVotes,
+  type PublicDebateList, type PublicVoteAnswer
 } from "../../packages/contract/src/index.js";
 import { ownVoteRefsOf } from "../../apps/api/src/public-vote.js";
 import { PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_REF_BIKES, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK } from "./public-seed.js";
@@ -36,6 +38,11 @@ const counters = { casts: 0, withdrawals: 0, reads: 0 };
 
 const countOf = (publicRef: string): number => (MOCK_OTHER_VOTES[publicRef] ?? 0) + (voted.has(publicRef) ? 1 : 0);
 
+/** How many upvote this page now (other people's plus the mock person's own): the count the public read adds to the page (server.ts). */
+export function voteCountOf(publicRef: string): number {
+  return countOf(publicRef);
+}
+
 /**
  * The list of public debates: every page `isPublic` says yes to, newest first (then by reference), `total` before paging. Each row is the
  * page's own summary and its count. A page that fails PublicDebateSchema throws: the seed is broken, and the mock says so.
@@ -43,10 +50,14 @@ const countOf = (publicRef: string): number => (MOCK_OTHER_VOTES[publicRef] ?? 0
 export function publicList(debates: readonly unknown[], isPublic: (publicRef: string) => boolean, limit: number, offset: number): PublicDebateList {
   const kept = debates.map((debate) => PublicDebateSchema.parse(debate)).filter((page) => isPublic(page.public_ref))
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at) || a.public_ref.localeCompare(b.public_ref));
-  const items = kept.slice(offset, offset + limit).map((page) => ({
-    public_ref: page.public_ref, author_pseudonym: page.author_pseudonym, question: page.question, published_at: page.published_at,
-    verdict: page.answer.verdict, confidence_band: page.answer.confidence_band, vote_count: countOf(page.public_ref)
-  }));
+  const items = kept.slice(offset, offset + limit).map((page) => {
+    const trust = publicTrustCounts(page);
+    return {
+      public_ref: page.public_ref, author_pseudonym: page.author_pseudonym, question: page.question, published_at: page.published_at,
+      verdict: page.answer.verdict, confidence_band: page.answer.confidence_band, vote_count: countOf(page.public_ref),
+      ...(trust === null ? {} : { trust_counts: trust })
+    };
+  });
   return { items, total: kept.length };
 }
 
