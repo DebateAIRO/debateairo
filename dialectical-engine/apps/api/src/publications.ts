@@ -23,7 +23,7 @@ import {
   type PurposeLines
 } from "@debateai/contract";
 import { PublicRunCallsSchema, type PublicRunCalls } from "@debateai/contract";
-import { readRunCallRows, runCallsOf } from "@debateai/serve";
+import { readRunCallRows, readRunTotals, runCallsOf } from "@debateai/serve";
 import {
   hashToken,
   PublicationCipher,
@@ -345,18 +345,31 @@ export async function readPublishableMapView(
 }
 
 /**
- * Each path's AI calls for the public snapshot: counts only, read under the owner's own check (runCallsOf, packages/serve). A
- * debate with no path's calls, or a read that fails, publishes none, with one content-free journal line for a failure.
+ * Each path's AI calls for the public snapshot, and the totals of the debate and the digs made on it so far (readRunTotals):
+ * counts only, read under the owner's own check (runCallsOf, packages/serve). The snapshot is written once, so its totals
+ * stay as they were when the owner published. A debate with no path's calls, or a read that fails, publishes none, with one
+ * content-free journal line for a failure; totals that cannot be read are left out the same way, the paths' calls kept.
  */
 async function readPublishableCalls(
   repository: PostgresPublicationRepository,
   input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
 ): Promise<PublicRunCalls | null> {
   try {
-    const rows = await repository.readOwnRun(input.runId, input.owner.userId, input.owner.ownerRef, (executor) => readRunCallRows(executor, input.runId));
-    if (rows === null) return null;
+    const read = await repository.readOwnRun(input.runId, input.owner.userId, input.owner.ownerRef, async (executor) => ({
+      rows: await readRunCallRows(executor, input.runId),
+      totals: await readRunTotals(executor, input.runId).catch((error: unknown) => {
+        console.error(JSON.stringify(Object.freeze({
+          event: "api.publication.totals_not_published",
+          requestId: input.source.requestId,
+          diagnostic: storyReadDiagnostic(error)
+        })));
+        return null;
+      })
+    }));
+    if (read === null) return null;
+    const { rows, totals } = read;
     const calls = runCallsOf({ runRef: input.runId, tries: rows.tries, pathOfNode: (nodeId) => rows.rootPlaceOf.get(nodeId) ?? null });
-    return calls.paths.length === 0 ? null : PublicRunCallsSchema.parse({ paths: calls.paths });
+    return calls.paths.length === 0 ? null : PublicRunCallsSchema.parse({ paths: calls.paths, ...(totals === null ? {} : { totals }) });
   } catch (error) {
     console.error(JSON.stringify(Object.freeze({
       event: "api.publication.calls_not_published",

@@ -10,7 +10,7 @@
  * shows three different mixes (mostly sure, mixed, mostly sure for the case named) beside the first page's, and none for the page with no tree.
  * The list counts each row's mix by the contract's one public rule (public-votes.ts), the rule the page itself counts with, so they agree.
  */
-import { mockRunCalls } from "./calls-seed.js";
+import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_AUTHOR_GONE = "f1000000-0000-4000-8000-000000000002";
 export const PUBLIC_UPDATE_REF = "f2000000-0000-4000-8000-000000000001";
@@ -160,7 +160,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       point("n-parents", "Homework shows parents what their children learn.", null, 0.3)
     ], "p-age", ["n-age", "n-young"], ["n-stress", "n-parents"])),
     {
-      // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls, counted at publish (calls-seed.ts).
+      // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls and the debate's totals, counted at publish (calls-seed.ts).
       ...plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
         headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
         summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
@@ -172,7 +172,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         paths: [{ path_id: "b1", order: 1, title: "Office trials kept the same output", question: "Did office trials of a four-day week keep the same output?",
           author: "AI_SUGGESTION", viewpoints: [], state: "ARGUED", outcome: null }]
       },
-      calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths }
+      calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths, totals: mockRunTotals([mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false)]) }
     }
   ];
 }

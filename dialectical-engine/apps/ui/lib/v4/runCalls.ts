@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CALL_KINDS, type CallCount, type ContractClient, type RunCalls } from "@debateai/contract";
+import { CALL_KINDS, type CallCount, type ContractClient, type RunCalls, type RunTotals } from "@debateai/contract";
 import { contractClient } from "../api.js";
 
 /*
@@ -60,14 +60,16 @@ export function callsTotal(counts: readonly CallCount[]): number {
 }
 
 /**
- * The AI calls of a shared debate's paths when the debate looked nothing up on the web: no path made a web call and no
- * point rests on a looked-up page (a Free debate; Free never searches). null when the debate carries no counts, or when
- * anything was looked up.
+ * The AI calls of a shared debate's paths when the debate looked nothing up on the web: no path made a web call, no point
+ * rests on a looked-up page (a Free debate; Free never searches) and, when the copy carries its totals, neither the debate
+ * nor its digs sent a search or read a page. null when the debate carries no counts, or when anything was looked up.
  */
 export function callsWithoutWeb(
-  calls: Pick<RunCalls, "paths"> | null | undefined, points: readonly Readonly<{ sources?: readonly unknown[] }>[]
+  calls: Readonly<{ paths: RunCalls["paths"]; totals?: RunTotals | undefined }> | null | undefined,
+  points: readonly Readonly<{ sources?: readonly unknown[] }>[]
 ): number | null {
   if (calls === null || calls === undefined) return null;
+  if (calls.totals !== undefined && (calls.totals.searches > 0 || calls.totals.pages > 0)) return null;
   if (calls.paths.some((path) => path.counts.some((one) => one.kind === "WEB"))) return null;
   if (points.some((point) => (point.sources?.length ?? 0) > 0)) return null;
   const total = calls.paths.reduce((sum, path) => sum + callsTotal(path.counts), 0);

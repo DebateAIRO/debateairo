@@ -7,6 +7,7 @@
 // a report that failed is written past its triggers as the database's own fixtures do. Data is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { RunTotalsSchema } from "@debateai/contract";
 import { encrypt, generateDek } from "@debateai/crypto";
 import { createPool, PostgresReportMailSweepRepository, type Pool } from "@debateai/db";
 import { mailAttachmentFactsOf } from "@debateai/mail-templates";
@@ -97,6 +98,16 @@ describe("0198: the report by email", () => {
     expect([...mailAttachmentFactsOf(mail.attachments ?? [])]).toContain("REPORT_PDF");
     expect(raw).toContain('filename="debate-harbour-2026-11-29.pdf"');
     expect(await wishes()).toEqual([{ report_version: 1, public: false, outcome: "SENT", attempts: 1 }]);
+  }, 600_000);
+
+  it("the report read for the mail carries the totals of the debate and its digs, counted on the sweep's own login outside any request", async () => {
+    const report = await world.api.readReportForMail(author.ownerRef, root);
+    expect(report?.rootRunId).toBe(root);
+    const totals = RunTotalsSchema.parse(report?.totals);
+    // The same count the owner's own read gives (GET /v1/runs/{id}/calls), made in the owner's request.
+    expect(totals).toEqual((await author.client.readRunCalls(root)).totals);
+    expect(totals.calls).toBeGreaterThan(0);
+    expect(totals.ais).toBeGreaterThan(0);
   }, 600_000);
 
   it("a version that was not written sends nothing: its wish settles NOT_WRITTEN", async () => {

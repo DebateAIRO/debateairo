@@ -24,6 +24,7 @@ import { V4Outline } from "./V4Outline";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold } from "./V4Calls";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
+import { V4Totals } from "./V4Totals";
 import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 
 /*
@@ -720,6 +721,9 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
           </div>
         ) : null}
       </section>
+
+      {/* What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before. */}
+      <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />
 
       {map.paths.length > 0 ? (
         <Section id="public-paths-title" title={t(catalog, "v4.map.colPaths")} side={(
