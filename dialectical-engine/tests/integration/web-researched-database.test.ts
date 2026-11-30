@@ -147,7 +147,7 @@ function readers(script: Readonly<Partial<Record<"haiku" | "deepseek" | "glm", S
       return gateway.call(request);
     } } });
   };
-  const members = [member("haiku", "claude-haiku-5-5", "Anthropic"), member("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek"), member("glm", "zai-org/GLM-5.3-Flash", "Z.AI")];
+  const members = [member("haiku", "claude-haiku-5-5", "Anthropic"), member("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek"), member("glm", "zai-org/GLM-5.3-Flash", "Z.AI")];
   return { sent, members, calls: () => sent.haiku.length + sent.deepseek.length + sent.glm.length };
 }
 

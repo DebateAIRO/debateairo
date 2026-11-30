@@ -6,7 +6,7 @@ import {
 } from "../../apps/api/src/preview-budget-estimate.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 
 function sharesOut(structureRepairModel?: string | null) {

@@ -226,7 +226,7 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
     const topCall: WebTopReaderCall = async (request) => {
       const member = members.find((entry) => entry.providerRef === request.seat.providerRef)!;
       try {
-        const result = await gateway(member).call({ ...call, callSiteKey: webResearchedReadTopCallSiteKey(request.reader), providerRef: member.providerRef,
+        const result = await gateway(member).call({ ...call, callSiteKey: webResearchedReadTopCallSiteKey(request.reader, request.backup), providerRef: member.providerRef,
           packet: webTopRecordedPacket(request.contract, request.material, request.pageTexts),
           vendorPacketOf: (recorded) => packetWithPageTexts(recorded, request.pageTexts), classifyContent: request.classifyContent });
         return { kind: "ANSWERED", content: result.content, maker: result.maker };

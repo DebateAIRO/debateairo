@@ -40,7 +40,7 @@ import {
 import { onePerModel, practiceDeclaredTargets } from "./practice-formats.js";
 
 /** The five preview AIs, as the preview's roster names them (the same five the practice unit tests use). */
-export const OPENINGS_DRY_MODELS: readonly string[] = Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash",
+export const OPENINGS_DRY_MODELS: readonly string[] = Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017",
   "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"]);
 
 /** A preview configuration for the dry run. Its socket paths are never opened. */

@@ -98,9 +98,14 @@ import {
 
 /** Reader 1 (owner, 30 Oct): Claude Haiku, the cheapest reader and the best at copying word for word. */
 export const WEB_READER_ONE_MODEL = "claude-haiku-5-5" as const;
-/** Readers 2 and 3, in the line-up's order (owner Q11): DeepSeek and GLM, Qwen as the other choice. */
+/**
+ * Readers 2 and 3, in order: DeepSeek and GPT-6 Luna through NanoGPT, GLM as the other choice. They are
+ * taken from every model the server has an address for, whether or not the line-up seats it, so Luna reads only where its
+ * NanoGPT address is set; without it DeepSeek and GLM read. GLM also reads in place of a reader whose call failed
+ * (web-readers-top.ts). Qwen is not in the order: it is partner-served, and a backup must never send it debate text.
+ */
 export const WEB_TOP_READER_MODEL_ORDER = Object.freeze([
-  "deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash"
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"
 ] as const);
 /** The most extracts one pack names (0132's `extract_labels` limit). */
 export const WEB_PACK_EXTRACTS_MAX = 64 as const;
@@ -908,8 +913,10 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     } catch (error) {
       if (stops(error)) throw error;
       log("WEB_READER_CALL_UNAVAILABLE", { runId, path: index, callSiteKey: request.callSiteKey, code: codeOf(error) });
+      // A money stop: no other company is asked in this reader's place.
+      const noBackup = input.stopsHere?.(error) === true ? { noBackup: true as const } : {};
       // Task 91j D: a reply cut off at its output room: the reader keeps its whole entries, with no extra call.
-      return cutOffError(error) ? { kind: "UNAVAILABLE", cutOff: { maker: member.maker } } : { kind: "UNAVAILABLE" };
+      return cutOffError(error) ? { kind: "UNAVAILABLE", cutOff: { maker: member.maker }, ...noBackup } : { kind: "UNAVAILABLE", ...noBackup };
     }
   };
   const readOf = new Map(read.pages.filter((page): page is ReaderOnePageRead => page.outcome === "READ").map((page) => [page.pageId, page]));

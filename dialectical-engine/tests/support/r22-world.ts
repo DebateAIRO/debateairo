@@ -108,7 +108,7 @@ import { currentTestFile } from "./master-key-guard.js";
 import { apiTestPools, endProvisionedRlsLogins, runnerTestPool, type ApiTestPools } from "./rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "./testDatabase.js";
 
-const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
+const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
 const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-12T08:00:00.000Z" };
 const SOURCE_REVISION = "d".repeat(40);

@@ -21,7 +21,7 @@ const T = START_STEP_TIMING;
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
 const QWEN = "Qwen/Qwen3.8-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 
 const LIST_MS: Readonly<Record<string, number>> = Object.freeze({ [HAIKU]: 15_500, [GLM]: 39_000, [QWEN]: 86_000, [DEEPSEEK]: 98_000, [MIMO]: 101_000 });

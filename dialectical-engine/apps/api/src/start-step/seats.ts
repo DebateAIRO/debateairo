@@ -14,7 +14,7 @@ import type { ProviderDiscoveryTarget } from "@debateai/providers";
  * reorder is a visible pin change.
  */
 export const START_SEAT_SPEED_ORDER: readonly string[] = Object.freeze([
-  "claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"
+  "claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"
 ]);
 
 /** Models the vendor refused as busy (unbilled), sitting out for a while; one book per API process. */

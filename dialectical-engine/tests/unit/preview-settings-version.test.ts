@@ -496,9 +496,9 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
   });
 
   it('the switch\'s live check refuses with the operator\'s codes, or the fingerprint\'s, before the switch writes anything; the public server has no gates', async () => {
-    const off = host({ operator: () => result('', 1, 'DEBATEAI_SETTINGS_REFUSED {"command":"gate-check","code":"SETTINGS_GATE_LIVE_CHECK_FAILED","codes":["SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash"]}\n') });
+    const off = host({ operator: () => result('', 1, 'DEBATEAI_SETTINGS_REFUSED {"command":"gate-check","code":"SETTINGS_GATE_LIVE_CHECK_FAILED","codes":["SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017"]}\n') });
     expect(await refusal(checkSettingsGatesLive({ label: NEW, version: 21, layout: LAYOUT, deps: off.deps }))).toMatchObject({ code: 'SETTINGS_GATE_LIVE_CHECK_FAILED',
-      fields: { codes: ['SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash'] } });
+      fields: { codes: ['SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017'] } });
     const deepinfra = LAYOUT.gates.find((gate: { name: string }) => gate.name === 'deepinfra')!;
     const stale = host({ gateFiles: { ...gateFilesOf(), [`${deepinfra.folder}/${GATE_HELPER_FILE}`]: 'x' } });
     expect(await refusal(checkSettingsGatesLive({ label: NEW, version: 21, layout: LAYOUT, deps: stale.deps }))).toMatchObject({ code: 'SETTINGS_GATE_HELPER_DIFFERS', fields: { codes: [differs('deepinfra')] } });

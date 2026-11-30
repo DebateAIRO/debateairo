@@ -34,10 +34,10 @@ const at = (baseUrl: string, providerRef = "test:target"): ProviderDiscoveryTarg
   Object.freeze({ providerRef, maker: "Maker", baseUrl, model: "test-model" });
 
 describe("providerCompaniesOfTargets (addition D24)", () => {
-  it("the preview's seven reviewed models, through their refs, reach Anthropic, DeepInfra and NanoGPT", () => {
+  it("the preview's eight reviewed models, through their refs, reach Anthropic, DeepInfra and NanoGPT", () => {
     const targets = reviewedTargets(PREVIEW_REVIEWED_PROVIDER_REFS);
     expect(new Set(targets.map((target) => target.model))).toEqual(new Set(PREVIEW_MODEL_ROWS.map((row) => row.model)));
-    expect(new Set(targets.map((target) => target.model)).size).toBe(7);
+    expect(new Set(targets.map((target) => target.model)).size).toBe(8);
     // Amazon's one model is declared but marked notServedToUs: no settings version can seat it, so no text goes there.
     expect(providerCompaniesOfTargets(targets)).toEqual(["anthropic", "deepinfra", "nanogpt"]);
     expect(Object.isFrozen(providerCompaniesOfTargets(targets))).toBe(true);

@@ -39,7 +39,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 import { testReleaseKey } from "../support/releaseKey.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -138,7 +138,7 @@ function budgetGate(enabled: readonly string[]): PreviewBudgetGateSettings {
     remaining: { deepinfra: async () => remaining(enabled.filter((model) => model !== HAIKU)),
       anthropic: async () => remaining(enabled.filter((model) => model === HAIKU)) },
     roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: DEEPSEEK },
-    roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash"],
+    roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"],
     storyRounds: 2,
     callOutputTokens: { debate: 8192, storyteller: 12_000, storytellerRetry: 24_000, storyChecker: 8192 },
     askProbeModelIds: [GLM, GLM, DEEPSEEK, MIMO, QWEN, HAIKU],
@@ -280,7 +280,8 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
   it("(v) hosted and local are unchanged: every target probed on its own, once, no wait, no busy list, the ask refused", async () => {
     const round = await askRound({ glm: ["UNBILLED", "UNBILLED"], hosted: true });
     const panel = await round.settings.resolveDiscoveredPanel();
-    expect(panel.map((member) => member.model_id)).toEqual(FIVE.slice(1));
+    // Every declared target, DeepSeek's older build among them (the hosted round probes them all).
+    expect(panel.map((member) => member.model_id)).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash", ...FIVE.slice(1)]);
     expect(panel.busyModelIds).toBeUndefined();
     // Both GLM refs, each probed once: the round is today's.
     expect(count(round.sent, GLM)).toBe(2);

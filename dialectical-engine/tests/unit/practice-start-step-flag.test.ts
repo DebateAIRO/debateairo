@@ -178,7 +178,7 @@ const HAIKU = "claude-haiku-5-5";
 const GATE = { deployment: "v3-preview", requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock", scope_id: "preview-practice-unit" };
 const ENV = parsePreviewEnvironmentConfig(JSON.stringify({ ...GATE, free_model_ids: [GLM, HAIKU],
-  premium_model_ids: [GLM, "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", HAIKU] }))!;
+  premium_model_ids: [GLM, "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", HAIKU] }))!;
 const SETTINGS = { runner: { REGISTER_VERSION: 5, RELEASE_KEY: ["r5", "d50e33165a1b"].join("-"), PREVIEW_GATE_SETTINGS: ENV.gate,
   PREVIEW_ENV_LINE_UP: ENV.envLineUp }, previewConfig: null } as unknown as PracticeSettings;
 const SOCKETS = { deepinfra: "/nowhere/deepinfra.sock", anthropic: "/nowhere/anthropic.sock" } as PracticeSockets;
@@ -511,7 +511,7 @@ describe("Task 91b: a dry run on fake gates (Free, 3 paths, 1 dig)", () => {
    * R22 practice (no --start-step) keeps today's premium roster. Made-up panels, receipts and answers on the stand-ins above.
    */
   describe("Task 91e: a start-step run that went right proves PASS", () => {
-    const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+    const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
     const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
     const QWEN = "Qwen/Qwen3.8-Flash";
     const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,

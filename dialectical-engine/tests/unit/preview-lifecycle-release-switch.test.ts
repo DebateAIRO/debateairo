@@ -271,7 +271,7 @@ function host(options: Options = {}) {
     },
     checkGatesLive: async ({ label, version }: { label: string; version: number }) => {
       log.push(`read:gates-live(${label} ${version})`);
-      if (o.gatesLive !== undefined) throw Object.assign(fail(o.gatesLive), { fields: { codes: [`SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash`] } });
+      if (o.gatesLive !== undefined) throw Object.assign(fail(o.gatesLive), { fields: { codes: [`SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017`] } });
       return { version, checked: true };
     },
     readEdgeSecret: async () => { log.push('read:secret'); if (o.secretUnreadable === true) throw fail('EDGE_SECRET_UNREADABLE'); return SECRET; },
@@ -698,7 +698,7 @@ describe('the switch\'s settings step (side-by-side spec §13, §11; S15, ruling
     for (const code of ['SETTINGS_GATE_LIVE_CHECK_FAILED', 'SETTINGS_GATE_HELPER_DIFFERS']) {
       const off = host({ settings: { [NEW_KEY]: { expectedActiveSettings: 19, activate: 21 } }, gatesLive: code });
       expect(await refusal(switchRelease({ to: 'new-v1', from: 'old-v1', activate: 21, layout, deps: off.deps })))
-        .toMatchObject({ code, fields: { codes: ['SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash'] } });
+        .toMatchObject({ code, fields: { codes: ['SETTINGS_GATE_MODEL_DISABLED:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017'] } });
       expect(off.writes()).toEqual([]);
     }
     // An untyped failure of the check is never a pass.

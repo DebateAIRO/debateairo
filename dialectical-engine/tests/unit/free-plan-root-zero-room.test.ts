@@ -46,7 +46,7 @@ const policyAt = (perRunCeilingMicros: number) => Object.freeze({ perRunCeilingM
 const bodyAt = (perRunCeilingMicros: number) => costEnvelopeCeilings({ perRunCeilingMicros,
   serveReserveBasisPoints: SITE.serve_reserve_basis_points }).bodyMicros;
 
-const FREE_LINE_UP = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash",
+const FREE_LINE_UP = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash",
   "claude-haiku-5-5"] as const;
 const price = (model: string) => {
   const row = previewModelRow(model)!;

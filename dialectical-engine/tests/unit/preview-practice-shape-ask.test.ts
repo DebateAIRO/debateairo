@@ -123,7 +123,7 @@ const REGISTER = parsePracticeRegisterExport(JSON.stringify({
 }));
 /** The preview's gate part and its old-form env line-up (addition D14: the fallback of a version without the line-up row). */
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 const GATE = { deployment: "v3-preview", requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock", scope_id: "preview-practice-unit" };

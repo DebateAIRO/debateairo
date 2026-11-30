@@ -284,7 +284,7 @@ describe("root 0's worst-case call", () => {
   };
   const HAIKU_REPAIR = Object.freeze({ price: previewPrice("claude-haiku-5-5"),
     attempt: Object.freeze({ requestBytes: PREVIEW_REQUEST_BODY_MAX_BYTES, completionTokenCeiling: 32_768 }) });
-  const PREVIEW_SEATS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"];
+  const PREVIEW_SEATS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"];
 
   it("a routed run's room is the first attempt plus the retry plus the repair call", () => {
     const attempts = rootZeroRoomAttempts({ questionLine: QUESTION, argumentLanguageName: "English", tokenCeiling: CEILING });

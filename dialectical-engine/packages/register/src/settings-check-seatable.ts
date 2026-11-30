@@ -149,6 +149,16 @@ export function settingsGateNotServedToUsCodes(input: Readonly<{ seatable: reado
 }
 
 /**
+ * Condition 6, the code copy: SETTINGS_GATE_REPLACED:<model> for every seatable model that is a reviewed row a newer row
+ * replaces (the row's `replaced` mark: DeepSeek-V4.1-Flash, replaced by its "-1017" build). A version that seats one, a
+ * list of AIs or an answer seat alike, is not activated on this code; a version that seats one is still READ and run, so
+ * debates admitted on it finish. Sorted, unique.
+ */
+export function settingsGateReplacedCodes(input: Readonly<{ seatable: readonly string[] }>): readonly string[] {
+  return settingsGateUnseatableCodes(input.seatable, "replaced", "SETTINGS_GATE_REPLACED");
+}
+
+/**
  * Addition D20 — condition 6, the code copy: SETTINGS_GATE_THINKING_UNREVIEWED:<model>:<level> for every level the
  * sealed table names (an AI's usual level or a step's) that is off that model's reviewed menu in THIS code. The row
  * parser refuses such a table at publish; this re-check covers a version sealed by an older code whose menu was wider.

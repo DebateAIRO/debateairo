@@ -96,8 +96,8 @@ describe("one call keeps its fence and canary on every try", () => {
     } };
     const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", requested_thinking_level: "high",
       budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", scope_id: "lg-b-fence-fixture",
-      free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-      premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"] }))!;
+      free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+      premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"] }))!;
     const policy = withPreviewProviderCallPolicy(inner, config, { model: "zai-org/GLM-5.3-Flash" }, { sleep: async () => undefined });
     const request = { ...call(), classifyContent: undefined, buildRepairPacket: undefined } as unknown as ProviderCallRequest;
     await policy.call(request);

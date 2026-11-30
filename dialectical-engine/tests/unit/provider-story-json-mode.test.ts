@@ -46,7 +46,7 @@ describe("story JSON mode is an effective, target-specific wire control", () => 
     // Contract A §1: JSON mode is row-driven; the three other reviewed rows refuse it (MiMo's JSON mode, tried on
     // 2026-10-12, was withdrawn the same day). The row's output cap is the preview's alone (previewTargetGatewayControls),
     // never added to an ordinary target.
-    for (const model of ["deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"]) {
+    for (const model of ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"]) {
       expect(providerTargetGatewayControls({ ...target, model })).toEqual({});
     }
     for (const other of [

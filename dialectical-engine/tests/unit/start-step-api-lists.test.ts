@@ -29,7 +29,7 @@ import { START_STEP_CALL_BOUNDS, preStartKindOfCallSite, type StartTransport } f
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
 const QWEN = "Qwen/Qwen3.8-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const OWNER = "4c7b1a64-8f2e-4d55-9a3b-0e6f2d1c9b77";
 const OTHER_OWNER = "9d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e6f";

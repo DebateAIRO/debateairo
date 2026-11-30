@@ -53,7 +53,7 @@ describe('preview UI build: the model list the website was built with is recorde
   });
   it('refuses to record an unreviewed list', async () => {
     const { root, next } = release();
-    await expect(recordModelRosterFlag(root, '["deepseek-ai/DeepSeek-V4.1-Flash"]')).rejects.toThrow('PREVIEW_UI_MODEL_ROSTER_REFUSED');
+    await expect(recordModelRosterFlag(root, '["deepseek-ai/DeepSeek-V4.1-Flash-1017"]')).rejects.toThrow('PREVIEW_UI_MODEL_ROSTER_REFUSED');
     expect(existsSync(join(next, MODEL_ROSTER_FILE))).toBe(false);
   });
   it.each([

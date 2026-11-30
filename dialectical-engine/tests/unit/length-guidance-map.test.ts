@@ -199,7 +199,7 @@ describe("a lengthed map call", () => {
       const row = previewModelRow(model)!;
       return Object.freeze({ inputMicrosPerMillionTokens: row.inputPriceMicrosPerMillion, outputMicrosPerMillionTokens: row.outputPriceMicrosPerMillion });
     };
-    const seats = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"].map(price);
+    const seats = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"].map(price);
     const previewJudgeCeiling = Math.max(DEVELOPMENT_ORGAN_COST_BOUNDS.organs.JUDGE.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR);
     /** Root 0's kept room and the first lengthed list call (dearest seat) at one judge ceiling, on one plan's guidance. */
     const at = (judgeTokenCeiling: number, plan: "free" | "plus",

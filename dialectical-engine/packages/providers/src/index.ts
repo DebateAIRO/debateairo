@@ -19,7 +19,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { previewModelRowForEndpoint, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
 import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-count.js";
@@ -819,10 +819,14 @@ export function parseProviderDiscoveryTargets(
       ...(native ? { adapterKind: ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND } : {})
     }));
   }
-  if (targetsByRef.size !== configuredByRef.size) {
+  // A register ref added later to a provider that already had refs (PREVIEW_LATER_PROVIDER_REFS) may have no target yet:
+  // the server then does not serve that model, and a settings version that seats it waits for its address.
+  const expected = [...configuredByRef.keys()].filter((providerRef) =>
+    targetsByRef.has(providerRef) || !PREVIEW_LATER_PROVIDER_REFS.includes(providerRef));
+  if (targetsByRef.size !== expected.length) {
     throw new TypeError("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
   }
-  return Object.freeze([...configuredByRef.keys()].map((providerRef) => {
+  return Object.freeze(expected.map((providerRef) => {
     const target = targetsByRef.get(providerRef);
     if (target === undefined) throw new TypeError("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
     return target;

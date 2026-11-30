@@ -298,7 +298,7 @@ describe("the activation (spec §13 activate <v>)", () => {
 });
 
 describe("condition 6 live over every model a version can seat (addition D21, SA10)", () => {
-  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash", HAIKU = "claude-haiku-5-5";
+  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017", HAIKU = "claude-haiku-5-5";
   const lineUp = (free: readonly string[], premium: readonly string[] = free): SealedPreviewLineUp =>
     ({ free_model_ids: free, premium_model_ids: premium, thinking_levels: null });
   /** The real seatable reader (settings-operator.ts) over fake register reads: the seats and the line-up row only. */
