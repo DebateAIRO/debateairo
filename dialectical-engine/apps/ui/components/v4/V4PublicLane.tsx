@@ -22,7 +22,7 @@ import { addDig, DIG_UNDO_MS, digTargetKey, dismissDig, readDigUndo, undoDig, us
 import { picksButtonLabel, publicDigPeriodLine } from "@/lib/v4/digQuota";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
-import { sharePeriodOf } from "@/lib/v4/money";
+import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
 import {
   publicDigAnchor, publicDigParentKey, publicDigShare, publicPathAnchor, publicSuggestionsFor, rememberPublicDig, usePublicDigsStarted,
   waitingPublicDig, type PublicDigSuggestion
@@ -111,6 +111,8 @@ type LaneActions = Readonly<{
   share: number | null;
   /** public-d3 A: the period that share is of, named once by the switch (null: no share known). */
   periodLine: string | null;
+  /** The typical line in that share's place, when the room read carries one ("Usually about …"); absent or null: the share. */
+  typicalLine?: string | null;
   /** public-d2: the path's own suggestions, when the public read carries them. */
   suggestionsFor(path: PublicPathView): readonly PublicDigSuggestion[];
   /**
@@ -177,6 +179,12 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
   // follow-up): every reader of a public page, its owner included, sees the period alone ("of today"; "of this month" on
   // Free). Only the person's own map adds "· you can still finish your report".
   const periodLine = share === null ? null : publicDigPeriodLine(room, catalog);
+  // The typical line, where the room read carries one beside the share: a public page's, so without the map's "You can still
+  // finish your report".
+  const typicalLine = useMemo(() => {
+    const line = share === null ? null : typicalShareLine(digTypicalShare(room), false, locale);
+    return line === null ? null : t(catalog, line.key, line.values);
+  }, [share, room, locale, catalog]);
   const publicRef = debate.public_ref;
   const question = debate.question;
   const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
@@ -247,8 +255,9 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     return line === null ? null : t(catalog, line.key, line.values);
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
-    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, suggestionsFor, startDig, writeReport, reportWait
-  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, suggestionsFor, startDig, writeReport, reportWait]);
+    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig,
+    writeReport, reportWait
+  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig, writeReport, reportWait]);
   return (
     <LaneContext.Provider value={actions}>
       {children}
@@ -556,7 +565,9 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
             {picksButtonLabel(Math.max(1, picked), null, catalog, locale)}
           </button>
           {/* public-d3 A / journey-f8: the share, with its period named once, beside the button where the room read says one. */}
-          {actions.share === null ? null : (
+          {actions.share === null ? null : actions.typicalLine !== undefined && actions.typicalLine !== null ? (
+            <span className="sm t2" data-public-dig-cost>{actions.typicalLine}</span>
+          ) : (
             <span className="sm t2" data-public-dig-cost>
               {t(catalog, "v4.undo.barShare", { percent: actions.share })}
               {actions.periodLine === null ? null : <> <span data-public-dig-share>{actions.periodLine}</span></>}

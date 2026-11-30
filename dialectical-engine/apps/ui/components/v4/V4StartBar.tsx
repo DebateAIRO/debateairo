@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent
 import type { StartStepRoom } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
-import { SHARE_DELTA_SHOW_MS, shareDeltaLine, startPathsShareLine } from "@/lib/v4/money";
+import { SHARE_DELTA_SHOW_MS, shareDeltaLine, startPathsShareLine, type MoneyLine } from "@/lib/v4/money";
 import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
 
 /*
@@ -112,6 +112,12 @@ export type V4StartBarProps = Readonly<{
   sharePercent: number | null;
   /** The last change of the share, shown in grey for SHARE_DELTA_SHOW_MS; null: none. */
   shareDelta: number | null;
+  /**
+   * The typical line for the paths Start would send ("Usually about … of this month …"), when the server sent it: shown in
+   * place of the share's words, beside the meter and the change mark, which keep reading `sharePercent`. Absent or null:
+   * the share's words, as before.
+   */
+  typicalLine?: MoneyLine | null;
   state: StartBarState;
   onStart(): void;
   justAnswer: StartBarJustAnswer;
@@ -225,7 +231,9 @@ function StartBar(props: V4StartBarProps) {
   useEffect(() => setReadyHeld(false), [narrow]);
 
   const shareLine = startPathsShareLine(sharePercent, freePlan);
+  const typicalLine = props.typicalLine ?? null;
   const share: ReactNode = (() => {
+    if (typicalLine !== null) return t(catalog, typicalLine.key, typicalLine.values);
     if (shareLine === null) return null;
     const words = t(catalog, shareLine.key, { ...shareLine.values, percent: NUMBER_MARK });
     const at = words.indexOf(NUMBER_MARK);

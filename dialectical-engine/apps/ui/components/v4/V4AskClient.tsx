@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
   askQuestionMaxBytes, detectCrisis, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
-  type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary
+  type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary, type TypicalShare
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
 import { I, State, Tile } from "@/components/ui/kit";
@@ -46,7 +46,8 @@ import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
 import { foldTransform, type FoldRect } from "@/lib/v4/foldMove";
 import { buildV4PendingMap } from "@/lib/v4/mapModel";
 import {
-  limitLine, startPathsShare, startPathsShareLine, startShareChange, startShareLine, startsWaitLine, usedUpLine, type MoneyLine
+  limitLine, startOwnPercent, startPathsShare, startPathsShareLine, startShareChange, startShareLine, startsWaitLine, startTypicalShare, typicalShareLine,
+  usedUpLine, type MoneyLine
 } from "@/lib/v4/money";
 import { isPicking, PATH_PLAN_LIMITS, pathPlanFromMenu, pathPlanFromPicks, pathPlanOwnWords, type PathPlan } from "@/lib/v4/pathPlan";
 import {
@@ -369,7 +370,14 @@ function roomIsFree(room: AskRoom): boolean {
 function stepOnePercentOf(room: AskRoom | null, free: boolean): number | null {
   const step = room?.start_step ?? null;
   const width = step === null ? null : free ? Math.min(step.widths.default, PATH_PLAN_LIMITS.freePathsMax) : step.widths.default;
-  return (width === null ? null : startPathsShare(step, width)) ?? room?.start_share_percent ?? null;
+  return (width === null ? null : startPathsShare(step, width)) ?? startOwnPercent(room);
+}
+
+/** Step 1's typical share: of the same width as `stepOnePercentOf`'s, else the room read's own; null when the server sent none. */
+function stepOneTypicalOf(room: AskRoom | null, free: boolean): TypicalShare | null {
+  const step = room?.start_step ?? null;
+  const width = step === null ? null : free ? Math.min(step.widths.default, PATH_PLAN_LIMITS.freePathsMax) : step.widths.default;
+  return startTypicalShare(room, width);
 }
 
 function rectOf(element: Element | null | undefined): FoldRect | null {
@@ -1015,7 +1023,9 @@ function V4AskForm({
   // Task 76 (choose-f14): step 1's share is the share of the room's default width (Free: at most 3 paths), in the same unit
   // as step 2's (planIsFree); a room with no start step keeps the room read's own share. Task 76b: the same share in the note.
   const stepOnePercent = stepOnePercentOf(ask.room, freePlan);
-  const startShare = startShareLine(stepOnePercent === null || ask.room === null ? ask.room : { ...ask.room, start_share_percent: stepOnePercent }, freePlan);
+  // The typical line, when the server sent it (what similar finished runs usually take); else today's line, unchanged.
+  const startShare = typicalShareLine(stepOneTypicalOf(ask.room, freePlan), false, locale)
+    ?? startShareLine(stepOnePercent === null || ask.room === null ? ask.room : { ...ask.room, start_share_percent: stepOnePercent }, freePlan);
   const stepOneRoomLines = (
     <>
       <V4MoneyLines lines={startShare === null ? [] : [startShare]} catalog={catalog} />
@@ -2454,6 +2464,8 @@ function V4AskForm({
             pathCount={startRoom === null ? null : plan?.paths.length ?? start.width}
             sharePercent={start.sharePercent}
             shareDelta={start.shareDelta}
+            typicalLine={startRoom === null ? null
+              : typicalShareLine(startTypicalShare(site.latestRoom, plan?.paths.length ?? start.width), false, locale)}
             state={barState}
             onStart={() => void pressStart("PERSON")}
             justAnswer={{ shown: !start.shaped, ready: barState === "READY", onPress: () => void pressStart("AIS") }}

@@ -6,6 +6,7 @@ import {
 import { contractClient } from "../api.js";
 import type { AskRoom } from "../billing/room.js";
 import type { DigUndoEntry } from "./digUndo.js";
+import { digUpToPercent } from "./money.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
 
 /*
@@ -45,8 +46,7 @@ export function waitingPublicDig(entries: readonly DigUndoEntry[], publicRef: st
  * question 34 of 5 Nov, for every reader of a public page).
  */
 export function publicDigShare(room: AskRoom | null): number | null {
-  const percent = room?.dig_share_percent;
-  return percent === undefined || percent <= 0 ? null : percent;
+  return digUpToPercent(room);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

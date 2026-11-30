@@ -44,6 +44,8 @@ import {
   CostEnvelopeGuard,
   PostgresModelSpendStore,
   PostgresRecentRunUsageSource,
+  PostgresTypicalRunSampleSource,
+  RecentChargesTypicalEstimator,
   RecentRunsCostEstimator,
   assertRunCeilingCoversOneCall,
   costEnvelopeGuardPolicy,
@@ -240,6 +242,11 @@ export type AdmissionVersionSettings = Readonly<{
   dailyGuard: CostEnvelopeGuard | null;
   /** B6b: the room's estimate from recent runs, capped at what one run of this version may spend; with the room only. */
   estimator: RecentRunsCostEstimator | null;
+  /**
+   * The typical figure shown before a start (what similar finished runs were really charged), capped as `estimator` is; built
+   * beside it, with the room only. It decides nothing. Left out: none.
+   */
+  typicalEstimator?: RecentChargesTypicalEstimator | null;
   /** Addition D16: the version's own preview configuration (its line-up over the env's gate part); undefined off the preview. */
   previewConfig: PreviewProviderTestConfig | undefined;
   /** Contract A §5: the version's start-of-debate gate terms (preview only). */
@@ -356,6 +363,12 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
         start: site.costEstimateStart,
         // Web search (W2-2): a web class short of samples starts at its depth's figure plus its web part at the caps.
         webPrices: previewWebRolePrices(site.prices)
+      }),
+      // The typical figure shown before a start: what similar finished runs were really charged, under the same cap.
+      typicalEstimator: site.recentRunUsage === null ? null : new RecentChargesTypicalEstimator({
+        source: new PostgresTypicalRunSampleSource(pool),
+        maximumMicros: mostOneRunMaySpendMicros(guardPolicy),
+        start: site.costEstimateStart
       })
     });
   });
@@ -489,6 +502,7 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
     costEnvelope,
     dailyGuard: money?.dailyGuard ?? null,
     estimator: money?.estimator ?? null,
+    typicalEstimator: money?.typicalEstimator ?? null,
     previewConfig,
     previewBudgetGate,
     callTokenCeilings,

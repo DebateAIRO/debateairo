@@ -840,6 +840,18 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(notes()!.textContent).not.toContain("of today");
   });
 
+  it("with a typical share in the room read, the box says the typical line in the share's place, without the map's report words", async () => {
+    lane.planTier = "premium";
+    lane.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", dig_share_percent: 5,
+      dig_typical_share: { month_permille: 4, month_high_permille: 7, day_permille: 36, day_high_permille: 63 } };
+    await mount(debate());
+    await openRows();
+    await click(firstOpen());
+    expect(host!.querySelector("[data-public-dig-cost]")!.textContent).toBe("Usually about 0.4% of this month (3.6% of today), rarely more than 0.7%.");
+    expect(host!.querySelector("[data-public-dig-share]")).toBeNull();
+    expect(startButtons()[0]!.textContent).toBe("Dig into this");
+  });
+
   it("journey-f20: before the person's own words go on the public page, one grey line says so", async () => {
     await mount(debate());
     await openRows();

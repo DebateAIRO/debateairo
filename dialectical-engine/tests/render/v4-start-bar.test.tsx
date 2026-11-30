@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { V4StartBar, type StartBarState } from "../../apps/ui/components/v4/V4StartBar.js";
+import { typicalShareLine } from "../../apps/ui/lib/v4/money.js";
 import { boxLine, boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { pathPlanFromMenu } from "../../apps/ui/lib/v4/pathPlan.js";
 import type { DigMode, ReadingLevel } from "../../apps/ui/lib/v4/types.js";
@@ -407,6 +408,29 @@ describe("the bar's room at the window's foot (V4A-16)", () => {
       narrow: true, textFocused: false, helpFirst: false
     });
     expect(room()).toBe("188px");
+  });
+});
+
+describe("the typical line: what similar finished debates usually take, in place of the share's words", () => {
+  it("paid: of this month and of today, with the meter and the grey change still reading the share", async () => {
+    const typicalLine = typicalShareLine({ month_permille: 13, month_high_permille: 20, day_permille: 125, day_high_permille: 200 }, false, "en");
+    await mount(props({ typicalLine }));
+    const share = bar().querySelector(".a4StartBarShare")!;
+    expect(share.textContent).toBe("Usually about 1.3% of this month (13% of today), rarely more than 2.0%.");
+    expect(share.querySelector<HTMLElement>(".a4StartBarMeter i")!.style.width).toBe("18%");
+    await rerender(props({ typicalLine, sharePercent: 22, shareDelta: 4 }));
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toContain("+4%");
+  });
+
+  it("Free: of this month alone", async () => {
+    await mount(props({ freePlan: true, widths: { options: [3], default: 3 }, width: 3, pathCount: 3, sharePercent: 16,
+      typicalLine: typicalShareLine({ month_permille: 51, month_high_permille: 71 }, false, "en") }));
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toBe("Usually about 5.1% of this month, rarely more than 7.1%.");
+  });
+
+  it("without it (the server sent none): today's share line, unchanged", async () => {
+    await mount(props({ typicalLine: null }));
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toBe("about 18% of today");
   });
 });
 

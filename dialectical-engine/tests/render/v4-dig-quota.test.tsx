@@ -110,6 +110,33 @@ describe("before a dig: its share, on its own button (owner's screen review, 3 N
   });
 });
 
+describe("before a dig: the typical line, when the room read carries one", () => {
+  it("paid: of this month and of today, keeping 'You can still finish your report.'; the button says the same high figure of today", async () => {
+    harness.room = room({ dig_share_percent: 20, dig_typical_share: { month_permille: 4, month_high_permille: 7, day_permille: 36, day_high_permille: 63 } });
+    await mountMap();
+    await openPath(PATHS.smr);
+    expect(panel().querySelector(".m4DigPeriod")?.textContent)
+      .toBe("Usually about 0.4% of this month (3.6% of today), rarely more than 0.7%. You can still finish your report.");
+    // 6.3% of today, the figure the runs rarely go past, as a whole percent: never the room's own careful 20%.
+    expect(buttonsNamed(`${CATALOG["v4.panel.dig"]} · ${word("v4.undo.barShare", { percent: 6 })}`, panel())).toHaveLength(1);
+  });
+
+  it("Free: of this month alone", async () => {
+    harness.planTier = "free";
+    harness.room = room({ plan_id: "FREE", dig_share_percent: 20, dig_typical_share: { month_permille: 150, month_high_permille: 210 } });
+    await mountMap();
+    await openPath(PATHS.smr);
+    expect(panel().querySelector(".m4DigPeriod")?.textContent).toBe("Usually about 15% of this month, rarely more than 21%. You can still finish your report.");
+  });
+
+  it("without one: today's line, unchanged", async () => {
+    harness.room = room({ dig_share_percent: 20 });
+    await mountMap();
+    await openPath(PATHS.smr);
+    expect(panel().querySelector(".m4DigPeriod")?.textContent).toBe(word("v4.dig.shareLine.PERSON_DAY", { percent: 20 }));
+  });
+});
+
 describe("new starts wait for the reset (new_starts: BLOCKED_UNTIL_RESET)", () => {
   // dig-f11 / journey-f14 / journey-f15 (owner's screen review, 3 Nov): the button stays, greyed, with the reset time on
   // it in one 24-hour form; the approved line beside it says why and from when; pressing it starts nothing.

@@ -27,7 +27,8 @@ const PRODUCT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * frames the list of the bound account's own passkeys that a sign-in after the first step names to the browser, the marker's alone too;
  * with the owner's decision of 30 Nov 2026 X10 has 4 and the map 25: X10 also frames the public page's own upvote count, 0194's count
  * reader asked for that one debate on the API's system login, the marker's alone as the list's count is, in its own statement apart
- * from readPublic's so a count that cannot be read never takes the page down).
+ * from readPublic's so a count that cannot be read never takes the page down;
+ * X20 then has 2 and the map 26: the typical figure's sample reads the same runs as the room's estimate).
  */
 const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X10: [
@@ -45,7 +46,7 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X18f: ["packages/db/src/identity.ts#readRecoveryCodeForConfirmation"],
   X18g: ["packages/db/src/identity.ts#readRecoveryCodeForUse"],
   X18j: ["packages/db/src/publication.ts#readAuthorPseudonym"],
-  X20: ["packages/budget/src/estimate.ts#readRecentRunUsage"],
+  X20: ["packages/budget/src/estimate.ts#readRecentRunUsage", "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
   X22: ["packages/db/src/run-wait.ts#siteLineBlocking"],
   X23: [
     "packages/budget/src/model-spend.ts#admitNewRun",
