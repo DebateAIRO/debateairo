@@ -5215,7 +5215,9 @@ git push -u origin "chore/n1-baseline-$NN" && gh pr create --base dev --title "c
 
 The diff must change exactly the two lines `commit` and `reason`, and empty `knownRed` (the previous release's own stale
 tests; `setAside` stays). Once CI is green, merge it (the job itself runs on this PR: it checks `REV`'s suites against
-dev's schema). If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
+dev's schema). The job, `old-code-on-new-schema`, is not a required check, so read it yourself before merging. If it
+names a `setAside` entry as STALE (a test set aside for tables that `REV` now holds itself), delete that entry in
+this PR. If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
 without `DEBATEAI_TEST_SCHEMA_FROM` to tell), fix the test on dev in this PR and add its full name to `knownRed` with
 the reason; a test that tests the migration chain itself goes to `setAside` instead (tools/n1-baseline.mjs). Never list
 a failure that only the schema migrated ahead causes: that is the incompatibility the job exists to catch.
@@ -6757,7 +6759,9 @@ git push -u origin "chore/n1-baseline-$NN" && gh pr create --base dev --title "c
 
 The diff must change exactly the two lines `commit` and `reason`, and empty `knownRed` (the previous release's own stale
 tests; `setAside` stays). Once CI is green, merge it (the job itself runs on this PR: it checks `REV`'s suites against
-dev's schema). If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
+dev's schema). The job, `old-code-on-new-schema`, is not a required check, so read it yourself before merging. If it
+names a `setAside` entry as STALE (a test set aside for tables that `REV` now holds itself), delete that entry in
+this PR. If it is red only on a test of `REV` that is red on `REV`'s own schema too (run that file at `REV`
 without `DEBATEAI_TEST_SCHEMA_FROM` to tell), fix the test on dev in this PR and add its full name to `knownRed` with
 the reason; a test that tests the migration chain itself goes to `setAside` instead (tools/n1-baseline.mjs). Never list
 a failure that only the schema migrated ahead causes: that is the incompatibility the job exists to catch.

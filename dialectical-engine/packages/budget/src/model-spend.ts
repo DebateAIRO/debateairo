@@ -33,6 +33,9 @@ import { crossAccount } from "@debateai/db";
 import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
   chargeMicrosForUsage,
+  settledChargeForUsage,
+  type SettledCharge,
+  type VendorFigureFallback,
   chargeableUsage,
   costEnvelopeDay,
   dailyCostEnvelopeReached,
@@ -336,6 +339,15 @@ export function languageCheckChargeMicros(
   return Number(micros);
 }
 
+/** One charge at the list price because the vendor's own cost figure could not be used. */
+export type ListFallbackNote = Readonly<{
+  runId: string | null;
+  providerRef: string;
+  attemptId: string | null;
+  spendSource: ModelSpendSource;
+  fallback: VendorFigureFallback;
+}>;
+
 export interface ModelSpendEntry {
   readonly spendId: string;
   readonly spendSource: ModelSpendSource;
@@ -576,6 +588,12 @@ export interface CostEnvelopeGuardInput {
   /** Seam for "now", so the day boundary is testable without waiting for midnight. */
   readonly clock?: () => Date;
   /**
+   * Told once for each charge whose vendor should have stated the call's cost and did not usably
+   * (`settledChargeForUsage` LIST_FALLBACK), after the charge is written: ids and the reason only. A hook that throws
+   * changes nothing.
+   */
+  readonly reportListFallback?: (note: ListFallbackNote) => void;
+  /**
    * I1 — how long an admission reservation stays live. It must cover admission
    * reaching its first CHARGED call, which is the window in which a newly
    * admitted run is invisible to the day's spend; it should not be longer,
@@ -807,6 +825,7 @@ export class CostEnvelopeGuard {
   readonly #storyCeilingMicros: number | null;
   readonly #closingCeilingMicros: number | null;
   readonly #clock: () => Date;
+  readonly #reportListFallback: ((note: ListFallbackNote) => void) | null;
   readonly #reservationTtlMs: number;
   readonly #sharedWall: SharedWallInput | null;
   readonly #fundingAdmission: CostEnvelopeGuardInput["fundingAdmission"];
@@ -841,6 +860,7 @@ export class CostEnvelopeGuard {
     }
     this.#closingCeilingMicros = closingCeiling ?? null;
     this.#clock = input.clock ?? (() => new Date());
+    this.#reportListFallback = input.reportListFallback ?? null;
     const ttl = input.reservationTtlMs ?? DEFAULT_RESERVATION_TTL_MS;
     if (!Number.isInteger(ttl) || ttl < 1) throw new TypeError("COST_ENVELOPE_RESERVATION_TTL_INVALID");
     this.#reservationTtlMs = ttl;
@@ -894,6 +914,16 @@ export class CostEnvelopeGuard {
    * the first position's own call. A SERVE call never is: a started debate
    * always gets its answer.
    */
+  #noteListFallback(entry: ModelSpendEntry, settled: SettledCharge): void {
+    if (settled.basis !== "LIST_FALLBACK" || settled.fallback === undefined || this.#reportListFallback === null) return;
+    try {
+      this.#reportListFallback(Object.freeze({ runId: entry.runId, providerRef: entry.providerRef,
+        attemptId: entry.attemptId ?? null, spendSource: entry.spendSource, fallback: settled.fallback }));
+    } catch {
+      // The note never changes the charge.
+    }
+  }
+
   providerSeam(input: RunProviderSeamInput): ProviderCostSeam {
     if (!isCostEnvelopePhase(input?.phase)) throw new TypeError("MODEL_SPEND_PHASE_INVALID");
     const application = input.sharedWall ?? "APPLY";
@@ -1080,11 +1110,11 @@ export class CostEnvelopeGuard {
            * is the ledger's own (the never-charge path) and must keep its name.
            */
           let usage: ReturnType<typeof chargeableUsage>;
-          let chargeMicros: number;
+          let settled: SettledCharge;
           try {
             usage = chargeableUsage(observed.usage, observed.projection);
             if (usage === null) return;
-            chargeMicros = chargeMicrosForUsage(input.price, usage);
+            settled = settledChargeForUsage(input.price, usage, observed.usage);
           } catch (error) {
             if (error instanceof TypedDomainError) throw error;
             throw new TypedDomainError(
@@ -1099,7 +1129,7 @@ export class CostEnvelopeGuard {
             runId: input.runId,
             providerRef: observed.providerRef,
             chargedOn: costEnvelopeDay(this.#clock()),
-            chargeMicros,
+            chargeMicros: settled.chargeMicros,
             inputTokens: usage.promptTokens,
             outputTokens: usage.completionTokens,
             // Task M1 (R12): a RUN charge says which part of the run spent it.
@@ -1114,6 +1144,7 @@ export class CostEnvelopeGuard {
               throw new TypedDomainError("INTERNAL_PROVIDER_SETTLEMENT_UNCERTAIN","The admitted internal provider settlement needs reconciliation");
             }
           } else await this.#store.recordSpend(entry);
+          this.#noteListFallback(entry, settled);
         } finally {
           // After the charge is written (or could not be): from here the run's
           // spent total carries it, so it stops counting in flight.
@@ -1133,10 +1164,15 @@ export class CostEnvelopeGuard {
             throw new TypeError("MODEL_SPEND_ATTEMPT_REQUIRED");
           }
           let usage: ReturnType<typeof projectedCallUsage>;
-          let chargeMicros: number;
+          let settled: SettledCharge;
           try {
-            usage = chargeableUsage(observed.usage, observed.projection) ?? projectedCallUsage(observed.projection);
-            chargeMicros = chargeMicrosForUsage(input.price, usage);
+            const read = chargeableUsage(observed.usage, observed.projection);
+            usage = read ?? projectedCallUsage(observed.projection);
+            // Without a usage block there is no vendor figure either: the projected maximum, as admitted.
+            if (read === null) {
+              const projected = chargeMicrosForUsage(input.price, usage);
+              settled = { chargeMicros: projected, listMicros: projected, basis: "LIST_PRICE" };
+            } else settled = settledChargeForUsage(input.price, usage, observed.usage);
           } catch (error) {
             if (error instanceof TypedDomainError) throw error;
             throw new TypedDomainError(
@@ -1145,17 +1181,19 @@ export class CostEnvelopeGuard {
                 + ` ${error instanceof Error ? error.message : String(error)}`
             );
           }
-          await this.#store.recordSpend(Object.freeze({
+          const entry: ModelSpendEntry = Object.freeze({
             spendId: randomUUID(),
             spendSource: envelope.spendSource === "RUN" ? "RUN_UNANSWERED" : "STORY_UNANSWERED",
             runId: input.runId,
             providerRef: observed.providerRef,
             chargedOn: costEnvelopeDay(this.#clock()),
-            chargeMicros,
+            chargeMicros: settled.chargeMicros,
             inputTokens: usage.promptTokens,
             outputTokens: usage.completionTokens,
             attemptId: observed.attemptId
-          }));
+          });
+          await this.#store.recordSpend(entry);
+          this.#noteListFallback(entry, settled);
         } finally {
           // Written (or not): from here the run's spent total carries it.
           releaseInFlight();
@@ -1912,6 +1950,25 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * each belongs to, so the part past a window's limit can be named by the runs that spent it. The same rows as
    * `readOwnerSpentMicros`, less step 2's small AI, which has no run to name; a subscription's only (an internal grant never borrows).
    */
+  /**
+   * What ONE debate or dig took from its owner's quota, for the share its page shows: the charges `readOwnerSpentMicros`
+   * counts (the same kinds, subscription runs only, waivers left out), of this run alone and at any time, with the plan
+   * the run was admitted on. `null` when the run is not this owner's subscription run (another person's, an internal
+   * grant's, or no run at all).
+   */
+  async readOwnerRunCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> {
+    const result = await this.pool.query<{ plan_id: string | null; total: string }>(
+      `SELECT pinned.plan_id,
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid)::text AS total
+       FROM billing.run_charge_scope AS pinned
+       WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
+      [ownerRef, "-infinity", "infinity", runId]
+    );
+    const row = result.rows[0];
+    if (row === undefined || typeof row.plan_id !== "string") return null;
+    return Object.freeze({ planId: row.plan_id, chargeMicros: this.#total(row.total) });
+  }
+
   async readOwnerChargesMicros(ownerRef: string, from: Date, to: Date): Promise<ReadonlyArray<Readonly<{
     runId: string; chargeMicros: number }>>> {
     const result = await this.pool.query<{ run_id: string; charge: string }>(

@@ -181,6 +181,25 @@ describe("the money rule over the real ledger", () => {
     } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
   }
 
+  it("one run's counted charges, for the share its page shows: its own counted kinds at any time, with the plan it ran on", async () => {
+    const person = await account();
+    const other = await account();
+    const now = new Date();
+    const debate = await run(person);
+    const dig = await run(person);
+    const unpinned = await run(person);
+    await pin([debate, dig], person.ownerRef, new Date(now.getTime() - 40 * 86_400_000));
+    // Charges a month apart all count: the share is the run's, not a window's.
+    await charge(debate, "RUN", 300_000, new Date(now.getTime() - 35 * 86_400_000));
+    await charge(debate, "RUN", 20_000, new Date(now.getTime() - 60_000));
+    await charge(dig, "PATH_REWRITE", 7_000, new Date(now.getTime() - 60_000));
+    const store = new PostgresModelSpendStore(database.pool);
+    expect(await store.readOwnerRunCharge(person.ownerRef, debate)).toEqual({ planId: "FREE", chargeMicros: 320_000 });
+    expect(await store.readOwnerRunCharge(person.ownerRef, dig)).toEqual({ planId: "FREE", chargeMicros: 7_000 });
+    expect(await store.readOwnerRunCharge(person.ownerRef, unpinned)).toBeNull();
+    expect(await store.readOwnerRunCharge(other.ownerRef, debate)).toBeNull();
+  });
+
   it("a day that started lower by yesterday's borrow is full with a dig's rewrite counted: new starts wait, the borrowing run is named", async () => {
     const person = await account();
     const now = new Date();

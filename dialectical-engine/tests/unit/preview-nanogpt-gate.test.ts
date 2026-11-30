@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { chargeMicrosForUsage, chargeableUsage } from "@debateai/budget";
+import { chargeMicrosForUsage, chargeableUsage, settledChargeForUsage } from "@debateai/budget";
 import {
   OpenAICompatibleProviderGateway, PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL, PREVIEW_CALL_TIER_LIMITS, PREVIEW_GATE_SOCKET_KEYS,
   PREVIEW_MODEL_ROWS, PREVIEW_MODEL_ROWS_BY_PROVIDER, PREVIEW_NANOGPT_BASE_URL, PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL,
@@ -503,8 +503,9 @@ describe("NanoGPT's real replies are read, counted and charged right", () => {
     const nano = (usdPerM: string) => BigInt(Math.round(Number(usdPerM) * 1000));
     const target = lunaTarget();
     const price = previewTargetChargePrice(true, target, providerTargetPrice(target))!;
-    // No vendor price steps: every prompt token is charged at the hold price, which no input token costs more than.
-    expect(price).toEqual({ inputMicrosPerMillionTokens: 125_000, outputMicrosPerMillionTokens: 500_000 });
+    // No vendor price steps: the list-price figure counts every prompt token at the hold price, which no input token
+    // costs more than; the settled charge is NanoGPT's own `usage.cost`, never above that figure.
+    expect(price).toEqual({ inputMicrosPerMillionTokens: 125_000, outputMicrosPerMillionTokens: 500_000, reportedCostMember: "cost" });
     const charges: number[] = [];
     for (const reply of [REAL_THINKING, REAL_CACHE_WRITE, REAL_CACHE_READ, REAL_CUT_OFF]) {
       const usage = usageOf(reply);
@@ -520,6 +521,10 @@ describe("NanoGPT's real replies are read, counted and charged right", () => {
       const micros = chargeMicrosForUsage(price, counted);
       expect(BigInt(micros) * 1000n >= billedNanoUsd).toBe(true);
       charges.push(micros);
+      const settled = settledChargeForUsage(price, counted, usage);
+      expect(settled).toMatchObject({ basis: "VENDOR_FIGURE", listMicros: micros });
+      // NanoGPT's figure rounded up to a whole micro-unit.
+      expect(BigInt(settled.chargeMicros)).toBe((billedNanoUsd + 999n) / 1000n);
     }
     expect(charges).toEqual([51, 655, 655, 11]);
   });

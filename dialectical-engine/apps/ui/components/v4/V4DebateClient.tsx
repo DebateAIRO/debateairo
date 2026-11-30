@@ -83,7 +83,7 @@ import {
 import { researchedWaiting } from "@/lib/v4/web";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
-import { borrowLines, limitLine, limitLineWhileReportWaits, type MoneyLine } from "@/lib/v4/money";
+import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, type MoneyLine } from "@/lib/v4/money";
 import { quotaByPaths, withPlaceWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { usePointAngles, type V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { useBorrowed } from "@/lib/v4/useBorrowed";
@@ -590,6 +590,28 @@ function V4Debate({
       window.clearTimeout(timer);
     };
   }, [servedRunId, carryShown]);
+
+  // A finished debate or dig tells its owner what share of their month it took (the run read's `quota_share_basis_points`,
+  // carried for the owner alone). Asked once the answer is served, and again while the run is still settling its last charges.
+  const [runShare, setRunShare] = useState<Readonly<{ runId: string; basisPoints: number | null }> | null>(null);
+  useEffect(() => {
+    if (servedRunId === null) return;
+    let active = true;
+    let timer: number | undefined;
+    let reads = 0;
+    const read = async (): Promise<void> => {
+      reads += 1;
+      const share = await readRunShare(servedRunId);
+      if (!active) return;
+      setRunShare({ runId: servedRunId, basisPoints: share.basisPoints });
+      if (!share.final && reads < RUN_SHARE_READS_MAX) timer = window.setTimeout(() => void read(), RUN_SHARE_RETRY_MS);
+    };
+    void read();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [servedRunId]);
 
   // ── Task 62 (map-f4): a path that fills in between two run reads is said once, politely, per path per visit ──────────
   // (the main answer's arrival is its own ready moment, not this line).
@@ -1949,6 +1971,8 @@ function V4Debate({
   // The design (12-map.js Map, MapDigRunning, MapPhone) keeps the whole answer card above the map, whatever is open beside
   // it and whatever the window's height. Only a phone away from "Your question", a screen the design does not draw, keeps it
   // as one line, which goes back to "Your question".
+  const shareLine = runShare !== null && runShare.runId === servedRunId
+    ? runShareLine(runShare.basisPoints, view.dig !== null && view.dig !== undefined, locale) : null;
   const rootShown = shownSelection === "root";
   const answerFolded = layout === "phone" && !rootShown;
   const answerCard = (
@@ -1967,6 +1991,7 @@ function V4Debate({
     >
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
+      {shareLine === null ? null : <p className="sm mut">{t(catalog, shareLine.key, shareLine.values)}</p>}
     </V4AnswerCard>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
