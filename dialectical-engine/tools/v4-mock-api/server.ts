@@ -55,6 +55,7 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
+import { markSignedIn, passkeyAfterSignInSamples, routePasskeyAfterSignIn } from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
@@ -1236,6 +1237,12 @@ function startupCheck(): number {
   check("GET /v1/session", C.SessionSchema, SESSION);
   check("GET /v1/account/email", C.AccountEmailSchema, ACCOUNT_EMAIL);
   check("GET /v1/auth/age-confirmation", C.AgeConfirmationStatusSchema, { status: "confirmed" });
+  const passkeyAfterSignIn = passkeyAfterSignInSamples();
+  check("POST /v1/auth/login (first step)", C.LoginContinuationResponseSchema, passkeyAfterSignIn.continuation);
+  check("POST /v1/auth/passkeys/after-sign-in", C.StepUpResponseSchema, passkeyAfterSignIn.grant);
+  check("POST /v1/auth/passkeys/enrollment/options", C.PasskeyRegistrationOptionsResponseSchema, passkeyAfterSignIn.options);
+  check("GET /v1/account/auth-methods", C.AuthMethodsResponseSchema, passkeyAfterSignIn.methods);
+  check("GET /v1/auth/sessions", C.SessionListSchema, passkeyAfterSignIn.sessions);
   check("GET /v1/account/sensitive-data-consent", C.SensitiveDataConsentStatusSchema, { status: "given" });
   check("GET /v1/account/legal-status", C.LegalStatusResponseSchema, { must_accept: [] });
   check("GET /v1/account/moderation-statements", C.ModerationStatementsSchema, MODERATION_STATEMENTS);
@@ -1920,6 +1927,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return sendJson(req, res, 200, mockState());
     }
     if (parts[1] === "sign-in" && isGet) {
+      markSignedIn();
       return sendJson(req, res, 200, { signed_in: true, next: "/v4" }, undefined, { "set-cookie": sessionCookies() });
     }
     if (parts[1] === "sign-out" && isGet) {
@@ -1979,6 +1987,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Upvotes (public-votes.ts): which of the asked public debates the mock's person upvotes. A stranger's 401 is the account guard's, above.
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
+  }
+  // Signing in on a second device and adding a passkey there (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`.
+  {
+    const route = `${method} ${path}`;
+    const body = route === "POST /v1/auth/login" ? await readJsonBody(req).catch(() => null) : null;
+    const send = (status: number, value: unknown, schema?: string, headers?: Record<string, string | string[]>) => sendJson(req, res, status, value, schema === undefined ? undefined : C[schema], headers);
+    if (routePasskeyAfterSignIn(route, body, send, () => { sessionOut = false; return { cookies: sessionCookies(), session: SESSION }; })) return;
   }
   if (path === "/v1/auth/logout" && method === "POST") return sendEmpty(req, res, 204, { "set-cookie": clearedSessionCookies() });
   if (path === "/v1/geo/availability" && isGet) {
