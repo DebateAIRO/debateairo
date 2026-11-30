@@ -36,7 +36,7 @@ import { framedFixturePacket } from "../support/framed-packet.js";
 const GLM_A = "preview:fixture-a";
 const GLM_B = "preview:fixture-b";
 const QWEN = "preview:qwen-3-8-flash";
-const DEEPSEEK = "preview:deepseek-v4-1-flash";
+const DEEPSEEK = "preview:deepseek-v4-1-flash-1017";
 const HAIKU = "preview:claude-haiku-5-5";
 /** The preview's own facts about the reviewed refs (main.ts composes the book from the same helper). */
 const SETTINGS = previewRunResilience({ deployment: "v3-preview" } as unknown as PreviewProviderTestConfig)!;

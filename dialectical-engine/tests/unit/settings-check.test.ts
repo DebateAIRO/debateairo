@@ -74,7 +74,7 @@ const SOCKETS = {
 const PREVIEW_GATE = parsePreviewEnvironmentConfig(JSON.stringify(SOCKETS))!.gate;
 const [REF_A, REF_B] = PREVIEW_REVIEWED_PROVIDER_REFS as readonly [string, string];
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
 /** SA10: a version's line-up as sealed; the default names only GLM (the seats' model), so the default checks pass. */

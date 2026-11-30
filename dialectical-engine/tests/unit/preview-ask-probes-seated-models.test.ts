@@ -30,7 +30,7 @@ import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budge
 import { testReleaseKey } from "../support/releaseKey.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -43,7 +43,7 @@ const QWEN_REF = "preview:qwen-3-8-flash";
 const FREE = Object.freeze([GLM, DEEPSEEK]);
 const PREMIUM = Object.freeze([GLM, DEEPSEEK, MIMO, HAIKU]);
 /** The refs each line-up's models are declared under (GLM twice: the sealed two-ref pair). */
-const FREE_REFS = Object.freeze(["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash"]);
+const FREE_REFS = Object.freeze(["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash-1017"]);
 const PREMIUM_REFS = Object.freeze([...FREE_REFS, "preview:mimo-v2-6-pro", "preview:claude-haiku-5-5"]);
 /** The live line-up's shape: Luna not switched on yet, Qwen taken out. */
 const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
@@ -135,7 +135,7 @@ function askSettings(resolveDiscoveredPanel: RunCreationSettings["resolveDiscove
   const budgetGate = Object.freeze({
     remaining: { deepinfra: async () => remaining([GLM, DEEPSEEK, MIMO]), anthropic: async () => remaining([HAIKU]) },
     roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: DEEPSEEK },
-    roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash"],
+    roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"],
     storyRounds: 2,
     callOutputTokens: { debate: 8192, storyteller: 12_000, storytellerRetry: 24_000, storyChecker: 8192 },
     askProbeModelIds: TARGETS.map((target) => target.model),
@@ -193,7 +193,7 @@ describe("an ask probes only the models it may seat", () => {
     // DeepSeek was checked a minute ago; GLM's checks are an hour old; Luna and Qwen have no rows at all.
     const probes = probeStore([
       healthy("preview:fixture-a", GLM, NOW - 3_600_000), healthy("preview:fixture-b", GLM, NOW - 3_600_000),
-      healthy("preview:deepseek-v4-1-flash", DEEPSEEK, NOW - 60_000)
+      healthy("preview:deepseek-v4-1-flash-1017", DEEPSEEK, NOW - 60_000)
     ]);
     const admitted = await evaluateAskAdmission(askSettings(resolverOver({ gate, probes })), askOn("free"));
     expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FREE);
@@ -207,7 +207,7 @@ describe("an ask probes only the models it may seat", () => {
     expect(await refused(evaluateAskAdmission(askSettings(resolverOver({ gate, probes })), askOn("free"))))
       .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
     expect([...gate.sent].sort()).toEqual([...FREE].sort());
-    expect(probes.written.find((row) => row.providerRef === "preview:deepseek-v4-1-flash"))
+    expect(probes.written.find((row) => row.providerRef === "preview:deepseek-v4-1-flash-1017"))
       .toMatchObject({ state: "ABSENT", modelId: null, failureCode: "PROVIDER_PROBE_HTTP_500" });
     expect(refsOf(probes.written)).toEqual([...FREE_REFS].sort());
   });
@@ -241,8 +241,8 @@ describe("the preview round over a set of models", () => {
     const probes = probeStore();
     const panel = await resolverOver({ gate, probes })();
     expect(panel.map((member) => member.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
-    expect([...new Set(gate.sent)].sort()).toEqual([GLM, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_NANOGPT].sort());
-    expect(gate.sent).toHaveLength(7);
+    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_NANOGPT].sort());
+    expect(gate.sent).toHaveLength(8);
   });
 
   it("a Free and a Premium ask at the same moment send each model they share one request", async () => {

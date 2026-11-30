@@ -311,7 +311,7 @@ describe("the preview's unbilled resend through the real counting gateway (owner
  * preview call policy asks for `attemptScope: "actor"`, the counting gateway counts the asking maker's rows only, and
  * the re-claim check groups by maker (`byActor`).
  */
-const OTHER_MAKERS = Object.freeze(["preview:deepseek-v4-1-flash", "preview:mimo-v2-6-pro", "preview:qwen-3-8-flash"]);
+const OTHER_MAKERS = Object.freeze(["preview:deepseek-v4-1-flash-1017", "preview:mimo-v2-6-pro", "preview:qwen-3-8-flash"]);
 
 /** One counted FAILED attempt by `actorRef` at the root site, as a hop of the incident wrote it. */
 async function failedRowBy(work: Readonly<{ runId: string; workItemId: string }>, actorRef: string): Promise<void> {

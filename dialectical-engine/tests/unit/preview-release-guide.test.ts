@@ -1073,7 +1073,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     for (const text of ['First, with the release that runs now, an activation without Qwen', 'Then the upload', 'Last, the gate',
       'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:partner_served', 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-partner-served',
       'SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash', 'start the upload again from SB1', 'Bringing Qwen back',
-      'enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro"]']) expect(prose, text).toContain(text);
+      'enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro"]']) expect(prose, text).toContain(text);
     const blocks = blocksOf(qwen);
     // The jq line takes Qwen out of both lists, and its table entry (an empty table becomes null).
     const file = blocks.find(block => block.lines.some(line => line.includes('line-up-no-qwen.json')))!.lines.join('\n');
@@ -1118,9 +1118,9 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
       return { status: result.status, out: result.stdout.trim().split('\n') };
     };
     const value = (premium: readonly string[], table: unknown = null) => JSON.stringify({ kind: 'PREVIEW_LINE_UP_POLICY',
-      free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5'], premium_model_ids: premium, thinking_levels: table });
+      free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'], premium_model_ids: premium, thinking_levels: table });
     // The live shape: no Qwen in the lists, its thinking-table entry kept, no seat on it, no open debate that can call it.
-    const live = value(['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5', 'XiaomiMiMo/MiMo-V2.6-Pro'], { 'Qwen/Qwen3.8-Flash': { level: 'medium' } });
+    const live = value(['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5', 'XiaomiMiMo/MiMo-V2.6-Pro'], { 'Qwen/Qwen3.8-Flash': { level: 'medium' } });
     expect(run(live, '0', '')).toEqual({ status: 0, out: ['active settings version 27: Qwen in the lists 0 time(s), in the answer seats 0 time(s)',
       'open debates on a version that seats Qwen: none', 'QWENOUT_DONE'] });
     // Debates still open on a version that seats Qwen: wait for them.
@@ -1909,8 +1909,9 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     return [...found[0]!.lines];
   };
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
-  const { PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
-  const ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.map(ref => previewTargetJsonRow(ref));
+  const { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
+  // The server's addresses at that upload: every reviewed ref but the later ones (PREVIEW_LATER_PROVIDER_REFS), which it lacked.
+  const ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
   const OPS = join(ROOT, 'packages/providers/ops');
   const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
   const GATES = [
@@ -2785,7 +2786,7 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
 
   it('SHAPEON adds only startStep, with the release\'s own start values, and refuses every row that would leave the step off', () => {
     const lines = named('SHAPEON');
-    const lineUp = { kind: 'PREVIEW_LINE_UP_POLICY', free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5'] };
+    const lineUp = { kind: 'PREVIEW_LINE_UP_POLICY', free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'] };
     const good = { debateShapePolicy: BASE, engineVersionPolicy: { kind: 'ENGINE_VERSION_POLICY' }, lengthGuidancePolicy: { kind: 'LENGTH_GUIDANCE_POLICY' }, previewLineUpPolicy: lineUp } as Record<string, unknown>;
     const run = (rows: Record<string, unknown>) => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-shapeon-'));
@@ -2929,8 +2930,8 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
     const { parsePracticeLineUpText } = await import('../../tools/preview-practice/practice-settings.js');
     const dir = mkdtempSync(join(tmpdir(), 'guide-lineup-'));
     try {
-      const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5'],
-        thinking_levels: { 'deepseek-ai/DeepSeek-V4.1-Flash': { level: 'low' } } };
+      const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'],
+        thinking_levels: { 'deepseek-ai/DeepSeek-V4.1-Flash-1017': { level: 'low' } } };
       const exportOf = (newest: string) => JSON.stringify({ schema: 'x', versions: [{ register_version: '22' }, { register_version: newest }],
         rows: [{ register_version: '22', row_key: 'previewLineUpPolicy', value_json: JSON.stringify({ kind: 'PREVIEW_LINE_UP_POLICY', ...lineUp, free_model_ids: ['old'] }) },
           { register_version: '23', row_key: 'previewLineUpPolicy', value_json: JSON.stringify({ kind: 'PREVIEW_LINE_UP_POLICY', ...lineUp }) }] });

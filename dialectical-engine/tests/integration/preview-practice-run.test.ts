@@ -42,11 +42,11 @@ import { TEST_OWNER_LIMIT_ROWS } from "../support/hostedRegisterRows.js";
 
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 /** A formats progress line for one finished job: `<model> <lane> #<n>: <status> <ms>ms`. */
 const FINISHED_JOB = /^\S+ [A-Z_]+ #\d+: [A-Z_]+ \d+ms$/u;
-const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", MIMO, "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
+const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", MIMO, "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-12T08:00:00.000Z" };

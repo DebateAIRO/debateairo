@@ -80,7 +80,7 @@ describe('publish kit v3: the hosted source', () => {
     const f = await fixture();
     const policy = { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50, deepinfra: 150 } };
     const rows = [...await buildPreviewSourceRowsV3(f.bootstrap, runtime, ON, { checker: 'deepseek', deepseekEnabledOnGate: true }, 'off', policy)] as Row[];
-    expect(value(rows, 'storyCheckerRoleRef').providerRef).toBe('preview:deepseek-v4-1-flash');
+    expect(value(rows, 'storyCheckerRoleRef').providerRef).toBe('preview:deepseek-v4-1-flash-1017');
     expect(value(rows, 'answerRoleRotationPolicy').enabled).toBe(false);
     expect(value(rows, 'callConcurrencyPolicy')).toMatchObject(policy);
   });
@@ -485,11 +485,11 @@ describe('publish kit v3: the optional engineVersionPolicy row and the engine se
  * list of AIs (given or carried from the base) or in an answer seat (tests/unit/partner-served-line-up.test.ts).
  */
 describe('publish kit v3: the optional previewLineUpPolicy row and the answer seats (side-by-side §13 addition D23)', () => {
-  const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', QWEN = 'Qwen/Qwen3.8-Flash', HAIKU = 'claude-haiku-5-5';
-  const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
+  const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', QWEN = 'Qwen/Qwen3.8-Flash', HAIKU = 'claude-haiku-5-5';
+  const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
   const LIVE = { free_model_ids: [GLM, DEEPSEEK_MODEL], premium_model_ids: [GLM, DEEPSEEK_MODEL, MIMO, HAIKU], thinking_levels: OWNER_LIVE_TABLE };
   const WITH_QWEN = { ...LIVE, premium_model_ids: [GLM, DEEPSEEK_MODEL, MIMO, QWEN, HAIKU] };
-  const HAIKU_REF = 'preview:claude-haiku-5-5', GLM_B = 'preview:fixture-b', DEEPSEEK_REF = 'preview:deepseek-v4-1-flash';
+  const HAIKU_REF = 'preview:claude-haiku-5-5', GLM_B = 'preview:fixture-b', DEEPSEEK_REF = 'preview:deepseek-v4-1-flash-1017';
   const v3 = async (lineUp?: unknown, answerSeats?: unknown, checker?: unknown) =>
     [...await (buildPreviewSourceRowsV3 as (...args: unknown[]) => Promise<readonly Row[]>)(await loadBootstrapRegister(), runtime, ON,
       checker, undefined, null, null, null, null, null, lineUp, answerSeats)] as Row[];

@@ -37,7 +37,7 @@ const ROOTS: PracticeJudgesFacts["roots"] = Object.freeze([
 ]);
 
 const VOTES: PracticeJudgesFacts["votes"] = Object.freeze([
-  { judge_seat: 1, maker: "deepseek", model_id: "deepseek-ai/DeepSeek-V4.1-Flash", chosen_letter: "B", chosen_root_node_id: SERVED,
+  { judge_seat: 1, maker: "deepseek", model_id: "deepseek-ai/DeepSeek-V4.1-Flash-1017", chosen_letter: "B", chosen_root_node_id: SERVED,
     conditional: false, question_kind: "factual", same_as: [] },
   { judge_seat: 2, maker: "xiaomi", model_id: "XiaomiMiMo/MiMo-V2.6-Pro", chosen_letter: "B", chosen_root_node_id: SERVED,
     conditional: true, question_kind: "factual", same_as: [] },
@@ -97,7 +97,7 @@ describe("R2 B11: the comparing judges' block of the practice report", () => {
   it("each vote, the label with its trigger, today's ladder's label, the judging time to a tenth of a second, D1's count", () => {
     expect(practiceJudgesBlocks(FACTS)).toEqual({
       judgeVotes: [
-        { model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "deepseek", letter: "B", conditional: false, counted: true,
+        { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "deepseek", letter: "B", conditional: false, counted: true,
           notCountedReason: null, questionKind: "factual" },
         { model: "XiaomiMiMo/MiMo-V2.6-Pro", maker: "xiaomi", letter: "B", conditional: true, counted: true,
           notCountedReason: null, questionKind: "factual" },

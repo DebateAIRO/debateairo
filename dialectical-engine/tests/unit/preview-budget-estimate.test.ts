@@ -77,7 +77,7 @@ import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionH
 import { questionCheckPass } from "../support/questionCheckPass.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
@@ -102,7 +102,7 @@ function basis(panelSize: number): Readonly<Record<string, unknown>> {
 }
 const PANEL = Object.freeze([
   { provider_ref: "preview:fixture-a", model_id: GLM },
-  { provider_ref: "preview:deepseek-v4-1-flash", model_id: DEEPSEEK }
+  { provider_ref: "preview:deepseek-v4-1-flash-1017", model_id: DEEPSEEK }
 ]);
 /**
  * The max_tokens each call sends on the preview with today's register bounds (all organ and synthesis bounds 2,048 -> the 8,192 floor).
@@ -219,7 +219,7 @@ function settings(counters: Counters, extra: Partial<RunCreationSettings> = {}):
       counters.probes += 1;
       return [
         { provider_ref: "preview:fixture-a", maker: "Z.AI", model_id: GLM, probe_evidence_ref: "fixture:a", probed_at: "2026-10-10T00:00:00Z" },
-        { provider_ref: "preview:deepseek-v4-1-flash", maker: "DeepSeek", model_id: DEEPSEEK, probe_evidence_ref: "fixture:d", probed_at: "2026-10-10T00:00:00Z" }
+        { provider_ref: "preview:deepseek-v4-1-flash-1017", maker: "DeepSeek", model_id: DEEPSEEK, probe_evidence_ref: "fixture:d", probed_at: "2026-10-10T00:00:00Z" }
       ];
     },
     resolveEnvelopeBasis: async (input) => basis(input.panelSize),
@@ -580,7 +580,7 @@ describe("evaluateAskAdmission on the preview asks the gate before any run exist
     const premiumAsk = { ...ASK, plan_tier: "premium" } as unknown as AskRequest;
     const member = (provider_ref: string, maker: string, model_id: string) =>
       ({ provider_ref, maker, model_id, probe_evidence_ref: `fixture:${provider_ref}`, probed_at: "2026-10-10T00:00:00Z" });
-    const panel = [member("preview:fixture-a", "Z.AI", GLM), member("preview:deepseek-v4-1-flash", "DeepSeek", DEEPSEEK),
+    const panel = [member("preview:fixture-a", "Z.AI", GLM), member("preview:deepseek-v4-1-flash-1017", "DeepSeek", DEEPSEEK),
       member("preview:mimo-v2-6-pro", "Xiaomi", MIMO), member("preview:qwen-3-8-flash", "Alibaba", QWEN)];
     const counters = { probes: 0, remaining: 0 };
     const withEnabled = (enabledModels: string[]) => settings(counters, { resolveDiscoveredPanel: async () => panel,
@@ -1052,9 +1052,9 @@ describe("what one debate is estimated at with today's register (realistic worst
   // Today's register after the switch-on: the answer writer, the storyteller and the story checker on GLM
   // (fixture-a, fixture-b), the answer checker on DeepSeek; two story rounds; five declared targets.
   const roleModels = Object.freeze({ answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: GLM });
-  const roleProviderRefs = ["preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:fixture-b"];
+  const roleProviderRefs = ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017", "preview:fixture-b"];
   const member = (provider_ref: string, model_id: string) => ({ provider_ref, model_id });
-  const FREE = [member("preview:fixture-a", GLM), member("preview:deepseek-v4-1-flash", DEEPSEEK)];
+  const FREE = [member("preview:fixture-a", GLM), member("preview:deepseek-v4-1-flash-1017", DEEPSEEK)];
   const PREMIUM = [...FREE, member("preview:mimo-v2-6-pro", MIMO), member("preview:qwen-3-8-flash", QWEN)];
   /** The owner's all-five roster: Claude Haiku's calls go through the Anthropic gate (PR #126), not this one. */
   const HAIKU = "claude-haiku-5-5";
@@ -1173,11 +1173,11 @@ describe("what one debate is estimated at with today's register (realistic worst
 describe("a rotated debate: each role on every gate, at that gate's dearest panel member (spec 2026-10-11, Part 5)", () => {
   const HAIKU = "claude-haiku-5-5";
   const member = (provider_ref: string, model_id: string) => ({ provider_ref, model_id });
-  const FREE = [member("preview:fixture-a", GLM), member("preview:deepseek-v4-1-flash", DEEPSEEK)];
+  const FREE = [member("preview:fixture-a", GLM), member("preview:deepseek-v4-1-flash-1017", DEEPSEEK)];
   const PREMIUM = [...FREE, member("preview:mimo-v2-6-pro", MIMO), member("preview:qwen-3-8-flash", QWEN)];
   const ALL_FIVE = [...PREMIUM, member("preview:claude-haiku-5-5", HAIKU)];
   const roleModels = Object.freeze({ answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: GLM });
-  const roleProviderRefs = ["preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:fixture-b"];
+  const roleProviderRefs = ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017", "preview:fixture-b"];
   const basisFor = (panelSize: number, depth: number) => computeStructuralCeilingBasis({ panelSize, depth, judgeMaxAttempts: 3, organMaxAttempts: 3,
     maxRecompose: 2, maxCooldownHoldsPerRun: 2, finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 2, fixedOrgansPerComposition: 4,
     reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 }) as unknown as Readonly<Record<string, unknown>>;

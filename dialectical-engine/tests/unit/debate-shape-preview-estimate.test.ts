@@ -10,7 +10,7 @@ import { expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picke
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 const OUTPUT: PreviewCallOutputTokens = Object.freeze({ debate: 8192, storyteller: 32_768, storytellerRetry: 65_536, storyChecker: 8192 });
 const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,

@@ -684,7 +684,7 @@ export async function startPreviewGateStubs(input: Readonly<{
   const directories: string[] = [];
   let served = 0;
   const enabled = input.enabledModels ?? {
-    deepinfra: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"],
+    deepinfra: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"],
     anthropic: ["claude-haiku-5-5"]
   };
   const answerFor = (kind: GateRequestKind | "UNKNOWN", chat: string): string | null => {

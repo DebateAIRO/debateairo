@@ -28,7 +28,9 @@ import { NANOGPT_PROVIDER, providerRegister } from "../../apps/ui/lib/legal/page
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -101,7 +103,7 @@ describe("the NanoGPT row equals its parity file and keeps the per-call caps", (
   it("is a provider-keyed addition: the six earlier rows first, then GPT-6 Luna under NanoGPT's id", () => {
     expect(PREVIEW_PROVIDER_NAMES).toEqual(["deepinfra", "anthropic", "bedrock", "nanogpt"]);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.nanogpt.map(row => row.model)).toEqual([LUNA]);
-    expect(PREVIEW_MODEL_ROWS.map(row => row.model)).toEqual(ALL_SEVEN);
+    expect(PREVIEW_MODEL_ROWS.map(row => row.model)).toEqual([GLM, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA_BEDROCK, LUNA]);
     expect(PREVIEW_REVIEWED_PROVIDER_REFS.slice(-2)).toEqual([LUNA_BEDROCK_REF, LUNA_REF]);
     expect(previewModelRowForRef(LUNA_REF)?.model).toBe(LUNA);
     expect(previewModelRowForRef(LUNA_BEDROCK_REF)?.model).toBe(LUNA_BEDROCK);

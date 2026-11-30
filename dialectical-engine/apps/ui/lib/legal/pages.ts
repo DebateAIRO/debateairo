@@ -311,7 +311,7 @@ export const SUPPORT_PROVIDER: ProviderRegisterEntry = Object.freeze({
  */
 export const PREVIEW_DEEPINFRA_MODELS: ReadonlyArray<readonly [id: string, label: string]> = Object.freeze([
   ["zai-org/GLM-5.3-Flash", "GLM-5.3-Flash (Z.AI)"],
-  ["deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek-V4.1-Flash (DeepSeek)"],
+  ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek-V4.1-Flash-1017 (DeepSeek)"],
   ["XiaomiMiMo/MiMo-V2.6-Pro", "MiMo-V2.6-Pro (Xiaomi)"]
 ] as const);
 

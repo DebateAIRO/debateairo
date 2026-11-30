@@ -93,7 +93,7 @@ export const WEB_PLANNER_PATHS_MAX = 8 as const;
  * DeepSeek-V4.1-Flash ($0.20 / $0.60). A backup is the next one of another company.
  */
 export const WEB_PLANNER_MODEL_ORDER = Object.freeze([
-  "claude-haiku-5-5", "Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"
+  "claude-haiku-5-5", "Qwen/Qwen3.8-Flash", "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"
 ] as const);
 
 /** The planner's call-site keys: the first planner, then its backup (the thinking table reads both as `web_planner`). */

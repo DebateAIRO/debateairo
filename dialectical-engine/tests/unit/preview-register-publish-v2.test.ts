@@ -38,6 +38,8 @@ const REVIEWED_PROVIDER_SET = { kind: 'CONFIGURED_PROVIDER_SET', requiredDistinc
   { providerRef: 'preview:fixture-a', adapterKind: 'openai-compatible-http', maker: 'Z.AI' },
   { providerRef: 'preview:fixture-b', adapterKind: 'openai-compatible-http', maker: 'Z.AI' },
   { providerRef: 'preview:deepseek-v4-1-flash', adapterKind: 'openai-compatible-http', maker: 'DeepSeek' },
+  // DeepSeek's newer build, beside the older one (which no new version may seat).
+  { providerRef: 'preview:deepseek-v4-1-flash-1017', adapterKind: 'openai-compatible-http', maker: 'DeepSeek' },
   { providerRef: 'preview:mimo-v2-6-pro', adapterKind: 'openai-compatible-http', maker: 'Xiaomi' },
   { providerRef: 'preview:qwen-3-8-flash', adapterKind: 'openai-compatible-http', maker: 'Alibaba' },
   // PR B: Anthropic's reviewed ref, on the native Anthropic Messages adapter.
@@ -47,8 +49,12 @@ const REVIEWED_PROVIDER_SET = { kind: 'CONFIGURED_PROVIDER_SET', requiredDistinc
   // The same model served by NanoGPT, on the same wire.
   { providerRef: 'preview:gpt-6-luna-nanogpt', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }
 ] };
-/** The set A's kit published before PR B (DeepInfra's five refs): still a lawful base. */
-const DEEPINFRA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET, providers: REVIEWED_PROVIDER_SET.providers.slice(0, 5) };
+/** The set A's kit published before PR B (DeepInfra's five refs, before DeepSeek's newer build): still a lawful base. */
+const DEEPINFRA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET,
+  providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017').slice(0, 5) };
+/** The set this kit published before DeepSeek's newer build: every reviewed ref but that one, still a lawful base. */
+const BEFORE_1017_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET,
+  providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017') };
 
 /** The two real preview shapes (both two-GLM, built by v1): the 65-row base v1 was written for (live v8) and the 68-row result (live v9). */
 async function fixture() {
@@ -78,10 +84,10 @@ describe('publish kit v2: source closure', () => {
     expect(value('storytellerRoleRef').providerRef).toBe('preview:fixture-a');
     expect(value('evaluatorRoleRef').providerRef).toBe('preview:fixture-b');
     expect(value('storyCheckerRoleRef').providerRef).toBe('preview:fixture-b');
-    expect([PREVIEW_SYNTHESIZER_ROLE_REF, PREVIEW_EVALUATOR_ROLE_REF, PREVIEW_DEEPSEEK_CHECKER_ROLE_REF]).toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash']);
+    expect([PREVIEW_SYNTHESIZER_ROLE_REF, PREVIEW_EVALUATOR_ROLE_REF, PREVIEW_DEEPSEEK_CHECKER_ROLE_REF]).toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash-1017']);
     expect(value('providerFamilyMap').families).toEqual([
       { familyRef: 'Z.AI', providerRefs: ['preview:fixture-a', 'preview:fixture-b'] },
-      { familyRef: 'DeepSeek', providerRefs: ['preview:deepseek-v4-1-flash'] },
+      { familyRef: 'DeepSeek', providerRefs: ['preview:deepseek-v4-1-flash', 'preview:deepseek-v4-1-flash-1017'] },
       { familyRef: 'Xiaomi', providerRefs: ['preview:mimo-v2-6-pro'] },
       { familyRef: 'Alibaba', providerRefs: ['preview:qwen-3-8-flash'] },
       { familyRef: 'Anthropic', providerRefs: ['preview:claude-haiku-5-5'] },
@@ -124,7 +130,7 @@ describe('publish kit v2: composing from the current version', () => {
     const providerSet = plan.delta.find(row => row.rowKey === PROVIDER_SET_ROW)!;
     const refsOf = (text: string) => JSON.parse(text).providers.map((p: any) => p.providerRef);
     expect(refsOf(providerSet.newValueJsonText))
-      .toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash', 'preview:mimo-v2-6-pro', 'preview:qwen-3-8-flash', 'preview:claude-haiku-5-5', 'preview:gpt-6-luna',
+      .toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash', 'preview:deepseek-v4-1-flash-1017', 'preview:mimo-v2-6-pro', 'preview:qwen-3-8-flash', 'preview:claude-haiku-5-5', 'preview:gpt-6-luna',
         'preview:gpt-6-luna-nanogpt']);
     expect(refsOf(providerSet.oldValueJsonText!)).toEqual(['preview:fixture-a', 'preview:fixture-b']);
     for (const key of MULTI_MODEL_KEYS) {
@@ -166,6 +172,10 @@ describe('publish kit v2: composing from the current version', () => {
     // PR B: a version published with DeepInfra's four refs only (before the Anthropic row) is a lawful base too.
     const deepinfraOnly = patchValue([...first.rows] as Row[], 'configuredProviderSet', (v: any) => { v.providers = DEEPINFRA_PROVIDER_SET.providers.map(p => ({ ...p })); });
     expect(() => compose(f.source, deepinfraOnly, '10')).not.toThrow();
+    // A version published before DeepSeek's newer build (the live one) is a lawful base, and the result names the new ref.
+    const before1017 = patchValue([...first.rows] as Row[], 'configuredProviderSet', (v: any) => { v.providers = BEFORE_1017_PROVIDER_SET.providers.map(p => ({ ...p })); });
+    const next = compose(f.source, before1017, '10');
+    expect(JSON.parse(next.rows.find(row => row.rowKey === 'configuredProviderSet')!.valueJsonText)).toEqual(REVIEWED_PROVIDER_SET);
   });
 
   it('an unchanged source on its own result has an empty delta and the same snapshot', async () => {
@@ -237,15 +247,15 @@ describe('publish kit v2: the checker choice (GLM by default, DeepSeek only on t
     const source = await build(DEEPSEEK);
     const differing = source.filter(row => JSON.stringify(row) !== JSON.stringify(f.v1Source.find(old => old.rowKey === row.rowKey))).map(row => row.rowKey);
     expect([...differing].sort()).toEqual(['abuseLimits', ...DEEPSEEK_CHECKER_KEYS, ROTATION_KEY, 'engineContractHash', 'mapContractHash'].sort());
-    expect(ref(source, 'evaluatorRoleRef')).toBe('preview:deepseek-v4-1-flash');
-    expect(ref(source, 'storyCheckerRoleRef')).toBe('preview:deepseek-v4-1-flash');
+    expect(ref(source, 'evaluatorRoleRef')).toBe('preview:deepseek-v4-1-flash-1017');
+    expect(ref(source, 'storyCheckerRoleRef')).toBe('preview:deepseek-v4-1-flash-1017');
     expect(ref(source, 'synthesizerRoleRef')).toBe('preview:fixture-a');
     expect(ref(source, 'storytellerRoleRef')).toBe('preview:fixture-a');
     const plan = compose(source, f.v9);
     expect(plan.changedKeys).toEqual(['composerContractHash', ...DEEPSEEK_CHECKER_KEYS]);
     expect(plan.addedKeys).toEqual(['abuseLimits', ROTATION_KEY, 'engineContractHash', 'mapContractHash']);
     expect(JSON.parse(plan.delta.find(entry => entry.rowKey === 'evaluatorRoleRef')!.oldValueJsonText!).providerRef).toBe('preview:fixture-b');
-    expect(JSON.parse(plan.delta.find(entry => entry.rowKey === 'evaluatorRoleRef')!.newValueJsonText).providerRef).toBe('preview:deepseek-v4-1-flash');
+    expect(JSON.parse(plan.delta.find(entry => entry.rowKey === 'evaluatorRoleRef')!.newValueJsonText).providerRef).toBe('preview:deepseek-v4-1-flash-1017');
   });
 
   it('switching on in two versions: the default five-ref version first, then the DeepSeek checker (only the two role rows), and back', async () => {
@@ -726,9 +736,9 @@ describe('publish kit v2: the optional engineVersionPolicy row (engine redesign 
  * arguments. A plan without either builds exactly what it built before (R19 carries a base line-up row unchanged).
  */
 describe('publish kit v2: the optional previewLineUpPolicy row and the answer seats (side-by-side §13 addition D23)', () => {
-  const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', QWEN = 'Qwen/Qwen3.8-Flash', HAIKU = 'claude-haiku-5-5';
+  const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', QWEN = 'Qwen/Qwen3.8-Flash', HAIKU = 'claude-haiku-5-5';
   /** The owner's live table (final, 2026-10-13), pasted verbatim as SA1's and SA2's tests carry it. */
-  const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
+  const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
   /**
    * The live line-up without Qwen3.8-Flash: DeepInfra forwards that model to a partner company it does not name, so no new
    * version may seat it (tests/unit/partner-served-line-up.test.ts). The table keeps its entry: an entry seats nothing.

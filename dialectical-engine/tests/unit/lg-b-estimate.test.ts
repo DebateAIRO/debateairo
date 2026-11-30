@@ -11,7 +11,7 @@ import {
 } from "../../apps/api/src/preview-budget-estimate.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const HAIKU = "claude-haiku-5-5";
 const row = (model: string) => previewModelRow(model)!;
@@ -64,9 +64,9 @@ describe("who makes which call", () => {
     const basis = Object.freeze({ kind: "COMPUTED_STRUCTURAL_CEILING", panel_size: 2, depth: 1, max_model_attempts: 120, hold_cap: 2,
       call_sites: { author: 8, panel: 8, reviewer: 8, serve: 6 }, serve_leg: { synthesis_loop_sites: 6, selected: "SYNTHESIS_LOOP" } });
     const shares = previewCallShares({ basis, panel: [{ provider_ref: "preview:fixture-a", model_id: GLM },
-      { provider_ref: "preview:deepseek-v4-1-flash", model_id: DEEPSEEK }],
+      { provider_ref: "preview:deepseek-v4-1-flash-1017", model_id: DEEPSEEK }],
       roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: null, storyChecker: null },
-      roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash"], storyRounds: 0, maxCooldownHoldsPerRun: 2 });
+      roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"], storyRounds: 0, maxCooldownHoldsPerRun: 2 });
     const kinds = (type: string) => [...new Set(shares.shares.filter((share) => share.type === type).map((share) => share.model))];
     expect([kinds("ANSWER_WRITER"), kinds("ANSWER_CHECKER")]).toEqual([[GLM], [DEEPSEEK]]);
   });

@@ -432,6 +432,13 @@ NanoGPT and what it will receive) and its time to object has passed. An account 
 anyone other than the owner and the team. The owner's own test sign-ups do not count; a friend's or NETOPIA's tester's
 do. When unsure, ask.
 
+**Luna reads web pages before it debates.** Luna is also one of the two AIs that re-read a debate's best web pages
+(with DeepSeek; GLM reads when Luna cannot). It is taken from the server's list of model addresses, not from the
+line-up, so it starts reading pages, with the question and the path's answer, as soon as this gate answers its calls:
+from step 3 (the key) on, not from step 6. So the texts naming NanoGPT and the notice are owed before step 3, and
+step 3 runs while no debate is running: if a probe fails, stop the gate ("Emergency off") before any debate starts.
+Until the gate answers, GLM reads in Luna's place.
+
 **1. The notice, when it is owed.** When any account outside the team exists, the notice goes out first, and every step
 below waits until its time to object has passed. When no such account exists, go on to step 2.
 

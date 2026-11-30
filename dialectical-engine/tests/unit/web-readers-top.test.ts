@@ -1,9 +1,10 @@
 // Web search (plan 2026-10-30 task W2-5; owner answers of 2026-10-29/30, "Perplexity design round" to the end): readers 2
 // and 3. Two AIs of two other companies (makers count, so DeepSeek and GLM are two even though DeepInfra hosts both;
-// Qwen the other choice; never reader 1's company) read a path's top pages whole: up to 3 on Quick look, up to 5 on
+// a third the other choice; never reader 1's company) read a path's top pages whole: up to 3 on Quick look, up to 5 on
 // Thorough, as many as there are (owner, 30 Oct: "read what there is"). Code checks their extracts word for word, merges
 // the same extract found by several readers, records the grade spread and keeps their "still worth looking into" lines.
-// A reader that fails leaves the page read by fewer AIs. Thinking low.
+// A reader whose call fails is asked once more on the next seat of another company; with none left, the page is read by
+// fewer AIs. Thinking low.
 //
 // Every AI here is a scripted stand-in, and the pages are made up. The verbatim checker is W2-4's; this file hands the
 // step a stand-in of the assumed shape `(pageText, extract) => boolean` (spaces evened out, then found).
@@ -18,14 +19,17 @@ import {
   WEB_TOP_READERS_THINKING, classifyWebReadTopReply, runWebTopReaders, webMaterialWithPageTexts, webTopReaderSeats,
   type WebTopPage, type WebTopReaderCall, type WebTopReaderCallInput, type WebTopReaderSeat, type WebVerbatimCheck
 } from "../../apps/runner/src/web-readers-top.js";
+import { WEB_TOP_READER_MODEL_ORDER } from "../../apps/runner/src/web-step.js";
 
 const STOP: ModelReplyFacts = { finishReason: "stop" };
 const seat = (maker: string, providerRef: string): WebTopReaderSeat => Object.freeze({ maker, providerRef });
 const DEEPSEEK = seat("DeepSeek", "ref-deepseek");
 const GLM = seat("Z.AI", "ref-glm");
 const QWEN = seat("Alibaba", "ref-qwen");
-/** The line-up's order: DeepSeek and GLM, Qwen the other choice. */
+/** Three seats of three companies, in order: the first two read, the third is the other choice and the spare. */
 const CANDIDATES = Object.freeze([DEEPSEEK, GLM, QWEN]);
+/** Two seats only: a failed reader has no spare. */
+const TWO = Object.freeze([DEEPSEEK, GLM]);
 
 /** The assumed shape of W2-4's checker, as a stand-in: runs of spaces evened out on both sides, then found. */
 const verbatim: WebVerbatimCheck = (pageText, extract) => {
@@ -140,7 +144,7 @@ describe("W2-5 the calls: the sealed v2 wording, up to 3 or 5 pages, no page tex
   });
 
   it("the texts go in only on the way to the vendor: the injected material is the one built with the texts, page orders stay data", async () => {
-    const { result, seen } = run({ replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": "UNAVAILABLE" } });
+    const { result, seen } = run({ candidates: TWO, replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": "UNAVAILABLE" } });
     await result;
     const call = seen[0]!;
     const injected = webMaterialWithPageTexts(call.material, call.pageTexts);
@@ -157,7 +161,8 @@ describe("W2-5 the calls: the sealed v2 wording, up to 3 or 5 pages, no page tex
     expect(WEB_TOP_READERS_THINKING).toEqual({ step: "web_reader_top", level: "low" });
     expect(previewThinkingStepOf({ callSiteKey: "WEB:read-top:4:2" })).toBe(WEB_TOP_READERS_THINKING.step);
     expect(previewThinkingStepOf({ callSiteKey: "WEB:read-top:0:3" })).toBe(WEB_TOP_READERS_THINKING.step);
-    for (const model of ["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash"]) {
+    expect(previewThinkingStepOf({ callSiteKey: "WEB:read-top:0:3:seat:runnerUp" })).toBe(WEB_TOP_READERS_THINKING.step);
+    for (const model of WEB_TOP_READER_MODEL_ORDER) {
       expect(previewModelRow(model)?.efforts).toContain(WEB_TOP_READERS_THINKING.level);
     }
   });
@@ -212,7 +217,7 @@ describe("W2-5 a reader that fails leaves fewer readers, disclosed", () => {
   ], ["Fares on comparable tram lines"]);
 
   it("one reader unavailable: its readings FAILED, every page read by 2 AIs, the debate goes on", async () => {
-    const ran = await run({ replies: { "WEB:read-top:0:2": good, "WEB:read-top:0:3": "UNAVAILABLE" } }).result;
+    const ran = await run({ candidates: TWO, replies: { "WEB:read-top:0:2": good, "WEB:read-top:0:3": "UNAVAILABLE" } }).result;
     expect(ran.readers[1]).toEqual({ reader: 3, maker: "Z.AI", providerRef: "ref-glm", outcome: "FAILED", failure: "UNAVAILABLE" });
     expect(ran.readings.filter((entry) => entry.reader === 3).map((entry) => [entry.outcome, entry.grade]))
       .toEqual([["FAILED", null], ["FAILED", null], ["FAILED", null]]);
@@ -223,7 +228,7 @@ describe("W2-5 a reader that fails leaves fewer readers, disclosed", () => {
   });
 
   it("both unavailable: reader 1 alone, no spread", async () => {
-    const ran = await run({ replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": "UNAVAILABLE" } }).result;
+    const ran = await run({ candidates: TWO, replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": "UNAVAILABLE" } }).result;
     expect(ran.pages.map((entry) => [entry.readBy, entry.fewerReaders, entry.spread])).toEqual([
       [[1], true, null], [[1], true, null], [[1], true, null]]);
     expect(ran.extracts.map((entry) => entry.foundBy)).toEqual([[1], [1]]);
@@ -237,7 +242,7 @@ describe("W2-5 a reader that fails leaves fewer readers, disclosed", () => {
   });
 
   it("an answer from the other reader's company is not kept, even when that reader failed (0132 refuses two readings by one maker)", async () => {
-    const ran = await run({ replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": { content: good, maker: "DeepSeek" } } }).result;
+    const ran = await run({ candidates: TWO, replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": { content: good, maker: "DeepSeek" } } }).result;
     expect(ran.readers.map((entry) => [entry.maker, entry.outcome, entry.failure])).toEqual([
       ["DeepSeek", "FAILED", "UNAVAILABLE"], ["Z.AI", "FAILED", "SAME_MAKER"]]);
     const makersByPage = new Map<string, string[]>();
@@ -347,7 +352,7 @@ describe("a cut-off top reader (Task 91j D): its whole entries kept, no extra ca
     const seen: WebTopReaderCallInput[] = [];
     const result = runWebTopReaders({ pathIndex: 0, mode: "quick", question: "Should the city build a new tram line?",
       answer: "Yes, build the tram line.", pages: QUICK_PAGES, readerOne: READER_ONE, readerOneMaker: "Anthropic",
-      candidates: CANDIDATES, verbatim, call: cutCall(cut, seen) });
+      candidates: TWO, verbatim, call: cutCall(cut, seen) });
     return { result, seen };
   };
 
@@ -367,5 +372,74 @@ describe("a cut-off top reader (Task 91j D): its whole entries kept, no extra ca
   it("a cut-off reply with no whole entry for a page sent is a failed reader, as before", async () => {
     const ran = await runCut("{\"pages\": [{\"page_id\": \"p9\", \"grade\": 3, \"extracts\": []}, {\"page_id\": \"p1\"").result;
     expect(ran.readers[1]).toEqual({ reader: 3, maker: "Z.AI", providerRef: "ref-glm", outcome: "FAILED", failure: "UNAVAILABLE" });
+  });
+});
+
+describe("a failed reader is read again once by the next seat of another company", () => {
+  const good = replyOf([
+    { id: "p1", grade: 2, extracts: ["Tram line A carried 41,000 riders a day in 2025."] },
+    { id: "p2", grade: 1, extracts: [] }, { id: "p3", grade: 3, extracts: [] }
+  ]);
+
+  it("reader 3 unavailable: the third seat reads the same pages as reader 3, at the :seat:runnerUp call site", async () => {
+    const { result, seen } = run({ replies: { "WEB:read-top:0:2": good, "WEB:read-top:0:3": "UNAVAILABLE", "WEB:read-top:0:3:seat:runnerUp": good } });
+    const ran = await result;
+    expect(seen.map((call) => [call.callSiteKey, call.seat.maker, call.backup])).toEqual([
+      ["WEB:read-top:0:2", "DeepSeek", false], ["WEB:read-top:0:3", "Z.AI", false], ["WEB:read-top:0:3:seat:runnerUp", "Alibaba", true]]);
+    expect(seen[2]!.material).toEqual(seen[1]!.material);
+    expect(ran.readers[1]).toEqual({ reader: 3, maker: "Alibaba", providerRef: "ref-qwen", outcome: "READ", failure: null });
+    expect(ran.readings.filter((entry) => entry.reader === 3).map((entry) => [entry.maker, entry.outcome]))
+      .toEqual([["Alibaba", "READ"], ["Alibaba", "READ"], ["Alibaba", "READ"]]);
+    expect(ran.pages.every((entry) => !entry.fewerReaders && entry.readBy.join() === "1,2,3")).toBe(true);
+  });
+
+  it("an unreadable reply is replaced as well; the replay book is told of the spare before it is asked", async () => {
+    const steps: string[][] = [];
+    const seen: WebTopReaderCallInput[] = [];
+    const ran = await runWebTopReaders({ pathIndex: 1, mode: "quick", question: "Should the city build a new tram line?",
+      answer: "Yes, build the tram line.", pages: QUICK_PAGES, readerOne: READER_ONE, readerOneMaker: "Anthropic", candidates: CANDIDATES,
+      verbatim, openReplayStep: (members) => steps.push(members.map((member) => `${member.callSiteKey}@${member.providerRef}`)),
+      call: async (input) => {
+        seen.push(input);
+        if (input.seat.maker === "Z.AI") return { kind: "ANSWERED", content: "not json at all", maker: "Z.AI", reply: STOP };
+        return { kind: "ANSWERED", content: good, maker: input.seat.maker, reply: STOP };
+      } });
+    expect(steps).toEqual([["WEB:read-top:1:2@ref-glm", "WEB:read-top:1:3@ref-deepseek"], ["WEB:read-top:1:2:seat:runnerUp@ref-qwen"]]);
+    expect(ran.readers.map((entry) => [entry.reader, entry.maker, entry.outcome])).toEqual([[2, "Alibaba", "READ"], [3, "DeepSeek", "READ"]]);
+  });
+
+  it("the spare is asked once: when it fails too, the reader is FAILED under the spare's maker", async () => {
+    const { result, seen } = run({ replies: { "WEB:read-top:0:2": "UNAVAILABLE", "WEB:read-top:0:3": "UNAVAILABLE",
+      "WEB:read-top:0:2:seat:runnerUp": "UNAVAILABLE" } });
+    const ran = await result;
+    expect(seen.map((call) => call.callSiteKey)).toEqual(["WEB:read-top:0:2", "WEB:read-top:0:3", "WEB:read-top:0:2:seat:runnerUp"]);
+    expect(ran.readers.map((entry) => [entry.maker, entry.outcome, entry.failure])).toEqual([
+      ["Alibaba", "FAILED", "UNAVAILABLE"], ["Z.AI", "FAILED", "UNAVAILABLE"]]);
+    expect(ran.pages.every((entry) => entry.readBy.join() === "1")).toBe(true);
+  });
+
+  it("no spare after a money stop, for an answer from a company already reading, or of reader 1's company", async () => {
+    const seenStop: WebTopReaderCallInput[] = [];
+    const ranStop = await runWebTopReaders({ pathIndex: 0, mode: "quick", question: "Should the city build a new tram line?",
+      answer: "Yes, build the tram line.", pages: QUICK_PAGES, readerOne: READER_ONE, readerOneMaker: "Anthropic", candidates: CANDIDATES, verbatim,
+      call: async (input) => { seenStop.push(input);
+        return input.reader === 3 ? { kind: "UNAVAILABLE", noBackup: true } : { kind: "ANSWERED", content: good, maker: input.seat.maker, reply: STOP }; } });
+    expect(seenStop.map((call) => call.callSiteKey)).toEqual(["WEB:read-top:0:2", "WEB:read-top:0:3"]);
+    expect(ranStop.readers[1]!.failure).toBe("UNAVAILABLE");
+
+    const same = run({ replies: { "WEB:read-top:0:2": good, "WEB:read-top:0:3": { content: good, maker: "DeepSeek" } } });
+    const ranSame = await same.result;
+    expect(same.seen).toHaveLength(2);
+    expect(ranSame.readers[1]!.failure).toBe("SAME_MAKER");
+
+    const anthropicSpare = run({ candidates: [DEEPSEEK, GLM, seat("Anthropic", "ref-haiku")],
+      replies: { "WEB:read-top:0:2": good, "WEB:read-top:0:3": "UNAVAILABLE" } });
+    await anthropicSpare.result;
+    expect(anthropicSpare.seen).toHaveLength(2);
+  });
+
+  it("the runner's order: DeepSeek and Luna read, GLM is the other choice and the spare; no partner-served model is in it", () => {
+    expect(WEB_TOP_READER_MODEL_ORDER).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"]);
+    for (const model of WEB_TOP_READER_MODEL_ORDER) expect(previewModelRow(model)?.partnerServed).toBeUndefined();
   });
 });

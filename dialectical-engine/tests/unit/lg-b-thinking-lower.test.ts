@@ -12,7 +12,9 @@ import {
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -20,7 +22,7 @@ const HAIKU = "claude-haiku-5-5";
 describe("each row's thinking menu, strongest first", () => {
   it("holds exactly the menu's levels in the makers' order of strength", () => {
     expect(Object.fromEntries(PREVIEW_MODEL_ROWS.map((row) => [row.model, row.effortsByStrength]))).toEqual({
-      [GLM]: ["high", "low"], [DEEPSEEK]: ["high", "low", "none"], [MIMO]: ["default", "none"],
+      [GLM]: ["high", "low"], [DEEPSEEK_OLDER]: ["high", "low", "none"], [DEEPSEEK]: ["high", "low", "none"], [MIMO]: ["default", "none"],
       [QWEN]: ["default", "medium", "low", "none"], [HAIKU]: ["high", "medium", "low"],
       "us.openai.gpt-6-luna": ["high", "medium", "low", "none"], "openai/gpt-6-luna": ["high", "medium", "low", "none"]
     });

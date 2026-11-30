@@ -53,7 +53,7 @@ const RUNNER_ENGINE = Object.freeze({ engineContractHash: engineContractHash() }
  * alone cannot be argued at all, engine 1 included: every review needs a reviewer of another maker on the panel,
  * DIFFERENT_MAKER_REVIEWER_UNAVAILABLE; and the runner refuses a rotation pin naming a role off the panel.)
  */
-const ONE_MAKER_LEFT_REFS = Object.freeze(["preview:fixture-a", "preview:deepseek-v4-1-flash"]);
+const ONE_MAKER_LEFT_REFS = Object.freeze(["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"]);
 /**
  * B6 carry (ruling R2b-B6.1): the incident's five makers with GLM seated SECOND, so GLM's root is root 1 (letter B).
  * GLM refuses every call after its claim probe, sits out, and its root is dropped: the judges see A, C, D and E.

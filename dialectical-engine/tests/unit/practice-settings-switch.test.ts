@@ -22,11 +22,11 @@ const README = readFileSync(new URL("../../tools/preview-practice/README.md", im
 const R22_WORLD = readFileSync(new URL("../support/r22-world.ts", import.meta.url), "utf8");
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
-const DEEPSEEK_CHECKER_REF = "preview:deepseek-v4-1-flash";
+const DEEPSEEK_CHECKER_REF = "preview:deepseek-v4-1-flash-1017";
 const GLM_CHECKER_REF = "preview:fixture-b";
 
 const GATE = { deployment: "v3-preview", requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",

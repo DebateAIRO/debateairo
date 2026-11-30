@@ -118,13 +118,13 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
 export type Team = Readonly<{ haiku: Vendor; deepseek: Vendor; glm: Vendor; qwen: Vendor; all: readonly Vendor[] }>;
 export function team(behaviour: Partial<Record<"haiku" | "deepseek" | "glm" | "qwen", Behaviour>> = {}): Team {
   const haiku = vendor("haiku", "claude-haiku-5-5", "Anthropic", behaviour.haiku);
-  const deepseek = vendor("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek", behaviour.deepseek);
+  const deepseek = vendor("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek", behaviour.deepseek);
   const glm = vendor("glm", "zai-org/GLM-5.3-Flash", "Z.AI", behaviour.glm);
   const qwen = vendor("qwen", "Qwen/Qwen3.8-Flash", "Alibaba", behaviour.qwen);
   return Object.freeze({ haiku, deepseek, glm, qwen, all: Object.freeze([haiku, deepseek, glm, qwen]) });
 }
 const MODELS: Readonly<Record<string, string>> = Object.freeze({
-  haiku: "claude-haiku-5-5", deepseek: "deepseek-ai/DeepSeek-V4.1-Flash", glm: "zai-org/GLM-5.3-Flash", qwen: "Qwen/Qwen3.8-Flash"
+  haiku: "claude-haiku-5-5", deepseek: "deepseek-ai/DeepSeek-V4.1-Flash-1017", glm: "zai-org/GLM-5.3-Flash", qwen: "Qwen/Qwen3.8-Flash"
 });
 const MAKERS: Readonly<Record<string, string>> = Object.freeze({ haiku: "Anthropic", deepseek: "DeepSeek", glm: "Z.AI", qwen: "Alibaba" });
 /** The team as the step's members, each gateway optionally wrapped (a replay book, a kill switch). */

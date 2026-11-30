@@ -206,8 +206,8 @@ const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startS
 const ENGINE = engineVersionPolicyStartValues();
 const SHAPE_WORDS = { short: POLICY.answerLength.short.words, standard: POLICY.answerLength.standard.words, detailed: POLICY.answerLength.detailed.words };
 const PREVIEW_SEARCH = parsePreviewProviderTestConfig(JSON.stringify({
-  deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-  premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
+  deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+  premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
   requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/provider-budget.sock",
   perplexity_budget_socket: "/run/debateai-v3-preview/perplexity-budget.sock", scope_id: "dig-share-paths"
 }))! as PreviewProviderTestConfig;

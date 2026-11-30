@@ -11,6 +11,7 @@ export const PREVIEW_PROVIDER_REF_MODELS: Readonly<Record<string, string>> = Obj
   "preview:fixture-a": "zai-org/GLM-5.3-Flash",
   "preview:fixture-b": "zai-org/GLM-5.3-Flash",
   "preview:deepseek-v4-1-flash": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "preview:deepseek-v4-1-flash-1017": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
   "preview:mimo-v2-6-pro": "XiaomiMiMo/MiMo-V2.6-Pro",
   "preview:qwen-3-8-flash": "Qwen/Qwen3.8-Flash",
   "preview:claude-haiku-5-5": "claude-haiku-5-5",

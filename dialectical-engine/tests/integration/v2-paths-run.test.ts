@@ -77,9 +77,9 @@ const own = (): StoryEncryptedOwner => owner!;
  */
 const HAIKU_TELLS: RotatedRoles = Object.freeze({
   rule: ROLE_ROTATION_RULE,
-  answerWriter: rotationPick("preview:qwen-3-8-flash"), answerChecker: rotationPick("preview:deepseek-v4-1-flash"),
-  storyteller: rotationPick("preview:claude-haiku-5-5"), storyChecker: rotationPick("preview:deepseek-v4-1-flash"),
-  opener: rotationPick("preview:deepseek-v4-1-flash"), eligibleModelIds: Object.freeze([DEEPSEEK, MIMO, QWEN, HAIKU])
+  answerWriter: rotationPick("preview:qwen-3-8-flash"), answerChecker: rotationPick("preview:deepseek-v4-1-flash-1017"),
+  storyteller: rotationPick("preview:claude-haiku-5-5"), storyChecker: rotationPick("preview:deepseek-v4-1-flash-1017"),
+  opener: rotationPick("preview:deepseek-v4-1-flash-1017"), eligibleModelIds: Object.freeze([DEEPSEEK, MIMO, QWEN, HAIKU])
 });
 /** Task 54d: the same roles, with Haiku in the second seat (b2's root first goes to Haiku, MiMo argues b3, Qwen is the spare). */
 const HAIKU_SECOND: RotatedRoles = Object.freeze({ ...HAIKU_TELLS, eligibleModelIds: Object.freeze([DEEPSEEK, HAIKU, MIMO, QWEN]) });

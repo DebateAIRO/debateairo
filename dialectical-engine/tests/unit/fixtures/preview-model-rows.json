@@ -36,6 +36,19 @@
       "worst_case_reservation_usd": "0.072499200"
     },
     {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "maker": "DeepSeek",
+      "input_usd_per_m": "0.20",
+      "output_usd_per_m": "0.60",
+      "input_nano_usd_per_token": 200,
+      "output_nano_usd_per_token": 600,
+      "output_bound": 32768,
+      "efforts": ["high", "low", "none"],
+      "json_object": false,
+      "sampling": null,
+      "worst_case_reservation_usd": "0.072499200"
+    },
+    {
       "model": "XiaomiMiMo/MiMo-V2.6-Pro",
       "maker": "Xiaomi",
       "input_usd_per_m": "0.43",
@@ -76,6 +89,7 @@
     "rows": [
       { "model": "zai-org/GLM-5.3-Flash", "output_bound": 131072, "worst_case_reservation_usd": "0.223129600" },
       { "model": "deepseek-ai/DeepSeek-V4.1-Flash", "output_bound": 131072, "worst_case_reservation_usd": "0.288768000" },
+      { "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "output_bound": 131072, "worst_case_reservation_usd": "0.288768000" },
       { "model": "XiaomiMiMo/MiMo-V2.6-Pro", "output_bound": 65536, "worst_case_reservation_usd": "0.508784640" },
       { "model": "Qwen/Qwen3.8-Flash", "output_bound": 131072, "worst_case_reservation_usd": "0.168790016" }
     ]

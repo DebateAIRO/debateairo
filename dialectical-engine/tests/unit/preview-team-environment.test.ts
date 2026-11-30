@@ -83,7 +83,7 @@ describe("PREVIEW_TEAM_USER_IDS_JSON", () => {
 // (PREVIEW_GATE_SETTINGS) and the env line-up (PREVIEW_ENV_LINE_UP, null for the sockets-only form);
 // PREVIEW_PROVIDER_TEST_CONFIG stays exactly today's parse of the two old forms and is undefined for the new one.
 describe("the env setting's three forms, in both parsed environments (addition D14)", () => {
-  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash", QWEN = "Qwen/Qwen3.8-Flash";
+  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017", QWEN = "Qwen/Qwen3.8-Flash";
   const DEEPINFRA_SOCKET = "/run/debateai-v3-preview/provider-budget.sock";
   const ANTHROPIC_SOCKET = "/run/debateai-v3-preview/anthropic-budget-v1.sock";
   const GATE = { deployment: "v3-preview", requested_thinking_level: "high", budget_socket: DEEPINFRA_SOCKET, scope_id: "fixture" };

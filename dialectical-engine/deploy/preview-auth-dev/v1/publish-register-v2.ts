@@ -65,7 +65,7 @@ import { buildDevelopmentDeploymentRegisterPublicationRows } from '../../../apps
 import { resolveEngineRunnerSettings } from '../../../apps/runner/src/engine-boot.js';
 import { engineContractHash } from '../../../apps/runner/src/engine-contracts.js';
 import { assertQuestionLanguagePolicyBootable } from '../../../apps/api/src/question-language/boot.js';
-import { assertPreviewLineUpSeatable, parseProviderDiscoveryTargets, parsePreviewLineUp, previewNotServedToUsSeatRefs, previewPartnerServedSeatRefs, type PreviewLineUp } from '@debateai/providers';
+import { assertPreviewLineUpSeatable, parseProviderDiscoveryTargets, parsePreviewLineUp, previewNotServedToUsSeatRefs, previewPartnerServedSeatRefs, previewReplacedSeatRefs, type PreviewLineUp } from '@debateai/providers';
 import { PREVIEW_GLM_PROVIDER_REFS, assertPreviewProviderTargets } from '../../../packages/providers/src/preview-test.js';
 import { PREVIEW_MODEL_ROWS, PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRowForRef, previewRefsAreReviewedSet, previewTargetJsonRow } from '../../../packages/providers/src/preview-models.js';
 import { staffAccessPolicyFromValue } from '../../../packages/register/src/staff-access-policy.js';
@@ -115,7 +115,7 @@ export const PREVIEW_SYNTHESIZER_ROLE_REF = 'preview:fixture-a' as const;
 /** The default checker: GLM's second ref (fixture-b), the value the sealed two-GLM version holds. */
 export const PREVIEW_EVALUATOR_ROLE_REF = 'preview:fixture-b' as const;
 /** The checker after the explicit `checker: 'deepseek'` choice: DeepSeek, a different maker from the writer. */
-export const PREVIEW_DEEPSEEK_CHECKER_ROLE_REF = 'preview:deepseek-v4-1-flash' as const;
+export const PREVIEW_DEEPSEEK_CHECKER_ROLE_REF = 'preview:deepseek-v4-1-flash-1017' as const;
 /**
  * Which model checks the answer. Omitted means `{checker:'glm'}`. `{checker:'deepseek'}` must also say
  * `deepseekEnabledOnGate: true` (exactly): the operator's statement that the gate's GO switches DeepSeek on.
@@ -151,7 +151,8 @@ const ANSWER_SEAT_KEYS = Object.freeze(['checker','storyChecker','storyteller','
  * answer-seats-storyteller-is-story-checker (Ruling R28: the effective seats, `storyteller ?? writer` against
  * `storyChecker ?? checker`), each before any row is built. A reviewed ref whose model its provider forwards to a company
  * the legal texts do not name refuses as answer-seat-partner-served (previewPartnerServedSeatRefs), and a reviewed ref whose
- * provider does not serve its model to this site's account as answer-seat-not-served-to-us (previewNotServedToUsSeatRefs):
+ * provider does not serve its model to this site's account as answer-seat-not-served-to-us (previewNotServedToUsSeatRefs), and one
+ * whose model a newer row replaces as answer-seat-replaced (previewReplacedSeatRefs):
  * a debate admitted on an older version that seats it still finishes, but no new version seats it.
  */
 export function previewAnswerSeatRefs(seats:unknown, checker?:unknown):PreviewAnswerSeatRefs {
@@ -166,6 +167,7 @@ export function previewAnswerSeatRefs(seats:unknown, checker?:unknown):PreviewAn
   if(keys.some(key=>!(PREVIEW_REVIEWED_PROVIDER_REFS as readonly string[]).includes(value[key] as string)))fail('answer-seat-unreviewed');
   if(previewPartnerServedSeatRefs(keys.map(key=>value[key] as string)).length>0)fail('answer-seat-partner-served');
   if(previewNotServedToUsSeatRefs(keys.map(key=>value[key] as string)).length>0)fail('answer-seat-not-served-to-us');
+  if(previewReplacedSeatRefs(keys.map(key=>value[key] as string)).length>0)fail('answer-seat-replaced');
   // Ruling R27b (SA9 fix round 1): one AI must not check its own answer.
   if(value.writer===value.checker)fail('answer-seats-writer-is-checker');
   const synthesizerRoleRef=value.writer as string,evaluatorRoleRef=value.checker as string;

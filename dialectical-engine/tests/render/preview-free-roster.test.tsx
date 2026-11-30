@@ -21,12 +21,12 @@ it("the preview Free and Premium cards each render exactly GLM in the existing c
  await act(async()=>root.unmount());
 });
 it("the reviewed two-roster flag shows two models on Free and four on Premium",async()=>{
- vi.stubEnv("NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON",'{"free":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash"],"premium":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]}');vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+ vi.stubEnv("NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON",'{"free":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017"],"premium":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]}');vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  const {default:Page}=await import("../../apps/ui/app/new/NewDebatePageClient.js");
  const container=document.createElement("div");document.body.append(container);const root=createRoot(container);
  await act(async()=>{root.render(<Page catalog={newDebateCatalog} homeCatalog={homeCatalog} chromeCatalog={chromeCatalog}/>);await Promise.resolve();});
- expect([...container.querySelectorAll("#planTier-free .ndTierModel")].map(el=>el.textContent?.trim())).toEqual(["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash"]);
- expect([...container.querySelectorAll("#planTier-premium .ndTierModel")].map(el=>el.textContent?.trim())).toEqual(["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]);
+ expect([...container.querySelectorAll("#planTier-free .ndTierModel")].map(el=>el.textContent?.trim())).toEqual(["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
+ expect([...container.querySelectorAll("#planTier-premium .ndTierModel")].map(el=>el.textContent?.trim())).toEqual(["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]);
  await act(async()=>root.unmount());
 });
 it("the all-models flag the preview may be built with shows all five AIs on Free and on Premium",async()=>{
@@ -35,7 +35,7 @@ it("the all-models flag the preview may be built with shows all five AIs on Free
  const {default:Page}=await import("../../apps/ui/app/new/NewDebatePageClient.js");
  const container=document.createElement("div");document.body.append(container);const root=createRoot(container);
  await act(async()=>{root.render(<Page catalog={newDebateCatalog} homeCatalog={homeCatalog} chromeCatalog={chromeCatalog}/>);await Promise.resolve();});
- const allFive=["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash","claude-haiku-5-5"];
+ const allFive=["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash","claude-haiku-5-5"];
  expect([...container.querySelectorAll("#planTier-free .ndTierModel")].map(el=>el.textContent?.trim())).toEqual(allFive);
  expect([...container.querySelectorAll("#planTier-premium .ndTierModel")].map(el=>el.textContent?.trim())).toEqual(allFive);
  await act(async()=>root.unmount());
@@ -60,7 +60,7 @@ async function depthSlider(flag: string | undefined) {
  return {container,root,slider};
 }
 it("on the preview the depth slider stops at 3, and Free stays fixed at 2",async()=>{
- const {container,root,slider}=await depthSlider('{"free":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash"],"premium":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]}');
+ const {container,root,slider}=await depthSlider('{"free":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017"],"premium":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]}');
  expect([slider().min,slider().max,slider().value,slider().disabled]).toEqual(["1","3","2",true]);
  await act(async()=>{container.querySelector<HTMLElement>("#planTier-premium")!.click();await Promise.resolve();});
  expect([slider().max,slider().disabled]).toEqual(["3",false]);

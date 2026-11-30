@@ -29,8 +29,8 @@
     },
     {
       "name": "DeepSeek: effort, no sampling, the body as before",
-      "body": "{\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash\",\"max_tokens\":8192,\"reasoning_effort\":\"high\",\"messages\":[{\"role\":\"user\",\"content\":\"Offline synthetic test\"}]}",
-      "reservedUsd": "0.020100600"
+      "body": "{\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash-1017\",\"max_tokens\":8192,\"reasoning_effort\":\"high\",\"messages\":[{\"role\":\"user\",\"content\":\"Offline synthetic test\"}]}",
+      "reservedUsd": "0.020101600"
     }
   ],
   "refused": [
@@ -132,7 +132,7 @@
     },
     {
       "name": "DeepSeek with a top_p",
-      "body": "{\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash\",\"max_tokens\":8192,\"reasoning_effort\":\"high\",\"top_p\":0.95,\"messages\":[{\"role\":\"user\",\"content\":\"Offline synthetic test\"}]}"
+      "body": "{\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash-1017\",\"max_tokens\":8192,\"reasoning_effort\":\"high\",\"top_p\":0.95,\"messages\":[{\"role\":\"user\",\"content\":\"Offline synthetic test\"}]}"
     }
   ]
 }

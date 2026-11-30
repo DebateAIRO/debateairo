@@ -31,7 +31,9 @@ import { PREVIEW_MODEL_MAKERS, parsePreviewRosterFlag } from "../../apps/ui/lib/
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const HAIKU = "claude-haiku-5-5";
 const QWEN = "Qwen/Qwen3.8-Flash";
@@ -69,12 +71,12 @@ const haikuReply = (text = "OK") => JSON.stringify({ id: "msg_synthetic", type: 
   content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 20 } });
 
 describe("the Anthropic row equals its parity file and keeps the per-call cap", () => {
-  it("is a provider-keyed addition: DeepInfra's four rows first, then Claude Haiku", () => {
-    expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.deepinfra.map(row => row.model)).toEqual([GLM, DEEPSEEK, MIMO, QWEN]);
+  it("is a provider-keyed addition: DeepInfra's five rows first, then Claude Haiku", () => {
+    expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.deepinfra.map(row => row.model)).toEqual([GLM, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN]);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.anthropic.map(row => row.model)).toEqual([HAIKU]);
-    // The five rows of the DeepInfra and Anthropic gates, in order; a later provider's rows follow them.
-    expect(PREVIEW_MODEL_ROWS.map(row => row.model).slice(0, 5)).toEqual([GLM, DEEPSEEK, MIMO, QWEN, HAIKU]);
-    expect(PREVIEW_REVIEWED_PROVIDER_REFS.indexOf(HAIKU_REF)).toBe(5);
+    // The six rows of the DeepInfra and Anthropic gates, in order; a later provider's rows follow them.
+    expect(PREVIEW_MODEL_ROWS.map(row => row.model).slice(0, 6)).toEqual([GLM, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN, HAIKU]);
+    expect(PREVIEW_REVIEWED_PROVIDER_REFS.indexOf(HAIKU_REF)).toBe(6);
   });
   it("field for field, the row the gate reserves at", () => {
     expect(fixtureFile.schema).toBe("preview-model-rows-v2");
@@ -387,12 +389,12 @@ describe("the estimate asks every gate the debate uses, unfinished debates inclu
     maxRecompose: 2, maxCooldownHoldsPerRun: 2, finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 2, fixedOrgansPerComposition: 4,
     reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 }) as unknown as Readonly<Record<string, unknown>>;
   const member = (provider_ref: string, model_id: string) => ({ provider_ref, model_id });
-  const PANEL = Object.freeze([member("preview:fixture-a", GLM), member("preview:deepseek-v4-1-flash", DEEPSEEK), member(HAIKU_REF, HAIKU)]);
+  const PANEL = Object.freeze([member("preview:fixture-a", GLM), member("preview:deepseek-v4-1-flash-1017", DEEPSEEK), member(HAIKU_REF, HAIKU)]);
   const DEEPINFRA_PANEL = Object.freeze(PANEL.slice(0, 2));
   const ALL_FIVE = Object.freeze([...DEEPINFRA_PANEL, member("preview:mimo-v2-6-pro", MIMO), member("preview:qwen-3-8-flash", QWEN), member(HAIKU_REF, HAIKU)]);
   const roleModels = Object.freeze({ answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: GLM });
   const callOutputTokens = Object.freeze({ debate: 8192, storyteller: 12_000, storytellerRetry: 24_000, storyChecker: 8192 });
-  const estimateSettings = Object.freeze({ roleModels, roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:fixture-b"],
+  const estimateSettings = Object.freeze({ roleModels, roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017", "preview:fixture-b"],
     storyRounds: 2, callOutputTokens, maxCooldownHoldsPerRun: 2 });
   /** The Anthropic gate's /remaining in these tests: a sample pot and call count, 2 at once x $0.24704 (a cached full-size call). */
   const answer = (models: string[], change: Partial<PreviewGateRemaining> = {}): PreviewGateRemaining => Object.freeze({

@@ -31,7 +31,9 @@ import { AMAZON_BEDROCK_PROVIDER, providerRegister } from "../../apps/ui/lib/leg
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -82,8 +84,8 @@ describe("the Amazon Bedrock row equals its parity file and keeps the per-call c
     // A later provider's rows and refs follow (NanoGPT, tests/unit/preview-nanogpt-gate.test.ts).
     expect(PREVIEW_PROVIDER_NAMES.slice(0, 3)).toEqual(["deepinfra", "anthropic", "bedrock"]);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.bedrock.map(row => row.model)).toEqual([LUNA]);
-    expect(PREVIEW_MODEL_ROWS.map(row => row.model).slice(0, 6)).toEqual(ALL_SIX);
-    expect(PREVIEW_REVIEWED_PROVIDER_REFS.indexOf(LUNA_REF)).toBe(6);
+    expect(PREVIEW_MODEL_ROWS.map(row => row.model).slice(0, 7)).toEqual([GLM, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA]);
+    expect(PREVIEW_REVIEWED_PROVIDER_REFS.indexOf(LUNA_REF)).toBe(7);
     expect(previewModelRowForRef(LUNA_REF)?.model).toBe(LUNA);
     expect(previewGateKeyOf(LUNA)).toBe("bedrock");
   });
@@ -440,7 +442,7 @@ describe("Amazon does not serve GPT-6 Luna to our account: no new settings versi
   it("check-version's condition 6 names a version that seats it, in a list or a seat, apart from Qwen's code", () => {
     const declaredModels = [GLM, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_NANOGPT];
     const seatable = (lineUp: typeof WITH_LUNA, seatRefs: readonly string[]) => settingsSeatableModels({ lineUp, seatRefs, declaredModels });
-    const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash"];
+    const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"];
     expect(settingsGateNotServedToUsCodes({ seatable: seatable(WITH_LUNA, SEATS) })).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
     expect(settingsGatePartnerServedCodes({ seatable: seatable(WITH_LUNA, SEATS) })).toEqual([]);
     expect(settingsGateNotServedToUsCodes({ seatable: seatable(WITH_NANOGPT_LUNA, ["preview:fixture-a", LUNA_REF]) }))

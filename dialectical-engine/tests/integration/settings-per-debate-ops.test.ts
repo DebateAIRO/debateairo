@@ -814,7 +814,7 @@ describe("cases 6, 7 and the S13 extra (side-by-side §13 \"The API re-checks at
 // =====================================================================================================================
 
 describe("case 4, condition 6, and the SA10 extra: the preview release (history v4, publish kit v2 with the plan's lineUp)", () => {
-  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash", MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
+  const GLM = "zai-org/GLM-5.3-Flash", DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017", MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
   const QWEN = "Qwen/Qwen3.8-Flash", HAIKU = "claude-haiku-5-5";
   const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
     operatorSha256: "c".repeat(64), observedAt: "2026-10-22T08:00:00.000Z" };
