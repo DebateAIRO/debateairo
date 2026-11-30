@@ -28,7 +28,8 @@ import { SocialStepUpStatusResponseSchema,type SocialStepUpStatusResponse,type C
 import { SocialLoginStatusResponseSchema, type SocialLoginStatusResponse, AuthProvidersResponseSchema, BeginSocialLoginResponseSchema, SocialSignupStatusResponseSchema, CompleteSocialSignupResponseSchema, SocialLinksResponseSchema, type AuthProvidersResponse, type SocialSignupStatusResponse, type CompleteSocialSignupRequest, type CompleteSocialSignupResponse, type SocialLinksResponse } from './social-auth.js';
 import {ConsumerRecoveryProofResponseSchema,RecoveryEnrollmentOptionsResponseSchema,OnboardingRequirementsResponseSchema,
  type ConsumerRecoveryProveRequest,type ConsumerRecoveryProofResponse,type RecoveryEnrollmentBeginRequest,type RecoveryEnrollmentCompleteRequest,type RecoveryEnrollmentOptionsResponse,type PendingOnboardingStatusRequest,type PendingOnboardingCompleteRequest,type RecoveryEvidenceStatusRequest,type RecoveryEvidenceCompleteRequest,type OnboardingRequirementsResponse} from './consumer-auth.js';
-import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse} from "./index.js";
+import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,EmailCodesResponseSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse,type EmailCodesResponse} from "./index.js";
+import {EmailSignInCodeSentResponseSchema,type EmailSignInCodeSentResponse} from "./consumer-auth.js";
 import type {ConsumerAuthenticationCredential} from "./consumer-auth.js";
 import type { StepUpAuthorizationRequest, StepUpResponse } from "./index.js";
 import type { AnswerLength, DepthMode, Scrutiny } from "./index.js";
@@ -447,6 +448,13 @@ export interface ContractClient {
   /** `turnstileToken`: the sign-in widget proof, required by the server only under TURNSTILE_LOGIN_REQUIRED. */
   beginLogin(email: string, password: string, turnstileToken?: string): Promise<LoginContinuationResponse>;
   completeLogin(challengeToken: string, code: string): Promise<AuthenticationResponse>;
+  /**
+   * After beginLogin offered `email_code`: emails a 6-digit code to the account's sign-in address and answers when it
+   * ends and when another may be asked for. A new code ends the one before.
+   */
+  sendEmailSignInCode(challengeToken: string): Promise<EmailSignInCodeSentResponse>;
+  /** The six digits the person typed (EMAIL_SIGN_IN_CODE_PATTERN); signs in as completeLogin does. */
+  completeEmailSignInCode(challengeToken: string, code: string): Promise<AuthenticationResponse>;
   logout(): Promise<void>;
   listSessions(): Promise<SessionList>;
   revokeSession(sessionId: string): Promise<void>;
@@ -478,6 +486,10 @@ export interface ContractClient {
    * beginPasskeyEnrollment({ step_up_grant }) without a second check. Refused (AUTH_CREDENTIALS_INVALID) once the window has passed.
    */
   passkeyGrantAfterSignIn():Promise<StepUpResponse>;
+  /** Settings → Security, "Never sign me in with an emailed code": the session alone switches emailed codes off. */
+  switchOffEmailCodes():Promise<EmailCodesResponse>;
+  /** Switches them back on with the single-use ENABLE_EMAIL_CODES grant of a passkey, or password and authenticator code, confirmation. */
+  switchOnEmailCodes(grant:string):Promise<EmailCodesResponse>;
   stepUp(password:string,code:string,authorization?:StepUpAuthorizationRequest):Promise<StepUpResponse>;
   requestDataExport(stepUpGrant: string, locale: string): Promise<DataExportStatus>;
   readDataExportStatus(): Promise<DataExportStatus>;
@@ -816,6 +828,8 @@ export function createContractClient(
       "/v1/auth/login", AuthenticationResponseSchema,
       { method: "POST", body: JSON.stringify({ challenge_token: challengeToken, code }) }
     ),
+    sendEmailSignInCode:(challengeToken:string)=>request('/v1/auth/login/email-code/send',EmailSignInCodeSentResponseSchema,{method:'POST',body:JSON.stringify({challenge_token:challengeToken})}),
+    completeEmailSignInCode:(challengeToken:string,code:string)=>request('/v1/auth/login/email-code/complete',AuthenticationResponseSchema,{method:'POST',body:JSON.stringify({challenge_token:challengeToken,code})}),
     async logout() {
       let response: Response;
       const headers = new Headers();
@@ -876,6 +890,8 @@ export function createContractClient(
     beginPasskeyStepUp:(authorization:StepUpAuthorizationRequest)=>request('/v1/auth/passkeys/step-up/options',PasskeyAuthenticationOptionsResponseSchema,{method:'POST',body:JSON.stringify({authorization})}),
     completePasskeyStepUp:(input:{challenge_handle:string;credential:ConsumerAuthenticationCredential})=>request('/v1/auth/passkeys/step-up/complete',StepUpResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     passkeyGrantAfterSignIn:()=>request('/v1/auth/passkeys/after-sign-in',StepUpResponseSchema,{method:'POST',body:'{}'}),
+    switchOffEmailCodes:()=>request('/v1/account/email-codes/off',EmailCodesResponseSchema,{method:'POST',body:'{}'}),
+    switchOnEmailCodes:(grant:string)=>request('/v1/account/email-codes/on',EmailCodesResponseSchema,{method:'POST',body:JSON.stringify({step_up_grant:grant})}),
     stepUp: (password: string, code: string, authorization?:StepUpAuthorizationRequest) => request(
       "/v1/auth/step-up", StepUpResponseSchema,
       { method: "POST", body: JSON.stringify({

@@ -66,6 +66,8 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "POST /v1/auth/passkeys/step-up/options": {...request(reference("BeginPasskeyStepUpRequestSchema")),...response(reference("PasskeyAuthenticationOptionsResponseSchema"))},
   "POST /v1/auth/passkeys/step-up/complete": {...request(reference("CompletePasskeyStepUpRequestSchema")),...response(reference("StepUpResponseSchema"))},
   "POST /v1/auth/passkeys/after-sign-in": {...request(reference("PasskeyAfterSignInRequestSchema")),...response(reference("StepUpResponseSchema"))},
+  "POST /v1/account/email-codes/off": {...request(reference("EmailCodesOffRequestSchema")),...response(reference("EmailCodesResponseSchema"))},
+  "POST /v1/account/email-codes/on": {...request(reference("EmailCodesOnRequestSchema")),...response(reference("EmailCodesResponseSchema"))},
   "GET /v1/account/auth-methods": response(reference("AuthMethodsResponseSchema")),
   "POST /v1/account/auth-methods/remove": {...request(reference("RemoveAuthMethodRequestSchema")),responses:{"204":{description:"Authentication method removed with a viable sign-in path retained"}}},
   "POST /v1/account/recovery-codes/regenerate": {...request(reference("RegenerateRecoveryCodesRequestSchema")),...response(reference("RecoveryCodesResponseSchema"))},
@@ -81,6 +83,8 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "POST /v1/auth/login": { ...request(variants("LoginBeginRequestSchema", "LoginCompleteRequestSchema")), responses: {
     "202": { description: "Second factor required", content: { "application/json": { schema: reference("LoginContinuationResponseSchema") } } },
     "200": { description: "Authenticated", content: { "application/json": { schema: reference("AuthenticationResponseSchema") } } } } },
+  "POST /v1/auth/login/email-code/send": {...request(reference("EmailSignInCodeSendRequestSchema")),...response(reference("EmailSignInCodeSentResponseSchema"))},
+  "POST /v1/auth/login/email-code/complete": {...request(reference("EmailSignInCodeCompleteRequestSchema")),...response(reference("AuthenticationResponseSchema"))},
   "POST /v1/auth/recovery/start": request(reference("RecoveryStartRequestSchema")),
   "POST /v1/auth/register": { ...request(reference("RegisterRequestSchema")), ...response(reference("RegistrationVerificationAckSchema"), "202") },
   "POST /v1/auth/resend-verification": { ...request(reference("ResendVerificationRequestSchema")), ...response(reference("ResendVerificationAckSchema"), "202") },

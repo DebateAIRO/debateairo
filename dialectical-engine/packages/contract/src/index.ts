@@ -1257,7 +1257,10 @@ export const StepUpAuthorizationRequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["LINK_PROVIDER", "UNLINK_PROVIDER"]), target_provider: z.enum(["google", "apple", "facebook", "x"]) }).strict(),
   z.object({ action: z.literal("CHANGE_EMAIL") }).strict(),
   z.object({ action: z.enum(["READ_PHONE_PROFILE", "CHANGE_PHONE_PROFILE", "CHANGE_RECOVERY_EMAIL", "ADD_PASSKEY", "ADD_TOTP", "REGENERATE_RECOVERY_CODES", "EXPORT_DATA"]) }).strict(),
-  z.object({ action: z.literal("WITHDRAW_SUBSCRIPTION") }).strict()
+  z.object({ action: z.literal("WITHDRAW_SUBSCRIPTION") }).strict(),
+  // Switching emailed sign-in codes back on: a passkey, or password and authenticator code (POST /v1/auth/passkeys/step-up/*
+  // or POST /v1/auth/step-up). A provider confirmation is refused for it.
+  z.object({ action: z.literal("ENABLE_EMAIL_CODES") }).strict()
 ]);
 export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
   z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.literal("REMOVE_AUTH_METHOD"), target_factor_id:z.uuid(), expires_at:z.iso.datetime() }).strict(),
@@ -1281,6 +1284,11 @@ export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
   z.object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     action: z.literal("WITHDRAW_SUBSCRIPTION"),
+    expires_at: z.iso.datetime()
+  }).strict(),
+  z.object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    action: z.literal("ENABLE_EMAIL_CODES"),
     expires_at: z.iso.datetime()
   }).strict()
 ]);
@@ -1328,7 +1336,15 @@ export const CompletePasskeyStepUpRequestSchema = z.object({ challenge_handle:z.
  * copies it to the person's other devices (the authenticator reported it backed up), false when it lives on this one
  * device only, and null for an authenticator app. Optional so an answer from a server that does not send it still parses.
  */
-export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider"])).max(3),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4) }).strict();
+/**
+ * Whether the account may sign in with an emailed code: "on", "off" (switched off in Settings), or "not_offered" (no
+ * password, no verified sign-in address, or an account that is or was staff). Switching off needs only the session;
+ * switching on needs a fresh ENABLE_EMAIL_CODES confirmation.
+ */
+export const EmailCodesStateSchema = z.enum(["on", "off", "not_offered"]);
+export type EmailCodesState = z.infer<typeof EmailCodesStateSchema>;
+/** `email_codes` (0200): optional, so an answer from a server that does not send it still parses. */
+export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider"])).max(3),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4),email_codes:EmailCodesStateSchema.optional() }).strict();
 export type AuthMethodsResponse = z.infer<typeof AuthMethodsResponseSchema>;
 export const RemoveAuthMethodRequestSchema = z.object({factor_id:z.uuid(),step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
 export const RegenerateRecoveryCodesRequestSchema = z.object({step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
@@ -1350,7 +1366,14 @@ export const PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS = 600 as const;
  * carried, since the session is not rotated. Every refusal, the window having passed included, is AUTH_CREDENTIALS_INVALID.
  */
 export const PasskeyAfterSignInRequestSchema = z.object({}).strict();
-export const consumerSecurityContractSchemas=Object.freeze({PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
+/** POST /v1/account/email-codes/off: an empty body; the signed-in session and its CSRF token are enough. Any code not yet used stops working. */
+export const EmailCodesOffRequestSchema = z.object({}).strict();
+/** POST /v1/account/email-codes/on: the single-use ENABLE_EMAIL_CODES grant of a fresh passkey, or password and authenticator code, confirmation. */
+export const EmailCodesOnRequestSchema = z.object({ step_up_grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
+/** The answer of both: the state after. */
+export const EmailCodesResponseSchema = z.object({ email_codes: EmailCodesStateSchema }).strict();
+export type EmailCodesResponse = z.infer<typeof EmailCodesResponseSchema>;
+export const consumerSecurityContractSchemas=Object.freeze({EmailCodesOffRequestSchema,EmailCodesOnRequestSchema,EmailCodesResponseSchema,PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
 
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
@@ -2158,6 +2181,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/passkeys/step-up/options",
     "POST /v1/auth/passkeys/step-up/complete",
     "POST /v1/auth/passkeys/after-sign-in",
+    "POST /v1/account/email-codes/off",
+    "POST /v1/account/email-codes/on",
     "GET /v1/account/auth-methods",
     "POST /v1/account/auth-methods/remove",
     "POST /v1/account/recovery-codes/regenerate",
@@ -2173,6 +2198,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/passkeys/login/options",
     "POST /v1/auth/passkeys/login/complete",
     "POST /v1/auth/login",
+    "POST /v1/auth/login/email-code/send",
+    "POST /v1/auth/login/email-code/complete",
     "POST /v1/auth/logout",
     "GET /v1/auth/sessions",
     "DELETE /v1/auth/sessions/{id}",
@@ -2315,7 +2342,7 @@ export const contractInventory = Object.freeze({
     LegalStatusResponseSchema, LegalAcceptRequestSchema, GeoAvailabilityResponseSchema, PublicAiProvidersResponseSchema,
     SensitiveDataConsentRequestSchema, SensitiveDataConsentStatusSchema,
     RunTargetedGrantActionSchema,
-    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
+    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
     DataExportRequestSchema, DataExportStatusSchema, DataExportDownloadRequestSchema,
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
