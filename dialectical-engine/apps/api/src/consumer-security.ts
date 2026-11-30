@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { generateAuthenticationOptions } from '@simplewebauthn/server';
-import { AuthMethodsResponseSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, type EmailCodesResponse, PasskeyAfterSignInRequestSchema, StepUpGrantResponseSchema, type StepUpGrantResponse, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingResponseSchema, type MfaRecoveryPendingResponse, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAuthenticationOptionsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, StepUpAuthorizationRequestSchema, type AuthMethodsResponse, type PasskeyAuthenticationOptionsResponse, type StepUpResponse } from '@debateai/contract';
+import { AuthMethodsResponseSchema, NewPasskeysResponseSchema, NewPasskeyDecisionRequestSchema, type NewPasskeysResponse, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, type EmailCodesResponse, PasskeyAfterSignInRequestSchema, StepUpGrantResponseSchema, type StepUpGrantResponse, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingResponseSchema, type MfaRecoveryPendingResponse, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAuthenticationOptionsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, StepUpAuthorizationRequestSchema, type AuthMethodsResponse, type PasskeyAuthenticationOptionsResponse, type StepUpResponse } from '@debateai/contract';
 import { generateRecoveryCodes, hashRecoveryCode, hashToken, type Argon2Executor } from '@debateai/crypto';
 import type { AuthSourceContext, PostgresConsumerSecurityRepository, PostgresEmailSignInRepository, ProfileSession } from '@debateai/db';
 import type { MfaPolicy, AuthPolicy } from '@debateai/register';
@@ -46,6 +46,14 @@ export interface ConsumerSecurityApplication {
     switchOffEmailCodes?(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<EmailCodesResponse>;
     /** Back on, spending the single-use ENABLE_EMAIL_CODES grant of a passkey, or password and authenticator code, confirmation. */
     switchOnEmailCodes?(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<EmailCodesResponse>;
+    /**
+     * A new passkey (0201): the account's new passkeys that this session did not add, and what it may do about them, for a
+     * notice on any page; "It was me", which trusts one from now; and "Remove it", which removes one and ends the sessions it
+     * let in. Each takes a step_up_grant where the actions say "after_confirmation".
+     */
+    newPasskeys?(session: AuthenticatedSession): Promise<NewPasskeysResponse>;
+    trustNewPasskey?(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void>;
+    removeNewPasskey?(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void>;
     removeAuthMethod(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void>;
     regenerateRecoveryCodes(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<{
         codes: readonly string[];
@@ -69,7 +77,21 @@ export class ConsumerSecurityService implements ConsumerSecurityApplication {
         this.rpId = u.hostname;
     }
     private async passwordPath(session: AuthenticatedSession) { const passwordHashSnapshot = await this.repository.readPasswordState(consumerSecuritySession(session)); return { admittedProviders:await this.sessions.socialBindings?.()??[],passwordHashSnapshot, passwordUsable: consumerPasswordUsable(passwordHashSnapshot, this.dependencies.authPolicy) }; }
-    async authMethods(session: AuthenticatedSession): Promise<AuthMethodsResponse> { const record = await this.repository.authMethods(consumerSecuritySession(session), await this.passwordPath(session)) as AuthMethodsResponse; return AuthMethodsResponseSchema.parse({ ...record, methods: record.methods.map(method => ({ ...method, created_at: new Date(method.created_at).toISOString(), last_used_at: method.last_used_at === null ? null : new Date(method.last_used_at).toISOString() })) }); }
+    async authMethods(session: AuthenticatedSession): Promise<AuthMethodsResponse> { const record = await this.repository.authMethods(consumerSecuritySession(session), await this.passwordPath(session)) as AuthMethodsResponse; return AuthMethodsResponseSchema.parse({ ...record, methods: record.methods.map(method => ({ ...method, created_at: new Date(method.created_at).toISOString(), last_used_at: method.last_used_at === null ? null : new Date(method.last_used_at).toISOString(), ...(method.trusted_from === undefined ? {} : { trusted_from: method.trusted_from === null ? null : new Date(method.trusted_from).toISOString() }) })) }); }
+    async newPasskeys(session: AuthenticatedSession): Promise<NewPasskeysResponse> {
+        const record = await this.repository.newPasskeys(consumerSecuritySession(session));
+        return NewPasskeysResponseSchema.parse({ ...record, passkeys: record.passkeys.map(passkey => ({ ...passkey, created_at: new Date(passkey.created_at).toISOString(), trusted_from: new Date(passkey.trusted_from).toISOString() })) });
+    }
+    async trustNewPasskey(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void> {
+        const p = parseConsumerSecurityInput(NewPasskeyDecisionRequestSchema, input);
+        await this.sessions.admit('NEW_PASSKEY_DECISION', session.userId, source);
+        await this.repository.trustNewPasskey(consumerSecuritySession(session), p.factor_id, p.step_up_grant === undefined ? null : hashToken('step-up-grant', p.step_up_grant), source);
+    }
+    async removeNewPasskey(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void> {
+        const p = parseConsumerSecurityInput(NewPasskeyDecisionRequestSchema, input);
+        await this.sessions.admit('NEW_PASSKEY_DECISION', session.userId, source);
+        await this.repository.removeNewPasskey(consumerSecuritySession(session), p.factor_id, p.step_up_grant === undefined ? null : hashToken('step-up-grant', p.step_up_grant), await this.passwordPath(session), source);
+    }
     /** Owner ruling 2026-10-09: any signed-in session sees an authenticator recovery that is waiting its 24 hours, and can cancel it. */
     async pendingMfaRecovery(session: AuthenticatedSession): Promise<MfaRecoveryPendingResponse> { const record = await this.repository.pendingMfaRecovery(consumerSecuritySession(session)); return MfaRecoveryPendingResponseSchema.parse({ pending: record === null ? null : { not_before: new Date(record.notBefore).toISOString(), started_at: new Date(record.waitingAt).toISOString() } }); }
     async cancelPendingMfaRecovery(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<{ status: 'cancelled' }> { parseConsumerSecurityInput(MfaRecoveryPendingCancelRequestSchema, input); if (await this.repository.cancelPendingMfaRecovery(consumerSecuritySession(session), source) !== 'CANCELLED') throw new AuthFlowError('MFA_ENROLLMENT_STATE_INVALID'); return { status: 'cancelled' }; }

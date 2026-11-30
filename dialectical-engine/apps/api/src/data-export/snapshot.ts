@@ -40,6 +40,9 @@ export const RAW_SECTIONS = [
   // Sign in with an emailed code (0200, identity.read_data_export_email_sign_in): the switch, and what signed each session in.
   // Never a code, its hash or its sealed mail: those live minutes and are erased, not kept.
   "email_code_setting", "sign_in_steps",
+  // A new passkey waits (0201, identity.read_data_export_new_passkeys): each passkey born new, the session that added it, from
+  // when it was trusted and whether someone said "It was me". Never a confirmation code or a permission.
+  "new_passkeys",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
 export type RawExportRows = Readonly<Record<RawSection, unknown>>;
@@ -175,6 +178,8 @@ export const KEEP_COLUMNS = {
   // 0200's reader: the switch as the account last set it (no row: never changed, so on), and per session its two sign-in steps.
   email_code_setting: ["enabled", "changed_at"],
   sign_in_steps: ["session_id", "first_step", "second_step", "passkey_id", "recorded_at"],
+  // 0201's reader, per passkey born new.
+  new_passkeys: ["passkey_id", "added_in_session", "created_at", "trusted_from", "vouched_at"],
 } as const;
 
 type RawRow = Record<string, unknown>;
@@ -659,6 +664,8 @@ export async function collectSnapshot(input: {
         // each session in, for the sessions made since that step (an older session has none).
         email_codes: simple("email_code_setting")[0] ?? null,
         sign_in_steps: simple("sign_in_steps"),
+        // 0201: each passkey born new (added after a sign-in with an emailed code), and from when it was trusted.
+        new_passkeys: simple("new_passkeys"),
       },
       consents: { legal_acceptances: legalAcceptances, sensitive_data_consents: simple("sensitive_data_consents") },
       debates: { debates: await collectDebates(raw, input.ownerView, claim.ownerRef),

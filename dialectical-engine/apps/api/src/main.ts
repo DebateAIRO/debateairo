@@ -1198,6 +1198,8 @@ const sessions = await boot.run("session-service", () => SessionService.create({
   sessionPolicy,
   socialProviderBindings:async()=>(await socialProviders.available()).map(p=>p.configuration),
   emailCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
+  // An emailed code that confirms an everyday action (0201): the same repository, and the same mail worker.
+  emailConfirmCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
   blindIndexKey
 }));
 const socialAuth = new SocialAuthService(socialRepository,socialProviders,sessions.consumerProducer(),{registration,security:new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),authPolicy,blindIndexKey});

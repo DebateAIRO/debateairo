@@ -69,8 +69,9 @@ export class SocialAuthService implements SocialAuthApplication {
     async begin(provider: SocialProvider, input: unknown, source: AuthSourceContext, session?: AuthenticatedSession) { return this.beginFlow(provider, input, source, session, false); }
     private async beginFlow(provider: SocialProvider, input: unknown, source: AuthSourceContext, session: AuthenticatedSession | undefined, stepUp: boolean) {
         const parsed = stepUp ? parseConsumerSecurityInput(BeginSocialStepUpRequestSchema, input) : session ? parseConsumerSecurityInput(BeginSocialLinkRequestSchema, input) : parseConsumerSecurityInput(BeginSocialLoginRequestSchema, input);
-        // Emailed sign-in codes are switched back on only with a passkey, or password and authenticator code, never with a provider.
-        if (stepUp && 'authorization' in parsed && (parsed.authorization as { action?: unknown }).action === 'ENABLE_EMAIL_CODES') throw new AuthFlowError('AUTH_INPUT_INVALID');
+        // Emailed sign-in codes are switched back on, and a new passkey is trusted early ("It was me"), only with a passkey, or
+        // password and authenticator code, never with a provider.
+        if (stepUp && 'authorization' in parsed && ['ENABLE_EMAIL_CODES', 'TRUST_PASSKEY'].includes(String((parsed.authorization as { action?: unknown }).action))) throw new AuthFlowError('AUTH_INPUT_INVALID');
         const admission = await this.sessions.admit('SOCIAL_BEGIN', session?.userId ?? 'discoverable', source), config = await this.configured(provider);
         const state = random(), flowCookie = random(), nonce = this.derived('nonce', state), verifier = this.derived('pkce', state);
         const authorization_url = socialAuthorizationUrl(config, state, nonce, verifier);

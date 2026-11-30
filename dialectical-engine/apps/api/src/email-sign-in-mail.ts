@@ -1,7 +1,7 @@
 import { decrypt, type AeadAad, type ReadableUserDekStore } from "@debateai/crypto";
 import type { EmailSignInMailClaim, PostgresEmailSignInMailRepository } from "@debateai/db";
 import { isSingleDeliverableRecipient, type ConsumerSecurityNoticeSender, type TemplatedMailChannel } from "./mail-channel.js";
-import { emailSignInCodeAad } from "./sessions.js";
+import { emailConfirmCodeAad, emailSignInCodeAad } from "./sessions.js";
 
 /** How often one mail is tried before it is given up, and how long a failed try waits. */
 const EMAIL_SIGN_IN_MAIL_TRIES = 3;
@@ -14,7 +14,8 @@ const addressAad = (userId: string, channelType: "email" | "recovery_email"): Ae
 
 /**
  * The mails of sign in with an emailed code (database step 0200): the code to the sign-in address, and the "new sign-in"
- * notice to every verified address after a sign-in finished with one. Woken right after a code is asked for or a sign-in
+ * notice to every verified address after a sign-in finished with one; and (0201) the code that confirms an everyday action,
+ * to the sign-in address too. Woken right after a code is asked for or a sign-in
  * is finished, so the code goes out at once; the API's timer catches whatever a wake-up missed. Each mail is leased in
  * the database, opened with the account's own key, sent, and settled; the database erases the sealed code once it is
  * sent, given up, or no longer usable. The code is never logged.
@@ -68,13 +69,14 @@ export class EmailSignInMailWorker {
           happenedAt: new Date(claim.happenedAt), display: { locale: claim.mailLocale, timeZone: null } });
         return;
       }
-      // The code goes to the sign-in address only, which the database checked when it leased the mail.
-      if (claim.kind !== "CODE" || claim.channelType !== "email" || claim.payload === null || claim.codeId === null) throw new Error("MAIL_INPUT_INVALID");
-      plain = decrypt(key, claim.payload, emailSignInCodeAad(claim.userId, claim.codeId));
+      // A code goes to the sign-in address only, which the database checked when it leased the mail.
+      if ((claim.kind !== "CODE" && claim.kind !== "CONFIRM_CODE") || claim.channelType !== "email" || claim.payload === null || claim.codeId === null) throw new Error("MAIL_INPUT_INVALID");
+      const confirm = claim.kind === "CONFIRM_CODE";
+      plain = decrypt(key, claim.payload, confirm ? emailConfirmCodeAad(claim.userId, claim.codeId) : emailSignInCodeAad(claim.userId, claim.codeId));
       const payload: unknown = JSON.parse(plain.toString("utf8"));
       const code = typeof payload === "object" && payload !== null && Object.keys(payload).length === 1 ? (payload as { code?: unknown }).code : undefined;
       if (typeof code !== "string" || !/^\d{6}$/u.test(code)) throw new Error("MAIL_INPUT_INVALID");
-      await this.dependencies.codeSender.sendTemplated({ to: recipient, templateId: "SIGN_IN_CODE", locale: claim.mailLocale, params: { code }, messageId: claim.mailId });
+      await this.dependencies.codeSender.sendTemplated({ to: recipient, templateId: confirm ? "CONFIRM_CODE" : "SIGN_IN_CODE", locale: claim.mailLocale, params: { code }, messageId: claim.mailId });
     } finally {
       plain?.fill(0);
       address?.fill(0);

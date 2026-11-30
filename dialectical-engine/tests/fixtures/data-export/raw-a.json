@@ -451,5 +451,6 @@
   "dig_attempts": [],
   "report_mail_wishes": [],
   "email_code_setting": [],
-  "sign_in_steps": []
+  "sign_in_steps": [],
+  "new_passkeys": []
 }
