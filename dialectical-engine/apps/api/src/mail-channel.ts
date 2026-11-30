@@ -450,7 +450,8 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND: "moderation-notice", PUBLIC_FLAG_ANSWER_NO_BREACH: "moderation-notice", PUBLIC_FLAG_ANSWER_ACTED: "moderation-notice",
   OUTBOUND_MAIL_SHARE: "owner-limit-alert", OUTBOUND_MAIL_SIGN_UP_STOPPED: "owner-limit-alert", OUTBOUND_MAIL_ALL_STOPPED: "owner-limit-alert",
   REPORT_READY: "report-mail",
-  SIGN_IN_CODE: "sign-in-code"
+  SIGN_IN_CODE: "sign-in-code",
+  CONFIRM_CODE: "confirm-code"
 });
 
 export class TemplatedMailSender implements TemplatedMailChannel {

@@ -24,7 +24,8 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "PUBLIC_FLAG_ANSWER_RECEIPT", "PUBLIC_FLAG_ANSWER_AUTO_HIDDEN", "PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND", "PUBLIC_FLAG_ANSWER_NO_BREACH", "PUBLIC_FLAG_ANSWER_ACTED",
   "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED",
   "REPORT_READY",
-  "SIGN_IN_CODE"
+  "SIGN_IN_CODE",
+  "CONFIRM_CODE"
 ] as const);
 
 export type MailTemplateId = (typeof MAIL_TEMPLATE_IDS)[number];
@@ -467,6 +468,13 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   SIGN_IN_CODE: define({
     catalogue: "mail", subject: "mail.signInCode.subject",
     paragraphs: ["mail.signInCode.intro", "mail.signInCode.code", "mail.signInCode.validity", "mail.signInCode.notYou", "mail.signInCode.stop"],
+    params: { code: "text" }
+  }),
+  // An emailed code that confirms an everyday action (0201): the six digits, to the sign-in address only, never in the
+  // subject. It says "confirm what you are doing", never "sign in": the person is already signed in.
+  CONFIRM_CODE: define({
+    catalogue: "mail", subject: "mail.confirmCode.subject",
+    paragraphs: ["mail.confirmCode.intro", "mail.confirmCode.code", "mail.confirmCode.validity", "mail.confirmCode.notYou"],
     params: { code: "text" }
   }),
   DATA_EXPORT: define({
