@@ -38,6 +38,9 @@ tests/integration/passkey-after-sign-in-0199.test.ts
 # 0200: sign in with an emailed code: the refusals, the right code's session marked EMAIL_CODE and its notices, the five tries, the
 # three limits, the sign-in's moving end, the Settings switch and its confirmation, and what signed each session in.
 tests/integration/emailed-sign-in-code-0200.test.ts
+# 0201: a new passkey waits: added after an emailed-code sign-in it confirms only the everyday actions for 7 days, refused for each
+# serious action with its own code and date; the honest paths trusted at once; "It was me", "Remove it", the emailed confirmation code.
+tests/integration/new-passkey-wait-0201.test.ts
 tests/integration/p2-auth-risk-database.test.ts
 tests/integration/p2-passkey-storage.test.ts
 tests/integration/social-auth-journey.test.ts
