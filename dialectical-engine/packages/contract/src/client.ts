@@ -473,6 +473,11 @@ export interface ContractClient {
   regenerateRecoveryCodes(grant:string):Promise<{codes:string[]}>;
   beginPasskeyStepUp(authorization:StepUpAuthorizationRequest):Promise<PasskeyAuthenticationOptionsResponse>;
   completePasskeyStepUp(input:{challenge_handle:string;credential:ConsumerAuthenticationCredential}):Promise<StepUpResponse>;
+  /**
+   * Within PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS of the session's last full sign-in, a single-use ADD_PASSKEY grant for
+   * beginPasskeyEnrollment({ step_up_grant }) without a second check. Refused (AUTH_CREDENTIALS_INVALID) once the window has passed.
+   */
+  passkeyGrantAfterSignIn():Promise<StepUpResponse>;
   stepUp(password:string,code:string,authorization?:StepUpAuthorizationRequest):Promise<StepUpResponse>;
   requestDataExport(stepUpGrant: string, locale: string): Promise<DataExportStatus>;
   readDataExportStatus(): Promise<DataExportStatus>;
@@ -870,6 +875,7 @@ export function createContractClient(
     regenerateRecoveryCodes:(grant:string)=>request('/v1/account/recovery-codes/regenerate',RecoveryCodesResponseSchema,{method:'POST',body:JSON.stringify({step_up_grant:grant})}),
     beginPasskeyStepUp:(authorization:StepUpAuthorizationRequest)=>request('/v1/auth/passkeys/step-up/options',PasskeyAuthenticationOptionsResponseSchema,{method:'POST',body:JSON.stringify({authorization})}),
     completePasskeyStepUp:(input:{challenge_handle:string;credential:ConsumerAuthenticationCredential})=>request('/v1/auth/passkeys/step-up/complete',StepUpResponseSchema,{method:'POST',body:JSON.stringify(input)}),
+    passkeyGrantAfterSignIn:()=>request('/v1/auth/passkeys/after-sign-in',StepUpResponseSchema,{method:'POST',body:'{}'}),
     stepUp: (password: string, code: string, authorization?:StepUpAuthorizationRequest) => request(
       "/v1/auth/step-up", StepUpResponseSchema,
       { method: "POST", body: JSON.stringify({
