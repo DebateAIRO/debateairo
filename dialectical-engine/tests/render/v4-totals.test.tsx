@@ -8,7 +8,8 @@ import {
   InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type PublicRunCalls, type RunCalls, type RunTotals
 } from "../../packages/contract/src/index.js";
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
-import { V4Totals, totalsParts } from "../../apps/ui/components/v4/V4Totals.js";
+import { V4Totals } from "../../apps/ui/components/v4/V4Totals.js";
+import { totalsParts } from "../../apps/ui/lib/v4/runTotals.js";
 import { callsWithoutWeb } from "../../apps/ui/lib/v4/runCalls.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4Romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };

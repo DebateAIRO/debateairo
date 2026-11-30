@@ -1128,6 +1128,7 @@ apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
+apps/ui/lib/v4/runTotals.ts
 apps/ui/lib/v4/savedQuestion.ts
 apps/ui/lib/v4/siteVersion.ts
 apps/ui/lib/v4/sourceCodes.ts

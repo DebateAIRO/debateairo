@@ -90,7 +90,21 @@ describe("the report by email: the sweep", () => {
     const makePdf = vi.fn(async () => PDF);
     await sweepOf({ repository, makePdf }).reconciler.reconcile();
     expect(makePdf).toHaveBeenCalledWith({ question: REPORT.question, version: VERSION, free: false, questionTag: "en", interfaceLocale: "ro",
-      now: new Date("2026-11-29T12:00:00.000Z") });
+      now: new Date("2026-11-29T12:00:00.000Z"), totals: null });
+  });
+
+  it("hands the PDF maker the totals counted with the report, so the mailed file carries them as they stand", async () => {
+    const totals = { ais: 5, calls: 198, searches: 16, pages: 47, digs: 3 };
+    const { repository } = repositoryOf();
+    const makePdf = vi.fn(async () => PDF);
+    await sweepOf({ repository, makePdf, report: { ...REPORT, totals } }).reconciler.reconcile();
+    expect(makePdf).toHaveBeenCalledWith(expect.objectContaining({ totals }));
+    // A report read whose totals could not be counted still mails its file, without the line.
+    const second = repositoryOf();
+    const without = vi.fn(async () => PDF);
+    await sweepOf({ repository: second.repository, makePdf: without, report: { ...REPORT, totals: null } }).reconciler.reconcile();
+    expect(without).toHaveBeenCalledWith(expect.objectContaining({ totals: null }));
+    expect(second.completed).toEqual(["SENT"]);
   });
 
   it("where the PDF cannot be made in the debate's language, the mail carries the link alone and says so in one sentence", async () => {
@@ -201,6 +215,13 @@ describe("the report by email: the PDF from the website's report worker", () => 
     expect(pdf.kind === "PDF" ? [pdf.filename, pdf.bytes.toString("latin1")] : null).toEqual(["debate-x-2026-11-29.pdf", "%PDF-x"]);
     expect(workers[0]!.posted).toEqual([{ id: 0, kind: "mail-investigation", input: { ...input, now: "2026-11-29T12:00:00.000Z" } }]);
     expect(workers[0]!.terminated).toBe(1);
+  });
+
+  it("posts the totals with the rest, as plain counts", async () => {
+    const totals = { ais: 5, calls: 198, searches: 16, pages: 47, digs: 3 };
+    const { make, workers } = makerOf((worker) => worker.emit("message", { id: 0, ok: true, bytes: new Uint8Array(Buffer.from("%PDF-x")), filename: "debate-x-2026-11-29.pdf" }));
+    await make({ ...input, totals });
+    expect(workers[0]!.posted).toEqual([{ id: 0, kind: "mail-investigation", input: { ...input, totals, now: "2026-11-29T12:00:00.000Z" } }]);
   });
 
   it("answers UNSUPPORTED for a language the report cannot print", async () => {

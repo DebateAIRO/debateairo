@@ -261,4 +261,11 @@ describe("the totals of a debate and its digs", () => {
       .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
     expect(await inAccountRequest(ben.token, () => serve.readRunCallsProjection(ana.runId, { ownerRef: ben.ownerRef, legacyAskerId: null }))).toBeNull();
   });
+
+  it("is read outside any request on the API's system login, as the report mail sweep reads it for the owner", async () => {
+    // Outside a request the request pool sends its statements to its system target (the cross-account marker's login).
+    expect(await readRunTotals(runtime, ana.runId)).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+    expect((await new ServeRepository(runtime).readRunCallsProjection(ana.runId, { ownerRef: ana.ownerRef, legacyAskerId: null }))?.totals)
+      .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+  });
 });
