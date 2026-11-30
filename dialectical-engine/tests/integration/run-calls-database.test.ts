@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { migrate, readRunCallRows } from "@debateai/db";
+import { migrate } from "@debateai/db";
 import { GraphRepository } from "@debateai/graph";
-import { ServeRepository } from "@debateai/serve";
+import { ServeRepository, readRunCallRows } from "@debateai/serve";
 import { createLegacyStoryRun } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
- * How many AI calls a debate's paths made, read from a real database (packages/db run-calls.ts, packages/serve
+ * How many AI calls a debate's paths made, read from a real database (packages/serve run-call-rows.ts and
  * run-calls.ts): one row per model-call try whatever entries its attempt has, a check filed under the path of the root
  * above its point, a root moved to a later copy still on its path, and nothing for another account's debate.
  * Integration suites are skipped by the CI gate: run this file by hand, alone.

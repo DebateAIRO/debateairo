@@ -114,6 +114,7 @@ export * from "./dig-suggestions.js";
 export * from "./path-rewrites.js";
 // How many AI calls a debate's paths made, and what for (counts only).
 export * from "./run-calls.js";
+export * from "./run-call-rows.js";
 import { readRunCalls } from "./run-calls.js";
 // V4 start step, Task 57: a path debate's paths and each path's progress, read from the stored paths, roots, outcomes and marks.
 export * from "./branches.js";

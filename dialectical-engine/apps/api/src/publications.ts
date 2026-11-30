@@ -21,7 +21,7 @@ import {
   type PurposeLines
 } from "@debateai/contract";
 import { PublicRunCallsSchema, type PublicRunCalls } from "@debateai/contract";
-import { runCallsOf } from "@debateai/serve";
+import { readRunCallRows, runCallsOf } from "@debateai/serve";
 import {
   hashToken,
   PublicationCipher,
@@ -351,7 +351,7 @@ async function readPublishableCalls(
   input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
 ): Promise<PublicRunCalls | null> {
   try {
-    const rows = await repository.readRunCallRows(input.runId, input.owner.userId, input.owner.ownerRef);
+    const rows = await repository.readOwnRun(input.runId, input.owner.userId, input.owner.ownerRef, (executor) => readRunCallRows(executor, input.runId));
     if (rows === null) return null;
     const calls = runCallsOf({ runRef: input.runId, tries: rows.tries, pathOfNode: (nodeId) => rows.rootPlaceOf.get(nodeId) ?? null });
     return calls.paths.length === 0 ? null : PublicRunCallsSchema.parse({ paths: calls.paths });

@@ -1,6 +1,6 @@
 import { CALL_KINDS, RUN_CALLS_LIMITS, RunCallsSchema, type CallCount, type CallKind, type RunCalls } from "@debateai/contract";
 import { STRUCTURE_REPAIR_CALL_SITE_PREFIX, firstCheckerKeyOfBackup } from "@debateai/kernel";
-import { readRunCallRows } from "@debateai/db";
+import { readRunCallRows } from "./run-call-rows.js";
 import type { Pool } from "pg";
 import { seatBaseCallSiteKey } from "./synthesis.js";
 
@@ -63,41 +63,35 @@ export function callPlaceOf(key: string, pathOfNode: (nodeId: string) => number 
   const site = callSiteOfTry(key);
   const parts = site.split(":");
   const at = (kind: CallKind, pathAt: number | null): CallPlace => Object.freeze({ kind, pathAt, site });
-  switch (parts[0]) {
-    case "WEB":
-      if (parts[1] === "plan") return at("WEB", placeOfNumber(parts[2]));
-      return at("WEB", parts[1] === "read1" || parts[1] === "pick" || parts[1] === "read-top" || parts[1] === "prepick"
-        ? placeOfIndex(parts[2]) : null);
-    case "JUDGE": {
-      if (parts[1] === "review") {
-        const node = parts[parts.length - 1] ?? "";
-        return at("CHECKING", NODE_ID.test(node) ? pathOfNode(node.toLowerCase()) : null);
-      }
-      return at("ARGUING", arguedPlace(site));
-    }
-    case "PANEL": {
-      // `PANEL:root` grades root 0; `PANEL:path:<b1…|root0…>:r<n>:<grader>` a path's round; else `PANEL:<graded call site>:<grader>`.
-      if (parts[1] === "root") return at("SCORING", 0);
-      if (parts[1] === "path") {
-        const ref = parts[2] ?? "";
-        const branch = /^b(\d)$/u.exec(ref);
-        const root = /^root(\d+)$/u.exec(ref);
-        return at("SCORING", branch !== null ? placeOfNumber(branch[1]) : root !== null ? placeOfIndex(root[1]) : null);
-      }
-      return at("SCORING", arguedPlace(site.slice("PANEL:".length)));
-    }
-    case "PATH_OUTCOME":
-      return at("SUMMING", placeOfNumber(parts[2]));
-    case "PATH_REWRITE":
-      return at("SUMMING", parts[1] === "SUGGEST" ? placeOfNumber(parts[2]) : null);
-    case "COMPOSER":
-    case "POST_COMPOSE_R9":
-      return at("ANSWER", null);
-    case "STORY":
-      return at("STORY", null);
-    default:
-      return parts[0]?.startsWith("POST_COMPOSE") === true ? at("ANSWER", null) : at("OTHER", null);
+  const family = parts[0] ?? "";
+  if (family === "WEB") {
+    if (parts[1] === "plan") return at("WEB", placeOfNumber(parts[2]));
+    return at("WEB", parts[1] === "read1" || parts[1] === "pick" || parts[1] === "read-top" || parts[1] === "prepick"
+      ? placeOfIndex(parts[2]) : null);
   }
+  if (family === "JUDGE") {
+    if (parts[1] === "review") {
+      const node = parts[parts.length - 1] ?? "";
+      return at("CHECKING", NODE_ID.test(node) ? pathOfNode(node.toLowerCase()) : null);
+    }
+    return at("ARGUING", arguedPlace(site));
+  }
+  if (family === "PANEL") {
+    // `PANEL:root` grades root 0; `PANEL:path:<b1…|root0…>:r<n>:<grader>` a path's round; else `PANEL:<graded call site>:<grader>`.
+    if (parts[1] === "root") return at("SCORING", 0);
+    if (parts[1] === "path") {
+      const ref = parts[2] ?? "";
+      const branch = /^b(\d)$/u.exec(ref);
+      const root = /^root(\d+)$/u.exec(ref);
+      return at("SCORING", branch !== null ? placeOfNumber(branch[1]) : root !== null ? placeOfIndex(root[1]) : null);
+    }
+    return at("SCORING", arguedPlace(site.slice("PANEL:".length)));
+  }
+  if (family === "PATH_OUTCOME") return at("SUMMING", placeOfNumber(parts[2]));
+  if (family === "PATH_REWRITE") return at("SUMMING", parts[1] === "SUGGEST" ? placeOfNumber(parts[2]) : null);
+  if (family === "COMPOSER" || family.startsWith("POST_COMPOSE")) return at("ANSWER", null);
+  if (family === "STORY") return at("STORY", null);
+  return at("OTHER", null);
 }
 
 /** One try as the ledger keeps it: its call site, in the order the tries were made. */

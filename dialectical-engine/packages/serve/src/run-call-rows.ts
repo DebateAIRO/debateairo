@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 /**
- * What the count of a debate's AI calls reads (packages/serve run-calls.ts): each model-call try's call site, oldest
+ * What the count of a debate's AI calls reads (./run-calls.ts): each model-call try's call site, oldest
  * first, and each node's root place. Ids and call sites only: no content, no price, no model. The caller has checked
  * that the run is the reader's (`core.run_is_owned_by`). A try is one ledger attempt of a model call; an entry the
  * evaluator keeps for itself is not the debate's. A node's place is that of the root above it, through the map's roots

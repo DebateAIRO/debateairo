@@ -1,4 +1,3 @@
-import { readRunCallRows, type RunCallRows } from "./run-calls.js";
 import type { Pool, PoolClient } from "pg";
 import {
   type AuditContextHasher,
@@ -461,8 +460,11 @@ export class PostgresPublicationRepository {
    * snapshot, so the public page shows the debate at that level. A level, not private content, read like the language tag above:
    * no content lease. Null for a run that is not theirs or was asked without one; the caller checks the value.
    */
-  /** What the count of the active user's own debate's AI calls reads (./run-calls.ts), for the public snapshot; null for another's. */
-  async readRunCallRows(runId: string, userId: string, ownerRef: string): Promise<RunCallRows | null> {
+  /**
+   * For the public snapshot: hands this pool to `read` only when the active user owns the run (the count of its AI calls,
+   * packages/serve run-call-rows.ts); null for another's run.
+   */
+  async readOwnRun<T>(runId: string, userId: string, ownerRef: string, read: (executor: Pick<Pool, "query">) => Promise<T>): Promise<T | null> {
     const owned = await this.pool.query(`
       SELECT 1
       FROM core.run AS run
@@ -472,7 +474,7 @@ export class PostgresPublicationRepository {
       WHERE run.run_id=$1
         AND core.run_is_owned_by($1,$3,NULL)
     `, [runId, userId, ownerRef]);
-    return owned.rows.length === 0 ? null : readRunCallRows(this.pool, runId);
+    return owned.rows.length === 0 ? null : read(this.pool);
   }
 
   async readRunReadingLevel(runId: string, userId: string, ownerRef: string): Promise<string | null> {
