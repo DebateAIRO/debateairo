@@ -12,10 +12,11 @@
  * number for every vendor quoted in dollars per million tokens, and because an
  * integer sum is exact at any length. A float would drift, and a drifting
  * ceiling is not a ceiling. `x_cost_usd`, the OpenAI-compatible extension some
- * vendors return, IS a float: it is deliberately not the charge here. It stays
- * on the raw artifact's metadata for reconciliation, and the charge is the one
- * V-28 rules — vendor-reported TOKENS times the price configured with the
- * target.
+ * relays return, is never the charge. The list-price figure is vendor-reported
+ * TOKENS times the price configured with the target; a settled charge
+ * (`settledChargeForUsage`) is the vendor's own cost figure for the call when
+ * the target names where its reply carries one, read from its decimal text into
+ * whole micro-units and never above the list-price figure.
  *
  * Every division rounds UP. A rounding error can then only ever make the run
  * stop EARLIER than the truth, never later, which is the direction a spending
@@ -143,7 +144,16 @@ export interface ProviderTargetPrice {
    * whole prompt reaches. Absent: every prompt token at `inputMicrosPerMillionTokens`, as before (DeepInfra).
    */
   readonly vendorPrices?: ProviderVendorPrices;
+  /**
+   * The member of the reply's `usage` block in which the vendor states what it billed for the call, in US dollars
+   * (DeepInfra: `estimated_cost`, NanoGPT: `cost`). Present: a settled charge is that figure, never above the
+   * list-price figure (`settledChargeForUsage`). Absent: the list-price figure. Admission and reservations ignore it.
+   */
+  readonly reportedCostMember?: ReportedCostMember;
 }
+
+/** Where a vendor's reply states the call's own cost. */
+export type ReportedCostMember = "estimated_cost" | "cost";
 
 /** The cache prices of one prompt-size step, in micro-units per million tokens. */
 export interface ProviderCachePrices {
@@ -285,6 +295,89 @@ export function chargeMicrosForUsage(
     + ceilDivToMicros(hour, step.cacheWriteOneHourMicrosPerMillionTokens)
     + ceilDivToMicros(read, step.cacheReadMicrosPerMillionTokens)
     + ceilDivToMicros(completionTokens, step.outputMicrosPerMillionTokens);
+}
+
+/**
+ * Where a settled charge came from:
+ *  · VENDOR_FIGURE: the vendor's own cost figure for the call.
+ *  · VENDOR_PRICES: the vendor's own price steps over its token counts (a vendor that states no cost but bills its
+ *    cache apart, `vendorPrices`).
+ *  · LIST_PRICE: the target's list prices; the vendor states no cost.
+ *  · LIST_FALLBACK: the vendor should have stated a cost and the figure could not be used (`fallback` says why), so
+ *    the call is charged at its list price.
+ */
+export type ChargeBasis = "VENDOR_FIGURE" | "VENDOR_PRICES" | "LIST_PRICE" | "LIST_FALLBACK";
+
+/** Why a vendor's cost figure was not used. */
+export type VendorFigureFallback = "MISSING" | "UNREADABLE" | "ZERO" | "NEGATIVE" | "ABOVE_LIST" | "USAGE_MALFORMED";
+
+export interface SettledCharge {
+  /** What the call is charged, in micro-units. Never above `listMicros`. */
+  readonly chargeMicros: number;
+  /** `chargeMicrosForUsage` of the same call: the list-price figure. */
+  readonly listMicros: number;
+  readonly basis: ChargeBasis;
+  readonly fallback?: VendorFigureFallback;
+}
+
+/** Longest decimal text read as a cost figure; a real one is about a dozen characters. */
+const VENDOR_FIGURE_MAX_CHARS = 48;
+const VENDOR_FIGURE_TEXT = /^(-?)(\d{1,24})(?:\.(\d{1,30}))?(?:[eE]([-+]?\d{1,3}))?$/u;
+/** A figure whose decimal scale is further out than this is no plausible cost of one call. */
+const VENDOR_FIGURE_SHIFT_MAX = 64;
+
+/**
+ * A cost figure in US dollars (a JSON number, or the decimal text DeepInfra sends) as whole micro-units, rounded UP.
+ * The text is read digit by digit, so `0.000123` is exactly 123 micro-units and no float rounding is involved.
+ */
+export function vendorFigureMicros(value: unknown): number | Exclude<VendorFigureFallback, "ABOVE_LIST" | "USAGE_MALFORMED"> {
+  if (value === undefined || value === null) return "MISSING";
+  let text: string;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return "UNREADABLE";
+    text = String(value);
+  } else if (typeof value === "string") {
+    text = value.trim();
+  } else {
+    return "UNREADABLE";
+  }
+  if (text.length === 0 || text.length > VENDOR_FIGURE_MAX_CHARS) return "UNREADABLE";
+  const match = VENDOR_FIGURE_TEXT.exec(text);
+  if (match === null) return "UNREADABLE";
+  const [, sign, whole, fraction = "", exponent = "0"] = match;
+  const digits = BigInt(`${whole}${fraction}`);
+  if (digits === 0n) return "ZERO";
+  if (sign === "-") return "NEGATIVE";
+  // value = digits x 10^(exponent - fraction digits) dollars, so micro-units = digits x 10^(that + 6).
+  const shift = Number(exponent) - fraction.length + 6;
+  if (Math.abs(shift) > VENDOR_FIGURE_SHIFT_MAX) return "UNREADABLE";
+  const micros = shift >= 0
+    ? digits * 10n ** BigInt(shift)
+    : (digits + 10n ** BigInt(-shift) - 1n) / 10n ** BigInt(-shift);
+  return micros > BigInt(Number.MAX_SAFE_INTEGER) ? "UNREADABLE" : Number(micros);
+}
+
+/**
+ * What one completed call is charged: the vendor's own cost figure when the target names where the reply states it
+ * (`reportedCostMember`) and that figure is a positive amount no larger than the list-price figure; otherwise the
+ * list-price figure (`chargeMicrosForUsage`), marked LIST_FALLBACK with the reason when a figure was expected. A
+ * reply whose usage block carries a count that cannot be read is charged at the list-price figure too: nothing in a
+ * block whose numbers are wrong is taken as the bill. `rawUsage` is the usage block exactly as the vendor sent it.
+ */
+export function settledChargeForUsage(price: ProviderTargetPrice, usage: ReportedUsage, rawUsage: unknown): SettledCharge {
+  const listMicros = chargeMicrosForUsage(price, usage);
+  const member = price.reportedCostMember;
+  if (member === undefined) {
+    return Object.freeze({ chargeMicros: listMicros, listMicros,
+      basis: price.vendorPrices === undefined ? "LIST_PRICE" as const : "VENDOR_PRICES" as const });
+  }
+  const fallback = (reason: VendorFigureFallback): SettledCharge =>
+    Object.freeze({ chargeMicros: listMicros, listMicros, basis: "LIST_FALLBACK" as const, fallback: reason });
+  if (readUsageCounters(rawUsage).malformed) return fallback("USAGE_MALFORMED");
+  const figure = vendorFigureMicros((rawUsage as Readonly<Record<string, unknown>>)[member]);
+  if (typeof figure !== "number") return fallback(figure);
+  if (figure > listMicros) return fallback("ABOVE_LIST");
+  return Object.freeze({ chargeMicros: figure, listMicros, basis: "VENDOR_FIGURE" as const });
 }
 
 /**

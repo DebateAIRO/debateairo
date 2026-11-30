@@ -382,25 +382,27 @@ describe("the carry-on line (wait-f16, Task 57b)", () => {
     });
     await mountMap(1600, runId);
     expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.DIGS"]);
-    expect(runReads.calls).toBe(0);
-    await advance(59_000);
-    expect(runReads.calls).toBe(0);
-    await advance(1_100);
+    // The one read for the finished run's share of the month (it is SETTLED, so it is not asked again for that).
     await settle();
     expect(runReads.calls).toBe(1);
+    await advance(59_000);
+    expect(runReads.calls).toBe(1);
+    await advance(1_100);
+    await settle();
+    expect(runReads.calls).toBe(2);
     part = "REPORT";
     await advance(60_000);
     await settle();
-    expect(runReads.calls).toBe(2);
+    expect(runReads.calls).toBe(3);
     expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.REPORT"]);
     part = null;
     await advance(60_000);
     await settle();
-    expect(runReads.calls).toBe(3);
+    expect(runReads.calls).toBe(4);
     expect(page().querySelector(".m4CarryOn")).toBeNull();
     await advance(180_000);
     await settle();
-    expect(runReads.calls).toBe(3);
+    expect(runReads.calls).toBe(4);
   });
 });
 
