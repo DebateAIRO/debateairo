@@ -6,6 +6,7 @@ import { LandingMethod } from "./LandingMethod";
 import { LandingMotion } from "./LandingMotion";
 import { LandingPricing, PLANS_ID, type LandingPlanCards } from "./LandingPricing";
 import { LandingAiNote, LandingSample } from "./LandingSample";
+import { LandingTwice } from "./LandingTwice";
 import { SiteFooter } from "@/components/SiteFooter";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import type { PricedTax } from "@/lib/billing/format";
@@ -14,7 +15,7 @@ import "@/app/design/screens/landing.css";
 
 /*
  * The signed-out home page (build/landing): its own top bar, the hero with the map that builds itself, the band that
- * says the content is AI-made and the site is in Beta, the method, the plans, the closing section with the five most
+ * says the content is AI-made and the site is in Beta, the method, one question asked on Free and on a paid plan, the plans, the closing section with the five most
  * upvoted public debates, the AI disclosure and the full footer. The page draws its own chrome (data-own-chrome: the
  * app's bar and one-line footer step back). Its classes are the design's, scoped under its root `.de`
  * (app/design/screens/landing.css). "boot" keeps the hero's finished map and headline out of sight until the motion
@@ -49,6 +50,7 @@ export function LandingPage({
       <LandingHero catalog={catalog} locale={locale} />
       <LandingNotice catalog={catalog} />
       <LandingMethod catalog={catalog} />
+      <LandingTwice catalog={catalog} locale={locale} plansHref={`#${PLANS_ID}`} billingOn={billingOn} />
       <LandingPricing
         catalog={catalog} lowestPaidPrice={lowestPaidPrice} tax={tax} billingOn={billingOn} testModeNote={testModeNote} plans={plans}
       />

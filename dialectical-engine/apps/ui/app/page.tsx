@@ -124,10 +124,14 @@ async function landingTop(headerStore: Headers): Promise<ReturnType<typeof topDe
   }
 }
 
-/** The landing's words: home and chrome, the map's own words (v4) its hero shows, and the plans section's (billing). */
+/**
+ * The landing's words: home and chrome, the map's own words (v4) its hero shows and the question asked twice borrows
+ * ("How sure:", a point's two basis lines), and the plans section's and that question's own (billing).
+ */
 const LANDING_KEYS: readonly string[] = [
   "v4.trust.", "v4.map.col", "v4.map.openKind.", "v4.map.starHint", "v4.map.legendStar", "v4.ground.open", "v4.paths.",
-  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "billing.pricing."
+  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "v4.panel.confidence", "v4.web.ownKnowledge", "v4.web.sureBasis",
+  "billing.pricing.", "billing.twice."
 ];
 const landingCatalog = (catalog: MessageCatalog, ...more: MessageCatalog[]): MessageCatalog => Object.freeze({
   ...Object.assign({}, ...more.map((words) => pickMessages(words, (key) => LANDING_KEYS.some((prefix) => key.startsWith(prefix))))),
