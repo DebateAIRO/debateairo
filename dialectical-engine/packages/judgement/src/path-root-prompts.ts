@@ -1,7 +1,7 @@
 import { LENGTH_SENTENCE_WRITING, READER_SENTENCE_WRITING, TypedDomainError, type ReadingLevel } from "@debateai/kernel";
 import type { PromptContract } from "@debateai/providers";
 import { JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS } from "./prompts.js";
-import { JUDGE_INSTRUCTIONS_WITH_SOURCES } from "./web-prompts.js";
+import { judgeInstructionsWithSources } from "./web-prompts.js";
 
 /**
  * V4 start step, Task 46 (spec 2026-11-03 §4.3, §6 item 5) — THE PATH ROOT WRITER: on a path debate each chosen path is
@@ -22,7 +22,7 @@ export const JUDGE_PATH_ROOT_DIRECTIVE = "Write one claim on what this angle sho
   + "that it is an assumption. Never mention the material you were given or how the debate works, and never restate the "
   + "main question.";
 
-// OWNER WORDING — approve before switch-on (the owner's words of 4 Nov, AI instructions batch 1; Task 92 seals them).
+// OWNER WORDING — approved; sealed in version 2 (the owner's words of 4 Nov, AI instructions batch 1).
 export const PATH_ROOT_NO_INVENTION_SENTENCE = "Never invent evidence, citations, or sources that are outside of the given text.";
 
 /** The sealed first sentence of the judge's shared rules, which the path root's own copy replaces with the owner's. */
@@ -42,8 +42,11 @@ function pathRootRulesOf(rules: string): string {
 
 /** JUDGE_INSTRUCTIONS (sealed, never edited) with its first sentence replaced by the owner's. */
 export const PATH_ROOT_JUDGE_INSTRUCTIONS: string = pathRootRulesOf(JUDGE_INSTRUCTIONS);
-/** The same, from JUDGE_INSTRUCTIONS_WITH_SOURCES (item 5's sentence in place of the locator sentence). */
-export const PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES: string = pathRootRulesOf(JUDGE_INSTRUCTIONS_WITH_SOURCES);
+/**
+ * The same, from the judge's sources rules (item 5's sentence in place of the locator sentence), with the sentence that quotes an
+ * extract in another language in a faithful translation: this draft is unsealed, so it reads as the second sources version does.
+ */
+export const PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES: string = pathRootRulesOf(judgeInstructionsWithSources(2));
 
 /** The closed material tables: the question, the path's title and question, its viewpoints, the points raised for it, (its sources,) the length, the reader. */
 export const JUDGE_PATH_ROOT_MATERIAL_FIELDS = Object.freeze(
@@ -72,6 +75,46 @@ export function judgePathRootSourcesPromptContract(claim: keyof typeof JUDGE_CLA
 export const PATH_ROOT_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
   judgePathRootPromptContract("unknown"), judgePathRootPromptContract("resolved"),
   judgePathRootSourcesPromptContract("unknown"), judgePathRootSourcesPromptContract("resolved")
+]);
+
+/**
+ * VERSION 2 OF THE PATH ROOT WRITER. Real claims obeyed half of v1's assumption sentence and broke the other half ("the question
+ * gives no data on…", "since the material offers no points…"), and called the reader by a role ("the voter should…"). Version 2
+ * says the person's words as theirs or leaves them out, states an assumption as one about the world, assumes nothing about where
+ * the person lives or what they are, and speaks to the person as "you"; the familiar form of "you" is the language sentence's, which
+ * every call of it carries. Every other word, the shared rules and the forms are v1's.
+ * SEALED, in the engine's seal; v1 stays a draft, in no seal, and is no longer asked.
+ */
+// OWNER WORDING — approved; sealed (no reader sentence: code adds it with a level).
+export const JUDGE_PATH_ROOT_V2_DIRECTIVE = "Write one claim on what this angle shows about the person's question, and where it "
+  + "comes out. Argue it with the views and the points you were given, where they help. Words the person wrote are theirs: "
+  + "say them as theirs or leave them out, and never present them as a finding. When the claim needs a fact that is not known, "
+  + "state it as an assumption about the world (\"this assumes that…\"), never as something the question or anything you were "
+  + "given does not provide. Never mention the material you were given or how the debate works, and never restate the main "
+  + "question. Do not assume where the person lives or works, or what they are, unless the question says so, and never call "
+  + "them by a role such as voter or reader: speak to them as \"you\" (the language sentence after it names the form).";
+
+export function judgePathRootV2PromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
+  return Object.freeze({
+    contractId: `judge.path-root.${claim}.v2`,
+    instruction: [JUDGE_PATH_ROOT_V2_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
+    answerForm: JUDGE_ANSWER_FORM
+  });
+}
+
+export function judgePathRootSourcesV2PromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
+  return Object.freeze({
+    contractId: `judge.path-root.${claim}.sources.v2`,
+    instruction: [JUDGE_PATH_ROOT_V2_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim],
+      LENGTH_SENTENCE_WRITING].join(" "),
+    answerForm: JUDGE_ANSWER_FORM
+  });
+}
+
+/** Version 2's four contracts, in the order engineSealedContracts() appends them. */
+export const PATH_ROOT_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  judgePathRootV2PromptContract("unknown"), judgePathRootV2PromptContract("resolved"),
+  judgePathRootSourcesV2PromptContract("unknown"), judgePathRootSourcesV2PromptContract("resolved")
 ]);
 
 /**

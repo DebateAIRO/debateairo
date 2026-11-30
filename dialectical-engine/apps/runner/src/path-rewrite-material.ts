@@ -2,7 +2,7 @@ import type { StoryFate } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
-  PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
+  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
   type PathRewritePickMark, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
 
@@ -111,6 +111,11 @@ export type PathRewriteDigPath = Readonly<{
   statement: string;
   points: readonly PathRewritePoint[];
   extracts: readonly PathRewriteExtract[];
+  /**
+   * A path debate dig's own finding for this path, its answer so far's fate (HELD_UP, PARTLY_HELD, FELL, SET_ASIDE), so the rewrite can
+   * say plainly that a position did not hold. Absent: none read (an R22 dig, or a path with no answer so far).
+   */
+  verdict?: StoryFate;
 }>;
 
 export type PathRewriteMaterialInput = Readonly<{
@@ -215,8 +220,8 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     const ownRef = refs.digRef.get(digPath.positionRef)!;
     const keptHere = keptPoints(digPath.points, step.digPoints);
     for (const point of keptHere) kept.add(refs.pointRef.get(point.id)!);
-    return { ref: ownRef, place: at + 1, statement: digPath.statement, points: pointsJson(keptHere, refs, ownRef),
-      sources: sourcesJson(digPath.extracts, keptHere, refs) };
+    return { ref: ownRef, place: at + 1, statement: digPath.statement, ...(digPath.verdict === undefined ? {} : { verdict: digPath.verdict }),
+      points: pointsJson(keptHere, refs, ownRef), sources: sourcesJson(digPath.extracts, keptHere, refs) };
   });
   return Object.freeze({ keptRefs: kept, fields: Object.freeze([
     field("question", question.line),
@@ -246,10 +251,10 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
     if (at + 1 < (options.fromStep ?? 1)) continue;
     const { fields, keptRefs } = fieldsAt(input, refs, step);
     const writer = closing(input, fields);
-    bodyBytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, material: writer }).packet);
+    bodyBytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, material: writer }).packet);
     if (!pathRewriteBodyFits(bodyBytes + PATH_REWRITE_ROUND_TWO_ROOM_BYTES)) continue;
     const index = Object.freeze({ pointRefs: keptRefs, digPathRefs: Object.freeze([...refs.digRef.values()]), personWords,
-      ordinaryRefWords: ordinaryRefWordsOf(writer.map((one) => one.content)) });
+      ordinaryRefWords: ordinaryRefWordsOf(writer.map((one) => one.content)), questionLine: input.question.line });
     const checkerOf = (candidate: PathRewriteDraft): readonly FramedMaterialField[] =>
       closing(input, [...fields, field("rewrite", JSON.stringify(candidate))]);
     return Object.freeze({
@@ -302,9 +307,10 @@ export function pathRewriteDigPathsOfDig(
 
 /**
  * V4 start step, Task 49: the same walk from the roots given, in their order (a path run's roots, from 0160's `readPathRoots`), each
- * path named by its own ref (`b<n>`) instead of its root's node id. Each point is still given once across the paths. A root the
- * snapshot does not hold, or one set aside, is left out. Given the judges' order and each root's own id, it is
- * `pathRewriteDigPathsOf` exactly.
+ * path named by its own ref (`b<n>`) instead of its root's node id. Each point is still given once across the paths, and a point set
+ * aside is left out. A root the snapshot does not hold is left out; a root in force that a mark set aside is NOT: it is its path's own
+ * answer, argued and answered (a halted leg under it marks the root itself as set aside, and a dig of one path then wrote back nothing).
+ * Given the judges' order and each root's own id, it is `pathRewriteDigPathsOf` exactly.
  */
 export function pathRewriteDigPathsOfRoots(
   snapshot: Pick<StoryWriteInput, "nodes" | "arrows">,
@@ -314,8 +320,9 @@ export function pathRewriteDigPathsOfRoots(
 ): readonly PathRewriteDigPath[] {
   const live = snapshot.nodes.filter((node) => node.excludedReason === null);
   const byId = new Map(live.map((node) => [node.nodeId, node] as const));
+  const anyById = new Map(snapshot.nodes.map((node) => [node.nodeId, node] as const));
   const held = roots.flatMap((root) => {
-    const position = byId.get(root.rootNodeId);
+    const position = anyById.get(root.rootNodeId);
     return position === undefined ? [] : [{ ref: root.ref, position }];
   });
   const claimed = new Set<string>(held.map((root) => root.position.nodeId));

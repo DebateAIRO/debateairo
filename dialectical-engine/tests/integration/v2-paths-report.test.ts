@@ -474,11 +474,12 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
   /**
    * Review of Task 50c (the builder's coverage gap 4: the read of the root's mark was proven only by a source scan). Over the real database:
    * a care mark on a dig's own purpose lines (copies, Task 35) is not read; the ROOT's is. Then the main-answer update the dig causes (the
-   * sweep's, as main.ts composes it) asks the draft report.answer.later.v5 checked by report.answer-check.v4, and so does the next report
-   * version, its story and the story's check as today. The care answer reaches the AIs as words only, never its mark. LAST in the file:
+   * sweep's, as main.ts composes it) asks report.answer.later.follow-ups.v6 checked by report.answer-check.v5 (the same writer whether or not
+   * a goal was stated: its goal and purpose lines speak only when the question says so), and so does the next report version, with its story
+   * and the story's check. The care answer reaches the AIs as words only, never its mark. LAST in the file:
    * from here on the parent states a goal.
    */
-  it("a root whose purpose lines carry the care mark: the update a dig causes and the next report ask report.answer.later.v5, checked by report.answer-check.v4", async () => {
+  it("a root whose purpose lines carry the care mark: the update a dig causes and the next report ask report.answer.later.follow-ups.v6, checked by report.answer-check.v5", async () => {
     const parent = await parentDebate();
     await investigations().reopen(own().ownerRef, parent.investigationId);
     const goal = await runOnFive("v2-report-goal", { count: 1, set: digSetOf(GOAL_PICKS, () => "T10"), pathRewrite: false,
@@ -507,8 +508,8 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     if (composed === undefined) throw new Error("test: no Haiku or no GLM for the tree's sweep");
     await sweepTreeUpdates({ ...composed.treeSweep, now: () => new Date(now) });
     expect(update.haiku.requests.map((request) => [request.runId?.toLowerCase(), request.callSiteKey, contractOf(request.packet)]))
-      .toEqual([[goalId, "ANSWER_UPDATE:ANSWER:1", "report.answer.later.v5"]]);
-    expect(update.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v4"]]);
+      .toEqual([[goalId, "ANSWER_UPDATE:ANSWER:1", "report.answer.later.follow-ups.v6"]]);
+    expect(update.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"]]);
     expect(fieldsOf(update.haiku.requests[0]!.packet).has("earlier_report")).toBe(true);
     const after = await versionsOf(parent.rootId);
     expect(after.slice(0, before.length)).toEqual(before);
@@ -516,8 +517,8 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     // The next report version: the answer asks the goal versions, the story and its check are today's.
     expect(await closeAgain(parent.investigationId)).toBeGreaterThan(1);
     const report = await writeReport(parent.rootId, parent.investigationId);
-    expect(report.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.v5", "report.story.v1"]);
-    expect(report.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v4", "report.story-check.v1"]);
+    expect(report.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v2"]);
+    expect(report.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v2"]);
     // Every AI read the care answer's words, and none read its mark.
     for (const request of [update.haiku, update.glm, report.vendors.haiku, report.vendors.glm].flatMap((vendor) => vendor.requests)) {
       const contents = [...fieldsOf(request.packet).values()];

@@ -373,7 +373,7 @@ export async function composePracticeRunner(input: Readonly<{
   })();
   const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-    settingsVersionOf: pieceSettingsVersionOf, log: storyLog });
+    settingsVersionOf: pieceSettingsVersionOf, log: storyLog, releaseKey: environment.RELEASE_KEY });
   // W5-1: the closing, composed as main.ts composes it (the practice writes a report only when its script presses it).
   const closingPrices = buildProviderPriceMap(providerTargets, environment.DEPLOYMENT_MODE);
   const investigationClose = composeInvestigationClose({ pool, targets: providerTargets,

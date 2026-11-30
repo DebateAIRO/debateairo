@@ -33,12 +33,14 @@ describe("a public debate as a V4 map", () => {
     expect(publicHasWords(map)).toBe(true);
   });
 
-  it("gives each path its newest text, its position's one word and its own points' bar", () => {
+  it("gives each path its newest text, its position's one word (none once a contribution rewrote it) and its own points' bar", () => {
     const { map, views } = publicMapOf(seeded());
     expect(map.paths.map((path) => path.id)).toEqual(["p-fares", "p-service", "p-targeted"]);
     const fares = map.paths[0]!;
     expect(fares.line).toContain("also in small towns");
-    expect(fares.trust).toBe("SURE_FOR_CASE");
+    // A contribution rewrote this path: its position's word was about the old line, so the card shows none ("partly held" has no word).
+    expect(fares.trust).toBeNull();
+    expect(map.paths[1]!.trust).toBe("SURE_FOR_CASE");
     expect(fares.counts).toEqual({ SURE: 0, SURE_FOR_CASE: 2, STILL_ARGUED: 1, DIDNT_HOLD: 0 });
     expect(map.paths[1]!.counts.SURE).toBe(1);
     expect(views.get("p-fares")!.additions[0]!.contributor).toBe("Quiet Heron");

@@ -201,6 +201,36 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
 }
 
 /**
+ * The angle kinds whose paths speak to what the person will do with the answer, most practical first: what to actually do
+ * (PRACTICAL), then what the person is worried about or trying to decide (ASKER_WORRY).
+ */
+export const PATH_PLAN_FOR_THE_PERSON_KINDS: readonly StartAngle["kind"][] = Object.freeze(["PRACTICAL", "ASKER_WORRY"]);
+
+/**
+ * The plan the AIs choose when the person said what the answer is for: the menu's first `width` paths (pathPlanFromMenu), except
+ * that when none of them looks from a PRACTICAL or ASKER_WORRY angle and a path in "+ N more" does, the first such path (a
+ * PRACTICAL one before an ASKER_WORRY one) takes the place of the last path in; the path it replaces goes back to "+ N more", which
+ * stays in the menu's order. A menu with no such path, or a plan that already runs one, is pathPlanFromMenu's plan unchanged. Used
+ * only when the AIs choose: a plan the person shapes is never changed by it.
+ */
+export function pathPlanFromMenuForPurpose(menu: StartMenu, width: number, freePlan: boolean): PathPlan {
+  const plan = pathPlanFromMenu(menu, width, freePlan);
+  const kindOf = new Map(menu.angles.map((angle) => [angle.angle_id, angle.kind] as const));
+  const looksFrom = (path: PlanPath, kind: StartAngle["kind"]): boolean =>
+    path.viewpoints.some((viewpoint) => viewpoint.angleId !== null && kindOf.get(viewpoint.angleId) === kind);
+  const forThePerson = (path: PlanPath): boolean => PATH_PLAN_FOR_THE_PERSON_KINDS.some((kind) => looksFrom(path, kind));
+  if (plan.paths.length === 0 || plan.paths.some(forThePerson)) return plan;
+  for (const kind of PATH_PLAN_FOR_THE_PERSON_KINDS) {
+    const chosen = plan.more.find((path) => looksFrom(path, kind));
+    if (chosen === undefined) continue;
+    const paths = [...plan.paths.slice(0, -1), chosen];
+    const inPlan = new Set(paths.map((path) => path.key));
+    return { ...plan, paths, more: [...plan.paths, ...plan.more].filter((path) => !inPlan.has(path.key)) };
+  }
+  return plan;
+}
+
+/**
  * A late merge's menu (a later revision): its paths the plan has not seen go to the end of more, marked new, never onto
  * the list; its suggestions the plan does not hold are added after the others. Every Undo step's more gets the same new
  * paths, so undoing a change never takes a late idea away. The same object when nothing is new.

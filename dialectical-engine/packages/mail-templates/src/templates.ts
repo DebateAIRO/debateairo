@@ -22,7 +22,8 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "MODERATION_STATEMENT_CONTRIBUTION_DECIDED", "MODERATION_STATEMENT_REPORT_DECIDED",
   "MODERATION_STATEMENT_CONTRIBUTION_KEPT_OFF", "MODERATION_STATEMENT_REPORT_KEPT_OFF", "MODERATION_STATEMENT_CONTRIBUTION_BACK", "MODERATION_STATEMENT_REPORT_BACK",
   "PUBLIC_FLAG_ANSWER_RECEIPT", "PUBLIC_FLAG_ANSWER_AUTO_HIDDEN", "PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND", "PUBLIC_FLAG_ANSWER_NO_BREACH", "PUBLIC_FLAG_ANSWER_ACTED",
-  "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED"
+  "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED",
+  "REPORT_READY"
 ] as const);
 
 export type MailTemplateId = (typeof MAIL_TEMPLATE_IDS)[number];
@@ -47,12 +48,14 @@ export type MailParamTest = "present" | "true" | "nonzero";
  * What a sentence may depend on: an attachment the message REALLY carries (A26(b)). The sender derives the facts
  * from the attachments it was handed (`mailAttachmentFactsOf`); a resolver that found nothing adds none.
  */
-export const MAIL_ATTACHMENT_FACTS = Object.freeze(["TERMS_TEXT", "INVOICE_PDF"] as const);
+export const MAIL_ATTACHMENT_FACTS = Object.freeze(["TERMS_TEXT", "INVOICE_PDF", "REPORT_PDF"] as const);
 export type MailAttachmentFact = (typeof MAIL_ATTACHMENT_FACTS)[number];
 
 /** The file names apps/api/src/mail-attachments.ts gives the two text attachments; the facts are read from them. */
 export const TERMS_ATTACHMENT_FILENAME = "terms-of-service.txt";
 export const WITHDRAWAL_FORM_ATTACHMENT_FILENAME = "withdrawal-form.txt";
+/** A report's PDF is named as its download is, `debate-<slug>-<yyyy-mm-dd>.pdf` (apps/ui/lib/report/reportFilename.ts). */
+const REPORT_PDF_FILENAME = /^debate-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.pdf$/;
 
 export function mailAttachmentFactsOf(
   attachments: ReadonlyArray<Readonly<{ filename: string; contentType: string }>>
@@ -63,6 +66,7 @@ export function mailAttachmentFactsOf(
       facts.add("TERMS_TEXT");
     }
     if (attachment.contentType === "application/pdf") facts.add("INVOICE_PDF");
+    if (attachment.contentType === "application/pdf" && REPORT_PDF_FILENAME.test(attachment.filename)) facts.add("REPORT_PDF");
   }
   return facts;
 }
@@ -82,7 +86,7 @@ export type MailParamCondition = Readonly<{
 export type MailParagraph =
   | string
   | Readonly<{ block: string }>
-  | Readonly<{ ifAttached: MailAttachmentFact; attached: string; missing: string }>
+  | Readonly<{ ifAttached: MailAttachmentFact; attached: string; missing: string | MailParamCondition }>
   | MailParamCondition;
 
 export type MailTemplateDefinition = Readonly<{
@@ -438,6 +442,24 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     catalogue: "owner", subject: "owner.O4.subject",
     paragraphs: ["owner.O4.intro", "owner.O2.charge", "owner.O4.received", "owner.O2.reason", "owner.O4.next", "owner.O4.listed"],
     params: { chargeRef: "text", receivedAt: "text", reasonCode: "text" }
+  }),
+  // The report by email (0198): the person asked for it when they pressed "Write it". The PDF when the message carries it, else
+  // one sentence that says why only the link is there; the report page's link, and the public page's on a public debate; and the
+  // site's own words that an AI wrote it and it may be inaccurate. No words of the debate are in the mail's text.
+  REPORT_READY: define({
+    catalogue: "mail", subject: "mail.reportReady.subject",
+    paragraphs: [
+      "mail.reportReady.ready",
+      { ifAttached: "REPORT_PDF", attached: "mail.reportReady.attached",
+        missing: when("pdfLanguage", "mail.reportReady.noPdfLanguage", when("pdfTooLarge", "mail.reportReady.noPdfSize", "mail.reportReady.noPdf")) },
+      "mail.reportReady.linkLead",
+      Object.freeze({ ifParam: "publicUrl", test: "present", then: "mail.reportReady.publicLead", otherwise: null }),
+      "mail.reportReady.aiWritten",
+      "mail.reportReady.notAdvice",
+      "mail.reportReady.why"
+    ],
+    params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" },
+    optional: { publicUrl: "url" }
   }),
   DATA_EXPORT: define({
     catalogue: "mail", subject: "mail.export.subject",

@@ -611,7 +611,8 @@ export interface ContractClient {
    * R22 W5-1: "Write my report" (202, the version being written). Once a finished version stands the 409
    * INVESTIGATION_CLOSED is answered as data: the page then offers "Keep digging".
    */
-  writeReport(runId: string): Promise<InvestigationReportAccepted | InvestigationClosedRefusal>;
+  /** `emailReport`: the person ticked "Email me the report"; absent or false sends the body as before. */
+  writeReport(runId: string, options?: Readonly<{ emailReport?: boolean }>): Promise<InvestigationReportAccepted | InvestigationClosedRefusal>;
   /** R22 W5-1: "Keep digging". While a version is being written the 409 INVESTIGATION_REPORT_WRITING is answered as data. */
   reopenInvestigation(runId: string): Promise<InvestigationReopened | InvestigationReportWriting>;
   /** W4-4: "Add to researched" (202, READING; the same page again: the same). Its refusals (409) are answered as data. */
@@ -1159,9 +1160,9 @@ export function createContractClient(
       }
     ),
     readInvestigation: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/investigation`, InvestigationReportsSchema),
-    writeReport: (runId: string) => requestJson<InvestigationReportAccepted | InvestigationClosedRefusal>(
+    writeReport: (runId: string, options?: Readonly<{ emailReport?: boolean }>) => requestJson<InvestigationReportAccepted | InvestigationClosedRefusal>(
       root.href, fetchImplementation, `/v1/runs/${encodeURIComponent(runId)}/report`, InvestigationReportAcceptedSchema,
-      { method: "POST", body: JSON.stringify(InvestigationCloseRequestSchema.parse({})) }, auth, 202,
+      { method: "POST", body: JSON.stringify(InvestigationCloseRequestSchema.parse(options?.emailReport === true ? { email_report: true } : {})) }, auth, 202,
       (status, body) => status === 409 && typeof body === "object" && body !== null
         && (body as { error?: unknown }).error === INVESTIGATION_CLOSED
         ? Object.freeze({ error: INVESTIGATION_CLOSED, message: INVESTIGATION_CLOSED }) : null

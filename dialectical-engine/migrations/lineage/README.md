@@ -10,13 +10,13 @@ base verifier).
 
 Every migration after 0110 is a forward step in an ordered chain anchored on 0110; 0111 (NETOPIA, PR-54, PR-58) is the
 first, the auth DB batch (0112, below) the second, Part C's prices (0113, below) the third, role rotation (0114,
-below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth. A step is added with new files only; NNNN is its number, the step before's number plus one:
+below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth. A step is added with new files only; NNNN is its number, the step before's number plus one:
 
 1. `migrations/NNNN_<name>.sql`: the SQL, forward-only and replayable.
 2. A manifest in `lineage/`, shaped like `billing-netopia-forward111.json`: its version, the recipe's SHA-256,
-   `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0194: 0194,
-   `public-debate-upvotes-forward0194.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
-   which 0112 to 0129 keep; 0131 to 0194 keep 0130's),
+   `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0198: 0198,
+   `report-mail-wish-forward0198.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
+   which 0112 to 0129 keep; 0131 to 0198 keep 0130's),
    and its own migration and verifier. (0111's own `previous` is 0110: `auth-dev-preview-20261006-forward110.json`
    and the sealed `verify-effective-capabilities.sql`.)
 3. A new verifier `lineage/verify-effective-capabilities-NNNN.sql` only when the step adds billing relations or
@@ -1924,3 +1924,199 @@ Its `previous` is 0193, so its `previous.manifestSha256` is the SHA-256 of
 SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's section, with this step's manifest). If
 `origin/dev` takes 0194 first, renumber this step (rename every file and constant that carries the number, set
 `previous` to the step then before it, recompute the manifest, re-pin the chain lists).
+
+## Where each report on a public debate stands (0195)
+
+The eighty-fifth chain step, after upvotes on public debates (0194). On a public debate "Write my report" writes the
+report on the public page (0147's `identity.public_report`), by the debate's owner or by anyone else, and the owner's map
+and report page watch the owner's investigation read (`GET /v1/runs/{id}/investigation`). That read could learn only the
+reports the page shows (0151's `identity.read_public_debate_reports`) and whether one is being written (0147's
+`identity.read_public_dig_parent`): not a report that failed, nor one the page's check kept off the page, nor when a report
+was asked for. So the owner's pages could not say "This report could not be written" with "Write it again", and their
+"Started …" line said when the page was opened. This step adds the one read the owner's investigation read needs.
+
+- `0195_public_report_states.sql`, `public-report-states-forward0195.json`, `packages/db/src/migration-forward0195.ts`
+  (`loadForward0195`, appended last to `STEPS`, `MIGRATION_FORWARD0195_*` refusals): `identity.read_public_report_states(uuid,uuid)`,
+  a STABLE definer owned by 0115's export owner (the owner of 0147's report tables and of `identity.request_owner_matches`; the
+  step refuses to apply, `PUBLIC_REPORT_STATES_OWNER_UNABLE`, where that owner could not read the five tables or ask the six
+  questions it asks). It takes an account and a publication and returns one entry per report version, oldest first:
+  `{report_version, state, requested_at, recorded_at, own}`. `state` is `NOT_STARTED` (opened, its copy never sealed: the press
+  answered `NO_CARRIER`), `WRITING` (0147's rule: no outcome, copy sealed, carrier alive), `FAILED` (the runner recorded FAILED, or
+  the carrier went before it was written), `CHECKING` (written, the page's check has not decided), `ON_PAGE`, `KEPT_OFF` (0147's
+  `identity.public_page_skip`: the check refused it, could not run for a day, or its copy could not be opened) or `TAKEN_OFF` (0150's
+  `identity.public_review_report_off`). `own` says whether the asking account wrote it; no other account is named and no content
+  leaves the function.
+- Who may learn it: the connection must be the asking account's (`identity.request_owner_matches`), the debate public now
+  (`core.run_is_published` under this very link), and the account the debate's owner by 0131's rule
+  (`identity.page_memory_run_owned`) or the author of a dig on it (0137's `identity.public_contribution`); otherwise it returns
+  null. EXECUTE is the API's billing role's alone (`debateai_billing_runtime`): `PostgresPublicTreeRepository.readReportStates`
+  (`packages/db/src/public-tree.ts`) asks it on the request login inside the owner's own request, and
+  `withPublicReports` (`apps/api/src/investigation-report.ts`) turns it into the read's versions. The census of what the request
+  logins may call names it among those that ask the connection (`tests/integration/security-review-hardening-database.test.ts`).
+  Its behaviour on real rows, and the owner's read through the real API, is `tests/integration/public-report-states-0195.test.ts`.
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new function the release before never calls, no
+table, no earlier function and no grant of an earlier object changed, and no billing relation or function, so its
+manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own.
+One statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the new function its owner. It
+amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the function's owner,
+definer flag, settings, volatility, body and ACL), which every later `migrate()` compares.
+
+The database step goes first: a release's start refuses while one of its steps is pending (`apply-and-plan`, above), so
+the API that calls the function never runs on a database without it. The release before never calls it, so the step can
+stay applied if the site goes back to that release. The contract's `InvestigationReportsSchema` names `public_debate`
+(optional) in the same change.
+
+Its `previous` is 0194, so its `previous.manifestSha256` is the SHA-256 of `public-debate-upvotes-forward0194.json`.
+Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its
+manifest (the one-liner of 0184's section, with this step's manifest). If `origin/dev` takes 0195 first, renumber this
+step (rename every file and constant that carries the number, set `previous` to the step then before it, recompute the
+manifest, re-pin the chain lists).
+
+## A dig's last step gets another try (0196)
+
+The eighty-sixth chain step, after where each report on a public debate stands (0195). A dig on a public debate ends in its write-back: its
+rewrite of the path it dug, the AI check on it, the page's copy, the climb above it and the main answer. When that ended
+FAILED for good on our side nothing could write it again: 0138's turn table took one turn per dig and step, the rewrite's
+id was worked out from the dig and the step, and 0137's guard let a contribution's outcome change only once. This step
+gives that last step numbered attempts, at most three, opened by the runner's sweep once after a new release (14 days
+back) or by the Owner on the Team page.
+
+- `0196_dig_step_attempts.sql`, `dig-step-attempts-forward0196.json`, `packages/db/src/migration-forward0196.ts`
+  (`loadForward0196`, in `STEPS` after `loadForward0195`, `MIGRATION_FORWARD0196_*` refusals). If `origin/dev` takes 0196
+  first, renumber this step as 0193's section says, and set `previous` to the step then before it.
+- `identity.path_update_turn.attempt` (smallint, 1 to 3, default 1, so every existing turn is attempt 1) and
+  `path_update_turn_once` swapped from `UNIQUE (run_id, climb_step)` to `UNIQUE (run_id, climb_step, attempt)`. A later
+  attempt's turn is taken at the end of the path's line by `identity.take_public_path_turn_attempt` (0150's rule, for an
+  attempt whose row is there), so its text carries its own date; the earlier attempt's FAILED row stays as history.
+- `identity.dig_attempt` (one row per attempt 2 or 3 of a public dig: CONTRIBUTION or CLIMB, SWEEP with its release or
+  STAFF with its operation and the Owner, the writer and checker the Owner chose, the transaction that opened it) and
+  `identity.dig_attempt_end` (when a CLIMB attempt ended, and how). Both append-only (0056's truncate guard and a
+  statement trigger refusing UPDATE), no right for any role; they go with the contribution (`ON DELETE CASCADE` to
+  `identity.public_contribution`) and with the account.
+- Restated in place, each keeping its signature, owner and grants, so a dig with one attempt reads as before:
+  0137's `identity.guard_public_debate_record()` (UNAVAILABLE back to unsettled only in the transaction that opened a
+  CONTRIBUTION attempt for that dig; it still reads no setting, 0171's F4a), 0138's `identity.path_line_entries(uuid,text)`
+  (a public dig's turn a later attempt superseded holds nothing), 0147's `identity.read_public_checks_passed(integer)` (the
+  newest step-0 row only, the give-up counted from the newest attempt) and 0149's `identity.debate_nothing_runs(uuid)` (a
+  dig settled UNAVAILABLE in the last 14 days with an attempt left keeps its passages).
+- The runner's functions, EXECUTE for `debateai_rls_all_accounts` alone (the runner's sweeps are cross-account, as 0171's
+  F5 moved 0147's): `identity.take_public_path_turn_attempt`, `identity.open_dig_attempt`, `identity.read_dig_attempts`,
+  `identity.record_dig_attempt_end`, `identity.read_dig_attempt_candidates`, `identity.read_open_climb_attempts`.
+  `identity.read_dig_attempts` is the API's billing role's too, for the digger's own line: on a request login it answers only the
+  account's own dig (0171's `identity.request_owner_matches`), and nothing for anyone else's.
+- The Owner's two doors, owned by `debateai_staff_security_owner` and EXECUTE for `debateai_billing_runtime`, as 0186's and
+  0188's: `staff.read_failed_dig_steps(jsonb,text,integer,integer)` (codes, ids, models, times and what was charged, never
+  the person's words, through `identity.failed_dig_steps`) and `staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)`
+  (through `identity.open_dig_attempt`; with the team tools unlocked, the existing audit event of a change under TEAM_GRANT,
+  GRANT with SECURITY_RESPONSE and the reference `dig-retry:<attempt>`, as 0188's decisions). Each asks TEAM_GRANT before and
+  after. The staff owner may call those two identity functions and nothing else of this step.
+- Where it is tested: `tests/integration/dig-step-attempts-0196.test.ts` (the attempt rules on real rows) and
+  `tests/integration/public-tree-flow.test.ts` (the two live digs' shapes finished by a new attempt).
+
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps a UNIQUE constraint and adds a column on an
+existing table and restates four earlier functions, which an expand step may not do, and it adds no billing relation or
+function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It declares five amendments
+(0137, 0138, 0139, 0147 and 0149, whose digests pin what it changes) and has no `replayVerifierSql`: its check is its
+postcondition digest (the two tables, the turn table's two constraints and the thirteen functions it creates or restates,
+each whole), which every later `migrate()` compares. One statement carries a `-- n1: reviewed <reason>` line: the owners of
+the two doors.
+
+The upload is drained, as 0123's and 0149's were: the runner and the API stopped, no debate waiting or running and no
+sweep mid-pass, then the step, then the new release. The release before never reads the attempt column or the two tables;
+a dig with one attempt reads the same through every restated function, so the step can stay applied if the site goes back.
+
+Its `previous` is 0195, so its `previous.manifestSha256` is the SHA-256 of `public-report-states-forward0195.json`. Until
+the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the
+one-liner of 0184's section, with this step's manifest), and then 0197's `previous.manifestSha256`, which names this manifest.
+
+## A private dig's rewrite gets another try (0197)
+
+The eighty-seventh chain step, after a dig's last step getting another try (0196). A dig on a person's own (private) debate ends in
+its rewrite of the path it dug (0134's `identity.path_rewrite`, on the dig's turn in the path's line). When that rewrite ended
+FAILED for good on our side nothing could write it again: 0134's turn table took one turn per dig, its rewrite table one row per
+dig, and the rewrite's id was worked out from the dig alone. This step gives it the same three attempts 0196 gave a public dig,
+counted and opened by 0196's rows: by the runner's sweep once after a new release (14 days back) or by the Owner on the Team page.
+
+- `0197_private_dig_rewrite_attempts.sql`, `private-dig-rewrite-attempts-forward0197.json`,
+  `packages/db/src/migration-forward0197.ts` (`loadForward0197`, appended last to `STEPS`, `MIGRATION_FORWARD0197_*` refusals).
+  The report by email (0198) follows it, and its `previous` names this step.
+- `identity.path_rewrite_turn.attempt` and `identity.path_rewrite.attempt` (smallint, 1 to 3, default 1, so every existing turn and
+  row is attempt 1); the turn table's primary key swapped from `(run_id)` to `(run_id, attempt)`, the rewrite table's
+  `path_rewrite_one_per_dig` (`UNIQUE (run_id)`) for `path_rewrite_one_per_attempt` (`UNIQUE (run_id, attempt)`). A later
+  attempt's turn is taken at the end of the path's line by `identity.take_path_rewrite_turn_attempt` and its row written by
+  `identity.record_path_rewrite_attempt` (0169's in-line writer's rules, for that attempt); the earlier attempt's FAILED row stays.
+- `identity.dig_attempt` widened: step `REWRITE` is a private dig's rewrite. Its reference to the contribution is replaced by two
+  on generated columns, each a copy of `dig_run_id` for its kind and null otherwise: `contribution_run_id` to
+  `identity.public_contribution`, and `(rewrite_run_id, rewrite_first_attempt)` to the private dig's first turn, both
+  `ON DELETE CASCADE`, so an attempt still goes with its dig, and with the account. A REWRITE attempt ends with its own turn's row.
+- Restated in place, each keeping its signature, owner and grants, so a dig with one attempt reads as before: 0134's
+  `identity.read_path_rewrite_turn`, `identity.path_rewrite_entry_json` and `identity.path_rewrites_json` (the newest attempt is the
+  dig's rewrite), 0135's `identity.read_unwritten_path_rewrites` (the newest turn without its row, or an opened attempt with no turn
+  yet), the line rule and the passage rule as 0196 restated them, 0196's `staff.read_failed_dig_steps` and `staff.open_dig_retry`
+  (the private list and a REWRITE retry) and 0196's `identity.read_data_export_dig_attempts`.
+- New: `identity.open_private_dig_attempt` and `identity.read_private_dig_attempt_candidates` (the runner's, on
+  `debateai_rls_all_accounts`; the opener also the staff owner's) and `identity.failed_private_dig_steps` (the staff owner's).
+- Where it is tested: `tests/integration/private-dig-rewrite-attempts-0197.test.ts` (the private dig's live shapes finished by a new
+  attempt, the rules, the export and the erasure).
+
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps a primary key and a UNIQUE constraint and adds columns on
+existing tables and restates earlier functions, which an expand step may not do, and it adds no billing relation or function, so its
+manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It declares six amendments (0134, 0135, 0138, 0139,
+0149 and 0196) and has no `replayVerifierSql`: its check is its postcondition digest (the three tables and the fourteen functions it
+creates or restates, each whole). One statement carries a `-- n1: reviewed <reason>` line: the new functions' grants.
+
+The upload is 0196's, in the same stop and right after it: the runner and the API stopped, no debate waiting or running and no
+sweep mid-pass, then 0196, then this step, then the new release. It adds one thing to 0196's order: no private dig's rewrite may be
+writing either, which "no debate waiting or running" already covers. A dig with one attempt reads the same through every restated
+function, so the step can stay applied if the site goes back.
+
+Its `previous` is 0196, so its `previous.manifestSha256` is the SHA-256 of `dig-step-attempts-forward0196.json`. Until the step is
+applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest, and then 0198's
+`previous.manifestSha256`, which names this manifest.
+
+## The report by email (0198)
+
+The eighty-eighth chain step, after a private dig's rewrite getting another try (0197). Where a person presses "Write it" for their report they may
+tick "Email me the report as a PDF when it is ready"; the tick is kept with the report version the press started or
+joined, and when that version is ready the API mails the report once to the account's own sign-in address.
+
+- `0198_report_mail_wish.sql`, `report-mail-wish-forward0198.json`, `packages/db/src/migration-forward0198.ts`
+  (`loadForward0198`, appended last to `STEPS`, `MIGRATION_FORWARD0198_*` refusals): `identity.report_mail_wish`, one row per
+  account per report version and only when the box was ticked (a second press that answers the same version keeps it):
+  a private debate's closing (0133's `identity.investigation_closing`, ON DELETE CASCADE) or a public debate's report (0147's
+  `identity.public_report`, ON DELETE CASCADE), the debate pressed, the mail language, the tries and how it ended. No
+  address, no question and no report text. The account link deletes with the account (`identity."user"`, ON DELETE
+  CASCADE); a settled row is deleted 30 days after it settled.
+- Six functions, owned by 0115's export owner (the step refuses to apply, `REPORT_MAIL_WISH_OWNER_UNABLE`, where that owner
+  could not read the tables or ask the questions they ask): `identity.wish_report_mail(uuid,uuid,uuid,integer,text)` for
+  `debateai_billing_runtime` (the press of "Write my report", inside the person's own request: it asks
+  `identity.request_owner_matches` and `identity.page_memory_run_owned` first); `identity.claim_report_mail_wishes(integer)`,
+  `identity.read_report_mail_wish(uuid,uuid)` and `identity.complete_report_mail_wish(uuid,uuid,text)` for
+  `debateai_rls_all_accounts` (the API's mail sweep on its system login: a version that will never be written settles
+  NOT_WRITTEN and sends nothing, a ready one is claimed, a failed send waits 2, 4, 8 … minutes, at most 6 hours, and the
+  eighth failed try ends GAVE_UP); `identity.read_data_export_report_mail_wishes(uuid,uuid)` for
+  `debateai_data_export_worker` (the account's export); and `identity.report_mail_wish_state(uuid)`, which nobody may
+  call: a private version is ready once written READY or READY_WITH_RESERVATION, a public one once it is on the page
+  (0195's rule, asked of one report).
+- The table is outside 0130's scope rule: no request role can SELECT it. The census of what the request logins may call
+  names the write among those that ask the connection (`tests/integration/security-review-hardening-database.test.ts`);
+  its behaviour on real rows is `tests/integration/report-mail-wish-0198.test.ts`.
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and six new functions the release before
+never reads, writes or calls, no earlier table, function or grant changed, and no billing relation or function, so its
+manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own.
+One statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the new objects their owner. The
+closing `DO` block checks the contract the file claims and changes nothing. It amends no earlier step and has no
+`replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag, settings, volatility, body
+and ACL, and the table's owner, ACL, columns, constraints, indexes and triggers), which every later `migrate()` compares.
+
+The database step goes first: a release's start refuses while one of its steps is pending (`apply-and-plan`, above), so
+the API that calls the functions never runs on a database without them. The release before never calls them, so the step
+can stay applied if the site goes back to that release. The contract's `InvestigationCloseRequestSchema` names
+`email_report` (optional) in the same change.
+
+Its `previous` is 0197, so its `previous.manifestSha256` is the SHA-256 of `private-dig-rewrite-attempts-forward0197.json`.
+Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its
+manifest (the one-liner of 0184's section, with this step's manifest). When another branch takes 0198 first on `origin/dev`,
+renumber this step as 0193's section says and set `previous` to the step then before it.

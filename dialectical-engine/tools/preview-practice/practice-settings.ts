@@ -302,7 +302,7 @@ export function readPracticeSettings(path: string, sourceRevision: string | null
 /** The source ref of the line-up row the practice adds to its own throwaway version: no reader can mistake it for a live one. */
 export const PRACTICE_LINE_UP_SOURCE_REF = "preview practice: --line-up, this throwaway register only" as const;
 /** The modes that read the settings, and so a line-up; `report` and `rescore` read neither. */
-const LINE_UP_MODES: ReadonlySet<string> = new Set(["formats", "debate", "openings", "language", "judge-order"]);
+const LINE_UP_MODES: ReadonlySet<string> = new Set(["formats", "debate", "openings", "language", "judge-order", "panel-compare"]);
 const LINE_UP_PARSER_CODES = Object.freeze([PREVIEW_LINE_UP_POLICY_INVALID, PREVIEW_THINKING_LEVELS_INVALID] as const);
 
 /**

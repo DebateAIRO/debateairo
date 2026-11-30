@@ -126,7 +126,7 @@ describe("who sees the box", () => {
     await act(async () => window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: [] } })));
     expect(host.innerHTML).toBe("");
   });
-  it("is mounted on the team page, right after the buyers box", async () => {
+  it("is mounted on the team page, in its own tab right after the buyers' tab", async () => {
     vi.stubGlobal("fetch", (async (input: RequestInfo | URL) => String(input).endsWith("/v1/admin/recovery-permits")
       ? Response.json(basePage) : String(input).endsWith("/v1/admin/preview-buyers")
         ? Response.json({ applies: true, environment: "sandbox", team_count: 1, cap: 20, revision: 1, buyers: [] }) : Response.json({ error: "UNAUTHORIZED" }, { status: 401 })) as typeof fetch);
@@ -135,7 +135,8 @@ describe("who sees the box", () => {
     await act(async () => root.render(page));
     const panel = host.querySelector("[data-recovery-permits-panel]");
     expect(panel?.textContent).toContain("Requests to get back into an account");
-    expect(panel?.previousElementSibling?.hasAttribute("data-preview-buyers-panel")).toBe(true);
+    expect(panel?.parentElement?.getAttribute("data-team-tab")).toBe("recovery");
+    expect(panel?.parentElement?.previousElementSibling?.querySelector(":scope > [data-preview-buyers-panel]")).not.toBeNull();
   });
 });
 

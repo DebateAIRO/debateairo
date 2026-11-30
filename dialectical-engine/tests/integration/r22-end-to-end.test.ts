@@ -61,9 +61,9 @@ const webReplies: R22Script = (contract, request, _chat, field) => {
     if (id !== undefined) return { content: JSON.stringify({ ...JSON.parse(stubJudgement("A point the page reports, with its figure.")) as object, way_of_knowing: "LOOKED_UP", locator: id }) };
   }
   if (contract === null) return null;
-  // V4 start step, Task 88: on a path debate each path has its own planner (web.plan-dig.v3, a dig's word for word, at WEB:plan:<n>): a
+  // V4 start step, Task 88: on a path debate each path has its own planner (web.plan-dig.v4, a dig's word for word, at WEB:plan:<n>): a
   // pair of its own (the same words from two paths would be one search).
-  if (contract === "web.plan-dig.v3") {
+  if (contract === "web.plan-dig.v4") {
     pathPlans += 1;
     return { content: JSON.stringify({ country: null, needs_search: true, reason: null, pace: "normal",
       searches: [{ side: "for", local: false, query: `harbour pier evidence for path ${String(pathPlans)}` },

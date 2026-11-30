@@ -318,6 +318,28 @@ describe('publish kit v2: the role rotation switch (on by default; off is a repu
   });
 });
 
+describe('publish kit v2: the optional panelScoringPolicy row (grouped panel scoring; absent by default)', () => {
+  const KEY = 'panelScoringPolicy';
+  const build = async (mode?: unknown) => [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime, undefined, undefined, null, null, null, null,
+    null, null, null, mode as any)] as Row[];
+
+  it('adds exactly one row when a mode is named and nothing by default; per-argument is the way back; a base row is carried when none is named', async () => {
+    const absent = await build(), perPath = await build('PER_PATH'), perArgument = await build('PER_ARGUMENT');
+    expect(absent.map(row => row.rowKey)).not.toContain(KEY);
+    expect(perPath.filter(row => row.rowKey !== KEY)).toEqual(absent);
+    expect(JSON.parse(perPath.find(row => row.rowKey === KEY)!.valueJsonText)).toEqual({ kind: 'PANEL_SCORING_POLICY', mode: 'PER_PATH' });
+    expect(JSON.parse(perArgument.find(row => row.rowKey === KEY)!.valueJsonText)).toEqual({ kind: 'PANEL_SCORING_POLICY', mode: 'PER_ARGUMENT' });
+    expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(KEY);
+    await expect(build('GROUPED')).rejects.toThrow('PANEL_SCORING_POLICY_INVALID');
+    // A version built with PER_PATH, then a plan that names nothing: the row is carried unchanged; a plan with per-argument changes it.
+    const first = compose(perPath, (await fixture()).v9);
+    const carried = compose(absent, [...first.rows] as Row[], '10');
+    expect(carried.rows.find(row => row.rowKey === KEY)?.valueJsonText).toBe(perPath.find(row => row.rowKey === KEY)!.valueJsonText);
+    expect(carried.changedKeys).not.toContain(KEY);
+    expect(compose(perArgument, [...first.rows] as Row[], '10').changedKeys).toEqual([KEY]);
+  });
+});
+
 describe('publish kit v2: the optional callConcurrencyPolicy row (absent by default)', () => {
   const policy = { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50, deepinfra: 150, anthropic: 50 } };
   const build = async (callConcurrency?: unknown) => [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime, undefined, undefined, callConcurrency as any)] as Row[];
@@ -326,7 +348,7 @@ describe('publish kit v2: the optional callConcurrencyPolicy row (absent by defa
     const absent = await build(), given = await build(policy);
     expect(absent.map(row => row.rowKey)).not.toContain(CALL_CONCURRENCY_POLICY_ROW_KEY);
     expect(await build(null)).toEqual(absent);
-    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY]);
+    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(CALL_CONCURRENCY_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== CALL_CONCURRENCY_POLICY_ROW_KEY)).toEqual(absent);
     expect(JSON.parse(given.find(row => row.rowKey === CALL_CONCURRENCY_POLICY_ROW_KEY)!.valueJsonText)).toEqual({ kind: 'CALL_CONCURRENCY_POLICY', ...policy });
@@ -380,7 +402,7 @@ describe('publish kit v2: the optional callConcurrencyPolicy row (absent by defa
     const text = readFileSync(resolve('deploy/preview-auth-dev/v1/native-operator.mjs'), 'utf8');
     const calls = text.split('publisher.buildPreviewSourceRowsV2(');
     expect(calls).toHaveLength(2); // the operator's one builder call
-    expect(calls[1]).toMatch(/^await register\.loadBootstrapRegister\(\),\{[^}]*\},plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null\);/);
+    expect(calls[1]).toMatch(/^await register\.loadBootstrapRegister\(\),\{[^}]*\},plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null\);/);
     // What it hands over is the plan's value exactly as the plan check accepted it.
     const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
     const plan = operator.validateNativePlan({ schema: 'preview-auth-dev-native-plan-v1', operation: 'plan', sourceRoot: '/opt/debateai-v3-preview/releases/auth-dev-candidate-new-api',
@@ -405,7 +427,7 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     const absent = await build(), given = await build(policy);
     expect(absent.map(row => row.rowKey)).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(await build(null)).toEqual(absent);
-    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY]);
+    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== DEBATE_SHAPE_POLICY_ROW_KEY)).toEqual(absent);
     expect(JSON.parse(given.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(policy)));

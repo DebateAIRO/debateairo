@@ -1,18 +1,18 @@
 // tests/unit/path-drafts-unsealed.test.ts
-// V4 start step, Task 52 (spec 2026-11-03 §4.3): the shared registries know the path steps. The nine drafts of the path steps (the
-// gap round after Start 1, the path root writer 4, each path's answer so far 2, story v5 2) await the owners' wording, so none is
-// sealed and the engine seal is the one pinned before them (Task 92 seals them); the practice's report names the answer so far by a
+// V4 start step, Task 52 (spec 2026-11-03 §4.3): the shared registries know the path steps. Of the nine first contracts of the path
+// steps (the gap round after Start 1, the path root writer 4, each path's answer so far 2, story v5 2), the ones the runner asks are
+// sealed; the path root writer v1 and story v5, which v2 and v6 replaced, stay drafts in no seal; the practice's report names the answer so far by a
 // family of its own and the gap round by a map step of its own; the thinking table runs the answer so far at the dig rewrite's two
 // steps; and the preview keeps story v5's one safe repair try, each contract on its own site only. Data is made up.
 import { describe, expect, it } from "vitest";
 import { JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PATH_ROOT_DRAFT_CONTRACTS } from "@debateai/judgement";
-import { PATH_GAP_DRAFT_CONTRACTS } from "@debateai/map";
+import { PATH_GAP_SEALED_CONTRACTS } from "@debateai/map";
 import {
   PREVIEW_STORY_REPAIR_CONTRACT_IDS, buildFramedPrompt, buildFramedRepairPrompt, parsePreviewProviderTestConfig, previewThinkingStepOf,
   schemaFailureLocator, withPreviewProviderCallPolicy, type ProviderCallRequest, type ProviderCallResult
 } from "@debateai/providers";
 import {
-  PATH_FINAL_DRAFT_CONTRACTS, PATH_OUTCOME_DRAFT_CONTRACTS, STORY_PATHS_CHECK_CONTRACT_ID, STORY_PATHS_CONTRACT_ID, pathOutcomeCallSiteKey,
+  PATH_FINAL_DRAFT_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, STORY_PATHS_CHECK_CONTRACT_ID, STORY_PATHS_CONTRACT_ID, pathOutcomeCallSiteKey,
   type PathOutcomeSite
 } from "@debateai/story";
 import { engineContractHash, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -23,28 +23,27 @@ import { practiceShapeBlock, practiceShapeLines } from "../../tools/preview-prac
 
 const IDS = ["map.gap-paths.v1", "judge.path-root.unknown.v1", "judge.path-root.resolved.v1", "judge.path-root.unknown.sources.v1",
   "judge.path-root.resolved.sources.v1", "path.outcome.v1", "path.outcome-check.v1", "story.paths.v5", "story.paths-check.v5"];
-/**
- * tests/unit/engine-contract-hash.test.ts's ENGINE_CONTRACT_HASH_SEALED: the engine seal as it stands until Task 92 seals the drafts.
- * It moved twice on 17 Nov: for the clarifying call's version 3 (ask.clarify.v3), then for the report's three goal versions
- * (report.answer.v5, report.answer.later.v5, report.answer-check.v4); none of the path steps' drafts was sealed with either.
- */
-const ENGINE_CONTRACT_HASH_SEALED = "ca4bfa0a4b50a8336922af952a63b2faa541df9012b17d9bf054a2652c408988";
-const DRAFT_GROUPS = [PATH_GAP_DRAFT_CONTRACTS, PATH_ROOT_DRAFT_CONTRACTS, PATH_OUTCOME_DRAFT_CONTRACTS, PATH_FINAL_DRAFT_CONTRACTS];
+/** The ones the runner asks are sealed; the path root writer's v1 and story v5, which their v2 and v6 replaced, stay drafts. */
+const SEALED_IDS = ["map.gap-paths.v1", "path.outcome.v1", "path.outcome-check.v1"];
+/** tests/unit/engine-contract-hash.test.ts's ENGINE_CONTRACT_HASH_SEALED: the engine seal the code gives. */
+const ENGINE_CONTRACT_HASH_SEALED = "26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0";
+const DRAFT_GROUPS = [PATH_GAP_SEALED_CONTRACTS, PATH_ROOT_DRAFT_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_FINAL_DRAFT_CONTRACTS];
 const DRAFTS = DRAFT_GROUPS.flat();
 /** Every answer-so-far call site: paths 1 to 8, the writer and the checker, rounds 1 and 2. */
 const OUTCOME_KEYS = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((pathNo) => ([1, 2] as const).flatMap((round) =>
   (["WRITER", "CHECKER"] as const satisfies readonly PathOutcomeSite[]).map((site) => pathOutcomeCallSiteKey(site, pathNo, round))));
 
-describe("the path steps' nine drafts", () => {
-  it("are 1 + 4 + 2 + 2, and none is sealed: the engine seal is the one pinned before them", () => {
+describe("the path steps' nine first contracts", () => {
+  it("are 1 + 4 + 2 + 2: the ones the runner asks are sealed, the two replaced ones are drafts in no seal", () => {
     expect(DRAFT_GROUPS.map((group) => group.length)).toEqual([1, 4, 2, 2]);
     expect(DRAFTS.map((contract) => contract.contractId)).toEqual(IDS);
     const sealed = new Set(engineSealedContracts().map((contract) => contract.contractId));
-    expect(IDS.filter((id) => sealed.has(id))).toEqual([]);
+    expect(IDS.filter((id) => sealed.has(id))).toEqual(SEALED_IDS);
     for (const id of IDS) expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, id).not.toContain(id);
     expect(engineContractHash()).toBe(ENGINE_CONTRACT_HASH_SEALED);
-    // Not vacuous: sealing the drafts would move the pin.
-    expect(engineContractHash([...engineSealedContracts(), ...DRAFTS])).not.toBe(ENGINE_CONTRACT_HASH_SEALED);
+    // Not vacuous: sealing the drafts too would move the pin.
+    expect(engineContractHash([...engineSealedContracts(), ...DRAFTS.filter((contract) => !SEALED_IDS.includes(contract.contractId))]))
+      .not.toBe(ENGINE_CONTRACT_HASH_SEALED);
   });
 });
 
@@ -161,8 +160,12 @@ describe("the preview's one safe repair try on story v5", () => {
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CONTRACT_ID, "CHECKER"))).toBe(1);
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CHECK_CONTRACT_ID, "CHECKER"))).toBe(2);
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CHECK_CONTRACT_ID, "STORYTELLER"))).toBe(1);
+    // Version 6 (the plain-words drafts) keeps it on its own sites too.
+    expect(await attemptsThisCall(storyRequest("story.paths.v6", "STORYTELLER"))).toBe(2);
+    expect(await attemptsThisCall(storyRequest("story.paths-check.v6", "CHECKER"))).toBe(2);
+    expect(await attemptsThisCall(storyRequest("story.paths.v6", "CHECKER"))).toBe(1);
     // A version not on the list keeps none: the prefix alone is not enough.
-    expect(await attemptsThisCall(storyRequest("story.paths.v6", "STORYTELLER"))).toBe(1);
-    expect(await attemptsThisCall(storyRequest("story.paths-check.v6", "CHECKER"))).toBe(1);
+    expect(await attemptsThisCall(storyRequest("story.paths.v7", "STORYTELLER"))).toBe(1);
+    expect(await attemptsThisCall(storyRequest("story.paths-check.v7", "CHECKER"))).toBe(1);
   });
 });

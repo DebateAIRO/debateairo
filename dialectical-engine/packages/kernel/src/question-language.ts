@@ -1,4 +1,4 @@
-import { ARGUMENT_LANGUAGE_NAMES, argumentLanguageDirective } from "./argument-language.js";
+import { ADDRESS_FORM_SENTENCE, ARGUMENT_LANGUAGE_NAMES, argumentLanguageDirective } from "./argument-language.js";
 import {
   majorityScript, replyLanguageCheck, replyLanguageIssues, replyProseFieldsAt, replyScriptOfTag, withQuestionStrayScript,
   type ReplyLanguageExpectation, type ReplyLanguageIssue, type ReplyScript
@@ -114,7 +114,7 @@ export function questionLanguageFromRun(tag: string, name: string): QuestionLang
 
 /**
  * THE one sentence every new-shape call carries (ruling L6). It always names the language; there is no fallback
- * form. It is code, not owner text: the sealed fingerprints exclude it, so a change needs no new register version
+ * form. The form of address follows it (`ADDRESS_FORM_SENTENCE`, the owner's familiar form). It is code, not owner text: the sealed fingerprints exclude it, so a change needs no new register version
  * (the story's per-call hash includes it, as it includes today's directive).
  *
  * Defence in depth (P2L Task 13 review, Minor 2): it frames only a lock `questionLanguageFromRun` would accept (an
@@ -126,7 +126,7 @@ export function questionLanguageSentence(language: QuestionLanguage): string {
   const name = language.name.trim();
   if (name === "") throw new TypeError("QUESTION_LANGUAGE_NAME_REQUIRED");
   if (questionLanguageFromRun(language.code, language.name) === null) throw new TypeError("QUESTION_LANGUAGE_INVALID");
-  return `Write every natural-language field in ${name}, the language this debate was set to and named in question_language, even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, served_number_refs and question_language) in English exactly as specified; never translate an identifier or literal.`;
+  return `Write every natural-language field in ${name}, the language this debate was set to and named in question_language, even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, served_number_refs and question_language) in English exactly as specified; never translate an identifier or literal. ${ADDRESS_FORM_SENTENCE}`;
 }
 
 export function questionLanguageField(language: QuestionLanguage): Readonly<{ name: typeof QUESTION_LANGUAGE_FIELD; content: string }> {

@@ -11,7 +11,8 @@ describe("the runner tells every judge call its target (spec §3.2)", () => {
   it("each judge, panel and review call site spreads its step's guide", () => {
     expect(RUNNER.split("...lengthGuideOf(judgeLegLengthStep(leg))").length - 1).toBe(1);
     expect(RUNNER.split("...lengthGuideOf(judgeLegLengthStep(input.leg))").length - 1).toBe(1);
-    expect(RUNNER.split("...lengthGuideOf(\"judge_panel\")").length - 1).toBe(1);
+    // The single panel call and the grouped one (grouped panel scoring) tell the panel's target.
+    expect(RUNNER.split("...lengthGuideOf(\"judge_panel\")").length - 1).toBe(2);
     expect(RUNNER.split("...lengthGuideOf(\"reviewer\")").length - 1).toBe(1);
     expect(RUNNER.split("...catchUpGuide").length - 1).toBe(1);
   });

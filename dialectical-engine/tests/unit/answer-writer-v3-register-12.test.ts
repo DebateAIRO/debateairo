@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalRegisterJson, computeRegisterSnapshotSha256, loadBootstrapRegister, parseCanonicalRegisterJson } from "@debateai/register";
-import { assertRegisterPromptContractHashes, codePromptContractHashes } from "@debateai/runner";
+import { JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT } from "@debateai/judgement";
+import { EVALUATOR_CONTRACTS_FINGERPRINT_TEXT, assertRegisterPromptContractHashes, codePromptContractHashes } from "@debateai/runner";
+import { SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT } from "@debateai/serve";
 import { buildDevelopmentRunnerRegisterRows } from "../../apps/runner/src/dev-deployment-register.js";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from "../../packages/register/src/staff-access-policy.js";
 import { buildPreviewSourceRowsV2, composePreviewSnapshotV2 } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
 import {
@@ -63,6 +66,14 @@ const JUDGE_P2B = "aac534075f292189027590dcbde6256a9684f085814ad2ab2bb4cb4be9c22
  * variants. It supersedes JUDGE_P2B in every check below; JUDGE_P2B stays as sealed history.
  */
 const JUDGE_LG_C = "810d611a72cbf486d7027ca444e2181541a60c4843c42ebaed549eb4577bf1ee";
+/**
+ * The three seals this code sends since content rule version 2 (the rule every fingerprint folds): the same texts as JUDGE_LG_C,
+ * COMPOSER_READER and CONFORMANCE_READER, with version 2's rule. They supersede those three in every check below, which stay sealed
+ * history (each is still what its text gives with version 1's rule).
+ */
+const JUDGE_RULE_V2 = "f8e966470ce67683982138e1d70e3ea0ff4114ff0abbb430d22655d1749050a9";
+const COMPOSER_RULE_V2 = "eb2d7499e4c679864ca7e7ca36281aed7dad134e97e13484db94b600443480b2";
+const CONFORMANCE_RULE_V2 = "785861cf6da2b33f160664767f4a202399f0162f7bcaba3f2e6fa39a543ba105";
 
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-11T10:42:25.561Z" };
@@ -97,14 +108,17 @@ function exportOf(base: readonly Row[]): PracticeRegisterExport {
 
 describe("register 12: the new prompt seals reach the register as a new version", () => {
   it("the code's prompt fingerprints are the current seals", () => {
-    expect(codePromptContractHashes()).toEqual({ judge: JUDGE_LG_C, composer: COMPOSER_READER, conformance: CONFORMANCE_READER });
+    expect(codePromptContractHashes()).toEqual({ judge: JUDGE_RULE_V2, composer: COMPOSER_RULE_V2, conformance: CONFORMANCE_RULE_V2 });
+    // Read with content rule version 1, the same texts give the seals they shipped with: only the rule moved them.
+    expect([sha(beforeContentRuleV2(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT)), sha(beforeContentRuleV2(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT)),
+      sha(beforeContentRuleV2(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT))]).toEqual([JUDGE_LG_C, COMPOSER_READER, CONFORMANCE_READER]);
   });
 
   it("the development register's builder seals the same values the code sends", async () => {
     const rows = Object.fromEntries((await buildDevelopmentRunnerRegisterRows()).map((row) => [row.rowKey, row.value]));
-    expect(rows.composerContractHash).toBe(COMPOSER_READER);
-    expect(rows.conformanceContractHash).toBe(CONFORMANCE_READER);
-    expect(rows.judgeContractHash).toBe(JUDGE_LG_C);
+    expect(rows.composerContractHash).toBe(COMPOSER_RULE_V2);
+    expect(rows.conformanceContractHash).toBe(CONFORMANCE_RULE_V2);
+    expect(rows.judgeContractHash).toBe(JUDGE_RULE_V2);
   });
 
   it("the preview publish kit, on a version-11-shaped base, changes exactly the judge's and the two synthesis fingerprints", async () => {
@@ -116,11 +130,11 @@ describe("register 12: the new prompt seals reach the register as a new version"
     expect([...plan.changedKeys].sort()).toEqual(["composerContractHash", "conformanceContractHash", "judgeContractHash"]);
     const entry = (key: string) => plan.delta.find((row) => row.rowKey === key)!;
     expect([entry("composerContractHash").oldValueJsonText, entry("composerContractHash").newValueJsonText])
-      .toEqual([`"${LIVE_11.composer}"`, `"${COMPOSER_READER}"`]);
+      .toEqual([`"${LIVE_11.composer}"`, `"${COMPOSER_RULE_V2}"`]);
     expect([entry("conformanceContractHash").oldValueJsonText, entry("conformanceContractHash").newValueJsonText])
-      .toEqual([`"${LIVE_11.conformance}"`, `"${CONFORMANCE_READER}"`]);
+      .toEqual([`"${LIVE_11.conformance}"`, `"${CONFORMANCE_RULE_V2}"`]);
     expect([entry("judgeContractHash").oldValueJsonText, entry("judgeContractHash").newValueJsonText])
-      .toEqual([`"${LIVE_11.judge}"`, `"${JUDGE_LG_C}"`]);
+      .toEqual([`"${LIVE_11.judge}"`, `"${JUDGE_RULE_V2}"`]);
     // The base is not edited: version 11 keeps its values; the new rows are a new snapshot.
     expect(base.find((row) => row.rowKey === "composerContractHash")!.valueJsonText).toBe(`"${LIVE_11.composer}"`);
     expect(plan.snapshotSha256).not.toBe(computeRegisterSnapshotSha256(base as never));
@@ -138,9 +152,9 @@ describe("the runner refuses a register that does not carry the code's prompt fi
     expect(caught).toMatchObject({ code: "REGISTER_PROMPT_CONTRACT_HASH_MISMATCH" });
     const message = (caught as Error).message;
     expect(message).toContain("Register version 11");
-    expect(message).toContain(`composerContractHash is ${LIVE_11.composer}, the code's is ${COMPOSER_READER}`);
-    expect(message).toContain(`conformanceContractHash is ${LIVE_11.conformance}, the code's is ${CONFORMANCE_READER}`);
-    expect(message).toContain(`judgeContractHash is ${LIVE_11.judge}, the code's is ${JUDGE_LG_C}`);
+    expect(message).toContain(`composerContractHash is ${LIVE_11.composer}, the code's is ${COMPOSER_RULE_V2}`);
+    expect(message).toContain(`conformanceContractHash is ${LIVE_11.conformance}, the code's is ${CONFORMANCE_RULE_V2}`);
+    expect(message).toContain(`judgeContractHash is ${LIVE_11.judge}, the code's is ${JUDGE_RULE_V2}`);
   });
 
   it("refuses a single differing row, the judge's included", () => {
@@ -190,7 +204,7 @@ describe("the practice can practise register 12 before it is published (--regist
     expect(next.deltaSha256).toBe(kit.deltaSha256);
     expect(next.deltaSha256).toBe(sha(JSON.stringify(kit.delta)));
     const value = (key: string) => JSON.parse(next.rows.find((row) => row.rowKey === key)!.valueJsonText);
-    expect([value("composerContractHash"), value("conformanceContractHash")]).toEqual([COMPOSER_READER, CONFORMANCE_READER]);
+    expect([value("composerContractHash"), value("conformanceContractHash")]).toEqual([COMPOSER_RULE_V2, CONFORMANCE_RULE_V2]);
     expect(value("evaluatorRoleRef").providerRef).toBe("preview:deepseek-v4-1-flash");
     expect(value("answerRoleRotationPolicy").enabled).toBe(true);
   });
@@ -209,7 +223,7 @@ describe("the practice can practise register 12 before it is published (--regist
 
   it("refuses when the code changes no row, or when the base cannot be read back", async () => {
     const unchanged = await live11Base({
-      judgeContractHash: canonical(JUDGE_LG_C), composerContractHash: canonical(COMPOSER_READER), conformanceContractHash: canonical(CONFORMANCE_READER)
+      judgeContractHash: canonical(JUDGE_RULE_V2), composerContractHash: canonical(COMPOSER_RULE_V2), conformanceContractHash: canonical(CONFORMANCE_RULE_V2)
     });
     await expect(composePracticeNextRegisterVersion(exportOf(unchanged)))
       .rejects.toMatchObject({ code: "PRACTICE_REGISTER_NEXT_UNSUPPORTED" });

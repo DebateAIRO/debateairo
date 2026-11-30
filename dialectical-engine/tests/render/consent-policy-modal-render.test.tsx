@@ -208,7 +208,8 @@ describe("privacy policy modal — rendered", () => {
     // Privacy 3.15: section 7 gains the unfinished sign-up row, and its acceptance row becomes two.
     // Privacy 1.2: sections 2, 4 and 7 each gain a row on requests for help getting back into an account.
     // Privacy 1.3: sections 2, 4 and 7 each gain a row on upvotes on public debates.
-    expect(expectedBullets).toBe(98);
+    // Privacy 1.5: sections 2 and 7 each gain a row on reports by email.
+    expect(expectedBullets).toBe(100);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });

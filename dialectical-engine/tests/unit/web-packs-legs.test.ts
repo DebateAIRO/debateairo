@@ -52,7 +52,7 @@ describe("each leg reads exactly its packs", () => {
   it("the case writer reads its own path's pack, under its sources variant, before the length", () => {
     const leg = legWithWebSources(engineRoot("Yes, the pay is higher."), DEBATE, { own: "a1" });
     const frame = frameOf(leg);
-    expect(frame.contractId).toBe("judge.assigned-root.resolved.sources.v1");
+    expect(frame.contractId).toBe("judge.assigned-root.resolved.sources.v2");
     expect(frame.fields.map((field) => field.name)).toEqual(judgeSourcesMaterialFields("assigned-root"));
     expect(sourcesOf(leg).map((pack) => pack.for)).toEqual(["assigned_answer"]);
     expect(idsOf(leg)).toEqual(["S1-1", "S1-2"]);
@@ -62,11 +62,11 @@ describe("each leg reads exactly its packs", () => {
   it("a defender and a critic read the pack of the path their chain is under; with a consideration, its variant", () => {
     const defender = legWithWebSources({ kind: "support", positionUnderDebate: "The pay is higher.", consideration: "Night pay." },
       DEBATE, { own: "a2" });
-    expect(frameOf(defender).contractId).toBe("judge.support.consideration.resolved.length.sources.v1");
+    expect(frameOf(defender).contractId).toBe("judge.support.consideration.resolved.length.sources.v2");
     expect(frameOf(defender).fields.map((field) => field.name)).toEqual(judgeSourcesMaterialFields("support", true));
     expect(idsOf(defender)).toEqual(["S2-1"]);
     const critic = legWithWebSources({ kind: "attack", positionUnderDebate: "The pay is higher." }, DEBATE, { own: "a1" });
-    expect(frameOf(critic).contractId).toBe("judge.attack.resolved.length.sources.v1");
+    expect(frameOf(critic).contractId).toBe("judge.attack.resolved.length.sources.v2");
     expect(sourcesOf(critic).map((pack) => pack.for)).toEqual(["position_under_debate"]);
     expect(idsOf(critic)).toEqual(["S1-1", "S1-2"]);
   });
@@ -74,7 +74,7 @@ describe("each leg reads exactly its packs", () => {
   it("a reply to a rival reads its own path's pack, then the rival's", () => {
     const cross = legWithWebSources({ kind: "cross-root", ownPosition: "Yes.", otherMakersPosition: "No." }, DEBATE,
       { own: "a2", rival: "a1" });
-    expect(frameOf(cross).contractId).toBe("judge.cross-root.resolved.length.sources.v1");
+    expect(frameOf(cross).contractId).toBe("judge.cross-root.resolved.length.sources.v2");
     expect(sourcesOf(cross).map((pack) => pack.for)).toEqual(["own_position", "other_makers_position"]);
     expect(idsOf(cross)).toEqual(["S2-1", "S1-1", "S1-2"]);
     // A rival with no pack: its own pack alone.
@@ -103,7 +103,7 @@ describe("each leg reads exactly its packs", () => {
     await review(webReviewInput(DEBATE, { nodeId: "n2", wayOfKnowing: "REASONING", locator: null }, true));
     await review({});
     const [cited, uncited, today] = packets.map((packet) => readPromptFrame(packet));
-    expect(cited!.contractId).toBe("judge.review.length.sources.v1");
+    expect(cited!.contractId).toBe("judge.review.length.sources.v2");
     expect(cited!.fields.map((field) => field.name)).toEqual(REVIEW_SOURCES_MATERIAL_FIELDS);
     expect(JSON.parse(cited!.fields.find((field) => field.name === "cited_extract")!.content)).toEqual({ id: "S1-1",
       quote: "Starting pay is EUR 3,400 a month.", title: "Page p11", site: "pay.example.de", date: "2026-01-15" });

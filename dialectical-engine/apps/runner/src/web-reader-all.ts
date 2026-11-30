@@ -39,7 +39,7 @@
 import { webPageTextRef } from "@debateai/db";
 import { checkVerbatimExtracts, type VerbatimFound } from "@debateai/evidence";
 import {
-  WEB_PICK_V2_PROMPT_CONTRACT, WEB_PROMPT_LIMITS, WEB_READ_ALL_V2_PROMPT_CONTRACT, webPickCallSiteKey, webPickV2MaterialFields,
+  WEB_PICK_V2_PROMPT_CONTRACT, WEB_PROMPT_LIMITS, WEB_READ_ALL_V3_PROMPT_CONTRACT, webPickCallSiteKey, webPickV2MaterialFields,
   webReadAllCallSiteKey, webReadAllMaterialFields, type WebPage, type WebTopCount
 } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
@@ -168,7 +168,7 @@ function buildBatch(input: Readonly<{ question: string; answer: string; siteLang
   const withRefs = webReadAllMaterialFields({ ...common, pages: items.map((item) => asPage(item, item.ref)) });
   const vendorPages = asInBlock(pagesField(withTexts));
   const recordedPages = asInBlock(pagesField(withRefs));
-  const vendor = buildFramedPrompt({ contract: WEB_READ_ALL_V2_PROMPT_CONTRACT, material: withTexts }).packet;
+  const vendor = buildFramedPrompt({ contract: WEB_READ_ALL_V3_PROMPT_CONTRACT, material: withTexts }).packet;
   const packet = swapped(vendor, vendorPages, recordedPages);
   return Object.freeze({
     items: Object.freeze([...items]),
@@ -443,7 +443,7 @@ export async function readAllPages(input: Readonly<{
     const keyed = planned.map(({ batch }) => ({ batch, callSiteKey: webReadAllCallSiteKey(input.answerIndex, nextIndex++) }));
     const answers = await Promise.all(keyed.map(({ batch, callSiteKey }) => {
       const promptIds = batch.items.map((item) => item.promptId);
-      return ask(input.call, { callSiteKey, contractId: WEB_READ_ALL_V2_PROMPT_CONTRACT.contractId, packet: batch.packet,
+      return ask(input.call, { callSiteKey, contractId: WEB_READ_ALL_V3_PROMPT_CONTRACT.contractId, packet: batch.packet,
         vendorPacketOf: batch.vendorPacketOf, inputTokens: batch.inputTokens },
       (content, reply) => classifyReadAllReply(content, promptIds, reply));
     }));

@@ -16,7 +16,7 @@ import {
 } from "@debateai/db";
 import { pathSuggestionsOfSet } from "@debateai/serve";
 import { pathSuggestionsSetIdOf, postgresPathSuggestionsStore } from "../../apps/runner/src/dig-suggestions-step.js";
-import { WEB_DIG_PLANNER_V3_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_V4_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
 import {
   PERPLEXITY_SEARCH_CHARGE_MICROS, createPerplexitySearchPort, readPromptFrame, type PromptPacket, type ProviderCallRequest,
@@ -204,8 +204,8 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     const firstSearch = digPerplexity();
     await expect(runnerStep({ runId: dig, question: DIG_QUESTION, paths: DIG_PATHS, members: membersOf(first.all, killed),
       settings: settingsOf(firstSearch.port), abandon: (error) => error instanceof Killed })).rejects.toBeInstanceOf(Killed);
-    expect(contractOf(first.haiku.bodies[0]!)).toBe(WEB_DIG_PLANNER_V3_CONTRACT_ID);
-    expect(first.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V3_CONTRACT_ID).map((body) => fieldOf(body, "chosen")).sort())
+    expect(contractOf(first.haiku.bodies[0]!)).toBe(WEB_DIG_PLANNER_V4_CONTRACT_ID);
+    expect(first.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V4_CONTRACT_ID).map((body) => fieldOf(body, "chosen")).sort())
       .toEqual([...PICKS].sort());
     expect([...firstSearch.queries].sort()).toEqual([Q1, `${Q1} doubts`, Q2, `${Q2} doubts`].sort());
 
@@ -224,13 +224,16 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     expect(secondSearch.queries).toEqual([]);
     expect(money.charged).toEqual([]);
     expect(second.haiku.bodies).toHaveLength(0);
-    expect(secondAsked.filter((request) => request.providerRef === "ref-haiku")).toHaveLength(first.haiku.requests.length);
+    // Every call but reader 1's choice of pages: the copy reads back the pages the first copy chose and stored, never choosing again.
+    expect(secondAsked.filter((request) => request.providerRef === "ref-haiku"))
+      .toHaveLength(first.haiku.requests.filter((request) => !request.callSiteKey.startsWith("WEB:prepick:")).length);
     expect(second.deepseek.bodies.length + second.glm.bodies.length).toBe(4);
 
     // Stored under each chosen path's own ref: its searches, pages, extracts, top pages and its pack.
     const kept = await pathsKept(dig);
     expect([...kept.searches].sort()).toEqual(["dig-pick-1", "dig-pick-1", "dig-pick-2", "dig-pick-2"]);
-    expect(kept.pages).toHaveLength(20);
+    // A Quick look dig stores and reads the 5 new pages reader 1 chose for each chosen path (the reused one besides): 6 and 5.
+    expect(kept.pages).toHaveLength(11);
     expect(new Set([...kept.pages, ...kept.extracts, ...kept.picks, ...kept.packs])).toEqual(new Set(["dig-pick-1", "dig-pick-2"]));
     expect([...kept.packs].sort()).toEqual(["dig-pick-1", "dig-pick-2"]);
     expect(new Set((await database.pool.query("SELECT side FROM identity.web_search WHERE run_id = $1", [dig])).rows.map((row) => row.side))).toEqual(new Set(["dig"]));
@@ -239,11 +242,12 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     expect(result.paths[1]!.digPacks).toEqual(result.paths[0]!.digPacks);
     expect(result.paths[0]!.digPacks!.map((pack) => pack.chosen)).toEqual([...PICKS]);
 
-    // The page the first debate read is reused: reader 1 was sent the other 19 only, and its reading carries where it was read.
+    // The page the first debate read is reused: reader 1 was sent the 5 new pages it chose per chosen path only, and its reading
+    // carries where it was read.
     expect(result.dig!.reusedPageIds).toHaveLength(1);
     expect(result.dig!.refetchedPageIds).toEqual([]);
     const reusedId = result.dig!.reusedPageIds[0]!;
-    expect(readAllPageIds(first)).toHaveLength(19);
+    expect(readAllPageIds(first)).toHaveLength(10);
     expect(readAllPageIds(first)).not.toContain(reusedId);
     const ports = await postgresWebStepPorts(runner, dig);
     try {
@@ -350,8 +354,8 @@ describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
     expect(result.dig!.refetchedPageIds).toHaveLength(1);
     const pageId = result.dig!.refetchedPageIds[0]!;
     expect(result.dig!.reusedPageIds).toEqual([pageId]);
-    // Reader 1 is not paid for it again; the fetch again is the search itself: one charge per answered search.
-    expect(readAllPageIds(ais)).toHaveLength(19);
+    // Reader 1 is not paid for it again (5 new pages per chosen path); the fetch again is the search itself: one charge per answered search.
+    expect(readAllPageIds(ais)).toHaveLength(10);
     expect(readAllPageIds(ais)).not.toContain(pageId);
     expect(money.charged).toEqual(["SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED"]);
     expect((await database.pool.query("SELECT charge_micros FROM identity.web_search WHERE run_id = $1", [dig])).rows

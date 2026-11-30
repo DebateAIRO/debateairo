@@ -85,7 +85,11 @@ describe("data export privacy policy", () => {
     // Privacy 3.12 (plan Task 83c, saved-questions spec §4): the export also holds the questions not started yet, after what V4's
     // 0157 (Privacy 3.11 amended in place) says of the moderation notices and the answers to reports.
     expect(access).toContain(
-      "It also holds each question you have not started yet, with your answers and paths. It also holds the public debates you upvoted, and when. |",
+      "It also holds each question you have not started yet, with your answers and paths. It also holds the public debates you upvoted, and when.",
+    );
+    // Privacy 1.5: the export also lists the reports asked for by email and the later tries of a dig's last step.
+    expect(access).toContain(
+      "The export also lists each report you asked to get by email, with how that ended, and, for a dig whose last step had to be tried again, each try and how it ended. |",
     );
     expect(portability).toContain(
       "Use Export data in Settings: the ZIP holds your data as machine-readable JSON files plus one readable page, sent as an emailed link that works for 24 hours and only while you are signed in.",

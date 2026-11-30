@@ -2,18 +2,19 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import type { InvestigationCloseInput } from "./investigation-close.js";
-import type { DossierDig, DossierInput, DossierPath, DossierText } from "./investigation-dossier.js";
+import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
-import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
-import { readReplayBook } from "./run-replay.js";
+import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
+import { readPublicDigSources } from "./public-dig-sources.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
  * THE PUBLIC TREE'S SOURCES (plan 2026-10-31-r22-owner-changes decisions 13 and 22; migration 0147). What a dig on a public debate reads, whoever it belongs to, whether or not the
@@ -41,6 +42,9 @@ export { openPublicMaterial };
 
 const pointsOfPath = (path: PublicMaterialPath): readonly PathRewritePoint[] => Object.freeze(path.points.map((point) => Object.freeze({
   id: point.id, text: point.text, onId: point.on_id, side: point.side, trust: null, disputed: point.disputed })));
+/** A path's sources as the report reads them: each by the point that cites it. */
+const dossierSourcesOfPath = (path: PublicMaterialPath): readonly DossierSource[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
+  pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title, quote: cutQuoteAtWordEdge(extract.quote), line: extract.note })));
 const extractsOfPath = (path: PublicMaterialPath): readonly PathRewriteExtract[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
   pointId: extract.point_id, label: extract.label, site: extract.site, title: extract.title, quote: extract.quote, ...(extract.note === null ? {} : { note: extract.note }) })));
 
@@ -107,6 +111,8 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   newer?: ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>;
   own?: DossierDig;
   earlier: Readonly<{ version: number; segments: readonly string[] }> | null;
+  /** The reading level the writer is told; absent: none (the copy holds none of its own). */
+  readingLevel?: ReadingLevel | null;
 }>): DossierInput {
   const current = (path: PublicMaterialPath): DossierText | null => {
     const newer = input.newer?.get(path.ref.toLowerCase());
@@ -115,8 +121,7 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   };
   const paths: readonly DossierPath[] = Object.freeze(material.paths.map((path) => Object.freeze({
     ref: path.ref, storyLine: path.story_line, storyFate: path.story_fate, points: pointsOfPath(path),
-    sources: Object.freeze(path.extracts.map((extract) => Object.freeze({ pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title,
-      quote: cutQuoteAtWordEdge(extract.quote), line: extract.note }))),
+    sources: dossierSourcesOfPath(path),
     current: current(path)
   })));
   const digs: readonly DossierDig[] = Object.freeze(material.digs.map((dig) => {
@@ -130,15 +135,35 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
         after: Object.freeze({ line: dig.line, summary: dig.summary, fate: dig.fate }),
         whatChanged: Object.freeze([...dig.what_changed]), view: null,
         digPaths: Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, line: path.line, fate: path.fate }))) }),
-      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze([]) })
+      // A dig's sources stay with its own paths' points (their ids name the dig), so its codes never meet another dig's.
+      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) })
     });
   }));
   return Object.freeze({
-    question: Object.freeze({ line: material.question, place: null, time: null, purpose: null, readingLevel: null, language: null }),
+    question: Object.freeze({ line: material.question, place: null, time: null, purpose: null, readingLevel: input.readingLevel ?? null, language: publicLanguageOf(material) }),
     first: Object.freeze({ runId: material.publication_ref, answer: material.answer, paths }),
     digs: input.own === undefined ? digs : Object.freeze([...digs, input.own]),
     earlier: input.earlier
   });
+}
+
+/** The dossier a public report's writer reads: the copy, its newest report as the earlier one, and the reading level the debate was asked at (none on a copy kept without it). */
+export function publicReportDossierOf(material: PublicMaterial): DossierInput {
+  return dossierFromMaterial(material, { earlier: material.earlier_report, readingLevel: material.reading_level ?? null });
+}
+
+/**
+ * The debate's language as the copy names it ("ro", or "sr-Latn"), as the lock every writer of the debate's private copy is told, so a
+ * public report or a public dig's update is written and checked in it. Null when the copy names none or a tag no lock is made from.
+ */
+export function publicLanguageOf(material: Pick<PublicMaterial, "language" | "question">): QuestionLanguage | null {
+  const primary = material.language?.trim().split("-")[0];
+  return primary === undefined || primary === "" ? null : questionLanguageOf(primary, material.question);
+}
+
+/** The dossier with the reading level its writer is told (the dig's own, as the dig's own rewrite is told it). */
+function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel | null): DossierInput {
+  return Object.freeze({ ...input, question: Object.freeze({ ...input.question, readingLevel }) });
 }
 
 /** Whether the root's key still lives: 0138's reader answers null once it does not. */
@@ -184,6 +209,15 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     return found === undefined ? null : { ref: found.positionRef, story_line: found.statement, story_fate: "SET_ASIDE", line: found.statement, summary: null, fate: "SET_ASIDE", written_at: null,
       points: found.points.map((point) => ({ id: point.id, text: point.text, on_id: point.onId, side: point.side, disputed: point.disputed })), extracts: [] };
   };
+  /** The dig's own sources for the report, as its page lists them, each by the point that cites it; none when they cannot be read. */
+  const ownDossierSources = async (paths: readonly PathRewriteDigPath[]): Promise<readonly DossierSource[]> => {
+    const listed = await readPublicDigSources(pool, digRunId, paths).catch(() => new Map<string, never>());
+    return Object.freeze(paths.flatMap((path) => (listed.get(path.positionRef) ?? []).flatMap((source) => source.cited_by.flatMap((place) => {
+      const point = path.points[place - 1];
+      return point === undefined ? [] : [Object.freeze({ pointId: point.id, site: source.site, link: source.link, title: source.title, quote: source.quote,
+        line: source.explanation?.text ?? null })];
+    }))));
+  };
   const sealUnder = (runId: string, carrier: string, id: string, content: unknown, failure: string): Promise<WebSealed> => withRunContentLease(pool, [runId], async () => {
     const sealed = await encryptAttestedContentForRun(pool, runId, carrier as never, id, content);
     if (sealed === null) throw new TypedDomainError(failure, "Kept only under its run's key");
@@ -210,7 +244,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const [ask, kept, page] = [await runs.readStoredAsk(runId), await picks.read(runId), await material()];
       if (ask === null) return unread("ask");
       return Object.freeze({ parentRunId: contribution.parent_run_id, positionRef: contribution.position_ref, level: await levelOf(publicTree, runId), free: ask.planTier === "free",
-        question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: null }),
+        question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: publicLanguageOf(page) }),
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))) });
     },
     ownRewriteOf: async () => null,
@@ -220,7 +254,10 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         const kept = await picks.read(runId);
         const stored = await storedInput();
         if (kept === null || stored === null) return null;
-        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), digPaths: stored.digPaths });
+        // Stored with no path: rebuilt from the dig's stored result; still none while a path of it is answered is ours, for a later try (null).
+        const rebuilt = stored.digPaths.length > 0 ? null : await storedResultDigPathsOf(pool, runId);
+        if (rebuilt !== null && rebuilt.digPaths.length === 0 && rebuilt.answered) return null;
+        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), digPaths: rebuilt?.digPaths ?? stored.digPaths });
       }
       // A debate above the dig: an allowed contribution's, or the first debate's, read from the copy; only its paths and points: its person's own words were checked as its rewrite.
       const page = await material();
@@ -235,6 +272,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const paths = dig?.paths ?? page.paths;
       return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(paths.map(atNew)) });
     },
+    digSourcesOf: (runId: string, digPaths: readonly PathRewriteDigPath[]) => readPublicDigSources(pool, runId, digPaths),
     sealUpdate: (runId: string, updateId: string, content: PathRewriteContent) => sealUnder(runId, PATH_UPDATE_CARRIER, updateId, content, "PATH_CLIMB_ENCRYPTION_REQUIRED"),
     sealMainAnswer: async (rootRunId: string, updateId: string, content: MainAnswerContent) => (await rootLives(liveTree, rootRunId))
       ? sealUnder(rootRunId, MAIN_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED")
@@ -277,10 +315,10 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const ownDig: DossierDig | undefined = stored === null || after === undefined ? undefined : Object.freeze({
         runId: digRunId, parentRunId: page.publication_ref, positionRef: contribution.position_ref, level: await levelOf(publicTree, digRunId), finishedAt: contribution.contributed_at,
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), rewrite: null,
-        ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: Object.freeze([]) }) });
+        ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
         earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
-      return Object.freeze({ input, free: ask.planTier === "free", questionLine: page.question });
+      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question });
     },
     payerOf: async (runId: string) => {
       const asker = (await runs.readStoredAsk(runId))?.askerId;
@@ -288,6 +326,14 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     },
     answerSpentMicros: async (runId: string) => Number((await pool.query<{ spent: string | null }>(
       `SELECT COALESCE(sum(charge_micros), 0)::text AS spent FROM ledger.model_spend WHERE run_id = $1 AND spend_source = 'ANSWER_UPDATE'`, [runId])).rows[0]?.spent ?? 0),
-    replayBookOf: (runId: string, subjectItemId: string) => readReplayBook(pool, runId, subjectItemId)
+    replayBookOf: (runId: string, subjectItemId: string | readonly string[]) => readReplayBook(pool, runId, subjectItemId),
+    // A delayed step's later tries: their own subjects, each replaying what an earlier try was answered.
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+    // 0196: the dig's newest later attempt, with the roles the Owner chose for it; none: attempt 1.
+    attemptOf: async (runId: string) => {
+      const newest = (await new PostgresDigAttemptRunnerRepository(pool).read(runId)).at(-1);
+      return newest === undefined ? Object.freeze({ attempt: 1, writerRef: null, checkerRef: null })
+        : Object.freeze({ attempt: newest.attempt, writerRef: newest.writer_ref, checkerRef: newest.checker_ref });
+    }
   });
 }

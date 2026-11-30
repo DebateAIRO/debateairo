@@ -199,6 +199,8 @@ apps/api/src/recovery.ts
 apps/api/src/registration.ts
 apps/api/src/release-loops.ts
 apps/api/src/release-state.ts
+apps/api/src/report-mail.ts
+apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
 apps/api/src/retention-purge.ts
 apps/api/src/risk-signal-identity.ts
@@ -220,6 +222,7 @@ apps/api/src/social-step-up.ts
 apps/api/src/staff/access.ts
 apps/api/src/staff/account-email.ts
 apps/api/src/staff/alerts.ts
+apps/api/src/staff/failed-steps.ts
 apps/api/src/staff/internal-allowances.ts
 apps/api/src/staff/preview-buyers.ts
 apps/api/src/staff/public-review.ts
@@ -423,6 +426,7 @@ apps/runner/src/dev-support-config.ts
 apps/runner/src/dev-support-model.ts
 apps/runner/src/dev-ui-process-cli.ts
 apps/runner/src/dev-ui-process.ts
+apps/runner/src/dig-retry.ts
 apps/runner/src/dig-suggestions-step.ts
 apps/runner/src/engine-boot.ts
 apps/runner/src/engine-contracts.ts
@@ -452,6 +456,7 @@ apps/runner/src/owner-command.ts
 apps/runner/src/owner-recovery-cli.ts
 apps/runner/src/owner-recovery-custody.ts
 apps/runner/src/owner-recovery-material.ts
+apps/runner/src/panel-path-batch.ts
 apps/runner/src/passage-record.ts
 apps/runner/src/passage-sweep.ts
 apps/runner/src/path-climb-sources.ts
@@ -472,6 +477,7 @@ apps/runner/src/production-database-principals.ts
 apps/runner/src/production-database-url.ts
 apps/runner/src/provider-topology.ts
 apps/runner/src/public-contribution.ts
+apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
@@ -746,8 +752,10 @@ apps/ui/components/legal/LegalPageLayout.tsx
 apps/ui/components/modeTransition.test.mjs
 apps/ui/components/modeTransition.ts
 apps/ui/components/settings/SettingsFrame.tsx
+apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
+apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
 apps/ui/components/support/HelpSupport.tsx
@@ -772,6 +780,7 @@ apps/ui/components/v4/V4AskQuestions.tsx
 apps/ui/components/v4/V4BottomStack.tsx
 apps/ui/components/v4/V4ChangesBar.tsx
 apps/ui/components/v4/V4ChoiceChips.tsx
+apps/ui/components/v4/V4CitedText.tsx
 apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DigFailed.tsx
@@ -799,6 +808,7 @@ apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
 apps/ui/components/v4/V4PendingMap.tsx
 apps/ui/components/v4/V4PicksClearedNote.tsx
+apps/ui/components/v4/V4PointAngles.tsx
 apps/ui/components/v4/V4PublicDig.tsx
 apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
@@ -870,6 +880,7 @@ apps/ui/lib/debateTreeUtils.ts
 apps/ui/lib/dob/dobLocale.ts
 apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/endSession.ts
+apps/ui/lib/failedStepsApi.ts
 apps/ui/lib/focusGuard.ts
 apps/ui/lib/format.ts
 apps/ui/lib/i18n/I18nProvider.tsx
@@ -976,6 +987,7 @@ apps/ui/lib/legalDocument.ts
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
 apps/ui/lib/mfaEnrollment.ts
+apps/ui/lib/modelCompany.ts
 apps/ui/lib/modelStrength.test.mjs
 apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
@@ -1001,12 +1013,14 @@ apps/ui/lib/report/ReportDocument.tsx
 apps/ui/lib/report/ReportTable.tsx
 apps/ui/lib/report/fonts.test.mjs
 apps/ui/lib/report/investigationReportModel.ts
+apps/ui/lib/report/mailReportPdf.ts
 apps/ui/lib/report/pathTrust.ts
 apps/ui/lib/report/pdfAiMark.ts
 apps/ui/lib/report/pdfkit.d.ts
 apps/ui/lib/report/pointNumbers.ts
 apps/ui/lib/report/renderReport.ts
 apps/ui/lib/report/reportCharts.ts
+apps/ui/lib/report/reportFilename.ts
 apps/ui/lib/report/reportFonts.ts
 apps/ui/lib/report/reportGlyphs.ts
 apps/ui/lib/report/reportLanguage.ts
@@ -1108,6 +1122,7 @@ apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/savedQuestion.ts
 apps/ui/lib/v4/siteVersion.ts
+apps/ui/lib/v4/sourceCodes.ts
 apps/ui/lib/v4/startHandOff.ts
 apps/ui/lib/v4/startKept.ts
 apps/ui/lib/v4/startUndo.ts
@@ -1133,6 +1148,7 @@ apps/ui/lib/v4/useOpenSide.ts
 apps/ui/lib/v4/useParentDigRetry.ts
 apps/ui/lib/v4/usePausedBarJob.ts
 apps/ui/lib/v4/usePicksUndo.ts
+apps/ui/lib/v4/usePointAngles.ts
 apps/ui/lib/v4/useQuestionAddress.ts
 apps/ui/lib/v4/useQuotaMoments.ts
 apps/ui/lib/v4/useReportVersions.ts
@@ -1287,6 +1303,7 @@ packages/db/src/consumer-recovery.ts
 packages/db/src/consumer-security-mail.ts
 packages/db/src/consumer-security.ts
 packages/db/src/data-export.ts
+packages/db/src/dig-attempts.ts
 packages/db/src/dig-model.ts
 packages/db/src/dig-picks.ts
 packages/db/src/email-change.ts
@@ -1386,6 +1403,10 @@ packages/db/src/migration-forward0191.ts
 packages/db/src/migration-forward0192.ts
 packages/db/src/migration-forward0193.ts
 packages/db/src/migration-forward0194.ts
+packages/db/src/migration-forward0195.ts
+packages/db/src/migration-forward0196.ts
+packages/db/src/migration-forward0197.ts
+packages/db/src/migration-forward0198.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1420,6 +1441,7 @@ packages/db/src/recovery-permits.ts
 packages/db/src/recovery.ts
 packages/db/src/registration-country.ts
 packages/db/src/release-state.ts
+packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/run-cost-substitution.ts
 packages/db/src/run-supersession.ts
@@ -1465,6 +1487,7 @@ packages/judgement/src/engine-repository.ts
 packages/judgement/src/honest-score.ts
 packages/judgement/src/index.ts
 packages/judgement/src/investigation.ts
+packages/judgement/src/panel-path-prompts.ts
 packages/judgement/src/path-root-prompts.ts
 packages/judgement/src/prompts.ts
 packages/judgement/src/public-contribution-prompt.ts
@@ -1485,6 +1508,7 @@ packages/kernel/src/manualPhone.ts
 packages/kernel/src/path-join.ts
 packages/kernel/src/payment-regions.ts
 packages/kernel/src/personal-data-scan.ts
+packages/kernel/src/process-talk.ts
 packages/kernel/src/provider-funding.ts
 packages/kernel/src/question-language.ts
 packages/kernel/src/reading-level.ts
@@ -1613,6 +1637,7 @@ packages/register/src/map-contract-hash.ts
 packages/register/src/mfa-policy.ts
 packages/register/src/model-scorecard-policy.ts
 packages/register/src/outbound-mail-policy.ts
+packages/register/src/panel-scoring-policy.ts
 packages/register/src/password-reset-policy.ts
 packages/register/src/preview-line-up-policy.ts
 packages/register/src/product-role-policy.ts
@@ -1672,6 +1697,7 @@ packages/story/src/pack.ts
 packages/story/src/path-final.ts
 packages/story/src/path-outcome.ts
 packages/story/src/path-rewrite.ts
+packages/story/src/plain-words.ts
 packages/story/src/public.ts
 packages/story/src/repository.ts
 packages/story/src/status.ts

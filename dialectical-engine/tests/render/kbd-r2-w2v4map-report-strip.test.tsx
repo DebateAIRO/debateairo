@@ -34,7 +34,7 @@ function Bar({ canAsk }: Readonly<{ canAsk: boolean }>) {
       {start.at === null ? null : (
         <V4ReportStrip id="v4-report-strip-top" place="top" hasDigs={false} sharePercent={null} publicLine={false}
           rootRunId="7b000000-0000-4000-8000-000000000001" busy={start.busy} note={start.note} onWrite={start.write}
-          onNotYet={start.notYet} catalog={CATALOG} />
+          onNotYet={start.notYet} emailReport={start.emailReport} onEmailReport={start.setEmailReport} catalog={CATALOG} />
       )}
     </header>
   );

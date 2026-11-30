@@ -25,7 +25,7 @@
 //       [--publication <publish output>] [--checker glm|deepseek --deepseek-enabled-on-gate yes] --out <file>
 //       [--role-rotation on|off] [--call-concurrency '<JSON object>'] [--debate-shape off|'<JSON object>'] [--question-language '<JSON object>']
 //       [--length-guidance '<JSON object>'] [--engine-version off|'<JSON object>'] [--line-up <line-up file>] [--answer-seats '<JSON object>']
-//       [--hosted-billing '<JSON object>']
+//       [--hosted-billing '<JSON object>'] [--panel-scoring per-path|per-argument]
 //       (--checker, --role-rotation, --call-concurrency and --hosted-billing only with --operation plan; publish carries the plan's choices;
 //        defaults glm, on and the base's call-concurrency row kept as it is (or none); --role-rotation off publishes the rotation row disabled: the preview's rollback;
 //        --call-concurrency '{"perDebate":12,"perModelPerDebate":3,"perModelPerRunner":{"default":50}}' publishes that row;
@@ -38,6 +38,9 @@
 //        policy switches the fast language check off)
 //       (--length-guidance only with --operation plan; publish carries the plan's choice; default: the base's length-guidance row
 //        kept as it is, or none)
+//       (--panel-scoring only with --operation plan; publish carries the plan's choice; default: the base's panelScoringPolicy row
+//        kept as it is, or none, which is one panel call per argument and model; per-path scores a path debate's round in one call
+//        per grading model; per-argument publishes the row back to one call per argument: the way back, no code change)
 //       (--engine-version only with --operation plan; publish carries the plan's choice; default: the base's engine row kept as it is,
 //        or none (engine 1); --engine-version off publishes the row disabled, the rollback. The row needs the length row beside it)
 //       (--line-up and --answer-seats only with --operation plan; publish carries the plan's choices (side-by-side spec §13
@@ -167,7 +170,7 @@ const COMMANDS = Object.freeze({
   verify: { required: ['--source'], optional: ['--ui-build'] },
   'operator-digest': { required: ['--source'], optional: [] },
   'launch-plan': { required: ['--service', '--slot', '--from', '--root', '--source-manifest', '--native-attestation', '--out'], optional: ['--ui-build', '--publication'] },
-  'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing'] },
+  'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing', '--panel-scoring'] },
   'database-ahead': { required: ['--older-source-manifest', '--newer-source-manifest', '--out'], optional: [] },
   'site-inputs': { required: ['--operation', '--from', '--site'], optional: ['--change', '--limits', '--out'] }
 });
@@ -525,6 +528,9 @@ async function nativePlanCommand(options, { layout, deps }) {
   // The call-concurrency row changes only when the operator gives the policy for a new `plan`, as one JSON object
   // (native-operator.mjs validateCallConcurrencyChoice below, and publish-register-v2.ts checks it again);
   // without it the kit keeps the base version's row unchanged, or builds none if the base has none (R19).
+  // Grouped panel scoring changes only when the operator names a mode for a new `plan` (publish-register-v2.ts builds the row).
+  const panelScoringText = options['--panel-scoring'];
+  if (panelScoringText !== undefined && (!['per-path', 'per-argument'].includes(panelScoringText) || operation !== 'plan')) refuse('ARGUMENTS_REFUSED', ['--panel-scoring']);
   const concurrencyText = options['--call-concurrency'];
   if (concurrencyText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--call-concurrency']);
   let concurrencyValue;
@@ -685,6 +691,9 @@ async function nativePlanCommand(options, { layout, deps }) {
   // The same for the line-up and the answer seats (addition D23): the values the plan's operator gave.
   const lineUp = operation === 'plan' ? lineUpChoice : operation === 'publish' ? from.value.lineUp : undefined;
   const answerSeats = operation === 'plan' ? seatsChoice : operation === 'publish' ? from.value.answerSeats : undefined;
+  // The same for grouped panel scoring: the mode the plan's operator named, as the row writes it.
+  const panelScoring = operation === 'plan' ? (panelScoringText === undefined ? undefined : panelScoringText === 'per-path' ? 'PER_PATH' : 'PER_ARGUMENT')
+    : operation === 'publish' ? from.value.panelScoring : undefined;
   // The hosted inputs: a new plan's own; every other operation carries the --from plan's, so publish recomposes the
   // approved snapshot and verify and apply-and-plan compose from a hosted base with kit v3.
   const hostedBilling = operation === 'plan' ? hostedChoice : from.value.hostedBilling;
@@ -701,6 +710,7 @@ async function nativePlanCommand(options, { layout, deps }) {
     ...(engineVersion === undefined ? {} : { engineVersion }),
     ...(lineUp === undefined ? {} : { lineUp }),
     ...(answerSeats === undefined ? {} : { answerSeats }),
+    ...(panelScoring === undefined ? {} : { panelScoring }),
     ...(hostedBilling === undefined ? {} : { hostedBilling })
   };
   try { validateNativePlan(plan); } catch { refuse('NATIVE_PLAN_INVALID'); }

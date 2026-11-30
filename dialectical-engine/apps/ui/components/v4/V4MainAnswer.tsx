@@ -32,7 +32,9 @@ export function V4MainAnswer(props: Readonly<{
 }>) {
   const { mainAnswer, catalog, locale } = props;
   const mainTrust = props.mainTrust ?? null;
-  if ((mainAnswer === null || mainAnswer === undefined) && mainTrust === null) return null;
+  // With no version to show, the answer card above already says how sure the answer is (V4TrustBar's answerWord): a second line here
+  // would say it twice.
+  if (mainAnswer === null || mainAnswer === undefined) return null;
   const current = mainAnswer?.current ?? null;
   const earlier = (mainAnswer?.history ?? []).slice(0, -1).reverse();
   const trustLine = mainTrust === null ? null : (
@@ -40,7 +42,7 @@ export function V4MainAnswer(props: Readonly<{
   );
   return (
     <section className="stack g8 m4MainAnswer" aria-label={t(catalog, "v4.mainAnswer.title")}>
-      {current === null ? trustLine : (
+      {current === null ? null : (
         <>
           <h2 className="h-sec m4MainAnswerTitle">{t(catalog, "v4.mainAnswer.title")}</h2>
           <Segments version={current} />

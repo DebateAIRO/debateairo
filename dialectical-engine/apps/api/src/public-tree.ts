@@ -1,11 +1,11 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
-  PublicMaterialSchema, PublicReportVersionSchema, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
-  type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
+  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
+  type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
-  DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
+  DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
   type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicPageOwed, type PublicPageUpdateRead,
   type PublicReportCopyRead, type WebSealed
 } from "@debateai/db";
@@ -27,7 +27,7 @@ import type { PublicationCheckResult, PublicationContentCheck } from "./publicat
 /** A PATH update as the page keeps it, under the publication's key. */
 export type PublicPathCopy = Readonly<{
   v: 1; line: string; summary: string; fate: StoryFate; what_changed: readonly string[]; own_rewrite: boolean; written_at: string; on_ref: string | null;
-  dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: StoryFate; points: readonly string[] }>[];
+  dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: StoryFate; points: readonly string[]; sources?: readonly PublicDigSource[] }>[];
 }>;
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string }>;
 
@@ -163,6 +163,15 @@ function firstPaths(debate: PublicDebate): readonly PublicMaterialPath[] {
 }
 
 /**
+ * A dig path's sources as the runner reads them: one extract for each point that cites it, under the code the points write. They stay with their own
+ * path, so the same code in another dig (each starts again at S1-1) never meets them.
+ */
+function digPathExtracts(sources: readonly PublicDigSource[], points: number, pointId: (place: number) => string): PublicMaterialPath["extracts"] {
+  return sources.flatMap((source) => source.cited_by.filter((place) => place <= points).map((place) => ({ point_id: pointId(place), label: source.extract_id,
+    site: source.site, title: source.title, link: source.link, quote: source.quote, note: source.explanation?.text ?? null })));
+}
+
+/**
  * What the runner may read of this debate: the page, as it reads now, in the copy's shape: each path at its newest text, each allowed dig with its own paths. Run ids are not in it: only the
  * page's own references. `written_at` of each text comes from the source's own time, so the runner can tell a newer contribution from what the copy holds.
  */
@@ -179,8 +188,12 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
       const parent = digs.find((dig) => dig.ref === contribution.on_ref);
       digs.push({ ref: contribution.update_ref, parent_ref: contribution.on_ref ?? null, position_ref: contribution.position_ref, level: Math.min((parent?.level ?? 0) + 1, DIG_LEVEL_MAX),
         contributed_at: at, line: contribution.line, summary: contribution.summary, fate: contribution.fate, what_changed: [...contribution.what_changed],
-        paths: (contribution.dig_paths ?? []).map((path, order) => ({ ref: path.position_ref, story_line: path.line, story_fate: path.fate, line: path.line, summary: null, fate: path.fate, written_at: null,
-          points: path.points.map((text, point) => ({ id: `${contribution.update_ref!}:${String(order + 1)}:${String(point + 1)}`, text, on_id: null, side: null, disputed: false })), extracts: [] })) });
+        paths: (contribution.dig_paths ?? []).map((path, order) => {
+          const pointId = (place: number): string => `${contribution.update_ref!}:${String(order + 1)}:${String(place)}`;
+          return { ref: path.position_ref, story_line: path.line, story_fate: path.fate, line: path.line, summary: null, fate: path.fate, written_at: null,
+            points: path.points.map((text, point) => ({ id: pointId(point + 1), text, on_id: null, side: null, disputed: false })),
+            extracts: digPathExtracts(path.sources ?? [], path.points.length, pointId) };
+        }) });
     }
     const path = pathOf(contribution.position_ref);
     if (path !== null) Object.assign(path, { line: contribution.line, summary: contribution.summary, fate: contribution.fate, written_at: at });
@@ -190,7 +203,8 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
   return PublicMaterialSchema.parse({ v: 1, publication_ref: debate.public_ref, as_of: input.now.toISOString(), question: debate.question, language: debate.language ?? null,
     answer: debate.story_short === undefined ? null : { headline: debate.story_short.headline, summary: debate.story_short.summary, change: debate.story_short.change.text, confidence: debate.story_short.confidence },
     main_answer: main === undefined ? null : { version: 1 + contributions.length, segments: main.segments.map((segment) => segment.text) }, paths, digs,
-    earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments } });
+    earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments },
+    ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }) });
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */
@@ -367,12 +381,41 @@ export async function pressPublicReport(input: Readonly<{ ownerRef: string; publ
 export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId: string): Promise<NonNullable<AnswerContribution["rewrite"]> | null> {
   try {
     const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(parentRunId);
-    const own = (line ?? []).find((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase());
+    // 0196: the newest attempt's row is the dig's rewrite.
+    const own = (line ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
     if (own === undefined || own.entry_id === null || own.content === null || (own.state !== "READY" && own.state !== "READY_WITH_RESERVATION")) return null;
     const copy = pathCopyOf(await openUnder(pool, digRunId, PATH_UPDATE_CARRIER, own.entry_id, own.content), { ownRewrite: false, writtenAt: new Date(0).toISOString(), onRef: null });
     return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed] });
   } catch {
     return null;
+  }
+}
+
+/**
+ * How the digger's own turn on the path stands, for their line (`contributionStateOf`): NONE (no turn yet), WRITING (a turn with no row: its rewrite being written, or
+ * kept for a later try), READY (its rewrite stored), FAILED (stored as failed, for good); `since` when the turn was taken, or the row written. Read from the parent's
+ * line, the dig's own turn only; nothing is opened. Never throws: NONE when unread.
+ */
+export type OwnDigStanding = Readonly<{
+  state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null;
+  /** 0196: the newest turn's failure code, when it ended FAILED. */
+  failureCode?: string | null;
+  /** 0196: how many attempts the dig's last step had (1 when none was opened after the first), and whether the newest is still open. */
+  attempts?: number;
+  attemptOpen?: boolean;
+}>;
+export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId: string): Promise<OwnDigStanding> {
+  try {
+    const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(parentRunId);
+    // 0196: the newest attempt's turn is the dig's; an earlier attempt's is history.
+    const own = (line ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
+    const later = await new PostgresDigAttemptRunnerRepository(pool).read(digRunId).catch(() => []);
+    const attempts = { attempts: 1 + later.length, attemptOpen: later.length > 0 };
+    if (own === undefined) return Object.freeze({ state: "NONE", since: null, failureCode: null, ...attempts });
+    if (own.state === "WRITING") return Object.freeze({ state: "WRITING", since: own.taken_at, failureCode: null, ...attempts });
+    return Object.freeze({ state: own.state === "FAILED" ? "FAILED" : "READY", since: own.recorded_at ?? own.taken_at, failureCode: own.failure_code, ...attempts });
+  } catch {
+    return Object.freeze({ state: "NONE", since: null });
   }
 }
 
@@ -388,7 +431,10 @@ export type PublicPageSweepDeps = Readonly<{
   reportContentCheck: PublicationContentCheck;
   /** The publication's key, under its content lease, with the run its snapshot names. Null: it is not public now. */
   withPublicationKey: <T>(publicationRef: string, use: (cipher: PreparedPublicationCipher) => T) => Promise<T | null>;
-  /** How long a publication check may stay unavailable: a contribution then stays private, a later text stays off the page. */
+  /**
+   * How long a publication check may stay unavailable: a contribution then stays private, a later text stays off the page. The digger paid for what waits, so it is
+   * tried as long as a dig's own steps are (the runner's DIG_RESULT_RETRY), and their line says it is delayed meanwhile.
+   */
   giveUpMs?: number;
   /** The same for a report: the writer waited and paid, so it is tried for longer. */
   reportGiveUpMs?: number;
@@ -396,7 +442,7 @@ export type PublicPageSweepDeps = Readonly<{
   log?: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
-export const PUBLIC_PAGE_SWEEP_DEFAULTS = Object.freeze({ everyMs: 15_000, giveUpMs: 6 * 60 * 60_000, reportGiveUpMs: 24 * 60 * 60_000 });
+export const PUBLIC_PAGE_SWEEP_DEFAULTS = Object.freeze({ everyMs: 15_000, giveUpMs: 24 * 60 * 60_000, reportGiveUpMs: 24 * 60 * 60_000 });
 
 /**
  * A judge that is down is no cost loop. Every sweep's check goes through this one: after an UNAVAILABLE (or a check that threw) no judge is called until a wait has passed, doubling from a minute
@@ -449,10 +495,23 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     const found = Array.isArray(value.public_points) ? value.public_points.find((entry: unknown) => isRecord(entry) && entry.position_ref === ref) as unknown : undefined;
     return isRecord(found) && Array.isArray(found.points) ? found.points.flatMap((point: unknown) => isRecord(point) && typeof point.text === "string" ? [point.text] : []) : [];
   };
+  // The sources the runner listed beside a path's points (a row sealed before it listed them has none): each that keeps the page's shape, citing
+  // only points the path has, as many as the page lists.
+  const sources = (ref: unknown, count: number): readonly PublicDigSource[] => {
+    const found = Array.isArray(value.public_points) ? value.public_points.find((entry: unknown) => isRecord(entry) && entry.position_ref === ref) as unknown : undefined;
+    if (!isRecord(found) || !Array.isArray(found.sources)) return [];
+    return found.sources.flatMap((source: unknown) => {
+      const parsed = PublicDigSourceSchema.safeParse(source);
+      return parsed.success && parsed.data.cited_by.every((place) => place <= count) ? [parsed.data] : [];
+    }).slice(0, WEB_CONTRACT_LIMITS.publicDigPathSourcesMax);
+  };
   const digPaths = !input.ownRewrite || !Array.isArray(value.dig_paths) ? [] : value.dig_paths.flatMap((path: unknown) => {
     if (!isRecord(path) || typeof path.position_ref !== "string" || typeof path.line !== "string") return [];
     const pathFate = StoryFateSchema.safeParse(path.fate);
-    return pathFate.success ? [{ position_ref: path.position_ref, line: path.line, fate: pathFate.data, points: points(path.position_ref) }] : [];
+    if (!pathFate.success) return [];
+    const said = points(path.position_ref);
+    const listed = sources(path.position_ref, said.length);
+    return [{ position_ref: path.position_ref, line: path.line, fate: pathFate.data, points: said, ...(listed.length === 0 ? {} : { sources: listed }) }];
   });
   return Object.freeze({ v: 1 as const, line: value.text.line, summary: value.text.summary, fate: fate.data, what_changed: value.what_changed.filter((sentence): sentence is string => typeof sentence === "string"),
     own_rewrite: input.ownRewrite, written_at: input.writtenAt, on_ref: input.onRef, dig_paths: digPaths });
@@ -592,7 +651,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
  * AI-written reports, then sweepFreePublications' Free debates), each list oldest first, and all of them share one wait after
  * any failure (backedOffContentCheck). Alone, that lets one item whose own check always fails (an answer cut off or
  * unreadable each time) hold back every other: it is the first asked each time the wait ends, fails again and starts the
- * next wait, so nothing after it in any list is checked until it reaches its own give-up (6 h for a contribution, 24 h for
+ * next wait, so nothing after it in any list is checked until it reaches its own give-up (24 h for a contribution, 24 h for
  * a report, none for a Free debate). So here:
  * - an item whose own check failed is not asked again until its own wait has passed, doubling from a minute to an hour as
  *   the shared wait does; an answer for it ends its wait;

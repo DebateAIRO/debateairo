@@ -66,7 +66,7 @@ const QUESTIONS: Readonly<Record<string, string>> = Object.freeze({
 const opening = (text: string): string => text.slice(0, text.indexOf(".") + 1);
 const pagesOf = (field: (name: string) => string | undefined) => JSON.parse(field("pages") ?? "[]") as { page_id: string; text?: string }[];
 /**
- * Each path's own web planner (web.plan-dig.v3, a path debate's) and R22's planner plan a pair of searches; the readers quote each
+ * Each path's own web planner (web.plan-dig.v4, a path debate's) and R22's planner plan a pair of searches; the readers quote each
  * page's first sentence; a case writer that reads a pack cites its first extract. Everything else is the doubles' own reply.
  */
 const webReplies: R22Script = (contract, request, _chat, field) => {
@@ -75,7 +75,7 @@ const webReplies: R22Script = (contract, request, _chat, field) => {
     if (id !== undefined) return { content: JSON.stringify({ ...JSON.parse(stubJudgement("A point the page reports, with its figure.")) as object, way_of_knowing: "LOOKED_UP", locator: id }) };
   }
   if (contract === null) return null;
-  if (contract === "web.plan-dig.v3") {
+  if (contract === "web.plan-dig.v4") {
     return { content: JSON.stringify({ country: null, needs_search: true, reason: null, pace: "normal",
       searches: [{ side: "for", local: false, query: "harbour town evidence for" }, { side: "against", local: false, query: "harbour town evidence against" }] }) };
   }

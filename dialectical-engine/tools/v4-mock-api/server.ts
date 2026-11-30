@@ -53,6 +53,7 @@ import {
   MOCK_SAVED_SWITCH, removeSavedQuestionAtStart, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
+import { routeStaff } from "./staff-seed.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
@@ -1963,6 +1964,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (limit === null || limit < 1 || limit > 100 || offset === null) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     return sendJson(req, res, 200, publicList([...publicDebates.values()].map(mockReviewed), isPublicNow, limit, offset), C.PublicDebateListSchema);
   }
+  // The Team page's own reads (staff-seed.ts): the Owner's enrollment, the key check, the members, the audit and the Owner's groups.
+  if (parts[0] === "v1" && routeStaff(req, parts.slice(1), method, (status, body, schema, headers) => sendJson(req, res, status, body, schema === undefined ? undefined : C[schema], headers))) return;
   // Decision 33: the private team panel's reads and steps. The passkey is the mock's usual pretend one.
   if (parts[1] === "admin" && parts[2] === "public-review") {
     if (parts.length === 3 && isGet) {

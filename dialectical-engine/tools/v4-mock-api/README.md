@@ -36,6 +36,7 @@ On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs'
 | `saved-questions.ts` | V4 start step (Task 80b): the questions not started yet (the five saved-question routes), the `#pickup` scene, the removal at Start, and the counters. See "Questions not started yet" below. |
 | `branches.ts` | V4 start step (Task 81): a new question as a path debate (one path per path sent at Start, or the AIs' own), its paths filling in one by one, the carry-on line, the scenes `#slowfill`, `#pathfailed`, `#carryon` and `#reportwaits`. See "One path per path sent at Start" below. |
 | `public-votes.ts` | Upvotes on public debates (design 2026-11-26): the list of public debates with each row's `vote_count` and "how sure" mix (`trust_counts`, owner 30 Nov 2026), the count the public read adds to a page (`voteCountOf`), the three vote routes for the mock's person, other people's made-up counts, and the counters. See "Public debates" below. |
+| `staff-seed.ts` | The Team page's reads (`/admin/team`): the Owner's enrollment, the security-key check, the members, the audit, the team's limit, the quotas, who may buy and the requests to get back into an account. Reads only: every change is refused. See "The Team page" below. |
 | `check.ts` | Self-check. It reads every endpoint through the website's own code: the `/api` proxy, the typed client, and the V4 map builder. |
 
 The unit test `tests/unit/v4-mock-api.test.ts` checks the seed and the draft shapes without starting anything. `tests/unit/v4-mock-quaderno.test.ts` checks the Quaderno pricing against the acceptance fake of Quaderno. `tests/unit/v4-mock-start-step.test.ts` checks the step before Start, its routes run on a stand-in request. `tests/unit/v4-mock-saved-questions.test.ts` checks the questions not started yet the same way, and through the website's contract client. `tests/unit/v4-mock-public-votes.test.ts` checks the list of public debates and the three vote routes the same way, and through the website's contract client.
@@ -393,6 +394,19 @@ Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`, whi
 - **A sign-in that ended during a wait** (wait-f1): open a debate that is still running while signed in, then `/__mock/set?session=OUT`. Its reads are now refused (401), and the waiting card says "Please sign in again to see your question." with a Sign in button that comes back to the same question.
 
 **The Free notice**: `/__mock/set?plan=FREE`, then open `/v4` or `/new`: the notice shows before each Start press, and an ask that showed it sends `free_public_notice` (`/__mock/state` counts them as `free_notices`). Any paid plan shows no notice.
+
+## The Team page
+
+`/admin/team` reads the Owner's team from `staff-seed.ts`: the enrollment, the members and the audit of the render tests' Owner scenario (`tests/render/fixtures/staff-team-ui.json`), and the Owner's own groups. Every change the page asks for is refused (403); the page is there to be looked at.
+
+Verifying the security key needs a key in the browser. A browser without one fails the check, so stand in a pretend key in the page before pressing "Verify security key for team access" (in the browser's console):
+
+```js
+const b = () => new Uint8Array([0x68]).buffer;
+navigator.credentials.get = async () => ({ type: "public-key", id: "aA", rawId: b(), response: { clientDataJSON: b(), authenticatorData: b(), signature: b(), userHandle: null }, getClientExtensionResults: () => ({}) });
+```
+
+The check then sets the team cookies, and the groups read. The public-review group reads only when the page opens with the team cookie already held: open the page again once to see it.
 
 ## Not mocked (the website may call these)
 

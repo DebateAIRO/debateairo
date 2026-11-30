@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PATH_RESULT_LIMITS, READER_SENTENCE_WRITING, readerField, type ReadingLevel } from "@debateai/kernel";
 import {
-  PATH_GAP_CONTRACT_ID, PATH_GAP_DRAFT_CONTRACTS, PATH_GAP_LIMITS, mapContractNameOf, mapEngineContractNameOf, mapRunPathGapRounds, pathGapCallSiteKey,
+  PATH_GAP_CONTRACT_ID, PATH_GAP_SEALED_CONTRACTS, PATH_GAP_LIMITS, mapContractNameOf, mapEngineContractNameOf, mapRunPathGapRounds, pathGapCallSiteKey,
   type MapCallOutcome, type MapCallRequest, type MapCaller, type MapSeat
 } from "@debateai/map";
 import { PathGapRoundSchema } from "@debateai/contract";
@@ -43,18 +43,18 @@ const RUN = { questionLine: Q, languageName: "English", languageTag: "en", readi
   alreadyRaised: ["The harbour is silting up."], seats: [A, B] };
 
 describe("the drafted contract", () => {
-  it("one draft, awaiting the owners' wording, unsealed; no field names, no example ids, no reader sentence", () => {
+  it("one contract, the owners' wording, sealed in the engine's seal; no field names, no example ids, no reader sentence", () => {
     expect(PATH_GAP_CONTRACT_ID).toBe("map.gap-paths.v1");
-    expect(PATH_GAP_DRAFT_CONTRACTS.map((contract) => contract.contractId)).toEqual([PATH_GAP_CONTRACT_ID]);
-    expect(readFileSync(join(process.cwd(), "packages/map/src/path-gap-prompts.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1)
+    expect(PATH_GAP_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([PATH_GAP_CONTRACT_ID]);
+    expect(readFileSync(join(process.cwd(), "packages/map/src/path-gap-prompts.ts"), "utf8").split("// OWNER WORDING — approved; sealed").length - 1)
       .toBe(1);
-    const [draft] = PATH_GAP_DRAFT_CONTRACTS;
+    const [draft] = PATH_GAP_SEALED_CONTRACTS;
     expect(draft!.instruction).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
     expect(draft!.answerForm).not.toMatch(/\b(pt[1-9][1-6]|kp\d{2}|cd[1-3]|sg[1-9]|g[1-7]|b[1-8])\b/u);
     expect(draft!.answerForm.startsWith("Return only one JSON object with exactly this schema and no additional keys:")).toBe(true);
     expect(draft!.instruction).not.toContain(READER_SENTENCE_WRITING);
     expect(draft!.instruction).not.toContain("Write for the reader");
-    expect(engineSealedContracts().map((contract) => contract.contractId)).not.toContain(PATH_GAP_CONTRACT_ID);
+    expect(engineSealedContracts().map((contract) => contract.contractId)).toContain(PATH_GAP_CONTRACT_ID);
     expect([mapContractNameOf(PATH_GAP_CONTRACT_ID), mapEngineContractNameOf(PATH_GAP_CONTRACT_ID)]).toEqual([null, null]);
     expect(PATH_GAP_LIMITS).toEqual({ pointsPerRoundMax: 20, roundsMax: 2 });
     expect(pathGapCallSiteKey(2)).toBe("MAP:gap-paths:2");

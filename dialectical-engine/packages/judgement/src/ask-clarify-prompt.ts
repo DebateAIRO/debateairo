@@ -116,11 +116,29 @@ export const ASK_CLARIFY_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
 });
 
 /**
- * The call's sealed contracts, which engineSealedContracts() folds into the engine's seal in this order, and which the API's version
- * gate reads (apps/api/src/ask-clarify.ts asks with the latest version on this list). Version 1 stays sealed, unused; version 3 is
- * the one asked (sealed 17 Nov).
+ * VERSION 4: version 3's words, then one sentence on the form of address, so the questions the person answers and the answers written
+ * for them speak to the person in the same form (the owner chose the familiar one; the answer writers carry the same rule, packages/story
+ * plain-words.ts, and every call with a language sentence carries it there). This call has no language sentence, so the rule is its own.
+ * The form is version 3's. SEALED: it is on ASK_CLARIFY_SEALED_CONTRACTS and in the engine's seal, and the API asks with it. A rewording is
+ * a new contract id.
  */
-export const ASK_CLARIFY_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT]);
+export const ASK_CLARIFY_V4_CONTRACT_ID = "ask.clarify.v4" as const;
+// OWNER WORDING — approved; sealed.
+export const ASK_CLARIFY_V4_ADDRESS_SENTENCE = "Write every question and every offered answer to the person as \"you\", in the familiar form "
+  + "their language uses between people who know each other (in Romanian, \"tu\"), and keep that one form everywhere.";
+export const ASK_CLARIFY_V4_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: ASK_CLARIFY_V4_CONTRACT_ID,
+  instruction: `${ASK_CLARIFY_V3_INSTRUCTION} ${ASK_CLARIFY_V4_ADDRESS_SENTENCE}`,
+  answerForm: ASK_CLARIFY_V3_ANSWER_FORM
+});
+
+/**
+ * The call's sealed contracts, which engineSealedContracts() folds into the engine's seal in this order, and which the API's version
+ * gate reads (apps/api/src/ask-clarify.ts asks with the latest version on this list). Versions 1 and 3 stay sealed, unused; version 4 is
+ * the one asked.
+ */
+export const ASK_CLARIFY_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT,
+  ASK_CLARIFY_V4_PROMPT_CONTRACT]);
 
 /** NOT in engineSealedContracts(): version 2, which version 3 superseded before it was ever sealed. */
 export const ASK_CLARIFY_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([ASK_CLARIFY_V2_DRAFT_CONTRACT]);
@@ -144,7 +162,8 @@ export type AskClarifyEarlierMaterial = Readonly<{
 export function framedAskClarify(questionLine: string,
   options: Readonly<{ contract?: PromptContract; earlier?: AskClarifyEarlierMaterial }> = {}): PromptPacket {
   const contract = options.contract ?? ASK_CLARIFY_PROMPT_CONTRACT;
-  const earlier = contract.contractId === ASK_CLARIFY_V2_CONTRACT_ID || contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID ? options.earlier : undefined;
+  const earlier = contract.contractId === ASK_CLARIFY_V2_CONTRACT_ID || contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID
+    || contract.contractId === ASK_CLARIFY_V4_CONTRACT_ID ? options.earlier : undefined;
   return buildFramedPrompt({ contract, material: [{ name: "question", content: questionLine }, ...(earlier === undefined ? [] : [{
     name: "earlier",
     content: JSON.stringify({
