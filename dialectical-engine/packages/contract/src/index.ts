@@ -708,8 +708,9 @@ export type BillingPlansQuery = z.infer<typeof BillingPlansQuerySchema>;
 
 /**
  * Where the list's prices are for, and whether they could be priced there. PRICED: `tax` and every `total_price` are
- * that place's. COUNTRY_NEEDED: no country is known (no country chosen, and the connection's is unknown or a Tor
- * exit). POSTAL_CODE_NEEDED / POSTAL_CODE_INVALID: a US or Canadian price needs a postal code that fits the country.
+ * that place's. With no country chosen, no account country and no known connection country (unknown or a Tor exit), a
+ * server with a default country prices that one; COUNTRY_NEEDED: no country is known and the server has no default.
+ * POSTAL_CODE_NEEDED / POSTAL_CODE_INVALID: a US or Canadian price needs a postal code that fits the country.
  * TAX_UNAVAILABLE: the tax service has not answered for that place. Only PRICED shows a price.
  */
 export const BillingPlansPlaceSchema = z.object({

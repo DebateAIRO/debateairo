@@ -237,6 +237,32 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     await api.close();
   });
 
+  it("prices the default country, in its currency and with its tax, where no country is known", async () => {
+    const tax = new FakeTaxEngine();
+    const displayedTax = new DisplayedTaxReader({
+      tax, plans: testRegionalPlans, policy: testBillingPolicy, audit: () => undefined, clock: () => NOW
+    });
+    const api = buildApi({
+      application: unusedAskApplication(),
+      billing: { ...billing(), plans: testRegionalPlans, geo, displayedTax, clock: () => NOW, defaultCountry: "RO" }
+    });
+    const read = async (remoteAddress: string, query = "") => {
+      const response = await api.inject({ method: "GET", url: `/v1/billing/plans${query}`, remoteAddress });
+      expect(response.statusCode, remoteAddress).toBe(200);
+      return response.json<Answer>();
+    };
+    // An unknown address, a Tor exit, an address that is not one: priced for Romania at once, nothing to press.
+    for (const remoteAddress of ["198.51.100.99", "198.51.100.40", "not-an-address"]) {
+      const answer = await read(remoteAddress);
+      expect([answer.currency, answer.place], remoteAddress).toEqual(["RON", { country: "RO", postal_code: null, status: "PRICED" }]);
+      expect(answer.plans.map((plan) => plan.total_price), remoteAddress).toEqual(["0.00", "121.00", "302.50", "1210.00"]);
+    }
+    // A known connection and a chosen country still win over the default.
+    expect((await read("198.51.100.20")).place.country).toBe("DE");
+    expect((await read("198.51.100.99", "?country=FR")).place.country).toBe("FR");
+    await api.close();
+  });
+
   it("prices the US and Canada by the postal code, as the checkout does, and asks for one until it is given", async () => {
     const { api, tax, read, totals } = taxed();
     const quote = vi.spyOn(tax, "quote");
@@ -741,6 +767,31 @@ describe("GET /v1/billing/plans names the payment system, so the pages know when
     const response = await api.inject({ method: "GET", url: "/v1/billing/plans" });
     expect(response.statusCode).toBe(200);
     expect(response.json()).not.toHaveProperty("environment");
+    await api.close();
+  });
+
+  it("prices a visitor the hosted runtime cannot place for Romania, so the pages show a price before anyone presses", async () => {
+    const query = async () => { throw new Error("PLANS_READ_TOUCHES_NO_DATABASE"); };
+    const pool = { query, connect: query } as unknown as BillingRuntimeDeps["pool"];
+    const root = netopiaFiles();
+    const netopia = loadNetopiaConnectors({
+      environment: {
+        netopiaApiBaseUrl: "https://secure-sandbox.netopia-payments.com", netopiaPosSignature: POS,
+        netopiaApiKeyPath: join(root, "netopia-api-key"), netopiaIpnKeysPath: join(root, "netopia-ipn-keys.pem"),
+        publicAppUrl: TEST_APP_ORIGIN
+      },
+      recordsKey: Buffer.alloc(32, 9), trustedKeyOwners: OWN
+    });
+    const runtime = composeRuntime(pool, {
+      ...netopia, tax: {}, invoiceRo: {}, ownerReportEmail: "owner@example.test"
+    } as unknown as BillingRuntimeDeps["connectors"]);
+    expect(runtime.routes.defaultCountry).toBe("RO");
+    const api = buildApi({ application: unusedAskApplication(), billing: runtime.routes });
+    // composeRuntime's lookup places no address, as for a VPN, a Tor exit or an address missing from the GeoIP file.
+    const response = await api.inject({ method: "GET", url: "/v1/billing/plans", remoteAddress: "203.0.113.9" });
+    expect(response.statusCode).toBe(200);
+    // The currency follows the plans' own regional rule (testBillingPlans has none); the route test above checks RON.
+    expect(response.json<{ place: { country: string | null } }>().place.country).toBe("RO");
     await api.close();
   });
 

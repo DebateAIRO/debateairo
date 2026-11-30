@@ -99,6 +99,11 @@ export type BillingRouteDeps = Readonly<{
    * connection's country, as before. main.ts supplies it through the billing runtime.
    */
   accountCountry?: AccountCountryPort;
+  /**
+   * The country the plans list prices for when no country was chosen and neither the account nor the connection names
+   * one; absent, the list asks for a country. The billing runtime supplies PRICING_DEFAULT_COUNTRY.
+   */
+  defaultCountry?: string;
   /** Terms §12: the connection country's tax on the plans list; absent, the list carries no total and the page shows no price. */
   displayedTax?: DisplayedTaxPort;
   /**
@@ -252,8 +257,8 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     // A source-keyed scope counts the caller's network (DL5-F3: an IPv6 address is its /64), as G3a's does.
     if (!admit.gate(reply, "publicReads", "GET /v1/billing/plans", clientIpNetworkScope(source(request).ip))) return reply;
     // Terms §12: prices include the tax of where the person lives, so the list prices for a place: the country the
-    // visitor chose, else the signed-in account's sign-up country, else the connection's (and in the US and Canada
-    // the postal code). A query that does not parse is no choice at all.
+    // visitor chose, else the signed-in account's sign-up country, else the connection's, else the default country
+    // (and in the US and Canada the postal code). A query that does not parse is no choice at all.
     const query = BillingPlansQuerySchema.safeParse(request.query);
     const country = query.success ? query.data.country : undefined;
     // The account's country is read only when nothing was chosen; a read that fails, however it fails, answers as for
@@ -270,6 +275,7 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     const place = pricingPlace({
       geo: deps.geo, ip: source(request).ip, country,
       ...(accountCountry === undefined ? {} : { accountCountry }),
+      ...(deps.defaultCountry === undefined ? {} : { defaultCountry: deps.defaultCountry }),
       postalCode: query.success ? query.data.postal_code : undefined
     });
     // Spec 2026-10-05 §2.16.1: every plan's net price in each currency, and the one that place pays in.
