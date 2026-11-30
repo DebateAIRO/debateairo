@@ -28,7 +28,7 @@ import { SocialStepUpStatusResponseSchema,type SocialStepUpStatusResponse,type C
 import { SocialLoginStatusResponseSchema, type SocialLoginStatusResponse, AuthProvidersResponseSchema, BeginSocialLoginResponseSchema, SocialSignupStatusResponseSchema, CompleteSocialSignupResponseSchema, SocialLinksResponseSchema, type AuthProvidersResponse, type SocialSignupStatusResponse, type CompleteSocialSignupRequest, type CompleteSocialSignupResponse, type SocialLinksResponse } from './social-auth.js';
 import {ConsumerRecoveryProofResponseSchema,RecoveryEnrollmentOptionsResponseSchema,OnboardingRequirementsResponseSchema,
  type ConsumerRecoveryProveRequest,type ConsumerRecoveryProofResponse,type RecoveryEnrollmentBeginRequest,type RecoveryEnrollmentCompleteRequest,type RecoveryEnrollmentOptionsResponse,type PendingOnboardingStatusRequest,type PendingOnboardingCompleteRequest,type RecoveryEvidenceStatusRequest,type RecoveryEvidenceCompleteRequest,type OnboardingRequirementsResponse} from './consumer-auth.js';
-import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,EmailCodesResponseSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse,type EmailCodesResponse} from "./index.js";
+import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,EmailCodesResponseSchema,NewPasskeysResponseSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSentResponseSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse,type EmailCodesResponse,type NewPasskeysResponse,type EmailConfirmAuthorization,type EmailConfirmCodeSentResponse} from "./index.js";
 import {EmailSignInCodeSentResponseSchema,type EmailSignInCodeSentResponse} from "./consumer-auth.js";
 import type {ConsumerAuthenticationCredential} from "./consumer-auth.js";
 import type { StepUpAuthorizationRequest, StepUpResponse } from "./index.js";
@@ -226,6 +226,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
   let statement: PublicationRefusalStatement | null = null;
   let waiting: ContractWaitingRefusal | null = null;
   let questionNotStarted: import("./question-check.js").QuestionNotStarted | null = null;
+  let passkeyTrustedFrom: string | null = null;
   try {
     const candidate: unknown = await response.json();
     if (response.status === 409) {
@@ -244,6 +245,8 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
           ...(refusal.data.waits_for === undefined ? {} : { waitsFor: refusal.data.waits_for })
         });
       }
+      const newPasskey = response.status === 409 ? PasskeyNotYetTrustedSchema.safeParse(body) : null;
+      if (newPasskey?.success === true) passkeyTrustedFrom = newPasskey.data.trusted_from;
       const questionRefusal = response.status === 422 ? QuestionNotStartedSchema.safeParse(body) : null;
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
@@ -258,7 +261,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
     : serverCode ?? serverMessage ?? `Contract request failed with ${response.status}`;
   return new ContractHttpError(
     codeForStatus(response.status), response.status, detail, serverCode, statement, waiting,
-    retryAfterMs(response.headers.get("retry-after")), questionNotStarted
+    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom
   );
 }
 
@@ -490,6 +493,19 @@ export interface ContractClient {
   switchOffEmailCodes():Promise<EmailCodesResponse>;
   /** Switches them back on with the single-use ENABLE_EMAIL_CODES grant of a passkey, or password and authenticator code, confirmation. */
   switchOnEmailCodes(grant:string):Promise<EmailCodesResponse>;
+  /**
+   * The account's new passkeys that this session did not add, and what this session may do about them: light enough for
+   * every page, for the "a new passkey was added" notice.
+   */
+  readNewPasskeys():Promise<NewPasskeysResponse>;
+  /** "It was me": the new passkey is trusted from now. `grant`: a TRUST_PASSKEY grant for it when the actions say "after_confirmation". */
+  trustNewPasskey(factorId:string,grant?:string):Promise<void>;
+  /** "Remove it": the new passkey is removed and the sessions it let in end. `grant`: a REMOVE_AUTH_METHOD grant for it when needed. */
+  removeNewPasskey(factorId:string,grant?:string):Promise<void>;
+  /** Emails a code to the sign-in address to confirm one everyday action (EVERYDAY_CONFIRMATION_ACTIONS). */
+  sendEmailConfirmCode(authorization:EmailConfirmAuthorization):Promise<EmailConfirmCodeSentResponse>;
+  /** The six digits: answers a StepUpResponse whose grant is for the action the code was asked for. */
+  completeEmailConfirmCode(code:string):Promise<StepUpResponse>;
   stepUp(password:string,code:string,authorization?:StepUpAuthorizationRequest):Promise<StepUpResponse>;
   requestDataExport(stepUpGrant: string, locale: string): Promise<DataExportStatus>;
   readDataExportStatus(): Promise<DataExportStatus>;
@@ -892,6 +908,11 @@ export function createContractClient(
     passkeyGrantAfterSignIn:()=>request('/v1/auth/passkeys/after-sign-in',StepUpResponseSchema,{method:'POST',body:'{}'}),
     switchOffEmailCodes:()=>request('/v1/account/email-codes/off',EmailCodesResponseSchema,{method:'POST',body:'{}'}),
     switchOnEmailCodes:(grant:string)=>request('/v1/account/email-codes/on',EmailCodesResponseSchema,{method:'POST',body:JSON.stringify({step_up_grant:grant})}),
+    readNewPasskeys:()=>request('/v1/account/new-passkeys',NewPasskeysResponseSchema),
+    trustNewPasskey:(factorId:string,grant?:string)=>requestNoContent(root.href,fetchImplementation,'/v1/account/new-passkeys/trust',{method:'POST',body:JSON.stringify({factor_id:factorId,...(grant===undefined?{}:{step_up_grant:grant})})},auth),
+    removeNewPasskey:(factorId:string,grant?:string)=>requestNoContent(root.href,fetchImplementation,'/v1/account/new-passkeys/remove',{method:'POST',body:JSON.stringify({factor_id:factorId,...(grant===undefined?{}:{step_up_grant:grant})})},auth),
+    sendEmailConfirmCode:(authorization:EmailConfirmAuthorization)=>request('/v1/auth/step-up/email-code/send',EmailConfirmCodeSentResponseSchema,{method:'POST',body:JSON.stringify({authorization})}),
+    completeEmailConfirmCode:(code:string)=>request('/v1/auth/step-up/email-code/complete',StepUpResponseSchema,{method:'POST',body:JSON.stringify({code})}),
     stepUp: (password: string, code: string, authorization?:StepUpAuthorizationRequest) => request(
       "/v1/auth/step-up", StepUpResponseSchema,
       { method: "POST", body: JSON.stringify({

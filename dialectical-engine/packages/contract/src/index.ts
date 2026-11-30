@@ -1260,7 +1260,10 @@ export const StepUpAuthorizationRequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("WITHDRAW_SUBSCRIPTION") }).strict(),
   // Switching emailed sign-in codes back on: a passkey, or password and authenticator code (POST /v1/auth/passkeys/step-up/*
   // or POST /v1/auth/step-up). A provider confirmation is refused for it.
-  z.object({ action: z.literal("ENABLE_EMAIL_CODES") }).strict()
+  z.object({ action: z.literal("ENABLE_EMAIL_CODES") }).strict(),
+  // "It was me" for one new passkey (POST /v1/account/new-passkeys/trust): a trusted passkey, or password and authenticator
+  // code. A provider confirmation is refused for it, and so is the new passkey itself.
+  z.object({ action: z.literal("TRUST_PASSKEY"), target_factor_id: z.uuid() }).strict()
 ]);
 export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
   z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.literal("REMOVE_AUTH_METHOD"), target_factor_id:z.uuid(), expires_at:z.iso.datetime() }).strict(),
@@ -1290,7 +1293,8 @@ export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     action: z.literal("ENABLE_EMAIL_CODES"),
     expires_at: z.iso.datetime()
-  }).strict()
+  }).strict(),
+  z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.literal("TRUST_PASSKEY"), target_factor_id:z.uuid(), expires_at:z.iso.datetime() }).strict()
 ]);
 // Design note 2026-10-09 item 3: a used recovery code is never refilled; the strict shape refuses a replacement code.
 export const StepUpResponseSchema = z.object({
@@ -1343,8 +1347,36 @@ export const CompletePasskeyStepUpRequestSchema = z.object({ challenge_handle:z.
  */
 export const EmailCodesStateSchema = z.enum(["on", "off", "not_offered"]);
 export type EmailCodesState = z.infer<typeof EmailCodesStateSchema>;
-/** `email_codes` (0200): optional, so an answer from a server that does not send it still parses. */
-export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider"])).max(3),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4),email_codes:EmailCodesStateSchema.optional() }).strict();
+/**
+ * A new passkey (database step 0201): one added through the window after a sign-in (POST /v1/auth/passkeys/after-sign-in)
+ * by a session whose sign-in was weak (an emailed code, or a passkey that was itself still new). It signs in and confirms
+ * the everyday actions at once, and everything else only once it is NEW_PASSKEY_WAIT_SECONDS old, unless someone says "It
+ * was me" sooner. A passkey added any other way is trusted at once.
+ */
+export const NEW_PASSKEY_WAIT_SECONDS = 604800 as const;
+/** How long after a strong sign-in (not a later confirmation) its session may say "It was me" with no further check. */
+export const NEW_PASSKEY_VOUCH_WINDOW_SECONDS = 600 as const;
+/**
+ * The everyday actions: the only ones a new passkey or an emailed code confirms. Every other action is serious and needs a
+ * trusted passkey, password and authenticator code, or (where it is offered) a provider confirmation.
+ */
+export const EVERYDAY_CONFIRMATION_ACTIONS = Object.freeze(["PUBLISH", "DELETE_PRIVATE_DEBATE", "EXPORT_DATA"] as const);
+/**
+ * What this session may do about a new passkey (0201): "now" with no further check, "after_confirmation" with a fresh
+ * TRUST_PASSKEY grant (for "It was me") or REMOVE_AUTH_METHOD grant (for "Remove it"), or "not_available" from here.
+ */
+export const NewPasskeyActionSchema = z.enum(["now", "after_confirmation", "not_available"]);
+export type NewPasskeyAction = z.infer<typeof NewPasskeyActionSchema>;
+export const NewPasskeyActionsSchema = z.object({ trust: NewPasskeyActionSchema, remove: NewPasskeyActionSchema }).strict();
+export type NewPasskeyActions = z.infer<typeof NewPasskeyActionsSchema>;
+/**
+ * `email_codes` (0200): optional, so an answer from a server that does not send it still parses. 0201, each optional too:
+ * a passkey's `trusted_from` is when it starts confirming serious actions while it is new, and null once trusted (always
+ * null for an authenticator app); `email_code` among `available_step_up_methods` while emailed codes are on, for the
+ * EVERYDAY_CONFIRMATION_ACTIONS only (POST /v1/auth/step-up/email-code/*); `new_passkey_actions`, what this session may do
+ * about a new passkey.
+ */
+export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional(),trusted_from:z.iso.datetime().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider","email_code"])).max(4),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4),email_codes:EmailCodesStateSchema.optional(),new_passkey_actions:NewPasskeyActionsSchema.optional() }).strict();
 export type AuthMethodsResponse = z.infer<typeof AuthMethodsResponseSchema>;
 export const RemoveAuthMethodRequestSchema = z.object({factor_id:z.uuid(),step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
 export const RegenerateRecoveryCodesRequestSchema = z.object({step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
@@ -1373,7 +1405,61 @@ export const EmailCodesOnRequestSchema = z.object({ step_up_grant: z.string().re
 /** The answer of both: the state after. */
 export const EmailCodesResponseSchema = z.object({ email_codes: EmailCodesStateSchema }).strict();
 export type EmailCodesResponse = z.infer<typeof EmailCodesResponseSchema>;
-export const consumerSecurityContractSchemas=Object.freeze({EmailCodesOffRequestSchema,EmailCodesOnRequestSchema,EmailCodesResponseSchema,PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
+/**
+ * GET /v1/account/new-passkeys, light enough for every page: the account's new passkeys that this session did not add (a
+ * notice "a new passkey was added" with "It was me" and "Remove it"), and what this session may do about them. `actions`
+ * reads the account's own rows; GET /v1/account/auth-methods answers the same with the deployment's password and provider
+ * rules applied.
+ */
+export const NewPasskeysResponseSchema = z.object({
+  passkeys: z.array(z.object({ factor_id: z.uuid(), label: z.string().nullable(), created_at: z.iso.datetime(), trusted_from: z.iso.datetime(), synced: z.boolean() }).strict()).max(64),
+  actions: NewPasskeyActionsSchema
+}).strict();
+export type NewPasskeysResponse = z.infer<typeof NewPasskeysResponseSchema>;
+/**
+ * POST /v1/account/new-passkeys/trust ("It was me") and …/remove ("Remove it"): one new passkey, and a step_up_grant when
+ * `new_passkey_actions` says "after_confirmation" (TRUST_PASSKEY for trust, REMOVE_AUTH_METHOD for remove, both for this
+ * factor). 204 when done. Refusals: 401 AUTH_CREDENTIALS_INVALID (not a new passkey of the account, no grant where one is
+ * needed, a weak session), 409 MFA_ENROLLMENT_STATE_INVALID (removing it would leave the account no way in).
+ */
+export const NewPasskeyDecisionRequestSchema = z.object({ factor_id: z.uuid(), step_up_grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() }).strict();
+export type NewPasskeyDecisionRequest = z.infer<typeof NewPasskeyDecisionRequestSchema>;
+/**
+ * 409 on a passkey confirmation (POST /v1/auth/passkeys/step-up/options or …/complete, POST
+ * /v1/account/social/step-up/complete) for a serious action: the passkey is new and confirms it only from `trusted_from`
+ * (at …/options: every passkey of the account is new, and `trusted_from` is the soonest). A wrong passkey is still 401
+ * AUTH_CREDENTIALS_INVALID.
+ */
+export const PASSKEY_NOT_YET_TRUSTED = "PASSKEY_NOT_YET_TRUSTED" as const;
+export const PasskeyNotYetTrustedSchema = z.object({ error: z.literal(PASSKEY_NOT_YET_TRUSTED), message: z.literal(PASSKEY_NOT_YET_TRUSTED), trusted_from: z.iso.datetime() }).strict();
+export type PasskeyNotYetTrusted = z.infer<typeof PasskeyNotYetTrustedSchema>;
+/** What an emailed confirmation code may confirm: the everyday actions, with the same target their grants carry. */
+export const EmailConfirmAuthorizationSchema = z.discriminatedUnion("action", [
+  z.object({ action: RunTargetedGrantActionSchema, target_run_id: z.uuid() }).strict(),
+  z.object({ action: z.literal("EXPORT_DATA") }).strict()
+]);
+export type EmailConfirmAuthorization = z.infer<typeof EmailConfirmAuthorizationSchema>;
+/**
+ * POST /v1/auth/step-up/email-code/send: a signed-in session asks for a code to the account's sign-in address to confirm one
+ * everyday action. Offered only while `email_code` is among `available_step_up_methods`. A new code ends the session's code
+ * before. Refusals: 401 AUTH_CREDENTIALS_INVALID (codes off or not offered, an action that is not everyday), 429
+ * MFA_RATE_LIMITED (60 seconds between codes, EMAIL_SIGN_IN_CODES_PER_DAY codes per account in 24 hours).
+ */
+export const EmailConfirmCodeSendRequestSchema = z.object({ authorization: EmailConfirmAuthorizationSchema }).strict();
+export type EmailConfirmCodeSendRequest = z.infer<typeof EmailConfirmCodeSendRequestSchema>;
+/** `expires_at`: when the code ends. `resend_after`: from when another may be asked for, or null when the day's are spent. */
+export const EmailConfirmCodeSentResponseSchema = z.object({
+  status: z.literal("code_sent"), expires_at: z.iso.datetime(), resend_after: z.iso.datetime().nullable()
+}).strict();
+export type EmailConfirmCodeSentResponse = z.infer<typeof EmailConfirmCodeSentResponseSchema>;
+/**
+ * POST /v1/auth/step-up/email-code/complete: the six digits. Answered as POST /v1/auth/passkeys/after-sign-in is: a
+ * StepUpResponse whose grant is for the action the code was asked for; `csrf_token` is the one the request carried, since
+ * the session is not rotated. A wrong code is 401 AUTH_CREDENTIALS_INVALID; 429 MFA_RATE_LIMITED once its 5 tries are used.
+ */
+export const EmailConfirmCodeCompleteRequestSchema = z.object({ code: z.string().regex(/^\d{6}$/u) }).strict();
+export type EmailConfirmCodeCompleteRequest = z.infer<typeof EmailConfirmCodeCompleteRequestSchema>;
+export const consumerSecurityContractSchemas=Object.freeze({NewPasskeysResponseSchema,NewPasskeyDecisionRequestSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSendRequestSchema,EmailConfirmCodeSentResponseSchema,EmailConfirmCodeCompleteRequestSchema,EmailCodesOffRequestSchema,EmailCodesOnRequestSchema,EmailCodesResponseSchema,PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
 
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
@@ -2183,6 +2269,11 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/passkeys/after-sign-in",
     "POST /v1/account/email-codes/off",
     "POST /v1/account/email-codes/on",
+    "GET /v1/account/new-passkeys",
+    "POST /v1/account/new-passkeys/trust",
+    "POST /v1/account/new-passkeys/remove",
+    "POST /v1/auth/step-up/email-code/send",
+    "POST /v1/auth/step-up/email-code/complete",
     "GET /v1/account/auth-methods",
     "POST /v1/account/auth-methods/remove",
     "POST /v1/account/recovery-codes/regenerate",
@@ -2342,7 +2433,7 @@ export const contractInventory = Object.freeze({
     LegalStatusResponseSchema, LegalAcceptRequestSchema, GeoAvailabilityResponseSchema, PublicAiProvidersResponseSchema,
     SensitiveDataConsentRequestSchema, SensitiveDataConsentStatusSchema,
     RunTargetedGrantActionSchema,
-    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
+    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, NewPasskeysResponseSchema, NewPasskeyDecisionRequestSchema, PasskeyNotYetTrustedSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, EmailConfirmCodeCompleteRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
     DataExportRequestSchema, DataExportStatusSchema, DataExportDownloadRequestSchema,
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
