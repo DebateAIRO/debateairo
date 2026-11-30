@@ -116,11 +116,11 @@ describe("the digger's view of a dig on a public debate", () => {
     expect(note()!.textContent).toContain("This changed the public page.");
   });
 
-  it("NOT_FINISHED says honestly that it could not be finished on our side, what stays theirs and what they can do; nothing more is read", async () => {
+  it("NOT_FINISHED says honestly that it could not be finished on our side and what stays theirs, without inviting a new dig; nothing more is read", async () => {
     harness.answer = dig("NOT_FINISHED", null, {});
     await mountMap(1600, RUN);
     expect(note()!.textContent).toBe(CATALOG["v4.contribution.NOT_FINISHED"]);
-    expect(note()!.textContent).toBe("We could not finish this dig because of a problem on our side, so the public page is unchanged. What the dig found stays here, as your own, and we have been told about the problem. You can dig this path again.");
+    expect(note()!.textContent).toBe("We could not finish this dig because of a problem on our side, so the public page is unchanged. What the dig found stays here, as your own, and we have been told about the problem.");
     expect(note()!.textContent).not.toContain("did not pass the check");
     harness.loadAnswer.mockClear();
     await advance(120_000);

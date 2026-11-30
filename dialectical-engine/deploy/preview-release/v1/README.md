@@ -348,6 +348,8 @@ prompts are in the engine seal). A version without the row, or with `PER_ARGUMEN
 - **The way back, with no upload:** an SV1 settings change with `PANEL='per-argument'` (SV1 to SV4 as for any settings
   change): the delta shows the row changing to `PER_ARGUMENT`; debates admitted after the activation are scored per argument,
   and the ones already running finish as their own version says.
+- **Switching it on later, with no upload:** the same SV1 settings change with `PANEL='per-path'`, once the release that
+  carries the grouped prompts is live. An upload that leaves `PANEL` empty on a base without the row keeps one call per argument.
 - `--panel-scoring` is taken by `native-plan --operation plan` only; `publish` carries the plan's choice. Any other word is
   refused (`ARGUMENTS_REFUSED` naming the flag).
 

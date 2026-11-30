@@ -382,18 +382,17 @@ describe("T9-C4 landing content", () => {
     const method = document.querySelector('[data-landing-section="method"]');
     const steps = [...(method?.querySelectorAll("ol.mSteps > li") ?? [])];
     // The four steps are the V4 ask page's own four steps, in its words. The report step says what the
-    // product does: the report is read on the site and can be downloaded as a PDF (it is not sent by e-mail).
+    // product does: the report is read on the site, can be downloaded as a PDF, and is emailed when the person asks for that.
     const expectedSteps = [
       ["Your question", "Ask in your own words."],
       ["What we'll look into", "Pick the paths to look into, or let the AIs choose."],
       ["The map", "Each point carries a word for how sure it is, such as Sure or Still argued."],
-      ["Your report", "Read it on the site, or download it as a PDF."]
+      ["Your report", "Read it on the site, download it as a PDF, or have it emailed to you."]
     ] as const;
 
     expect(method).not.toBeNull();
     expect(steps.map((step) => [step.querySelector("h3")?.textContent, step.querySelector("p")?.textContent]))
       .toEqual(expectedSteps);
-    expect(method?.textContent).not.toMatch(/e-?mail/iu);
   });
 
   it("shows one example of an answer in the hero, labelled as an example, with the map's trust words", async () => {

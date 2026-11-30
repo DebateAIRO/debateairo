@@ -194,7 +194,7 @@
   "settings.security.codesRemaining": "Återställningskoder: {count}",
   "settings.security.regenerate": "Skapa nya återställningskoder",
   "settings.security.lockoutReminder": "Du har inga återställningskoder eller någon nyckel ännu. Om du tappar bort telefonen tar de dig tillbaka in direkt.",
-  "settings.security.lockoutReminderPasskey": "You have no recovery codes yet. If you lose your passkey, a saved recovery code is the only way back into your account.",
+  "settings.security.lockoutReminderPasskey": "Du har inga återställningskoder ännu. Om du förlorar din nyckel är en sparad återställningskod det enda sättet att komma tillbaka in på ditt konto.",
   "settings.security.refreshFailed": "Säkerhetsuppgifterna kunde inte uppdateras. Ladda om sidan.",
   "settings.security.pendingRecovery.title": "Någon har börjat ersätta din autentiseringsapp",
   "settings.security.pendingRecovery.body": "Någon använde ditt lösenord och en e-postlänk för att börja ersätta autentiseringsappen för det här kontot. Du kan slutföra ersättningen från {time}.",

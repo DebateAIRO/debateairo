@@ -67,9 +67,10 @@ describe("Privacy Policy 3.8 says what the debate pages keep in the account (R22
     // one row in each. Privacy 3.15: section 7 gains the unfinished sign-up row, and its acceptance row becomes two.
     // Privacy 1.2: the requests for help getting back into an account, one row in each.
     // Privacy 1.3: upvotes on public debates, one row in each.
-    expect(tableRows("en", 2)).toHaveLength(19);
+    // Privacy 1.5: reports by email, one row in each.
+    expect(tableRows("en", 2)).toHaveLength(20);
     expect(cells(tableRows("en", 2)[collectAt("en") - 1]!)[0]).toBe("**Debate content**");
-    expect(tableRows("en", 7)).toHaveLength(34);
+    expect(tableRows("en", 7)).toHaveLength(35);
     const names = tableRows("en", 7).map((row) => cells(row)[0]);
     expect(names.indexOf("Page settings and visits")).toBeGreaterThan(names.indexOf("Provider return records and retrieval references"));
     expect(names.indexOf("Provider return records and retrieval references")).toBeGreaterThanOrEqual(0);

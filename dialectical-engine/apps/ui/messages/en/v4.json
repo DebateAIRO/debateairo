@@ -730,7 +730,7 @@
   "v4.public.flag.failed": "That didn't send. Please try again, or write to support@dezbatere.ro.",
   "v4.contribution.KEPT_PRIVATE": "This stayed private: it did not pass the check, so the public page is unchanged. Only you can see it.",
   "v4.contribution.DELAYED": "Something went wrong on our side while finishing this dig. Nothing is lost: we are working on it, and your result will appear here when it is ready. It may take longer than usual.",
-  "v4.contribution.NOT_FINISHED": "We could not finish this dig because of a problem on our side, so the public page is unchanged. What the dig found stays here, as your own, and we have been told about the problem. You can dig this path again.",
+  "v4.contribution.NOT_FINISHED": "We could not finish this dig because of a problem on our side, so the public page is unchanged. What the dig found stays here, as your own, and we have been told about the problem.",
   "v4.contribution.seePage": "See the public page",
   "v4.public.aContributor": "a contributor",
   "v4.public.addedBy": "{name} added to this on {date}",
