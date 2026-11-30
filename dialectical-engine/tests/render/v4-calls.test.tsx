@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * A path's or a dig's AI calls (owner, 30 Nov): one folded line, "AI calls: 40", that opens to one mark per call grouped by
+ * A path's or a dig's AI calls: one folded line, "AI calls: 40", that opens to one mark per call grouped by
  * what the calls were for, a retry as a faded mark. Counts only. The marks are hidden from screen readers and each group
  * says the same in words.
  */

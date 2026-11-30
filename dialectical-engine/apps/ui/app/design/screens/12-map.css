@@ -601,7 +601,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
   .tray[data-public-answer] .pd-sides,.tray[data-public-answer] .pd-open{grid-template-columns:minmax(0,1fr)}
 }
 
-/* A path's or a dig's AI calls (owner, 30 Nov): the home page strip's language, one mark per call, grouped by what the
+/* A path's or a dig's AI calls: the home page strip's language, one mark per call, grouped by what the
    calls were for. Every kind is drawn in ink, so nothing here reads as a trust shade; a call made again is a faded mark. */
 .m4Calls{display:flex;flex-direction:column;gap:12px;min-width:0}
 .m4Calls-cap{margin:0;font-size:.875rem;line-height:1.45;color:var(--muted)}

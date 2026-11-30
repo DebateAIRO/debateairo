@@ -502,7 +502,7 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
         </div>
       ) : null}
       {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} />}
-      {/* Owner, 30 Nov: readers see each path's AI calls too, counted when the debate was published; counts only. */}
+      {/* Each path's AI calls, counted when the debate was published; counts only, never the owner's share of credits. */}
       <V4CallsFold counts={pathCallCounts(props.debate.calls, path.positionRef ?? path.id)} scope="path" catalog={catalog} look="public" />
     </>
   );

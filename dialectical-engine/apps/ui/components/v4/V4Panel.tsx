@@ -1060,7 +1060,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     : { ...panel, onDig: (target: DigTarget) => (target.kind === "path" ? deeper(target.path.id) : panel.onDig(target)) };
   // Design Document v2: the path's bar and its "How sure" line close the card of "The answer here so far".
   const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} /> : null;
-  // Owner, 30 Nov: a chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
+  // A chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
   const calls = useRunCalls(branch === undefined ? null : panel.map.runId, !run);
   return (
     <>
@@ -1303,7 +1303,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   const running = pause === null && dig.state !== "WAITING" && digWorking(dig);
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
   const boxed = digResultOf(dig, props.resolved.home.path) !== null;
-  // Owner, 30 Nov: a finished dig's AI calls, all of them (its paths' and its own), one folded line.
+  // A finished dig's AI calls, all of them (its paths' and its own), one folded line.
   const digCalls = useRunCalls(dig.link.childRunId, dig.state === "DONE" && !running);
   const modeTag = dig.link.mode !== null && panel.showDigModes !== false
     ? <span className="tag m4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span>

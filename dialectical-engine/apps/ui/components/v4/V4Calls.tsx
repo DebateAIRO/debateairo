@@ -7,10 +7,10 @@ import { callsTotal, mergedCallCounts } from "@/lib/v4/runCalls";
 import { PanelFold } from "./V4Sources";
 
 /*
- * How many AI calls a path (or a dig) made, and what for, so a person sees what their credits paid for (owner, 30 Nov:
- * option A, one line on each path that opens on a tap). Closed it is one line, "AI calls: 38". Open, each kind of work is
+ * How many AI calls a path (or a dig) made, and what for, so a person sees what their credits paid for. Closed it is one
+ * line, so it never stands between the reader and the text: "AI calls: 38". Open, each kind of work is
  * a group of small marks, one per call, with a bar, its name and its count, in the home page's strip's language. A call
- * made again after a try failed is a faded mark (owner: retries shown apart). Counts only, never an amount. The marks are
+ * made again after a try failed is a faded mark, kept apart from the first tries. Counts only, never an amount. The marks are
  * hidden from screen readers; each group's words say the same.
  */
 
