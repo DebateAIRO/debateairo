@@ -192,6 +192,43 @@ describe("S8 publication HTTP boundary", () => {
     await api.close();
   });
 
+  it("adds the page's own upvote count to a public debate, read apart from the page (owner, 30 Nov 2026)", async () => {
+    const asked: string[] = [];
+    const api = buildApi({ application: application(), sessions: sessions(), allowedOrigin: ORIGIN, publications: publications({
+      readVoteCount: async (publicationRef) => { asked.push(publicationRef); return 128; }
+    }) });
+    const anonymous = await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}` });
+    expect(anonymous.statusCode).toBe(200);
+    expect(anonymous.json()).toEqual({ ...publicDebate, vote_count: 128 });
+    const signedIn = await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}`, headers: { cookie, "user-agent": "s8-test-browser" } });
+    expect(signedIn.body).toBe(anonymous.body);
+    expect(asked).toEqual([PUBLIC_REF, PUBLIC_REF]);
+    // An absent page is not counted, and its answer is unchanged.
+    const absent = await api.inject({ method: "GET", url: `/v1/public/debates/${MISSING_REF}` });
+    expect([absent.statusCode, absent.json()]).toEqual([404, { error: "DEBATE_NOT_FOUND" }]);
+    expect(asked).toHaveLength(2);
+    await api.close();
+  });
+
+  it("serves the page without a count when the count cannot be read: a failure, a refusal, no count or a count that is not a whole number from zero", async () => {
+    const answers: readonly (() => Promise<number | null>)[] = [
+      async () => { throw new Error("count read failed"); },
+      () => { throw new TypeError("thrown before a promise"); },
+      async () => null,
+      async () => -1,
+      async () => 2.5,
+      async () => Number.NaN
+    ];
+    for (const answer of answers) {
+      const api = buildApi({ application: application(), publications: publications({ readVoteCount: answer }) });
+      const visible = await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}` });
+      expect(visible.statusCode, String(answer)).toBe(200);
+      expect(visible.json(), String(answer)).toEqual(publicDebate);
+      expect("vote_count" in (visible.json() as object)).toBe(false);
+      await api.close();
+    }
+  });
+
   it("serves vote_count on the list, the same body with and without a session", async () => {
     // A typed variable on purpose: an unknown member in a callback's returned literal is not a type error, in a typed variable it is.
     const item: Awaited<ReturnType<PublicationApplication["list"]>>["items"][number] = {

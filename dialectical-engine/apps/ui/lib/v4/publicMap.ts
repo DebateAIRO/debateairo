@@ -1,9 +1,9 @@
-import { cutQuoteAtWordEdge, type PublicDebate, type StoryFate } from "@debateai/contract";
+import { cutQuoteAtWordEdge, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { restarMap } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
-import { countTrust, pointsOfNodes } from "./trust.js";
+import { countTrust, emptyCounts, pointsOfNodes, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 
 /*
@@ -23,7 +23,7 @@ import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 /**
  * The public snapshot carries no web part, so whether its debate ran on Free cannot be read here. "Sure" rests on the
  * server's own checked flag (`looked_up_checked`), which a Free debate never has (Free never searches), so the rule
- * gives a Free debate no "Sure" either way.
+ * gives a Free debate no "Sure" either way. The contract's public rule (publicTrustCounts) counts every public debate so too.
  */
 const PUBLIC_RAN_ON_FREE = false;
 
@@ -81,7 +81,8 @@ export type PublicMap = Readonly<{
 export function publicMapOf(debate: PublicDebate): PublicMap {
   const story = debate.story_short;
   const pageViews = publicPathViews(debate);
-  const fell = new Set(pageViews.filter((view) => view.fate === "FELL").map((view) => view.ref));
+  // The positions whose path fell, as the contract's public rule reads them (the public list's row counts its mix with the same set).
+  const fell = publicFellPositions(debate);
   const byId = debate.answer.tree_included === true
     ? pointsOfNodes(debate.answer.nodes ?? [], { free: PUBLIC_RAN_ON_FREE, fell })
     : new Map<string, V4Point>();
@@ -125,7 +126,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const { counts: allCounts, unchecked: allUnchecked } = countTrust(allPoints);
     paths.push({ id: "all", fate: null, line: first, points: allPoints, counts: allCounts, unchecked: allUnchecked, open: stillArguedUnder(allPoints, "all") });
   }
-  const { counts, unchecked } = countTrust(allPoints);
+  // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).
+  const served = publicTrustCounts(debate);
+  const { counts, unchecked } = served === null ? { counts: emptyCounts(), unchecked: 0 } : publicCountsOf(served);
   const turn = turningPointOf(debate);
   // The own map's DATA-6: a still-argued point no path cites still counts as open, under the question itself.
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));

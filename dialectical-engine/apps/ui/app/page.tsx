@@ -34,7 +34,7 @@ const WarnIcon = I.warn;
 const GlobeIcon = I.globe;
 
 /** The words the library's cards share with the V4 pages (v4 catalogue), handed to the lists. */
-const LIST_CARD_KEYS: ReadonlySet<string> = new Set(["v4.phone.openMap", "v4.publicMark.seePage", "v4.wait.leave"]);
+const LIST_CARD_KEYS: ReadonlySet<string> = new Set(["v4.phone.openMap", "v4.publicMark.seePage", "v4.wait.leave", "v4.panel.confidence"]);
 
 export const dynamic = "force-dynamic";
 
@@ -256,7 +256,8 @@ export default async function HomePage({
   // on one side, the box that takes the question on the other, then the two tabs and the list as living cards. The few words
   // the cards share with the V4 pages ("Open the map", "See its page", "You can leave this page. It keeps going.") are read
   // from that catalogue, so they are the same words everywhere.
-  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key));
+  // The public rows' "How sure" sentence (owner, 30 Nov 2026) is the page's own: its label and the v4.sure.* sentences.
+  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure."));
 
   const home = (
     <div className="main lb-page">

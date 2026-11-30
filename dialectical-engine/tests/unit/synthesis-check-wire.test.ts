@@ -30,10 +30,12 @@ describe("the synthesis check's closed public wire", () => {
     expect(SynthesisFlagSchema.safeParse({ verdict: "FLAGGED", extra: true }).success).toBe(false);
   });
 
-  it("PublicDebateSummarySchema's key set is exactly the 27e21e5e1 set and the upvote count", () => {
+  // 2026-11-30 (owner: the Library row's "how sure" bar): trust_counts counts the trust words of the debate's already
+  // published points (publicTrustCounts in the contract); it carries nothing of the synthesis check.
+  it("PublicDebateSummarySchema's key set is exactly the 27e21e5e1 set, the upvote count and the trust counts", () => {
     expect(Object.keys(PublicDebateSummarySchema.shape)).toEqual([
       "public_ref", "author_pseudonym", "question", "published_at", "models",
-      "verdict", "confidence_band", "floor_verdict", "vote_count"
+      "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts"
     ]);
   });
 

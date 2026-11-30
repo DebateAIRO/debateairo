@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OwnPublicVotesSchema, PublicDebateListSchema, PublicDebateSchema, PublicVoteAnswerSchema } from "../../packages/contract/src/index.js";
+import { OwnPublicVotesSchema, PublicDebateListSchema, PublicDebateSchema, PublicVoteAnswerSchema, publicTrustCounts } from "../../packages/contract/src/index.js";
+import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { createContractClient } from "../../packages/contract/src/client.js";
 import {
   PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_REF_BIKES, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK, seedPublicDebates
@@ -111,12 +112,41 @@ describe("V4 mock API: upvotes on public debates (public-votes.ts)", () => {
       ["Mild Badger", "Should schools stop giving homework?", "2026-10-26T08:00:00.000Z"],
       ["Brisk Wren", "Should cities build more bike lanes?", "2026-10-24T08:00:00.000Z"]]);
     expect(list.items.at(-1)).toEqual({ public_ref: PUBLIC_REF, author_pseudonym: "Calm Otter", question: "Should cities make public transport free?",
-      published_at: "2026-10-20T08:00:00.000Z", verdict: "SUPPORTED", confidence_band: "moderate", vote_count: 7 });
+      published_at: "2026-10-20T08:00:00.000Z", verdict: "SUPPORTED", confidence_band: "moderate", vote_count: 7,
+      trust_counts: { sure: 1, sure_for_case: 5, still_argued: 1, didnt_hold: 0, unchecked: 0 } });
     hidden.add(PUBLIC_REF_BIKES);
     const page = votes.publicList(PAGES, isPublic, 2, 1);
     expect(page.total).toBe(4);
     expect(page.items.map((row) => row.public_ref)).toEqual([PUBLIC_REF_HOMEWORK, PUBLIC_REF_AUTHOR_GONE]);
     expect(votes.publicList(PAGES, isPublic, 50, 9)).toEqual({ items: [], total: 4 });
+  });
+  it("each row's \"how sure\" mix is its page's, by the contract's one rule: three mixes, and none for the pages that published no tree", () => {
+    const list = votes.publicList(PAGES, isPublic, 50, 0);
+    expect(list.items.map((row) => [row.public_ref, row.trust_counts])).toEqual([
+      // the four-day page is a path debate carrying its calls (dev, PR #418): no published tree, so no mix
+      [PUBLIC_REF_FOUR_DAY, undefined],
+      [PUBLIC_REF_HOMEWORK, { sure: 1, sure_for_case: 1, still_argued: 2, didnt_hold: 0, unchecked: 1 }],
+      [PUBLIC_REF_BIKES, { sure: 3, sure_for_case: 2, still_argued: 1, didnt_hold: 1, unchecked: 0 }],
+      [PUBLIC_REF_AUTHOR_GONE, undefined],
+      [PUBLIC_REF, { sure: 1, sure_for_case: 5, still_argued: 1, didnt_hold: 0, unchecked: 0 }]]);
+    for (const row of list.items) {
+      const page = PublicDebateSchema.parse(PAGES.find((seeded) => seeded.public_ref === row.public_ref));
+      expect(row.trust_counts ?? null).toEqual(publicTrustCounts(page));
+      // The page the row opens draws the same mix (lib/v4/publicMap.ts reads the same rule).
+      const { map } = publicMapOf(page);
+      const drawn = row.trust_counts;
+      expect({ counts: map.counts, unchecked: map.unchecked }).toEqual(drawn === undefined
+        ? { counts: { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 }, unchecked: 0 }
+        : { counts: { SURE: drawn.sure, SURE_FOR_CASE: drawn.sure_for_case, STILL_ARGUED: drawn.still_argued, DIDNT_HOLD: drawn.didnt_hold }, unchecked: drawn.unchecked });
+    }
+  });
+  it("the public read's count is the list's: other people's votes plus the mock person's own, and it follows a vote", async () => {
+    expect(votes.voteCountOf(PUBLIC_REF)).toBe(7);
+    expect(votes.voteCountOf(PUBLIC_REF_HOMEWORK)).toBe(1249);
+    expect(votes.voteCountOf(UNKNOWN)).toBe(0);
+    await call("PUT", votePath(PUBLIC_REF), { body: {} });
+    expect(votes.voteCountOf(PUBLIC_REF)).toBe(8);
+    expect(rowOf(PUBLIC_REF)?.vote_count).toBe(8);
   });
   it("casting twice is one vote, withdrawing twice is none, and one press takes a page from 999 to 1000", async () => {
     const first = await call("PUT", votePath(PUBLIC_REF), { body: {} });
@@ -221,6 +251,11 @@ describe("V4 mock API: server.ts, check.ts and the README serve and name the vot
       'if (path === "/v1/account/public-debate-votes" && isGet) {',
       'if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;']) expect(server).toContain(line);
     expect(server).not.toContain("{ items: [], total: 0 }");
+    // The public read adds the page's count at each read (owner, 30 Nov 2026), never the seed: the draft view carries it too.
+    const read = between("// Decision 13: a public debate, with what contributions changed since its snapshot", 'parts[4] === "report" && method === "POST"');
+    expect(read).toContain("const page = { ...mockReviewed(debate), vote_count: voteCountOf(parts[3]!) };");
+    expect(read).toContain("return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });");
+    expect(read).toContain("return sendJson(req, res, 200, page, C.PublicDebateSchema);");
     const routed = server.indexOf("if (await routePublicVotes(req, res, path, method, { isPublic: isPublicNow, refs: [] })) return;");
     const guard = server.lastIndexOf('parts[4] === "vote"', routed);
     expect(Math.min(routed, guard)).toBeGreaterThan(-1);

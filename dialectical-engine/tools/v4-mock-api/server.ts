@@ -55,7 +55,7 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
-import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging } from "./public-votes.js";
+import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
   mockReportRefusal, mockRunPathsPart, type MockPathRun
@@ -2047,9 +2047,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (debate === undefined) return sendJson(req, res, 404, { error: "DEBATE_NOT_FOUND", message: "DEBATE_NOT_FOUND" });
     // Decision 33: hidden under review, the plain line. The mock's own switch below hides, corrects and puts back.
     if (mockReview.get(parts[3]!)?.hidden === true) return sendJson(req, res, 410, { error: "DEBATE_UNDER_REVIEW" });
+    // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
+    const page = { ...mockReviewed(debate), vote_count: voteCountOf(parts[3]!) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
-    if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...mockReviewed(debate), dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
-    return sendJson(req, res, 200, mockReviewed(debate), C.PublicDebateSchema);
+    if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
+    return sendJson(req, res, 200, page, C.PublicDebateSchema);
   }
   if (parts[1] === "public" && parts[2] === "debates" && parts.length === 5 && parts[4] === "report" && method === "POST") {
     const debate = publicDebates.get(parts[3]!);

@@ -54,7 +54,7 @@ import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequ
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema } from "./web.js";
+  OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema } from "./web.js";
 export * from "./web.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
@@ -1496,7 +1496,11 @@ export const PublicDebateSummarySchema = z.object({
   floor_verdict: VerdictStateSchema.optional(),
   // Upvotes (spec 2026-11-26): how many accounts upvote this debate now. A number only, never who.
   // Optional: an API from before the upvotes sends none (additive only), and the row then shows no vote box.
-  vote_count: z.number().int().nonnegative().optional()
+  vote_count: z.number().int().nonnegative().optional(),
+  // The row's "how sure" mix (design frame LibraryPublic; owner, 30 Nov 2026): how many published points carry each trust word
+  // and how many were not checked, counted by the page's own rule (web.ts publicTrustCounts), so the row and its page agree.
+  // Counts only, never a point, a score or a model. Absent for a debate published without its tree, and from an earlier API.
+  trust_counts: PublicTrustCountsSchema.optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
@@ -1864,7 +1868,11 @@ export const PublicDebateSchema = z.object({
   reading_level: ReadingLevelSchema.optional(),
   // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
   // published before it parses, and a page shows no calls line for one without it.
-  calls: PublicRunCallsSchema.optional()
+  calls: PublicRunCallsSchema.optional(),
+  // Upvotes on the page itself (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): how many accounts
+  // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
+  // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
+  vote_count: z.number().int().nonnegative().optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 

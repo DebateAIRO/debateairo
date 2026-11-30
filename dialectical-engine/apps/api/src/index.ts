@@ -4308,7 +4308,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
       }
       const debate = await options.publications.readPublicDebate(publicationRef.data);
-      if (debate !== null) return reply.send(PublicDebateSchema.parse(debate));
+      if (debate !== null) {
+        // The page's upvote count (owner, 30 Nov 2026), read after the page and apart from it, here and not in readPublicDebate,
+        // which the public list calls once per row. A count that cannot be read is left out, never a failed page.
+        const publications = options.publications;
+        const counted = await Promise.resolve().then(() => publications.readVoteCount?.(publicationRef.data) ?? null)
+          .catch(() => null);
+        const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
+        return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
+      }
       // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line.
       if (await options.publications.isUnderReview?.(publicationRef.data).catch(() => false)) {
         return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });

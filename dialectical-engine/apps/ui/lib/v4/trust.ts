@@ -1,4 +1,4 @@
-import { trustOfPoint, type Answer, type AnswerStory, type PathRewrite } from "@debateai/contract";
+import { trustOfPoint, type Answer, type AnswerStory, type PathRewrite, type PublicTrustCounts } from "@debateai/contract";
 import { TRUST_WORDS, type TrustCounts, type TrustWord, type V4Point } from "./types.js";
 import { ranOnFree, sourcesOf } from "./web.js";
 
@@ -106,6 +106,17 @@ export function servedRewriteWords(history: readonly PathRewrite[] | undefined):
   const newest = (history ?? []).filter((rewrite) => rewrite.state === "READY" || rewrite.state === "READY_WITH_RESERVATION").at(-1);
   if (newest === undefined || !("trust" in newest) || newest.trust === undefined) return new Map();
   return new Map(newest.trust.map((point) => [point.node_id, point.word] as const));
+}
+
+/**
+ * A public debate's mix as the contract's one rule counts it (publicTrustCounts, packages/contract/src/web.ts), in the page's
+ * words: the public list's row reads it from the API (`trust_counts`), the public page works it out from the debate it shows.
+ */
+export function publicCountsOf(served: PublicTrustCounts): Readonly<{ counts: TrustCounts; unchecked: number }> {
+  return {
+    counts: { SURE: served.sure, SURE_FOR_CASE: served.sure_for_case, STILL_ARGUED: served.still_argued, DIDNT_HOLD: served.didnt_hold },
+    unchecked: served.unchecked
+  };
 }
 
 export function addCounts(a: TrustCounts, b: TrustCounts): TrustCounts {
