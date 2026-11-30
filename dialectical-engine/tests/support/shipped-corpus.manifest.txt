@@ -128,6 +128,7 @@ apps/api/src/email-mfa-mail.ts
 apps/api/src/email-mfa-recovery.ts
 apps/api/src/email-mfa-risk.ts
 apps/api/src/email-mfa-routes.ts
+apps/api/src/email-sign-in-mail.ts
 apps/api/src/engine-ask.ts
 apps/api/src/erasure-reconcile-chain.ts
 apps/api/src/graceful-shutdown.ts
@@ -1317,6 +1318,7 @@ packages/db/src/dig-model.ts
 packages/db/src/dig-picks.ts
 packages/db/src/email-change.ts
 packages/db/src/email-mfa-recovery.ts
+packages/db/src/email-sign-in-code.ts
 packages/db/src/erasure-page-memory.ts
 packages/db/src/identity.ts
 packages/db/src/index.ts

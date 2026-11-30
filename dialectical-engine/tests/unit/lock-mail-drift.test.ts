@@ -89,10 +89,10 @@ describe("measured: the schema v1 path refuses the API's current account mail", 
 });
 
 describe("drift guard: account mail through the API's own composition", () => {
-  it("knows the API's fourteen account templates", () => {
+  it("knows the API's fifteen account templates", () => {
     expect(accountTemplate.ACCOUNT_MAIL_TEMPLATES).toEqual(["verification-v1", "recovery-v1", "security-scheduled-v1", "security-cancelled-v1", "security-completion-v1",
       "email-change-confirm-v1", "email-change-notice-v1", "email-change-unavailable-v1", "consumer-recovery-v1", "security-method-changed-v1",
-      "security-codes-regenerated-v1", "security-recovery-proved-v1", "security-recovery-completed-v1", "security-recovery-code-used-v1"]);
+      "security-codes-regenerated-v1", "security-recovery-proved-v1", "security-recovery-completed-v1", "security-recovery-code-used-v1", "security-new-sign-in-v1"]);
   });
 
   const named = ["en", "ro", "en-US", "en-GB", "ar"];
@@ -178,7 +178,7 @@ describe("drift guard: account mail through the API's own composition", () => {
         () => change.sendEmailChange({ kind: "notice", recipient: STRANGER, newEmail: "next@example.com", cancelToken: TOKEN, expiresAt: EXPIRES, display }),
         () => change.sendEmailChange({ kind: "address-unavailable", recipient: STRANGER, display }),
         () => consumer.sendRecovery({ recipient: STRANGER, token: TOKEN, expiresAt: EXPIRES, display }),
-        ...(["METHOD_CHANGED", "CODES_REGENERATED", "RECOVERY_PROVED", "RECOVERY_COMPLETED", "RECOVERY_CODE_USED"] as const)
+        ...(["METHOD_CHANGED", "CODES_REGENERATED", "RECOVERY_PROVED", "RECOVERY_COMPLETED", "RECOVERY_CODE_USED", "NEW_SIGN_IN"] as const)
           .map((eventKind) => () => consumer.sendConsumerSecurityNotice({ recipient: STRANGER, messageId: ID, eventKind, happenedAt: EXPIRES, display }))
       ];
       const seen: string[] = [];

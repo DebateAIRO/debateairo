@@ -144,6 +144,9 @@ type Rendered = Readonly<{ label: string; text: string; mustContain: readonly st
 function renderAll(code: string): Rendered[] {
   const rendered: Rendered[] = [];
   for (const template of ACCOUNT_MAIL_TEMPLATES) {
+    // A template written in English first (tests/support/mailKeysAwaitingTranslation.ts) is English in every catalogue
+    // until a release translates it; mail-locale-copy-parity.test.ts walks its keys. Here it is rendered in English only.
+    if (code !== "en" && awaitsTranslation(`auth.acc.${template}.subject`)) continue;
     const mail = renderAccountEmail(accountMail(template, code));
     rendered.push({
       label: `account ${template}`,

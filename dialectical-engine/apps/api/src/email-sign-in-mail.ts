@@ -4,8 +4,8 @@ import { isSingleDeliverableRecipient, type ConsumerSecurityNoticeSender, type T
 import { emailSignInCodeAad } from "./sessions.js";
 
 /** How often one mail is tried before it is given up, and how long a failed try waits. */
-export const EMAIL_SIGN_IN_MAIL_TRIES = 3;
-export const EMAIL_SIGN_IN_MAIL_RETRY_MS = 30_000;
+const EMAIL_SIGN_IN_MAIL_TRIES = 3;
+const EMAIL_SIGN_IN_MAIL_RETRY_MS = 30_000;
 /** Rows the sweeper may remove in one pass. */
 const PRUNE_BATCH = 200;
 
