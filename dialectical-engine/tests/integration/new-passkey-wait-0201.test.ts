@@ -532,6 +532,7 @@ describe('0201: the emailed code that confirms an everyday action', () => {
     await closeWindow(s);
     const before = (await db.pool.query('SELECT token_hash,last_mfa_at FROM identity.session WHERE session_id=$1', [sessionId(s)])).rows[0];
     const run = randomUUID();
+    let exportGrant = '';
     for (const authorization of [{ action: 'PUBLISH', target_run_id: run }, { action: 'DELETE_PRIVATE_DEBATE', target_run_id: run }, { action: 'EXPORT_DATA' }] as const) {
       await db.pool.query("UPDATE identity.email_confirm_code SET sent_at=sent_at-interval '61 seconds',expires_at=expires_at-interval '61 seconds' WHERE user_id=$1", [a.userId]);
       const sent = await inRequest(s.token, () => a.sessions.sendEmailConfirmCode!({ session: s.session, authorization }, a.source));
@@ -541,7 +542,18 @@ describe('0201: the emailed code that confirms an everyday action', () => {
       expect(done.authorization).toEqual(authorization);
       const row = (await db.pool.query('SELECT action,target_run_id::text,target_account_id::text,issuing_session_token_hash FROM identity.step_up_grant WHERE token_hash=$1', [hashToken('step-up-grant', done.grantToken)])).rows[0];
       expect(row).toEqual({ action: authorization.action, target_run_id: 'target_run_id' in authorization ? run : null, target_account_id: 'target_run_id' in authorization ? null : a.userId, issuing_session_token_hash: s.session.tokenHash });
+      if (authorization.action === 'EXPORT_DATA') exportGrant = done.grantToken;
     }
+    // The grant is spent where a confirmation's is: the export's own request accepts it.
+    const client = await runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT identity.begin_runtime_audit_attempt()');
+      const spent = (await client.query('SELECT result_status FROM identity.request_data_export($1,$2,$3,$4,$5,$6)',
+        [a.userId, sessionId(s), hashToken('step-up-grant', exportGrant), randomUUID(), 'en', { ipArgon2id: 'argon2id-audit:v1:' + 'ab'.repeat(32), userAgentArgon2id: 'argon2id-audit:v1:' + 'cd'.repeat(32) }])).rows[0].result_status;
+      await client.query('COMMIT');
+      expect(spent).toBe('ACCEPTED');
+    } finally { client.release(); }
     expect((await db.pool.query('SELECT token_hash,last_mfa_at FROM identity.session WHERE session_id=$1', [sessionId(s)])).rows[0]).toEqual(before);
     // To the sign-in address only, as CONFIRM_CODE, and the sealed copies are erased once sent.
     expect(sentCodes.filter((m) => m.to === a.backup)).toEqual([]);
