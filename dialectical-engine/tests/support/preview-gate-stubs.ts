@@ -25,6 +25,7 @@ import { STORY_CHECKER_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORYTELLER_CO
 import { engineMapScriptedContent } from "./engine-map-script.js";
 import { LATER_CONTRACT_KINDS, laterStepContent, type LaterGateKind } from "./gate-later-steps.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
+import { groupedNodesOf } from "./scripted-answers.js";
 import { reviewArtifact, withRequestDerivedBearings } from "./reviewBearings.js";
 import { QUESTION_LANGUAGE_CHECK_CONTRACT_ID } from "../../apps/api/src/question-language/fast-check.js";
 import { openingsDryContent } from "../../tools/preview-practice/practice-openings-dry.js";
@@ -693,7 +694,12 @@ export async function startPreviewGateStubs(input: Readonly<{
       case "PROBE": return "OK";
       case "STORYTELLER": return stubStoryFor(chat, input.storyDefaultShape);
       case "STORY_CHECKER": return stubStoryCheckerFor(chat);
-      case "PANEL": return stubPanelAssessment(language);
+      case "PANEL": {
+        // Grouped panel scoring (judge.panel.path.*): the same assessment for every node shown, under its id.
+        const nodes = groupedNodesOf(chat);
+        return nodes === null ? stubPanelAssessment(language)
+          : JSON.stringify({ assessments: nodes.map((node) => ({ node: node.id, ...JSON.parse(stubPanelAssessment(language)) as object })) });
+      }
       case "REVIEW": return withRequestDerivedBearings(reviewArtifact("agree", [STUB_PROSE[language].review(served)]), chat);
       case "JUDGE": return stubJudgement(STUB_PROSE[language].point(served), language);
       case "EVALUATOR": return STUB_EVALUATOR_SATISFIED;

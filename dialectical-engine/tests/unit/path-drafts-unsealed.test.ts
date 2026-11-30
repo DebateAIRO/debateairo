@@ -26,7 +26,7 @@ const IDS = ["map.gap-paths.v1", "judge.path-root.unknown.v1", "judge.path-root.
 /** The ones the runner asks are sealed; the path root writer's v1 and story v5, which their v2 and v6 replaced, stay drafts. */
 const SEALED_IDS = ["map.gap-paths.v1", "path.outcome.v1", "path.outcome-check.v1"];
 /** tests/unit/engine-contract-hash.test.ts's ENGINE_CONTRACT_HASH_SEALED: the engine seal the code gives. */
-const ENGINE_CONTRACT_HASH_SEALED = "4790dabffc78af2c109672bc9b5fd9652e7536b05880eef5df15a6031b7eedab";
+const ENGINE_CONTRACT_HASH_SEALED = "26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0";
 const DRAFT_GROUPS = [PATH_GAP_SEALED_CONTRACTS, PATH_ROOT_DRAFT_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_FINAL_DRAFT_CONTRACTS];
 const DRAFTS = DRAFT_GROUPS.flat();
 /** Every answer-so-far call site: paths 1 to 8, the writer and the checker, rounds 1 and 2. */

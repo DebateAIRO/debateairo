@@ -1,12 +1,12 @@
 // How the panel scores the arguments: one optional row (panelScoringPolicy), absent = PER_ARGUMENT, today's panel. PER_PATH asks
-// one call per scoring model per path (packages/judgement panel-path-prompts.ts, drafts); the runner's check-version refuses it
-// until those prompts are sealed and asked. The row is the debate's (it follows the debate's settings version).
+// one call per grading model per path and round (packages/judgement panel-path-prompts.ts, sealed; apps/runner/src/panel-path-batch.ts).
+// The row is the debate's: the runner reads it for the debate's own settings version, and a later version with PER_ARGUMENT is the
+// way back, with no code change.
 import { describe, expect, it } from "vitest";
 import {
   PANEL_SCORING_MODES, PANEL_SCORING_POLICY_MEMBERS, PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue, panelScoringPolicyRow,
   readPanelScoringPolicy, settingsRowKind
 } from "@debateai/register";
-import { PANEL_SCORING_PER_PATH_NOT_READY, panelScoringRefusals } from "../../apps/runner/src/settings-check.js";
 
 describe("the panelScoringPolicy row", () => {
   it("names one of two modes; anything else is loud", () => {
@@ -35,11 +35,5 @@ describe("the panelScoringPolicy row", () => {
     expect(() => panelScoringPolicyRow("PER_NODE" as never, "x")).toThrow("PANEL_SCORING_POLICY_INVALID");
     expect(() => panelScoringPolicyRow("PER_PATH", " ")).toThrow("PANEL_SCORING_POLICY_INVALID");
     expect(settingsRowKind("panelScoringPolicy")).toBe("DEBATE");
-  });
-
-  it("check-version refuses PER_PATH until its prompts are sealed and asked; PER_ARGUMENT and no row pass", () => {
-    expect(panelScoringRefusals({ state: "SET", mode: "PER_PATH" })).toEqual([PANEL_SCORING_PER_PATH_NOT_READY]);
-    expect(panelScoringRefusals({ state: "SET", mode: "PER_ARGUMENT" })).toEqual([]);
-    expect(panelScoringRefusals({ state: "ABSENT", mode: "PER_ARGUMENT" })).toEqual([]);
   });
 });

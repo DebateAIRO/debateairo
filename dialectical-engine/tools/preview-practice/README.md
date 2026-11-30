@@ -145,6 +145,14 @@ own code (`buildPreviewSourceRowsV3`, `composePreviewSnapshotV3`):
   `--register-call-concurrency '<JSON>'`: the plan's `--checker`/`--deepseek-enabled-on-gate`, `--role-rotation` and
   `--call-concurrency`, same values. The practice's own `--call-concurrency A/B/...` is something else: it sets this
   practice's calls at once and is never written to a register.
+- `--register-panel-scoring per-path|per-argument`: the plan's `--panel-scoring`, same values. It writes the
+  `panelScoringPolicy` row into the next version, so the practised debate scores its panel the way the release will
+  (absent: the base version's row is carried). A debate's report then holds `panelScoring` (the mode its settings
+  version names, whether it argued paths, its answered grouped `PANEL:path:...` and single panel calls), and a path
+  debate whose version names `PER_PATH` but answered no grouped call FAILs with `PANEL_NOT_GROUPED`. A grouped reply is
+  re-checked on its shape (an `assessments` list); an entry the runner could not use is asked again alone, under its
+  own `PANEL:` key, and checked like any other. Grouped replies are not split into per-grader voices in
+  `structure.engineGraph`, so `rescore` sees only the single panel calls of such a debate.
 - `--shape-policy FILE` with `--register-next --hosted-billing '<JSON>'`: the debate-shape row goes into kit v3's next
   version, as the plan's `--debate-shape '<the same policy as JSON>'` puts it there; give the plan the same policy. The
   new debate shape and the question language then run in hosted mode exactly as in local mode (the runner reads the

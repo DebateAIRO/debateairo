@@ -134,7 +134,8 @@ describe("mergeRunnerSettings: one debate's settings (side-by-side spec §13)", 
   it("replaces exactly the debate members and keeps every process member", () => {
     const debate = runnerSettingsOfVersion(versionSettings());
     const debateKeys = Object.keys(debate);
-    expect(debateKeys.length).toBe(23);
+    // 24: grouped panel scoring's panelScoring is the newest debate member.
+    expect(debateKeys.length).toBe(24);
     // A process settings object with a sentinel under EVERY key, the debate members included (main.ts spreads the
     // site version's), plus the process-only members.
     const processOnly = ["workerId", "claimMs", "claimMarginMs", "providerRef", "maker", "maxRecompose", "releaseKey",

@@ -99,7 +99,11 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "path.outcome.v1", "path.outcome-check.v1", "story.paths.v6", "story.paths-check.v6",
   // The writers that speak about the question: the report's answer v6 four, its check v5, its story v2 pair; the dig rewrite's v3 pair.
   "report.answer.v6", "report.answer.follow-ups.v6", "report.answer.later.v6", "report.answer.later.follow-ups.v6", "report.answer-check.v5",
-  "report.story.v2", "report.story-check.v2", "path-rewrite.writer.v3", "path-rewrite.checker.v3"];
+  "report.story.v2", "report.story-check.v2", "path-rewrite.writer.v3", "path-rewrite.checker.v3",
+  // Grouped panel scoring (the owner switched it on after the comparison on two path debates): one call per grading model per path
+  // and round, plain, lengthed and with the cited passages. Not in the judge seal.
+  "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1"];
+
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
  * `printf '%s' debateai.engine-contracts.v1 | shasum -a 256` and pasted here; the test also recomputes it.
@@ -135,8 +139,9 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // web.read-all.v3 (drafts) (f72fab5380e6905cdcce86c81142de3d354c118b39520c9b4bb087664fd33e38, history). Then + the arguing, review and graders' sources variants v2 (drafts) (cbe617ccedbc10d6d0678eca0f1117dc5463c449b08b43015ac2563ef3612c17, history).
 // Then + web.prepick.v1 (a draft) (c22db360c077865f4acc938055053434442898f1d5151e0490f09faa19f55528, history). Then, in one step:
 // the content rule v2 in every fingerprint, + ask.clarify.v4 on the clarifying call's list, and + V4's path steps and the writers that
-// speak about the question, last (the grouped panel's judge.panel.path drafts are not in it).
-const ENGINE_CONTRACT_HASH_SEALED = "4790dabffc78af2c109672bc9b5fd9652e7536b05880eef5df15a6031b7eedab";
+// speak about the question (4790dabffc78af2c109672bc9b5fd9652e7536b05880eef5df15a6031b7eedab, history). Then grouped panel scoring:
+// + judge.panel.path.v1, its lengthed and its sources variants, last; no other draft is sealed with them.
+const ENGINE_CONTRACT_HASH_SEALED = "26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

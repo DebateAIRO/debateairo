@@ -22,7 +22,6 @@ import {
   isSettingsCheckCode,
   parseSettingsCheckArguments,
   previewLineUpPolicyFromValue,
-  readPanelScoringPolicy,
   sealedPreviewLineUpFromValue,
   runSettingsCheckCommand,
   runSettingsCheckSteps,
@@ -43,8 +42,6 @@ import {
   type RunnerSiteContext
 } from "../../apps/runner/src/run-settings.js";
 import {
-  PANEL_SCORING_PER_PATH_NOT_READY,
-  RUNNER_CHECK_READERS,
   checkRunnerSettingsVersion,
   type RunnerCheckEnvironment,
   type RunnerCheckReaders
@@ -215,25 +212,6 @@ describe("check-version, the runner half (side-by-side §13)", () => {
       contractHashRefusals: async () => ["SETTINGS_HASH_UNDECLARED:engineContractHash", "MAP_CONTRACT_HASH_MISMATCH"]
     });
     expect((await checkRunner(readers)).codes).toEqual(["MAP_CONTRACT_HASH_MISMATCH", "SETTINGS_HASH_UNDECLARED:engineContractHash"]);
-  });
-
-  // Grouped panel scoring: its prompts are drafts in no seal and the runner does not ask them, so a version naming PER_PATH is
-  // refused (never activated); PER_ARGUMENT, or no row, is today's panel. An unsealed or unknown version reads nothing.
-  it("the panel's scoring: PER_PATH is not ready (SETTINGS_PANEL_SCORING_PER_PATH_NOT_READY); PER_ARGUMENT and no row pass", async () => {
-    const perPath = runnerReaders({ readPanelScoring: async () => ({ state: "SET" as const, mode: "PER_PATH" as const }) });
-    expect(await checkRunner(perPath.readers)).toMatchObject({ verdict: "FAIL", codes: [PANEL_SCORING_PER_PATH_NOT_READY] });
-    expect(PANEL_SCORING_PER_PATH_NOT_READY).toBe("SETTINGS_PANEL_SCORING_PER_PATH_NOT_READY");
-    const perArgument = runnerReaders({ readPanelScoring: async () => ({ state: "SET" as const, mode: "PER_ARGUMENT" as const }) });
-    expect((await checkRunner(perArgument.readers)).codes).toEqual([]);
-    const absent = runnerReaders({ readPanelScoring: async () => ({ state: "ABSENT" as const, mode: "PER_ARGUMENT" as const }) });
-    expect((await checkRunner(absent.readers)).codes).toEqual([]);
-    const reads: number[] = [];
-    const unsealed = runnerReaders({ readVersionFacts: async () => ({ sealed: false, publicationKind: "GENERAL", snapshotSha256: null }),
-      readPanelScoring: async (_pool, version) => { reads.push(version); return { state: "SET" as const, mode: "PER_PATH" as const }; } });
-    expect((await checkRunner(unsealed.readers)).codes).not.toContain(PANEL_SCORING_PER_PATH_NOT_READY);
-    expect(reads).toEqual([]);
-    // The boot's own readers read the row.
-    expect(RUNNER_CHECK_READERS.readPanelScoring).toBe(readPanelScoringPolicy);
   });
 
   it("condition 6 on the preview: a role whose model is not a reviewed row is SETTINGS_GATE_UNREVIEWED; off the preview it is not checked", async () => {
