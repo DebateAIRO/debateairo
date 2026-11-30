@@ -25,7 +25,7 @@ export function resendWait(catalog: MessageCatalog, resendAfter: string, now = D
  * takes focus again. While `sent.resend_after` is in the future "Send a new code" is switched off, with one line beside
  * it saying how long; when it is null the button is not drawn at all.
  */
-export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submitLabel, submitClass = 'btn wide', onCode, onResend, after }: {
+export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submitLabel, submitClass = 'btn wide', onCode, onResend, before, after }: {
     catalog: MessageCatalog;
     /** The prefix of the field's ids. */
     id: string;
@@ -37,7 +37,8 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
     submitClass?: string;
     onCode: (digits: string) => void;
     onResend: () => void;
-    /** Drawn after the submit button in its row (a Cancel), or under the form. */
+    /** Drawn before or after the submit button in its row (a Cancel). */
+    before?: ReactNode;
     after?: ReactNode;
 }) {
     const attempt = useRef(createCodeAttempt());
@@ -102,7 +103,8 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
  <p className="help" id={`${id}-help`}>{t(catalog, 'auth.emailCode.help')}</p>
  <InlineFieldMessage id={`${id}-error`} message={codeError}/>
  </div>
- <div className="row g12 wrap"><button className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>{after}</div>
+ {before || after ? <div className={before ? 'row end g8' : 'row g12'}>{before}<button className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>{after}</div>
+ : <button className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>}
  {sent.resend_after !== null ? <div className="stack g4 authEmailCodeResend">
  <button type="button" className="link sm au-txt" disabled={busy || waiting} aria-describedby={waiting ? waitId : undefined} onClick={() => { if (!waiting) onResend(); }}>{t(catalog, 'auth.emailCode.resend')}</button>
  {waiting ? <p className="sm t2" id={waitId}>{resendWait(catalog, sent.resend_after)}</p> : null}
