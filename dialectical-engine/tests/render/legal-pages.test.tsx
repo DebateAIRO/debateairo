@@ -472,8 +472,8 @@ describe("the cookie policy describes the cookies the product really sets", () =
     // one the code runs. The stored value carries no person id (conversation.ts), so the row names the two events in
     // this tab that clear it: a sign-in (LoginFlow, once completeLogin succeeds) and a sign-out (SessionControls).
     expect(english["legal.cookies.supportConversation.purpose"]).toMatch(/erased when someone signs in or signs out in this tab/);
-    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/function finish\(result: AuthenticationResponse\) \{[\s\S]*?clearStoredSupportConversation\(\);/);
-    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/await client\.completeLogin\(continuation\.challenge_token, value\.trim\(\)\);[\s\S]*?finish\(result\);/);
+    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/function finish\(result: AuthenticationResponse, proof: SignInProof\) \{[\s\S]*?clearStoredSupportConversation\(\);/);
+    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/await client\.completeLogin\(continuation\.challenge_token, value\.trim\(\)\);[\s\S]*?finish\(result, \{ kind: 'code'/);
     // REV-S01 p2 SD-N2: a completeLogin that throws after the server set the cookie is a sign-in too; only a 4xx refusal
     // keeps the transcript (behaviour: auth-flow-integration.test.tsx, "erases the help transcript whenever …").
     expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/const credentialRefused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;\s*if \(!credentialRefused\) clearStoredSupportConversation\(\);/);

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { InvestigationReportVersion } from "@debateai/contract";
+import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
 import { catalogLocale, isLocale, type LocaleCode } from "../i18n/locales.js";
 import { questionLocale } from "../i18n/questionLocale.js";
 import type { MessageCatalog } from "../i18n/translate.js";
@@ -7,13 +7,13 @@ import { ownWords } from "../v4/askText.js";
 import type { FinishedInvestigationReport } from "./investigationReportModel.js";
 import { renderInvestigationReportPdf } from "./renderReport.js";
 import { reportFilename } from "./reportFilename.js";
-import { loadReportCatalogs, reportSupportedForLocale, type ReportCatalogLoader } from "./reportLanguage.js";
+import { loadReportCatalogs, reportSupportedForLocale, withTotalsWords, type ReportCatalogLoader } from "./reportLanguage.js";
 
 /**
  * THE REPORT BY EMAIL, the PDF. The API's mail sweep asks for it through the report worker (report-worker.mjs), so the mailed
  * file is made by this release's own report code, exactly as the owner's download (reportRoute.ts) makes it: the current
- * finished version, the first question's own words, the note that a Free debate was not looked up on the web, the
- * question's language (or, when the question's language is not known, the person's own), the AI-content marking, and the
+ * finished version, the first question's own words, the note that a Free debate was not looked up on the web, the totals line of
+ * the debate and its digs, the question's language (or, when the question's language is not known, the person's own), the AI-content marking, and the
  * same file name. A language the report cannot print answers UNSUPPORTED (the mail then carries the link alone), as the
  * download answers 404. Nothing is written to disk.
  */
@@ -28,6 +28,11 @@ export type MailReportPdfInput = Readonly<{
   interfaceLocale: string;
   /** When the file is made: its name's date. */
   now: Date;
+  /**
+   * The totals of the debate and its digs, counted by the mail sweep just before it asks for the file, so the mailed PDF carries
+   * them as they stood when it was made. Absent or null (an older sweep, a read that failed): the file has no totals line.
+   */
+  totals?: RunTotals | null;
 }>;
 
 export type MailReportPdf =
@@ -46,7 +51,9 @@ export async function makeMailReportPdf(input: MailReportPdfInput, load: ReportC
   const interfaceLocale: LocaleCode = isLocale(input.interfaceLocale) ? catalogLocale(input.interfaceLocale) : "en";
   if (!reportSupportedForLocale(questionLocale(input.questionTag, interfaceLocale))) return Object.freeze({ kind: "UNSUPPORTED" });
   const question = ownWords(input.question);
-  const catalogs = await loadReportCatalogs({ questionTag: input.questionTag, interfaceLocale, load });
-  const bytes = await renderInvestigationReportPdf({ question, version: input.version, catalogs, free: input.free });
+  const totals = input.totals ?? null;
+  const loaded = await loadReportCatalogs({ questionTag: input.questionTag, interfaceLocale, load });
+  const catalogs = totals === null ? loaded : await withTotalsWords(loaded, load);
+  const bytes = await renderInvestigationReportPdf({ question, version: input.version, catalogs, free: input.free, totals });
   return Object.freeze({ kind: "PDF", filename: reportFilename(question, input.now), bytes });
 }

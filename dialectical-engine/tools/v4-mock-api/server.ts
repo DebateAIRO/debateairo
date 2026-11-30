@@ -45,7 +45,7 @@ import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
-import { mockRunCalls } from "./calls-seed.js";
+import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import {
   routeStartStep, setStartRoomScene, setStartStepLogging, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
@@ -55,6 +55,7 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
+import { markSignedIn, passkeyAfterSignInSamples, routePasskeyAfterSignIn } from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
@@ -1236,6 +1237,12 @@ function startupCheck(): number {
   check("GET /v1/session", C.SessionSchema, SESSION);
   check("GET /v1/account/email", C.AccountEmailSchema, ACCOUNT_EMAIL);
   check("GET /v1/auth/age-confirmation", C.AgeConfirmationStatusSchema, { status: "confirmed" });
+  const passkeyAfterSignIn = passkeyAfterSignInSamples();
+  check("POST /v1/auth/login (first step)", C.LoginContinuationResponseSchema, passkeyAfterSignIn.continuation);
+  check("POST /v1/auth/passkeys/after-sign-in", C.StepUpResponseSchema, passkeyAfterSignIn.grant);
+  check("POST /v1/auth/passkeys/enrollment/options", C.PasskeyRegistrationOptionsResponseSchema, passkeyAfterSignIn.options);
+  check("GET /v1/account/auth-methods", C.AuthMethodsResponseSchema, passkeyAfterSignIn.methods);
+  check("GET /v1/auth/sessions", C.SessionListSchema, passkeyAfterSignIn.sessions);
   check("GET /v1/account/sensitive-data-consent", C.SensitiveDataConsentStatusSchema, { status: "given" });
   check("GET /v1/account/legal-status", C.LegalStatusResponseSchema, { must_accept: [] });
   check("GET /v1/account/moderation-statements", C.ModerationStatementsSchema, MODERATION_STATEMENTS);
@@ -1920,6 +1927,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return sendJson(req, res, 200, mockState());
     }
     if (parts[1] === "sign-in" && isGet) {
+      markSignedIn();
       return sendJson(req, res, 200, { signed_in: true, next: "/v4" }, undefined, { "set-cookie": sessionCookies() });
     }
     if (parts[1] === "sign-out" && isGet) {
@@ -1979,6 +1987,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Upvotes (public-votes.ts): which of the asked public debates the mock's person upvotes. A stranger's 401 is the account guard's, above.
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
+  }
+  // Signing in on a second device and adding a passkey there (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`.
+  {
+    const route = `${method} ${path}`;
+    const body = route === "POST /v1/auth/login" ? await readJsonBody(req).catch(() => null) : null;
+    const send = (status: number, value: unknown, schema?: string, headers?: Record<string, string | string[]>) => sendJson(req, res, status, value, schema === undefined ? undefined : C[schema], headers);
+    if (routePasskeyAfterSignIn(route, body, send, () => { sessionOut = false; return { cookies: sessionCookies(), session: SESSION }; })) return;
   }
   if (path === "/v1/auth/logout" && method === "POST") return sendEmpty(req, res, 204, { "set-cookie": clearedSessionCookies() });
   if (path === "/v1/geo/availability" && isGet) {
@@ -2297,13 +2312,30 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (sub === "progress") return sendProgress(req, res, run);
     if (sub === "last-visit") return sendJson(req, res, 200, lastVisits.get(run.runRef) ?? { seen_at: null, items: null }, C.LastVisitSchema);
     if (sub === "dig-links") return sendJson(req, res, 200, digLinksOf(run.runRef), C.DigLinksSchema);
-    // Each path's AI calls (calls-seed.ts): a debate's paths, or a dig's one; nothing yet before it settles.
+    // Each path's AI calls (calls-seed.ts): a debate's paths, or a dig's one; nothing yet before it settles. The totals count
+    // the run and every settled dig below it, as the API does.
     if (sub === "calls") {
-      const settled = stateOf(run) === "SETTLED" && run.answer !== undefined ? answerNow(run) : null;
-      const dig = settled?.dig !== undefined && settled?.dig !== null;
-      const pathIds: string[] = settled === null ? [] : settled.branches?.paths.map((path: { path_id: string }) => path.path_id) ?? (dig ? ["b1"] : []);
-      const calls = settled === null ? { run_ref: run.runRef, paths: [], whole: [] } : mockRunCalls(run.runRef, pathIds, dig);
-      return sendJson(req, res, 200, calls, C.RunCallsSchema);
+      const callsOf = (one: typeof run): ReturnType<typeof mockRunCalls> | null => {
+        const settled = stateOf(one) === "SETTLED" && one.answer !== undefined ? answerNow(one) : null;
+        if (settled === null) return null;
+        const dig = settled.dig !== undefined && settled.dig !== null;
+        const pathIds: string[] = settled.branches?.paths.map((path: { path_id: string }) => path.path_id) ?? (dig ? ["b1"] : []);
+        return mockRunCalls(one.runRef, pathIds, dig);
+      };
+      const own = callsOf(run);
+      if (own === null) return sendJson(req, res, 200, { run_ref: run.runRef, paths: [], whole: [] }, C.RunCallsSchema);
+      const below: ReturnType<typeof mockRunCalls>[] = [];
+      const visit = (parent: string, depth: number): void => {
+        if (depth > 10) return;
+        for (const link of digLinks.filter((record) => record.parent_run_id === parent)) {
+          const child = runs.get(link.child_run_id);
+          const counted = child === undefined ? null : callsOf(child);
+          if (counted !== null) below.push(counted);
+          visit(link.child_run_id, depth + 1);
+        }
+      };
+      visit(run.runRef, 0);
+      return sendJson(req, res, 200, { ...own, totals: mockRunTotals([own, ...below]) }, C.RunCallsSchema);
     }
     if (sub === "investigation") {
       // Draft route (W1-6 / W3-2): the investigation this run belongs to.

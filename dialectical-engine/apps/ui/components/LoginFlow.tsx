@@ -10,7 +10,10 @@ import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFi
 import { VerificationResend } from '@/components/auth/VerificationResend';
 import { useStepFocus } from '@/components/auth/timedStep';
 import { AuthAlert, Choice, RouteRow, questionAndAction } from '@/components/auth/AuthParts';
+import { makePasskey } from '@/components/auth/SecurityEnrollment';
 import { Fold } from '@/components/ui/live';
+import { I } from '@/components/ui/kit';
+import { matchingSecurityGrant } from '@/lib/securityConfirmation';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import { ageConfirmationHref, ageConfirmationRequired } from '@/lib/ageConfirmation';
@@ -23,7 +26,18 @@ import { signInEmailShape } from '@/lib/authFormValidation';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
 import authEnglish from '@/messages/en/auth.json';
-type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail'>>;
+type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment'>>;
+/** How this sign-in's second step was done, as far as the offer of a passkey on this device needs to know. */
+type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string };
+/**
+ * Whether to offer "Add a passkey on this device" once signed in: after a passkey from another device (a phone that
+ * scanned the code, or a security key), and after a code typed by an account that already uses a passkey, which is how
+ * a passkey-only account gets into a second device. A passkey this device already holds needs nothing more, and an
+ * account that signs in with an authenticator app alone is offered a passkey in Settings instead.
+ */
+function offersPasskeyHere(proof: SignInProof): boolean {
+    return proof.kind === 'passkey' ? proof.attachment === 'cross-platform' : proof.accountHasPasskey;
+}
 /** The browser's prompt ended without a passkey (closed, or none of the named passkeys here), or the site refused the one given. */
 function passkeyNotUsed(failure: unknown): boolean {
     return (typeof failure === 'object' && failure !== null && (failure as { name?: unknown }).name === 'NotAllowedError')
@@ -68,9 +82,19 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     // One live region per form: says the first error of a failed submit (review fix, 2026-10-09).
     const credentialsAnnouncer = useFormAnnouncer();
     const codeAnnouncer = useFormAnnouncer();
+    // Signed in, with "Add a passkey on this device" offered before going on: 'offer' asks, 'added' says it worked,
+    // 'ended' says in `error` why it did not. `accountLabel` is the address the person signed in with, the name the
+    // browser shows for the new passkey (unknown after a passkey sign-in: it is named once made). Nothing is stored,
+    // so the offer comes back at each sign-in that meets the rule.
+    const [after, setAfter] = useState<{ stage: 'offer' | 'added' | 'ended'; accountLabel?: string } | null>(null);
+    const afterAnnouncer = useFormAnnouncer();
+    // Read once when the page opens, so the sign-in never waits on it; until it answers, nothing is offered.
+    const platformPasskey = useRef(false);
+    // The offer leads on to the site once only, whichever of its buttons is pressed.
+    const left = useRef(false);
     // Each step swaps out the control that was pressed (Continue, Back to sign in, the authenticator/recovery-code
     // switch): focus lands on the step's code field, or on the headline when it has none, never on <body>.
-    const moved = useStepFocus(continuation ? `code:${method}` : 'credentials', () => codeField.current);
+    const moved = useStepFocus(after ? `after:${after.stage}` : continuation ? `code:${method}` : 'credentials', () => codeField.current);
     // Back from "Didn't get the verification email?" swaps sign-in back in: focus returns to the button that opened it.
     const resendEntry = useRef<HTMLButtonElement>(null);
     const backFromResend = useRef(false);
@@ -98,7 +122,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         }
         return owner === sequence.current;
     }
-    function finish(result: AuthenticationResponse) {
+    function finish(result: AuthenticationResponse, proof: SignInProof) {
         if (result.status !== 'authenticated')
             return;
         clearStoredSupportConversation();
@@ -111,13 +135,99 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         setContinuation(null);
         setPassword('');
         setCode('');
-        // 2026-10-09: a used recovery code is never refilled, so there is no replacement code to show first.
+        if (platformPasskey.current && offersPasskeyHere(proof) && client.passkeyGrantAfterSignIn && client.beginPasskeyEnrollment && client.completePasskeyEnrollment) {
+            left.current = false;
+            setError(null);
+            setAfter({ stage: 'offer', accountLabel: proof.kind === 'code' ? proof.address : undefined });
+            return;
+        }
+        // A used recovery code is never refilled, so there is no replacement code to show first.
         void onAuthenticated();
+    }
+    /** Leaves the offer for where the person was going; a browser prompt or a request still open is dropped. */
+    function goOn() {
+        if (left.current)
+            return;
+        left.current = true;
+        sequence.current++;
+        browser.cancel();
+        flight.current = false;
+        setBusy(false);
+        void onAuthenticated();
+    }
+    /**
+     * "Add a passkey on this device": the site gives this session a one-time permission to add a passkey (it does so
+     * only in the first minutes after a full sign-in), and the passkey is made with it at once, from the same press.
+     * A closed browser prompt leaves the offer up to try again; anything else says why and leads on.
+     */
+    async function addPasskeyHere() {
+        if (flight.current || !after || !client.passkeyGrantAfterSignIn || !client.beginPasskeyEnrollment || !client.completePasskeyEnrollment)
+            return;
+        const { passkeyGrantAfterSignIn, beginPasskeyEnrollment, completePasskeyEnrollment } = client;
+        const owner = sequence.current;
+        flight.current = true;
+        setBusy(true);
+        setError(null);
+        let granted = false;
+        try {
+            const answer = await passkeyGrantAfterSignIn();
+            if (owner !== sequence.current)
+                return;
+            if (!matchingSecurityGrant(answer, { action: 'ADD_PASSKEY' }))
+                throw new Error('PASSKEY_GRANT_INVALID');
+            granted = true;
+            const grant = answer.step_up_grant.token;
+            const result = await makePasskey({
+                begin: () => beginPasskeyEnrollment({ step_up_grant: grant }),
+                complete: (challenge_handle, credential) => completePasskeyEnrollment({ challenge_handle, credential }),
+                browser, client, accountLabel: after.accountLabel,
+                current: () => owner === sequence.current,
+                sending: () => { }
+            });
+            if (result !== null && owner === sequence.current)
+                setAfter({ ...after, stage: 'added' });
+        }
+        catch (failure) {
+            if (owner !== sequence.current)
+                return;
+            const closed = granted && typeof failure === 'object' && failure !== null && (failure as { name?: unknown }).name === 'NotAllowedError';
+            if (closed) {
+                setError(t(catalog, "auth.afterSignIn.cancelled", { action: t(catalog, "auth.afterSignIn.notNow") }));
+                return;
+            }
+            // Every refusal of the permission is the same answer, and the usual one is that the minutes after
+            // signing in are over.
+            setError(t(catalog, !granted && failure instanceof ContractHttpError && failure.status === 401 ? "auth.afterSignIn.timeOver" : "auth.afterSignIn.failed"));
+            setAfter({ ...after, stage: 'ended' });
+        }
+        finally {
+            if (owner === sequence.current) {
+                flight.current = false;
+                setBusy(false);
+            }
+        }
     }
     useEffect(() => {
         if (refocusCode)
             codeField.current?.focus();
     }, [refocusCode]);
+    useEffect(() => {
+        let current = true;
+        void (browser.supportsPlatformPasskey?.() ?? Promise.resolve(false)).then(value => {
+            if (current)
+                platformPasskey.current = value;
+        }, () => { });
+        return () => {
+            current = false;
+        };
+    }, [browser]);
+    // The offer says each of its steps once; focus is moved to the headline by useStepFocus.
+    useEffect(() => {
+        if (after?.stage === 'offer')
+            afterAnnouncer.announce(t(catalog, "auth.afterSignIn.title"));
+        else if (after?.stage === 'added')
+            afterAnnouncer.announce(t(catalog, "auth.afterSignIn.added", { action: t(catalog, "auth.passkey.signIn") }));
+    }, [after?.stage, afterAnnouncer.announce, catalog]);
     useEffect(() => {
         const next = new URLSearchParams(window.location.search).get('next');
         if (next !== null)
@@ -153,7 +263,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 if (naming)
                     await naming;
                 if (owner === sequence.current && !abort.signal.aborted)
-                    finish(result);
+                    finish(result, { kind: 'passkey', attachment: credential.authenticatorAttachment });
             }
             catch (failure) {
                 if (dispatched.current && !(failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500)) clearStoredSupportConversation();
@@ -196,7 +306,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             if (naming)
                 await naming;
             if (owner === sequence.current)
-                finish(result);
+                finish(result, { kind: 'passkey', attachment: credential.authenticatorAttachment });
         }
         catch (failure) {
             if (dispatched.current && !(failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500)) clearStoredSupportConversation();
@@ -281,7 +391,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             setCompleting(true);
             const result = await client.completeLogin(continuation.challenge_token, value.trim());
             if (owner === sequence.current)
-                finish(result);
+                finish(result, { kind: 'code', accountHasPasskey: continuation.available_methods.includes('passkey'), address: email });
         }
         catch (failure) {
             const credentialRefused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;
@@ -306,6 +416,19 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         }
     }
     const offered = continuation?.available_methods ?? [];
+    // Signed in: the passkey offer (30-auth's choice card and quiet second way, as the lockout card draws them).
+    if (after)
+        return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="key" title={t(catalog, "auth.afterSignIn.title")} description={after.stage === 'offer' ? t(catalog, "auth.afterSignIn.lede") : ''} focusTitle={moved} footer={null}>
+ {error ? <AuthAlert>{error}</AuthAlert> : null}
+ {after.stage === 'offer' ? <>
+ <div className="au-pick"><Choice icon="key" main text={t(catalog, "auth.afterSignIn.add")} disabled={busy} onClick={() => void addPasskeyHere()}/></div>
+ <button type="button" className="btn quiet wide" onClick={goOn}>{t(catalog, "auth.afterSignIn.notNow")}</button>
+ </> : <>
+ {after.stage === 'added' ? <div className="note tell"><I.tick/><div><p className="b">{t(catalog, "auth.afterSignIn.added", { action: t(catalog, "auth.passkey.signIn") })}</p></div></div> : null}
+ <button type="button" className="btn wide authPrimary" onClick={goOn}>{t(catalog, "auth.continue")}</button>
+ </>}
+ {afterAnnouncer.region}
+ </AuthShell>;
     if (resending)
         return <VerificationResend catalog={catalog} client={client} turnstile={turnstile} onBack={() => {
                 backFromResend.current = true;
@@ -324,7 +447,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon={continuation ? "lock" : "user"} title={continuation ? t(catalog, "auth.login.twoStepVerification") : t(catalog, "auth.login.backToGraph")} description={t(catalog, "auth.login.securityPolicy")} focusTitle={moved} footer={null}>
  {error ? <AuthAlert>{error}</AuthAlert> : null}
  {continuation ? <>
- {offered.includes('passkey') ? <><div className="au-pick">{passkeyChoice}</div><hr className="hr"/></> : null}
+ {/* After email and password the browser offers only this account's passkeys; one kept on a phone is reached through
+     the browser's phone option and its code, which the quiet line under the choice says. */}
+ {offered.includes('passkey') ? <><div className="au-pick"><Choice icon="key" main text={t(catalog, "auth.passkey.signIn")} say={t(catalog, "auth.passkey.phoneHint")} sayId="login-passkey-phone" describedBy="login-passkey-phone" disabled={busy} onClick={() => void passkey()}/></div><hr className="hr"/></> : null}
  <div className="stack g16">
  {offered.includes('totp') || offered.includes('recovery_code') ? <form className="stack g16 authForm authMfaForm" noValidate method="post" action="/login" onSubmit={e => {
                     e.preventDefault();

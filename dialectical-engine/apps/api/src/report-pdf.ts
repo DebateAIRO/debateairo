@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
-import type { InvestigationReportVersion } from "@debateai/contract";
+import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
 
 /**
  * THE REPORT BY EMAIL, how the API gets the PDF. The report's PDF is made only by the website's own report code
@@ -18,6 +18,8 @@ export type ReportPdfInput = Readonly<{
   questionTag: string | null;
   interfaceLocale: string;
   now: Date;
+  /** The debate's and its digs' totals as they stand when the file is made; null: the file has no totals line. */
+  totals?: RunTotals | null;
 }>;
 export type ReportPdf =
   | Readonly<{ kind: "PDF"; filename: string; bytes: Buffer }>

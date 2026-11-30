@@ -19,7 +19,7 @@ import {
   PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
   PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator
 } from "@debateai/db";
-import { ServeRepository, SynthesisCheckRepository, synthesisCheckWindowMs } from "@debateai/serve";
+import { ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
 import { renderMail } from "@debateai/mail-templates";
 import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "../../apps/api/src/moderation-statements.js";
@@ -32,7 +32,8 @@ import type { PublicationContentCheck } from "../../apps/api/src/publication-che
 import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
-import { admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -262,11 +263,31 @@ function application(): PostgresPublicationApplication {
     isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref)
   });
 }
+/** Each page copy's counts, as main.ts reads them: the published debate and the copy's dig, on the sweep's own login. */
+const pageCounts = async ({ publicationRef, digRunId }: Readonly<{ publicationRef: string; digRunId: string }>) => {
+  const publication = await application().readPublicationRun(publicationRef);
+  return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
+};
 async function pageSweep(check: PublicationContentCheck = allowEverything, extra: Partial<Parameters<typeof sweepPublicPage>[0]> = {}) {
-  return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check, ...extra,
-    withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
+  return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check,
+    pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
 const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */
+async function expectedDigCalls(run: string) {
+  const sites = await readRunCallRows(database.pool, run);
+  const counts = runCallCountsByKind(runCallsOf({ runRef: run, tries: sites.tries, pathOfNode: (nodeId) => sites.rootPlaceOf.get(nodeId) ?? null }));
+  return { total: counts.reduce((sum, one) => sum + one.calls + one.retries, 0), counts };
+}
+/** The totals the page should show: the published debate's runs counted together, and each dig on the page on its own; makers once. */
+async function expectedTotals(published: readonly string[], digs: readonly string[]) {
+  const base = runTotalsOf(await readRowsOfRuns(database.pool, published));
+  const each = await Promise.all(digs.map((run) => readRowsOfRuns(database.pool, [run])));
+  const makers = new Set([...makerKeysOf(await readRowsOfRuns(database.pool, published)), ...each.flatMap((rows) => [...makerKeysOf(rows)])]);
+  const counted = each.map((rows) => runTotalsOf(rows));
+  return { ais: makers.size, calls: base.calls + counted.reduce((sum, one) => sum + one.calls, 0), searches: base.searches + counted.reduce((sum, one) => sum + one.searches, 0),
+    pages: base.pages + counted.reduce((sum, one) => sum + one.pages, 0), digs: base.digs + digs.length };
+}
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
 async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."]): Promise<string> {
@@ -405,6 +426,14 @@ describe("a stranger's dig on a public debate", () => {
     expect(shown.contributions![0]!.line).toContain("draft");
     expect(shown.contributions![0]!.contributed_on).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
     expect(shown.main_answer_update?.segments[0]?.text).toContain("The whole debate now points to");
+    // The totals line counts the debate as published and the stranger's dig the page now shows, though the snapshot was written
+    // before either had totals; only counts reach the page.
+    expect(shown.calls?.totals).toEqual(await expectedTotals([debate.root], [run]));
+    expect(shown.calls!.totals!.calls).toBeGreaterThan(0);
+    // The dig's own AI calls ride on its contribution, by kind, as the owner's page counts a dig's, from its newest copy on the page.
+    expect(shown.contributions![0]!.calls).toEqual(await expectedDigCalls(run));
+    expect(shown.contributions![0]!.calls!.total).toBe((await expectedTotals([debate.root], [run])).calls - (await expectedTotals([debate.root], [])).calls);
+    expect(JSON.stringify(shown)).not.toMatch(/counts_ref|maker_refs|dig_ref/u);
     // Whoever is here, the first snapshot itself did not change.
     expect(shown.question).toBe(QUESTION);
     // The digger pays for all of it, under its own sources; the author's run is charged nothing.
@@ -424,6 +453,32 @@ describe("a stranger's dig on a public debate", () => {
     expect(levels.every((version) => version === PIECE_VERSION)).toBe(true);
     expect(await versionsOf("SELECT settings_version FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(JSON.stringify(shown)).not.toContain("settings_version");
+  });
+
+  it("counts that cannot be read hold a dig's copy back for a later pass; past its give-up the copy goes without them and the page shows no totals line", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const failing = { pageCounts: async () => { throw new Error("COUNTS_DOWN"); } };
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const run = await dig(dan, debate, world);
+    await pageSweep(allowEverything, failing);
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep(allowEverything, failing);
+    expect((await page(debate.ref)).contributions).toBeUndefined();
+    // The next pass reads them: the copy goes on the page with its counts.
+    await pageSweep();
+    expect((await page(debate.ref)).contributions).toHaveLength(1);
+    expect((await page(debate.ref)).calls?.totals).toEqual(await expectedTotals([debate.root], [run]));
+    // Another debate, whose dig's counts stay unreadable past the give-up: the page shows the dig and no totals line.
+    const second = await publishedDebate(ana);
+    const late = vendors();
+    await dig(eve, second, late);
+    const tomorrow = { ...failing, now: () => new Date(Date.now() + PUBLIC_PAGE_SWEEP_DEFAULTS.giveUpMs + 60_000) };
+    await pageSweep(allowEverything, tomorrow);
+    await sweepPublicTree({ ...late.composed.publicTree, reports: late.reports, staleMs: 0 });
+    await pageSweep(allowEverything, tomorrow);
+    expect((await page(second.ref)).contributions).toHaveLength(1);
+    expect((await page(second.ref)).calls?.totals).toBeUndefined();
   });
 
   it("a refused contribution: nothing on the page, never in a later dig's prompts, a report or a climb; private to the digger", async () => {
@@ -447,11 +502,16 @@ describe("a stranger's dig on a public debate", () => {
     expect((await tree.join({ ownerRef: eve.ownerRef, publicationRef: debate.ref, parentRunId: refused, childRunId: stray, positionRef: debate.position })).outcome).toBe("PARENT_PRIVATE");
     // The next stranger's whole prompts hold nothing of it, and the report's neither.
     const next = vendors();
-    await dig(eve, debate, next);
+    const eveRun = await dig(eve, debate, next);
     await settleAll(next);
     expect(everyPromptText(next.sent)).not.toContain(REFUSED_MARK);
     expect((await page(debate.ref)).contributions).toHaveLength(1);
     expect(JSON.stringify(await page(debate.ref))).not.toContain(REFUSED_MARK);
+    // The refused dig is not on the page, so the totals line does not count it: only the debate and Eve's dig.
+    const refusedTries = (await readRowsOfRuns(database.pool, [refused])).tries.length;
+    expect(refusedTries).toBeGreaterThan(0);
+    expect((await page(debate.ref)).calls?.totals).toEqual(await expectedTotals([debate.root], [eveRun]));
+    expect((await page(debate.ref)).contributions!.map((one) => one.calls)).toEqual([await expectedDigCalls(eveRun)]);
     const press = await pressPublicReport({ ownerRef: eve.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree, readPublicDebate: (ref) => application().readPublicDebate(ref) });
     expect(press).toMatchObject({ kind: "WRITING" });
     await sweepPublicTree({ ...next.composed.publicTree, reports: next.reports, staleMs: 0 });

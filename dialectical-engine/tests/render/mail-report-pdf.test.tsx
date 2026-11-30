@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { InvestigationReportVersionSchema, type InvestigationReportVersion } from "@debateai/contract";
+import { describe, expect, it, vi } from "vitest";
+import { InvestigationReportVersionSchema, type InvestigationReportVersion, type RunTotals } from "@debateai/contract";
+import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
+import { buildInvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
 import { makeMailReportPdf } from "../../apps/ui/lib/report/mailReportPdf.js";
+import type { ReportNamespace } from "../../apps/ui/lib/report/reportLanguage.js";
 import { reportFilename } from "../../apps/ui/lib/report/reportFilename.js";
 import { reportContentDisposition } from "../../apps/ui/lib/report/reportRoute.js";
 
@@ -10,6 +13,17 @@ import { reportContentDisposition } from "../../apps/ui/lib/report/reportRoute.j
  * line are not the question), in the question's language, named as the download is named; a language the report cannot print
  * answers UNSUPPORTED before anything is rendered; an unfinished version is never made. Made-up texts only.
  */
+/** What the mailed file was drawn from, the real drawing kept. */
+const drawn = vi.hoisted(() => ({ inputs: [] as Array<Parameters<typeof import("../../apps/ui/lib/report/renderReport.js").renderInvestigationReportPdf>[0]> }));
+vi.mock("../../apps/ui/lib/report/renderReport.js", async (original) => {
+  const real = await original<typeof import("../../apps/ui/lib/report/renderReport.js")>();
+  return { ...real, renderInvestigationReportPdf: async (input: Parameters<typeof real.renderInvestigationReportPdf>[0]) => {
+    drawn.inputs.push(input);
+    return real.renderInvestigationReportPdf(input);
+  } };
+});
+
+const TOTALS: RunTotals = { ais: 4, calls: 120, searches: 9, pages: 21, digs: 2 };
 const VERSION = InvestigationReportVersionSchema.parse({
   report_version: 1, closed_at: "2026-11-29T10:00:00.000Z", state: "READY", written_at: "2026-11-29T10:08:00.000Z",
   answer: { segments: ["The whole made-up debate points to lighting the pier at rush hour."] },
@@ -36,6 +50,44 @@ describe("the report by email: the PDF", () => {
     expect(await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "und", interfaceLocale: "ar", now: NOW },
       async () => { throw new Error("NOTHING_IS_LOADED"); })).toEqual({ kind: "UNSUPPORTED" });
   });
+
+  it("prints the totals the sweep counted, in the report's language, and loads no words for them when there are none", async () => {
+    const asked: string[] = [];
+    const load = async (locale: string, namespace: ReportNamespace) => { asked.push(`${locale}/${namespace}`); return loadNamespace(locale as never, namespace); };
+    drawn.inputs.length = 0;
+    const made = await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "ro", interfaceLocale: "en", now: NOW, totals: TOTALS }, load);
+    expect(made.kind).toBe("PDF");
+    const [input] = drawn.inputs;
+    expect(input!.totals).toEqual(TOTALS);
+    expect(buildInvestigationReportPdfModel(input!).totals)
+      .toBe("4 modele IA, fiecare de la altă companie · 120 de apeluri către modelele IA · 9 căutări pe web · 21 de pagini citite · inclusiv cele 2 aprofundări ale sale");
+    expect(asked).toContain("ro/v4");
+    // No totals (an older sweep, a read that failed): no words are loaded and nothing is printed for them.
+    asked.length = 0;
+    drawn.inputs.length = 0;
+    expect((await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "en", interfaceLocale: "en", now: NOW }, load)).kind).toBe("PDF");
+    expect(asked.some((one) => one.endsWith("/v4"))).toBe(false);
+    expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals).toBeNull();
+  }, 120_000);
+
+  it("reads the words from the release's own files: a language with no words of its own for the line prints them in English", async () => {
+    drawn.inputs.length = 0;
+    const made = await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "de", interfaceLocale: "en", now: NOW, totals: TOTALS });
+    expect(made.kind).toBe("PDF");
+    expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals)
+      .toBe("4 AIs, each from a different company · 120 AI calls · 9 web searches · 21 pages read · including its 2 digs");
+  }, 120_000);
+
+  it("still makes the file, without the line, when the words of the totals cannot be loaded", async () => {
+    const load = async (locale: string, namespace: ReportNamespace) => {
+      if (namespace === "v4") throw new Error("NO_WORDS");
+      return loadNamespace(locale as never, namespace);
+    };
+    drawn.inputs.length = 0;
+    const made = await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "en", interfaceLocale: "en", now: NOW, totals: TOTALS }, load);
+    expect(made.kind).toBe("PDF");
+    expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals).toBeNull();
+  }, 120_000);
 
   it("never makes a version that is not finished", async () => {
     const writing = { report_version: 2, closed_at: "2026-11-29T10:00:00.000Z", state: "WRITING", waiting_for_digs: 0 } as InvestigationReportVersion;

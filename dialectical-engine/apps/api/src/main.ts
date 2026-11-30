@@ -30,6 +30,7 @@ import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,
 import { PostgresModerationStatementRepository, PostgresPublicFlagMailRepository } from "@debateai/db";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "./moderation-statements.js";
 import { ReportMailReconciler } from "./report-mail.js";
+import { readPageCounts } from "./public-page-counts.js";
 import { reportPdfMaker } from "./report-pdf.js";
 import {readConsumerRecoveryPolicy} from "@debateai/register";
 import {SendmailConsumerAccountSender} from "./mail-channel.js";
@@ -2614,7 +2615,12 @@ if (publications !== undefined) {
   const freePublicationCursor = freeSweepCursor();
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
-      withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use) });
+      withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
+      // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
+      pageCounts: async ({ publicationRef, digRunId }) => {
+        const publication = await publications.readPublicationRun(publicationRef);
+        return publication === null ? null : readPageCounts(pool, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
+      } });
     await sweepFreePublications({ contributions: publicContributions, cursor: freePublicationCursor, publishOne: async (waiting) => {
       const owner = await publicPage.readFreeOwner(waiting.run_id);
       if (owner === null) return "NOT_WAITING";

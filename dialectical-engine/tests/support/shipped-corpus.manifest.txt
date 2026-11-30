@@ -163,6 +163,7 @@ apps/api/src/preview-budget-estimate.ts
 apps/api/src/preview-origin.ts
 apps/api/src/provider-discovery.ts
 apps/api/src/public-flag.ts
+apps/api/src/public-page-counts.ts
 apps/api/src/public-tree.ts
 apps/api/src/public-vote-sweep.ts
 apps/api/src/public-vote.ts
@@ -841,6 +842,7 @@ apps/ui/components/v4/V4StartRow.tsx
 apps/ui/components/v4/V4StartSuggest.tsx
 apps/ui/components/v4/V4StartWays.tsx
 apps/ui/components/v4/V4Steps.tsx
+apps/ui/components/v4/V4Totals.tsx
 apps/ui/components/v4/V4TourBar.tsx
 apps/ui/components/v4/V4TrustBar.tsx
 apps/ui/components/v4/V4UndoNote.tsx
@@ -1128,6 +1130,7 @@ apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
+apps/ui/lib/v4/runTotals.ts
 apps/ui/lib/v4/savedQuestion.ts
 apps/ui/lib/v4/siteVersion.ts
 apps/ui/lib/v4/sourceCodes.ts
@@ -1228,6 +1231,7 @@ packages/contract/src/account-memory.ts
 packages/contract/src/auth-shared.ts
 packages/contract/src/billing-address.ts
 packages/contract/src/branches.ts
+packages/contract/src/call-counts.ts
 packages/contract/src/client.ts
 packages/contract/src/consumer-auth.ts
 packages/contract/src/crisis-lexicon/ar.ts
@@ -1694,6 +1698,7 @@ packages/serve/src/path-rewrites.ts
 packages/serve/src/publication-review.ts
 packages/serve/src/run-call-rows.ts
 packages/serve/src/run-calls.ts
+packages/serve/src/run-totals.ts
 packages/serve/src/synthesis-check.ts
 packages/serve/src/synthesis.ts
 packages/serve/src/web-sources.ts

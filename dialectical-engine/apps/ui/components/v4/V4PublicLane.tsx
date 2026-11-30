@@ -41,6 +41,7 @@ import { picksMax } from "@/lib/v4/suggestions";
 import type { DigMode, PendingDig, ReadingLevel } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
+import { V4PublicDigCalls } from "./V4Calls";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
@@ -640,6 +641,8 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
               <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} />
             </div>
           ))}
+          {/* The dig's own AI calls, after its paths, as each of the debate's paths has its own after its note: counts only. */}
+          <V4PublicDigCalls calls={dig.calls} catalog={catalog} />
         </div>
       ))}
       {digBox ? <V4PublicDigBox path={path} catalog={catalog} locale={locale} /> : null}

@@ -45,6 +45,7 @@ import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { V4AnswerCard, type V4ReportAnswer } from "@/components/v4/V4AnswerCard";
+import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
 import { useMapView } from "@/components/v4/useMapView";
@@ -129,6 +130,7 @@ import { useV4Ask } from "@/lib/v4/useV4Ask";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
+import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
@@ -952,6 +954,10 @@ function V4Debate({
   // wait-f22 / map-f9: the answer arriving, a dig starting and a dig finishing are quota moments: the figures read again.
   const digsSettled = indexSettled && recordsSettled && links.every((link) => isSettled(statuses.get(link.childRunId)));
   useQuotaMoments({ running: load?.kind === "RUN" && served === null, served: served !== null, digs, settled: digsSettled });
+  // A dig of this map changing state (started, finished, failed), or the digs below it starting or stopping work: this map's
+  // calls and totals are read again (lib/v4/runCalls.ts), so the totals line and each path's count follow without a reload.
+  const callsSettledKey = `${digs.map((dig) => `${dig.link.childRunId}:${dig.state}`).join(",")}|${String(below.below.length)}:${below.busy ? "moving" : "still"}`;
+  useRunCallsFollow(servedRunId, callsSettledKey);
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);
@@ -1992,6 +1998,8 @@ function V4Debate({
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
       {shareLine === null ? null : <p className="sm mut">{t(catalog, shareLine.key, shareLine.values)}</p>}
+      {/* What went into the answer, its digs counted in, once it stands (the count still grows while it runs). */}
+      <V4RunTotals runId={servedRunId} ready={!runPhase && view.phase !== "RUN"} catalog={catalog} locale={locale} />
     </V4AnswerCard>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
