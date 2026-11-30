@@ -677,7 +677,8 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // migrate() is byte-identical.
 // Sign in with an emailed code (0200): the module exports the code's two repositories and outsideRequestScope, with which
 // a request wakes the code's mail worker as background work. migrate() is byte-identical.
-const NATIVE_MIGRATE_MODULE_SHA256 = "318ef3a1477794d40897ae2a22744fa1c3074fe3b494159d6d3524c332ea0fd9";
+// A new passkey waits (0201): the module exports the emailed confirmation code's three types. migrate() is byte-identical.
+const NATIVE_MIGRATE_MODULE_SHA256 = "a2c05e37dc33353c6894b13c151106e4706478c85554ac594611bbc705fe8911";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried
 // SQLSTATE). A6 review (2026-10-22): its doc gained one sentence (a step holds its locks until COMMIT; 2 s bounds each

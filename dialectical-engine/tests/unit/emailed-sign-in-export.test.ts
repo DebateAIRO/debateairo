@@ -31,6 +31,8 @@ function rawRows(setting: unknown, steps: unknown): Record<string, unknown> {
   raw.billing = Object.fromEntries(Object.keys(KEEP_COLUMNS.billing).map((key) => [key, []]));
   raw.email_code_setting = setting;
   raw.sign_in_steps = steps;
+  // 0201's section, after these two.
+  raw.new_passkeys = [];
   return raw;
 }
 function collect(raw: Record<string, unknown>): Promise<ExportSnapshot> {
@@ -53,7 +55,7 @@ describe("the emailed sign-in codes' switch and what signed each session in, in 
     ]);
     const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);
     const text = files.find((entry) => entry.name === "security.json")!.bytes.toString("utf8");
-    expect(Object.keys(JSON.parse(text) as object).slice(-2)).toEqual(["email_codes", "sign_in_steps"]);
+    expect(Object.keys(JSON.parse(text) as object).slice(-3, -1)).toEqual(["email_codes", "sign_in_steps"]);
     for (const absent of ["secret-user", "secret-hash", "code_hash", "user_id"]) expect(text, absent).not.toContain(absent);
   });
 
@@ -72,20 +74,20 @@ describe("the emailed sign-in codes' switch and what signed each session in, in 
 
   it("the README names them on security.json's line", () => {
     const lines = renderReadme().split("\n").filter((line) => line.startsWith("security.json — "));
-    expect(lines).toEqual(["security.json — sign-in factors, sessions, identities and recovery history, whether you switched emailed sign-in codes off or on, and which steps signed each session in."]);
+    expect(lines).toEqual(["security.json — sign-in factors, sessions, identities and recovery history, whether you switched emailed sign-in codes off or on, which steps signed each session in, and each passkey added after a sign-in with an emailed code, with from when it was trusted."]);
   });
 });
 
 describe("the worker reads 0200's reader", () => {
-  it("as the twenty-ninth function of its role witness, right after 0198's, never the request role's", async () => {
+  it("as the twenty-ninth function of its role witness (of thirty since 0201), right after 0198's, never the request role's", async () => {
     const seen: unknown[][] = [];
     const principal = (name: string, workerCount: number) => ({ principal: name, authorization_member: name === "request",
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 29) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 30) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(29);
+    expect(listed).toHaveLength(30);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_report_mail_wishes(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
   });
@@ -100,7 +102,7 @@ describe("the worker reads 0200's reader", () => {
     expect(sql[0]).toContain("identity.read_data_export_email_sign_in($1,$2) email_sign_in");
     expect(raw.email_code_setting).toEqual(SETTING);
     expect(raw.sign_in_steps).toEqual(STEPS);
-    expect(RAW_SECTIONS.slice(-2)).toEqual(["email_code_setting", "sign_in_steps"]);
+    expect(RAW_SECTIONS.slice(-3, -1)).toEqual(["email_code_setting", "sign_in_steps"]);
     const empty = await new PostgresDataExportSource(answer(null) as never).readRaw("export", "worker");
     expect("email_code_setting" in empty || "sign_in_steps" in empty).toBe(false);
   });

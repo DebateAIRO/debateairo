@@ -103,12 +103,12 @@ describe("the worker reads 0196's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 29) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 30) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(29);
+    expect(listed).toHaveLength(30);
     expect(listed.indexOf(READER)).toBe(listed.indexOf(UPVOTES_READER) + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 28) as never))
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 29) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
   });
 
@@ -122,8 +122,8 @@ describe("the worker reads 0196's reader", () => {
     expect(sql).toHaveLength(1);
     expect(sql[0]).toContain("identity.read_data_export_dig_attempts($1,$2) dig_attempts");
     expect(raw.dig_attempts).toEqual(TWO);
-    // 0198's section, then 0200's two, follow it.
-    expect(RAW_SECTIONS.at(-4)).toBe("dig_attempts");
+    // 0198's section, then 0200's two and 0201's one, follow it.
+    expect(RAW_SECTIONS.at(-5)).toBe("dig_attempts");
     expect(KEEP_COLUMNS.dig_attempts).toEqual(["dig_run_id", "step", "attempt", "opened_by", "opened_at", "ended_at", "outcome"]);
   });
 });

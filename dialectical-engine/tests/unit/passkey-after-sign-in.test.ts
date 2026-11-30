@@ -140,7 +140,8 @@ describe(`POST ${ROUTE}`, () => {
       // No rotation: whatever cookie the answer sets carries the same session token.
       const cookies = [response.headers['set-cookie'] ?? []].flat().map(String);
       for (const cookie of cookies.filter((value) => value.startsWith('__Host-debateai-session='))) expect(cookie).toContain(`__Host-debateai-session=${httpIdentity.rawSessionToken};`);
-      expect(queries).toContain('SELECT identity.grant_passkey_after_sign_in($1,$2) AS value');
+      // 0201's function, which gives 0199's grant and writes it down in a weak session.
+      expect(queries).toContain('SELECT identity.grant_passkey_after_sign_in_v2($1,$2) AS value');
     } finally { await app.close(); }
   });
 

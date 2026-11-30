@@ -1569,9 +1569,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains sign in with an emailed code 0200 after 0199 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: five tables and twenty-nine functions, their owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0199_passkey_after_sign_in.sql", "0200_emailed_sign_in_code.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // Five tables and twenty-nine functions, their owner set by one reviewed DO block. Found by name: a new passkey waits
+    // (0201) follows it.
+    const at = names.indexOf("0200_emailed_sign_in_code.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0199_passkey_after_sign_in.sql", "0200_emailed_sign_in_code.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/emailed-sign-in-code-forward0200.json")).toString("utf8"))).toEqual({
       version: "emailed-sign-in-code-forward0200-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -1623,11 +1625,73 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.session_sign_in_step", "identity.record_session_sign_in_internal", "identity.read_session_sign_in_step_internal",
       "debateai_authorization_runtime", "debateai_rls_all_accounts", "debateai_data_export_worker", "tests/integration/emailed-sign-in-code-0200.test.ts"
     ]) expect(section, needle).toContain(needle);
+    // The step after it (0201) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    expect(readme.replace(/\s+/gu, " ")).toContain(
+      "and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth");
+  });
+
+  it("chains a new passkey waits 0201 after 0200 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: four tables and twenty-nine functions, their owner set by one reviewed DO block.
+    expect(names.slice(-2)).toEqual(["0200_emailed_sign_in_code.sql", "0201_new_passkey_wait.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/new-passkey-wait-forward0201.json")).toString("utf8"))).toEqual({
+      version: "new-passkey-wait-forward0201-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0200_emailed_sign_in_code.sql", manifestSha256: sha256(await bytesOf("lineage/emailed-sign-in-code-forward0200.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0201_new_passkey_wait.sql", sha256: sha256(await bytesOf("0201_new_passkey_wait.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/new-passkey-wait-forward0201.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    const loader = await readFile(new URL("migration-forward0201.ts", DB_SOURCE), "utf8");
+    const listed = (constant: string) => JSON.parse(`[${/const (?:FUNCTIONS|TABLES): readonly string\[\] = \[([\s\S]*?)\];/u.exec(loader.slice(loader.indexOf(`const ${constant}:`)))![1]}]`) as string[];
+    const tables = listed("TABLES"), functions = listed("FUNCTIONS");
+    expect(tables).toHaveLength(4);
+    expect(functions).toHaveLength(29);
+    // Only new tables and new functions are created; every top-level statement is one of these shapes.
+    expect([...statements.matchAll(/^CREATE TABLE IF NOT EXISTS (\S+) \($/gmu)].map((match) => match[1])).toEqual(tables);
+    expect([...statements.matchAll(/^CREATE OR REPLACE FUNCTION (identity\.\w+)\(/gmu)].map((match) => match[1]).sort())
+      .toEqual(functions.map((signature) => signature.slice(0, signature.indexOf("("))).sort());
+    for (const line of statements.match(/^(?:CREATE|ALTER|REVOKE|GRANT|DROP|INSERT|UPDATE|DELETE|DO)\b.*$/gmu) ?? []) {
+      expect(line, line).toMatch(/^(?:CREATE TABLE IF NOT EXISTS identity\.|CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \w+ ON identity\.(?:passkey_|email_confirm_code)|CREATE OR REPLACE FUNCTION identity\.|REVOKE ALL ON |DO \$new_passkey_wait_owner\$$|GRANT EXECUTE ON FUNCTION identity\.)/u);
+    }
+    expect(statements).not.toMatch(/^(?:ALTER|DROP)\b/mu);
+    expect(statements).not.toMatch(/\bbilling\./u);
+    // Grants go to three logins only; the erasure login gains nothing (the release before counts what it may run).
+    for (const line of statements.match(/^GRANT [^\n]+;$/gmu) ?? []) expect(line, line).toMatch(/ TO (?:debateai_authorization_runtime|debateai_rls_all_accounts|debateai_data_export_worker);$/u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    const fresh = new RegExp([...tables, ...functions.map((signature) => signature.slice(0, signature.indexOf("(")))].map((name) => name.replace(".", "\\.") + "\\b").join("|"), "u");
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(fresh);
+    const lines = step.sql.split("\n");
+    const reviewed = lines.findIndex((line) => line.startsWith("-- n1: reviewed "));
+    expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(lines[reviewed + 1]).toBe("DO $new_passkey_wait_owner$");
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A new passkey waits (0201)"));
+    expect(section.startsWith("## A new passkey waits (0201)")).toBe(true);
+    for (const needle of ["0200", "0201_new_passkey_wait.sql", "new-passkey-wait-forward0201.json", "packages/db/src/migration-forward0201.ts",
+      "MIGRATION_FORWARD0201_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "NEW_PASSKEY_WAIT_OWNER_UNABLE",
+      "identity.passkey_wait", "identity.session_sign_in_strong_internal", "CONSUMER_SECURITY_PASSKEY_WAITING",
+      "debateai_authorization_runtime", "debateai_rls_all_accounts", "debateai_data_export_worker", "tests/integration/new-passkey-wait-0201.test.ts"
+    ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth. A step is added");
+      "and sign in with an emailed code (0200, below) the ninetieth, and a new passkey waits (0201, below) the ninety-first. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0200: 0200, `emailed-sign-in-code-forward0200.json`, and", "0131 to 0200 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0201: 0201, `new-passkey-wait-forward0201.json`, and", "0131 to 0201 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
