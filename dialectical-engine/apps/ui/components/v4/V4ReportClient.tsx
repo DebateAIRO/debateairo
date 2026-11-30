@@ -12,6 +12,7 @@ import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { V4RunTotals } from "@/components/v4/V4Totals";
+import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
 import { CitedText } from "@/components/v4/V4CitedText";
@@ -618,6 +619,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     }
   }, [digLinks]);
   const digs: readonly ReportDig[] = digLinks.map((link) => ({ link, view: views.get(link.childRunId) }));
+  // The report shows the totals as they stand: read again when it opens, and when a dig it reads changes state (its digs are
+  // read again while the report waits for them), so a dig that settles while the report is open is counted (lib/v4/runCalls.ts).
+  useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: true });
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);

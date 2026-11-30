@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
 import { GraphRepository } from "@debateai/graph";
 import { ServeRepository, readRunCallRows, readRunTotals } from "@debateai/serve";
+import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { inAccountRequest, provisionRlsLogins, seedSessionAccount, type RlsTestAccount } from "../support/rls-logins.js";
 import { createLegacyStoryRun } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -260,6 +261,23 @@ describe("the totals of a debate and its digs", () => {
     expect((await inAccountRequest(ana.token, () => serve.readRunCallsProjection(ana.runId, { ownerRef: ana.ownerRef, legacyAskerId: null })))?.totals)
       .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
     expect(await inAccountRequest(ben.token, () => serve.readRunCallsProjection(ana.runId, { ownerRef: ben.ownerRef, legacyAskerId: null }))).toBeNull();
+  });
+
+  it("gives a public page's copy its counts on the page sweep's login: the debate as published, with the digs joined by then, and the copy's dig alone", async () => {
+    const page = randomUUID();
+    // Published after every dig joined: the debate as published is all four runs; the copy's dig (the first dig) is counted alone.
+    const all = await readPageCounts(runtime, { publicationRef: page, rootRunId: ana.runId, publishedAt: new Date(Date.now() + 60_000), digRunId: runs.dig });
+    expect(all.base).toMatchObject({ calls: 9, searches: 3, pages: 2, digs: 3 });
+    expect(all.base.maker_refs).toHaveLength(7);
+    expect(all).toMatchObject({ calls: 2, searches: 1, pages: 1 });
+    expect(all.maker_refs).toHaveLength(2);
+    // Published before any dig joined: the debate as published is the first debate alone.
+    const early = await readPageCounts(runtime, { publicationRef: page, rootRunId: ana.runId, publishedAt: new Date(0), digRunId: runs.other });
+    expect(early.base).toMatchObject({ calls: 5, searches: 2, pages: 1, digs: 0 });
+    expect(early.base.maker_refs).toHaveLength(3);
+    expect(early).toMatchObject({ calls: 1, searches: 0, pages: 0 });
+    // Only digests are kept, never a maker's name.
+    expect(JSON.stringify([all, early])).not.toMatch(/openai|z\.ai|xiaomi|maker-x/iu);
   });
 
   it("is read outside any request on the API's system login, as the report mail sweep reads it for the owner", async () => {

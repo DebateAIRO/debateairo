@@ -162,6 +162,7 @@ apps/api/src/preview-budget-estimate.ts
 apps/api/src/preview-origin.ts
 apps/api/src/provider-discovery.ts
 apps/api/src/public-flag.ts
+apps/api/src/public-page-counts.ts
 apps/api/src/public-tree.ts
 apps/api/src/public-vote-sweep.ts
 apps/api/src/public-vote.ts

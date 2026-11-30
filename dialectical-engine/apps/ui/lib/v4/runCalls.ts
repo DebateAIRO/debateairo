@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CALL_KINDS, type CallCount, type ContractClient, type RunCalls, type RunTotals } from "@debateai/contract";
 import { contractClient } from "../api.js";
 
 /*
- * The owner's read of how many AI calls a debate or a dig made (GET /v1/runs/{id}/calls). Read once per debate per visit
- * and shared by all its paths, and only once the debate is done, since the count still grows while it runs. A read that
- * fails shows no calls line: the picture is extra, never in the way.
+ * The owner's read of how many AI calls a debate or a dig made, and its totals with the digs below it (GET /v1/runs/{id}/calls).
+ * Read once per debate per visit and shared by every part of the page that shows it, and only once the debate is done, since
+ * the count still grows while it runs. When a dig settles the page asks for it again (`refreshRunCalls`), so every part that
+ * shows it (the totals line, each path's calls) reads it once more together. A read that fails shows no calls line: the picture
+ * is extra, never in the way.
  */
 
 type CallsClient = Pick<ContractClient, "readRunCalls">;
 
 const reads = new Map<string, Promise<RunCalls | null>>();
+const listeners = new Map<string, Set<() => void>>();
 
 /** The debate's calls, read once per visit; null when they cannot be read. */
 export function readRunCallsOnce(runId: string, client: CallsClient = contractClient): Promise<RunCalls | null> {
@@ -26,16 +29,57 @@ export function forgetRunCalls(): void {
   reads.clear();
 }
 
-/** The debate's calls once `ready` (the debate or dig is done); null before, while reading, or when unread. */
+/** Forgets one debate's read and has every part of the page that shows it read it again (a dig settled). */
+export function refreshRunCalls(runId: string): void {
+  reads.delete(runId);
+  for (const listener of [...(listeners.get(runId) ?? [])]) listener();
+}
+
+/**
+ * The debate's calls once `ready` (the debate or dig is done); null before, while first reading, or when unread. After a
+ * refresh the earlier count stays shown until the new one is read, so the line never blinks.
+ */
 export function useRunCalls(runId: string | null, ready: boolean): RunCalls | null {
   const [calls, setCalls] = useState<Readonly<{ runId: string; calls: RunCalls | null }> | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (runId === null) return;
+    const listener = (): void => setRound((at) => at + 1);
+    const known = listeners.get(runId) ?? new Set();
+    known.add(listener);
+    listeners.set(runId, known);
+    return () => {
+      known.delete(listener);
+      if (known.size === 0) listeners.delete(runId);
+    };
+  }, [runId]);
   useEffect(() => {
     if (runId === null || !ready) return;
     let live = true;
-    void readRunCallsOnce(runId).then((read) => { if (live) setCalls({ runId, calls: read }); });
+    void readRunCallsOnce(runId).then((read) => {
+      if (live) setCalls((before) => (read === null && before?.runId === runId ? before : { runId, calls: read }));
+    });
     return () => { live = false; };
-  }, [runId, ready]);
+  }, [runId, ready, round]);
   return calls !== null && calls.runId === runId ? calls.calls : null;
+}
+
+/**
+ * Asks for the debate's calls again each time `settledKey` changes after its first value: the page's own word that a dig
+ * settled (finished, failed, or stopped working below), so its totals and its paths' counts follow without a reload; with
+ * `freshOnOpen`, also when the page opens on the debate. No reading of its own: it rides on what the page already reads.
+ */
+export function useRunCallsFollow(runId: string | null, settledKey: string, options: Readonly<{ freshOnOpen?: boolean }> = {}): void {
+  const seen = useRef<Readonly<{ runId: string | null; key: string }> | null>(null);
+  const freshOnOpen = options.freshOnOpen === true;
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { runId, key: settledKey };
+    if (runId === null) return;
+    // A page that shows the totals as of now (the report) reads them again when it opens, whatever this visit read before.
+    const opened = before === null || before.runId !== runId;
+    if (opened ? freshOnOpen : before.key !== settledKey) refreshRunCalls(runId);
+  }, [runId, settledKey, freshOnOpen]);
 }
 
 /** One path's counts (b1, b2…), or none. */

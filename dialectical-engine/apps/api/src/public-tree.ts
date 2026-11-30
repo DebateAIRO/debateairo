@@ -13,6 +13,7 @@ import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
 import type { PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
+import { pageCountsIn, pageTotalsOf, type PageCounts } from "./public-page-counts.js";
 
 /**
  * THE PUBLIC TREE, THE API'S HALF (plan 2026-10-31-r22-owner-changes decisions 13, 16, 22; migration 0147). The API holds the publication's key and the runner does not, so three things are
@@ -28,8 +29,10 @@ import type { PublicationCheckResult, PublicationContentCheck } from "./publicat
 export type PublicPathCopy = Readonly<{
   v: 1; line: string; summary: string; fate: StoryFate; what_changed: readonly string[]; own_rewrite: boolean; written_at: string; on_ref: string | null;
   dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: StoryFate; points: readonly string[]; sources?: readonly PublicDigSource[] }>[];
+  /** Its dig's counts for the page's totals line (./public-page-counts.ts); absent on a copy written before copies carried them. */
+  counts_ref?: PageCounts;
 }>;
-export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string }>;
+export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts }>;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const dayOf = (at: string): string => new Date(at).toISOString().slice(0, 10);
@@ -95,6 +98,10 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const snapshot = PublicDebateSchema.parse(correctedPiece(firstSnapshot, correctionsOf("SNAPSHOT", null)));
   const contributions: PublicContribution[] = [];
   let main: PublicMainAnswer | null = null;
+  // The counts of each copy the page shows (./public-page-counts.ts): every contribution, and the main answer it shows.
+  const shownCounts: Array<PageCounts | null> = [];
+  let mainCounts: Readonly<{ seq: number; counts: PageCounts | null }> | null = null;
+  const contributionCounts: Array<Readonly<{ seq: number; counts: PageCounts | null }>> = [];
   for (const update of input.updates) {
     let row: unknown;
     try { row = correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)); } catch { continue; }
@@ -103,15 +110,26 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     if (update.kind === "MAIN_ANSWER") {
       const parsed = PublicDebateSchema.shape.main_answer_update.safeParse({ updated_at: new Date(update.recorded_at).toISOString(),
         segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [] });
-      if (parsed.success && parsed.data !== undefined) main = parsed.data;
+      if (parsed.success && parsed.data !== undefined) {
+        main = parsed.data;
+        mainCounts = { seq: update.update_seq, counts: pageCountsIn(opened) };
+      }
       continue;
     }
     if (update.position_ref === null || update.contributed_at === null) continue;
     const parsed = PublicDebateSchema.shape.contributions.unwrap().element.safeParse({
       position_ref: update.position_ref, contributor: update.contributor, contributed_on: dayOf(update.contributed_at), line: opened.line, summary: opened.summary, fate: opened.fate,
       what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null, dig_paths: opened.dig_paths ?? [] });
-    if (parsed.success) contributions.push(parsed.data);
+    if (parsed.success) {
+      contributions.push(parsed.data);
+      contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
+    }
   }
+  for (const one of [...contributionCounts, ...(mainCounts === null ? [] : [mainCounts])].sort((a, b) => a.seq - b.seq)) shownCounts.push(one.counts);
+  // The totals line counts the debate as published and every dig the page shows, as their copies counted them.
+  const totals = pageTotalsOf(snapshot.calls?.totals, shownCounts);
+  const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
+  const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   const reports: PublicReportVersion[] = [];
   for (const report of input.reports) {
     let opened: unknown;
@@ -125,7 +143,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     author_pseudonym: firstSnapshot.author_pseudonym,
     ...(contributions.length === 0 ? {} : { contributions }),
     ...(main === null ? {} : { main_answer_update: main }),
-    ...(reports.length === 0 ? {} : { reports }) });
+    ...(reports.length === 0 ? {} : { reports }),
+    ...(calls === undefined ? {} : { calls }) });
 }
 
 /* ----------------------------------------------------------------- the copy the runner reads */
@@ -432,6 +451,11 @@ export type PublicPageSweepDeps = Readonly<{
   /** The publication's key, under its content lease, with the run its snapshot names. Null: it is not public now. */
   withPublicationKey: <T>(publicationRef: string, use: (cipher: PreparedPublicationCipher) => T) => Promise<T | null>;
   /**
+   * The counts a copy of `digRunId`'s keeps for the page's totals line (./public-page-counts.ts readPageCounts, read on the sweep's
+   * own login); null when the page is not public now. Absent: copies are written without counts.
+   */
+  pageCounts?: (input: Readonly<{ publicationRef: string; digRunId: string }>) => Promise<PageCounts | null>;
+  /**
    * How long a publication check may stay unavailable: a contribution then stays private, a later text stays off the page. The digger paid for what waits, so it is
    * tried as long as a dig's own steps are (the runner's DIG_RESULT_RETRY), and their line says it is delayed meanwhile.
    */
@@ -593,7 +617,20 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           continue;
         }
       }
-      const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(content));
+      // The totals line counts what the page shows: each copy keeps its dig's counts and those of the debate as published, read
+      // now on this sweep's own login. A read that fails is tried on the next pass; past the give-up the copy goes without them
+      // (the page then shows no totals line rather than one that leaves this dig out).
+      let counts: PageCounts | null = null;
+      if (deps.pageCounts !== undefined) {
+        try {
+          counts = await deps.pageCounts({ publicationRef: owed.publication_ref, digRunId: owed.dig_run_id });
+        } catch (error) {
+          log("PUBLIC_PAGE_COUNTS_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
+          if (!tooOld(owed.recorded_at, giveUp)) continue;
+        }
+      }
+      const copy = counts === null ? content : { ...content, counts_ref: counts };
+      const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });
       if (stored.outcome === "RECORDED") copied += 1;

@@ -130,6 +130,7 @@ import { useV4Ask } from "@/lib/v4/useV4Ask";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
+import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
@@ -953,6 +954,10 @@ function V4Debate({
   // wait-f22 / map-f9: the answer arriving, a dig starting and a dig finishing are quota moments: the figures read again.
   const digsSettled = indexSettled && recordsSettled && links.every((link) => isSettled(statuses.get(link.childRunId)));
   useQuotaMoments({ running: load?.kind === "RUN" && served === null, served: served !== null, digs, settled: digsSettled });
+  // A dig of this map changing state (started, finished, failed), or the digs below it starting or stopping work: this map's
+  // calls and totals are read again (lib/v4/runCalls.ts), so the totals line and each path's count follow without a reload.
+  const callsSettledKey = `${digs.map((dig) => `${dig.link.childRunId}:${dig.state}`).join(",")}|${String(below.below.length)}:${below.busy ? "moving" : "still"}`;
+  useRunCallsFollow(servedRunId, callsSettledKey);
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);

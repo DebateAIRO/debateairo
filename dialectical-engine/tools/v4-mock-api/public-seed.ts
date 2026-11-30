@@ -160,7 +160,8 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       point("n-parents", "Homework shows parents what their children learn.", null, 0.3)
     ], "p-age", ["n-age", "n-young"], ["n-stress", "n-parents"])),
     {
-      // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls and the debate's totals, counted at publish (calls-seed.ts).
+      // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls (calls-seed.ts). A visitor's dig
+      // on b1 shows on the page, so the totals line counts it too, as the public read adds up the counts its copies keep.
       ...plainPage(PUBLIC_REF_FOUR_DAY, "Keen Plover", "Should offices move to a four-day week?", "2026-10-28T08:00:00.000Z", {
         headline: "Our answer: a four-day week works well in many offices, when the work is planned for it.",
         summary: "You asked whether offices should move to a four-day week. Trials found people as productive and less tired, where teams cut meetings and planned their work.",
@@ -172,7 +173,15 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         paths: [{ path_id: "b1", order: 1, title: "Office trials kept the same output", question: "Did office trials of a four-day week keep the same output?",
           author: "AI_SUGGESTION", viewpoints: [], state: "ARGUED", outcome: null }]
       },
-      calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths, totals: mockRunTotals([mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false)]) }
+      contributions: [{
+        position_ref: "b1", contributor: "Steady Lark", contributed_on: "2026-11-02",
+        line: "Office trials kept the same output, also in teams that serve customers every day: held up.",
+        summary: "A dig looked at customer-facing teams. They kept their output where they shared the fifth day in turns.",
+        fate: "HELD_UP", what_changed: ["Customer-facing teams are now covered, with the shared fifth day they needed."],
+        update_ref: "f4100000-0000-4000-8000-000000000003", own_rewrite: true, on_ref: null, dig_paths: []
+      }],
+      calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths,
+        totals: mockRunTotals([mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false), mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true)]) }
     }
   ];
 }
