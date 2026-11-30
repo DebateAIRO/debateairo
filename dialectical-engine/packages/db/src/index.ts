@@ -26,6 +26,7 @@ export {
   ACCOUNT_CREDENTIAL_SETTING,
   crossAccount,
   crossAccountPool,
+  outsideRequestScope,
   requestScopeActive,
   runInRequestScope,
   setCrossAccountTarget,

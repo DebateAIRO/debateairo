@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthMethodsResponseSchema, EMAIL_SIGN_IN_CODE_LIFETIME_SECONDS, LoginContinuationResponseSchema, StepUpResponseSchema } from '@debateai/contract';
-import { createPool, migrate, PostgresConsumerAuthRepository, PostgresConsumerSecurityRepository, PostgresEmailSignInMailRepository, PostgresEmailSignInRepository,
+import { createPool, migrate, outsideRequestScope, PostgresConsumerAuthRepository, PostgresConsumerSecurityRepository, PostgresEmailSignInMailRepository, PostgresEmailSignInRepository,
   PostgresSessionRepository, runInRequestScope, setRequestCredential, type Pool } from '@debateai/db';
 import { Argon2WorkerPool, createEmailBlindIndex, encrypt, generateRecoveryCode, generateTotpSecret, hashPassword, hashRecoveryCode, hashToken, totpCodeAtStep, type AuditContextHasher } from '@debateai/crypto';
 import { AUTH_POLICY_REGISTER_ROWS, authPolicyFromRegisterRows, MFA_POLICY_REGISTER_ROW, mfaPolicyFromValue, SESSION_POLICY_DEPLOYMENT_REGISTER_ROW, sessionPolicyFromValue } from '@debateai/register';
@@ -546,6 +546,21 @@ describe('0200: the mail worker, the sweeper and the grants', () => {
     expect(await grantees('identity.request_email_sign_in_code(jsonb,jsonb)')).not.toContain('debateai_erasure_runtime');
     // The request login reaches no worker function.
     await expect(runtime.query('SELECT identity.claim_email_sign_in_mail(1000)')).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('sends at once when a request wakes it: outside the request\'s scope its statements reach the system login, as the API wires it', async () => {
+    const a = await account();
+    const begun = await begin(a);
+    await send(a, begun.challengeToken);
+    // The API's authorization pool, whose cross-account target is its system login (main.ts setCrossAccountTarget).
+    const woken = new EmailSignInMailWorker({ repository: new PostgresEmailSignInMailRepository(scopedRuntime), users: users as never,
+      codeSender: { sendTemplated: async (mail) => { sentCodes.push(mail as SentCode); } }, noticeSender: { sendConsumerSecurityNotice: async () => undefined },
+      leaseMs: 10_000, reportDiagnostic: () => undefined });
+    // Inside a request the pool runs as the request's login, which may not lease a mail.
+    await expect(anonymous(() => woken.reconcile())).rejects.toMatchObject({ code: '42501' });
+    const before = sentCodes.length;
+    await anonymous(() => outsideRequestScope(() => woken.reconcile()));
+    expect(sentCodes.slice(before).map((mail) => mail.to)).toEqual([a.email]);
   });
 
   it('takes the account\'s rows with it when the account is deleted', async () => {

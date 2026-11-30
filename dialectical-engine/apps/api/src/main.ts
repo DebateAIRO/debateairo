@@ -98,7 +98,7 @@ import {
 import type { PreparedPublicationCipher } from "@debateai/crypto";
 import { PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
-import { crossAccount, crossAccountPool, setCrossAccountTarget } from "@debateai/db";
+import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
 import { PostgresPublicDebateUpvoteRepository } from "@debateai/db";
 import { PostgresPublicDebateUpvoteSweepRepository } from "@debateai/db";
@@ -1212,8 +1212,9 @@ const emailSignInMail=new EmailSignInMailWorker({repository:new PostgresEmailSig
   leaseMs:Math.min(60000,Math.max(1000,authPolicy.channel.transportTimeoutMs+authPolicy.channel.mailDispatchPreTransportWorkBudgetMs)),
   reportDiagnostic:code=>console.error(`[${code}]`)});
 const triggerEmailSignInMail=createSingleFlightErasureReconciler(()=>emailSignInMail.reconcile(50),()=>console.error("[EMAIL_SIGN_IN_MAIL_PENDING]"));
-// A code asked for in a request goes out at once, from the release that answered it.
-wakeEmailSignInMail=()=>{triggerEmailSignInMail();};
+// A code asked for in a request goes out at once, from the release that answered it. The worker runs as background work, outside
+// the request's scope, so its statements reach the system login its functions are granted to, as on the timer.
+wakeEmailSignInMail=()=>{outsideRequestScope(()=>triggerEmailSignInMail());};
 let emailSignInMailTimer:ReturnType<typeof setInterval>|undefined;
 const passwordResetRepository=passwordResetPolicy?new PostgresPasswordResetRepository(pool,auditContextHasher,environment.REGISTER_VERSION):undefined;
 // COR-B1, V-12: the request path runs on the T1 login, the notification worker on the target: both are attested.
