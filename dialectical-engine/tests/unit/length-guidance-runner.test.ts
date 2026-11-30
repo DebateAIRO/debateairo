@@ -75,12 +75,13 @@ describe("the runner's length call sites (source pins)", () => {
   const count = (text: string): number => RUNNER.split(text).length - 1;
 
   // Engine redesign R2a A14: the investigator's call is the ninth sized site.
-  it("eleven guided bounds: the definition and one per sized call site (ten)", () => {
-    // R2a A14 added the investigator's site, R2b B5 the comparing judges'.
-    expect(count("guidedCallBound(")).toBe(11);
+  it("twelve guided bounds: the definition and one per sized call site (eleven)", () => {
+    // R2a A14 added the investigator's site, R2b B5 the comparing judges', grouped panel scoring the grouped panel call's
+    // (its room is the single panel call's, once per argument it scores).
+    expect(count("guidedCallBound(")).toBe(12);
+    expect(count("guidedCallBound(settings.judgeBound, \"judge_panel\", lengthGuidance)")).toBe(2);
     for (const site of [
       "guidedCallBound(input.judgeBound, \"reviewer\", catchUpLength)",
-      "guidedCallBound(settings.judgeBound, \"judge_panel\", lengthGuidance)",
       "guidedCallBound(settings.judgeBound, \"opening\", lengthGuidance).tokenCeiling",
       "guidedCallBound(settings.judgeBound, judgeLegLengthStep(leg), lengthGuidance)",
       "guidedCallBound(settings.judgeBound, judgeLegLengthStep(input.leg), lengthGuidance)",

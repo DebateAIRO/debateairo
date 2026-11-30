@@ -524,13 +524,14 @@ describe("legal documents — generated data", () => {
     // (2026-10-29) adds "Page settings and visits" after "Debate content": fourteen. Privacy 3.12 (plan Task 83c) adds
     // "Questions not started yet" after "Page settings and visits": sixteen. The moderation notices make seventeen, and
     // the requests for help getting back into an account, after the security audit trail, eighteen.
-    it("turns the collection table into nineteen rows joined with em dashes", () => {
+    it("turns the collection table into twenty rows joined with em dashes", () => {
       const collect = section(PRIVACY_POLICY, "02");
       expect(collect.blocks.map((block) => block.kind)).toEqual(["p", "list", "p", "p", "p"]);
       const table = collect.blocks[1]!;
       if (table.kind !== "list") throw new Error("unreachable");
-      // 0157: the moderation notices row.
-      expect(table.items).toHaveLength(19);
+      // 0157: the moderation notices row. Privacy 1.5: the reports by email row.
+      expect(table.items).toHaveLength(20);
+      expect(table.items.some((item) => item.startsWith("Reports by email — When you tick \"Email me the report as a PDF when it's ready\", we keep which report you asked for"))).toBe(true);
       expect(table.items[6]!.startsWith("Requests for help getting back into your account — If you lose your passkey or authenticator app")).toBe(true);
       expect(table.items[10]!.startsWith("Questions not started yet — When you press Next, agree that the AIs may read your question")).toBe(true);
       expect(table.items.some((item) => item.startsWith("Moderation notices — "))).toBe(true);

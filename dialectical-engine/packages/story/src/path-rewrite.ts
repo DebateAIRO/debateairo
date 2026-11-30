@@ -3,7 +3,9 @@ import {
   DIG_MODEL_LIMITS, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, WEB_CONTRACT_LIMITS, type MakerLineage,
   type StoryFate
 } from "@debateai/contract";
-import { TypedDomainError, backupCheckerCallSiteKey, readWithBackupCheckerKey } from "@debateai/kernel";
+import {
+  TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TypedDomainError, backupCheckerCallSiteKey, processTalkIssues, readWithBackupCheckerKey
+} from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT,
   buildFramedPrompt,
@@ -25,15 +27,13 @@ import {
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY, PATH_REWRITE_THINKING } from "@debateai/register";
 import {
-  STORY_BACKUP_UNAVAILABLE,
-  STORY_BACKUP_USED,
-  pickBackupStoryteller,
+  runWithBackupWriters,
   storyBackupCheckerOf,
-  storyBackupSignalOf,
   type StoryBackupCandidate,
   type StoryBackupMaker,
   type StoryBackupRecord,
-  type StoryCheckerBackups
+  type StoryCheckerBackups,
+  type StoryFirstWrite
 } from "./backup.js";
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
@@ -167,9 +167,62 @@ export const PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT: PromptContract = Object.fre
 export const PATH_REWRITE_CHECKER_V2_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: "path-rewrite.checker.v2", instruction: PATH_REWRITE_CHECKER_V2_INSTRUCTION, answerForm: PATH_REWRITE_CHECKER_ANSWER_FORM
 });
-/** What a rewrite sends from R22 on; v1 stays sealed, unused. */
+/** What a rewrite sent from R22 on; v1 stays sealed, unused. */
 export const PATH_REWRITE_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V2_PROMPT_CONTRACT
+]);
+
+/* ----------------------------------------------------------------- version 3: words a reader can be shown */
+
+/**
+ * The reader met the old view sentence's words back ("your wording is weighed as your view, not as a finding"). Version 3 says the
+ * person's view as theirs or leaves it out, and adds one paragraph: the path's text speaks about the question, never about how it was
+ * made; an assumption is one about the world; nothing is assumed about where the person lives or what they are; one familiar form of
+ * address. Every other word is v2's. SEALED, in the engine's seal; v2 stays sealed and is no longer asked.
+ */
+const PATH_REWRITE_V2_VIEW_SENTENCE = "The person's view is theirs: weigh it, and never present it as a finding.";
+// OWNER WORDING — approved; sealed.
+export const PATH_REWRITE_V3_VIEW_SENTENCE = "The person's view is theirs: say it as theirs (\"you suggested that…\") or leave it out; never "
+  + "present it as a finding, and never say how it was weighed.";
+// OWNER WORDING — approved; sealed.
+export const PATH_REWRITE_V3_PLAIN_PARAGRAPH = "In every text the person reads, speak about the question itself: never mention an earlier "
+  + "text, a report, a check, the material, or what the question does not give, and state an assumption as an assumption about the "
+  + "world (\"this assumes that…\"). Do not assume where the person lives or works, or what they are, unless the question says so. "
+  + "Speak to the person as \"you\", in the familiar form their language uses between people who know each other (in Romanian, "
+  + "\"tu\"), and keep that one form everywhere.";
+const PATH_REWRITE_V2_LAST_PARAGRAPH = "Use only what the material shows:";
+/** The v2 sentence the verdict sentence follows, in the paragraph on what became of the path. */
+const PATH_REWRITE_V2_WEIGHED_SENTENCE = "For each answer the dig weighed, write one line saying what it was and what became of it.";
+// OWNER WORDING — approved; sealed. The runner's material carries each dig path's own finding as `verdict`.
+export const PATH_REWRITE_V3_VERDICT_SENTENCE = "Each dig path may carry `verdict`, the dig's own finding for that path (HELD_UP, PARTLY_HELD, "
+  + "FELL or SET_ASIDE): when it is FELL or SET_ASIDE, say plainly in the rewrite that the position did not hold, and do not present "
+  + "it as support.";
+
+function withV3Words(v2: string): string {
+  if (!v2.includes(PATH_REWRITE_V2_VIEW_SENTENCE) || !v2.includes(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`) || !v2.includes(PATH_REWRITE_V2_WEIGHED_SENTENCE)) {
+    throw new TypedDomainError("PATH_REWRITE_V2_WORDS_MOVED", "the v2 writer no longer holds the sentences version 3 replaces");
+  }
+  return v2.replace(PATH_REWRITE_V2_VIEW_SENTENCE, PATH_REWRITE_V3_VIEW_SENTENCE)
+    .replace(PATH_REWRITE_V2_WEIGHED_SENTENCE, `${PATH_REWRITE_V2_WEIGHED_SENTENCE} ${PATH_REWRITE_V3_VERDICT_SENTENCE}`)
+    .replace(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`, `\n\n${PATH_REWRITE_V3_PLAIN_PARAGRAPH}\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`);
+}
+export const PATH_REWRITE_WRITER_V3_INSTRUCTION = withV3Words(PATH_REWRITE_WRITER_V2_INSTRUCTION);
+// OWNER WORDING — approved; sealed: v2's checker with one more line before the last.
+export const PATH_REWRITE_CHECKER_V3_LINE = "- it speaks about the question, never about an earlier text, a report, a check, the material, how a "
+  + "view was weighed, or what the question does not give, and assumes nothing about where the person lives or what they are that "
+  + "the question does not say;";
+const PATH_REWRITE_V2_CHECKER_LAST_LINE = "- what became of the path, and of each answer the dig weighed, matches their points.";
+export const PATH_REWRITE_CHECKER_V3_INSTRUCTION = PATH_REWRITE_CHECKER_V2_INSTRUCTION.replace(PATH_REWRITE_V2_CHECKER_LAST_LINE,
+  `${PATH_REWRITE_CHECKER_V3_LINE}\n${PATH_REWRITE_V2_CHECKER_LAST_LINE}`);
+export const PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.writer.v3", instruction: PATH_REWRITE_WRITER_V3_INSTRUCTION, answerForm: PATH_REWRITE_WRITER_ANSWER_FORM
+});
+export const PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.checker.v3", instruction: PATH_REWRITE_CHECKER_V3_INSTRUCTION, answerForm: PATH_REWRITE_CHECKER_ANSWER_FORM
+});
+/** The two a rewrite sends, in the order engineSealedContracts() appends them. */
+export const PATH_REWRITE_V3_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT
 ]);
 
 /* ----------------------------------------------------------------- the call sites */
@@ -293,13 +346,17 @@ export type PathRewriteIndex = Readonly<{
   personWords: boolean;
   /** Words shaped like a ref that the material's own text uses (a "D3" in "vitamin D3"): ordinary words, never a slip. */
   ordinaryRefWords?: ReadonlySet<string>;
+  /** The question as asked: a process phrase it uses itself is not refused (packages/kernel process-talk.ts). */
+  questionLine?: string;
 }>;
 
 export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
   noSentenceLeft: "PATH_REWRITE_NO_SENTENCE_RESTS_ON_THE_MATERIAL",
   viewPresence: "PATH_REWRITE_VIEW_PRESENCE",
   digPaths: "PATH_REWRITE_DIG_PATHS_INVALID",
-  refInProse: "PATH_REWRITE_REF_IN_PROSE"
+  refInProse: "PATH_REWRITE_REF_IN_PROSE",
+  /** A text that tells the reader how the answer was made. */
+  processTalk: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE
 } as const);
 
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
@@ -341,6 +398,8 @@ export function pathRewriteReplyIssues(reply: PathRewriteDraft, index: PathRewri
     issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.digPaths, ["dig_paths"]));
   }
   for (const path of refsInProse(reply, index)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.refInProse, path));
+  // Last, and only when nothing above is wrong: a reply asked again names one kind of slip, so its follow-up says what it is.
+  if (issues.length === 0) issues.push(...processTalkIssues(reply, PATH_REWRITE_PROSE, index.questionLine));
   return Object.freeze(issues);
 }
 
@@ -504,9 +563,10 @@ function rewriteRequest(call: PathRewriteRunCall, input: Readonly<{
 /**
  * The rewrite's rounds: the writer, then the checker, at most `maxRounds` times (the story's loop, v4 rules: a named
  * problem starts the next round, which revises the writer's own draft); when the first loop ends FAILED with no draft
- * because the first write failed with a backup signal, ONE more loop with a backup writer of another maker than the
- * writer's and the checker's, the same checker, the rounds after the first loop's. In either loop, a checker whose call cannot be
- * completed hands the check to a backup checker of a third company (the loop's rule). Never throws for a provider.
+ * because the first write failed with a backup signal, one more loop with a backup writer of another maker than the
+ * writer's and the checker's, the same checker, the rounds after the first loop's; when that writer's first write fails the same
+ * way, the next writer of yet another company, and so on (`runWithBackupWriters`). In any loop, a checker whose call cannot be
+ * completed hands the check to each remaining checker of another company in turn (the loop's rule). Never throws for a provider.
  */
 export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRewriteWritten> {
   const lastRound = Math.min(storyLoopLastRound(), PATH_REWRITE_LAST_ROUND);
@@ -514,8 +574,9 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     throw new TypedDomainError("PATH_REWRITE_ROUNDS_INVALID", "A rewrite runs 1 or 2 rounds, and the backup's after them");
   }
   const draftWriter = new Map<number, StoryRoleMaker>();
-  const firstWrite: { failed: boolean; error: unknown } = { failed: false, error: null };
-  const writeWith = (teller: StoryRoleMaker): StoryLoopDependencies<PathRewriteDraft>["writeStory"] =>
+  const firstWrite: StoryFirstWrite = { failed: false, error: null };
+  /** `loopWrite`: where this loop's first write records its failure (round 1, or a backup loop's first round). */
+  const writeWith = (teller: StoryRoleMaker, loopWrite: StoryFirstWrite = firstWrite, loopFirstRound = 1): StoryLoopDependencies<PathRewriteDraft>["writeStory"] =>
     async ({ round, priorObjection, priorDraft }) => {
       try {
         const reading = rememberingAcceptedReply((content, reply) =>
@@ -525,7 +586,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         // A revision goes to the maker that wrote the draft it revises.
         const author = revision === null ? teller : (draftWriter.get(round - 1) ?? teller);
         const request = rewriteRequest(call, { site: "WRITER", round, providerRef: author.providerRef,
-          contract: PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, material: call.material.writer, classifyContent: reading.classifyContent, revision });
+          contract: PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, material: call.material.writer, classifyContent: reading.classifyContent, revision });
         const result = await call.send(author, request);
         draftWriter.set(round, author);
         const accepted = reading.acceptedAs(result.content);
@@ -533,9 +594,9 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         if (accepted.repairs.length > 0) call.log("PATH_REWRITE_REPLY_REPAIRED", { round, site: "WRITER", repair: accepted.repairs[0]! });
         return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, author.providerRef), body };
       } catch (error) {
-        if (round === 1) {
-          firstWrite.failed = true;
-          firstWrite.error = error;
+        if (round === loopFirstRound) {
+          loopWrite.failed = true;
+          loopWrite.error = error;
         }
         throw error;
       }
@@ -545,7 +606,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     const reading = rememberingAcceptedReply((content, reply) =>
       classifyPathRewriteCheckerContent(content, reply, call.checkerLanguageCheck));
     const request = rewriteRequest(call, { site: "CHECKER", round, providerRef: maker.providerRef,
-      contract: PATH_REWRITE_CHECKER_V2_PROMPT_CONTRACT, material: call.material.checkerOf(candidate),
+      contract: PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT, material: call.material.checkerOf(candidate),
       classifyContent: reading.classifyContent, revision: null, backup });
     const result = await call.send(maker, request);
     const accepted = reading.acceptedAs(result.content);
@@ -561,22 +622,11 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   });
   const first = await runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true },
     { writeStory: writeWith(call.writer), checkStory: checkRewrite, backupChecker: backupChecker([]) });
-  if (!(first.outcome === "FAILED" && first.rounds.length === 0 && firstWrite.failed)) {
-    return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  }
-  const signal = storyBackupSignalOf(firstWrite.error);
-  if (signal === null) return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  const chosen = pickBackupStoryteller({ candidates: call.backupCandidates, firstRef: call.writer.providerRef,
-    checkerRef: call.checker.providerRef, makers: call.backupMakers });
-  if (chosen === null) {
-    call.log(STORY_BACKUP_UNAVAILABLE, { signal, reason: "NO_CANDIDATE", step: "PATH_REWRITE" });
-    return Object.freeze({ outcome: first, rounds: first.rounds, backup: null });
-  }
-  const backup: StoryBackupRecord = Object.freeze({ code: STORY_BACKUP_USED, signal, firstModel: call.writer.providerRef });
-  call.log(STORY_BACKUP_USED, { signal, firstModel: call.writer.providerRef, backupModel: chosen.providerRef, step: "PATH_REWRITE" });
-  const second = await runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
-    { writeStory: writeWith(chosen), checkStory: checkRewrite, backupChecker: backupChecker([call.writer.providerRef]) });
-  return Object.freeze({ outcome: second, rounds: Object.freeze([...first.rounds, ...second.rounds]), backup });
+  // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
+  return runWithBackupWriters<PathRewriteDraft>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
+    writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: "PATH_REWRITE", log: call.log,
+    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
+      { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: checkRewrite, backupChecker: backupChecker(avoidRefs) }) });
 }
 
 /** A loop failure code under the rewrite's own prefix (STORY_WRITE_REJECTED → PATH_REWRITE_WRITE_REJECTED). */

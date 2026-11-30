@@ -3,7 +3,7 @@ import { INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type Path
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
-  REPORT_STORY_PROMPT_CONTRACT, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
+  REPORT_STORY_V2_PROMPT_CONTRACT, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
   pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
@@ -761,7 +761,7 @@ function pathsInMaterial(input: DossierInput, cards: readonly DossierDig[]): num
 /** The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). */
 function storyFirstBytes(input: DossierInput, fields: readonly FramedMaterialField[]): number {
   const storyFirst = closingFields(input, [...fields, field("answer", answerJson(placeholderAnswer))]);
-  return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_PROMPT_CONTRACT, material: storyFirst }).packet);
+  return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V2_PROMPT_CONTRACT, material: storyFirst }).packet);
 }
 
 /** The material over the dossier's shared fields, with `asked` right after them when the writer asked. */
@@ -806,18 +806,20 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     bodyBytes = storyFirstBytes(input, built.fields);
     if (!pathRewriteBodyFits(bodyBytes + roomOf(built.deeperNames.length > 0))) continue;
     const dossier = built.fields;
-    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs });
+    // The question line, so a process phrase the question itself uses is not refused in a reply.
+    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line });
     const names: ReadonlySet<string> = new Set(built.deeperNames);
     const askedAt = (asked: readonly string[], capAt: number) => {
       const given = new Set(asked);
       const made = askedJson(given, cards, refs, ASK_POINT_CAPS[capAt]!);
-      return materialOf(input, dossier, Object.freeze({ refs: new Set([...built.refs, ...made.refs]), cardRefs: built.cardRefs }), answerLength,
+      return materialOf(input, dossier, Object.freeze({ refs: new Set([...built.refs, ...made.refs]), cardRefs: built.cardRefs,
+        questionLine: input.question.line }), answerLength,
         field("asked_paths", made.json), undefined);
     };
     const askFor = async (asked: readonly string[]): Promise<ReportCallMaterial> => {
       for (let capAt = 0; capAt < ASK_POINT_CAPS.length; capAt += 1) {
         const material = askedAt(asked, capAt);
-        const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_PROMPT_CONTRACT,
+        const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V2_PROMPT_CONTRACT,
           material: material.storyWriterOf(placeholderAnswer) }).packet);
         if (!pathRewriteBodyFits(bytes + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
         if (options.askedFits === undefined || await options.askedFits(material)) return material;

@@ -33,7 +33,7 @@ import {
   EntitlementRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInternalAllowanceRepository, PostgresInvestigationReportRepository,
   PostgresInvestigationRepository, PostgresOwnClosingsReader, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicFlagRepository, PostgresPublicPageRepository,
   PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, PostgresWebResearchedRepository, ProviderProbeRepository,
-  RunWaitRepository, ServeDisclosureRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, migrate, type Pool
+  RunWaitRepository, ServeDisclosureRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, migrate, PostgresReportMailWishRepository, type Pool
 } from "@debateai/db";
 import { MapChoiceRepository } from "@debateai/map";
 import {
@@ -438,6 +438,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
     digModel: new PostgresDigModelRepository(apiPool), investigations,
     investigationReports: { reports: new PostgresInvestigationReportRepository(apiPool), investigations, owns: async (ownerRef: string, runId: string) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
       openRootContent: investigationReportContentOpener(apiPool) },
+    // The report by email (0198), as main.ts: a ticked press keeps its wish on the request login.
+    reportMailWishes: new PostgresReportMailWishRepository(apiPool),
     webResearched: { record: (ownerRef: string, runId: string, pageId: string) => new PostgresWebResearchedRepository(apiPool).record(ownerRef, runId, pageId),
       markActivity: async (ownerRef: string, runId: string) => { if (await investigations.open(ownerRef, runId) !== null) await investigations.touch(ownerRef, runId); } },
     digPicks: new PostgresDigPicksRepository(apiPool), purposeLines: postgresPurposeLines(apiPool),

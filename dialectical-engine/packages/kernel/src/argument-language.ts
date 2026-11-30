@@ -301,9 +301,25 @@ const QUOTATION_CLOSERS: Readonly<Record<string, string>> = Object.freeze({
  * where that pattern costs quadratic time (CodeQL js/polynomial-redos). Exported for its test.
  */
 export function matrixClause(text: string): string {
-  const nearestCloser = new Map<string, number>();
   const parts: string[] = [];
   let kept = 0;
+  for (const [opener, closer] of quotedRanges(text)) {
+    parts.push(text.slice(kept, opener), " ");
+    kept = closer + 1;
+  }
+  parts.push(text.slice(kept));
+  return parts.join("");
+}
+
+/** The words inside each quoted span `matrixClause` blanks, in order, without their quotation marks. */
+export function quotedSpans(text: string): readonly string[] {
+  return Object.freeze(quotedRanges(text).map(([opener, closer]) => text.slice(opener + 1, closer)));
+}
+
+/** Each quoted span as the index of its opening mark and of its closing mark, found in the one linear pass described above. */
+function quotedRanges(text: string): readonly (readonly [number, number])[] {
+  const nearestCloser = new Map<string, number>();
+  const ranges: (readonly [number, number])[] = [];
   let at = 0;
   while (at < text.length) {
     const opener = text[at]!;
@@ -327,12 +343,10 @@ export function matrixClause(text: string): string {
       at += 1;
       continue;
     }
-    parts.push(text.slice(kept, at), " ");
-    kept = closer + 1;
+    ranges.push([at, closer] as const);
     at = closer + 1;
   }
-  parts.push(text.slice(kept));
-  return parts.join("");
+  return ranges;
 }
 
 /**
@@ -347,11 +361,21 @@ export function detectArgumentLanguage(text: string): ArgumentLanguageDetection 
 }
 
 /**
+ * THE FORM OF ADDRESS (the owner's choice: the familiar form, "tu" in Romanian). One sentence after the language sentence of every
+ * natural-language call, with a lock (`questionLanguageSentence`) or without one (`argumentLanguageDirective`), so every text an AI
+ * writes to the person speaks to them in one form. Code's text, as the language sentence is: no sealed fingerprint holds it. Its
+ * quotation marks are typographic, so the sentence, like the rest of the directive, needs no JSON escape on the wire.
+ */
+export const ADDRESS_FORM_SENTENCE = "Where a text speaks to the person who asked, use the familiar form of \u201Cyou\u201D that their language "
+  + "uses between people who know each other (in Romanian, \u201Ctu\u201D), and keep that one form.";
+
+/**
  * Reply language (owner approval 2026-10-12): a named language is called the question's, and every language holds
- * where the material quotes another one; the fallback already says "the same language as the question".
+ * where the material quotes another one; the fallback already says "the same language as the question". The form of
+ * address follows it (`ADDRESS_FORM_SENTENCE`).
  */
 export function argumentLanguageDirective(name: string): string {
   const language = name.trim() || FALLBACK.nameEn;
   const named = language === FALLBACK.nameEn ? `${language},` : `${language}, the language of the question,`;
-  return `Write every natural-language field in ${named} even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, and served_number_refs) in English exactly as specified; never translate an identifier or literal.`;
+  return `Write every natural-language field in ${named} even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, and served_number_refs) in English exactly as specified; never translate an identifier or literal. ${ADDRESS_FORM_SENTENCE}`;
 }

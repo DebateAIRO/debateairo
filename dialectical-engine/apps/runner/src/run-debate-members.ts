@@ -16,7 +16,7 @@ export type RunnerDebateMembers = Pick<WalkingSkeletonSettings, "judgeBound" | "
   "judgeContractHash" | "composerContractHash" | "conformanceContractHash" | "propagationContractHash" |
   "serveContractHash" | "factBundleVersion" | "compositionRow" | "servePolicy" | "judgementPolicy" | "scoringOperator" |
   "runDeathPolicy" | "hiddenNodeScoreThreshold" | "verdictLabelPolicy" | "panelPolicy" | "stoppingPolicy" |
-  "synthesisRolePolicy" | "debateShape" | "engine" | "storyPolicy" | "callLaneLimits">;
+  "synthesisRolePolicy" | "debateShape" | "engine" | "storyPolicy" | "callLaneLimits" | "panelScoring">;
 
 /**
  * Side-by-side spec §13 runner point 7 — THE DEBATE MEMBERS OF ONE VERSION, written ONCE (main.ts, the practice runner
@@ -59,6 +59,8 @@ export function runnerSettingsOfVersion(version: RunnerVersionSettings): RunnerD
     engine: version.engine,
     // Side-by-side spec §13 (S6 reads them): the version's story policy and its debate call lanes.
     storyPolicy: version.storyPolicy,
-    callLaneLimits: version.callLaneLimits
+    callLaneLimits: version.callLaneLimits,
+    // Grouped panel scoring: the version's own choice, PER_ARGUMENT without the row.
+    panelScoring: version.panelScoring
   });
 }

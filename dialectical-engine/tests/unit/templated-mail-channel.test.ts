@@ -13,7 +13,7 @@ import {
 } from "../../apps/api/src/mail-channel.js";
 
 // Every billing id is a package id; DATA_EXPORT, THREAT_REPORT_WAITING, R22's staff notices (0172's MODERATION_MAIL_FAILED among them), 0156's moderation
-// notices, 0157's statements of reasons and the daily mail limit's three alerts are the package ids outside billing.
+// notices, 0157's statements of reasons, the daily mail limit's three alerts and 0198's report by email are the package ids outside billing.
 type StatementIds = "MODERATION_STATEMENT_DEBATE_HIDDEN" | "MODERATION_STATEMENT_DEBATE_DECIDED" | "MODERATION_STATEMENT_CONTRIBUTION_REMOVED" | "MODERATION_STATEMENT_REPORT_REMOVED"
   | "MODERATION_STATEMENT_CORRECTED" | "MODERATION_STATEMENT_CONTRIBUTION_AFFECTED" | "MODERATION_STATEMENT_REPORT_AFFECTED" | "MODERATION_STATEMENT_CONTRIBUTION_DECIDED" | "MODERATION_STATEMENT_REPORT_DECIDED"
   | "MODERATION_STATEMENT_CONTRIBUTION_KEPT_OFF" | "MODERATION_STATEMENT_REPORT_KEPT_OFF" | "MODERATION_STATEMENT_CONTRIBUTION_BACK" | "MODERATION_STATEMENT_REPORT_BACK"
@@ -22,10 +22,10 @@ type BillingInMail = [BillingMailTemplateId] extends [MailTemplateId] ? true : f
 type OutsideBilling = Exclude<MailTemplateId, BillingMailTemplateId>;
 type OnlyExport = [OutsideBilling] extends ["DATA_EXPORT" | "TEAM_LIMIT_CHANGED" | "TEAM_LIMIT_PARTNER_CHANGED" | "TEAM_ALLOWANCE_CHANGED" | "TEAM_ALLOWANCE_YOURS" | "PUBLIC_REVIEW_CHANGED" | "PUBLIC_FLAG_HIDDEN" | "PUBLIC_FLAG_WAITING" | "MODERATION_MAIL_FAILED"
   | "MODERATION_DEBATE_HIDDEN" | "MODERATION_CONTRIBUTION_REMOVED" | "MODERATION_REPORT_REMOVED" | StatementIds
-  | "OUTBOUND_MAIL_SHARE" | "OUTBOUND_MAIL_SIGN_UP_STOPPED" | "OUTBOUND_MAIL_ALL_STOPPED"]
+  | "OUTBOUND_MAIL_SHARE" | "OUTBOUND_MAIL_SIGN_UP_STOPPED" | "OUTBOUND_MAIL_ALL_STOPPED" | "REPORT_READY"]
   ? (["DATA_EXPORT" | "TEAM_LIMIT_CHANGED" | "TEAM_LIMIT_PARTNER_CHANGED" | "TEAM_ALLOWANCE_CHANGED" | "TEAM_ALLOWANCE_YOURS" | "PUBLIC_REVIEW_CHANGED" | "PUBLIC_FLAG_HIDDEN" | "PUBLIC_FLAG_WAITING" | "MODERATION_MAIL_FAILED"
   | "MODERATION_DEBATE_HIDDEN" | "MODERATION_CONTRIBUTION_REMOVED" | "MODERATION_REPORT_REMOVED" | StatementIds
-  | "OUTBOUND_MAIL_SHARE" | "OUTBOUND_MAIL_SIGN_UP_STOPPED" | "OUTBOUND_MAIL_ALL_STOPPED"] extends [OutsideBilling] ? true : false) : false;
+  | "OUTBOUND_MAIL_SHARE" | "OUTBOUND_MAIL_SIGN_UP_STOPPED" | "OUTBOUND_MAIL_ALL_STOPPED" | "REPORT_READY"] extends [OutsideBilling] ? true : false) : false;
 const BILLING_IN_MAIL: BillingInMail = true;
 const ONLY_EXPORT_OUTSIDE_BILLING: OnlyExport = true;
 
@@ -140,11 +140,11 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     // R-8's sixteen, ruling Q-5's owner template O2, W9's M8_RECEIVED and O2_WITHDRAWAL (P2-I11), and W12's O3 (P2-I16), N9's O4,
     // N14's O2_REFUND_DUE and O2_REFUND_REMINDER, N17's M12 (ruling PR-17), M10_ENDED (the owner's decision of
     // 24 October 2026: a lost charge-back ended the plan) + DATA_EXPORT (S04's THREAT_REPORT_WAITING went with the threat reports, 2026-11-19), and R22's team-limit, allowance, public review and report notices, and 0156's three moderation notices, and 0157's seven statements of reasons, and the daily mail limit's three alerts.
-    // 0157: seven statements of reasons and five answers to people who report. 0172 (M5): the staff alert MODERATION_MAIL_FAILED. 0176: four ends of a re-publish.
-    expect(MAIL_TEMPLATE_IDS).toHaveLength(58);
+    // 0157: seven statements of reasons and five answers to people who report. 0172 (M5): the staff alert MODERATION_MAIL_FAILED. 0176: four ends of a re-publish. 0198: the report by email.
+    expect(MAIL_TEMPLATE_IDS).toHaveLength(59);
     expect(MAIL_TEMPLATE_IDS.filter((id) => !id.startsWith("MODERATION_STATEMENT_") && !id.startsWith("PUBLIC_FLAG_ANSWER_") && !["DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING", "MODERATION_MAIL_FAILED",
       "MODERATION_DEBATE_HIDDEN", "MODERATION_CONTRIBUTION_REMOVED", "MODERATION_REPORT_REMOVED",
-      "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED"].includes(id))).toHaveLength(25);
+      "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED", "REPORT_READY"].includes(id))).toHaveLength(25);
     const memory = new MemoryTemplatedMailSender();
     const ports: BillingMailPort[] = [
       memory,

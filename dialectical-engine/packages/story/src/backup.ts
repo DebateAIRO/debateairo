@@ -5,7 +5,7 @@ import {
   type ProviderGateway
 } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
-import type { StoryLoopDependencies } from "./loop.js";
+import type { StoryLoopDependencies, StoryLoopOutcome, StoryRoundRecord } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
 
 /**
@@ -159,7 +159,8 @@ export type StoryCheckerBackups = Readonly<{
 /**
  * The write-and-check loop's backup-checker dependency for one wrapper. `checkWith` is the wrapper's own check, built for a given
  * maker and sent at the backup checker's call site; this picks the maker, logs the choice by codes and refs only, and hands the
- * loop that check.
+ * loop that check. Asked again after a backup's own call failed, it avoids every checker the loop names as failed (and their
+ * companies), so each remaining model of another company is asked in turn.
  */
 export function storyBackupCheckerOf<B>(input: Readonly<{
   candidates: readonly StoryBackupCandidate[];
@@ -171,14 +172,74 @@ export function storyBackupCheckerOf<B>(input: Readonly<{
   checkWith: (backup: StoryRoleMaker) => StoryLoopDependencies<B>["checkStory"];
   log: (event: string, detail: Record<string, unknown>) => void;
 }>): NonNullable<StoryLoopDependencies<B>["backupChecker"]> {
-  return ({ round, writerRef, signal }) => {
+  return ({ round, writerRef, signal, failedRefs }) => {
+    const failed = failedRefs ?? [];
+    const avoidRefs = [...(input.avoidRefs ?? []), ...failed];
     const chosen = pickBackupChecker({ candidates: input.candidates, writerRef, checkerRef: input.checkerRef,
-      ...(input.avoidRefs === undefined ? {} : { avoidRefs: input.avoidRefs }), makers: input.makers });
+      ...(avoidRefs.length === 0 ? {} : { avoidRefs }), makers: input.makers });
+    const tried = failed.length === 0 ? {} : { failedModels: [...failed] };
     if (chosen === null) {
-      input.log(STORY_CHECKER_BACKUP_UNAVAILABLE, { step: input.step, round, signal, firstModel: input.checkerRef, reason: "NO_CANDIDATE" });
+      input.log(STORY_CHECKER_BACKUP_UNAVAILABLE, { step: input.step, round, signal, firstModel: input.checkerRef, ...tried, reason: "NO_CANDIDATE" });
       return null;
     }
-    input.log(STORY_CHECKER_BACKUP_USED, { step: input.step, round, signal, firstModel: input.checkerRef, backupModel: chosen.providerRef });
+    input.log(STORY_CHECKER_BACKUP_USED, { step: input.step, round, signal, firstModel: input.checkerRef, ...tried, backupModel: chosen.providerRef });
     return Object.freeze({ providerRef: chosen.providerRef, check: input.checkWith(chosen) });
   };
+}
+
+/* ----------------------------------------------------------------- every backup writer in turn */
+
+/** A loop's first write, as a wrapper's writer holds it: whether it failed, and with what. */
+export type StoryFirstWrite = { failed: boolean; error: unknown };
+
+/**
+ * The backup writers of one step, each in turn. The first loop is served unless it ended FAILED with no draft because its first
+ * write failed with one of the four signals. Then a loop with a backup writer of another company than the first writer's and the
+ * checker's (`pickBackupStoryteller`'s rule), rounds `firstRound` onward; when that loop also ends with its own first write failed
+ * with a signal, the next writer of yet another company is asked, never a writer or a company that already failed in this step,
+ * until one writes or none is left. The stored record names the first signal and the first writer, as one backup's did. Logs by
+ * codes and refs only. `loop(teller, avoidRefs, firstWrite)`: the wrapper's loop with that writer, its backup checker avoiding the
+ * writers that failed, recording its own first write in `firstWrite`.
+ */
+export async function runWithBackupWriters<B>(input: Readonly<{
+  first: StoryLoopOutcome<B>;
+  firstWrite: StoryFirstWrite;
+  candidates: readonly StoryBackupCandidate[];
+  makers?: readonly StoryBackupMaker[] | undefined;
+  writerRef: string;
+  checkerRef: string;
+  step: string;
+  log: (event: string, detail: Record<string, unknown>) => void;
+  loop: (teller: StoryRoleMaker, avoidRefs: readonly string[], firstWrite: StoryFirstWrite) => Promise<StoryLoopOutcome<B>>;
+}>): Promise<Readonly<{ outcome: StoryLoopOutcome<B>; rounds: readonly StoryRoundRecord[]; backup: StoryBackupRecord | null }>> {
+  const writeFailed = (outcome: StoryLoopOutcome<B>, write: StoryFirstWrite) => outcome.outcome === "FAILED" && outcome.rounds.length === 0 && write.failed;
+  if (!writeFailed(input.first, input.firstWrite)) return Object.freeze({ outcome: input.first, rounds: input.first.rounds, backup: null });
+  const firstSignal = storyBackupSignalOf(input.firstWrite.error);
+  if (firstSignal === null) return Object.freeze({ outcome: input.first, rounds: input.first.rounds, backup: null });
+  const known: readonly StoryBackupMaker[] = [...(input.makers ?? []), ...input.candidates];
+  const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
+  const failedRefs: string[] = [input.writerRef];
+  let outcome = input.first;
+  const rounds: StoryRoundRecord[] = [...input.first.rounds];
+  let backup: StoryBackupRecord | null = null;
+  let write = input.firstWrite;
+  let signal: StoryBackupSignal | null = firstSignal;
+  while (signal !== null && writeFailed(outcome, write)) {
+    const failedMakers = new Set(failedRefs.map(makerOf).filter((maker): maker is string => maker !== null));
+    const chosen = pickBackupStoryteller({ candidates: input.candidates.filter((candidate) => !failedRefs.includes(candidate.providerRef)
+      && !failedMakers.has(candidate.maker)), firstRef: input.writerRef, checkerRef: input.checkerRef, makers: input.makers });
+    const tried = failedRefs.length > 1 ? { failedModels: failedRefs.slice(1) } : {};
+    if (chosen === null) {
+      input.log(STORY_BACKUP_UNAVAILABLE, { signal, reason: "NO_CANDIDATE", step: input.step, ...tried });
+      break;
+    }
+    backup ??= Object.freeze({ code: STORY_BACKUP_USED, signal: firstSignal, firstModel: input.writerRef });
+    input.log(STORY_BACKUP_USED, { signal, firstModel: input.writerRef, backupModel: chosen.providerRef, step: input.step, ...tried });
+    write = { failed: false, error: null };
+    outcome = await input.loop(chosen, Object.freeze([...failedRefs]), write);
+    rounds.push(...outcome.rounds);
+    failedRefs.push(chosen.providerRef);
+    signal = storyBackupSignalOf(write.error);
+  }
+  return Object.freeze({ outcome, rounds: Object.freeze(rounds), backup });
 }

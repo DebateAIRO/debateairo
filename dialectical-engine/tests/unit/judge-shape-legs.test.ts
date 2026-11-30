@@ -7,6 +7,7 @@ import {
   framedJudgePromptForTest, type JudgeLeg
 } from "@debateai/judgement";
 import { builderFromRecordedPacket, captureMomentPacket, graderContextOf, parseMomentBuilder } from "../../acceptance/moment-tools.js";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 /** Today's sealed judge hash (register v11+): the V1 text must still produce it, byte for byte. */
@@ -14,7 +15,8 @@ const TODAY_JUDGE_HASH = "e7f7e4b0e7066fb2b873c4435b2bd593a0a399f8de506604c35b92
 
 describe("judge legs for the debate shape", () => {
   it("today's five legs, review and panel are byte-identical: the V1 fingerprint is today's sealed hash", () => {
-    expect(sha(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V1)).toBe(TODAY_JUDGE_HASH);
+    // Sealed with content rule version 1, the rule the frame sent then: read with it, byte for byte.
+    expect(sha(beforeContentRuleV2(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V1))).toBe(TODAY_JUDGE_HASH);
     expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT.startsWith(`${JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V1}\n---\n`)).toBe(true);
   });
 

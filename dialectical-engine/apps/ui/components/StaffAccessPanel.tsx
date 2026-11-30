@@ -10,7 +10,7 @@ import { focusIsLost } from "../lib/focusGuard.js";
 import { cx, I, Note, Tile, type IconName } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { Btn, Chk, Done, Failed, Field, Hd, None, Outcome, Plain, Tag, Tray, tm, withSlot } from "./staff/StaffParts";
-import { TeamNav } from "./staff/TeamNav";
+import { TeamNav, TeamNavLink, TeamTab, TeamTabsScope, useTeamTabs } from "./staff/TeamNav";
 type Member = StaffTeamPage["members"][number];
 type MutationKind = "invite" | "grant" | "disable" | "compromise";
 const delegatedCapabilities = ["TEAM_READ", "AUDIT_READ", "EMERGENCY_DISABLE", "PUBLICATION_REVIEW", "THREAT_REPORT"] as const;
@@ -448,22 +448,29 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     </Tray> : null;
 
     const column = useRef<HTMLDivElement>(null);
-    /* Not verified: the narrow column, the verify panel and the set-up. Verified: the wide column, "On this page" beside the
-       groups. The column that holds the page's other groups stays the same element in both, so they are never mounted again. */
+    const tabs = useTeamTabs(column);
+    /* Not verified: the narrow column, the verify panel and the set-up. Verified: the wide column, the tabs beside the
+       groups, one tab's groups shown at a time. The column that holds the page's other groups stays the same element in
+       both, and so does each tab's panel, so they are never mounted again. */
     return <div className={cx("main", self === null ? "narrow" : "wide")} aria-busy={busy || loading}>
       <div className="pageHead"><h1 className="h-page">{t(catalog, "staff.title")}</h1><p className="lead read">{t(catalog, "staff.intro")}</p></div>
       <div className={self === null ? undefined : "side"}>
-        {self === null ? null : <TeamNav column={column} catalog={catalog}/>}
+        {self === null ? null : <TeamNav tabs={tabs} catalog={catalog}
+          links={has("PUBLICATION_REVIEW") ? <TeamNavLink href="/admin/reviews">{t(catalog, "staff.reviews.link")}</TeamNavLink> : null}/>}
+        <TeamTabsScope active={self !== null} selected={tabs.selected}>
         <div ref={column} className={self === null ? "stack g24" : "sf-col"} data-staff-column>
           {status !== null && !placeShown ? <div ref={topStatus} tabIndex={-1} role="status"><StatusNote statusKey={status} catalog={catalog}/></div> : null}
           {loading ? <p className="t2" role="status">{t(catalog, "staff.loading")}</p> : null}
           {/* Your access: one group, the same element before and after the key is verified, so focus waiting on it stays there. */}
-          <section className="tray" id={self === null ? undefined : "sf-access"} aria-label={self === null ? undefined : tm(catalog, "misc.staff.yourAccess")} data-nav-section={self === null ? undefined : "access"}>
+          <TeamTab id="access"><section className="tray" id={self === null ? undefined : "sf-access"} aria-label={self === null ? undefined : tm(catalog, "misc.staff.yourAccess")} data-nav-section={self === null ? undefined : "access"}>
             {self === null ? <>{verifyPanel}{setup}</> : accessPanels}
-          </section>
-          {self === null ? null : <>{membersTray}{emergencyCard}{auditTray}</>}
+          </section></TeamTab>
+          {/* The members, or for a person who may only disable compromised access, the emergency card in their place. */}
+          <TeamTab id="members" label={membersCard ? undefined : t(catalog, "staff.emergency")}>{self === null ? null : <>{membersTray}{emergencyCard}</>}</TeamTab>
+          <TeamTab id="audit">{self === null ? null : auditTray}</TeamTab>
           {children}
         </div>
+        </TeamTabsScope>
       </div>
     </div>;
 }

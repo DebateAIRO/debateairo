@@ -224,7 +224,8 @@ describe("the graders (decision 10)", () => {
     await judge.assess({ ...base, citedExtract: JSON.stringify({ id: "S1-1", quote: "The cited words." }) }).catch(() => undefined);
     await judge.assess(base).catch(() => undefined);
     const [cited, plain] = sent.map((packet) => readPromptFrame(packet));
-    expect(cited!.contractId).toBe("judge.panel.length.sources.v1");
+    // The graders ask the second version since quotes may be translated (v1 stays sealed, unused).
+    expect(cited!.contractId).toBe("judge.panel.length.sources.v2");
     expect(cited!.fields.map((field) => field.name)).toEqual(["question_line", "statement", "cited_extract", "length"]);
     expect(plain!.contractId).toBe("judge.panel.length.v1");
     expect(plain!.fields.map((field) => field.name)).toEqual(["question_line", "statement", "length"]);

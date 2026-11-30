@@ -2180,6 +2180,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // identity.request_owner_matches before anything else, as 0192's read does.
     "identity.cast_public_debate_upvote(uuid,uuid)", "identity.withdraw_public_debate_upvote(uuid,uuid)",
     "identity.read_own_public_debate_upvotes(uuid,uuid[])",
+    // 0198: a ticked press keeps the person's wish to get the report by email; it asks identity.request_owner_matches first.
+    "identity.wish_report_mail(uuid,uuid,uuid,integer,text)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
@@ -2188,7 +2190,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
-    "identity.read_public_path_line(uuid)", "identity.read_public_report_spent_by_funding(uuid,timestamp with time zone,timestamp with time zone,boolean)",
+    "identity.read_public_path_line(uuid)",
+    // 0195: where each report on a public debate stands, for its owner or a digger on it, asked as 0189's read is asked.
+    "identity.read_public_report_states(uuid,uuid)",
+    "identity.read_public_report_spent_by_funding(uuid,timestamp with time zone,timestamp with time zone,boolean)",
     "identity.read_run_is_dig(uuid,uuid)", "identity.read_run_pause(uuid,uuid)", "identity.read_run_purpose_lines(uuid,uuid)",
     "identity.read_run_purpose_lines_of_run(uuid)", "identity.read_sensitive_data_consent(uuid)", "identity.read_web_evidence(uuid)",
     "identity.read_web_plan(uuid)", "identity.read_web_shown_quotes(uuid)", "identity.record_data_export_download(uuid,uuid,jsonb)",
@@ -2214,6 +2219,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_audit_page_v2(jsonb,text,integer,timestamp with time zone,uuid)", "staff.read_preview_buyers(jsonb,text)",
     // 0188: the Owner's list of asks to get back into an account, behind a staff privilege token.
     "staff.read_recovery_permits(jsonb,text)",
+    // 0196: the Owner's list of a public dig's failed last steps and another try of one, behind a staff privilege token; and a dig's own
+    // attempts for its digger's line, which asks identity.request_owner_matches.
+    "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
+    "identity.read_dig_attempts(uuid)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",

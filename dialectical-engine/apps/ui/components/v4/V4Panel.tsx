@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
+import { CitedText } from "@/components/v4/V4CitedText";
+import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
@@ -11,7 +13,8 @@ import { digWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { placeOf } from "@/components/v4/mapDigHelpers";
 import type { MoneyLine } from "@/lib/v4/money";
 import { pauseOfDig } from "@/lib/v4/monthPause";
-import { draftTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
+import { draftTarget, isPointDigTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
+import type { V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { levelHref } from "@/lib/v4/storage";
 import { countTrust } from "@/lib/v4/trust";
 import {
@@ -62,6 +65,7 @@ import {
   type V4DigChoice
 } from "./V4DigSuggest";
 import { V4MonthPause } from "./V4MonthPause";
+import { V4PointAngles } from "./V4PointAngles";
 import { V4ShareChange } from "./V4ShareChange";
 import { digResultOf, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
 import { V4DigRunning } from "./V4DigRunning";
@@ -167,6 +171,11 @@ type PanelProps = Readonly<{
    * new digs wait for a reset, its reset time and the line saying why; the period by the switch. Absent: the words alone.
    */
   digQuota?: V4DigQuota;
+  /**
+   * A point's angles (lib/v4/usePointAngles.ts): the path's suggestions that rest on a still-argued point, the ones ticked, and
+   * what its dig button digs with them. Absent: a point digs alone, as before.
+   */
+  pointAngles?: V4PointAngleChoice;
   /** W4-6: on a dig's own map, the line of the path it dug, on the map above (null: not known yet, or no path). */
   digPathLine?: string | null;
   /**
@@ -243,10 +252,12 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
     ? basisLine(point, catalog, props.locale)
     : null;
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
+  // A code in the point's words whose source is listed under it links to that source.
+  const scope = `pt-${point.id}`;
   return (
     <li className={`m4PanelPoint m4PanelPoint${word}`}>
       <div className="mp-pt m4PanelPointBody">
-        <p className="m4PanelPointText" data-ai-generated="true">{point.text}</p>
+        <p className="m4PanelPointText" data-ai-generated="true"><CitedText text={point.text} targets={pointSourceTargets(scope, point.sources)} /></p>
         {basis !== null ? <p className="sm t2 m4PanelBasis">{basis}</p> : null}
         {reasons.length > 0
           ? (
@@ -259,7 +270,7 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
           )
           : null}
         {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
-        <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} />
+        <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={scope} />
         {ownKnowledge === null ? null : (
           <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
             <p className="t2 m4PanelBasis">{ownKnowledge}</p>
@@ -613,8 +624,10 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   // dig-f11: the line beside the greyed button says the same as the reset line, so that one is not said twice here.
   const money = waiting ? (panel.money ?? []).filter((line) => !/^v4\.money\.startsWait\./u.test(line.key)) : panel.money ?? [];
   // journey-f14: an open question that cannot be dug now can still be kept, in the tray (the person's picks).
-  const keep = (waiting || resting) && props.target.kind === "open" && props.target.questions.length === 1
-    && !panel.picked.has(props.target.questions[0]!.id) ? props.target.questions[0]! : null;
+  // A point dug with its angles ticked is still that one point here.
+  const place = props.target.kind === "open" && props.target.questions.length === 1 ? props.target.questions[0]!
+    : isPointDigTarget(props.target) && props.target.kind === "picks" && props.target.picks[0]?.kind === "OPEN" ? props.target.picks[0].question : null;
+  const keep = (waiting || resting) && place !== null && !panel.picked.has(place.id) ? place : null;
   // dig-f7: a place whose dig waits keeps its button focusable (aria-disabled), so focus can come back to it after Undo.
   const starting = panel.digStarting?.(props.target) ?? null;
   // public-d3 A: the period by the switch, only where this button names a share.
@@ -745,11 +758,14 @@ function usePinRoom(block: RefObject<HTMLElement | null>, shown: boolean): void 
   }, [block, shown]);
 }
 
-/** The large four-shade bar with its "How sure" line. */
-function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog }>) {
+/**
+ * The large four-shade bar with its "How sure" line. `answerWord`: the question's own word for its answer (a path debate's main trust), said
+ * instead of the count over the points, as the answer card says it, so the screen says one word for the answer.
+ */
+function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog; answerWord?: TrustWord | null }>) {
   return (
     <div className="m4PanelBar">
-      <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts />
+      <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts answerWord={props.answerWord ?? null} />
     </div>
   );
 }
@@ -764,6 +780,8 @@ function TrustSection(props: Readonly<{
   unchecked: number;
   panel: PanelProps;
   bar?: boolean;
+  /** The question's own word for its answer, for the bar (PanelBar). */
+  answerWord?: TrustWord | null;
 }>) {
   const { panel } = props;
   const unchecked = props.unchecked > 0
@@ -772,7 +790,7 @@ function TrustSection(props: Readonly<{
   const found = props.points.some((point) => point.trust !== null && TRUST_WORDS.includes(point.trust));
   return (
     <>
-      {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} />}
+      {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} answerWord={props.answerWord ?? null} />}
       {/* The design closes "What we found" with the unchecked line; with no findings it stands alone. */}
       {found
         ? <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} after={unchecked} />
@@ -872,7 +890,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
           <div className="stack g8" data-ai-generated="true">
             {panel.reportAnswer.segments.map((segment, index) => <p key={index} className="m4PanelText">{segment}</p>)}
           </div>
-          <PanelBar counts={map.counts} catalog={catalog} />
+          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} />
           <PanelFold inline="" className="m4PanelFirstAnswer" head={t(catalog, "v4.investigation.firstAnswer")}>
             <div className="stack g8 m4PanelFirstAnswerBody">
               {firstAnswer}
@@ -882,13 +900,13 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
       ) : (
         <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
           {firstAnswer}
-          <PanelBar counts={map.counts} catalog={catalog} />
+          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} />
         </Section>
       )}
       {picksTarget !== null ? <SkipToDig targetId={digId} catalog={catalog} /> : null}
       <V4WebNoteLine note={map.webNote} catalog={catalog} />
       {/* The bar closes the answer's card when the panel shows the answer; with the answer above the map it leads the findings. */}
-      <TrustSection counts={map.counts} points={map.points} unchecked={map.unchecked} panel={panel} bar={panel.answerOnTop === true} />
+      <TrustSection counts={map.counts} points={map.points} unchecked={map.unchecked} panel={panel} bar={panel.answerOnTop === true} answerWord={map.mainTrust ?? null} />
       {panel.readingLevel === "expert" && map.why.length > 0
         ? (
           <Section title={t(catalog, "v4.panel.why")}>
@@ -1153,6 +1171,18 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     : null;
   const points = point === null ? [] : [point];
   const { counts, unchecked } = countTrust(points);
+  // A dig of a point looks into one angle by default; the angles the AIs suggest for it are offered above its button, the first
+  // ticked, and the button digs what is ticked (lib/v4/usePointAngles.ts). Without the page's angles: the point alone.
+  const angles = panel.pointAngles?.of(question) ?? null;
+  const digTarget: DigTarget = angles?.target ?? { kind: "open", questions: [question] };
+  const angleRows = angles === null || panel.choice?.canDig === false ? null : (
+    <V4PointAngles
+      angles={angles}
+      locked={(panel.digStarting?.(digTarget) ?? null) !== null}
+      onToggle={(suggestionId) => panel.pointAngles?.toggle(question, suggestionId)}
+      catalog={panel.catalog}
+    />
+  );
   return (
     <>
       <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
@@ -1165,7 +1195,8 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
         ? (
           <>
             <p className="sm t2 m4PanelHint">{t(panel.catalog, "v4.panel.digDoes")}</p>
-            <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} />
+            {angleRows}
+            <DigBlock target={digTarget} panel={panel} />
           </>
         )
         : (
@@ -1178,7 +1209,7 @@ function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
               {t(panel.catalog, "v4.panel.seeDig")}<I.right />
             </button>
             {/* W3-4: an open question that already has a dig offers "Dig here too" (the deepest level: its line). */}
-            {panel.choice !== undefined ? <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} again /> : null}
+            {panel.choice !== undefined ? <>{angleRows}<DigBlock target={digTarget} panel={panel} again /></> : null}
           </>
         )}
     </>

@@ -826,7 +826,7 @@ const VARS: Readonly<Record<string, string>> = Object.freeze({
   CC: '{"perDebate":12,"perModelPerDebate":3,"perModelPerRunner":{"default":50}}',
   LG: '{"kind":"LENGTH_GUIDANCE_POLICY"}', SHAPE: 'off',
   // S18 fix round 1: the choices a plan does not take from its base, read from the active version's publish plan.
-  DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off',
+  DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off', PANEL: 'per-path',
   // SB3's two lists: the inputs the upload takes from the owner's file, and the plans whose limits change, up or down.
   NEWNUM: 'billingPlans dailyCeilingMicros', LIMITS: 'PLUS PRO',
   // A4's to A7's loops over the six release folders.
@@ -1327,7 +1327,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     const plan = sb3.findIndex(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '));
     expect(from).toBeGreaterThan(-1);
     expect(plan).toBeGreaterThan(from);
-    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} --hosted-billing "$HB"');
+    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB"');
     // The hosted inputs are the active version's, except where the owner's file is named (the site-inputs tests below).
     expect(sb3.some(line => line.startsWith('  HB=$(jq -c .hostedBilling "$ART/site-inputs.json") && NAMED=$(jq -c .change "$ART/site-inputs.json") && '))).toBe(true);
     expect(sb3).toContain('  HB=$(jq -c .hostedBilling "$FROM"); NAMED=\'[]\'');

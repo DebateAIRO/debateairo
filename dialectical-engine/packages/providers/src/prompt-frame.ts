@@ -1,7 +1,7 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import { TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError } from "@debateai/kernel";
+import { TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
-import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT } from "./content-rule.js";
+import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT, CONTENT_RULE_V1_HEADING } from "./content-rule.js";
 import { contentFollowUpSentence, isContentFollowUpSentence } from "./content-follow-up.js";
 import type { ReplyFailureClass } from "./reply-fixer.js";
 
@@ -368,12 +368,13 @@ export function splitFramedMaterialBlock(block: string, count: number): Readonly
  *
  * It covers the frame VERSION as well as the instruction and the answer form,
  * so a change to the code-owned frame is also a new sealed version and cannot
- * ship silently under an old hash.
+ * ship silently under an old hash. `contentRule` is the rule the frame sends (version 2); a seal made before version 2 was
+ * sent is read with version 1's text (`CONTENT_RULE_V1_TEXT`), the bytes that seal was computed with.
  */
-export function promptContractFingerprintText(contract: PromptContract): string {
+export function promptContractFingerprintText(contract: PromptContract, contentRule: string = CONTENT_RULE_TEXT): string {
   return [
     PROMPT_FRAME_VERSION,
-    CONTENT_RULE_TEXT,
+    contentRule,
     contract.contractId,
     contract.instruction,
     contract.answerForm
@@ -391,7 +392,7 @@ export function promptContractFingerprintText(contract: PromptContract): string 
 export function promptTextHasReservedToken(text: string): boolean {
   return text.includes(FENCE_PREFIX) || text.includes(CANARY_PREFIX)
     || text.includes(CONTRACT_ID_MARKER) || text.includes(SAFETY_FRAME_BANNER)
-    || text.includes(CONTENT_RULE_HEADING) || text.includes(PER_CALL_MARKERS_HEADING);
+    || text.includes(CONTENT_RULE_HEADING) || text.includes(CONTENT_RULE_V1_HEADING) || text.includes(PER_CALL_MARKERS_HEADING);
 }
 
 /**
@@ -578,6 +579,10 @@ function judgeIssueListPath(parseError: string): readonly string[] {
   return first[1]!.split(".");
 }
 
+/** Content codes a full re-ask names by themselves when every issue of a refused reply carries one of them. */
+const WHOLE_REPLY_CONTENT_CODES: ReadonlySet<string> = new Set([TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
+  "SHORT_ANSWER_REPEATS_THE_ANSWER", TEXT_OPENS_WITH_THE_DIGNITY_FRAMING]);
+
 export function schemaFailureLocator(rejected: {
   readonly parseStatus: string;
   readonly parseError: string;
@@ -594,8 +599,10 @@ export function schemaFailureLocator(rejected: {
     limit = issueSizeLimit(first);
     // Reply language (2026-10-12): a reply refused only for its language is re-asked under that code, the engine's
     // constant, so the full re-ask says what to fix as the short follow-up does (`planPatchFollowUp`).
-    if (rejected.parseStatus === "SCHEMA_FAILED" && Array.isArray(issues) && issues.length > 0
-      && issues.every((issue) => issue?.message === TEXT_NOT_IN_QUESTION_LANGUAGE)) code = TEXT_NOT_IN_QUESTION_LANGUAGE;
+    // The writers' process-talk check and the report story's short answer check are re-asked under their own codes the same way.
+    const only = Array.isArray(issues) && issues.length > 0 ? issues[0]?.message : undefined;
+    if (rejected.parseStatus === "SCHEMA_FAILED" && typeof only === "string" && WHOLE_REPLY_CONTENT_CODES.has(only)
+      && issues.every((issue) => issue?.message === only)) code = only;
   } catch {
     segments = judgeIssueListPath(rejected.parseError);
   }

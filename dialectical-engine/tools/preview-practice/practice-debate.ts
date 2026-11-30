@@ -29,6 +29,7 @@ import {
   readDebateShapePolicy,
   readEngineVersionPolicy,
   readLengthGuidancePolicy,
+  readPanelScoringPolicy,
   readPreviewLineUpPolicy,
   type CallConcurrencyPolicy,
   type EngineVersionPolicy,
@@ -260,6 +261,11 @@ export type PracticeDebateResult = Readonly<{
   transcript?: Readonly<{ path: string | null; attempts: number; bytes: number; blanked: Readonly<Record<string, number>>; error: string | null }>;
   /** Debate shape: what the shape run did (practice-shape.ts); absent when the debate ran without a debate-shape row. */
   shape?: PracticeShapeBlock;
+  /**
+   * Grouped panel scoring: how the debate's settings version asks the panel to score (panelScoringPolicy), whether the
+   * debate argued paths, and its answered panel calls, grouped (PANEL:path:...) and single. Absent when it could not be read.
+   */
+  panelScoring?: PracticePanelScoringBlock;
   /**
    * Length guidance (LG-C, practice-length.ts): where the row came from and the numbers the run was admitted with; absent
    * when the debate ran without a length row.
@@ -1253,6 +1259,13 @@ export async function runPracticeDebate(input: Readonly<{
         progress(`debate shape: what the run did could not be read (${codeOf(error)})`);
       }
     }
+    // Grouped panel scoring: read before the database goes. A reading that breaks costs only this block, never the report.
+    let panelScoring: PracticePanelScoringBlock | undefined;
+    try {
+      panelScoring = await readPracticePanelScoring(pool, job.runId, Number(settings.runner.REGISTER_VERSION), handOver.length > 0);
+    } catch (error) {
+      progress(`panel scoring: could not be read (${codeOf(error)})`);
+    }
     // Length guidance: the numbers the run was admitted with (its receipt's `length`), read before the database goes. A
     // reading that breaks costs only this block, never the report.
     let length: PracticeLengthBlock | undefined;
@@ -1347,6 +1360,7 @@ export async function runPracticeDebate(input: Readonly<{
       parallel: runner.callStats.summary(),
       ...(transcript === undefined ? {} : { transcript }),
       ...(shape === undefined ? {} : { shape }),
+      ...(panelScoring === undefined ? {} : { panelScoring }),
       ...(length === undefined ? {} : { length }),
       ...(language === undefined ? {} : { language }),
       ...(investigations === undefined ? {} : { investigations }),
@@ -1362,3 +1376,26 @@ export async function runPracticeDebate(input: Readonly<{
     await database?.stop();
   }
 }
+
+/** What `PracticeDebateResult.panelScoring` holds. */
+export type PracticePanelScoringBlock = Readonly<{
+  mode: "PER_ARGUMENT" | "PER_PATH";
+  paths: boolean;
+  groupedCalls: number;
+  singleCalls: number;
+}>;
+
+/**
+ * The debate's panel scoring as run: the mode its settings version names, whether it argued paths (a Start hand-over), and its
+ * answered panel calls by kind (a grouped call's key starts PANEL:path:).
+ */
+export async function readPracticePanelScoring(pool: Pick<Pool, "query">, runId: string, registerVersion: number, paths: boolean):
+  Promise<PracticePanelScoringBlock> {
+  const { mode } = await readPanelScoringPolicy(pool, registerVersion);
+  const counts = await pool.query<{ grouped: string; single: string }>(
+    `SELECT count(*) FILTER (WHERE call_site_key LIKE 'PANEL:path:%')::text AS grouped,
+            count(*) FILTER (WHERE call_site_key LIKE 'PANEL:%' AND call_site_key NOT LIKE 'PANEL:path:%')::text AS single
+       FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' AND outcome='OK'`, [runId]);
+  return Object.freeze({ mode, paths, groupedCalls: Number(counts.rows[0]?.grouped ?? 0), singleCalls: Number(counts.rows[0]?.single ?? 0) });
+}
+

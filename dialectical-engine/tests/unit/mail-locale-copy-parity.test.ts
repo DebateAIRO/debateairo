@@ -57,10 +57,10 @@ function blocks(section: string): Block[] {
 const kindsOf = (code: string): string[] => blocks(section13(code)).map((block) => block.kind);
 
 describe("S01 copy parity over the 35 catalogue codes (R-34, R-42, R-45)", () => {
-  it("the catalogue holds the 35 codes and en holds the 139 auth keys, 24 of them written in English first", () => {
+  it("the catalogue holds the 35 codes and en holds the 139 auth keys, none of them still awaiting translation", () => {
     expect(CODES).toHaveLength(35);
     expect(EN_AUTH_KEYS).toHaveLength(139);
-    expect(EN_AUTH_KEYS.filter(awaitsTranslation)).toHaveLength(24);
+    expect(EN_AUTH_KEYS.filter(awaitsTranslation)).toHaveLength(0);
   });
 
   // A key awaiting translation is in every catalogue, as the English sentence itself: a catalogue that translated one

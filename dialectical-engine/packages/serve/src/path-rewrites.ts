@@ -164,8 +164,10 @@ export function restsOnOf(opened: unknown): readonly string[] {
  * The rewrite's id while its turn is still writing: the runner's own, one per dig (apps/runner/src/path-rewrite.ts
  * `pathRewriteIdOf`), so a rewrite keeps one id from WRITING to its stored row. Pinned equal by the unit test.
  */
-export function pathRewriteIdOfDig(digRunId: string): string {
-  const hex = createHash("sha256").update(`debateai.path-rewrite.v1:${lower(digRunId)}`, "utf8").digest("hex");
+export function pathRewriteIdOfDig(digRunId: string, attempt = 1): string {
+  // 0197: one id per dig and attempt; attempt 1 keeps the id a dig always had.
+  const seed = attempt === 1 ? `debateai.path-rewrite.v1:${lower(digRunId)}` : `debateai.path-rewrite.v1:${lower(digRunId)}:attempt-${String(attempt)}`;
+  const hex = createHash("sha256").update(seed, "utf8").digest("hex");
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
@@ -321,6 +323,35 @@ export function latestWrittenReportOf(closings: readonly Readonly<{ report_versi
   return latest;
 }
 
+/* ----------------------------------------------------------------- a rewrite kept for a later try */
+
+/**
+ * 0197: the failures on our side a later try or attempt can get past, as the runner's (apps/runner/src/dig-retry.ts RETRIABLE_FAILURES,
+ * pinned equal by tests/unit/private-dig-retry-line.test.ts), and how long and how many attempts a FAILED rewrite still waits for another.
+ */
+export const REWRITE_RETRIABLE_FAILURES: ReadonlySet<string> = new Set(["INPUT_UNREAD", "PARENT_UNREAD", "DIG_UNREAD", "DIG_PATHS_UNREAD", "ROLE_UNAVAILABLE",
+  "UNEXPECTED_ERROR", "CHECK_UNAVAILABLE", "TRANSPORT_DEATH", "WRITE_REJECTED"]);
+export const REWRITE_RETRY_LINE = Object.freeze({ attemptsMost: 3, lookBackMs: 14 * 24 * 60 * 60_000, writingLongMs: 30 * 60_000 });
+
+/**
+ * What a private dig's unfinished rewrite tells the person (0197): a turn still writing after a later attempt opened, or for longer than
+ * a rewrite takes, is DELAYED; a FAILED one is DELAYED while another attempt is opened, or may still be (fewer than three, within 14 days,
+ * a failure a try can get past), and NOT_FINISHED once none can come. Undefined: writing as usual, or an entry read before 0197.
+ */
+export function retryOf(entry: PathRewriteEntry, now: number = Date.now()): "DELAYED" | "NOT_FINISHED" | undefined {
+  if (entry.attempt === undefined) return undefined;
+  if (entry.state === "WRITING") {
+    const taken = Date.parse(entry.taken_at);
+    return entry.attempt > 1 || (Number.isFinite(taken) && now - taken >= REWRITE_RETRY_LINE.writingLongMs) ? "DELAYED" : undefined;
+  }
+  if (entry.state !== "FAILED") return undefined;
+  if (entry.attempt_open === true) return "DELAYED";
+  const code = /^PATH_REWRITE_([A-Z_]+)$/u.exec(entry.failure_code ?? "")?.[1];
+  const failed = Date.parse(entry.recorded_at ?? "");
+  return entry.attempt < REWRITE_RETRY_LINE.attemptsMost && code !== undefined && REWRITE_RETRIABLE_FAILURES.has(code)
+    && Number.isFinite(failed) && now - failed < REWRITE_RETRY_LINE.lookBackMs ? "DELAYED" : "NOT_FINISHED";
+}
+
 /* ----------------------------------------------------------------- one path's rewrites */
 
 type BaseText = Readonly<{ line: string; summary: string | null }>;
@@ -332,15 +363,16 @@ type BaseText = Readonly<{ line: string; summary: string | null }>;
 function rewriteOf(turn: RewriteTurn, level: number | null, base: BaseText | undefined, trustSources?: PathTrustSources): PathRewrite | null {
   const entry = turn.entry;
   const digFinishedAt = isoOf(entry.taken_at);
-  const rewriteId = entry.rewrite_id ?? pathRewriteIdOfDig(entry.run_id);
+  const rewriteId = entry.rewrite_id ?? pathRewriteIdOfDig(entry.run_id, entry.attempt ?? 1);
+  const retry = retryOf(entry);
   if (level === null || digFinishedAt === null) return null;
   const common = { rewrite_id: rewriteId, dig_run_id: entry.run_id, dig_level: level, dig_finished_at: digFinishedAt,
     ...(turn.climbed === undefined ? {} : { cause: "CHILD_PATH" as const }) };
   let shaped: unknown;
   if (entry.state === "WRITING") {
-    shaped = { ...common, state: "WRITING" };
+    shaped = { ...common, state: "WRITING", ...(retry === "DELAYED" ? { retry } : {}) };
   } else if (entry.state === "FAILED") {
-    shaped = { ...common, state: "FAILED", failed_at: isoOf(entry.recorded_at) };
+    shaped = { ...common, state: "FAILED", failed_at: isoOf(entry.recorded_at), ...(retry === undefined ? {} : { retry }) };
   } else {
     const stored = storedText(turn.opened);
     // The fate is code's (Q-D3): 0134's clear column; a sealed text that names another one is not served.

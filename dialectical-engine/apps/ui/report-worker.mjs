@@ -21,14 +21,39 @@ import { parentPort } from "node:worker_threads";
 process.env.TSX_DISABLE_CACHE = "1";
 
 const TSCONFIG = fileURLToPath(new URL("./tsconfig.scripts.json", import.meta.url));
-const renderer = import("tsx/esm/api").then(({ tsImport }) =>
-  tsImport("./lib/report/renderReport.ts", { parentURL: import.meta.url, tsconfig: TSCONFIG }));
+const tsx = import("tsx/esm/api");
+const load = (path) => tsx.then(({ tsImport }) => tsImport(path, { parentURL: import.meta.url, tsconfig: TSCONFIG }));
+const renderer = load("./lib/report/renderReport.ts");
 // A renderer that cannot load ends this thread (in a worker, process.exit stops only the thread); the client then
 // fails the waiting downloads and starts a fresh worker for the next one.
 renderer.catch(() => process.exit(1));
 
+/**
+ * The report by email (kind "mail-investigation"): the API's mail sweep runs this same file in a worker of its own, so the
+ * mailed PDF is made by lib/report/mailReportPdf.ts with the download's own code. Its reply is the PDF's bytes and file name,
+ * or `unsupported` for a language the report cannot print; nothing of the report or an error leaves otherwise.
+ */
+async function mailReport(id, input) {
+  try {
+    const result = await (await load("./lib/report/mailReportPdf.ts")).makeMailReportPdf({ ...input, now: new Date(input.now) });
+    if (result.kind === "UNSUPPORTED") {
+      parentPort.postMessage({ id, ok: true, unsupported: true });
+      return;
+    }
+    const bytes = new Uint8Array(result.bytes.byteLength);
+    bytes.set(result.bytes);
+    parentPort.postMessage({ id, ok: true, bytes, filename: result.filename }, [bytes.buffer]);
+  } catch {
+    parentPort.postMessage({ id, ok: false });
+  }
+}
+
 parentPort.on("message", async (message) => {
   const id = message?.id;
+  if (message?.kind === "mail-investigation") {
+    await mailReport(id, message.input);
+    return;
+  }
   let report;
   try {
     report = await renderer;

@@ -27,6 +27,17 @@ function conditionsOf(paragraph: MailParagraph): FlatCondition[] {
   return [own, ...(otherwise === null || typeof otherwise === "string" ? [] : conditionsOf(otherwise))];
 }
 
+/**
+ * The sentences an attachment's `missing` side may show: one key, or (why the file is not there) a param condition's sentences,
+ * with the conditions themselves.
+ */
+type AttachmentParagraph = Extract<MailParagraph, { ifAttached: unknown }>;
+function missingOf(paragraph: AttachmentParagraph): Readonly<{ keys: string[]; conditions: FlatCondition[] }> {
+  if (typeof paragraph.missing === "string") return { keys: [paragraph.missing], conditions: [] };
+  const conditions = conditionsOf(paragraph.missing);
+  return { keys: conditions.flatMap((condition) => [condition.then, ...(condition.otherwise === null ? [] : [condition.otherwise])]), conditions };
+}
+
 describe("P17 mail catalogues", () => {
   it("names exactly the interface's 35 locales, one directory each", () => {
     expect([...MAIL_LOCALES].sort()).toEqual(LOCALES.map(({ code }) => code).sort());
@@ -57,7 +68,11 @@ describe("P17 mail catalogues", () => {
       for (const paragraph of template.paragraphs) {
         if (typeof paragraph === "string") keys.push(paragraph);
         else if ("block" in paragraph) used.add(paragraph.block);
-        else if ("ifAttached" in paragraph) keys.push(paragraph.attached, paragraph.missing);
+        else if ("ifAttached" in paragraph) {
+          const missing = missingOf(paragraph);
+          keys.push(paragraph.attached, ...missing.keys);
+          for (const condition of missing.conditions) used.add(condition.ifParam);
+        }
         else {
           for (const condition of conditionsOf(paragraph)) {
             used.add(condition.ifParam);
@@ -80,8 +95,10 @@ describe("P17 mail catalogues", () => {
       for (const paragraph of template.paragraphs) {
         if (typeof paragraph === "string" || !("ifAttached" in paragraph)) continue;
         // Both sentences need the same params, so an email reads whole whichever one the attachments pick.
-        expect(placeholders(english[paragraph.attached]!).filter((name) => !reserved.has(name)).sort(), `${id} ${paragraph.attached}`)
-          .toEqual(placeholders(english[paragraph.missing]!).filter((name) => !reserved.has(name)).sort());
+        for (const key of missingOf(paragraph).keys) {
+          expect(placeholders(english[paragraph.attached]!).filter((name) => !reserved.has(name)).sort(), `${id} ${paragraph.attached}`)
+            .toEqual(placeholders(english[key]!).filter((name) => !reserved.has(name)).sort());
+        }
       }
     }
   });
@@ -105,9 +122,12 @@ describe("P17 mail catalogues", () => {
         }
         if ("block" in paragraph) continue;
         if ("ifAttached" in paragraph) {
-          for (const key of [paragraph.attached, paragraph.missing]) {
+          const missing = missingOf(paragraph);
+          for (const key of [paragraph.attached, ...missing.keys]) {
             for (const name of placeholders(english[key]!)) expect(optional.has(name), `${id} ${key} reads {${name}}`).toBe(false);
           }
+          // Why the file is missing is told by flags alone.
+          for (const condition of missing.conditions) expect(condition.test === "true" && declared[condition.ifParam] === "flag", `${id}: ${condition.ifParam}`).toBe(true);
           continue;
         }
         for (const condition of conditionsOf(paragraph)) {

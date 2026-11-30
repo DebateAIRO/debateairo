@@ -72,6 +72,9 @@ export type V4ReportStripProps = Readonly<{
   waitLine?: string | null;
   onWrite: () => void;
   onNotYet: () => void;
+  /** The report by email: whether "Email me the report as a PDF when it's ready" is ticked (unticked as the strip opens). */
+  emailReport: boolean;
+  onEmailReport: (on: boolean) => void;
   catalog: MessageCatalog;
 }>;
 
@@ -130,6 +133,14 @@ export function V4ReportStrip(props: V4ReportStripProps) {
       {props.publicLine ? (
         <p id={`${id}-public`} className="sm t2 m4RepStripLine m4RepStripPublic" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
       ) : null}
+      {/* The report by email: a real check box (hidden, with the design's drawn box), read before Write it. While the press is on
+          its way it keeps its focus and its state, as Write it and Not yet do. */}
+      <label className={`chk${props.emailReport ? " on" : ""} m4RepStripLine m4RepStripEmail`} data-report-email="">
+        <input type="checkbox" className="sr" checked={props.emailReport} aria-disabled={props.busy ? "true" : undefined}
+          onChange={(event) => { if (!props.busy) props.onEmailReport(event.target.checked); }} />
+        <span className="chkBox" aria-hidden="true"><I.tick /></span>
+        <span className="sm t2">{t(catalog, "v4.reportStrip.emailMe")}</span>
+      </label>
       <div className="row g8 m4RepStripActions">
         {/* ACCESS-6: both stay focusable while the press is on its way (up to a dig's Undo window), so Esc still reaches the
             strip and focus is never lost; a press meanwhile does nothing. */}
@@ -173,6 +184,11 @@ export type ReportStart = Readonly<{
   /** report-f16's rule (focus goes to the new status): the waiting card takes focus once, after the report was asked for. */
   focusCard: boolean;
   cardFocused: () => void;
+  /** The report by email: the strip's box, unticked each time the strip opens. */
+  emailReport: boolean;
+  setEmailReport: (on: boolean) => void;
+  /** This visit's last press asked for the report by email and the server kept the wish: the waiting card says so. */
+  emailed: boolean;
 }>;
 
 /** The press of "Write my report" on the map: the strip's place, Write it and Not yet. */
@@ -194,6 +210,12 @@ export function useReportStart(input: Readonly<{
   const [note, setNote] = useState<ReportPressNote | null>(null);
   const [focusCard, setFocusCard] = useState(false);
   const [back, setBack] = useState<Readonly<{ at: ReportStripPlace; serial: number }> | null>(null);
+  const [emailReport, setEmailReport] = useState(false);
+  const [emailed, setEmailed] = useState(false);
+  const emailWanted = useRef(false);
+  useEffect(() => {
+    emailWanted.current = emailReport;
+  });
   const flight = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -233,8 +255,9 @@ export function useReportStart(input: Readonly<{
       await waitForDigs(root);
       if (!alive.current) return;
       watch.notePress();
-      const result = await writeReport(root);
+      const result = await writeReport(root, undefined, { emailReport: emailWanted.current });
       if (!alive.current) return;
+      setEmailed(result.kind === "WRITING" && result.emailed);
       if (result.kind === "WAITS_FOR_RESET") {
         // Task 56c (public-f25): refused before anything started, since the room changed after the page read it. The strip says when
         // the report can start, never "We couldn't confirm" and never Try again; the room and the versions are read again, so the
@@ -280,6 +303,7 @@ export function useReportStart(input: Readonly<{
       return;
     }
     setNote(null);
+    setEmailReport(false);
     setAt(place);
   }, [send]);
 
@@ -306,7 +330,10 @@ export function useReportStart(input: Readonly<{
     },
     notYet,
     focusCard,
-    cardFocused
+    cardFocused,
+    emailReport,
+    setEmailReport,
+    emailed
   };
 }
 
@@ -406,6 +433,8 @@ export type V4ReportWaitProps = Readonly<{
   checkedAt: number | null;
   reconnecting: boolean;
   onTryNow: () => void;
+  /** The report by email: the press asked for it and the server kept the wish, so the card says it will be emailed too. */
+  emailed?: boolean;
   /** Focus moves here once, after this page asked for the report (`onFocused` says it is done). */
   focusPending?: boolean;
   onFocused?: () => void;
@@ -485,6 +514,7 @@ export function V4ReportWait(props: V4ReportWaitProps) {
             </button>
           </div>
         ) : null}
+        {rests && props.emailed === true ? <p className="sm t2 m4DebReportWaitLine" data-report-emailed="">{t(catalog, "v4.reportWait.emailed")}</p> : null}
         {rests ? <p className="sm mut m4DebReportWaitLine" data-dig-rest="">{t(catalog, "v4.reportWait.digsRest")}</p> : null}
       </V4WaitCard>
     </section>

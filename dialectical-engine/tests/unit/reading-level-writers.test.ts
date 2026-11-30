@@ -154,7 +154,7 @@ describe("the seals carry every contract the code sends", () => {
     expect(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT).toBe([
       SYNTHESIZER_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_PROMPT_CONTRACT, SYNTHESIZER_READER_PROMPT_CONTRACT,
       SYNTHESIZER_LENGTH_READER_PROMPT_CONTRACT
-    ].map(promptContractFingerprintText).join("\n---\n"));
+    ].map((contract) => promptContractFingerprintText(contract)).join("\n---\n"));
     expect(codePromptContractHashes().composer).toBe(sha256(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT));
   });
 
@@ -162,7 +162,7 @@ describe("the seals carry every contract the code sends", () => {
     expect(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT).toBe([
       EVALUATOR_PROMPT_CONTRACT, EVALUATOR_LENGTH_PROMPT_CONTRACT, EVALUATOR_READER_PROMPT_CONTRACT,
       EVALUATOR_LENGTH_READER_PROMPT_CONTRACT
-    ].map(promptContractFingerprintText).join("\n---\n"));
+    ].map((contract) => promptContractFingerprintText(contract)).join("\n---\n"));
     expect(codePromptContractHashes().conformance).toBe(sha256(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT));
   });
 });

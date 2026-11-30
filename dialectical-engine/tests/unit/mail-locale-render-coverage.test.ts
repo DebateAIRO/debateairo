@@ -13,7 +13,7 @@ import { awaitsTranslation } from "../support/mailKeysAwaitingTranslation.js";
  * S01 render level (SPEC-v4 R-28 and B8, D-79; Appendix B A-2). Every R-25 mail is rendered by its own renderer
  * (account-mail-template.mjs, password-reset-mail.ts, email-mfa-mail.ts) for each of the 35 catalogue codes, and is
  * read the way a reader sees it: the subject, the plain body and the HTML text with its tags and entities removed.
- * Per code other than en, no English member of the 115 auth.* copy keys may appear in the output. A member is an
+ * Per code other than en, no English member of the 139 auth.* copy keys may appear in the output. A member is an
  * English value with its placeholders, URLs, addresses, digit tokens and R-29 tokens cut out; each run of two words
  * or more that remains is one member, so a sentence split by a placeholder is still caught by the words on either side.
  * Per code (en included), no placeholder is left unfilled, and the recipient and the new address appear wherever the
@@ -184,9 +184,9 @@ function renderAll(code: string): Rendered[] {
 }
 
 describe("S01 render level: every R-25 mail in every catalogue code (R-28, B8, D-79)", () => {
-  it("the catalogue holds the 35 codes and en holds the 115 auth keys", () => {
+  it("the catalogue holds the 35 codes and en holds the 139 auth keys", () => {
     expect(CODES).toHaveLength(35);
-    expect(AUTH_KEYS).toHaveLength(115);
+    expect(AUTH_KEYS).toHaveLength(139);
   });
 
   it("the English member runs are read from the auth keys (the list is not typed in)", () => {

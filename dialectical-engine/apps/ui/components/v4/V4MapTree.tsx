@@ -16,7 +16,7 @@ import {
   type DigOutcome,
   type DigResult
 } from "@/lib/v4/mapLooks";
-import { findOpenQuestion, isFinishedRewrite, openQuestionsOf } from "@/lib/v4/mapModel";
+import { findOpenQuestion, isFinishedRewrite, openQuestionsOf, rewriteDelayed } from "@/lib/v4/mapModel";
 import { digPauseCardLine, pauseOfDig } from "@/lib/v4/monthPause";
 import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
@@ -405,6 +405,8 @@ export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string):
     return locale === undefined && !pause.canContinue ? t(catalog, "v4.rewrite.digCard.PAUSED") : digPauseCardLine(pause, catalog, locale ?? "en");
   }
   const rewrite = dig.rewrite ?? null;
+  // 0197: a rewrite kept for a later try is late, not lost.
+  if (rewriteDelayed(rewrite)) return t(catalog, "v4.rewrite.digCard.DELAYED");
   if (rewrite !== null && rewrite.state === "WRITING") return t(catalog, "v4.rewrite.digCard.REWRITING");
   if (rewrite !== null && rewrite.state === "FAILED") return t(catalog, "v4.rewrite.digCard.REWRITE_FAILED");
   const outcome = digOutcome(dig);
@@ -1258,7 +1260,8 @@ export function V4MapTree(props: MapPiecesProps) {
                 onClick={(event) => props.onSelect("root", viaKeyboard(event))}
               >
                 <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
-                {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} />}
+                {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
+                {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null} />}
                 {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                 <LevelWords level={1} catalog={catalog} />
               </button>

@@ -261,6 +261,8 @@ export type PracticeNextRegisterChoices = Readonly<{
    * base's own row is carried unchanged, R19).
    */
   lineUp?: PreviewLineUp;
+  /** `--register-panel-scoring` with `--register-next`: the plan's `--panel-scoring`, as the mode the row writes. Absent: the base's row carried. */
+  panelScoring?: "PER_PATH" | "PER_ARGUMENT";
 }>;
 
 export type PracticeRegisterImportReceipt = Readonly<{
@@ -314,6 +316,8 @@ export async function parsePracticeNextRegisterInputs(flags: Readonly<{
   engineVersion?: EngineVersionPolicy | null | undefined;
   /** `--line-up`'s line-up, already checked by practice-settings.ts; it goes into the next version and chooses no kit. */
   lineUp?: PreviewLineUp | null | undefined;
+  /** `--register-panel-scoring`: per-path or per-argument, as the plan's `--panel-scoring` takes it. */
+  panelScoring?: string | undefined;
 }>, load: () => Promise<NativeOperatorChecks> = async () => await import(NATIVE_OPERATOR_MODULE) as NativeOperatorChecks):
   Promise<Readonly<{ kit: "v2" | "v3"; hostedBilling: PreviewHostedBillingChoice | null; choices: PracticeNextRegisterChoices }>> {
   const invalid = (flag: string): never => { throw new PracticeRegisterError("PRACTICE_REGISTER_NEXT_INPUT_INVALID", flag); };
@@ -324,6 +328,7 @@ export async function parsePracticeNextRegisterInputs(flags: Readonly<{
   }
   if (flags.deepseekEnabledOnGate !== undefined && flags.checker !== "deepseek") invalid("--deepseek-enabled-on-gate");
   if (flags.roleRotation !== undefined && flags.roleRotation !== "on" && flags.roleRotation !== "off") invalid("--role-rotation");
+  if (flags.panelScoring !== undefined && flags.panelScoring !== "per-path" && flags.panelScoring !== "per-argument") invalid("--register-panel-scoring");
   const needsOperator = flags.hostedBilling !== undefined || flags.callConcurrency !== undefined;
   const operator = needsOperator ? await load() : null;
   let hostedBilling: PreviewHostedBillingChoice | null = null;
@@ -344,7 +349,8 @@ export async function parsePracticeNextRegisterInputs(flags: Readonly<{
     ...(flags.debateShape === undefined || flags.debateShape === null ? {} : { debateShape: flags.debateShape }),
     ...(flags.lengthGuidance === undefined || flags.lengthGuidance === null ? {} : { lengthGuidance: flags.lengthGuidance }),
     ...(flags.engineVersion === undefined || flags.engineVersion === null ? {} : { engineVersion: flags.engineVersion }),
-    ...(flags.lineUp === undefined || flags.lineUp === null ? {} : { lineUp: flags.lineUp })
+    ...(flags.lineUp === undefined || flags.lineUp === null ? {} : { lineUp: flags.lineUp }),
+    ...(flags.panelScoring === undefined ? {} : { panelScoring: flags.panelScoring === "per-path" ? "PER_PATH" as const : "PER_ARGUMENT" as const })
   });
   return Object.freeze({ kit: hostedBilling === null ? "v2" as const : "v3" as const, hostedBilling, choices });
 }
@@ -418,7 +424,7 @@ export async function composePracticeNextRegisterVersion(
   // (addition D23) its line-up row, as the plan's `--line-up` would be.
   const sourceRows = await buildPreviewSourceRowsV2(bootstrap ?? await loadBootstrapRegister(), runtime, checker, roleRotation,
     choices.callConcurrency ?? null, choices.debateShape ?? null, null, choices.lengthGuidance ?? null, choices.engineVersion ?? null,
-    choices.lineUp ?? null);
+    choices.lineUp ?? null, null, choices.panelScoring ?? null);
   const baseSnapshotSha256 = computeRegisterSnapshotSha256(baseRows);
   const snapshot = composePreviewSnapshotV2({
     sourceRows, baseRows, baseRegisterVersion: base.register_version, baseSnapshotSha256
@@ -477,7 +483,7 @@ export async function composePracticeHostedNextRegisterVersion(
   // (addition D23) its line-up row, as the plan's `--line-up` would be.
   const sourceRows = await buildPreviewSourceRowsV3(bootstrap ?? await loadBootstrapRegister(), runtime, hostedBilling, checker, roleRotation,
     choices.callConcurrency ?? null, choices.debateShape ?? null, null, choices.lengthGuidance ?? null, choices.engineVersion ?? null,
-    choices.lineUp ?? null);
+    choices.lineUp ?? null, null, choices.panelScoring ?? null);
   const baseSnapshotSha256 = computeRegisterSnapshotSha256(baseRows);
   const snapshot = composePreviewSnapshotV3({
     sourceRows, baseRows, baseRegisterVersion: base.register_version, baseSnapshotSha256

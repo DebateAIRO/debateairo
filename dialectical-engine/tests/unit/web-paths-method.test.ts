@@ -1,13 +1,13 @@
 // tests/unit/web-paths-method.test.ts
 // V4 start step, Task 48 (spec 2026-11-03 §4.3, as amended 4 Nov, read-d3): web search per path. On a path debate each chosen
-// path has its own planner (the approved dig planner, web.plan-dig.v3, word for word), all at once, at WEB:plan:<n>; each path
+// path has its own planner (the dig planner, web.plan-dig.v4, word for word), all at once, at WEB:plan:<n>; each path
 // searches under its own path_ref b<n> and keeps its own pack; every leg reads every path's pack, each labelled by its path's
 // title. The planner reads the question with the person's stored lines it does not already say, the answers counted as said
 // (the page writes them into the line as sentences), so none reaches it twice. Scripted vendors behind the real gateway;
 // made-up figures and pages.
 import { describe, expect, it } from "vitest";
 import { questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
-import { WEB_DIG_PLANNER_V3_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_V4_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
@@ -35,7 +35,7 @@ const modeOf = (count: number, overrides: Partial<WebStepPathsMode> = {}): WebSt
 
 const frameOf = (body: string) => readPromptFrame({ messages: (JSON.parse(body) as { messages: PromptPacket["messages"] }).messages });
 const fieldOf = (body: string, name: string): string | undefined => frameOf(body).fields.find((entry) => entry.name === name)?.content;
-const plannersOf = (bodies: readonly string[]) => bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_V3_CONTRACT_ID);
+const plannersOf = (bodies: readonly string[]) => bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_V4_CONTRACT_ID);
 const chosenIn = (packet: PromptPacket): string => readPromptFrame(packet).fields.find((entry) => entry.name === "chosen")?.content ?? "";
 /** The path's title, the chosen words' second line. */
 const titleIn = (packet: PromptPacket): string => chosenIn(packet).split("\n")[1] ?? "";
@@ -66,7 +66,7 @@ function perplexity() {
 }
 
 describe("Task 48: one planner per path, the approved dig planner, all at once", () => {
-  it("five paths: five web.plan-dig.v3 calls at WEB:plan:1..5, each reading the question with the place once and the answer once", async () => {
+  it("five paths: five web.plan-dig.v4 calls at WEB:plan:1..5, each reading the question with the place once and the answer once", async () => {
     const ais = team({ haiku: { planner: englishPlans } });
     const search = perplexity();
     const result = await runWebStep(stepInput({ members: membersOf(ais.all), search: search.port, prepare: memoryStore().prepare,
@@ -280,7 +280,7 @@ describe("Task 48: every leg reads every path's pack, labelled by its path's tit
     expect(sections.map((section) => [section.for, section.chosen])).toEqual([["path_question", "T1"], ["path_question", "T2"]]);
     const guide: LengthGuide = { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord };
     const frame = readPromptFrame(framedJudgePromptForTest(leg, Q, "English", "resolved", null, guide).packet);
-    expect(frame.contractId).toBe("judge.path-root.resolved.sources.v1");
+    expect(frame.contractId).toBe("judge.path-root.resolved.sources.v2");
     expect(frame.fields.find((field) => field.name === "sources")?.content).toBe((leg as { sources: string }).sources);
     expect(legWithWebSources(root, null, { own: "b1" })).toBe(root);
   });

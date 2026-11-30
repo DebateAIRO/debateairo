@@ -377,7 +377,9 @@ describe("argumentLanguageDirective", () => {
 
   it("protects every machine-consumed value class while localizing prose", () => {
     expect(argumentLanguageDirective("Romanian")).toBe(
-      "Write every natural-language field in Romanian, the language of the question, even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, and served_number_refs) in English exactly as specified; never translate an identifier or literal."
+      "Write every natural-language field in Romanian, the language of the question, even where the material quotes another language. Keep JSON keys, enum tokens, JSON literals (null, true, false), and identifier-shaped values (including claim_type, basis, outcome, fatalFlags[].type, segment_id, node_refs, and served_number_refs) in English exactly as specified; never translate an identifier or literal. "
+      + "Where a text speaks to the person who asked, use the familiar form of \u201Cyou\u201D that their language uses between people who know "
+      + "each other (in Romanian, \u201Ctu\u201D), and keep that one form."
     );
   });
 });

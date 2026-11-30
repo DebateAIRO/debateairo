@@ -33,6 +33,10 @@ export const RAW_SECTIONS = [
   "saved_questions",
   // The public debates the person upvoted (0194, identity.read_data_export_public_debate_upvotes): the debate and the time only.
   "public_debate_upvotes",
+  // The later attempts of the person's own digs' last step (0196, identity.read_data_export_dig_attempts): no staff member, release or model.
+  "dig_attempts",
+  // The person's wishes to get a report by email (0198, identity.read_data_export_report_mail_wishes): the debate, the version, when and how it ended.
+  "report_mail_wishes",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
 export type RawExportRows = Readonly<Record<RawSection, unknown>>;
@@ -161,6 +165,10 @@ export const KEEP_COLUMNS = {
   saved_questions: ["saved_question_id", "content_ciphertext", "created_at", "updated_at"],
   // 0194's reader, per upvote. The archive names the debate by its public reference; nothing about the account is kept.
   public_debate_upvotes: ["publication_ref", "created_at"],
+  // 0196's reader, per attempt. "opened_by" is a word (SITE or STAFF); an attempt still running has no end and no outcome.
+  dig_attempts: ["dig_run_id", "step", "attempt", "opened_by", "opened_at", "ended_at", "outcome"],
+  // 0198's reader, per wish. No address and no report text are kept with a wish.
+  report_mail_wishes: ["run_id", "public", "report_version", "requested_at", "outcome", "settled_at"],
 } as const;
 
 type RawRow = Record<string, unknown>;
@@ -628,6 +636,13 @@ export async function collectSnapshot(input: {
         questions_not_started: await collectQuestionsNotStarted(raw, claim, decrypt),
         // 0194: the public debates the person upvoted, oldest first as the reader gives them; named as reports_you_made names a debate.
         debates_you_upvoted: simple("public_debate_upvotes").map(({ publication_ref, created_at }) => ({ debate_reference: string(publication_ref), upvoted_at: created_at })),
+        // 0196: each later attempt of a public dig's last step, oldest first as the reader gives them; the dig named as debate_visits names a debate.
+        dig_attempts: simple("dig_attempts").map(({ dig_run_id, step, attempt, opened_by, opened_at, ended_at, outcome }) => ({
+          dig_reference: string(dig_run_id), step, attempt, opened_by, opened_at, ended_at, outcome
+        })),
+        // 0198: each report the person asked to get by email, oldest first: the debate, the version, when, and how it ended (null: waiting).
+        reports_by_email: simple("report_mail_wishes").map(({ run_id, public: onPage, report_version, requested_at, outcome, settled_at }) => ({
+          debate_reference: string(run_id), public_report: onPage === true, report_version, asked_at: requested_at, outcome, settled_at })),
       },
       security: {
         mfa_factors: simple("mfa_factors"), passkeys: simple("passkey_credentials"),

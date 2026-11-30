@@ -6,7 +6,7 @@ import { purposeLinesMaterial } from "@debateai/contract";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, type PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, pathRewriteReplyIssues, type PathRewriteDraft } from "@debateai/story";
+import { PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, pathRewriteReplyIssues, type PathRewriteDraft } from "@debateai/story";
 import {
   PATH_REWRITE_BODY_MAX_BYTES, PATH_REWRITE_BODY_OTHER_MEMBERS_BYTES, PATH_REWRITE_INPUT_OVER_LIMIT, buildPathRewriteMaterial,
   pathRewriteBodyBytes, pathRewriteBodyFits, pathRewriteDigPathsOf, pathRewriteGuard, type PathRewriteDigPath,
@@ -31,7 +31,7 @@ describe("W3-5 the rewrite's material", () => {
     const one = built(buildPathRewriteMaterial(input()));
     const two = built(buildPathRewriteMaterial(input()));
     expect(JSON.stringify(two.material.writer)).toBe(JSON.stringify(one.material.writer));
-    const packet = (fields: typeof one.material.writer) => buildFramedPrompt({ contract: PATH_REWRITE_WRITER_V2_PROMPT_CONTRACT, material: fields }).packet;
+    const packet = (fields: typeof one.material.writer) => buildFramedPrompt({ contract: PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, material: fields }).packet;
     expect(canonicalPromptFingerprint(packet(two.material.writer).messages)).toBe(canonicalPromptFingerprint(packet(one.material.writer).messages));
     expect([...fieldsOf(one).keys()]).toEqual(["question", "place", "purpose", "path", "picks", "dig_paths", "reader"]);
     expect(one.ladderStep).toBe(1);
@@ -53,7 +53,8 @@ describe("W3-5 the rewrite's material", () => {
       ["D1", 1, "No: winter ridership falls by half."], ["D2", 2, "Yes: winter crowds fill both piers."]]);
     expect(digPaths[0]!.points).toEqual([{ ref: "P3", text: "Winter queues are short.", on: "D1", side: "for" },
       { ref: "P4", text: "The bridge takes winter traffic.", on: "D1", side: "for", disputed: true }]);
-    expect(material.material.index).toEqual({ pointRefs: new Set(["P1", "P2", "P3", "P4", "P5"]), digPathRefs: ["D1", "D2"], personWords: true, ordinaryRefWords: new Set() });
+    expect(material.material.index).toEqual({ pointRefs: new Set(["P1", "P2", "P3", "P4", "P5"]), digPathRefs: ["D1", "D2"], personWords: true, ordinaryRefWords: new Set(),
+      questionLine: "Should Harbour Town build a second ferry pier?" });
     expect(material.digPathRefs.get("D1")).toBe(DIG_NODES.no);
     expect(material.pointIds.get("P4")).toBe(DIG_NODES.bridge);
   });

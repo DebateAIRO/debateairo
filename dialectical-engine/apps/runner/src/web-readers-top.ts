@@ -14,6 +14,8 @@
  * - records each page's grades by reader and their spread;
  * - keeps the readers' "still worth looking into" lines as suggestion material (W4-3, kind "needs more web");
  * - when a reader fails, marks the page as read by fewer AIs. The debate goes on;
+ * - names the top pages both readers graded 0 (`offSubject`), which the web step leaves out of the pack: reader 1 alone
+ *   chose them, and two other companies found nothing in them for this question;
  * - when a reader's reply is cut off at its output room (Task 91j D, owner 9 Nov, after the paid Plus test lost two so),
  *   keeps the whole page entries it wrote before the cut (`cutReplyWholeEntries`, each entry in the answer form), with no
  *   extra call: the start estimate reserves one call per top reader per pack. Its leads, written after the pages, are lost.
@@ -130,6 +132,11 @@ export type WebTopReadersResult = Readonly<{
   /** Extracts readers 2 and 3 copied that the checker did not find on the page (the practice report counts them). */
   droppedExtracts: Readonly<Record<WebTopReader, number>>;
   leads: readonly WebTopLead[];
+  /**
+   * The top pages both readers 2 and 3 read and graded 0, in pick order: off the question or of no help, whatever reader 1
+   * said. The web step leaves them out of the pack. A page only one of them graded (the other failed) is kept.
+   */
+  offSubject: readonly string[];
 }>;
 
 /** Thinking low (owner, 2026-10-30): the step the call sites belong to, and the level the line-up's table gives it. */
@@ -387,6 +394,7 @@ export async function runWebTopReaders(input: Readonly<{
     extracts: Object.freeze(extracts.map((entry) => Object.freeze({ pageId: entry.pageId, quote: entry.quote,
       foundBy: Object.freeze(entry.foundBy) }))),
     droppedExtracts: Object.freeze(dropped),
-    leads: Object.freeze(leads.map((lead) => Object.freeze({ text: lead.text, from: Object.freeze(lead.from) })))
+    leads: Object.freeze(leads.map((lead) => Object.freeze({ text: lead.text, from: Object.freeze(lead.from) }))),
+    offSubject: Object.freeze(pages.filter((page) => page.grades[READER_TWO] === 0 && page.grades[READER_THREE] === 0).map((page) => page.pageId))
   });
 }
