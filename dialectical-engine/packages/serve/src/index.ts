@@ -115,7 +115,9 @@ export * from "./path-rewrites.js";
 // How many AI calls a debate's paths made, and what for (counts only).
 export * from "./run-calls.js";
 export * from "./run-call-rows.js";
+export * from "./run-totals.js";
 import { readRunCalls } from "./run-calls.js";
+import { readRunTotals } from "./run-totals.js";
 // V4 start step, Task 57: a path debate's paths and each path's progress, read from the stored paths, roots, outcomes and marks.
 export * from "./branches.js";
 
@@ -3590,14 +3592,23 @@ export class ServeRepository {
     });
   }
 
-  /** How many AI calls the reader's own debate made, and what for (./run-calls.ts); null for another's debate or none. */
+  /**
+   * How many AI calls the reader's own debate made, and what for (./run-calls.ts), with the totals of it and the digs below
+   * it (./run-totals.ts); null for another's debate or none. Totals that cannot be read are left out, with one content-free
+   * journal line: the per-path counts still answer.
+   */
   async readRunCallsProjection(runId: string, ownership: RunOwnershipInput): Promise<RunCalls | null> {
     const access = normalizeRunOwnership(ownership);
     const owner = await this.pool.query<{ run_id: string }>(
       `SELECT run.run_id::text AS run_id FROM core.run AS run WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$2,$3) LIMIT 1`,
       [runId, access.ownerRef, access.legacyAskerId]
     );
-    return owner.rows[0] === undefined ? null : readRunCalls(this.pool, runId);
+    if (owner.rows[0] === undefined) return null;
+    const [calls, totals] = await Promise.all([readRunCalls(this.pool, runId), readRunTotals(this.pool, runId).catch((error: unknown) => {
+      console.error(JSON.stringify({ event: "serve.run_totals_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+      return null;
+    })]);
+    return totals === null ? calls : { ...calls, totals };
   }
 
   async readExecutionLedgerDigest(answerId: string, ownership: RunOwnershipInput): Promise<ExecutionLedgerDigest | null> {

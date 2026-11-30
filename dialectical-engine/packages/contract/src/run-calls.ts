@@ -44,14 +44,40 @@ const PathsSchema = z.array(RunCallsPathSchema).max(RUN_CALLS_LIMITS.pathsMax).s
   }
 });
 
-/** GET /v1/runs/{id}/calls: the owner's read of one debate's or dig's calls. */
+/**
+ * What went into a debate and the digs made on it, as one line: how many different AI makers (companies) took part, how
+ * many AI calls they made (every try, a retry included), how many web searches were sent, how many different pages were
+ * read, and how many digs are counted in. Counts only: never which makers, nor an amount, a price, a model or a token.
+ */
+export const RUN_TOTALS_LIMITS = Object.freeze({ aisMax: 100, countMax: 10_000_000, digsMax: 10_000 });
+
+const total = z.number().int().min(0).max(RUN_TOTALS_LIMITS.countMax);
+
+export const RunTotalsSchema = z.object({
+  ais: z.number().int().min(0).max(RUN_TOTALS_LIMITS.aisMax),
+  calls: total,
+  searches: total,
+  pages: total,
+  digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax)
+}).strict();
+export type RunTotals = z.infer<typeof RunTotalsSchema>;
+
+/**
+ * GET /v1/runs/{id}/calls: the owner's read of one debate's or dig's calls. `totals` counts the run read and every dig
+ * below it: for a first debate, the debate and all its digs; for a dig, the dig and the digs made on it. Last and
+ * optional, so an answer from before it still parses, and a read that could not count them leaves them out.
+ */
 export const RunCallsSchema = z.object({
   run_ref: z.uuid(),
   paths: PathsSchema,
-  whole: CallCountsSchema
+  whole: CallCountsSchema,
+  totals: RunTotalsSchema.optional()
 }).strict();
 export type RunCalls = z.infer<typeof RunCallsSchema>;
 
-/** What a shared debate carries: each path's calls, counted when the owner published it. */
-export const PublicRunCallsSchema = z.object({ paths: PathsSchema }).strict();
+/**
+ * What a shared debate carries: each path's calls and the debate's totals (its digs included), counted when the owner
+ * published it. `totals` is last and optional: a copy published before it still parses, and shows no totals line.
+ */
+export const PublicRunCallsSchema = z.object({ paths: PathsSchema, totals: RunTotalsSchema.optional() }).strict();
 export type PublicRunCalls = z.infer<typeof PublicRunCallsSchema>;
