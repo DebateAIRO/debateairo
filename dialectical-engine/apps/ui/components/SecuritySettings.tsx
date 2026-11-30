@@ -402,7 +402,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         <PhoneProfileCard catalog={catalog} authCatalog={authCatalog} client={client} resume={phoneResume} onUpdated={phoneUpdated}/>
         {returnToQuestion ? <div className="row"><a className="btn" href="/new">{t(authCatalog, 'auth.continue')}</a></div> : null}
         <Sec id="protect" title={t(authCatalog, 'auth.enroll.securityTitle')} icon="shield" kind={need !== 'none' ? 'ask' : 'tell'} cls={lit ? 'crest lit' : undefined} headingFocusable>
-            {need !== 'none' ? <div className="note ask" data-lockout-reminder><I.warn /><div><p className="t2">{need === 'codes' ? t(catalog, emailCodes === 'on' ? 'settings.security.lockoutReminderPasskeyEmail' : 'settings.security.lockoutReminderPasskey') : t(catalog, 'settings.security.lockoutReminder')}</p></div></div> : null}
+            {need !== 'none' ? <div className="note ask" data-lockout-reminder><I.warn /><div><p className="t2">{need !== 'codes' ? t(catalog, 'settings.security.lockoutReminder') : emailCodes === 'on' ? t(catalog, 'settings.security.lockoutReminderPasskeyEmail') : t(catalog, 'settings.security.lockoutReminderPasskey')}</p></div></div> : null}
             <div className="stack g12">
                 {methods && methods.methods.length > 0 ? <ul className="rows">{methods.methods.map(method => <li key={method.factor_id}><div className="st-meth st-row">
                     <StTile icon={method.type === 'passkey' ? 'key' : 'phone'} size="sm"/>
