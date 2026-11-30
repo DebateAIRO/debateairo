@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Coinníonn sé an nasc easpórtála a seoladh ar ríomhphost sa chluaisín seo chun síniú isteach agus triail eile a dhéanamh.",
   "legal.cookies.exportLinkOutcome.purpose": "Cuimhníonn sé cén teachtaireacht faoin nasc íoslódála atá le taispeáint sa chluaisín seo.",
   "legal.cookies.exportPending.life": "Go ndúnfar an cluaisín, go síneofar amach, go n-osclófar nasc nua, go n-éireoidh leis an gcéad íoslódáil nó go bhfaighfear toradh naisc neamhbhailí nó cuntais mhícheart",
-  "legal.cookies.exportLinkOutcome.life": "Go ndúnfar an cluaisín, go síneofar amach nó go n-osclófar nasc nua"
+  "legal.cookies.exportLinkOutcome.life": "Go ndúnfar an cluaisín, go síneofar amach nó go n-osclófar nasc nua",
+  "legal.contact.lead": "Léann duine gach ríomhphost, agus freagraímid i Rómáinis agus i mBéarla.",
+  "legal.contact.ways": "Bealaí chun teagmháil a dhéanamh linn",
+  "legal.contact.email": "Seol ríomhphost chugainn",
+  "legal.contact.emailMore": "Scríobh ríomhphost",
+  "legal.contact.call": "Cuir glao orainn",
+  "legal.contact.callFor": "Nuair is fearr leat labhairt faoi.",
+  "legal.contact.callMore": "Glaoigh",
+  "legal.contact.assistant": "Cuir ceist ar an gcúntóir",
+  "legal.contact.assistantWhere": "Ar an leathanach Cabhair",
+  "legal.contact.assistantFor": "Freagraíonn ár gcúntóir IS ó na leathanaigh chabhrach agus luann sé a fhoinse.",
+  "legal.contact.assistantMore": "Oscail Cabhair",
+  "legal.contact.boxes": "Scríobh chuig an seoladh ceart",
+  "legal.contact.authorities": "Údaráis phoiblí",
+  "legal.contact.company": "An chuideachta",
+  "legal.contact.legalNotice": "Léigh an fógra dlíthiúil"
 }

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Conserva in questa scheda il link di esportazione ricevuto via email per accedere e riprovare.",
   "legal.cookies.exportLinkOutcome.purpose": "Ricorda quale messaggio sul link di download mostrare in questa scheda.",
   "legal.cookies.exportPending.life": "Fino alla chiusura della scheda, alla disconnessione, a un nuovo link, al primo download riuscito o a un esito di link non valido o account errato",
-  "legal.cookies.exportLinkOutcome.life": "Fino alla chiusura della scheda, alla disconnessione o a un nuovo link"
+  "legal.cookies.exportLinkOutcome.life": "Fino alla chiusura della scheda, alla disconnessione o a un nuovo link",
+  "legal.contact.lead": "Ogni email è letta da una persona e rispondiamo in rumeno e in inglese.",
+  "legal.contact.ways": "Modi per contattarci",
+  "legal.contact.email": "Scrivici",
+  "legal.contact.emailMore": "Scrivi un’email",
+  "legal.contact.call": "Chiamaci",
+  "legal.contact.callFor": "Quando preferisci parlarne a voce.",
+  "legal.contact.callMore": "Chiama",
+  "legal.contact.assistant": "Chiedi all’assistente",
+  "legal.contact.assistantWhere": "Nella pagina Aiuto",
+  "legal.contact.assistantFor": "Il nostro assistente IA risponde in base alle pagine di aiuto e cita la fonte.",
+  "legal.contact.assistantMore": "Apri Aiuto",
+  "legal.contact.boxes": "Scrivi all’indirizzo giusto",
+  "legal.contact.authorities": "Autorità pubbliche",
+  "legal.contact.company": "La società",
+  "legal.contact.legalNotice": "Leggi i dati societari"
 }

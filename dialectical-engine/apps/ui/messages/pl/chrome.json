@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Dostawcy modeli",
   "chrome.legal.health": "Prywatność danych dotyczących zdrowia (USA)",
   "chrome.footer.label": "Stopka witryny",
-  "chrome.footer.office": "Siedziba: {office}",
-  "chrome.footer.codes": "CUI {cui} · Nr w rejestrze handlowym: {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-mail:",
   "chrome.footer.product": "Produkt",
   "chrome.footer.home": "Strona główna",
   "chrome.footer.cookiePreferences": "Przechowywane pliki cookie",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Łącznie",
   "v4.header.quotaDetails": "Wykorzystanie Twojej puli według okresów",
   "chrome.lightOrDarkToDark": "Jasny lub ciemny: przełącz na ciemny",
-  "chrome.lightOrDarkToLight": "Jasny lub ciemny: przełącz na jasny"
+  "chrome.lightOrDarkToLight": "Jasny lub ciemny: przełącz na jasny",
+  "chrome.footer.contact": "Kontakt"
 }

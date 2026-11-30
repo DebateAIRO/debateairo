@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Διατηρεί τον σύνδεσμο εξαγωγής από το email σε αυτή την καρτέλα για σύνδεση και νέα προσπάθεια.",
   "legal.cookies.exportLinkOutcome.purpose": "Θυμάται ποιο μήνυμα για τον σύνδεσμο λήψης θα εμφανιστεί σε αυτή την καρτέλα.",
   "legal.cookies.exportPending.life": "Έως το κλείσιμο της καρτέλας, την αποσύνδεση, έναν νέο σύνδεσμο, την πρώτη επιτυχή λήψη ή αποτέλεσμα μη έγκυρου συνδέσμου ή λάθος λογαριασμού",
-  "legal.cookies.exportLinkOutcome.life": "Έως το κλείσιμο της καρτέλας, την αποσύνδεση ή έναν νέο σύνδεσμο"
+  "legal.cookies.exportLinkOutcome.life": "Έως το κλείσιμο της καρτέλας, την αποσύνδεση ή έναν νέο σύνδεσμο",
+  "legal.contact.lead": "Κάθε email το διαβάζει άνθρωπος και απαντάμε στα ρουμανικά και στα αγγλικά.",
+  "legal.contact.ways": "Τρόποι επικοινωνίας",
+  "legal.contact.email": "Στείλτε μας email",
+  "legal.contact.emailMore": "Γράψτε ένα email",
+  "legal.contact.call": "Τηλεφωνήστε μας",
+  "legal.contact.callFor": "Όταν προτιμάτε να το συζητήσουμε.",
+  "legal.contact.callMore": "Καλέστε",
+  "legal.contact.assistant": "Ρωτήστε τον βοηθό",
+  "legal.contact.assistantWhere": "Στη σελίδα Βοήθεια",
+  "legal.contact.assistantFor": "Ο βοηθός ΤΝ μας απαντά με βάση τις σελίδες βοήθειας και αναφέρει την πηγή του.",
+  "legal.contact.assistantMore": "Ανοίξτε τη Βοήθεια",
+  "legal.contact.boxes": "Γράψτε στη σωστή διεύθυνση",
+  "legal.contact.authorities": "Δημόσιες αρχές",
+  "legal.contact.company": "Η εταιρεία",
+  "legal.contact.legalNotice": "Διαβάστε τις νομικές πληροφορίες"
 }

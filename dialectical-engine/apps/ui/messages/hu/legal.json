@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Ezen a lapon megőrzi az e-mailben kapott exporthivatkozást a bejelentkezéshez és az újrapróbálkozáshoz.",
   "legal.cookies.exportLinkOutcome.purpose": "Megjegyzi, melyik letöltési hivatkozással kapcsolatos üzenetet kell megjeleníteni ezen a lapon.",
   "legal.cookies.exportPending.life": "A lap bezárásáig, kijelentkezésig, új hivatkozásig, az első sikeres letöltésig vagy érvénytelen hivatkozásra vagy téves fiókra vonatkozó eredményig",
-  "legal.cookies.exportLinkOutcome.life": "A lap bezárásáig, kijelentkezésig vagy új hivatkozásig"
+  "legal.cookies.exportLinkOutcome.life": "A lap bezárásáig, kijelentkezésig vagy új hivatkozásig",
+  "legal.contact.lead": "Minden e-mailt ember olvas el, és románul vagy angolul válaszolunk.",
+  "legal.contact.ways": "Elérhetőségeink",
+  "legal.contact.email": "Írjon nekünk",
+  "legal.contact.emailMore": "E-mail írása",
+  "legal.contact.call": "Hívjon minket",
+  "legal.contact.callFor": "Ha inkább szóban beszélné meg.",
+  "legal.contact.callMore": "Hívás",
+  "legal.contact.assistant": "Kérdezze az asszisztenst",
+  "legal.contact.assistantWhere": "A Súgó oldalon",
+  "legal.contact.assistantFor": "MI-asszisztensünk a súgóoldalak alapján válaszol, és megjelöli a forrását.",
+  "legal.contact.assistantMore": "Súgó megnyitása",
+  "legal.contact.boxes": "Írjon a megfelelő címre",
+  "legal.contact.authorities": "Közhatóságok",
+  "legal.contact.company": "A cég",
+  "legal.contact.legalNotice": "Olvassa el az impresszumot"
 }

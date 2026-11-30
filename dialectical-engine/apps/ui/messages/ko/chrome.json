@@ -54,10 +54,6 @@
   "chrome.legal.providers": "모델 제공업체",
   "chrome.legal.health": "미국 건강 데이터 개인정보 보호",
   "chrome.footer.label": "사이트 바닥글",
-  "chrome.footer.office": "본점 소재지: {office}",
-  "chrome.footer.codes": "CUI {cui} · 상업등기번호 {register}",
-  "chrome.footer.phone": "전화:",
-  "chrome.footer.email": "이메일:",
   "chrome.footer.product": "제품",
   "chrome.footer.home": "홈",
   "chrome.footer.cookiePreferences": "저장하는 쿠키",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "전체",
   "v4.header.quotaDetails": "기간별 할당량 사용량",
   "chrome.lightOrDarkToDark": "라이트 또는 다크: 다크로 전환",
-  "chrome.lightOrDarkToLight": "라이트 또는 다크: 라이트로 전환"
+  "chrome.lightOrDarkToLight": "라이트 또는 다크: 라이트로 전환",
+  "chrome.footer.contact": "연락처"
 }

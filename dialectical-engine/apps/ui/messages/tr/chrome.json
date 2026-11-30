@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Model sağlayıcıları",
   "chrome.legal.health": "ABD sağlık verileri gizliliği",
   "chrome.footer.label": "Site alt bilgisi",
-  "chrome.footer.office": "Kayıtlı merkez: {office}",
-  "chrome.footer.codes": "CUI {cui} · Ticaret sicil no. {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-posta:",
   "chrome.footer.product": "Ürün",
   "chrome.footer.home": "Ana sayfa",
   "chrome.footer.cookiePreferences": "Sakladığımız çerezler",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Toplam",
   "v4.header.quotaDetails": "Döneme göre kullandığınız kota",
   "chrome.lightOrDarkToDark": "Açık veya koyu: koyuya geç",
-  "chrome.lightOrDarkToLight": "Açık veya koyu: açığa geç"
+  "chrome.lightOrDarkToLight": "Açık veya koyu: açığa geç",
+  "chrome.footer.contact": "İletişim"
 }

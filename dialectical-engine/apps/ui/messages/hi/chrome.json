@@ -54,10 +54,6 @@
   "chrome.legal.providers": "मॉडल प्रदाता",
   "chrome.legal.health": "अमेरिकी स्वास्थ्य डेटा गोपनीयता",
   "chrome.footer.label": "साइट का पादलेख",
-  "chrome.footer.office": "Registered office: {office}",
-  "chrome.footer.codes": "CUI {cui} · व्यापार रजिस्टर संख्या {register}",
-  "chrome.footer.phone": "Phone:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "उत्पाद",
   "chrome.footer.home": "मुख्य पृष्ठ",
   "chrome.footer.cookiePreferences": "हमारे द्वारा संग्रहीत कुकी",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "कुल मिलाकर",
   "v4.header.quotaDetails": "अवधि के अनुसार आपका इस्तेमाल हुआ कोटा",
   "chrome.lightOrDarkToDark": "हल्का या गहरा: गहरे पर जाएँ",
-  "chrome.lightOrDarkToLight": "हल्का या गहरा: हल्के पर जाएँ"
+  "chrome.lightOrDarkToLight": "हल्का या गहरा: हल्के पर जाएँ",
+  "chrome.footer.contact": "संपर्क"
 }

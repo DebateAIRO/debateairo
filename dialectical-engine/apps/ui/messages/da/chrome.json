@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Modeludbydere",
   "chrome.legal.health": "Helbredsoplysninger i USA",
   "chrome.footer.label": "Sidefod",
-  "chrome.footer.office": "Registered office: {office}",
-  "chrome.footer.codes": "CUI {cui} · Handelsregisternr. {register}",
-  "chrome.footer.phone": "Phone:",
-  "chrome.footer.email": "Email:",
   "chrome.footer.product": "Produkt",
   "chrome.footer.home": "Forside",
   "chrome.footer.cookiePreferences": "Cookies, vi gemmer",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "I alt",
   "v4.header.quotaDetails": "Din brugte kvote, pr. periode",
   "chrome.lightOrDarkToDark": "Lys eller mørk: skift til mørk",
-  "chrome.lightOrDarkToLight": "Lys eller mørk: skift til lys"
+  "chrome.lightOrDarkToLight": "Lys eller mørk: skift til lys",
+  "chrome.footer.contact": "Kontakt"
 }

@@ -36,6 +36,7 @@ import "./design/screens/30-auth.css";
 import "./design/screens/40-settings.css";
 import "./design/screens/45-plans.css";
 import "./design/screens/50-legal.css";
+import "./design/screens/52-contact.css";
 import "./design/screens/60-staff.css";
 import "./design/screens/70-consent.css";
 import "./design/screens/95-help-widget.css";

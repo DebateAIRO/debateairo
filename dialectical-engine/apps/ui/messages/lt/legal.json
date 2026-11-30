@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Šiame skirtuke saugo el. paštu atsiųstą eksporto nuorodą prisijungimui ir pakartotiniam bandymui.",
   "legal.cookies.exportLinkOutcome.purpose": "Prisimena, kurį atsisiuntimo nuorodos pranešimą rodyti šiame skirtuke.",
   "legal.cookies.exportPending.life": "Iki skirtuko uždarymo, atsijungimo, naujos nuorodos, pirmo sėkmingo atsisiuntimo arba netinkamos nuorodos ar kitos paskyros rezultato",
-  "legal.cookies.exportLinkOutcome.life": "Iki skirtuko uždarymo, atsijungimo arba naujos nuorodos"
+  "legal.cookies.exportLinkOutcome.life": "Iki skirtuko uždarymo, atsijungimo arba naujos nuorodos",
+  "legal.contact.lead": "Kiekvieną el. laišką skaito žmogus, o atsakome rumunų ir anglų kalbomis.",
+  "legal.contact.ways": "Būdai susisiekti su mumis",
+  "legal.contact.email": "Parašykite mums",
+  "legal.contact.emailMore": "Rašyti el. laišką",
+  "legal.contact.call": "Paskambinkite mums",
+  "legal.contact.callFor": "Kai norite viską aptarti pokalbiu.",
+  "legal.contact.callMore": "Skambinti",
+  "legal.contact.assistant": "Paklauskite asistento",
+  "legal.contact.assistantWhere": "Puslapyje „Pagalba“",
+  "legal.contact.assistantFor": "Mūsų DI asistentas atsako remdamasis pagalbos puslapiais ir nurodo šaltinį.",
+  "legal.contact.assistantMore": "Atidaryti puslapį „Pagalba“",
+  "legal.contact.boxes": "Rašykite tinkamu adresu",
+  "legal.contact.authorities": "Valdžios institucijos",
+  "legal.contact.company": "Įmonė",
+  "legal.contact.legalNotice": "Skaityti rekvizitus"
 }

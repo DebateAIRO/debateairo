@@ -60,6 +60,7 @@ export function AuthScreen({ head, lang, say, focusTitle = false, children }: Re
         </section>
         <div className="authFoot">
           <span>{`© ${new Date().getFullYear()} ${COMPANY.legalName}`}</span>
+          <a href="/contact">{t(catalog, "chrome.footer.contact")}</a>
           <a href="/legal">{t(catalog, "chrome.legalPages")}</a>
           <ReportProblemLink />
         </div>

@@ -54,10 +54,6 @@
   "chrome.legal.providers": "Mudelipakkujad",
   "chrome.legal.health": "USA terviseandmete privaatsus",
   "chrome.footer.label": "Saidi jalus",
-  "chrome.footer.office": "Registrijärgne asukoht: {office}",
-  "chrome.footer.codes": "CUI {cui} · Äriregistri nr {register}",
-  "chrome.footer.phone": "Telefon:",
-  "chrome.footer.email": "E-post:",
   "chrome.footer.product": "Toode",
   "chrome.footer.home": "Avaleht",
   "chrome.footer.cookiePreferences": "Küpsised, mida salvestame",
@@ -117,5 +113,6 @@
   "v4.header.bar.PERSON_GRANT": "Kokku",
   "v4.header.quotaDetails": "Teie kasutatud kvoot perioodide kaupa",
   "chrome.lightOrDarkToDark": "Hele või tume: lülitage tumedale",
-  "chrome.lightOrDarkToLight": "Hele või tume: lülitage heledale"
+  "chrome.lightOrDarkToLight": "Hele või tume: lülitage heledale",
+  "chrome.footer.contact": "Kontakt"
 }

@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "Menyimpan tautan ekspor dari email di tab ini untuk masuk dan mencoba lagi.",
   "legal.cookies.exportLinkOutcome.purpose": "Mengingat pesan tautan unduhan yang perlu ditampilkan di tab ini.",
   "legal.cookies.exportPending.life": "Hingga tab ditutup, keluar, tautan baru dibuka, unduhan pertama berhasil, atau muncul hasil tautan tidak valid atau akun yang salah",
-  "legal.cookies.exportLinkOutcome.life": "Hingga tab ditutup, keluar, atau tautan baru dibuka"
+  "legal.cookies.exportLinkOutcome.life": "Hingga tab ditutup, keluar, atau tautan baru dibuka",
+  "legal.contact.lead": "Setiap email dibaca oleh manusia, dan kami menjawab dalam bahasa Rumania dan bahasa Inggris.",
+  "legal.contact.ways": "Cara menghubungi kami",
+  "legal.contact.email": "Kirim email kepada kami",
+  "legal.contact.emailMore": "Tulis email",
+  "legal.contact.call": "Telepon kami",
+  "legal.contact.callFor": "Jika Anda lebih suka membicarakannya langsung.",
+  "legal.contact.callMore": "Telepon",
+  "legal.contact.assistant": "Tanya asisten",
+  "legal.contact.assistantWhere": "Di halaman Bantuan",
+  "legal.contact.assistantFor": "Asisten AI kami menjawab berdasarkan halaman bantuan dan menyebutkan sumbernya.",
+  "legal.contact.assistantMore": "Buka Bantuan",
+  "legal.contact.boxes": "Tulis ke alamat yang tepat",
+  "legal.contact.authorities": "Otoritas publik",
+  "legal.contact.company": "Perusahaan",
+  "legal.contact.legalNotice": "Baca informasi hukum"
 }

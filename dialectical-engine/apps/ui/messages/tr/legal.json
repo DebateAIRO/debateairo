@@ -200,5 +200,20 @@
   "legal.cookies.exportPending.purpose": "E-postayla gelen dışa aktarma bağlantısını oturum açma ve yeniden deneme için bu sekmede tutar.",
   "legal.cookies.exportLinkOutcome.purpose": "Bu sekmede hangi indirme bağlantısı iletisinin gösterileceğini hatırlar.",
   "legal.cookies.exportPending.life": "Sekme kapanana, oturum kapatılana, yeni bağlantı açılana, ilk başarılı indirme yapılana veya geçersiz bağlantı ya da yanlış hesap sonucu alınana kadar",
-  "legal.cookies.exportLinkOutcome.life": "Sekme kapanana, oturum kapatılana veya yeni bağlantı açılana kadar"
+  "legal.cookies.exportLinkOutcome.life": "Sekme kapanana, oturum kapatılana veya yeni bağlantı açılana kadar",
+  "legal.contact.lead": "Her e-postayı bir kişi okur ve Romence ile İngilizce yanıt veririz.",
+  "legal.contact.ways": "Bize ulaşmanın yolları",
+  "legal.contact.email": "Bize e-posta gönderin",
+  "legal.contact.emailMore": "E-posta yazın",
+  "legal.contact.call": "Bizi arayın",
+  "legal.contact.callFor": "Konuşarak halletmeyi tercih ettiğinizde.",
+  "legal.contact.callMore": "Arayın",
+  "legal.contact.assistant": "Asistana sorun",
+  "legal.contact.assistantWhere": "Yardım sayfasında",
+  "legal.contact.assistantFor": "Yapay zekâ asistanımız yardım sayfalarına dayanarak yanıt verir ve kaynağını belirtir.",
+  "legal.contact.assistantMore": "Yardım sayfasını açın",
+  "legal.contact.boxes": "Doğru adrese yazın",
+  "legal.contact.authorities": "Kamu makamları",
+  "legal.contact.company": "Şirket",
+  "legal.contact.legalNotice": "Yasal bilgileri okuyun"
 }

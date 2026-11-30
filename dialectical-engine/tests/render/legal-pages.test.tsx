@@ -776,7 +776,7 @@ describe("the US consumer health data page", () => {
 describe("the footers (15a full, 15b one line)", () => {
   // The redesign (build/app/kit.js footLine, fullFoot): both footers reach the seven legal pages through one "Legal" link to
   // /legal, the first of them, whose own menu lists all seven ("lists the seven pages" above).
-  it("the one-line footer carries the legal pages' link, cookie preferences, the report link and ANPC's SAL badge", () => {
+  it("the one-line footer carries the Contact and legal pages' links, cookie preferences, the report link and ANPC's SAL badge", () => {
     const requests: Array<HTMLElement | null> = [];
     const unsubscribe = subscribeToPreferenceRequests((opener) => requests.push(opener));
     try {
@@ -785,7 +785,7 @@ describe("the footers (15a full, 15b one line)", () => {
       expect(footer).not.toBeNull();
       const links = [...(footer?.querySelectorAll("a") ?? [])];
       expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
-        .toEqual([LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
+        .toEqual(["/contact", LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
       expect(LEGAL_PAGES[0]!.href).toBe("/legal");
       // While the site is in Beta: one "Report a problem" link, before cookie preferences.
       expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
@@ -796,50 +796,57 @@ describe("the footers (15a full, 15b one line)", () => {
       expect(requests).toEqual([button]);
       expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
       expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe(chromeEnglish["chrome.legalPages"]);
+      expect(footer?.querySelector("a[href='/contact']")?.textContent).toBe(chromeEnglish["chrome.footer.contact"]);
     } finally {
       unsubscribe();
     }
   });
 
-  it("the full footer adds the company block and product links, and no language or theme switch", () => {
+  it("the full footer holds its product links, with no wordmark, no closing line and no language or theme switch", () => {
     sessionStorage.setItem("debateai.support.offered.v1", "true");
     const view = render(<SiteFooter variant="full" />);
     const footer = view.querySelector("footer.siteFooterFull");
-    expect(footer?.textContent).toContain("privacy@dezbatere.ro");
-    expect(footer?.querySelector("a[href='mailto:privacy@dezbatere.ro']")).not.toBeNull();
     const hrefs = [...(footer?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));
-    expect(hrefs).toEqual(expect.arrayContaining(["/", "/help", "/legal"]));
-    // The design's PRODUCT column (kit.fullFoot): Help, Pricing (while billing is on), Report a problem; no Settings.
+    expect(hrefs).toEqual(expect.arrayContaining(["/help", "/contact", "/legal"]));
+    // Owner, 29 Nov 2026: the wordmark left the footer (the top bar carries the name); its home link went with it.
+    expect(hrefs).not.toContain("/");
+    expect(footer?.querySelector(".fWord")).toBeNull();
+    expect(footer?.textContent).not.toContain("Dialectical Engine");
+    // The design's PRODUCT column (kit.fullFoot): Help, Contact, Pricing (while billing is on), Report a problem; no Settings.
     expect(hrefs).not.toContain("/settings");
     const product = [...(footer?.querySelector(".fNav > .fList")?.children ?? [])].map((item) => item.textContent);
-    expect(product).toEqual([chromeEnglish["chrome.help"], chromeEnglish["chrome.beta.report"]]);
+    expect(product).toEqual([chromeEnglish["chrome.help"], chromeEnglish["chrome.footer.contact"], chromeEnglish["chrome.beta.report"]]);
+    // Owner, 29 Nov 2026: the landing page's closing line left the footer too, and its catalogue line with it.
+    expect(footer?.querySelector(".fBrand, .fSay")).toBeNull();
+    expect(footer?.textContent).not.toContain("Good questions deserve more than one answer.");
+    expect(chromeEnglish).not.toHaveProperty(["chrome.footer.say"]);
     // Owner, 28 Nov 2026: the language and the theme are the sticky top bar's at every width; no footer holds them.
     expect(footer?.querySelector(".languageSwitcher")).toBeNull();
     expect(footer?.querySelector("[data-mode-toggle]")).toBeNull();
   });
 
-  it("the full footer's company block states the seller's facts from COMPANY, as /legal does, and no other town", () => {
+  // Owner, 29 Nov 2026: the company's facts left the footer for /contact (contact-page.test.tsx), which both footers list.
+  it("the full footer holds no company block: the seller's facts are on /contact, and no other town", () => {
     const view = render(<SiteFooter variant="full" />);
-    const company = view.querySelector("footer.siteFooterFull address.fCo");
-    const text = company?.textContent ?? "";
-    expect(text).toContain(COMPANY.legalName);
-    expect(text).toContain(`Registered office: ${COMPANY.registeredOffice}`);
-    // The design's pair of codes: two parts of the catalogue's one line, side by side (kit.fullFoot .fPair).
-    expect(texts(company?.querySelector(".fPair")?.children ?? [])).toEqual([`CUI ${COMPANY.cui}`, `Trade Register no. ${COMPANY.tradeRegisterNo}`]);
-    expect(COMPANY.cui).toBe("45935221");
-    expect(COMPANY.tradeRegisterNo).toBe("J2022000426271");
-    expect(company?.querySelector('a[href="tel:+40748793490"]')?.textContent).toBe(COMPANY.phone);
-    expect(company?.querySelector('a[href="mailto:support@dezbatere.ro"]')?.textContent).toBe(COMPANY.emails.general);
-    expect(company?.querySelector('a[href="mailto:privacy@dezbatere.ro"]')?.textContent).toBe(COMPANY.emails.privacy);
+    const footer = view.querySelector("footer.siteFooterFull");
+    const text = footer?.textContent ?? "";
+    expect(footer?.querySelector("address, .fCo, a[href^='tel:'], a[href^='mailto:privacy']")).toBeNull();
+    for (const fact of [COMPANY.registeredOffice, COMPANY.cui, COMPANY.tradeRegisterNo, COMPANY.phone, COMPANY.emails.privacy]) {
+      expect(text, fact).not.toContain(fact);
+    }
+    // The copyright line still names the seller.
+    expect(text).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
     expect(text).not.toMatch(/Bucharest|București/u);
-    // The town line is gone from every catalogue: nothing draws it any more.
+    // The footer's own lines for the facts are gone from every catalogue, as the town line was before them.
     for (const locale of readdirSync(resolve("apps/ui/messages"))) {
       const chrome = JSON.parse(source(`apps/ui/messages/${locale}/chrome.json`)) as Record<string, string>;
-      expect(chrome["chrome.footer.location"], locale).toBeUndefined();
+      for (const key of ["chrome.footer.location", "chrome.footer.office", "chrome.footer.codes", "chrome.footer.phone", "chrome.footer.email", "chrome.footer.say"]) {
+        expect(chrome[key], `${locale} ${key}`).toBeUndefined();
+      }
     }
   });
 
-  it("on a phone the full footer shows everything: the company's facts, the PRODUCT and LEGAL columns, as 44px targets", () => {
+  it("keeps the footer very small, and on a phone shows everything: the badge, then the PRODUCT and LEGAL links as 44px targets", () => {
     const css = source("apps/ui/app/design/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
     // Every phone block (the design's 759px), each from its opening brace to the matching close.
     const phoneBlocks: string[] = [];
@@ -853,17 +860,20 @@ describe("the footers (15a full, 15b one line)", () => {
     }
     expect(phoneBlocks.length).toBeGreaterThan(0);
     for (const block of phoneBlocks) {
-      // Nothing of the footer's company block or columns is hidden there.
+      // Nothing of the footer's band or links is hidden there.
       for (const rule of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (/display:\s*none/.test(rule[2]!)) expect(rule[1], rule[1]).not.toMatch(/\.(?:foot|fTop|fBrand|fCo|fNav|fList|fTrust|fGroup|footLine|footMeta)\b/);
+        if (/display:\s*none/.test(rule[2]!)) expect(rule[1], rule[1]).not.toMatch(/\.(?:foot|fTop|fNav|fList|fTrust|fGroup|footLine|footMeta)\b/);
       }
     }
     const phone = phoneBlocks.join("\n");
-    // Two columns side by side; each link a 44px target: 11px above and below a 1.5 line of 16px text (46px).
-    expect(phone).toMatch(/\.fNav\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);/);
-    expect(phone).toMatch(/\.fList a,\.fLink\{display:inline-block;padding:11px 0\}/);
-    expect(css).toMatch(/\.foot\{[^}]*line-height:1\.5/);
-    expect(11 * 2 + 16 * 1.5).toBeGreaterThanOrEqual(44);
+    // Owner, 29 Nov 2026, "the footer should be very small": a short band (24px above, 20px below), the links 13px (set on
+    // the list, so the cookie button follows them), the copyright line 12px.
+    expect(css).toMatch(/\n\.foot\{[^}]*padding:24px 0 20px;/);
+    expect(css).toMatch(/\n\.fList\{[^}]*font-size:\.8125rem;line-height:1\.5\}/);
+    expect(css).toMatch(/\n\.footLine\{[^}]*font-size:\.75rem\}/);
+    // A phone stacks the badge over the links; each link stays a 44px target however small its words.
+    expect(phone).toMatch(/\.fTop\{flex-direction:column;/);
+    expect(phone).toMatch(/\.fList a,\.fLink\{display:inline-flex;align-items:center;min-height:44px\}/);
   });
 
   it("names the /legal link for what the page holds, and labels the privacy policy as the GDPR text, in English and Romanian", () => {
@@ -874,8 +884,6 @@ describe("the footers (15a full, 15b one line)", () => {
     expect(ro["chrome.legal.notice"]).toContain("contact");
     expect(chromeEnglish["chrome.legal.privacy"]).toBe("Privacy policy (GDPR)");
     expect(ro["chrome.legal.privacy"]).toBe("Politica de confidențialitate (GDPR)");
-    expect(ro["chrome.footer.office"]).toBe("Sediul social: {office}");
-    expect(ro["chrome.footer.codes"]).toBe("CUI {cui} · Nr. Reg. Com. {register}");
   });
 
   it("the layout renders the one-line footer on every page and CSS hides it under a full footer", () => {
