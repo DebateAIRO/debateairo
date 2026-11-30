@@ -410,6 +410,13 @@ export interface JudgeInput {
    * packs: Free, the web off, an old run): today's rule, any locator keeps it.
    */
   readonly debateExtractIds?: ReadonlySet<string>;
+  /**
+   * The debate's one fence source, on a debate whose arguing legs all read the same `sources` text (a path debate, a dig):
+   * a leg with sources is framed under it, so its sources block is the same bytes on every such call, and is sent first
+   * (`sharedFirstFieldName`), where a vendor's cache can serve it. Absent, or a leg without sources: a fresh fence and
+   * today's request, byte for byte.
+   */
+  readonly sharedSourcesFence?: (size: number) => Buffer;
   readonly providerRef: string;
   readonly contractHash: string;
   readonly bound: CallBound;
@@ -665,7 +672,7 @@ function judgeLegMaterial(
             ]
           : [{ name: "question_line", content: questionLine }];
   // W4-1: a leg's sources pack rides right before `length` (its variant's table says so); none, today's fields.
-  const sources = "sources" in leg && leg.sources !== undefined ? [{ name: "sources", content: leg.sources }] : [];
+  const sources = "sources" in leg && leg.sources !== undefined ? [{ name: SOURCES_FIELD_NAME, content: leg.sources }] : [];
   // V4 start step, Task 46: a path's root with the person's reading level is told its reader right after `length`
   // (withReaderField's rule: no level, no field).
   const reader = leg.kind === "path-root" && leg.readingLevel !== null ? [readerField(leg.readingLevel)] : [];
@@ -684,6 +691,9 @@ function judgeLegMaterial(
   return Object.freeze(withQuestionLanguageField(all, questionLanguage));
 }
 
+/** The material field an arguing leg's sources ride in. */
+const SOURCES_FIELD_NAME = "sources" as const;
+
 /**
  * THE ONE FRAMING OF A JUDGE LEG: `Judge.judge` sends exactly this, and the
  * boot check (below) prices exactly this. `claim` is the code classifier's
@@ -695,14 +705,26 @@ function framedJudgePrompt(
   argumentLanguageName: string | undefined,
   claim: "unknown" | "resolved",
   questionLanguage: QuestionLanguage | null = null,
-  length: LengthGuide | null = null
+  length: LengthGuide | null = null,
+  sharedFence: ((size: number) => Buffer) | null = null
 ): FramedPrompt {
   const spec = judgeLegFrameSpec(leg, claim, length !== null);
-  return buildFramedPrompt({
+  const input = {
     contract: promptContractInArgumentLanguage(spec.contract, argumentLanguageName, questionLanguage),
     material: judgeLegMaterial(leg, questionLine, spec.materialFields, questionLanguage, length)
-  });
+  };
+  if (sharedFence === null) return buildFramedPrompt(input);
+  try {
+    return buildFramedPrompt({ ...input, randomBytes: sharedFence });
+  } catch (error) {
+    // The one shared fence cannot be re-drawn: if this leg's own text happens to hold it, the leg takes a fresh one.
+    if (error instanceof TypedDomainError && error.code === "PROMPT_FENCE_UNAVAILABLE") return buildFramedPrompt(input);
+    throw error;
+  }
 }
+
+/** Whether a leg carries the `sources` field (the legs a shared fence and the shared-first form apply to). */
+const legReadsSources = (leg: JudgeLeg): boolean => "sources" in leg && leg.sources !== undefined;
 
 /** W4-1: the sources review sends exactly its closed table (REVIEW_SOURCES_MATERIAL_FIELDS); today's review is unchecked, as before. */
 function reviewMaterialChecked<T extends Readonly<{ name: string }>>(fields: readonly T[], declared: readonly string[] | null): readonly T[] {
@@ -984,13 +1006,15 @@ export class Judge {
      */
     const classificationLine = input.questionLine;
     const codeClaim = classifyClaimText(classificationLine);
+    const sharedSources = input.sharedSourcesFence !== undefined && legReadsSources(input.leg);
     const framed = framedJudgePrompt(
       input.leg,
       input.questionLine,
       input.argumentLanguageName,
       codeClaim.claimType === "unknown" ? "unknown" : "resolved",
       input.questionLanguage ?? null,
-      input.length ?? null
+      input.length ?? null,
+      sharedSources ? input.sharedSourcesFence! : null
     );
     const packet = framed.packet;
     // All-steps format robustness (2026-10-12): the tolerant reading, remembered so the accepted reply is read again
@@ -1026,6 +1050,7 @@ export class Judge {
         providerRef: input.providerRef,
         packet,
         ...(input.length === undefined ? {} : { guidedWords: input.length.words }),
+        ...(sharedSources ? { sharedFirstFieldName: SOURCES_FIELD_NAME } : {}),
         buildRepairPacket: (rejected) => buildContentRepairPacket(framed, rejected),
         classifyContent: reading.classifyContent
       });

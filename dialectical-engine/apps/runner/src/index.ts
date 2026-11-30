@@ -145,6 +145,7 @@ import {
   type ContentClassification,
   type ModelJsonRepair,
   type ModelReplyFacts,
+  sharedFenceRandomBytes,
   type OpenAICompatibleGatewayOptions,
   type PromptPacket,
   type ProviderCallRequest,
@@ -8138,9 +8139,18 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 53: a path debate's root i argues path b<i+1>, the ref its web step keyed its pack by.
     const webPathOfRoot = (rootIndex: number | null): string | null => webPacks === null || rootIndex === null ? null
       : pathsRunPaths?.[rootIndex]?.pathId ?? shapeMapPositions?.[rootIndex]?.answerId ?? null;
-    /** The locator check's list, on a debate with packs (`Judge.judge`'s `debateExtractIds`); nothing otherwise. */
-    const webLocatorInput = (): Readonly<{ debateExtractIds?: ReadonlySet<string> }> =>
-      webPacks === null ? {} : { debateExtractIds: webPacks.extractIds };
+    /**
+     * One fence for this run's arguing legs that read sources, so the sources block they share is the same bytes on every
+     * call and a vendor's cache can serve it (`Judge.judge`'s `sharedSourcesFence`). Drawn once per run in this process and
+     * never stored: a run claimed again draws another, which costs one cache write and nothing else.
+     */
+    const sharedSourcesFence = sharedFenceRandomBytes(cryptoRandomBytes(32));
+    /**
+     * The locator check's list, on a debate with packs (`Judge.judge`'s `debateExtractIds`), and the shared fence when its
+     * legs read the same packs; nothing otherwise.
+     */
+    const webLocatorInput = (): Readonly<{ debateExtractIds?: ReadonlySet<string>; sharedSourcesFence?: (size: number) => Buffer }> =>
+      webPacks === null ? {} : { debateExtractIds: webPacks.extractIds, ...(webPacks.sharedByLegs ? { sharedSourcesFence } : {}) };
     if (settings.webSearch !== undefined && settings.engine != null && engine.engine === 2 && shapeMapArgued
       && shapeMapPositions !== null && debateShapeMap !== null && debateShapeMap.choice !== null) {
       const claimOf = new Map(debateShapeMap.keyPoints.map((keyPoint) => [keyPoint.keyPointId, keyPoint] as const));
