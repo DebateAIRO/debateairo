@@ -65,6 +65,7 @@ import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "../../app
 import { continuedRunWake, runHandoverOf } from "../../apps/api/src/month-pause.js";
 import { createProviderDiscoveryResolver, parseDeclaredProviderTargets } from "../../apps/api/src/provider-discovery.js";
 import { freeSweepCursor, sweepFreePublications, sweepPublicPage } from "../../apps/api/src/public-tree.js";
+import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import type { PublicationContentCheck, PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "../../apps/api/src/purpose-lines.js";
@@ -494,7 +495,12 @@ export async function startR22World(options: R22WorldOptions = {}) {
     await sweepInvestigationClosings(investigationClose);
     await sweepPublicTree({ ...pathRewrite.publicTree, reports: publicReports, staleMs: 0 });
     await sweepPublicPage({ pool: apiPool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck, reportContentCheck: contentCheck,
-      withPublicationKey: (ref, use) => publications.withPublicationKey(ref, use) });
+      withPublicationKey: (ref, use) => publications.withPublicationKey(ref, use),
+      // As main.ts: each page copy keeps its dig's counts and the published debate's, read on this sweep's own login.
+      pageCounts: async ({ publicationRef, digRunId }) => {
+        const publication = await publications.readPublicationRun(publicationRef);
+        return publication === null ? null : readPageCounts(apiPool, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
+      } });
     await sweepFreePublications({ contributions: publicContributions, cursor: freeCursor, publishOne: async (waiting) => {
       const owner = await publicPage.readFreeOwner(waiting.run_id);
       if (owner === null) return "NOT_WAITING";

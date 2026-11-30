@@ -1,4 +1,4 @@
-import type { InvestigationReportVersion } from "@debateai/contract";
+import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
 import type { PostgresReportMailSweepRepository, ReportMailClaim, ReportMailOutcome } from "@debateai/db";
 import { isSingleDeliverableRecipient, MAIL_ATTACHMENTS_MAX_BYTES, type TemplatedMailChannel } from "./mail-channel.js";
@@ -11,7 +11,8 @@ import type { ReportPdf, ReportPdfMaker } from "./report-pdf.js";
  * request, mails each wish once its version is ready (the database decides: a private version written READY or
  * READY_WITH_RESERVATION, a public one on the page; a version that is not written is settled there and sends nothing):
  *  - to the account's own sign-in address, opened now (an account that is not active gets nothing);
- *  - with the report as the PDF the owner's download gives (./report-pdf.ts), or, when that cannot be attached, one sentence
+ *  - with the report as the PDF the owner's download gives (./report-pdf.ts), its totals line counted just before the file is
+ *    made, or, when that cannot be attached, one sentence
  *    that says why (the report's language cannot be printed yet, the file is larger than a mail may carry, or it could not be
  *    made), and the link alone;
  *  - with the link to the owner's report page, and on a public debate the public page's too.
@@ -28,6 +29,11 @@ export type ReportForMail = Readonly<{
   questionTag: string | null;
   /** The current finished version. */
   version: InvestigationReportVersion;
+  /**
+   * The totals of the first debate and all its digs, counted when the report is read for this mail, just before its file is
+   * made: the mailed PDF carries them as they stood then. Null when they could not be counted: the file has no totals line.
+   */
+  totals?: RunTotals | null;
 }>;
 
 export type ReportMailPorts = Readonly<{
@@ -54,7 +60,7 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
   let pdf: ReportPdf;
   try {
     pdf = await ports.makePdf({ question: report.question, version: report.version, free: report.free, questionTag: report.questionTag,
-      interfaceLocale, now: (ports.now ?? (() => new Date()))() });
+      interfaceLocale, now: (ports.now ?? (() => new Date()))(), totals: report.totals ?? null });
   } catch {
     (ports.log ?? console.error)("[REPORT_MAIL_PDF_FAILED]");
     return claim.attempts + 1 < REPORT_MAIL_PDF_TRIES ? null : Object.freeze({ kind: "MISSING", why: "FAILED" });

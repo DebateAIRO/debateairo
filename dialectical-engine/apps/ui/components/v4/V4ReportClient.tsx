@@ -11,6 +11,8 @@ import { Fold } from "@/components/ui/live";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
+import { V4RunTotals } from "@/components/v4/V4Totals";
+import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
 import { CitedText } from "@/components/v4/V4CitedText";
@@ -617,6 +619,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     }
   }, [digLinks]);
   const digs: readonly ReportDig[] = digLinks.map((link) => ({ link, view: views.get(link.childRunId) }));
+  // The report shows the totals as they stand: read again when it opens, and when a dig it reads changes state (its digs are
+  // read again while the report waits for them), so a dig that settles while the report is open is counted (lib/v4/runCalls.ts).
+  useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: true });
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);
@@ -1702,6 +1707,10 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
             question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog}
+            // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
+            totals={finished.report_version === current
+              ? <V4RunTotals runId={runId} ready catalog={catalog} locale={locale} className="rp-totals" />
+              : null}
             after={(
               <>
                 {pdfRefused && current !== null
@@ -1982,9 +1991,11 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
-function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after }: Readonly<{
+function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, totals = null }: Readonly<{
   version: FinishedReportVersion;
   isCurrent: boolean;
+  /** What went into the answer, the debate and its digs counted together (V4RunTotals); on screen and on paper alike. */
+  totals?: ReactNode;
   webNote: V4WebNote | null | undefined;
   question: ReactNode;
   mapHref: string;
@@ -2015,6 +2026,7 @@ function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale,
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
                 : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
+              {totals}
             </div>
             {footed ? (
               <div className="rp-covFoot">

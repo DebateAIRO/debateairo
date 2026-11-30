@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
+import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
 import { STORY_RUNAWAY_LIMITS, StoryFateSchema } from "./story.js";
 
@@ -1191,7 +1192,10 @@ export const PublicContributionSchema = z.object({
     // The checked extracts these points cite, by the code the points' text uses ("S1-22"). Codes start again at S1-1 in every dig, so this
     // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
     sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional()
-  }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional()
+  }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional(),
+  // The AI calls of the dig this came from (./call-counts.ts), as the newest copy of that dig the page shows counted them: counts only.
+  // Last and optional: a page read before it, and a dig whose copies kept no counts, parse without it.
+  calls: PublicDigCallsSchema.optional()
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
 

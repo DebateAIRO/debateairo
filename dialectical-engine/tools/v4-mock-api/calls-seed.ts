@@ -1,4 +1,4 @@
-import type { CallCount, RunCalls } from "../../packages/contract/src/run-calls.js";
+import { CALL_KINDS, type CallCount, type PublicDigCalls, type RunCalls, type RunTotals } from "../../packages/contract/src/run-calls.js";
 
 /*
  * GET /v1/runs/{id}/calls in the mock: each path's AI calls and the debate's own, as the API counts them. The counts are
@@ -24,4 +24,32 @@ export function mockRunCalls(runRef: string, pathIds: readonly string[], dig: bo
     paths: pathIds.map((pathId, at) => ({ path_id: pathId, counts: [...PATHS[at % PATHS.length]!] })),
     whole: dig ? [c("SUMMING", 2), c("OTHER", 1)] : [...WHOLE]
   };
+}
+
+/**
+ * The totals line's counts for a debate and the digs below it (each one's calls as above, the run first): every call and
+ * retry, five makers on a debate that looked things up and three on one that did not, three searches per path that read
+ * the web and one page read per web call.
+ */
+export function mockRunTotals(runs: readonly RunCalls[]): RunTotals {
+  const all = runs.flatMap((run) => [...run.paths.flatMap((path) => path.counts), ...run.whole]);
+  const web = runs.flatMap((run) => run.paths.flatMap((path) => path.counts.filter((one) => one.kind === "WEB")));
+  const webPaths = runs.reduce((sum, run) => sum + run.paths.filter((path) => path.counts.some((one) => one.kind === "WEB")).length, 0);
+  return {
+    ais: web.length > 0 ? 5 : 3,
+    calls: all.reduce((sum, one) => sum + one.calls + one.retries, 0),
+    searches: webPaths * 3,
+    pages: web.reduce((sum, one) => sum + one.calls, 0),
+    digs: Math.max(runs.length - 1, 0)
+  };
+}
+
+/** A dig's own calls as a public page shows them under the dig: its paths' and its own added up by kind, and their total. */
+export function mockDigCalls(run: RunCalls): PublicDigCalls {
+  const all = [...run.paths.flatMap((path) => path.counts), ...run.whole];
+  const counts = CALL_KINDS.flatMap((kind) => {
+    const of = all.filter((one) => one.kind === kind);
+    return of.length === 0 ? [] : [{ kind, calls: of.reduce((sum, one) => sum + one.calls, 0), retries: of.reduce((sum, one) => sum + one.retries, 0) }];
+  });
+  return { total: counts.reduce((sum, one) => sum + one.calls + one.retries, 0), counts };
 }

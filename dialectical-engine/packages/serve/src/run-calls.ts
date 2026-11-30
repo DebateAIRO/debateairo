@@ -131,6 +131,18 @@ export function runCallsOf(input: Readonly<{
   });
 }
 
+/** All of a run's calls by kind, its paths' and its own added together, kinds in their order (a dig's whole picture). */
+export function runCallCountsByKind(calls: Pick<RunCalls, "paths" | "whole">): CallCount[] {
+  const tally = new Map<CallKind, { calls: number; retries: number }>();
+  for (const one of [...calls.paths.flatMap((path) => path.counts), ...calls.whole]) {
+    const count = tally.get(one.kind) ?? { calls: 0, retries: 0 };
+    count.calls = Math.min(count.calls + one.calls, RUN_CALLS_LIMITS.countMax);
+    count.retries = Math.min(count.retries + one.retries, RUN_CALLS_LIMITS.countMax);
+    tally.set(one.kind, count);
+  }
+  return countsOf(tally);
+}
+
 /** The debate's calls, read from its ledger. The caller has checked that the run is the reader's. */
 export async function readRunCalls(pool: Pick<Pool, "query">, runId: string): Promise<RunCalls> {
   const rows = await readRunCallRows(pool, runId);

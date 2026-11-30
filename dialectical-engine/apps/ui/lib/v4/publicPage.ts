@@ -1,4 +1,5 @@
 import {
+  type PublicDigCalls,
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP,
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StoryFate
 } from "@debateai/contract";
@@ -56,7 +57,8 @@ export function digSourceTargets(path: Pick<PublicPathView, "digRef" | "ref" | "
 }
 
 /** An allowed dig on a path, with its own paths. */
-export type PublicDigView = { ref: string | null; paths: PublicPathView[] };
+/** A dig on the page: its reference, its own paths, and its own AI calls as the page's newest copy of it counted them (null: none kept). */
+export type PublicDigView = { ref: string | null; paths: PublicPathView[]; calls: PublicDigCalls | null };
 
 function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null): PublicPathView {
   return { ref: path.position_ref, digRef, canDig: digRef !== null, line: path.line, fate: path.fate, title: null, ownWords: [], summary: null, points: path.points,
@@ -87,7 +89,7 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     if (path === null) continue;
     if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
       const ref = contribution.update_ref ?? null;
-      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref)) };
+      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref)), calls: contribution.calls ?? null };
       digs.push(dig);
       path.digs.push(dig);
     }

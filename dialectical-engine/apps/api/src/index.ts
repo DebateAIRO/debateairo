@@ -6071,8 +6071,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   /**
    * The report by email: what the mail sweep needs to make the same PDF the owner's download makes, read as the owner's own
    * GET /v1/runs/{id}/investigation reads it (the public reports with it on a public debate) and as the PDF route reads the first
-   * question: its own words, whether it ran on Free and its language tag. Null when there is no finished current version now
-   * (the debate is no longer the owner's, or its report is not readable): the mail is then dropped.
+   * question: its own words, whether it ran on Free and its language tag, and the totals of the debate and its digs. Null when
+   * there is no finished current version now (the debate is no longer the owner's, or its report is not readable): the mail is
+   * then dropped.
    */
   api.decorate("readReportForMail", async (ownerRef: string, runId: string): Promise<ReportForMail | null> => {
     const reports = options.investigationReports;
@@ -6093,8 +6094,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const rootAnswer = await options.application.readRunAnswer(read.root_run_id, session, ownership);
     const rootRun = rootAnswer === null ? null : await options.application.readRun(read.root_run_id, session, ownership);
     if (rootAnswer === null || rootRun === null) return null;
+    // The totals of the first debate and all its digs, as the owner's own read counts them (GET /v1/runs/{id}/calls), counted
+    // now, so the mailed PDF made right after carries them as they stand. A read that fails mails the PDF without the line.
+    const totals = options.application.readRunCalls === undefined ? null
+      : await options.application.readRunCalls(read.root_run_id, ownership).then((calls) => calls?.totals ?? null, () => {
+        console.error("[REPORT_MAIL_TOTALS_UNREAD]");
+        return null;
+      });
     return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
-      questionTag: rootRun.argument_language?.tag ?? null, version });
+      questionTag: rootRun.argument_language?.tag ?? null, version, totals });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision

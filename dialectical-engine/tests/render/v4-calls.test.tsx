@@ -7,7 +7,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CallCount, RunCalls } from "@debateai/contract";
-import { V4CallsFold, V4CallsPicture } from "../../apps/ui/components/v4/V4Calls.js";
+import { V4CallsFold, V4CallsPicture, V4PublicDigCalls } from "../../apps/ui/components/v4/V4Calls.js";
+import { V4PublicPathNote } from "../../apps/ui/components/v4/V4PublicLane.js";
+import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
+import { PUBLIC_REF_FOUR_DAY, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PublicDebateSchema } from "@debateai/contract";
 import { callsTotal, digCallCounts, mergedCallCounts, pathCallCounts } from "../../apps/ui/lib/v4/runCalls.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 
@@ -79,5 +83,45 @@ describe("the counts the picture reads", () => {
     expect(callsTotal(PATH_FOUR)).toBe(40);
     expect(mergedCallCounts([[{ kind: "STORY", calls: 1, retries: 0 }], [{ kind: "WEB", calls: 1, retries: 1 }]]).map((one) => one.kind))
       .toEqual(["WEB", "STORY"]);
+  });
+});
+
+describe("a dig's own calls on the public page", () => {
+  const html = (calls: Parameters<typeof V4PublicDigCalls>[0]["calls"]): HTMLElement => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(<V4PublicDigCalls calls={calls} catalog={catalog} />);
+    return host;
+  };
+
+  it("is the public fold, opening to the dig's calls by kind with the dig's caption and its faded marks", () => {
+    const host = html({ total: 40, counts: PATH_FOUR });
+    expect(host.querySelector(".pd-calls")).not.toBeNull();
+    expect(host.textContent).toContain("AI calls: 40");
+    expect(host.querySelector(".m4Calls-cap")?.textContent).toBe("Each mark is one call an AI made for this dig.");
+    expect(host.querySelectorAll(".m4Calls-strip .m4Calls-m.again").length).toBe(4);
+  });
+
+  it("says the closed line alone for a dig whose copy kept only its total, and nothing without a count", () => {
+    const host = html({ total: 12 });
+    expect(host.querySelector("[data-public-dig-calls-total]")?.textContent).toBe("AI calls: 12");
+    expect(host.querySelector("button, details, .m4Calls")).toBeNull();
+    expect(html(null).innerHTML).toBe("");
+    expect(html(undefined).innerHTML).toBe("");
+    expect(html({ total: 0 }).innerHTML).toBe("");
+  });
+
+  it("sits under the dig on its path, after the dig's own paths, as the debate's own paths carry theirs", () => {
+    const debate = PublicDebateSchema.parse(seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_FOUR_DAY));
+    const [path] = publicPathViews(debate);
+    expect(path!.digs[0]!.calls).toEqual(debate.contributions![0]!.calls);
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(<V4PublicPathNote path={path!} catalog={catalog} locale="en" actions={false} />);
+    const dig = host.querySelector("[data-public-dig-paths]");
+    const fold = dig?.querySelector(".pd-calls") ?? null;
+    expect(fold).not.toBeNull();
+    expect(fold?.textContent).toContain(`AI calls: ${String(debate.contributions![0]!.calls!.total)}`);
+    // After the dig's own path line, never before it.
+    const line = dig!.querySelector("[data-public-dig-path-line]")!;
+    expect(line.compareDocumentPosition(fold!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
