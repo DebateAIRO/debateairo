@@ -19,6 +19,8 @@ export const DEEPSEEK_CHECKER_CHOICE=Object.freeze({checker:'deepseek',deepseekE
  * Like the checker choice, only plan and publish may carry it; the publisher checks it again.
  */
 export const ROLE_ROTATION_OFF='off';
+/** Grouped panel scoring: the two modes a plan may name for the panelScoringPolicy row (none: the base's row kept, or none). */
+export const PANEL_SCORING_CHOICES=Object.freeze(['PER_PATH','PER_ARGUMENT']);
 /**
  * The operator's optional parallel-calls policy (publish-register-v2.ts buildPreviewSourceRowsV2's fifth argument,
  * spec 2026-10-12 §3.1): exactly perDebate 1..64, perModelPerDebate 1..16 and perModelPerRunner, an object of
@@ -151,7 +153,8 @@ export function validateNativePlan(plan) {
  const engined=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'engineVersion');
  const lineUp=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'lineUp');
  const seated=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'answerSeats');
- exactKeys(plan,[...NATIVE_PLAN_KEYS,...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[])]);
+ const scored=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'panelScoring');
+ exactKeys(plan,[...NATIVE_PLAN_KEYS,...(scored?['panelScoring']:[]),...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[])]);
  if(plan.schema!=='preview-auth-dev-native-plan-v1'||!['apply-and-plan','plan','publish','verify'].includes(plan.operation)
   ||!/^\/opt\/debateai-v3-preview\/releases\/auth-dev-candidate-[a-z0-9-]+$/.test(plan.sourceRoot))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  if(chosen){
@@ -188,6 +191,8 @@ export function validateNativePlan(plan) {
   validateAnswerSeatsChoice(plan.answerSeats);
   if(!['plan','publish'].includes(plan.operation)||chosen)refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  }
+ // Grouped panel scoring: the mode word the plan's operator named (the row's own builder checks it again).
+ if(scored&&(!PANEL_SCORING_CHOICES.includes(plan.panelScoring)||!['plan','publish'].includes(plan.operation)))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  // Unlike the choices above, every operation may carry it: once a hosted version is the base, verify and
  // apply-and-plan compose with kit v3 too (kit v2 refuses a base with billing on).
  if(hosted)validateHostedBillingChoice(plan.hostedBilling);
@@ -279,8 +284,8 @@ export async function runNativeOperator(argv=process.argv.slice(2)) {
   else if(plan.operation==='plan'||plan.operation==='publish')await publisher.assertBaseIsCurrent(pool,base.registerVersion,plan.publicationId);
   const runtimeObservedAt=plan.approval?.runtimeObservedAt??new Date().toISOString();
   const observation={nodeVersion:process.version,pnpmVersion:source.pnpmVersion,sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,operatorSha256:plan.operatorManifestSha256,observedAt:runtimeObservedAt};
-  const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null)
-   :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null);
+  const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null)
+   :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null);
   const composition={sourceRows:rows,baseRows:base.rows,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256};
   const snapshot=hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);
   const metadata=snapshotProposal({runtimeObservedAt,source,plan,snapshot});

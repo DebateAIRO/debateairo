@@ -61,7 +61,8 @@ beforeEach(() => {
   revision = 1;
   teamDown = false;
   answer = () => Response.json({ operation_id: targetId, outcome: "COMPLETED", recorded_at: "2026-10-03T00:00:00.000Z" });
-  history.replaceState(null, "", "/admin/team");
+  // The members are behind their own tab: these tests open the page on it, as its address does.
+  history.replaceState(null, "", "/admin/team?tab=members");
 });
 
 const members = () => [...document.querySelectorAll<HTMLElement>("[data-staff-member]")];

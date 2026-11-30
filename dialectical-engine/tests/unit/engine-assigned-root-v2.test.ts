@@ -58,7 +58,7 @@ describe("engine 2: the fixed-words position contract", () => {
     const sourced = { ...leg("Yes, where buses run full."), sources: "[{\"for\":\"assigned_answer\",\"pages\":[],\"extracts\":[]}]" } as JudgeLeg;
     for (const claim of ["unknown", "resolved"] as const) {
       const frame = readPromptFrame(framedJudgePromptForTest(sourced, Q, "English", claim, null, GUIDE).packet);
-      expect(frame.contractId).toBe(`judge.assigned-root.${claim}.sources.v1`);
+      expect(frame.contractId).toBe(`judge.assigned-root.${claim}.sources.v2`);
       expect(frame.fields.map((field) => field.name)).toEqual(["question_line", "assigned_answer", "map_points", "points_raised",
         "assumptions", "sources", "length"]);
     }

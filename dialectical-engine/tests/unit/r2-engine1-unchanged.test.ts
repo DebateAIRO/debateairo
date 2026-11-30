@@ -31,6 +31,7 @@ import { SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT, deriveVerdictLabel } from "@deb
 import { expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
 import { buildDevelopmentRunnerRegisterRows } from "../../apps/runner/src/dev-deployment-register.js";
 import { T16_GOAL_RULING_REF, T16_JUDGE_RULING_REF } from "../../packages/register/src/algorithm-policy.js";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 const FIXTURE = new URL("../fixtures/r2/engine1-unchanged.json", import.meta.url);
 const RECORD = process.env.R2_ENGINE1_PINS_WRITE === "1";
@@ -104,17 +105,28 @@ function deriveVerdictLabelSource(source: string): string {
 }
 
 async function recordedValues(): Promise<Record<string, unknown>> {
-  const contractRows = Object.fromEntries((await buildDevelopmentRunnerRegisterRows())
+  const rows = Object.fromEntries((await buildDevelopmentRunnerRegisterRows())
     .filter((row) => row.rowKey.endsWith("ContractHash") && !NOT_ENGINE1_SEALS.has(row.rowKey))
     .map((row) => [row.rowKey, row.value]));
+  // Content rule version 2 (a step of its own after A1) moved the four prompt seals: each row is the code's text with version 2's rule,
+  // and is recorded as that text read with version 1's rule, so everything else about engine 1 is still compared with A1.
+  const texts: Readonly<Record<string, string>> = { judgeContractHash: JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
+    composerContractHash: SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT, conformanceContractHash: EVALUATOR_CONTRACTS_FINGERPRINT_TEXT,
+    mapContractHash: mapPromptFingerprintText() };
+  const contractRows = Object.fromEntries(Object.entries(rows).map(([key, value]) => {
+    const text = texts[key];
+    if (text === undefined) return [key, value];
+    expect(value, key).toBe(sha256(text));
+    return [key, sha256(beforeContentRuleV2(text))];
+  }));
   const serveSource = await readFile(new URL("../../packages/serve/src/index.ts", import.meta.url), "utf8");
   return {
     contractRows,
     fingerprints: {
-      judge: sha256(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT),
-      composer: sha256(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT),
-      map: sha256(mapPromptFingerprintText()),
-      conformance: sha256(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT)
+      judge: sha256(beforeContentRuleV2(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT)),
+      composer: sha256(beforeContentRuleV2(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT)),
+      map: sha256(beforeContentRuleV2(mapPromptFingerprintText())),
+      conformance: sha256(beforeContentRuleV2(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT))
     },
     deriveVerdictLabelSource: deriveVerdictLabelSource(serveSource),
     todayReceipt: JSON.stringify(todayReceipt),

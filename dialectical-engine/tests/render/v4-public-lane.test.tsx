@@ -211,10 +211,12 @@ describe("what the public page shows", () => {
     const update = host!.querySelector("[data-public-main-update]")!.textContent!;
     expect(update).toContain("Better service first, and free fares for those who need them");
     expect(update).toContain("The answer was updated on 28 October 2026.");
-    // Outside the first answer, the first headline is not what is read first: the update leads the answer card.
+    // Outside the first answer, the first headline is not what is read first: the update leads the answer card, as text (it is paragraphs,
+    // not a headline), under its section's own heading.
     const card = host!.querySelector("[data-public-answer]")!;
-    expect(card.querySelector(".pd-ansH")!.textContent).toContain("Better service first, and free fares");
-    expect(card.querySelector(".pd-ansH")!.closest(".publicFirstAnswer")).toBeNull();
+    expect(card.querySelector(".pd-ansH")).toBeNull();
+    expect(card.querySelector("[data-public-main-update] p.lead")!.textContent).toContain("Better service first, and free fares");
+    expect(card.querySelector("[data-public-main-update] h2")!.textContent).toBe(V4["v4.mainAnswer.title"]);
   });
 
   it("a page nobody changed reads as it did, with no update and no first-answer link", async () => {
@@ -243,6 +245,103 @@ describe("what the public page shows", () => {
     expect(under.textContent).toContain(V4["v4.public.digPaths"]);
     expect(under.textContent).toContain("Small towns behave like large cities here");
     expect(under.textContent).toContain("Only a few towns were studied.");
+  });
+
+  it("a dig's path lists the sources its points cite, each under the code the text writes, the site a link, with the quote; a path that cites none lists none", async () => {
+    const page = debate();
+    const first = page.contributions![0]!;
+    const own = first.dig_paths![0]!;
+    const cited = { extract_id: "S1-22", quote: "Ridership in small towns fell by a fifth in winter.", title: "Winter counts", site: "towns.example.org",
+      link: "https://towns.example.org/winter", read_depth: "PREVIEW_ONLY" as const, explanation: { text: "The towns' own counts, by month.", language: "en" },
+      published_on: "2025-06-12", cited_by: [1] };
+    await mount(PublicDebateSchema.parse({ ...page, contributions: [{ ...first, dig_paths: [{ ...own, points: ["Only a few towns were studied (S1-22)."], sources: [cited] },
+      { position_ref: "p-towns-2", line: "A second path of the dig.", fate: "HELD_UP", points: ["Nothing cited here."] }] }] }));
+    await openRows();
+    const lists = [...host!.querySelectorAll("[data-public-dig-sources]")];
+    expect(lists).toHaveLength(1);
+    const list = lists[0]!;
+    // The list sits in the note of the dig's path that cites it, after its points, under the catalogue's "Sources".
+    const note = list.closest("[data-public-path-note]")!;
+    expect(note.textContent).toContain("Only a few towns were studied (S1-22).");
+    expect(note.textContent).not.toContain("Nothing cited here.");
+    expect(list.closest(".fold")!.querySelector(".foldH")!.textContent).toBe(V4["v4.investigation.heading.sources"]);
+    expect(list.closest(".fold")!.classList.contains("open")).toBe(true);
+    const card = list.querySelector("[data-source-code]")!;
+    expect(card.getAttribute("data-source-code")).toBe("S1-22");
+    expect(card.querySelector("[data-public-source-code]")!.textContent).toBe("S1-22");
+    const link = card.querySelector("a")!;
+    // The page opens at the quoted words where the browser can (a text fragment); the link text stays the site.
+    expect(link.getAttribute("href")).toBe("https://towns.example.org/winter#:~:text=Ridership%20in%20small%20towns%20fell%20by%20a%20fifth");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(link.textContent).toContain("towns.example.org");
+    expect(card.textContent).toContain("Winter counts");
+    expect(card.querySelector("q")!.textContent).toBe("Ridership in small towns fell by a fifth in winter.");
+    expect(card.querySelector("[data-ai-generated]")!.textContent).toBe("The towns' own counts, by month.");
+    expect(card.textContent).toContain("12 June 2025");
+    expect(card.textContent).toContain(V4["v4.web.previewOnly"]);
+  });
+
+  it("each code in a dig path's points links to its own dig's item, though two digs both write S1-1; an unlisted code stays text; a closed list opens and the item takes focus", async () => {
+    const page = debate();
+    const first = page.contributions![0]!;
+    const cited = (site: string, link: string) => ({ extract_id: "S1-1", quote: `What ${site} counted in winter.`, title: null, site, link, read_depth: "WHOLE" as const,
+      explanation: null, published_on: null, cited_by: [1] });
+    const second = "88888888-8888-4888-8888-888888888888";
+    await mount(PublicDebateSchema.parse({ ...page, contributions: [
+      { ...first, dig_paths: [{ ...first.dig_paths![0]!, points: ["Fewer riders in winter (S1-1; S1-7)."], sources: [cited("one.example.org", "https://one.example.org/a")] }] },
+      { ...first, update_ref: second, contributor: "Brisk Wren", dig_paths: [{ position_ref: "p-towns", line: "A second dig on the same path.", fate: "HELD_UP",
+        points: ["The same falls, counted elsewhere (S1-1)."], sources: [cited("two.example.org", "https://two.example.org/b#chapter-2")] }] }
+    ] }));
+    await openRows();
+    const links = [...host!.querySelectorAll<HTMLAnchorElement>("a[data-source-code-link]")];
+    expect(links.map((link) => link.textContent)).toEqual(["S1-1", "S1-1"]);
+    const targets = links.map((link) => host!.querySelector<HTMLElement>(link.getAttribute("href")!)!);
+    expect(new Set(targets.map((target) => target.id)).size).toBe(2);
+    expect(targets.map((target) => target.querySelector("a")!.textContent)).toEqual([expect.stringContaining("one.example.org"), expect.stringContaining("two.example.org")]);
+    // S1-7 has no item in that dig's list: plain text, no link.
+    expect(links[0]!.closest("p")!.textContent).toBe("Fewer riders in winter (S1-1; S1-7).");
+    expect([...links[0]!.closest("p")!.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["S1-1"]);
+    // An address with a fragment of its own keeps it.
+    expect(targets[1]!.querySelector("a")!.getAttribute("href")).toBe("https://two.example.org/b#chapter-2");
+    expect(targets[0]!.querySelector("a")!.getAttribute("href")).toBe("https://one.example.org/a#:~:text=What%20one.example.org%20counted%20in%20winter");
+    // The reader closed the second list; the link opens it again and moves focus to the item.
+    const fold = targets[1]!.closest(".fold")!;
+    await click(fold.querySelector<HTMLButtonElement>(":scope > .foldH")!);
+    expect(fold.classList.contains("open")).toBe(false);
+    await act(async () => { links[1]!.click(); await new Promise((done) => setTimeout(done, 5)); });
+    expect(fold.classList.contains("open")).toBe(true);
+    expect(document.activeElement).toBe(targets[1]);
+  });
+
+  it("a dig path's folded points carry the code links, and its Sources list sits right under them, before a deeper dig's paths", async () => {
+    const page = debate();
+    const first = page.contributions![0]!;
+    const own = first.dig_paths![0]!;
+    const cited = { extract_id: "S1-3", quote: "Winter counts fell.", title: null, site: "towns.example.org", link: "https://towns.example.org/c",
+      read_depth: "WHOLE" as const, explanation: null, published_on: null, cited_by: [1] };
+    const deeper = "77777777-7777-4777-8777-777777777777";
+    await mount(PublicDebateSchema.parse({ ...page, contributions: [
+      { ...first, dig_paths: [{ ...own, points: ["Fewer riders in winter (S1-3)."], sources: [cited] }] },
+      contributionOf(own.position_ref, PUBLIC_UPDATE_REF, deeper, "2026-10-30", "Rural lines differ.")
+    ] }));
+    await openRows();
+    const list = host!.querySelector("[data-public-dig-sources]")!;
+    const note = list.closest("[data-public-path-note]")!;
+    const points = note.querySelector("[data-public-dig-points]")!;
+    // The points stay folded, closed, with the code as a link to this list's item.
+    expect(points.closest(".fold")!.classList.contains("open")).toBe(false);
+    const link = points.querySelector<HTMLAnchorElement>("a[data-source-code-link]")!;
+    expect(list.contains(host!.querySelector(link.getAttribute("href")!))).toBe(true);
+    // Order in the note: the points, then their sources, then the deeper dig's paths.
+    const deeperBox = note.querySelector("[data-public-dig-paths='deeper']")!;
+    expect(points.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.compareDocumentPosition(deeperBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a page whose digs list no sources shows no list", async () => {
+    await mount(debate());
+    await openRows();
+    expect(host!.querySelector("[data-public-dig-sources]")).toBeNull();
   });
 
   it("Reports: every version newest first, the writer only as a reference, the earlier one readable behind a click", async () => {
@@ -552,7 +651,8 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await mount(debate());
     await openRows();
     const under = host!.querySelector("[data-public-dig-paths]")!;
-    await click(under.querySelector<HTMLButtonElement>("button")!);
+    // The first button that is not a fold's (the dig path's raw arguments are folded above its dig box).
+    await click(under.querySelector<HTMLButtonElement>("button:not(.foldH)")!);
     await write(under.querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("button[data-public-dig-start]")!);
     await undoRunsOut();

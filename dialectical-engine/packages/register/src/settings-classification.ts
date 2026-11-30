@@ -65,8 +65,8 @@ const MIXED_ROW_KEYS = Object.freeze(["costEnvelopePolicy", "billingPlans", "cal
  * DEBATE rows (spec §13: "debate settings follow the debate"). Everything the engine reads while it argues,
  * judges, writes the answer and tells its story: the algorithm rows, role refs and call bounds, the seven story
  * rows, the development runner rows, the scorecard, rotation, shape, language, length and engine choices, the
- * convergence controls, the operator variants, the evaluator rows and the preview's line-up (addition D12: which AIs
- * debate on Free and Premium and how hard each thinks).
+ * convergence controls, the operator variants, the evaluator rows, the preview's line-up (addition D12: which AIs
+ * debate on Free and Premium and how hard each thinks) and how the panel scores the arguments.
  */
 const DEBATE_ROW_KEYS = Object.freeze([
   "riskTier", "acceptanceOrganCostBounds", "runDeathPolicy", "globalStopDelta", "branchFreezeEpsilon",
@@ -80,7 +80,9 @@ const DEBATE_ROW_KEYS = Object.freeze([
   "modelScorecard", "answerRoleRotationPolicy", "debateShapePolicy", "questionLanguagePolicy",
   "lengthGuidancePolicy", "engineVersionPolicy", "convergenceEpsilon", "convergenceStopDefaults",
   "approvedOperatorVariants", "evaluatorDispatchBinding", "evaluatorProviderFamily", "evaluatorJudgeAddonPolicy",
-  "evaluatorSeatSharePolicy", "previewLineUpPolicy"
+  "evaluatorSeatSharePolicy", "previewLineUpPolicy",
+  // How the panel scores the arguments (per argument, today's; or per path), read by the runner for the debate's version.
+  "panelScoringPolicy"
 ] as const);
 
 /**

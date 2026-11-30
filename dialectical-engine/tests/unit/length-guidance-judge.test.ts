@@ -10,6 +10,7 @@ import {
 import {
   promptContractFingerprintText, readPromptFrame, type ProviderCallRequest, type ProviderDiscoveryTarget, type ProviderGateway
 } from "@debateai/providers";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 /** Today's judge seal with the debate shape (tests/unit/hs-s01-seal.test.ts): the V2 text must still produce it. */
@@ -19,7 +20,8 @@ const CLAIMS = ["unknown", "resolved"] as const;
 
 describe("the judge variants (spec §3.2, rulings L7, L21)", () => {
   it("today's contracts keep their bytes; V2 is today's sealed text", () => {
-    expect(sha(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V2)).toBe(TODAY_SHAPE_JUDGE_HASH);
+    // Sealed with content rule version 1, the rule the frame sent then: read with it, byte for byte.
+    expect(sha(beforeContentRuleV2(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V2))).toBe(TODAY_SHAPE_JUDGE_HASH);
     for (const leg of JUDGE_LEG_KINDS) for (const claim of CLAIMS) {
       expect(judgePromptContract(leg, claim, false)).toEqual(judgePromptContract(leg, claim));
       expect(judgePromptContract(leg, claim).contractId).toBe(`judge.${leg}.${claim}.v1`);

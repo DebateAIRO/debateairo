@@ -12,7 +12,7 @@ import {
   type ProviderGateway
 } from "@debateai/providers";
 import {
-  WEB_DIG_PLANNER_V3_PROMPT_CONTRACT,
+  WEB_DIG_PLANNER_V4_PROMPT_CONTRACT,
   WEB_PLAN_CALL_SITE_KEY,
   WEB_PLANNER_V2_PROMPT_CONTRACT,
   WEB_REPLY_SEARCHES_INVALID,
@@ -488,13 +488,13 @@ export function webDigPlanCallSiteKey(pickNo: number, backup: boolean): string {
   return `${WEB_PLAN_CALL_SITE_KEY}:${String(pickNo)}${backup ? ":seat:runnerUp" : ""}`;
 }
 
-/** One pick's framed prompt: `web.plan-dig.v3`, its material, the run's language last. Same input, same bytes. */
+/** One pick's framed prompt: `web.plan-dig.v4`, its material, the run's language last. Same input, same bytes. */
 export function webDigPlannerFramedPrompt(input: Readonly<{
   question: string; placeCountry: string | null; questionLanguage: QuestionLanguage | null; chosen: string; alreadyInvestigated: string;
 }>): FramedPrompt {
   const material = webDigPlannerV2MaterialFields({ question: input.question, countryCode: input.placeCountry, chosen: input.chosen,
     alreadyInvestigated: input.alreadyInvestigated });
-  return buildFramedPrompt({ contract: WEB_DIG_PLANNER_V3_PROMPT_CONTRACT, material: withQuestionLanguageField(material, input.questionLanguage) });
+  return buildFramedPrompt({ contract: WEB_DIG_PLANNER_V4_PROMPT_CONTRACT, material: withQuestionLanguageField(material, input.questionLanguage) });
 }
 
 type DigPickContext = Readonly<{ givenCountryCode: string | null; questionLanguage: QuestionLanguage | null; asOf: Date; pickId: string }>;
@@ -674,7 +674,7 @@ export function pathChosenText(path: Readonly<{ question: string; viewpoints: re
 
 /**
  * A PATH DEBATE'S PLANNERS (spec 2026-11-03 §4.3, decided 30 and 31 Oct): one planner per chosen path, the approved dig planner word for
- * word (web.plan-dig.v3), every path's at once, each at its own call site (`webDigPlanCallSiteKey(pathNo)`) with its backup of another
+ * word (web.plan-dig.v4), every path's at once, each at its own call site (`webDigPlanCallSiteKey(pathNo)`) with its backup of another
  * company and the slip order. A path may plan none, with its reason; a path whose planners fail sends none and the others go on. Code
  * freezes every path's searches together, each path under its own path_ref, under the caller's `cap` (4 a path on Quick look, twice
  * that on Thorough: the cap rises with the paths). Free and the off switch make no call. The country is the run's step-2 code when it

@@ -112,9 +112,11 @@ export {
   STORY_CHECKER_BACKUP_USED,
   pickBackupChecker,
   pickBackupStoryteller,
+  runWithBackupWriters,
   storyBackupCheckerOf,
   storyBackupSignalOf,
   storyCheckerBackupSignalOf,
+  type StoryFirstWrite,
   type StoryBackupCandidate,
   type StoryBackupMaker,
   type StoryBackupRecord,
@@ -187,6 +189,7 @@ export * from "./public.js";
 export * from "./path-rewrite.js";
 // W5-1: the final report over an investigation.
 export * from "./investigation-report.js";
+export * from "./plain-words.js";
 // V4 start step, Task 51: story v5, one entry per path (drafts, sealed at Task 92).
 export * from "./path-final.js";
 // V4 start step, Task 49: each path's answer so far, its writer and checker (drafts, sealed at Task 92).

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
 import { STORY_RUNAWAY_LIMITS, StoryFateSchema } from "./story.js";
@@ -72,6 +73,8 @@ export const WEB_CONTRACT_LIMITS = Object.freeze({
   /** The points a public contribution lists on one of its dig's paths, and how long one may be. */
   publicPointsMax: 60,
   publicPointMaxChars: 4_000,
+  /** The sources listed under one of a public dig's paths: the extracts its points cite, each once. */
+  publicDigPathSourcesMax: 64,
   /** A public debate's report versions served with it (decisions 13, 16). */
   publicReportsMax: 200
 });
@@ -346,8 +349,12 @@ export const DebateInvestigationSchema = z.object({
 });
 export type DebateInvestigation = z.infer<typeof DebateInvestigationSchema>;
 
-/** POST body of "Write my report": nothing but the request; the route names the investigation. */
-export const InvestigationCloseRequestSchema = z.object({}).strict();
+/**
+ * POST body of "Write my report": the route names the investigation. `email_report`: the person ticked "Email me the report as
+ * a PDF when it is ready", so the report version this press starts or joins is mailed to them once it is ready. Absent or false:
+ * no mail (a second press that ticked nothing keeps a first press's wish).
+ */
+export const InvestigationCloseRequestSchema = z.object({ email_report: z.boolean().optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The new dig model (plan 2026-10-30-dig-model-revision.md, task W2-7; owner answers of 30 Oct, "Dig model revision").
@@ -572,11 +579,16 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
 }
 
 /** One rewrite of a path by one dig. Only a finished rewrite carries text; a writing or failed one leaves the path's. */
+/**
+ * 0197: what a dig's rewrite that has not finished means to the person: DELAYED (a failure on our side, kept for a later try or another
+ * attempt: nothing is lost) or NOT_FINISHED (no attempt is left, or none can help). Absent: writing as usual, or a rewrite served before 0197.
+ */
+export const PATH_REWRITE_RETRY = ["DELAYED", "NOT_FINISHED"] as const;
 export const PathRewriteSchema = z.discriminatedUnion("state", [
-  z.object({ ...RewriteBase, state: z.literal("WRITING") }).strict(),
+  z.object({ ...RewriteBase, state: z.literal("WRITING"), retry: z.literal("DELAYED").optional() }).strict(),
   finishedRewrite("READY"),
   finishedRewrite("READY_WITH_RESERVATION"),
-  z.object({ ...RewriteBase, state: z.literal("FAILED"), failed_at: z.iso.datetime() }).strict()
+  z.object({ ...RewriteBase, state: z.literal("FAILED"), failed_at: z.iso.datetime(), retry: z.enum(PATH_REWRITE_RETRY).optional() }).strict()
 ]).superRefine((rewrite, context) => {
   const settledAt = rewrite.state === "WRITING" ? null : rewrite.state === "FAILED" ? rewrite.failed_at : rewrite.rewritten_at;
   if (settledAt !== null && Date.parse(settledAt) < Date.parse(rewrite.dig_finished_at)) {
@@ -1027,14 +1039,27 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * the public page) or KEPT_PRIVATE (the check refused it or could not run: the dig stays theirs, and the page is unchanged). REMOVED_AFTER_REVIEW: it was on the page and was taken off after a review (decision 33); no reason and no staff name.
  * 0157 (gap 5): KEPT_PRIVATE_BY_REVIEW, it was still running when its debate was hidden, so the review kept it private, not its check; OFF_THE_PAGE_FOR_REVIEW, it
  * passed the check but is off the page while a review runs (its debate is hidden, or an earlier dig was taken out), and was not found to break any rule.
+ * DELAYED: finishing it failed on our side and is being tried again (its rewrite or its check is late: nothing is lost). NOT_FINISHED: it could finally not be finished
+ * because of a problem on our side, so the page is unchanged (no rewrite of it was stored, or none could be checked).
  */
 export const AnswerContributionSchema = z.object({
   public_ref: z.uuid(),
-  state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "REMOVED_AFTER_REVIEW", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW"]),
+  state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "REMOVED_AFTER_REVIEW", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW", "DELAYED", "NOT_FINISHED"]),
   /** The digger's own rewrite of the path, for the digger only. Null: not written (yet), or closed by a review. Never a run id, and nothing of the debate above it. */
   rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()) }).strict().nullable().optional()
 }).strict();
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
+
+/**
+ * One source under a public dig's path: a checked extract of the dig's, exactly as a first debate's point shows it (`WebSourceSchema`; `extract_id`
+ * is the code the points write, "S1-22"), and `cited_by`, the places (from 1) of the path's points that cite it, so a later dig and the report
+ * know which point rests on it.
+ */
+export const PublicDigSourceSchema = z.object({
+  ...WebSourceSchema.shape,
+  cited_by: z.array(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)
+}).strict();
+export type PublicDigSource = z.infer<typeof PublicDigSourceSchema>;
 
 /**
  * A contribution as the public page shows it, on its path, with the date. `contributor` is a pseudonym, or null once the name went (the page
@@ -1057,7 +1082,10 @@ export const PublicContributionSchema = z.object({
     position_ref: PositionRefSchema,
     line: z.string().trim().min(1).max(STORY_RUNAWAY_LIMITS.positionLineMaxChars),
     fate: StoryFateSchema,
-    points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax)
+    points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax),
+    // The checked extracts these points cite, by the code the points' text uses ("S1-22"). Codes start again at S1-1 in every dig, so this
+    // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
+    sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional()
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
@@ -1129,7 +1157,9 @@ export const PublicMaterialSchema = z.object({
   paths: z.array(PublicMaterialPathSchema),
   digs: z.array(PublicMaterialDigSchema),
   /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
-  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable()
+  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
+  /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
+  reading_level: z.enum(READING_LEVELS).optional()
 }).strict();
 export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
 export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;

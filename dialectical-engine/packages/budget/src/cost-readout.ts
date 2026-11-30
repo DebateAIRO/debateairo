@@ -145,6 +145,7 @@ export const COST_STEP_WORDS: Readonly<Record<string, string>> = Object.freeze({
   "WEB:plan": "planning the web search",
   "WEB:read1": "reading the pages found (reader 1)",
   "WEB:pick": "picking the best pages",
+  "WEB:prepick": "choosing which pages to read whole (reader 1)",
   "WEB:read-top": "reading the best pages again (readers 2 and 3)",
   "WEB_RESEARCHED:read1": "reading a page a person added (reader 1)",
   "WEB_RESEARCHED:read-top": "reading a page a person added (readers 2 and 3)",

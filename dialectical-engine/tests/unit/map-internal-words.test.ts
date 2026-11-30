@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { replyLanguageExpectation } from "@debateai/kernel";
-import { promptContractFingerprintText } from "@debateai/providers";
+import { CONTENT_RULE_V1_TEXT, promptContractFingerprintText } from "@debateai/providers";
 import {
   MAP_CONTRACT_NAMES,
   MAP_ENGINE_INTERNAL_FIELD_NAMES,
@@ -21,7 +21,7 @@ import {
   mapMergeSpec,
   mapMergedAnswer,
   mapNamesInternalWord,
-  mapPromptContractHash,
+  mapPromptContractHash, mapPromptFingerprintText,
   mapPromptContracts,
   mapSnowballSpec,
   type MapChooseReply,
@@ -31,6 +31,7 @@ import {
 } from "@debateai/map";
 import { debateMapViewFrom } from "../../apps/api/src/map-views.js";
 import { storyAlsoRaisedFrom } from "../../apps/runner/src/story-snapshot.js";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 /**
  * Practice 2026-10-15 (ro-strainatate, arm C): a list AI wrote claims about the prompt's own input field angle_focus
@@ -208,10 +209,14 @@ describe("map internal words: a chosen answer or a key point that names a field 
 describe("map internal words: no prompt change", () => {
   it("keeps the map contract hash pinned", () => {
     // LG-C Task 14: today's 7 contracts + the 7 length variants; 25b4c106…9392 is history (register 14's map seal).
-    expect(mapPromptContractHash()).toBe("d46c0c12d8164c9b01db78ff64ab58515e8a2f98887d5a433c090b40dcd39b71");
+    // Both seals were made with content rule version 1, the rule the frame sent then, and are read with it; content rule version 2
+    // moved the map seal the code gives now (pinned last).
+    expect(createHash("sha256").update(beforeContentRuleV2(mapPromptFingerprintText())).digest("hex"))
+      .toBe("d46c0c12d8164c9b01db78ff64ab58515e8a2f98887d5a433c090b40dcd39b71");
     // Review Focus 1: today's seven are byte for byte unchanged (their own fingerprint is still register 14's seal).
-    expect(createHash("sha256").update(MAP_CONTRACT_NAMES.map((name) => promptContractFingerprintText(mapPromptContracts()[name]))
+    expect(createHash("sha256").update(MAP_CONTRACT_NAMES.map((name) => promptContractFingerprintText(mapPromptContracts()[name], CONTENT_RULE_V1_TEXT))
       .join("\n---\n")).digest("hex")).toBe("25b4c106a9b5e444d19aee0a31b7fea95f377ee91fb1f9eef64c623938e59392");
+    expect(mapPromptContractHash()).toBe("97017d87ae2d3187185362a8fb095c95761d9dff6e9650811c4f73802c809c0b");
   });
 });
 

@@ -10,7 +10,7 @@ import { mapContractInLanguage } from "./prompts.js";
 import { mapClassifyReply, type MapReplyCheck, type MapReplyIssue } from "./replies.js";
 import type { MapReplySalvage, MapSalvaged } from "./salvage.js";
 import { mapLockedLanguage, type MapSpecContext, type MapStepSpec } from "./specs.js";
-import { START_INTERNAL_FIELD_NAMES, START_STEP_DRAFT_CONTRACTS, type StartContractName } from "./start-prompts.js";
+import { START_INTERNAL_FIELD_NAMES, START_STEP_CONTRACTS, type StartContractName } from "./start-prompts.js";
 import { mapWrongLanguage } from "./text.js";
 import type { MapAngle, MapStep } from "./types.js";
 
@@ -314,7 +314,7 @@ const mergeLateCheck = (expected: ReplyLanguageExpectation): MapReplyCheck<Start
 function startSpecOf<T>(step: MapStep, ctx: StartSpecContext, name: StartContractName, material: readonly FramedMaterialField[],
   schema: z.ZodType<T>, check: MapReplyCheck<T>, salvage: MapReplySalvage<T>): MapStepSpec<T> {
   const lock = mapLockedLanguage(ctx);
-  const draft = START_STEP_DRAFT_CONTRACTS[name];
+  const draft = START_STEP_CONTRACTS[name];
   const told = ctx.readingLevel === null ? draft : Object.freeze({ ...draft, instruction: `${draft.instruction}\n\n${READER_SENTENCE_WRITING}` });
   const fields = withQuestionLanguageField(withReaderField(material, ctx.readingLevel), lock);
   return Object.freeze({

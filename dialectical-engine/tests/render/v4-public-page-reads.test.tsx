@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import type { PublicDebate } from "../../packages/contract/src/index.js";
+import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
+import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
+import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
+import {
+  publicReadsDebate, READS_ARGUED_FIRST, READS_ARGUED_POINT, READS_CONFIDENCE, READS_DIG_LINE, READS_RAW_POINT, READS_SHORT_ANSWER,
+  READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND, READS_WHOLE_SECOND
+} from "../support/publicPageReadsFixture.js";
+
+/*
+ * The public debate page reads right, on a debate in the live site's shape (tests/support/publicPageReadsFixture.ts):
+ *   - "How sure" beside the answer is the debate's own word and the storyteller's sentence, never "Mostly sure" from a count of points
+ *     (and the owner's own answer card says the same word);
+ *   - a path card a contribution rewrote shows no trust word from before the rewrite;
+ *   - a report shows its short answer, and its whole answer (which opens with the same sentences) under "Read the whole answer";
+ *   - the updated answer's first block is paragraphs of text, not a heading, and its section keeps one heading;
+ *   - a still-argued point is written out once: "Where to dig from here" points to it with its first sentence;
+ *   - a dig path's raw arguments are folded, unchanged, under its own line.
+ */
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const V4 = v4English as Record<string, string>;
+const PUBLIC = publicEnglish as Record<string, string>;
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+
+/** The page as a publication review draws it (no lane: nothing to press), every path card opened. */
+async function mount(debate: PublicDebate): Promise<HTMLDivElement> {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(
+    <PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
+  ));
+  for (const head of [...host.querySelectorAll<HTMLButtonElement>(".pd-pathH")]) {
+    if (head.getAttribute("aria-expanded") === "false") await act(async () => { head.click(); });
+  }
+  return host;
+}
+
+/** How many times `needle` is in `text`. */
+const times = (text: string, needle: string): number => text.split(needle).length - 1;
+/** An element's text with every closed fold's body left out: what a reader sees before opening anything. */
+function shown(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  for (const body of [...copy.querySelectorAll(".fold:not(.open) > .foldB")]) body.remove();
+  return copy.textContent ?? "";
+}
+const pathCard = (page: HTMLElement, id: string): HTMLElement => page.querySelector<HTMLElement>(`[data-public-path="${id}"]`)!;
+
+describe("how sure the answer is, beside the answer", () => {
+  it("says the debate's own word with the storyteller's sentence, and no majority line", async () => {
+    const page = await mount(publicReadsDebate());
+    const side = page.querySelector(".pd-ansR")!;
+    expect(side.querySelector("[data-public-how-sure]")!.textContent).toBe("How sure: Still argued.");
+    expect(side.querySelector("[data-public-confidence]")!.textContent).toBe(READS_CONFIDENCE);
+    expect(side.textContent).not.toContain("Mostly");
+    // The bar and its key stay: the points' shares are still shown.
+    expect(side.querySelector(".mix")).not.toBeNull();
+    expect(side.querySelector(".key")).not.toBeNull();
+  });
+
+  it("without a word of its own, the storyteller's sentence still leads, not the count of the points", async () => {
+    const page = await mount(publicReadsDebate({ branches: undefined }));
+    const side = page.querySelector(".pd-ansR")!;
+    expect(side.querySelector("[data-public-how-sure]")).toBeNull();
+    expect(side.querySelector("[data-public-confidence]")!.textContent).toBe(READS_CONFIDENCE);
+    expect(side.textContent).not.toContain("Mostly");
+  });
+
+  it("the owner's answer card says the same word over its bar", () => {
+    const { map } = publicMapOf(publicReadsDebate());
+    const markup = renderToStaticMarkup(
+      <V4AnswerCard map={map} mainAnswer={null} answeredAt={null} folded={false} onUnfold={() => undefined} catalog={V4} locale="en" />
+    );
+    const card = document.createElement("div");
+    card.innerHTML = markup;
+    expect(card.querySelector(".m4BarCounts")!.textContent).toBe("How sure: Still argued.");
+    expect(card.textContent).not.toContain("Mostly");
+  });
+});
+
+describe("a path card after a contribution rewrote its path", () => {
+  it("shows the new line with no word from before the rewrite; the untouched path keeps its word", async () => {
+    const page = await mount(publicReadsDebate());
+    const b2 = pathCard(page, "b2");
+    expect(b2.textContent).toContain("same signals can also come before a collapse");
+    expect(b2.querySelector(".pd-pathM .tw")).toBeNull();
+    expect(pathCard(page, "b1").querySelector(".pd-pathM .tw")!.textContent).toBe("Still argued");
+  });
+});
+
+describe("a path's \"How sure\" follows one rule, closed and opened", () => {
+  it("a path with its own word says that word inside too, never the count over its points", async () => {
+    const page = await mount(publicReadsDebate());
+    const b1 = pathCard(page, "b1");
+    expect(b1.querySelector(".pd-pathM .tw")!.textContent).toBe("Still argued");
+    expect(b1.querySelector(".pd-b2 [data-public-how-sure]")!.textContent).toBe("How sure: Still argued.");
+    expect(b1.querySelector(".pd-b2")!.textContent).not.toContain("Mostly");
+  });
+
+  it("a path a dig rewrote says what the dig came to, in the story's fate words, and no word or bar sentence from before", async () => {
+    const page = await mount(publicReadsDebate());
+    const b2 = pathCard(page, "b2");
+    expect(b2.querySelector(".pd-pathM .tw")).toBeNull();
+    const sure = b2.querySelector(".pd-b2")!;
+    expect(sure.querySelector("[data-public-how-sure]")).toBeNull();
+    expect(sure.querySelector("[data-public-path-fate]")!.textContent).toBe(`How sure: ${PUBLIC["public.story.fate.partlyHeld"]}`);
+    expect(sure.querySelector(".mix")).toBeNull();
+    for (const key of ["v4.sure.SURE_FOR_CASE.all", "v4.sure.SURE_FOR_CASE.most", "v4.sure.argued.one", "v4.sure.argued.some"]) {
+      if (V4[key] !== undefined) expect(sure.textContent).not.toContain(V4[key]);
+    }
+  });
+});
+
+describe("a report's answer", () => {
+  it("shows the short answer once, and the whole answer under a closed \"Read the whole answer\"", async () => {
+    const page = await mount(publicReadsDebate());
+    const report = page.querySelector("article[data-version='1']")!;
+    expect(times(shown(report), READS_SHORT_ANSWER)).toBe(1);
+    expect(shown(report)).not.toContain(READS_WHOLE_SECOND);
+    const whole = report.querySelector("[data-public-report-whole]")!;
+    const fold = whole.closest(".fold")!;
+    expect(fold.querySelector(".foldH")!.textContent).toBe("Read the whole answer");
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    // Opened, it holds the whole answer, a paragraph to each blank line.
+    expect([...whole.querySelectorAll("p")].map((paragraph) => paragraph.textContent)[1]).toBe(READS_WHOLE_SECOND);
+  });
+
+  it("with no story, the whole answer stands in, in the open", async () => {
+    const debate = publicReadsDebate();
+    const page = await mount({ ...debate, reports: debate.reports!.map((report) => ({ ...report, story: null })) });
+    const report = page.querySelector("article[data-version='1']")!;
+    expect(report.querySelector("[data-public-report-whole]")).toBeNull();
+    expect(shown(report)).toContain(V4["v4.investigation.noStory"]);
+    expect(shown(report)).toContain(READS_WHOLE_SECOND);
+  });
+});
+
+describe("the updated answer", () => {
+  it("is paragraphs of text, not a heading; its section keeps one heading of its own", async () => {
+    const page = await mount(publicReadsDebate());
+    const update = page.querySelector("[data-public-main-update]")!;
+    const headings = [...update.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+    expect(headings.map((heading) => [heading.tagName, heading.textContent])).toEqual([["H2", V4["v4.mainAnswer.title"]]]);
+    expect([...update.querySelectorAll("p.lead")].map((paragraph) => paragraph.textContent)).toEqual([...READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND]);
+    for (const heading of [...page.querySelectorAll("h1, h2, h3, h4, h5, h6")]) expect(heading.textContent).not.toContain(READS_UPDATE_PARAGRAPHS[0]);
+  });
+});
+
+describe("a still-argued point", () => {
+  it("is written out once under \"What we found\"; \"Where to dig from here\" points to it with its first sentence", async () => {
+    const page = await mount(publicReadsDebate());
+    const b1 = pathCard(page, "b1");
+    expect(times(b1.textContent ?? "", READS_ARGUED_POINT)).toBe(1);
+    expect(b1.querySelector("[data-public-found]")!.textContent).toContain(READS_ARGUED_POINT);
+    expect(b1.querySelector("[data-public-open='p:n3'] [data-public-open-pointer]")!.textContent).toBe(READS_ARGUED_FIRST);
+  });
+});
+
+describe("a dig path's raw arguments", () => {
+  it("are folded, closed and word for word, under the dig path's own line, which stays in view", async () => {
+    const page = await mount(publicReadsDebate());
+    const b2 = pathCard(page, "b2");
+    const points = b2.querySelector("[data-public-dig-points]")!;
+    expect(points.textContent).toBe(READS_RAW_POINT);
+    const fold = points.closest(".fold")!;
+    expect(fold.querySelector(".foldH")!.textContent).toBe("The AIs' arguments, word for word");
+    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
+    expect(shown(b2)).toContain(READS_DIG_LINE);
+    expect(shown(b2)).not.toContain("(S2-16)");
+  });
+});

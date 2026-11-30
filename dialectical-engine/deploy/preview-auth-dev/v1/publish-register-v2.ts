@@ -52,6 +52,7 @@ import {
   parseRegisterVersionText, buildConfiguredProviderSetSealedRow, buildConfiguredProviderSetDeploymentRow,
   PASSWORD_RESET_POLICY_REGISTER_ROW, BACKUP_EMAIL_POLICY_REGISTER_ROW, MFA_RECOVERY_POLICY_REGISTER_ROW,
   answerRoleRotationPolicyRow, callConcurrencyPolicyRow, callConcurrencyPolicyFromValue, CALL_CONCURRENCY_POLICY_ROW_KEY,
+  PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue, panelScoringPolicyRow, type PanelScoringMode,
   DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, type DebateShapePolicy,
   QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyRow, parseQuestionLanguagePolicy, type QuestionLanguagePolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, parseLengthGuidancePolicy, type LengthGuidancePolicy,
@@ -107,7 +108,7 @@ export const PREVIEW_SOURCE_ROW_KEYS_V2 = Object.freeze([
  * never in PREVIEW_SOURCE_ROW_KEYS_V2's exact closure. A base row with such a key that the source leaves out is
  * carried from the base unchanged (R19: a plan that does not name the value keeps the current one); it is never dropped.
  */
-export const PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 = Object.freeze([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY] as const);
+export const PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 = Object.freeze([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, PANEL_SCORING_POLICY_ROW_KEY] as const);
 
 /** The answer writer: GLM (fixture-a), always. Story roles follow the writer and checker (story-policy.ts). */
 export const PREVIEW_SYNTHESIZER_ROLE_REF = 'preview:fixture-a' as const;
@@ -231,15 +232,19 @@ const sourceKeysReviewed = (keys:readonly string[]) => {
  * values with enabled false, so the row stays and a runner still finishes the engine-2 debates admitted before; engine redesign
  * R1d), checked by the register's own parser (ENGINE_VERSION_POLICY_INVALID); `lineUp` the operator's optional preview line-up
  * (default null: no row, the env's line-up; addition D12, D23), checked by the providers' line-up parser; `answerSeats` the
- * operator's optional four seats (default null: today's refs; with a checker choice it refuses, previewAnswerSeatRefs).
+ * operator's optional four seats (default null: today's refs; with a checker choice it refuses, previewAnswerSeatRefs);
+ * `panelScoring` the operator's optional panelScoringPolicy mode (default null: the base's row kept, or none: one panel call per
+ * argument and model; 'PER_PATH' scores a path debate's round in one call per grading model; 'PER_ARGUMENT' is the way back).
  * The line-up and the seats are checked first, then the rest; all before anything else is built (each policy by the register's own parser, CALL_CONCURRENCY_POLICY_INVALID,
  * DEBATE_SHAPE_POLICY_INVALID, QUESTION_LANGUAGE_POLICY_INVALID or LENGTH_GUIDANCE_POLICY_INVALID).
  */
-export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
   // Addition D23: the plan's line-up and seats, before anything else (each refusal its own parser's or rule's).
   const lineUpRows=previewLineUpRows(lineUp);
   const seats=previewAnswerSeatRefs(answerSeats,checker);
   const rotationEnabled=previewRoleRotationEnabled(roleRotation);
+  // Grouped panel scoring: only when the operator named a mode (the row's own builder refuses any other word).
+  const panelScoringRows=panelScoring===null?[]:[panelScoringPolicyRow(panelScoring,'grouped panel scoring: the owner switched it on after the comparison on two path debates')];
   const concurrencyRows=callConcurrency===null?[]:[callConcurrencyPolicyRow(callConcurrency,'docs/superpowers/specs/2026-10-12-parallel-calls-design.md; owner 2026-10-12')];
   // Debate shape (P2b Task 6): 'off' = the START VALUES with enabled false (this function never sees the base), so the
   // row stays present, disabled (the preview's rollback): the API asks today's shape, the runner still finishes the
@@ -275,6 +280,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
     answerRoleRotationPolicyRow(rotationEnabled,'docs/superpowers/specs/2026-10-11-role-rotation-design.md; owner 2026-10-10'),
     // Parallel calls (spec 2026-10-12 §3.1): only when the operator supplied a policy.
     ...concurrencyRows,
+    // Grouped panel scoring: only when the operator named a mode.
+    ...panelScoringRows,
     // Debate shape (spec 2026-10-12 §3.1): only when the operator supplied a policy.
     ...shapeRows,
     // Question language (spec 2026-10-13): only when the operator supplied a policy.
@@ -391,6 +398,7 @@ export function composePreviewSnapshotV2(input:Readonly<{sourceRows:readonly Reg
   const carried=base.filter(row=>optional.includes(row.rowKey)&&!sourceMap.has(row.rowKey));
   for(const row of carried){
     if(row.rowKey===CALL_CONCURRENCY_POLICY_ROW_KEY)callConcurrencyPolicyFromValue(JSON.parse(row.valueJsonText));
+    if(row.rowKey===PANEL_SCORING_POLICY_ROW_KEY)panelScoringPolicyFromValue(JSON.parse(row.valueJsonText));
     if(row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY)parseDebateShapePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===QUESTION_LANGUAGE_POLICY_ROW_KEY)parseQuestionLanguagePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===LENGTH_GUIDANCE_POLICY_ROW_KEY)parseLengthGuidancePolicy(JSON.parse(row.valueJsonText));

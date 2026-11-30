@@ -1,18 +1,18 @@
 import {
-  PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun,
+  PATH_REWRITE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun,
   withRunContentLease, type Pool
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderGateway, TokenCounter } from "@debateai/providers";
 import { postgresPathSuggestionsStore, refreshPathSuggestionsOnPool, writeOwnPathSuggestionsOnPool } from "./dig-suggestions-step.js";
 import { firstDebateSuggestionFacts } from "./investigation-digest.js";
-import { advanceAfterStory, advanceTree, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
+import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
-import { readReplayBook } from "./run-replay.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
  * THE PATH REWRITE, COMPOSED (dig-model revision task W3-7): the one function apps/runner/src/main.ts and the preview
@@ -27,7 +27,9 @@ import { readReplayBook } from "./run-replay.js";
  *  - the sweep's list (0135) and the shared in-flight set, so the sweep never runs a second copy beside a live rewrite;
  *  - R22 decisions 2 and 3 (0138): each dig's turn held to its path's whole line, and once its row is stored the climb and the main
  *    answer (path-climb.ts), with the configured members, on the same in-flight set, with their own sweep; V4 start step, Task 55e: and
- *    once a dig under the main question of a path debate has its story, that main-answer update (`afterStory`), on the same set and sweep.
+ *    once a dig under the main question of a path debate has its story, that main-answer update (`afterStory`), on the same set and sweep;
+ *  - one book of delayed digs (path-climb.ts `delayedDigs`) for the tree and the public tree, so a dig whose result failed on our side is
+ *    tried again by either sweep only after its growing wait.
  * Absent (undefined) when the configured targets hold no Haiku or no GLM: every settled run then writes its story as
  * before, rather than every dig ending FAILED for want of its two roles.
  */
@@ -50,6 +52,8 @@ export function composePathRewrite(input: Readonly<{
    */
   settingsVersionOf?: (runId: string) => number | undefined;
   log: (event: string, detail: Record<string, unknown>) => void;
+  /** 0196: the release this runner runs as; its public tree's sweep opens one more attempt per failed dig under it, once. Absent: none. */
+  releaseKey?: string;
 }>): PathRewriteComposed | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -65,12 +69,13 @@ export function composePathRewrite(input: Readonly<{
     backupMakers: Object.freeze(members.map((member) => Object.freeze({ providerRef: member.providerRef, maker: member.maker })))
   });
   const inFlight = createPathRewriteInFlight();
+  const delays = delayedDigs();
   const refreshSuggestions = refreshPathSuggestionsOnPool(pool);
   const suggestionStore = postgresPathSuggestionsStore(pool);
   const tokenCount = input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount };
   // Task 57p: one reader of the run → version map for the rewrite, the tree and the public tree alike.
   const versionOf = input.settingsVersionOf === undefined ? {} : { settingsVersionOf: input.settingsVersionOf };
-  const tree: TreeUpdateSettings = Object.freeze({ ports: postgresTreeUpdatePorts(pool), roles, writerRoleRef, checkerRoleRef, inFlight, log: input.log, ...tokenCount, ...versionOf,
+  const tree: TreeUpdateSettings = Object.freeze({ ports: postgresTreeUpdatePorts(pool), roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
     // Owner Q-D8: a level a climb really changed gets its suggestions worked out again, each level its own set and call site.
     afterLevel: async (level, written) => {
       if (written === null) return;
@@ -79,7 +84,8 @@ export function composePathRewrite(input: Readonly<{
         step: written.step, writer: written.writer, send: written.send, log: written.log }));
     } });
   // Decision 13: a dig on a public debate is a contribution, on its own pipeline (public-contribution.ts), read only from the public copy.
-  const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, inFlight, log: input.log, ...tokenCount, ...versionOf });
+  const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
+    ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
   const settings: PathRewriteRunnerSettings = Object.freeze({
     ...tokenCount,
     ...versionOf,
@@ -94,7 +100,11 @@ export function composePathRewrite(input: Readonly<{
     }),
     writerRoleRef,
     checkerRoleRef,
-    replayBookOf: (runId: string, workItemId: string) => readReplayBook(pool, runId, workItemId),
+    replayBookOf: (runId: string, workItemId: string | readonly string[]) => readReplayBook(pool, runId, workItemId),
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+    // 0197: a private dig's later attempts (0196's rows), and the same tries kept for later as the climb's.
+    attemptsOf: (digRunId: string) => new PostgresDigAttemptRunnerRepository(pool).read(digRunId),
+    delays,
     log: input.log,
     inFlight,
     // The AI's suggestions on the dig's own paths, told what the whole debate already investigated: asked once the row is stored,

@@ -577,6 +577,8 @@ function publicWorld(runner: ReturnType<typeof freshRunner>, digs: readonly Publ
     query: async (sql: string, params: readonly unknown[]) => {
       if (sql.includes("read_public_digs_unsettled")) return { rows: [{ waiting: digs }] };
       if (sql.includes("read_public_climbs_owed")) return { rows: [{ owed: climbs }] };
+      // 0196: no CLIMB attempt is open here.
+      if (sql.includes("read_open_climb_attempts")) return { rows: [{ open: [] }] };
       if (sql.includes("read_public_contribution_of_run")) {
         const runId = params[0] as string;
         touched.push(runId);

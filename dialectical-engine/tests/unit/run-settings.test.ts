@@ -152,7 +152,8 @@ function readers(expected: number, change: Partial<RunnerVersionReaders> = {}) {
     },
     readEngineVersion: async () => { calls.push(["readEngineVersion", null]); return "engine-fixture"; },
     readCostEnvelopePolicy: at("readCostEnvelopePolicy", () => envelope(250000, "version-row")),
-    readCallConcurrencyPolicy: at("readCallConcurrencyPolicy", () => ({ state: "ABSENT" as const }))
+    readCallConcurrencyPolicy: at("readCallConcurrencyPolicy", () => ({ state: "ABSENT" as const })),
+    readPanelScoringPolicy: at("readPanelScoringPolicy", () => ({ state: "ABSENT" as const, mode: "PER_ARGUMENT" as const }))
   };
   const wrapped = Object.fromEntries(Object.entries(change).map(([name, reader]) => [name,
     async (...args: unknown[]) => {
@@ -209,7 +210,9 @@ describe("loadRunnerVersionSettings: one version, read as itself (side-by-side s
       "readEngineVersion", "readModelScorecard",
       // B9 (hosted, with the site's band): the version's own money row, then its scorecard for the plan groups.
       "readCostEnvelopePolicy", "readEngineVersion", "readModelScorecard",
-      "readCallConcurrencyPolicy"
+      "readCallConcurrencyPolicy",
+      // Grouped panel scoring: the version's own choice, last.
+      "readPanelScoringPolicy"
     ]);
     expect(recorded.calls.filter(([name]) => name !== "readEngineVersion").every(([, version]) => version === VERSION)).toBe(true);
     expect(settings.registerVersion).toBe(VERSION);
@@ -223,7 +226,7 @@ describe("loadRunnerVersionSettings: one version, read as itself (side-by-side s
     const recorded = readers(VERSION);
     const settings = await load(VERSION, site(), recorded.readers);
     expect(recorded.names()).toEqual(["readDevelopmentRunnerPolicy", "readStoryPolicyFromRegister", "readPreviewLineUpPolicy",
-      "readDebateShapeRunnerSettings", "readEngineRunnerSettings", "readCallConcurrencyPolicy"]);
+      "readDebateShapeRunnerSettings", "readEngineRunnerSettings", "readCallConcurrencyPolicy", "readPanelScoringPolicy"]);
     expect(settings.previewConfig).toBeUndefined();
     // Off the preview the sealed bounds are kept as sealed.
     expect(settings.policy.bounds.JUDGE.tokenCeiling).toBe(2048);
@@ -262,6 +265,13 @@ describe("loadRunnerVersionSettings: one version, read as itself (side-by-side s
     const refused = load(VERSION, site(), lanes.readers);
     await expect(refused).rejects.toBeInstanceOf(TypeError);
     await expect(refused).rejects.toThrow(/^CALL_CONCURRENCY_POLICY_INVALID$/u);
+
+    // Grouped panel scoring: a row that does not parse refuses the version; PER_PATH and no row load as named.
+    const scoring = readers(VERSION, { readPanelScoringPolicy: async () => { throw new TypeError("PANEL_SCORING_POLICY_INVALID"); } });
+    await expect(load(VERSION, site(), scoring.readers)).rejects.toThrow(/^PANEL_SCORING_POLICY_INVALID$/u);
+    const perPath = readers(VERSION, { readPanelScoringPolicy: async () => ({ state: "SET" as const, mode: "PER_PATH" as const }) });
+    await expect(load(VERSION, site(), perPath.readers)).resolves.toMatchObject({ panelScoring: "PER_PATH" });
+    await expect(load(VERSION, site(), readers(VERSION).readers)).resolves.toMatchObject({ panelScoring: "PER_ARGUMENT" });
   });
 
   it("prices the first call against the VERSION's per-run ceiling over the site's day and band (composeDebateCostEnvelope)", async () => {
@@ -304,7 +314,7 @@ describe("the loader's last check and its money (side-by-side spec §13, S6)", (
       await expect(refused, code).rejects.toMatchObject({ code });
       await expect(refused, code).rejects.toBeInstanceOf(TypedDomainError);
       // Last: every read was made first.
-      expect(recorded.names().at(-1), code).toBe("readCallConcurrencyPolicy");
+      expect(recorded.names().at(-1), code).toBe("readPanelScoringPolicy");
       const cache = createRunnerSettingsCache({ load: (version) => load(version, at, readers(VERSION, {
         readDevelopmentRunnerPolicy: async () => policy }).readers), log: () => undefined });
       await expect(cache.settingsFor(VERSION), code).resolves.toEqual({ kind: "UNSUPPORTED", code });
@@ -643,7 +653,7 @@ describe("runnerSettingsOfVersion: the debate members of one version, written on
       judgementPolicy: policy.judgementPolicy, scoringOperator: policy.scoringOperator, runDeathPolicy: policy.runDeathPolicy,
       hiddenNodeScoreThreshold: policy.hiddenNodeScoreThreshold, verdictLabelPolicy: policy.verdictLabelPolicy,
       panelPolicy: policy.panelPolicy, stoppingPolicy: policy.stoppingPolicy, synthesisRolePolicy: policy.synthesisRolePolicy,
-      debateShape: shape, engine, storyPolicy, callLaneLimits: { perDebate: 12, perModelPerDebate: 3 }
+      debateShape: shape, engine, storyPolicy, callLaneLimits: { perDebate: 12, perModelPerDebate: 3 }, panelScoring: "PER_ARGUMENT"
     });
     // The same objects, not copies: one source.
     expect(members.compositionRow).toBe(policy.compositionRow);

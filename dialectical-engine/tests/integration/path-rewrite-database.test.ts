@@ -213,12 +213,13 @@ describe("W3-7 the path rewrite on the database", () => {
     expect(await writerEntries(dig)).toBe(1);
   });
 
-  it("a parent path that cannot be read ends the turn FAILED, the path keeping its text, and the next dig writes", async () => {
+  it("a parent path that cannot be read, past its give-up time, ends the turn FAILED, the path keeping its text, and the next dig writes", async () => {
     const { parent, answerId, position } = await parentDebate(false);
     const first = await settledDig(parent, position);
     const team = vendors();
     const rewrite = composed(team.members);
-    await runDigPathRewrite(rewrite.settings, snapshotOf(first.dig, first.workItemId, team.members));
+    // 0197: within its 24 hours the failure would be kept for a later try (tests/integration/private-dig-rewrite-attempts-0197.test.ts).
+    await runDigPathRewrite({ ...rewrite.settings, giveUpMs: 0 }, snapshotOf(first.dig, first.workItemId, team.members));
     expect((await rowOf(first.dig)).map((row) => [row.outcome, row.failure_code, row.content_ciphertext])).toEqual([
       ["FAILED", "PATH_REWRITE_PARENT_UNREAD", null]]);
     expect(team.sent.haiku).toHaveLength(0);

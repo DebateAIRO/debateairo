@@ -15,6 +15,7 @@ import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
  * (the public page's read) stay debateai_runtime's, which the API's roles inherit.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
+export * from "./dig-attempts.js";
 
 /** What seals the runner's copy of the public page, the carrier the API and the runner both name. */
 export const PUBLIC_MATERIAL_CARRIER = "identity.public_material" as const;
@@ -34,6 +35,15 @@ export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;
 }>;
 export type PublicTreeOfRun = Readonly<{ publication_ref: string; dig_update_id: string | null }>;
+/**
+ * 0195: one public report version as its debate's owner (or a digger on it) may know it. `state`: NOT_STARTED (opened, its copy never sealed),
+ * WRITING, FAILED, CHECKING (written, the page's check has not decided), ON_PAGE, KEPT_OFF (the page's sweep left it off) or TAKEN_OFF (a review
+ * keeps it off). `own`: the asking account wrote it. Times as Postgres renders them.
+ */
+export type PublicReportState = Readonly<{
+  report_version: number; state: "NOT_STARTED" | "WRITING" | "FAILED" | "CHECKING" | "ON_PAGE" | "KEPT_OFF" | "TAKEN_OFF";
+  requested_at: string; recorded_at: string | null; own: boolean;
+}>;
 
 /** The API's pool (debateai_billing_runtime). */
 export class PostgresPublicTreeRepository {
@@ -86,6 +96,15 @@ export class PostgresPublicTreeRepository {
        ORDER BY run.created_at_seq DESC LIMIT 1`, [ownerRef, publicationRef])).rows[0]?.run_id ?? null;
   }
 
+  /**
+   * 0195's identity.read_public_report_states: each report version of a public debate, oldest first, for its owner or a digger on it, on the
+   * request login inside their own request. Null when it is not theirs to ask (another account, no session, a debate not public now).
+   */
+  async readReportStates(ownerRef: string, publicationRef: string): Promise<readonly PublicReportState[] | null> {
+    return (await this.pool.query<{ states: PublicReportState[] | null }>("SELECT identity.read_public_report_states($1,$2) AS states",
+      [ownerRef, publicationRef])).rows[0]?.states ?? null;
+  }
+
   async readTreeOfRun(runId: string): Promise<PublicTreeOfRun | null> {
     return (await this.pool.query<{ tree: PublicTreeOfRun | null }>("SELECT identity.read_public_tree_of_run($1) AS tree", [runId])).rows[0]?.tree ?? null;
   }
@@ -130,9 +149,15 @@ export class PostgresPublicTreeRunnerRepository {
     return (await this.pool.query<{ input: { work_item_id: string; content: CryptoEnvelope } | null }>("SELECT identity.read_public_dig_input($1) AS input", [runId])).rows[0]?.input ?? null;
   }
 
+  /** 0196: `attempt` 2 or 3 takes a later attempt's turn (identity.take_public_path_turn_attempt, at the end of the line); absent or 1: 0150's. */
   async takeTurn(input: Readonly<{ updateId: string; runId: string; parentRunId: string; positionRef: string; kind: PathUpdateKind;
-    climbStep: number; causeKind: PathUpdateCauseKind; causeId: string | null }>):
+    climbStep: number; causeKind: PathUpdateCauseKind; causeId: string | null; attempt?: number }>):
     Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE"> {
+    if (input.attempt !== undefined && input.attempt > 1) {
+      return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" }>(
+        "SELECT identity.take_public_path_turn_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9) AS outcome",
+        [input.updateId, input.runId, input.parentRunId, input.positionRef, input.kind, input.climbStep, input.causeKind, input.causeId, input.attempt])).rows[0]!.outcome;
+    }
     return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" }>(
       "SELECT identity.take_public_path_turn($1,$2,$3,$4,$5,$6,$7,$8) AS outcome",
       [input.updateId, input.runId, input.parentRunId, input.positionRef, input.kind, input.climbStep, input.causeKind, input.causeId])).rows[0]!.outcome;

@@ -898,6 +898,35 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     expect(existsSync(out)).toBe(false);
   });
 
+  // Grouped panel scoring: the upload's plan names per-path (or per-argument, the way back); publish carries it; without the flag the
+  // base's panelScoringPolicy row is kept, or there is none.
+  it('plan --panel-scoring per-path: the plan carries PER_PATH, publish carries it on; per-argument is the way back; absent, no field', async () => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-panel-per-path.json');
+    const plan = read(await run(t.nativePlan('plan', ['--panel-scoring', 'per-path']).with(-1, out), t.s.layout));
+    expect(plan).toEqual({ ...t.plan, panelScoring: 'PER_PATH' });
+    expect(operator.validateNativePlan(plan)).toEqual(plan);
+    const proposal = t.writeProposal(t.proposalOf());
+    const publish = read(await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps));
+    expect(publish.panelScoring).toBe('PER_PATH');
+    expect(operator.validateNativePlan(publish)).toEqual(publish);
+    const back = read(await run(t.nativePlan('plan', ['--panel-scoring', 'per-argument']).with(-1, join(t.s.art, 'native-plan-panel-back.json')), t.s.layout));
+    expect(back).toEqual({ ...t.plan, panelScoring: 'PER_ARGUMENT' });
+    for (const bad of ['per_path', 'per-path', 'on', true, null]) expect(() => operator.validateNativePlan({ ...t.plan, panelScoring: bad })).toThrow();
+    for (const operation of ['verify', 'apply-and-plan']) expect(() => operator.validateNativePlan({ ...t.plan, operation, panelScoring: 'PER_PATH' })).toThrow();
+  });
+
+  it.each([
+    ['an unknown value', 'plan', ['--panel-scoring', 'grouped']],
+    ['upper case', 'plan', ['--panel-scoring', 'PER-PATH']],
+    ['a switch on verify', 'verify', ['--panel-scoring', 'per-path']]
+  ])('refuses the panel scoring switch with %s and writes nothing', async (_name, operation, extra) => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-panel-refused.json');
+    await expect(run(t.nativePlan(operation, extra).with(-1, out), t.s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED' });
+    expect(existsSync(out)).toBe(false);
+  });
+
   it('the native plan check accepts the role rotation choice only as \'off\', and only on plan and publish', async () => {
     const t = await staged();
     expect(operator.validateNativePlan({ ...t.plan, roleRotation: 'off' })).toBeTruthy();

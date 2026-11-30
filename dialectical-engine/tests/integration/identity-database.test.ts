@@ -67,7 +67,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "consumer_security_challenge", "consumer_security_notice", "consumer_totp_enrollment",
       "data_export",
       // 0131 V4 account memory: the reading level, debate visits and dig links.
-      "debate_last_visit", "dig_link",
+      "debate_last_visit",
+      // 0196 a dig's last step getting another try: each later attempt, and when a climb's attempt ended.
+      "dig_attempt", "dig_attempt_end",
+      "dig_link",
       // 0135 a dig's picks: the set and each pick.
       "dig_pick", "dig_pick_set",
       // 0171 (the security review, F2): a dig's own row, written with its run, so it is known as a dig whatever becomes of its parent.
@@ -135,7 +138,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_review_correction", "public_review_detached", "public_review_event", "public_review_purged", "public_review_read", "public_update_ref",
       "publication_event_binding", "recovery_code", "recovery_email_request",
       // 0188 the Owner's permit for a locked-out account: the asks, and the sealed mails of each.
-      "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region", "restore_fence", "run_execution_binding",
+      "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region",
+      // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
+      "report_mail_wish",
+      "restore_fence", "run_execution_binding",
       // 0143 the hand-over of a paused debate: which release and settings version it moved from and to.
       "run_handover",
       // 0134 the month pause of a running debate.

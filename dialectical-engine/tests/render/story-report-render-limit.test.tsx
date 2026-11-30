@@ -108,6 +108,50 @@ function gate(limits: Partial<ReportRenderLimits>): ReportRenderGate {
   return new ReportRenderGate({ ...REPORT_RENDER_LIMITS, ...limits });
 }
 
+/**
+ * Holds every timer armed with exactly `delayMs` until the test fires it. The gate's wait is a real timer: a test that shortens
+ * it and then lets a later waiter in is racing it, and on a busy machine the turns before the render finishes can take longer
+ * than the wait, so the waiter is refused although the code is right. Holding the timer keeps the product's callback and the
+ * delay it asked for, and takes only the clock out of the race.
+ */
+function holdTimers(delayMs: number): Readonly<{ armed(): number; fire(): void; restore(): void }> {
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const held = new Map<unknown, () => void>();
+  let armed = 0;
+  const set = vi.spyOn(globalThis, "setTimeout").mockImplementation(((handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+    if (delay !== delayMs) return realSetTimeout(handler as () => void, delay, ...rest);
+    armed += 1;
+    // A real timer that never comes due stands in for the held one, so the code has a handle to clear and to unref.
+    const placeholder = realSetTimeout(() => undefined, 2 ** 31 - 1);
+    (placeholder as unknown as { unref?: () => void }).unref?.();
+    held.set(placeholder, handler as () => void);
+    return placeholder;
+  }) as unknown as typeof setTimeout);
+  // A wait the code clears (a waiter that got its turn) is dropped: firing must not run it.
+  const clear = vi.spyOn(globalThis, "clearTimeout").mockImplementation(((timer?: Parameters<typeof clearTimeout>[0]) => {
+    held.delete(timer);
+    realClearTimeout(timer);
+  }) as typeof clearTimeout);
+  return Object.freeze({
+    armed: () => armed,
+    fire: () => {
+      const due = [...held];
+      held.clear();
+      for (const [placeholder, run] of due) {
+        realClearTimeout(placeholder as Parameters<typeof clearTimeout>[0]);
+        run();
+      }
+    },
+    restore: () => {
+      set.mockRestore();
+      clear.mockRestore();
+      for (const placeholder of held.keys()) realClearTimeout(placeholder as Parameters<typeof clearTimeout>[0]);
+      held.clear();
+    }
+  });
+}
+
 /** Lets every pending read and queue step run, so a request that could start would have. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) await new Promise((done) => setImmediate(done));
@@ -195,21 +239,30 @@ describe("the report render gate", () => {
 
   it("refuses a waiting request whose wait runs out, and frees its waiting place", async () => {
     const renders = heldRenders();
-    const fresh = gate({ concurrent: 1, waiting: 1, waitMs: 30, retryAfterSeconds: 5 });
-    const making = request(session("a"), renders.render, fresh);
-    await renders.started(1);
+    const wait = holdTimers(30);
+    try {
+      const fresh = gate({ concurrent: 1, waiting: 1, waitMs: 30, retryAfterSeconds: 5 });
+      const making = request(session("a"), renders.render, fresh);
+      await renders.started(1);
 
-    await expectRefused(request(session("b"), renders.render, fresh), 503, 5);
-    expect(renders.state.started).toBe(1);
+      // The waiter's wait runs out when the test says so.
+      const waiting = request(session("b"), renders.render, fresh);
+      await vi.waitFor(() => expect(wait.armed()).toBe(1));
+      wait.fire();
+      await expectRefused(waiting, 503, 5);
+      expect(renders.state.started).toBe(1);
 
-    // The same session's place and the waiting place are both free again.
-    const later = request(session("b"), renders.render, fresh);
-    await settle();
-    renders.finishNext();
-    await renders.started(2);
-    renders.finishNext();
-    expect((await making).status).toBe(200);
-    expect((await later).status).toBe(200);
+      // The same session's place and the waiting place are both free again; this waiter's wait never runs out.
+      const later = request(session("b"), renders.render, fresh);
+      await settle();
+      renders.finishNext();
+      await renders.started(2);
+      renders.finishNext();
+      expect((await making).status).toBe(200);
+      expect((await later).status).toBe(200);
+    } finally {
+      wait.restore();
+    }
   });
 
   it("frees the place of a render that fails, for the same session and for whoever waits", async () => {

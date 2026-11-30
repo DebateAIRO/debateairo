@@ -83,9 +83,9 @@ import {
 } from "./material.js";
 import { storyShapeOf, type StoryPack, type StoryV4Options } from "./pack.js";
 import {
-  STORY_PATHS_CHECK_PROMPT_CONTRACT,
+  STORY_PATHS_CHECK_V6_PROMPT_CONTRACT,
   STORY_PATHS_LIMITS,
-  STORY_PATHS_PROMPT_CONTRACT,
+  STORY_PATHS_V6_PROMPT_CONTRACT,
   storyPathsBlocksView,
   storyPathsChartsFields,
   storyPathsGuard,
@@ -283,8 +283,8 @@ export type StoryWriteInput = StoryRunSnapshot & {
   readonly backupMakers?: readonly StoryBackupMaker[];
   /**
    * V4 start step, Task 51 (story v5): a path run's paths, main answer and gap points, set by the runner only on a path run.
-   * With it the story is v5 (story.paths.v5 and its check, path-final.ts): one `short.paths` entry per path, in the person's
-   * order, node refs from the points only. Absent: today's story, byte for byte, and the two members below are not read.
+   * With it the story is a path story (story.paths.v6 and its check, path-final.ts; v5 is no longer asked): one `short.paths`
+   * entry per path, in the person's order, node refs from the points only. Absent: today's story, byte for byte, and the two members below are not read.
    */
   readonly paths?: StoryPathsInput;
   /**
@@ -1039,7 +1039,7 @@ export class StoryWriter {
   /**
    * V4 start step, Task 51 (story v5): a path run's story. The material is built from the write (`storyPathsMaterial`), its
    * points from the snapshot's nodes with the enrichment's disputes, from the runner's ladder step on (`pathsFromStep`);
-   * the storyteller (story.paths.v5) and the check (story.paths-check.v5) run v4's rounds (only a misleading problem starts
+   * the storyteller (story.paths.v6) and the check (story.paths-check.v6) run v4's rounds (only a misleading problem starts
    * round 2, which revises its own draft), every call under the story's one fence (`randomBytes`) with the shared fields
    * marked for the cache. The reader sentence and the language line are added as for every story. The shape is code's
    * (`storyV4ShapeId`); each path's id stays its `position_ref`, the node refs are mapped back to node ids.
@@ -1081,9 +1081,9 @@ export class StoryWriter {
     const index = storyPathsStoryIndex(materialInput, built, new Set(pack.shapes.map((shape) => shape.id)), storyV4ShapeId(input, pack));
     // Task 54c (W1-5): v4's order, the reader sentence, then item 7's two sentences when the debate read the web, then the language.
     const storytellerContract = storyContractInArgumentLanguage(storyContractForSources(
-      storyContractForReader(STORY_PATHS_PROMPT_CONTRACT, readingLevel, "STORYTELLER"), input.webSources === true, "STORYTELLER"), languageName, lock);
+      storyContractForReader(STORY_PATHS_V6_PROMPT_CONTRACT, readingLevel, "STORYTELLER"), input.webSources === true, "STORYTELLER"), languageName, lock);
     const checkerContract = storyContractInArgumentLanguage(
-      storyContractForReader(STORY_PATHS_CHECK_PROMPT_CONTRACT, readingLevel, "CHECKER"), languageName, lock);
+      storyContractForReader(STORY_PATHS_CHECK_V6_PROMPT_CONTRACT, readingLevel, "CHECKER"), languageName, lock);
     const storytellerHash = storyContractHash(storytellerContract);
     const checkerHash = storyContractHash(checkerContract);
     const storytellerBound = storyGuidedBound(policy.storytellerBound, "STORYTELLER", guidance);

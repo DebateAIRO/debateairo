@@ -223,6 +223,9 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
     <p className="sm t2">{t(catalog, "v4.public.digCard.keptByReview")}</p>
   ) : progress.kind === "OFF_FOR_REVIEW" ? (
     <p className="sm t2">{t(catalog, "v4.public.digCard.offForReview")}</p>
+  ) : progress.kind === "DELAYED" || progress.kind === "NOT_FINISHED" ? (
+    // A failure on our side, said as the dig's own page says it: delayed while the runner tries again, or not finished for good.
+    <p className="sm t2" data-public-dig-ours={progress.kind}>{t(catalog, `v4.contribution.${progress.kind}`)}</p>
   ) : (
     <p className="sm t2">{t(catalog, "v4.state.DIDNT_FINISH")}</p>
   );

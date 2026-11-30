@@ -8,7 +8,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
-import { readReplayBook } from "./run-replay.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
  * THE TREE'S SOURCES IN POSTGRESQL (plan 2026-10-31-r22-owner-changes decisions 2, 3, 5), on the runner's pool: 0138's turns, line and main
@@ -153,6 +153,8 @@ export function postgresTreeUpdatePorts(pool: Pool): TreeUpdatePorts {
     answerSpentMicros: async (digRunId: string) => Number((await pool.query<{ spent: string | null }>(
       `SELECT COALESCE(sum(charge_micros), 0)::text AS spent FROM ledger.model_spend WHERE run_id = $1 AND spend_source = 'ANSWER_UPDATE'`,
       [digRunId])).rows[0]?.spent ?? 0),
-    replayBookOf: (runId: string, subjectItemId: string) => readReplayBook(pool, runId, subjectItemId)
+    replayBookOf: (runId: string, subjectItemId: string | readonly string[]) => readReplayBook(pool, runId, subjectItemId),
+    // A delayed step's later tries: their own subjects, each replaying what an earlier try was answered.
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base)
   });
 }

@@ -172,7 +172,7 @@ function vendor(name: "Anthropic" | "Z.AI" | "Alibaba", model: string, script: S
 }
 
 /** A checker's satisfied verdict for the step the packet is. */
-export const satisfiedCheck: Script = (packet) => (contractOf(packet) === "report.story-check.v1" ? SATISFIED_STORY : SATISFIED);
+export const satisfiedCheck: Script = (packet) => (contractOf(packet).startsWith("report.story-check.") ? SATISFIED_STORY : SATISFIED);
 
 /**
  * Haiku writes (answer and story from the material), GLM checks (satisfied unless scripted otherwise). Qwen, a third company, is a

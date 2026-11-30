@@ -60,11 +60,15 @@ export type PathRewriteEntry = Readonly<{
   writer_lineage: Record<string, unknown> | null; checker_lineage: Record<string, unknown> | null;
   rounds: number | null; artifact_refs: readonly unknown[] | null; recorded_at: string | null;
   content: unknown;
+  /** 0197: the turn's attempt (absent before 0197), and, on the dig's own entry, whether a later attempt is opened and has not taken its turn yet. */
+  attempt?: number; attempt_open?: boolean;
 }>;
 /** A debate's rewrites: every turn on its paths (each path's history in order, newest last) and its own turn as a dig. */
 export type PathRewritesRead = Readonly<{ paths: readonly PathRewriteEntry[]; own: PathRewriteEntry | null }>;
 export type RewriteTurnRead = Readonly<{
   parent_run_id: string; position_ref: string; path_seq: number;
+  /** 0197: the attempt of the dig's newest turn (1 before it) and when that turn was taken; absent from a database before 0197. */
+  attempt?: number; taken_at?: string;
   state: "DONE" | "FRONT" | "WAITING"; waiting_for: number; base_rewrite_id: string | null;
 }>;
 export type PathRewriteRecord = Readonly<{
@@ -170,6 +174,14 @@ export class PostgresDigModelRunnerRepository {
     outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG"; pathSeq: number | null }>> {
     const row = (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG"; path_seq: number | null }>(
       "SELECT outcome,path_seq FROM identity.take_path_rewrite_turn($1,$2,$3)", [digRunId, parentRunId, positionRef])).rows[0]!;
+    return Object.freeze({ outcome: row.outcome, pathSeq: row.path_seq });
+  }
+
+  /** 0197: a later attempt's turn, at the end of the path's line, for an attempt opened for this private dig after its FAILED row. */
+  async takeRewriteTurnAttempt(digRunId: string, attempt: number): Promise<Readonly<{
+    outcome: "TAKEN" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "NO_ATTEMPT" | "NOT_FAILED"; pathSeq: number | null }>> {
+    const row = (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "NO_ATTEMPT" | "NOT_FAILED"; path_seq: number | null }>(
+      "SELECT outcome,path_seq FROM identity.take_path_rewrite_turn_attempt($1,$2)", [digRunId, attempt])).rows[0]!;
     return Object.freeze({ outcome: row.outcome, pathSeq: row.path_seq });
   }
 

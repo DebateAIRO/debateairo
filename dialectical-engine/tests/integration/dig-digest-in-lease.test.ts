@@ -14,7 +14,7 @@ import {
   configureContentEncryption, contentCipherFor, createPool, migrate, PostgresDigPicksRepository, PostgresInvestigationRepository,
   prepareLeasedContentEncryptionForRuns, withRunContentLease, type Pool
 } from "@debateai/db";
-import { WEB_DIG_PLANNER_V3_CONTRACT_ID } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_V4_CONTRACT_ID } from "@debateai/judgement";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { StoryRepository } from "@debateai/story";
 import { selectPathPages } from "../../packages/evidence/src/host-filter.js";
@@ -143,7 +143,7 @@ describe("an R22 dig's web step inside the dig's own content lease, as the runne
     const ais = team({ haiku: { planner: DIG_PLAN } });
     const logged: string[] = [];
     const result = await withRunContentLease(runner, [dig], () => runnerStep(dig, DIG_QUESTION, DIG_PATHS, ais, digPerplexity(), logged));
-    const planners = ais.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V3_CONTRACT_ID);
+    const planners = ais.haiku.bodies.filter((body) => contractOf(body) === WEB_DIG_PLANNER_V4_CONTRACT_ID);
     expect(planners).toHaveLength(2);
     for (const body of planners) {
       const known = fieldOf(body, "already_investigated") ?? "";

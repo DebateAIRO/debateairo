@@ -273,8 +273,9 @@ describe("0134 the path rewrite", () => {
     expect(await rewrites.takeRewriteTurn(dig!, root!, "a1")).toEqual({ outcome: "TAKEN", pathSeq: 1 });
     expect(await rewrites.takeRewriteTurn(dig!, root!, "a1")).toEqual({ outcome: "ALREADY", pathSeq: 1 });
     expect(await rewrites.takeRewriteTurn(dig!, root!, "a2")).toEqual({ outcome: "CONFLICT", pathSeq: null });
+    // 0197: the turn names its attempt (1 for a dig's first) and when it was taken.
     expect(await rewrites.readRewriteTurn(dig!)).toEqual({ parent_run_id: root, position_ref: "a1", path_seq: 1, state: "FRONT",
-      waiting_for: 0, base_rewrite_id: null });
+      waiting_for: 0, base_rewrite_id: null, attempt: 1, taken_at: expect.any(String) });
     // While it writes, the parent's page sees the path WRITING.
     expect((await readPathRewrites(person.ownerRef, root!))!.paths).toEqual([expect.objectContaining({ run_id: dig,
       position_ref: "a1", path_seq: 1, state: "WRITING", rewrite_id: null, content: null })]);

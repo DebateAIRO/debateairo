@@ -66,6 +66,11 @@ const REPORT_ANSWER_LINES: Readonly<Record<string, string>> = Object.freeze({
 
 /** Owner Q20: labels drafted for the owner's click-test, not yet approved. */
 const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
+  // The report by email: the box where "Write it" is pressed, and the waiting card's line after a ticked press. English
+  // drafts (Romanian carries them in English until the release's translation).
+  "v4.reportStrip.emailMe", "v4.reportWait.emailed",
+  // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
+  "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's
   // answer to question 34 (5 Nov, A) shows it to every reader of a public page; "of today" and "of this month" are the
   // record's own words (read-f19, journey-f8: QUOTA_RECORD_LINES below), the week's form follows them and stays a draft.
@@ -760,7 +765,12 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.failed.keepsFailingReason.MODELS_UNAVAILABLE",
   // A Start refused because an AI the plan needs cannot be reached right now: V4's own plain sentence instead of /new's "coordinator"
   // one, which also offered a plan choice V4 does not have (a draft).
-  "v4.askError.aisBusy"
+  "v4.askError.aisBusy",
+  // A dig of one point starts with one angle (owner's decision on a dig's size): the angles the AIs suggest for the point, how many
+  // the person may tick, and the line when the AIs choose the one angle (draft wording), shown at the click-test.
+  "v4.pointDig.heading",
+  "v4.pointDig.hint",
+  "v4.pointDig.aiChooses"
 ]);
 
 function sources(): Array<{ path: string; text: string }> {
@@ -1425,7 +1435,7 @@ const START_STEP_FAMILIES: readonly string[] = [
   "v4.start.", "v4.ask.", "v4.paths.", "v4.saved.", "v4.read.", "v4.report.", "v4.investigation.updatedByDig",
   "v4.digPaths.", "v4.failed.continue", "v4.failed.changeQuestion", "v4.money.startsWait.PERSON_MONTH_NO_REPORT",
   "v4.answerCard.updated.PATH_ADDED", "v4.mainAnswer.trigger.PATH_ADDED", "v4.ready.shortAnswer", "v4.public.pathOwnWords",
-  "v4.web.ownKnowledge"
+  "v4.web.ownKnowledge", "v4.pointDig."
 ];
 const START_STEP_ENGINE_WORDS = /\b(?:score|strength|threshold|Haiku|GLM|DeepSeek|checker|raised by|votes?)\b/iu;
 const START_STEP_NOT_PLAIN = /allowance|left after|let the ais choose|starting as soon as|usually/iu;

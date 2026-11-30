@@ -19,6 +19,7 @@ import { canonicalPublicReviewBinding, isPublicReviewIntent, PublicReviewHttpErr
 import { canonicalTeamLimitActionBinding, isTeamLimitIntent, registerTeamLimitRoutes, TeamLimitHttpError, type TeamLimitIntent, type TeamLimitStaffService } from './team-limit.js';
 import { isPreviewBuyerIntent, PreviewBuyerHttpError, previewBuyerBinding, registerPreviewBuyerRoutes, type PreviewBuyerIntent, type PreviewBuyerStaffService } from './preview-buyers.js';
 import { isRecoveryPermitIntent, RecoveryPermitHttpError, recoveryPermitBinding, registerRecoveryPermitRoutes, type RecoveryPermitIntent, type RecoveryPermitStaffService } from './recovery-permits.js';
+import { FailedStepsHttpError, registerFailedStepRoutes, type FailedStepsStaffService } from './failed-steps.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
     { route: 'POST /v1/admin/prerequisites/step-up', auth: 'user', resource: 'staff-self', action: 'prerequisite' },
@@ -70,7 +71,10 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // 0188: the Owner's permit for a locked-out account. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before anything is read.
     { route: 'GET /v1/admin/recovery-permits', auth: 'staff', resource: 'staff-team', action: 'recovery-permits-read' },
     { route: 'POST /v1/admin/recovery-permits/{ref}/approve', auth: 'staff', resource: 'staff-team', action: 'recovery-permits-approve' },
-    { route: 'POST /v1/admin/recovery-permits/{ref}/refuse', auth: 'staff', resource: 'staff-team', action: 'recovery-permits-refuse' }
+    { route: 'POST /v1/admin/recovery-permits/{ref}/refuse', auth: 'staff', resource: 'staff-team', action: 'recovery-permits-refuse' },
+    // 0196: a public dig's last step that failed, and another try. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before anything is read.
+    { route: 'GET /v1/admin/failed-steps', auth: 'staff', resource: 'staff-team', action: 'failed-steps-read' },
+    { route: 'POST /v1/admin/failed-steps/{dig}/retry', auth: 'staff', resource: 'staff-team', action: 'failed-steps-retry' }
 ] as const);
 /** Explicit v2 composition only. No ready flags, command prepare/commit, or private content readers. */
 export interface StaffHttpApplication {
@@ -89,6 +93,8 @@ export interface StaffHttpApplication {
     previewBuyers?: PreviewBuyerStaffService;
     /** 0188: the asks to get back into an account that wait for the Owner; absent, the routes answer 404. */
     recoveryPermits?: RecoveryPermitStaffService;
+    /** 0196: a public dig's last steps that failed, and another try; absent, the routes answer 404. */
+    failedSteps?: FailedStepsStaffService;
     /** Early lock check before any key ceremony (not the authority: the alert producer and the DB guard
      * still check every mutation). Production passes the runtime's readiness; absent, only those run. */
     readiness?: Readonly<{ readIndependentAlertReadiness(): Promise<'READY' | 'UNAVAILABLE'> }>;
@@ -274,7 +280,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -417,6 +423,8 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
         async () => { try { await requireUnlocked(); return true; } catch { return false; } }, actionAuthority);
     registerRecoveryPermitRoutes(route, () => application!.recoveryPermits, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } }, actionAuthority);
+    registerFailedStepRoutes(route, () => application!.failedSteps, () => application!.access, () => application!.intents, auth,
+        async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     const reviewRef = (request: FastifyRequest): string => {
         const value = (request.params as { reviewRef?: unknown }).reviewRef;
         if (!contract.PublicationReviewQueueItemSchema.shape.review_ref.safeParse(value).success)

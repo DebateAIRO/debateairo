@@ -15,6 +15,8 @@ export * from "./recovery-permits.js";
 export * from "./path-suggestions.js";
 // 0194: upvotes on public debates.
 export * from "./public-debate-upvote.js";
+// 0198: the report by email.
+export * from "./report-mail-wish.js";
 import type { InvestigationRead } from "./investigations.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 

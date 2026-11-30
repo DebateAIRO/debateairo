@@ -659,7 +659,7 @@ describe("the backup checker", () => {
     expect(backup.picks).toEqual([]);
   });
 
-  it("a backup that fails too ends the loop as today, with the backup's failure; no third checker is asked", async () => {
+  it("a backup that fails too: the wrapper is asked again, naming it; one it names again is no backup, and the loop ends with the backup's failure", async () => {
     const double = recorder({ checkFails: () => transportDied() });
     const backup = withBackup(double, { fails: () => contentRefused() });
     const outcome = await runStoryLoop({ maxRounds: 2 }, backup.deps);
@@ -667,9 +667,45 @@ describe("the backup checker", () => {
       outcome: "FAILED", failureCode: "STORY_CHECK_UNAVAILABLE", cause: "PROVIDER_CONTENT_UNACCEPTED",
       rounds: [{ round: 1, writer: writerRecord(1), checker: null, satisfied: false, objection: null }]
     });
-    expect(backup.picks).toHaveLength(1);
+    // The second pick names the backup that failed; this double names it again, so it is not asked twice.
+    expect(backup.picks).toEqual([{ round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "TOO_SLOW" },
+      { round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "UNUSABLE", failedRefs: [BACKUP_LINEAGE.provider_ref] }]);
     expect(backup.checks).toHaveLength(1);
     expect(double.checks).toHaveLength(1);
+  });
+
+  it("every other company in turn: the planned checker and the first backup unusable, the third model checks the same draft", async () => {
+    const double = recorder({ checkFails: () => contentRefused() });
+    const lineageOf = (ref: string): MakerLineage => Object.freeze({ ...BACKUP_LINEAGE, maker: `maker:${ref}`, provider_ref: ref });
+    const picks: unknown[] = [];
+    const asked: string[] = [];
+    const deps: StoryLoopDependencies = {
+      ...double.deps,
+      backupChecker: (input) => {
+        picks.push({ ...input });
+        const next = ["provider:second", "provider:third", "provider:fourth"].find((ref) => !(input.failedRefs ?? []).includes(ref))!;
+        return { providerRef: next, check: async ({ round }) => {
+          asked.push(next);
+          if (next === "provider:second") throw contentRefused();
+          return { artifactRef: `artifact:${next}`, callSiteKey: backupCheckerCallSiteKey(storyCallSiteKey("CHECKER", round)), lineage: lineageOf(next), verdict: SATISFIED };
+        } };
+      }
+    };
+    const outcome = await runStoryLoop({ maxRounds: 2 }, deps);
+    expect(outcome).toMatchObject({ outcome: "READY", body: storyFor(1), servedRound: 1 });
+    expect(outcome.rounds).toEqual([{ round: 1, writer: writerRecord(1), satisfied: true, objection: null, checkerBackup: { signal: "UNUSABLE" },
+      checker: { artifactRef: "artifact:provider:third", callSiteKey: "STORY:CHECKER:1:BACKUP", lineage: lineageOf("provider:third") } }]);
+    expect(asked).toEqual(["provider:second", "provider:third"]);
+    expect(picks).toEqual([{ round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "UNUSABLE" },
+      { round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "UNUSABLE", failedRefs: ["provider:second"] }]);
+    expect(double.checks).toHaveLength(1);
+  });
+
+  it("a money stop on a backup asks no further one: the rule of which endings are no signal holds for every backup", async () => {
+    const double = recorder({ checkFails: () => transportDied() });
+    const backup = withBackup(double, { fails: () => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "spent") });
+    expect(await runStoryLoop({ maxRounds: 2 }, backup.deps)).toMatchObject({ outcome: "FAILED", failureCode: "STORY_ENVELOPE_EXHAUSTED" });
+    expect(backup.picks).toHaveLength(1);
   });
 
   it("no company left (the pick gives none): exactly today's outcome, with the first checker's failure", async () => {
@@ -726,7 +762,9 @@ describe("the backup checker", () => {
       laterFailure: { failureCode: "STORY_ENVELOPE_EXHAUSTED", cause: "CALL_BUDGET_EXHAUSTED" }
     });
     expect(double.checks.map((check) => check.round)).toEqual([1]);
-    expect(backup.picks).toHaveLength(1);
+    // The sticky backup's failure asks for another company, naming it; none other here.
+    expect(backup.picks).toHaveLength(2);
+    expect(backup.picks[1]).toMatchObject({ round: 2, failedRefs: [BACKUP_LINEAGE.provider_ref] });
   });
 
   it("the backup writer's loop has its own backup: each runStoryLoop call starts with the planned checker", async () => {

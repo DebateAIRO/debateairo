@@ -430,6 +430,8 @@ export function previewDebateHarness(input: Readonly<{
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
        */
       charts?: boolean;
+      /** Grouped panel scoring: the panelScoringPolicy row's mode, as main.ts passes the version's; absent, PER_ARGUMENT. */
+      panelScoring?: "PER_ARGUMENT" | "PER_PATH";
     }> = {}
   ) {
     const own = await runnerPool();
@@ -600,6 +602,8 @@ export function previewDebateHarness(input: Readonly<{
       callScheduler,
       ...(options.debateShape === undefined ? {} : { debateShape: options.debateShape }),
       ...(options.engine === undefined ? {} : { engine: options.engine }),
+      // Grouped panel scoring: the debate's settings version's choice, as the loader reads it (absent: PER_ARGUMENT).
+      ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
       ...(options.noDigest === true ? { servePolicy: { ...fixture.servePolicy!, compositionBudgets: {
         low: { ...fixture.servePolicy!.compositionBudgets.low, bound: 1 },
         medium: { ...fixture.servePolicy!.compositionBudgets.medium, bound: 1 },

@@ -1,4 +1,4 @@
-import { detectArgumentLanguage, foreignLatinLetterCount, matrixClause } from "./argument-language.js";
+import { detectArgumentLanguage, foreignLatinLetterCount, matrixClause, quotedSpans } from "./argument-language.js";
 
 /**
  * REPLY LANGUAGE (2026-10-12). Every structured step is told to write its natural-language fields in the question's
@@ -203,6 +203,79 @@ export function replyTextHasStrayScript(expected: ReplyLanguageExpectation, text
 }
 
 /**
+ * MIXED LETTERS IN ONE WORD. A word whose letters are partly Latin and partly Cyrillic or Greek is a slip, never a
+ * spelling: "Contra-pозиția" (a Romanian word with Cyrillic о, з, и, ц) was served to readers, and a few such letters
+ * never outweigh a sentence in the language reading above. A word wholly in another script (a name such as Газпром, a
+ * symbol such as σ) is not touched. Words of up to three letters may mix Latin with Greek, as units and symbols do (μm,
+ * kΩ, Δx); Cyrillic never mixes in any length. A word here is a run of letters: a hyphen, an apostrophe or a digit ends it.
+ */
+const LETTER_RUN = /[\p{L}\p{M}]+/gu;
+const SHORT_SYMBOL_LETTERS = 3;
+export function replyTextHasMixedScriptWord(text: string): boolean {
+  for (const word of matrixClause(text.normalize("NFC")).match(LETTER_RUN) ?? []) {
+    if (!/\p{Script=Latin}/u.test(word)) continue;
+    if (/\p{Script=Cyrillic}/u.test(word)) return true;
+    if (/\p{Script=Greek}/u.test(word) && [...word].filter((letter) => /\p{L}/u.test(letter)).length > SHORT_SYMBOL_LETTERS) return true;
+  }
+  return false;
+}
+
+/**
+ * A QUOTED SENTENCE IN ANOTHER LANGUAGE. The verdicts above blank quoted spans, so that a reply may quote a term or a
+ * name; a reply that copies whole sentences of a source in another language ("„EWIs do not provide reliable and
+ * consistent signals”" in a Romanian point) passed. A quoted span of at least six words is a problem with its member
+ * when it reads, on its own, as clearly another language than the expected one (the same verdict, `OTHER`). A title is
+ * kept as written: a span whose every word of four or more letters starts with a capital letter is not read
+ * ("The Structure of Scientific Revolutions"). Formulas, codes and figures are not words (letter runs that touch a
+ * digit do not count).
+ */
+const FOREIGN_QUOTE_MIN_WORDS = 6;
+const TITLE_WORD_MIN_LETTERS = 4;
+function quotedWords(span: string): readonly string[] {
+  return span.match(/(?<![\p{L}\p{M}\p{N}])[\p{L}\p{M}]+(?![\p{L}\p{M}\p{N}])/gu) ?? [];
+}
+function readsAsTitle(words: readonly string[]): boolean {
+  const long = words.filter((word) => [...word].length >= TITLE_WORD_MIN_LETTERS);
+  return long.length > 0 && long.every((word) => /^\p{Lu}/u.test(word));
+}
+/** A quoted span copied from another language needs only this many of that language's own small words. */
+const FOREIGN_QUOTE_MIN_HITS = 2;
+/**
+ * Whether one quoted span is in another language. Read more closely than a whole member, because a quotation is copied
+ * text, never the reply's own grammar: another writing system that reads as prose; or, in a Latin-script language, another
+ * language's own small words (two or more, three times the expected language's own) in a span whose letters that language
+ * writes ("do not ... and" with no Romanian word reads as English; "că", "și" or "ă" keep a span Romanian).
+ */
+function quotedSpanIsForeign(expected: ReplyLanguageExpectation, span: string): boolean {
+  const body = span.normalize("NFC");
+  const letters = letterCount(body);
+  if (letters === 0 || expected.script === null) return false;
+  const majority = majorityScript(body);
+  if (majority !== null && majority !== expected.script) return majority !== "Latin" || readsAsLatinProse(body);
+  if (expected.script !== "Latin") return false;
+  const own = REPLY_VOCABULARY.get(expected.tag);
+  if (own === undefined) return false;
+  const words = latinWords(body);
+  const hits = (has: (word: string) => boolean): number => words.reduce((n, word) => n + (has(word) ? 1 : 0), 0);
+  for (const [otherTag, vocabulary] of REPLY_VOCABULARY) {
+    if (otherTag === expected.tag || foreignLatinLetterCount(body, otherTag) > 0) continue;
+    const ownOnly = hits((word) => own.has(word) && !vocabulary.has(word));
+    const otherOnly = hits((word) => vocabulary.has(word) && !own.has(word));
+    if (otherOnly >= FOREIGN_QUOTE_MIN_HITS && otherOnly >= 3 * ownOnly + 2) return true;
+  }
+  return false;
+}
+
+export function replyTextHasForeignQuote(expected: ReplyLanguageExpectation, text: string): boolean {
+  if (expected.script === null) return false;
+  return quotedSpans(text.normalize("NFC")).some((span) => {
+    const words = quotedWords(span);
+    if (words.length < FOREIGN_QUOTE_MIN_WORDS || readsAsTitle(words)) return false;
+    return quotedSpanIsForeign(expected, span);
+  });
+}
+
+/**
  * What a reply to `questionLine` is checked against. The language is the question detector's own
  * (`detectArgumentLanguage`, the same reading that stored the run's language tag); when it could not name one, only the
  * question's writing system is expected.
@@ -321,7 +394,9 @@ const pathKey = (path: readonly (string | number)[]): string => path.map(String)
  *    member is clearly in the expected one, every member is refused, short ones included;
  *  · each member alone: a long member clearly in another language is refused even inside an otherwise good reply.
  * Then (2026-10-21) every member with a stray Chinese, Japanese or Korean letter (`replyTextHasStrayScript`) is refused
- * too; that rule never feeds the two readings, so a stray member never changes which members they refuse.
+ * too; that rule never feeds the two readings, so a stray member never changes which members they refuse. So is every
+ * member with a word of mixed Latin and Cyrillic or Greek letters (`replyTextHasMixedScriptWord`) or a quoted sentence
+ * in another language (`replyTextHasForeignQuote`), in the same way.
  * Every element of a string array refused at once is refused as the array (`context.ambiguityFlags`), so the short
  * follow-up names one member for it.
  */
@@ -336,7 +411,8 @@ export function replyLanguageIssues(
   const whole = verdicts.includes("EXPECTED") ? "MIXED" : replyTextLanguageVerdict(expected, prose.map((field) => field.text).join("\n"));
   let refused = prose.filter((_, index) => whole === "OTHER" ? verdicts[index] !== "EXPECTED" : verdicts[index] === "OTHER");
   if (whole === "OTHER" && refused.length === 0) refused = prose;
-  refused = prose.filter((field) => refused.includes(field) || replyTextHasStrayScript(expected, field.text));
+  refused = prose.filter((field) => refused.includes(field) || replyTextHasStrayScript(expected, field.text)
+    || replyTextHasMixedScriptWord(field.text) || replyTextHasForeignQuote(expected, field.text));
   if (refused.length === 0) return Object.freeze([]);
   const refusedKeys = new Set(refused.map((field) => pathKey(field.path)));
   const paths: (readonly (string | number)[])[] = [];

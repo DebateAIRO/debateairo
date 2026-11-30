@@ -199,8 +199,8 @@ describe("one item whose check always fails holds back no other, in any of the s
       }
       return { asked, runIds, settled };
     };
-    // Keyed by the dig's run alone, the newer update is never asked: it gives up with the older one at 6 hours.
-    const shared = await run(false, 7);
+    // Keyed by the dig's run alone, the newer update is never asked: it gives up with the older one at the give-up (24 hours).
+    const shared = await run(false, 25);
     expect(timesAsked(shared.asked, "newer")).toBe(0);
     expect(shared.settled.newer).toBe(PUBLIC_PAGE_SWEEP_DEFAULTS.giveUpMs);
     // Keyed by the row, it is asked when the shared wait after the older one's failure ends, and goes on the page.
