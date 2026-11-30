@@ -262,7 +262,7 @@
 @media print{
   /* paper shows the document alone: no top bar, no footer (the line or the full one), no cookie bar or dialog, no skip link,
      help button or new-version note */
-  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.supportWidget){display:none!important}
+  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.newPasskeyNotice,.supportWidget){display:none!important}
   .v4Root:has(.rp-doc){background:none;min-height:0}
   .rp-printBrand{display:block;margin-bottom:12px;font-family:var(--f-head);font-weight:600;font-size:10pt;color:var(--ink)}
   .rp-printOnly{display:inline}
