@@ -1,6 +1,10 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
   AuthSourceContext,
+  EmailCodeChallenge,
+  EmailCodeLoginResult,
+  EmailCodeRequestResult,
+  EmailCodeSessionMaterial,
   LoginChallengeRecord,
   LoginIdentityRecord,
   StaffPrerequisiteProducer,
@@ -13,6 +17,7 @@ import {
   Argon2InfrastructureError,
   createEmailBlindIndex,
   decrypt,
+  encrypt,
   generateVerificationToken,
   hashPassword,
   hashToken,
@@ -22,7 +27,9 @@ import {
   recoveryCodeSlot,
   verifyPassword,
   verifyRecoveryCode,
+  type AeadAad,
   type Argon2Executor,
+  type CryptoEnvelope,
   type ReadableUserDekStore,
   type TokenKind
 } from "@debateai/crypto";
@@ -66,7 +73,7 @@ export interface ConsumerSessionMaterial {
   readonly sessionBindingContext:Readonly<{user_agent_hash:string}>; readonly occurredAt:Date;
   readonly idleExpiresAt:Date; readonly absoluteExpiresAt:Date;
 }
-export type ConsumerCeremonyOperation = 'ENROLLMENT_BEGIN' | 'ENROLLMENT_COMPLETE' | 'LOGIN_BEGIN' | 'LOGIN_COMPLETE' | 'STEP_UP_BEGIN' | 'STEP_UP_COMPLETE' | 'SECURITY_CODES' | 'AUTH_METHOD_REMOVE' | 'PASSKEY_AFTER_SIGN_IN' | 'RECOVERY_PROVE' | 'RECOVERY_BEGIN' | 'RECOVERY_COMPLETE' | 'ONBOARDING_STATUS' | 'ONBOARDING_COMPLETE' | 'SOCIAL_BEGIN' | 'SOCIAL_CALLBACK' | 'SOCIAL_SIGNUP';
+export type ConsumerCeremonyOperation = 'ENROLLMENT_BEGIN' | 'ENROLLMENT_COMPLETE' | 'LOGIN_BEGIN' | 'LOGIN_COMPLETE' | 'STEP_UP_BEGIN' | 'STEP_UP_COMPLETE' | 'SECURITY_CODES' | 'AUTH_METHOD_REMOVE' | 'PASSKEY_AFTER_SIGN_IN' | 'EMAIL_CODES_SWITCH' | 'RECOVERY_PROVE' | 'RECOVERY_BEGIN' | 'RECOVERY_COMPLETE' | 'ONBOARDING_STATUS' | 'ONBOARDING_COMPLETE' | 'SOCIAL_BEGIN' | 'SOCIAL_CALLBACK' | 'SOCIAL_SIGNUP';
 export interface ConsumerCeremonyAdmission {
   readonly retentionKey:string;
   readonly challengeCapacity:number;
@@ -101,9 +108,16 @@ export interface SessionApplication {
   beginLogin(input: Readonly<{ email: string; password: string }>, source: AuthSourceContext, proof?: () => Promise<void>): Promise<Readonly<{
     status: "mfa_required";
     challengeToken: string;
-    availableMethods?: readonly ("passkey"|"totp"|"recovery_code")[];
+    availableMethods?: readonly ("passkey"|"totp"|"recovery_code"|"email_code")[];
   }>>;
   completeLogin(input: Readonly<{ challengeToken: string; code: string }>, source: AuthSourceContext): Promise<LoginResult>;
+  /**
+   * After the password: a 6-digit code to the account's sign-in address (database step 0200). When it ends and when another
+   * may be asked for; AUTH_CREDENTIALS_INVALID for a sign-in that may not have one, MFA_RATE_LIMITED for a limit.
+   */
+  sendEmailCode?(input: Readonly<{ challengeToken: string }>, source: AuthSourceContext): Promise<Readonly<{ expiresAt: Date; resendAfter: Date | null }>>;
+  /** Finishes that sign-in with the typed code; a wrong code is AUTH_CREDENTIALS_INVALID, a code out of tries MFA_RATE_LIMITED. */
+  completeEmailCodeLogin?(input: Readonly<{ challengeToken: string; code: string }>, source: AuthSourceContext): Promise<LoginResult>;
   logout(session: AuthenticatedSession, source: AuthSourceContext): Promise<boolean>;
   listSessions(session: AuthenticatedSession): Promise<readonly SessionSummary[]>;
   revokeSession(session: AuthenticatedSession, sessionId: string, source: AuthSourceContext): Promise<boolean>;
@@ -139,7 +153,7 @@ export interface SessionApplication {
         action: "PUBLISH" | "DELETE_PRIVATE_DEBATE";
         targetRunId: string;
       }>
-      | Readonly<{ action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" }>
+      | Readonly<{ action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "ENABLE_EMAIL_CODES" }>
       | Readonly<{action:"REMOVE_AUTH_METHOD";targetFactorId:string}>
       | Readonly<{action:"LINK_PROVIDER"|"UNLINK_PROVIDER";targetProvider:"google"|"apple"|"facebook"|"x"}>;
   }>, source: AuthSourceContext): Promise<Readonly<{
@@ -175,6 +189,16 @@ type SessionRepository = Partial<Pick<PostgresSessionRepository,"assertSessionCu
   | "rotateAfterStepUp"
 >;
 type SessionRiskSignals=Pick<PostgresAuthenticationRiskSignalRepository,"recordForSession">;
+/** The emailed code's steps in the database (PostgresEmailSignInRepository, step 0200). */
+export interface EmailCodeRepository {
+  readChallenge(challengeHash: string, bindingHash: string): Promise<EmailCodeChallenge | null>;
+  requestCode(input: Readonly<{ challengeHash: string; bindingHash: string; codeId: string; mailId: string; codeHash: string; envelope: CryptoEnvelope }>, source: AuthSourceContext): Promise<EmailCodeRequestResult>;
+  completeLogin(input: Readonly<{ challengeHash: string; bindingHash: string; codeHash: string; material: EmailCodeSessionMaterial }>, source: AuthSourceContext): Promise<EmailCodeLoginResult>;
+}
+/** Where an emailed code is sealed: the code's mail row, under the account's own key. */
+export function emailSignInCodeAad(userId: string, codeId: string): AeadAad {
+  return ["identity", "email_sign_in_mail.payload_ciphertext", codeId, "run:none", userId, `user-dek:${userId}`, "1"];
+}
 
 function asAuthFailure(error: unknown): unknown {
   return error instanceof Argon2InfrastructureError
@@ -208,7 +232,9 @@ function safeTokenHash(kind: TokenKind, token: string): string | null {
  */
 const SESSION_BINDING_KDF_LABEL = "debateai:kdf:session-binding:v1" as const;
 const LOGIN_RATE_KDF_LABEL = "debateai:kdf:login-rate:v1" as const;
-type SessionKdfLabel = typeof SESSION_BINDING_KDF_LABEL | typeof LOGIN_RATE_KDF_LABEL;
+/** The key of an emailed sign-in code's hash: a code has a million values, so its hash is keyed and never leaves the API's key. */
+const EMAIL_SIGN_IN_CODE_KDF_LABEL = "debateai:kdf:email-sign-in-code:v1" as const;
+type SessionKdfLabel = typeof SESSION_BINDING_KDF_LABEL | typeof LOGIN_RATE_KDF_LABEL | typeof EMAIL_SIGN_IN_CODE_KDF_LABEL;
 
 /**
  * HMAC-SHA-256(root, label) — one independent 32-byte key
@@ -236,7 +262,9 @@ const CEREMONY_RATE_FAMILY: Readonly<Record<ConsumerCeremonyOperation, SessionRa
   STEP_UP_BEGIN: "account-security", STEP_UP_COMPLETE: "account-security",
   SECURITY_CODES: "account-security", AUTH_METHOD_REMOVE: "account-security",
   // The ADD_PASSKEY grant right after a sign-in (0199): counted with the confirmations it stands in for.
-  PASSKEY_AFTER_SIGN_IN: "account-security"
+  PASSKEY_AFTER_SIGN_IN: "account-security",
+  // Switching emailed sign-in codes off or on in Settings (0200).
+  EMAIL_CODES_SWITCH: "account-security"
 });
 
 /**
@@ -268,8 +296,10 @@ export class SessionService implements SessionApplication {
     sessionPolicy: SessionPolicy;
     blindIndexKey: Uint8Array;
     socialProviderBindings?: () => Promise<readonly string[]>;
+    emailCodes?: Readonly<{ repository: EmailCodeRepository; onQueued?: () => void }>;
     sessionBindingKey: Buffer;
     loginRateKey: Buffer;
+    emailCodeKey: Buffer;
     dummyPasswordHash: string;
     clock?: () => Date;
   }>) {
@@ -289,6 +319,8 @@ export class SessionService implements SessionApplication {
     sessionPolicy: SessionPolicy;
     blindIndexKey: Uint8Array;
     socialProviderBindings?: () => Promise<readonly string[]>;
+    /** Sign in with an emailed code (0200): its database steps, and what to wake so its mail goes out at once. */
+    emailCodes?: Readonly<{ repository: EmailCodeRepository; onQueued?: () => void }>;
     bindingKey?: Uint8Array;
     dummyPasswordHash?: string;
     clock?: () => Date;
@@ -312,11 +344,13 @@ export class SessionService implements SessionApplication {
     // gets its own key, derived so the root never appears as an HMAC key.
     const sessionBindingKey = deriveSessionPurposeKey(rootKey, SESSION_BINDING_KDF_LABEL);
     const loginRateKey = deriveSessionPurposeKey(rootKey, LOGIN_RATE_KDF_LABEL);
+    const emailCodeKey = deriveSessionPurposeKey(rootKey, EMAIL_SIGN_IN_CODE_KDF_LABEL);
     rootKey.fill(0);
     return new SessionService(Object.freeze({
       ...dependencies,
       sessionBindingKey,
       loginRateKey,
+      emailCodeKey,
       dummyPasswordHash: dependencies.dummyPasswordHash ?? generated!
     }));
   }
@@ -414,7 +448,7 @@ export class SessionService implements SessionApplication {
     input: Readonly<{ email: string; password: string }>,
     source: AuthSourceContext,
     proof?: () => Promise<void>
-  ): Promise<Readonly<{ status: "mfa_required"; challengeToken: string; availableMethods:readonly ("passkey"|"totp"|"recovery_code")[] }>> {
+  ): Promise<Readonly<{ status: "mfa_required"; challengeToken: string; availableMethods:readonly ("passkey"|"totp"|"recovery_code"|"email_code")[] }>> {
     const now = this.now();
     let normalizedEmail = "";
     try {
@@ -683,6 +717,87 @@ export class SessionService implements SessionApplication {
     }
   }
 
+  /** The keyed hash of an emailed code, tied to its sign-in: 64 hex digits, all the database ever sees of the code. */
+  private emailCodeHash(challengeId: string, code: string): string {
+    return createHmac("sha256", this.dependencies.emailCodeKey)
+      .update("debateai:email-sign-in-code:v1\0", "utf8").update(challengeId, "utf8").update("\0", "utf8").update(code, "utf8").digest("hex");
+  }
+
+  async sendEmailCode(input: Readonly<{ challengeToken: string }>, source: AuthSourceContext): Promise<Readonly<{ expiresAt: Date; resendAfter: Date | null }>> {
+    const emailCodes = this.dependencies.emailCodes;
+    if (emailCodes === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+    const now = this.now();
+    const challengeTokenHash = safeTokenHash("login-challenge", input.challengeToken);
+    await this.requireRateBudget(this.challengeRateKey(`email-code-send:${challengeTokenHash ?? "invalid-challenge"}`), source, now, "password-login");
+    try {
+      const bindingHash = this.bindingHash(source);
+      const challenge = challengeTokenHash === null ? null : await emailCodes.repository.readChallenge(challengeTokenHash, bindingHash);
+      if (challenge === null || challengeTokenHash === null) {
+        await this.dependencies.repository.recordLoginFailure({ occurredAt: now, source, reason: "AUTH_MFA_INVALID" });
+        throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      }
+      // Six uniform digits from the system's cryptographic generator; leading zeros are kept.
+      const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      const codeId = randomUUID();
+      let dek: Buffer | undefined, plain: Buffer | undefined, envelope: CryptoEnvelope;
+      try {
+        dek = await this.dependencies.dekStore.load(challenge.userId);
+        plain = Buffer.from(JSON.stringify({ code }), "utf8");
+        envelope = encrypt(dek, plain, emailSignInCodeAad(challenge.userId, codeId));
+      } finally { plain?.fill(0); dek?.fill(0); }
+      const result = await emailCodes.repository.requestCode({ challengeHash: challengeTokenHash, bindingHash, codeId, mailId: randomUUID(),
+        codeHash: this.emailCodeHash(challenge.challengeId, code), envelope }, source);
+      if (result.status !== "SENT") {
+        await this.dependencies.repository.recordLoginFailure({ actorToken: challenge.auditToken, occurredAt: now, source,
+          reason: result.status === "LIMITED" ? "AUTH_RATE_LIMITED" : "AUTH_MFA_INVALID" });
+        throw new AuthFlowError(result.status === "LIMITED" ? "MFA_RATE_LIMITED" : "AUTH_CREDENTIALS_INVALID");
+      }
+      // The mail goes out now; the worker's timer only catches what this wake-up missed.
+      try { emailCodes.onQueued?.(); } catch { /* The timer sends it. */ }
+      return Object.freeze({ expiresAt: new Date(result.expiresAt), resendAfter: result.resendAfter === null ? null : new Date(result.resendAfter) });
+    } catch (error) {
+      throw asAuthFailure(error);
+    }
+  }
+
+  async completeEmailCodeLogin(input: Readonly<{ challengeToken: string; code: string }>, source: AuthSourceContext): Promise<LoginResult> {
+    const emailCodes = this.dependencies.emailCodes;
+    if (emailCodes === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+    const now = this.now();
+    const challengeTokenHash = safeTokenHash("login-challenge", input.challengeToken);
+    // The same per-challenge budget as completeLogin: every second step of one sign-in shares it.
+    const rateKey = this.challengeRateKey(challengeTokenHash ?? "invalid-challenge");
+    await this.requireRateBudget(rateKey, source, now, "password-login");
+    try {
+      const bindingHash = this.bindingHash(source);
+      const challenge = challengeTokenHash === null || !/^\d{6}$/u.test(input.code) ? null
+        : await emailCodes.repository.readChallenge(challengeTokenHash, bindingHash);
+      if (challenge === null || challengeTokenHash === null) {
+        await this.dependencies.repository.recordLoginFailure({ occurredAt: now, source, reason: "AUTH_MFA_INVALID" });
+        throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      }
+      const material = this.sessionMaterial(now);
+      const context = Object.freeze({ user_agent_hash: bindingHash });
+      // The database counts the try before it compares, under the code's lock, so a burst of tries cannot pass five.
+      const result = await emailCodes.repository.completeLogin({ challengeHash: challengeTokenHash, bindingHash,
+        codeHash: this.emailCodeHash(challenge.challengeId, input.code),
+        material: { sessionId: material.sessionId, sessionTokenHash: material.sessionTokenHash, csrfTokenHash: material.csrfTokenHash,
+          sessionBindingContext: context, idleExpiresAt: material.idleExpiresAt, absoluteExpiresAt: material.absoluteExpiresAt } }, source);
+      if (result.status !== "SIGNED_IN") {
+        await this.dependencies.repository.recordLoginFailure({ actorToken: challenge.auditToken, occurredAt: now, source,
+          reason: result.status === "TOO_MANY_TRIES" ? "AUTH_RATE_LIMITED" : "AUTH_MFA_INVALID" });
+        throw new AuthFlowError(result.status === "TOO_MANY_TRIES" ? "MFA_RATE_LIMITED" : "AUTH_CREDENTIALS_INVALID");
+      }
+      this.limiter.clearEnrollment(rateKey, "password-login");
+      // Wakes the worker for the "new sign-in" notices.
+      try { emailCodes.onQueued?.(); } catch { /* The timer sends them. */ }
+      return Object.freeze(await this.consumerProducer().committed({ ...material, bindingHash, sessionBindingContext: context, occurredAt: now },
+        { userId: result.userId, ownerRef: result.ownerRef }, source));
+    } catch (error) {
+      throw asAuthFailure(error);
+    }
+  }
+
   async logout(session: AuthenticatedSession, source: AuthSourceContext): Promise<boolean> {
     return this.dependencies.repository.revokeSession({
       userId: session.userId,
@@ -764,7 +879,7 @@ export class SessionService implements SessionApplication {
         action: "PUBLISH" | "DELETE_PRIVATE_DEBATE";
         targetRunId: string;
       }>
-      | Readonly<{ action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" }>
+      | Readonly<{ action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "ENABLE_EMAIL_CODES" }>
       | Readonly<{action:"REMOVE_AUTH_METHOD";targetFactorId:string}>
       | Readonly<{action:"LINK_PROVIDER"|"UNLINK_PROVIDER";targetProvider:"google"|"apple"|"facebook"|"x"}>;
   }>, source: AuthSourceContext): Promise<Readonly<{

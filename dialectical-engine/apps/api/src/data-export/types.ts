@@ -105,7 +105,8 @@ export type ExportSnapshot = Readonly<{
     dig_attempts: Row[];
     /** 0198: each report the person asked to get by email: the debate, the version, when, and how it ended. */
     reports_by_email: Row[] }>;
-  security: Readonly<{ mfa_factors: Row[]; passkeys: Row[]; recovery_codes: Row | null; sessions: Row[]; social_identities: Row[]; email_changes: Row[]; recovery_email_changes: Row[]; recovery_requests: Row[] }>;
+  /** 0200: `email_codes`, the emailed sign-in codes' switch as last set (null: never changed); `sign_in_steps`, what signed each session in. */
+  security: Readonly<{ mfa_factors: Row[]; passkeys: Row[]; recovery_codes: Row | null; sessions: Row[]; social_identities: Row[]; email_changes: Row[]; recovery_email_changes: Row[]; recovery_requests: Row[]; email_codes: Row | null; sign_in_steps: Row[] }>;
   consents: Readonly<{ legal_acceptances: Row[]; sensitive_data_consents: Row[] }>;
   debates: Readonly<{ debates: DebateEntry[]; web_sources: WebSourceEntry[] }>;
   billing: Readonly<{ customers: Row[]; customer_xmoney: Row[]; customer_profile_events: Row[]; quotes: Row[]; subscription_events: Row[]; entitlement_events: Row[]; run_charge_scopes: Row[]; charges: Row[]; internal_grants: Row[]; withdrawal_owner_settlements: Row[]; charge_events: Row[]; quote_uses: Row[]; invoice_intents: Row[]; invoices: Row[]; location_evidence: Row[] }>;

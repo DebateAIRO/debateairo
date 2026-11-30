@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { generateAuthenticationOptions } from '@simplewebauthn/server';
-import { AuthMethodsResponseSchema, PasskeyAfterSignInRequestSchema, StepUpGrantResponseSchema, type StepUpGrantResponse, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingResponseSchema, type MfaRecoveryPendingResponse, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAuthenticationOptionsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, StepUpAuthorizationRequestSchema, type AuthMethodsResponse, type PasskeyAuthenticationOptionsResponse, type StepUpResponse } from '@debateai/contract';
+import { AuthMethodsResponseSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, type EmailCodesResponse, PasskeyAfterSignInRequestSchema, StepUpGrantResponseSchema, type StepUpGrantResponse, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingResponseSchema, type MfaRecoveryPendingResponse, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAuthenticationOptionsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, StepUpAuthorizationRequestSchema, type AuthMethodsResponse, type PasskeyAuthenticationOptionsResponse, type StepUpResponse } from '@debateai/contract';
 import { generateRecoveryCodes, hashRecoveryCode, hashToken, type Argon2Executor } from '@debateai/crypto';
-import type { AuthSourceContext, PostgresConsumerSecurityRepository, ProfileSession } from '@debateai/db';
+import type { AuthSourceContext, PostgresConsumerSecurityRepository, PostgresEmailSignInRepository, ProfileSession } from '@debateai/db';
 import type { MfaPolicy, AuthPolicy } from '@debateai/register';
 import type { AuthenticatedSession, ConsumerSessionProducer } from './sessions.js';
 import { verifyConsumerAuthentication } from './consumer-webauthn-verifier.js';
@@ -42,6 +42,10 @@ export interface ConsumerSecurityApplication {
      * rotated. Every refusal is AUTH_CREDENTIALS_INVALID, the window having passed included.
      */
     grantPasskeyAfterSignIn(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<StepUpGrantResponse>;
+    /** Settings → Security: emailed sign-in codes off, with the session alone; any code not yet used stops working. */
+    switchOffEmailCodes?(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<EmailCodesResponse>;
+    /** Back on, spending the single-use ENABLE_EMAIL_CODES grant of a passkey, or password and authenticator code, confirmation. */
+    switchOnEmailCodes?(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<EmailCodesResponse>;
     removeAuthMethod(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void>;
     regenerateRecoveryCodes(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<{
         codes: readonly string[];
@@ -55,6 +59,8 @@ export class ConsumerSecurityService implements ConsumerSecurityApplication {
         argon2: Argon2Executor;
         mfaPolicy: MfaPolicy;
         authPolicy: AuthPolicy;
+        /** The switch of emailed sign-in codes (0200). */
+        emailCodes?: Pick<PostgresEmailSignInRepository, 'switchOff' | 'switchOn'>;
     }>) {
         const u = new URL(dependencies.publicAppUrl);
         if (u.protocol !== 'https:' || u.pathname !== '/' || u.username || u.password || u.hash || u.search)
@@ -94,6 +100,20 @@ export class ConsumerSecurityService implements ConsumerSecurityApplication {
         const grantToken = random();
         const granted = await this.repository.grantPasskeyAfterSignIn(consumerSecuritySession(session), hashToken('step-up-grant', grantToken), source);
         return StepUpGrantResponseSchema.parse({ action: 'ADD_PASSKEY', token: grantToken, expires_at: new Date(granted.expiresAt).toISOString() });
+    }
+    async switchOffEmailCodes(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<EmailCodesResponse> {
+        parseConsumerSecurityInput(EmailCodesOffRequestSchema, input);
+        const emailCodes = this.dependencies.emailCodes;
+        if (emailCodes === undefined) throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+        await this.sessions.admit('EMAIL_CODES_SWITCH', session.userId, source);
+        return EmailCodesResponseSchema.parse({ email_codes: await emailCodes.switchOff(consumerSecuritySession(session), source) });
+    }
+    async switchOnEmailCodes(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<EmailCodesResponse> {
+        const p = parseConsumerSecurityInput(EmailCodesOnRequestSchema, input);
+        const emailCodes = this.dependencies.emailCodes;
+        if (emailCodes === undefined) throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+        await this.sessions.admit('EMAIL_CODES_SWITCH', session.userId, source);
+        return EmailCodesResponseSchema.parse({ email_codes: await emailCodes.switchOn(consumerSecuritySession(session), hashToken('step-up-grant', p.step_up_grant), source) });
     }
     async removeAuthMethod(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void> { const p = parseConsumerSecurityInput(RemoveAuthMethodRequestSchema, input); await this.sessions.admit('AUTH_METHOD_REMOVE', session.userId, source); await this.repository.removeAuthMethod(consumerSecuritySession(session), p.factor_id, hashToken('step-up-grant', p.step_up_grant), await this.passwordPath(session), source); }
     async regenerateRecoveryCodes(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<{

@@ -344,7 +344,8 @@ export class SendmailRecoveryEmailMailSender implements RecoveryEmailMailSender 
   }
 }
 
-export type ConsumerSecurityNoticeKind='METHOD_CHANGED'|'CODES_REGENERATED'|'RECOVERY_PROVED'|'RECOVERY_COMPLETED'|'RECOVERY_CODE_USED';
+/** NEW_SIGN_IN: a sign-in finished with an emailed code (0200), told to every verified address. */
+export type ConsumerSecurityNoticeKind='METHOD_CHANGED'|'CODES_REGENERATED'|'RECOVERY_PROVED'|'RECOVERY_COMPLETED'|'RECOVERY_CODE_USED'|'NEW_SIGN_IN';
 export interface ConsumerSecurityNoticeSender {
   /** C07.7 (R-13): required; the worker passes the row's stored language, so no notice can default to English. */
   sendConsumerSecurityNotice(mail:Readonly<{recipient:string;messageId:string;eventKind:ConsumerSecurityNoticeKind;happenedAt:Date;display:MailDisplay}>):Promise<void>;
@@ -360,7 +361,7 @@ export class SendmailConsumerAccountSender implements ConsumerSecurityNoticeSend
     await sendRenderedMail(renderMail({template:'consumer-recovery-v1',recipient:mail.recipient,url,expiresAt:mail.expiresAt,...(mail.display===undefined?{}:{display:mail.display})},this.options.from),this.options,{recipient:mail.recipient,purpose:'consumer-recovery'});
   }
   async sendConsumerSecurityNotice(mail:Readonly<{recipient:string;messageId:string;eventKind:ConsumerSecurityNoticeKind;happenedAt:Date;display?:MailDisplay}>):Promise<void>{
-    const templates={METHOD_CHANGED:'security-method-changed-v1',CODES_REGENERATED:'security-codes-regenerated-v1',RECOVERY_PROVED:'security-recovery-proved-v1',RECOVERY_COMPLETED:'security-recovery-completed-v1',RECOVERY_CODE_USED:'security-recovery-code-used-v1'} as const;
+    const templates={METHOD_CHANGED:'security-method-changed-v1',CODES_REGENERATED:'security-codes-regenerated-v1',RECOVERY_PROVED:'security-recovery-proved-v1',RECOVERY_COMPLETED:'security-recovery-completed-v1',RECOVERY_CODE_USED:'security-recovery-code-used-v1',NEW_SIGN_IN:'security-new-sign-in-v1'} as const;
     const template=templates[mail.eventKind];if(!template)throw new MailDeliveryError('MAIL_INPUT_INVALID');
     await sendRenderedMail(renderMail({template,recipient:mail.recipient,messageId:mail.messageId,expiresAt:mail.happenedAt,...(mail.display===undefined?{}:{display:mail.display})},this.options.from),this.options,{recipient:mail.recipient,purpose:'consumer-security-notice'});
   }
@@ -448,7 +449,8 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   PUBLIC_FLAG_ANSWER_RECEIPT: "moderation-notice", PUBLIC_FLAG_ANSWER_AUTO_HIDDEN: "moderation-notice",
   PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND: "moderation-notice", PUBLIC_FLAG_ANSWER_NO_BREACH: "moderation-notice", PUBLIC_FLAG_ANSWER_ACTED: "moderation-notice",
   OUTBOUND_MAIL_SHARE: "owner-limit-alert", OUTBOUND_MAIL_SIGN_UP_STOPPED: "owner-limit-alert", OUTBOUND_MAIL_ALL_STOPPED: "owner-limit-alert",
-  REPORT_READY: "report-mail"
+  REPORT_READY: "report-mail",
+  SIGN_IN_CODE: "sign-in-code"
 });
 
 export class TemplatedMailSender implements TemplatedMailChannel {

@@ -110,7 +110,7 @@ import {
   AccountPhoneProfileSchema, PhoneProfileRevealRequestSchema, PhoneProfileRevealSchema, PhoneProfileUpdateRequestSchema,
   RecoveryEmailSettingsSchema, RecoveryEmailRequestSchema, RecoveryEmailRemoveRequestSchema,
   StepUpAuthorizationRequestSchema,
-  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
+  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema, EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
   type Answer,
   type AnswerIndex,
   type ArgumentLanguage,
@@ -1554,6 +1554,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/auth/passkeys/login/options", auth: "public", origin: "trusted", resource: "identity", action: "passkey-login-options" },
   { route: "POST /v1/auth/passkeys/login/complete", auth: "public", origin: "trusted", resource: "identity", action: "passkey-login-complete" },
   { route: "POST /v1/auth/login", auth: "public", origin: "trusted", resource: "identity", action: "login" },
+  // Sign in with an emailed code (0200): the second step after the password, held to the exact Origin like login.
+  { route: "POST /v1/auth/login/email-code/send", auth: "public", origin: "trusted", resource: "identity", action: "login" },
+  { route: "POST /v1/auth/login/email-code/complete", auth: "public", origin: "trusted", resource: "identity", action: "login" },
   { route: "POST /v1/auth/logout", auth: "user", resource: "session-self", action: "logout" },
   { route: "GET /v1/auth/sessions", auth: "user", resource: "session-owner", action: "list" },
   { route: "DELETE /v1/auth/sessions/{id}", auth: "user", resource: "session-owner", action: "revoke" },
@@ -1568,6 +1571,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/auth/passkeys/step-up/complete", auth:"user",resource:"session-self",action:"consumer-security" },
   // A passkey added right after a sign-in (0199): the ADD_PASSKEY grant without a second check, inside the sign-in's window.
   { route: "POST /v1/auth/passkeys/after-sign-in", auth:"user",resource:"session-self",action:"consumer-security" },
+  // Settings → Security, emailed sign-in codes (0200): off with the session alone, on with an ENABLE_EMAIL_CODES grant.
+  { route: "POST /v1/account/email-codes/off", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/email-codes/on", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/step-up", auth: "user", resource: "session-self", action: "step-up" },
   { route: "GET /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "read-age-confirmation" },
   { route: "POST /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "confirm-age" },
@@ -2735,6 +2741,8 @@ const COUNTRY_SERVICE_UNAVAILABLE = "COUNTRY_SERVICE_UNAVAILABLE";
 /** Every POST that can end in a new session. Cancel links ("this wasn't me") stay open everywhere. */
 const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
   "/v1/auth/login",
+  "/v1/auth/login/email-code/send",
+  "/v1/auth/login/email-code/complete",
   "/v1/auth/passkeys/login/options",
   "/v1/auth/passkeys/login/complete",
   "/v1/auth/social/:provider/begin",
@@ -3531,6 +3539,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header('set-cookie',[sessionCookie(result.sessionToken,SESSION_IDLE_MAX_AGE_SECONDS),csrfCookie(result.response.csrf_token,SESSION_IDLE_MAX_AGE_SECONDS)]);
       return reply.send(result.response);
     });
+    api.post('/v1/account/email-codes/off',credentialRoutePolicy('POST /v1/account/email-codes/off'),async(request,reply)=>{
+      if(security.switchOffEmailCodes===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.switchOffEmailCodes(request.body,request.authenticatedSession!,sourceFor(request)));
+    });
+    api.post('/v1/account/email-codes/on',credentialRoutePolicy('POST /v1/account/email-codes/on'),async(request,reply)=>{
+      if(security.switchOnEmailCodes===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.switchOnEmailCodes(request.body,request.authenticatedSession!,sourceFor(request)));
+    });
     // No rotation: the session keeps its token, so the answer carries back the CSRF token the request was checked with.
     api.post('/v1/auth/passkeys/after-sign-in',credentialRoutePolicy('POST /v1/auth/passkeys/after-sign-in'),async(request,reply)=>{
       const grant=await security.grantPasskeyAfterSignIn(request.body,request.authenticatedSession!,sourceFor(request));
@@ -3582,6 +3598,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         password: typeof body.password === "string" ? body.password : ""
       }, sourceFor(request), proof);
       return reply.status(202).send(LoginContinuationResponseSchema.parse({ status: result.status, challenge_token: result.challengeToken, available_methods:result.availableMethods??["totp"] }));
+    });
+    // Sign in with an emailed code (0200): the code to the sign-in address, then the six digits. Every refusal is the
+    // login's AUTH_CREDENTIALS_INVALID, and a limit (the database's or the sign-in budget) MFA_RATE_LIMITED.
+    api.post("/v1/auth/login/email-code/send", credentialRoutePolicy("POST /v1/auth/login/email-code/send"), async (request, reply) => {
+      const body = parseRequest(EmailSignInCodeSendRequestSchema, request.body);
+      if (options.sessions!.sendEmailCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const sent = await options.sessions!.sendEmailCode({ challengeToken: body.challenge_token }, sourceFor(request));
+      return reply.send(EmailSignInCodeSentResponseSchema.parse({ status: "code_sent", expires_at: sent.expiresAt.toISOString(),
+        resend_after: sent.resendAfter === null ? null : sent.resendAfter.toISOString() }));
+    });
+    api.post("/v1/auth/login/email-code/complete", credentialRoutePolicy("POST /v1/auth/login/email-code/complete"), async (request, reply) => {
+      const body = parseRequest(EmailSignInCodeCompleteRequestSchema, request.body);
+      if (options.sessions!.completeEmailCodeLogin === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      return completeAuthenticatedResponse(reply, await options.sessions!.completeEmailCodeLogin({ challengeToken: body.challenge_token, code: body.code }, sourceFor(request)));
     });
     api.post("/v1/auth/logout", credentialRoutePolicy("POST /v1/auth/logout"), async (request, reply) => {
       const authenticated = request.authenticatedSession;

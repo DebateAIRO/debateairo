@@ -25,7 +25,8 @@ import { PostgresSocialIdentityRepository } from '@debateai/db';
 import {ConsumerRecoveryService} from "./consumer-recovery.js";
 import {OnboardingEvidenceService} from "./onboarding-evidence.js";
 import {ConsumerSecurityNoticeReconciler} from "./consumer-security-notices.js";
-import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository} from "@debateai/db";
+import { EmailSignInMailWorker } from "./email-sign-in-mail.js";
+import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository,PostgresEmailSignInRepository,PostgresEmailSignInMailRepository} from "@debateai/db";
 import { PostgresModerationStatementRepository, PostgresPublicFlagMailRepository } from "@debateai/db";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "./moderation-statements.js";
 import { ReportMailReconciler } from "./report-mail.js";
@@ -1175,6 +1176,10 @@ const legal = new RepositoryLegalAcceptanceApplication({
   recordsKey,
   owedWithoutRecord: environment.DEPLOYMENT_MODE === "hosted"
 });
+// Sign in with an emailed code (0200): the database's steps on the authorization pool, and the wake-up of its mail worker,
+// which is built below with the account mail sender; until then a wake-up does nothing and the timer sends.
+const emailSignInRepository = new PostgresEmailSignInRepository(authorizationPool, auditContextHasher);
+let wakeEmailSignInMail: () => void = () => undefined;
 const sessions = await boot.run("session-service", () => SessionService.create({
   repository: new PostgresSessionRepository(authorizationPool, auditContextHasher),
   ...(environment.STAFF_ACCESS.policyVersion === 2 ? {staffPrerequisites: new PostgresStaffPrerequisiteProducer(pool, auditContextHasher)} : {}),
@@ -1192,6 +1197,7 @@ const sessions = await boot.run("session-service", () => SessionService.create({
   mfaPolicy,
   sessionPolicy,
   socialProviderBindings:async()=>(await socialProviders.available()).map(p=>p.configuration),
+  emailCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
   blindIndexKey
 }));
 const socialAuth = new SocialAuthService(socialRepository,socialProviders,sessions.consumerProducer(),{registration,security:new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),authPolicy,blindIndexKey});
@@ -1199,6 +1205,16 @@ const consumerAccountMail=new SendmailConsumerAccountSender({executable:environm
 const consumerRecovery=new ConsumerRecoveryService(new PostgresConsumerRecoveryRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,users:dekStore,argon2:argon2Pool,mfaPolicy,authPolicy,policy:consumerRecoveryPolicy,blindIndexKey,mail:consumerAccountMail,onMailFailure:()=>console.error('[CONSUMER_RECOVERY_MAIL_FAILED]')});
 const onboardingEvidence=new OnboardingEvidenceService(new PostgresOnboardingEvidenceRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),recordsKey);
 const consumerSecurityNotices=new ConsumerSecurityNoticeReconciler(new PostgresConsumerSecurityNoticeRepository(authorizationPool),dekStore,consumerAccountMail);
+// Outside a request the authorization pool reaches its system login, the cross-account marker the worker's functions are granted to.
+const emailSignInMail=new EmailSignInMailWorker({repository:new PostgresEmailSignInMailRepository(authorizationPool),users:dekStore,
+  codeSender:new TemplatedMailSender({executable:environment.MAIL_SENDMAIL_PATH,from:environment.MAIL_FROM,timeoutMs:authPolicy.channel.transportTimeoutMs,gate:outboundMailGate}),
+  noticeSender:consumerAccountMail,
+  leaseMs:Math.min(60000,Math.max(1000,authPolicy.channel.transportTimeoutMs+authPolicy.channel.mailDispatchPreTransportWorkBudgetMs)),
+  reportDiagnostic:code=>console.error(`[${code}]`)});
+const triggerEmailSignInMail=createSingleFlightErasureReconciler(()=>emailSignInMail.reconcile(50),()=>console.error("[EMAIL_SIGN_IN_MAIL_PENDING]"));
+// A code asked for in a request goes out at once, from the release that answered it.
+wakeEmailSignInMail=()=>{triggerEmailSignInMail();};
+let emailSignInMailTimer:ReturnType<typeof setInterval>|undefined;
 const passwordResetRepository=passwordResetPolicy?new PostgresPasswordResetRepository(pool,auditContextHasher,environment.REGISTER_VERSION):undefined;
 // COR-B1, V-12: the request path runs on the T1 login, the notification worker on the target: both are attested.
 if(passwordResetRepository)await boot.run("password-reset-role",()=>attestEveryRoute(()=>passwordResetRepository.assertRole()));
@@ -2330,7 +2346,7 @@ const api = buildApi({
   onboardingEvidence,
   mfa,
   sessions,
-  consumerSecurity:new ConsumerSecurityService(new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,argon2:argon2Pool,mfaPolicy,authPolicy}),
+  consumerSecurity:new ConsumerSecurityService(new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,argon2:argon2Pool,mfaPolicy,authPolicy,emailCodes:emailSignInRepository}),
   consumerWebAuthn: new ConsumerWebAuthnService(new PostgresConsumerAuthRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL}),
   ...(staffAccess === undefined ? {} : { staffAccess }),
   staffPolicyVersion: environment.STAFF_ACCESS.policyVersion,
@@ -2467,6 +2483,7 @@ api.addHook("onClose",async () => askWaker?.stop());
 api.addHook("onClose",async () => carryOnLoop?.stop());
 api.addHook("onClose",async () => staffAlerts?.close());
 api.addHook("onClose",async()=>{
+ if(emailSignInMailTimer)clearInterval(emailSignInMailTimer);
  if(passwordResetTimer)clearInterval(passwordResetTimer);
  if(emailRecoveryTimer)clearInterval(emailRecoveryTimer);
  await passwordResetNotices?.close();
@@ -2621,6 +2638,8 @@ if (publications !== undefined) {
     log: (event, detail) => { console.error(JSON.stringify({ event, ...detail })); } }).catch(() => undefined); }, PUBLIC_REVIEW_PURGE_EVERY_MS);
 }
 if(triggerPasswordResetReconciliation)passwordResetTimer=gatedInterval(releaseWatcher,triggerPasswordResetReconciliation,30_000);
+// The backstop of the emailed sign-in code's mails: every 10 seconds, so a missed wake-up costs a person seconds, not minutes.
+emailSignInMailTimer=gatedInterval(releaseWatcher,triggerEmailSignInMail,10_000);
 if(triggerEmailRecoveryReconciliation)emailRecoveryTimer=gatedInterval(releaseWatcher,triggerEmailRecoveryReconciliation,30_000);
 // Side-by-side spec §4 (plan C7): the post-listen one-shots, in their order, run each time this release BECOMES current
 // (at once when it already is, as on a single-release host; at the switch for a staged release; again after a database

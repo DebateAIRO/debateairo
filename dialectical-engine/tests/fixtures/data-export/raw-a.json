@@ -449,5 +449,6 @@
   "saved_questions": [],
   "public_debate_upvotes": [],
   "dig_attempts": [],
-  "report_mail_wishes": []
+  "report_mail_wishes": [],
+  "email_sign_in": { "setting": null, "sign_in_steps": [] }
 }
