@@ -45,6 +45,7 @@ import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { V4AnswerCard, type V4ReportAnswer } from "@/components/v4/V4AnswerCard";
+import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
 import { useMapView } from "@/components/v4/useMapView";
@@ -1992,6 +1993,8 @@ function V4Debate({
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
       {shareLine === null ? null : <p className="sm mut">{t(catalog, shareLine.key, shareLine.values)}</p>}
+      {/* What went into the answer, its digs counted in, once it stands (the count still grows while it runs). */}
+      <V4RunTotals runId={servedRunId} ready={!runPhase && view.phase !== "RUN"} catalog={catalog} locale={locale} />
     </V4AnswerCard>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
