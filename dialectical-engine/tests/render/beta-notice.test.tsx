@@ -171,14 +171,16 @@ describe("the Beta sentence", () => {
   });
 
   // The redesign (10-ask.js Ask): the note is one of step 1's lines under the question box, quiet under the moving threads,
-  // after the promise and the Free notice and right before the level choice; step 2's design draws none.
-  it("is on the ask page, once, on step 1 under the box, right before the level choice", () => {
+  // after the Free notice and right before the level choice; step 2's design draws none. 10-ask.js AskFirstVisit draws none
+  // either: a first visit (and the moment the account has not said yet) has the promise line instead.
+  it("is on the ask page, once, on step 1 under the box, right before the level choice, and not on a first visit", () => {
     const ask = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4AskClient.tsx"), "utf8");
     expect(ask.split("<BetaNote ")).toHaveLength(2);
     expect(ask).toContain('const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;');
-    expect(ask.split("{betaNote}")).toHaveLength(2);
-    const after = ask.split("{betaNote}")[1]!;
-    const before = ask.split("{betaNote}")[0]!;
+    const shown = '{promise === "NONE" ? betaNote : null}';
+    expect(ask.split(shown)).toHaveLength(2);
+    const after = ask.split(shown)[1]!;
+    const before = ask.split(shown)[0]!;
     expect(before.trimEnd().endsWith("{publicNotice}")).toBe(true);
     expect(after.indexOf('className="ak-level a4AskLevels"')).toBeGreaterThan(-1);
     expect(after.indexOf('className="ak-level a4AskLevels"')).toBeLessThan(after.indexOf("<V4StartBar"));

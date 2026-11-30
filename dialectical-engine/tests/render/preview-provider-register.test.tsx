@@ -174,7 +174,8 @@ describe("the rows are the companies the API answers (addition D24)", () => {
     for (const entries of [[SUPPORT_PROVIDER], [DEEPINFRA_PROVIDER, SUPPORT_PROVIDER], [SUPPORT_PROVIDER, ANTHROPIC_PREVIEW_PROVIDER], []]) {
       const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={entries} />);
       expect([...html.matchAll(/id="legal-provider-([^"]+)"/gu)].map((match) => match[1])).toEqual(keysOf(entries));
-      expect(html).toContain(escaped(en["legal.providers.intro"]));
+      // The intro is set as the design's paragraphs: each one, whole, in the order the catalogue gives them.
+      expect(html).toContain(en["legal.providers.intro"]!.split("\n\n").map((paragraph) => `<p>${escaped(paragraph)}</p>`).join(""));
     }
   });
 

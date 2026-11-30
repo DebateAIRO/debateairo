@@ -160,4 +160,33 @@ describe("keyboard: Help's Send and Talk to a person", () => {
     expect(document.querySelector('[data-support-human-address] a[href^="mailto:"]')).not.toBeNull();
     expect(client.escalate).not.toHaveBeenCalled();
   });
+
+  // The redesign, round two (95-help-widget.js HelpWidgetWriting): "Talk to a human" stays on while a reply is being
+  // written. It only shows the address, so the reply is not stopped: it lands as usual, and the address stays shown.
+  it("while a reply is being written, the widget's Talk to a human still shows the address, and the reply still lands", async () => {
+    const { client, answer } = pendingClient();
+    await act(async () => root!.render(<Assistant client={client} />));
+    await settle();
+    const input = document.querySelector<HTMLInputElement>("#support-message")!;
+    input.value = "How do I export my data?";
+    await act(async () => document.querySelector<HTMLButtonElement>("button[data-support-send]")!.click());
+    await settle();
+    expect(document.querySelector("[data-support-writing]"), "a reply is being written").not.toBeNull();
+    const human = document.querySelector<HTMLButtonElement>("button[data-support-escalate]")!;
+    expect(human.disabled).toBe(false);
+
+    await act(async () => human.focus());
+    await act(async () => human.click());
+    expect(human.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(human);
+    expect(document.querySelector('[data-support-human-address] a[href="mailto:support@dezbatere.ro"]')).not.toBeNull();
+
+    await act(async () => answer());
+    await settle();
+    expect(document.querySelector("[data-support-writing]")).toBeNull();
+    expect(document.querySelector("[data-role=assistant] [data-support-text]")?.textContent).toBe("No source.");
+    expect(document.querySelector("[data-support-human-address]"), "the address stays shown").not.toBeNull();
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(client.escalate).not.toHaveBeenCalled();
+  });
 });

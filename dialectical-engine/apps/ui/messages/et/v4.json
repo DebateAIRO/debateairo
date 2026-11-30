@@ -1030,5 +1030,9 @@
   "v4.public.ownKnowledge": "Tehisintellektide enda teadmistest, kontrollinud teine tehisintellekt",
   "v4.public.signedOut.logIn": "Logi sisse",
   "v4.public.source.opens": "Avaneb uuel vahelehel",
-  "v4.public.openQuestions": "Lahtised küsimused"
+  "v4.public.openQuestions": "Lahtised küsimused",
+  "v4.public.flag.sentTitle": "Aitäh.",
+  "v4.public.flag.sentWait": "See on saadetud. Vastus ilmub siia.",
+  "v4.public.flag.WITH_A_PERSON.text": "Inimene loeb selle läbi.",
+  "v4.public.flag.HIDDEN.text": "Automaatne kontroll nõustus teie teatega ja peitis selle väitluse ilma inimese osaluseta. Nüüd vaatab selle üle inimene."
 }

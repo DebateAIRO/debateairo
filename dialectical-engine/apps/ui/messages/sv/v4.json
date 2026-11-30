@@ -1030,5 +1030,9 @@
   "v4.public.ownKnowledge": "Från AI-modellernas egna kunskaper, granskad av en andra AI-modell",
   "v4.public.signedOut.logIn": "Logga in",
   "v4.public.source.opens": "Öppnas i en ny flik",
-  "v4.public.openQuestions": "Öppna frågor"
+  "v4.public.openQuestions": "Öppna frågor",
+  "v4.public.flag.sentTitle": "Tack.",
+  "v4.public.flag.sentWait": "Den är skickad. Svaret visas här.",
+  "v4.public.flag.WITH_A_PERSON.text": "En person kommer att läsa den.",
+  "v4.public.flag.HIDDEN.text": "En automatisk kontroll höll med om din anmälan och dolde den här debatten, utan att någon person var inblandad. En person granskar den nu."
 }

@@ -504,6 +504,23 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
     expect(lane()!.startCheck).toEqual({ ref: "chk2.sig", original_question_line: Q });
   });
 
+  // 25-gates.js QuestionLanguage: the design draws the pop-up over step 1, where the question was typed. The offer still comes
+  // from step 2's reading, so the page draws step 1 behind the pop-up and step 2 comes back with Use (or Keep).
+  it("the pop-up stands over step 1 (the words as typed, Next); Use brings step 2 back, focus on its heading", async () => {
+    await toStepTwo();
+    await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    expect(document.querySelector('[data-dialog="question-language"]')).not.toBeNull();
+    expect(onStepTwo()).toBe(false);
+    expect(host!.querySelector<HTMLTextAreaElement>("textarea.ak-ta")!.value).toBe(Q);
+    expect(nextButton()).not.toBeNull();
+    await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
+    await settle();
+    expect(document.querySelector('[data-dialog="question-language"]')).toBeNull();
+    expect(onStepTwo()).toBe(true);
+    expect(box().value).toBe(REWRITE);
+    expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
+  });
+
   it("its 'Edit my question' leads to step 1 with the words untouched", async () => {
     await toStepTwo();
     await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });

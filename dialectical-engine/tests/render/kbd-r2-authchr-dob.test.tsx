@@ -119,7 +119,7 @@ describe("AUTH-17 year grid", () => {
 
 describe("AUTH-20 first flagged part", () => {
   it("the helper follows the locale's order and the parts the check flags", () => {
-    const us = resolveDobLocale("en", "en-US").order;
+    const us = resolveDobLocale("en-US").order;
     const gb = resolveDobLocale("en").order;
     expect(firstFlaggedDobSelector(EMPTY_DOB, us)).toBe("[name=dob-m]");
     expect(firstFlaggedDobSelector(EMPTY_DOB, gb)).toBe("[name=dob-d]");
@@ -132,7 +132,7 @@ describe("AUTH-20 first flagged part", () => {
 
   it("the age check moves focus to the first flagged part of an incomplete date", async () => {
     const client = { readAgeConfirmation: vi.fn().mockResolvedValue({ status: "required" }), confirmAge: vi.fn() };
-    await act(async () => root.render(<AgeConfirmationFlow client={client as any} dobLocale={resolveDobLocale("en", "en-US")} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
+    await act(async () => root.render(<AgeConfirmationFlow client={client as any} dobLocale={resolveDobLocale("en-US")} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
     await setValue("dob-m", "03");
     host.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
     await submit();

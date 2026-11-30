@@ -34,11 +34,11 @@ const button = (host: HTMLElement, text: string) => [...host.querySelectorAll<HT
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
 describe("(a) a missing or used enrolment link leads back to sign-in", () => {
-  it("shows Back to sign in, pointing at /login", async () => {
+  it("shows Back to log in, pointing at /login", async () => {
     window.history.replaceState(null, "", "/enroll-mfa");
     const host = await render(<EnrollMfaPage />);
     expect(host.querySelector("[role=alert]")?.textContent).toBe(auth["auth.enroll.invalidLink"]);
-    const back = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent === "Back to sign in");
+    const back = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent === "Back to log in");
     expect(back?.getAttribute("href")).toBe("/login");
   });
 });
@@ -74,7 +74,10 @@ describe("(b) a timed-out authenticator setup says so and can start again", () =
     const host = await render(<SecuritySettings client={client as never} catalog={settings} authCatalog={auth} publicCatalog={publicCatalog} locale="en" resume={{ authorization: { action: "ADD_TOTP" }, initialProof: proof as never }} />);
     await act(async () => host.querySelector<HTMLButtonElement>("[data-resumed-confirm]")!.click());
     const setup = host.querySelector<HTMLElement>('section[aria-label="Protect your account"]')!;
-    await act(async () => button(setup, auth["auth.enroll.useAuthenticator"])!.click());
+    // The person chose the authenticator app before the identity check, so the dialog opens on the QR code and the code
+    // field itself (design SecurityAuthenticator) and does not ask for the same choice again.
+    await act(async () => { await Promise.resolve(); });
+    expect(button(setup, auth["auth.enroll.useAuthenticator"])).toBeUndefined();
     expect(host.querySelector("#enrollment-code")).not.toBeNull();
     await wait(120);
     expect(host.querySelector("#enrollment-code")).toBeNull();
@@ -150,10 +153,10 @@ describe("(c) sign-in offers to send the verification email again", () => {
     expect(host.querySelector("[role=alert]")?.textContent).toBe(auth["auth.pending.unavailable"]);
   });
 
-  it("Back to sign in returns to the password form", async () => {
+  it("Back to log in returns to the password form", async () => {
     const host = await render(<LoginFlow client={{ beginLogin: vi.fn(), completeLogin: vi.fn(), resendVerification: vi.fn() }} turnstile={turnstile} />);
     await act(async () => button(host, RESEND_ENTRY)!.click());
-    await act(async () => button(host, "Back to sign in")!.click());
+    await act(async () => button(host, "Back to log in")!.click());
     expect(host.querySelector("[name=password]")).not.toBeNull();
   });
 });

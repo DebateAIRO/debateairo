@@ -1006,5 +1006,9 @@
   "v4.public.ownKnowledge": "Từ kiến thức riêng của các AI, được một AI thứ hai kiểm tra",
   "v4.public.signedOut.logIn": "Đăng nhập",
   "v4.public.source.opens": "Mở trong thẻ mới",
-  "v4.public.openQuestions": "Câu hỏi còn mở"
+  "v4.public.openQuestions": "Câu hỏi còn mở",
+  "v4.public.flag.sentTitle": "Cảm ơn bạn.",
+  "v4.public.flag.sentWait": "Báo cáo đã được gửi. Câu trả lời sẽ hiện ở đây.",
+  "v4.public.flag.WITH_A_PERSON.text": "Một người sẽ đọc nội dung này.",
+  "v4.public.flag.HIDDEN.text": "Một kiểm tra tự động đã đồng ý với báo cáo của bạn và ẩn cuộc tranh luận này, không có người tham gia. Giờ một người sẽ xem xét lại."
 }

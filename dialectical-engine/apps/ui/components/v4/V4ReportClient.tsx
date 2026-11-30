@@ -1669,6 +1669,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
       <div className="rp-keepT">
         <Tile icon="map" kind="pair" />
         <div className="stack g8">
+          {/* 22-report.js Report: the panel says what digging on does beside its tile, while digging can go on. */}
           {canKeepDigging ? (
             <p className="sm t2">
               {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}

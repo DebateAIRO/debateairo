@@ -6,7 +6,7 @@ import { AuthGate } from "@/components/AuthGate";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import type { DebateDetail } from "@/lib/types";
 import type { LocaleCode } from "@/lib/i18n/locales";
-import type { MessageCatalog } from "@/lib/i18n/translate";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /**
  * UI-01 (S05): every V3 read is asker-scoped, so the debate workspace needs
@@ -80,6 +80,8 @@ export default function DebatePageGate({
           storyCatalog={storyCatalog}
           initialFloor={initialFloor}
           initialMapView={initialMapView}
+          // ClassicVisPublic: the Free-plan line under "Open the public version", in the reader's language.
+          freePublicNotice={t(newDebateCatalog, "newDebate.freePublicNotice")}
         />
       )}
       </AuthGate>

@@ -1006,5 +1006,9 @@
   "v4.public.ownKnowledge": "AI自身の知識による、別のAIが確認済み",
   "v4.public.signedOut.logIn": "ログイン",
   "v4.public.source.opens": "新しいタブで開きます",
-  "v4.public.openQuestions": "未解決の問い"
+  "v4.public.openQuestions": "未解決の問い",
+  "v4.public.flag.sentTitle": "ありがとうございます。",
+  "v4.public.flag.sentWait": "送信しました。回答はここに表示されます。",
+  "v4.public.flag.WITH_A_PERSON.text": "担当者が確認します。",
+  "v4.public.flag.HIDDEN.text": "自動チェックがあなたの報告に同意し、人の関与なしにこのディベートを非表示にしました。今後、担当者が審査します。"
 }

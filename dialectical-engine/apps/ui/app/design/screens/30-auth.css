@@ -26,6 +26,10 @@
 .says.au-st .saysT{align-self:stretch;padding-top:0}
 .says.au-st .saysA{margin-top:10px}
 .au-more{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+/* a status that holds the screen's whole "more" (MfaRecoveryFlow's wait) sits in the statement's own one: its 8px once, as the design draws it */
+.au-more > .au-more{margin-top:0}
+/* a "more" that holds only a status line for screen readers (verify-recovery-email, confirmed) takes no room: the button follows the title, as drawn */
+.au-more:has(> .sr:only-child){display:contents}
 /* the date a wait ends, set large on the blue tint: the one thing the screen tells */
 .au-when{display:flex;flex-direction:column;gap:6px}
 /* what a person is asked to agree to sits on the orange tint; the boxes in it stay real boxes */
@@ -127,6 +131,10 @@ label.au-clauses,.consentText.stack{cursor:pointer}
 @media (max-width:480px){.au-regionGrid{grid-template-columns:minmax(0,1fr)}}
 /* the set-up key and the codes the recovery of an authenticator shows: the design's panel rows */
 .au-keyLine{overflow-wrap:anywhere}
+/* the notice over the recovery codes is a group of the screen of its own (ProtectCodes): the flow's gap, not the codes' */
+.authCodes > .note + .au-codes{margin-top:12px}
+/* the enrolment's parts are the flow's own groups (ProtectAuthenticator: the QR panel, the key's fold, the code, the passkey): the flow's 24px between them */
+.au-flow .authEnrollment{gap:24px}
 /* the QR code drawn from the set-up address: black on white whatever the theme, so it stays scannable */
 .au-qr svg{position:absolute;inset:10px;width:calc(100% - 20px);height:calc(100% - 20px)}
 @media (prefers-reduced-motion: reduce){

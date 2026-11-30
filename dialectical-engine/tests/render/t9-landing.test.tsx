@@ -148,12 +148,10 @@ describe("T9-C1 route split & chrome", () => {
     // library work, AuthGate stays off `/`, and LandingPage remains server-rendered.
     const pageSource = readFileSync(resolve(process.cwd(), "apps/ui/app/page.tsx"), "utf8");
     const cookieReadIndex = pageSource.indexOf("const token = readSessionCookie(cookieStore);");
-    // b300ee91 (feat(support): add guarded SupportAgent experience) mounted the
-    // support dock on the anonymous landing route, so the branch returns a
-    // fragment rather than the bare landing. The PROPERTY above is untouched by
-    // that — the branch is still the first thing after the cookie read and still
-    // ahead of any library work — so the shape admits exactly that fragment and
-    // nothing looser: an arbitrary body here would let real work sneak in front
+    // The redesign's round two (30 Nov 2026, 95-help-widget.js): the design draws no help widget on the signed-out
+    // landing, so the branch returns the bare landing again (b300ee91 had mounted the support dock beside it). The
+    // PROPERTY above holds: the branch is the first thing after the cookie read and ahead of any library work, and the
+    // shape admits exactly the landing and nothing looser: an arbitrary body here would let real work sneak in front
     // of the landing and the ordering assertions below would stop meaning it.
     // Paid plans (P18, spec 2026-09-29 §2.10): the branch awaits the landing's own reads and nothing else, so no
     // library work can slip in front of the landing. P21: the plans read answers the price line AND the footer's billing
@@ -163,7 +161,7 @@ describe("T9-C1 route split & chrome", () => {
     // The landing of 2026-11-27 (build/landing) also reads, beside it: the public list for the five most upvoted
     // debates, and the map's (v4) and the plans' (billing) words its hero and plans print.
     const landingBranch =
-      /if\s*\(\s*token\s*===\s*null\s*\)\s*\{\s*const\s*\[\s*plans\s*,\s*top\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\]\s*=\s*await\s+Promise\.all\(\s*\[\s*landingPlans\(\s*locale\s*,\s*await\s+headers\(\)\s*,\s*await\s+searchParams\s*\)\s*,\s*landingTop\(\s*await\s+headers\(\)\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"v4"\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"billing"\s*\)\s*\]\s*\)\s*;\s*return\s*<>\s*<LandingPage\s+catalog=\{landingCatalog\(\s*catalog\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\)\}\s+locale=\{locale\}\s+lowestPaidPrice=\{plans\.lowestPaidPrice\}\s+tax=\{plans\.tax\}\s+footerBilling=\{plans\.footer\}\s+testModeNote=\{plans\.testModeNote\}\s+plans=\{plans\.cards\}\s+top=\{top\}\s*\/>\s*<SupportWidget\s*\/>\s*<\/>\s*;\s*\}/.exec(
+      /if\s*\(\s*token\s*===\s*null\s*\)\s*\{\s*const\s*\[\s*plans\s*,\s*top\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\]\s*=\s*await\s+Promise\.all\(\s*\[\s*landingPlans\(\s*locale\s*,\s*await\s+headers\(\)\s*,\s*await\s+searchParams\s*\)\s*,\s*landingTop\(\s*await\s+headers\(\)\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"v4"\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"billing"\s*\)\s*\]\s*\)\s*;\s*return\s*<LandingPage\s+catalog=\{landingCatalog\(\s*catalog\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\)\}\s+locale=\{locale\}\s+lowestPaidPrice=\{plans\.lowestPaidPrice\}\s+tax=\{plans\.tax\}\s+footerBilling=\{plans\.footer\}\s+testModeNote=\{plans\.testModeNote\}\s+plans=\{plans\.cards\}\s+top=\{top\}\s*\/>\s*;\s*\}/.exec(
         pageSource
       );
     const landingReturnIndex = landingBranch?.index ?? -1;

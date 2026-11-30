@@ -777,7 +777,7 @@ export function Assistant({
     return <li className={fullPage ? "hp-ai" : "hp-ai sw-ai"} key={message.id} {...marks}>
       <div className={`panel ${fullPage ? "hp-ans" : "sw-ans"}${index === lastAssistant ? " lit crest" : ""}`} data-support-reply="">{body}</div>
       {!hasFooter ? null : <div className={fullPage ? "hp-foot" : "hp-foot sw-srcs"} data-support-citation="">
-        {sources.length === 0 && guideLink === null ? null : <p className="sm mut">{t(chromeCatalog,"support.sources")}</p>}
+        {sources.length === 0 && guideLink === null ? null : <p className={fullPage ? "sm mut" : "sm mut sw-lbl"}>{t(chromeCatalog,"support.sources")}</p>}
         {sources.length === 0 ? null : <div className="stack g8" role="list" aria-label={t(chromeCatalog,"support.sources")}>
           {sources.map((source,at) => <div role="listitem" key={source.id}>
             {sourceCard(source.id,source.label,t(chromeCatalog,"support.docsGuide"),at === 0 ? guideLink : null)}
@@ -880,11 +880,14 @@ export function Assistant({
     <div className="sw-foot">
       {composer}
       <div className="sw-ways">
+        {/* The design (HelpWidgetWriting) keeps "Talk to a human" on while a reply is written: it only shows the support
+            address and sends nothing, so the reply goes on and lands as usual. It is off only while the panel is concealed
+            (CT2-B1: no control acts on what a parked panel holds). */}
         <button
           type="button"
           className="btn out sm sw-human"
           data-support-escalate=""
-          disabled={inert}
+          disabled={concealed}
           aria-expanded={humanOpen === "standing"}
           onClick={() => setHumanOpen(humanOpen === "standing" ? null : "standing")}
         ><I.mail />{t(chromeCatalog,"support.talkToHuman")}</button>

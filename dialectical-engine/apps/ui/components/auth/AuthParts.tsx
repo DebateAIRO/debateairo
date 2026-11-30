@@ -189,6 +189,19 @@ export function Ways({ back, note, children }: Readonly<{ back?: ReactNode; note
   );
 }
 
+/**
+ * A date with its time as the wait boxes set them (30-auth.js when: "30 November 2026," and "14:20" each unbroken), so a
+ * line that cannot hold both breaks between them, never inside the date. `time` is the time as `text` ends with it;
+ * when it is not there, or nothing parts it from the date, the text stays as it is.
+ */
+export function DateThenTime({ text, time }: Readonly<{ text: string; time: string }>): JSX.Element {
+  const at = time ? text.lastIndexOf(time) : -1;
+  const date = at > 0 ? text.slice(0, at).trimEnd() : "";
+  const gap = at > 0 ? text.slice(date.length, at) : "";
+  if (!date || !gap) return <>{text}</>;
+  return <><span className="nowrap">{date}</span>{gap}<span className="nowrap">{text.slice(at)}</span></>;
+}
+
 /** The date a wait ends, set large on the blue tint (30-auth.js when): the one thing a person takes away from the screen. */
 export function WaitDate({ before, date, after, role }: Readonly<{ before: ReactNode; date: ReactNode; after?: ReactNode; role?: "status" }>): JSX.Element {
   // The spaces a line's end swallows keep the text one sentence for anything that reads it as a string.

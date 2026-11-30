@@ -30,6 +30,7 @@ import { V4MapSeed } from "@/components/v4/V4MapSeed";
 import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { contractClient } from "@/lib/api";
+import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -841,6 +842,11 @@ function V4AskForm({
     ...(restored === null ? {} : { kept: restored })
   });
   const plan = start.plan;
+  // 25-gates.js QuestionLanguage: the language pop-up stands over step 1, where the question was typed. The offer comes from
+  // step 2's reading stream (Task 76, ask-f7), so while it waits for an answer the page behind it draws step 1 (the words as
+  // typed, Next) in step 2's place; step 2 keeps its state and comes back with Use or Keep, and "Edit my question" stays on step 1.
+  const languageOver = step === "read" && start.languageOffer !== null;
+  const stepOneShown = step === "ask" || languageOver;
 
   // Task 76f (saved-questions spec §3.3; owner card "When saved"): the account keeps step 2 once its check passed: signed in, the
   // start step on the site, the consent given, step 2 shown (not during Start's Undo window, nor after its send), no language offer
@@ -1082,15 +1088,27 @@ function V4AskForm({
   // ask-f19: the step-1 box follows the words' height (and the width the page now has); Task 76b: also once it is back.
   const pendingShown = pending !== null;
   useBrowserLayoutEffect(() => {
-    if (step !== "ask" || pendingShown) return;
+    if (!stepOneShown || pendingShown) return;
     growToWords(questionField.current);
-  }, [question, step, pendingShown]);
+  }, [question, stepOneShown, pendingShown]);
   useEffect(() => {
-    if (step !== "ask") return;
+    if (!stepOneShown) return;
     const regrow = () => growToWords(questionField.current);
     window.addEventListener("resize", regrow);
     return () => window.removeEventListener("resize", regrow);
-  }, [step]);
+  }, [stepOneShown]);
+  // QuestionLanguage: Use or Keep brings step 2 back in step 1's place, with nothing holding focus (what held it went with
+  // step 2); focus goes to step 2's heading, as when step 2 first opened. "Edit my question" is step 1's own move (above).
+  const languageWasOver = useRef(false);
+  useEffect(() => {
+    if (languageOver) {
+      languageWasOver.current = true;
+      return;
+    }
+    if (!languageWasOver.current) return;
+    languageWasOver.current = false;
+    if (step === "read" && focusIsLost()) readHeading.current?.focus();
+  }, [languageOver, step]);
 
   /** Task 76b: a new press clears what the last one said (its refusal, its declined consent, its plan line, "Cancelled."). */
   function clearPressLines(): void {
@@ -2033,8 +2051,15 @@ function V4AskForm({
   const pendingWords = pending === null ? "" : pending.share === null ? t(catalog, "v4.start.undo.noteNoShare")
     // the design writes no middle dot in visible words: "Starting your question, about 18% of today"
     : unDot(t(catalog, "v4.start.undo.note", { share: t(catalog, pending.share.key, pending.share.values) }));
+  // 12-map.js MapRunning (as the map page's own hand-off draws it): the stage, the page column, the four steps with the map's
+  // marked and the question large, then the map while the AIs look into it.
   const pendingView = pending === null || pendingMap === null ? null : (
-    <div ref={pendingBox} className="m4DebMain a4AskPendingMap" id="page-content" tabIndex={-1}>
+    <div className="mp-stage a4AskPendingStage">
+    <div ref={pendingBox} className="mp-main m4DebMain a4AskPendingMap" id="page-content" tabIndex={-1}>
+      <div className="stack g16">
+        <V4Steps current="map" shape="line" catalog={catalog} />
+        <p className="q big mp-runQ" dir="auto">{ownWords(pending.line)}</p>
+      </div>
       <V4PendingMap
         map={pendingMap}
         catalog={catalog}
@@ -2058,6 +2083,7 @@ function V4AskForm({
           </>
         )}
       />
+    </div>
     </div>
   );
   // Design Document v2 (16b): a stretch of the sentence leads to its question: the group comes into view and the focus goes to
@@ -2099,12 +2125,13 @@ function V4AskForm({
   // The redesign (build/app/screens/10-ask.js): step 1 is a stage with the landing page's threads behind it, meeting at the
   // question box; the form on the left, on the right "My questions" and "Not started yet" (or, on a first visit, the seed of
   // the map). Step 2 is the step's head, then the two panels side by side in a tray, then the start bar.
-  // The Beta note: on step 1, under the question box (and its first-visit lines), as the design places it.
+  // The Beta note: on step 1, under the question box, as the design places it (10-ask.js Ask). A first visit draws none
+  // (10-ask.js AskFirstVisit: the promise line and the Free notice only), so it shows once the account says it is a return.
   const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;
   return (
     <>
       {header}
-      {pendingView !== null ? pendingView : step === "ask" ? (
+      {pendingView !== null ? pendingView : stepOneShown ? (
         <ThreadsHost className="ak-stage" density={0.42}>
           <div ref={stepOne} className="ak-in a4AskMain" id="page-content" tabIndex={-1}>
             <div className="ak-form">
@@ -2161,7 +2188,7 @@ function V4AskForm({
                 </p>
               )}
               {publicNotice}
-              {betaNote}
+              {promise === "NONE" ? betaNote : null}
 
               {/* Task 75d (owner, 5 Nov, second round): the level choice is on every first screen, starting on Plain words. */}
               <div data-quiet="1">

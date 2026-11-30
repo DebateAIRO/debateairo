@@ -141,9 +141,10 @@ describe("SET-13 the team limit panel", () => {
     return { client, amount };
   }
 
-  it("asking puts focus on the confirm's Confirm (the form is switched off while it waits)", async () => {
+  it("asking puts focus on the confirm's Confirm (the form stays available while it waits, design 60-staff.js)", async () => {
     const { amount } = await asked();
-    expect(amount.matches(":disabled")).toBe(true);
+    // Nothing is written until the security key confirms, so the form stays on; asking again replaces the waiting change.
+    expect(amount.matches(":disabled")).toBe(false);
     expectFocusOn(button(S["staff.teamLimit.confirm"]!));
   });
 

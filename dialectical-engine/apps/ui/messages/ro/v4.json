@@ -1054,5 +1054,9 @@
   "v4.public.ownKnowledge": "Din cunoștințele proprii ale modelelor IA, verificat de un al doilea model IA",
   "v4.public.signedOut.logIn": "Autentificare",
   "v4.public.source.opens": "Se deschide într-o filă nouă",
-  "v4.public.openQuestions": "Întrebări deschise"
+  "v4.public.openQuestions": "Întrebări deschise",
+  "v4.public.flag.sentTitle": "Vă mulțumim.",
+  "v4.public.flag.sentWait": "Raportarea a fost trimisă. Răspunsul va apărea aici.",
+  "v4.public.flag.WITH_A_PERSON.text": "O persoană o va citi.",
+  "v4.public.flag.HIDDEN.text": "O verificare automată a fost de acord cu raportarea dumneavoastră și a ascuns această dezbatere, fără nicio persoană implicată. Acum o va examina o persoană."
 }

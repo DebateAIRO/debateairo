@@ -31,6 +31,10 @@ export type EnrollmentAuthority = {
     availableMethods: readonly ('passkey' | 'totp')[];
     totpUnavailableReason?: 'PASSWORD_UNAVAILABLE' | null;
 };
+/** The set-up key as the design shows it (30-auth.js ProtectAuthenticator: "JBSW Y3DP EHPK 3PXP"): in groups of four, so it is read and typed in parts. Copy takes the key itself. */
+export function keyInFours(secret: string): string {
+    return (secret.match(/.{1,4}/gu) ?? [secret]).join(' ');
+}
 export type EnrollmentClient = Pick<ContractClient, 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
 export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel, variant = 'page', after }: {
     authority: EnrollmentAuthority;
@@ -135,6 +139,15 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
             setCompleting(false);
         };
     }, [authority.token, browser]);
+    // Settings' dialog for an authenticator app (its only method): the person chose the app before the identity check,
+    // so the dialog opens on the QR code itself (design SecurityAuthenticator) rather than asking for the same choice
+    // again. A passkey still waits for its button, since the browser needs that press to make one. Beginning again with
+    // the same grant is allowed (Start again does it), so a repeated effect only replaces the set-up.
+    const straightToTotp = variant === 'dialog' && authority.kind === 'grant' && allowed.length === 1 && allowed[0] === 'totp';
+    useEffect(() => {
+        if (straightToTotp)
+            void beginTotp();
+    }, [authority.token, straightToTotp]);
     useEffect(() => {
         const expiresAt = authority.kind === 'recovery' ? authority.expiresAt : totp?.expiresAt;
         if (!expiresAt)
@@ -283,7 +296,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
                 restarted.current = true;
                 void beginTotp();
             }}>{t(catalog, "auth.enroll.startAgain")}</button> : null;
-    const keyBox = totp ? <div className={dialog ? 'st-key' : 'au-key'}><span className={dialog ? 'st-keyT' : 'au-keyT'}>{totp.secret}</span><button type="button" className="btn out sm" onClick={() => void navigator.clipboard.writeText(totp.secret)}>{t(catalog, "auth.enroll.copySetupKey")}</button></div> : null;
+    const keyBox = totp ? <div className={dialog ? 'st-key' : 'au-key'}><span className={dialog ? 'st-keyT' : 'au-keyT'}>{dialog ? totp.secret : keyInFours(totp.secret)}</span><button type="button" className="btn out sm" onClick={() => void navigator.clipboard.writeText(totp.secret)}>{t(catalog, "auth.enroll.copySetupKey")}</button></div> : null;
     const codeComplete = readSixDigitCode(code).complete;
     const codeForm = totp ? <form className={dialog ? 'stack' : 'stack g16'} method="post" action="/enroll-mfa" noValidate onSubmit={e => {
                 e.preventDefault();

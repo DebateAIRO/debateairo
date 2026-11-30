@@ -154,15 +154,16 @@ export default async function HomePage({
     loadNamespace(locale, "public")
   ]);
   const catalog = Object.freeze({ ...homeCatalog, ...chromeCatalog });
+  // Signed out: the landing alone. The design draws no help widget there (95-help-widget.js: only over the product's pages).
   if (token === null) {
     const [plans, top, v4Catalog, billingCatalog] = await Promise.all([
       landingPlans(locale, await headers(), await searchParams), landingTop(await headers()),
       loadNamespace(locale, "v4"), loadNamespace(locale, "billing")
     ]);
-    return <><LandingPage
+    return <LandingPage
       catalog={landingCatalog(catalog, v4Catalog, billingCatalog)} locale={locale} lowestPaidPrice={plans.lowestPaidPrice} tax={plans.tax}
       footerBilling={plans.footer} testModeNote={plans.testModeNote} plans={plans.cards} top={top}
-    /><SupportWidget /></>;
+    />;
   }
   const requestedTab = (await searchParams).tab;
   const tab: "yours" | "public" =

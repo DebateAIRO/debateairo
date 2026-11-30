@@ -1030,5 +1030,9 @@
   "v4.public.ownKnowledge": "Aus dem eigenen Wissen der KI-Modelle, von einem zweiten KI-Modell geprüft",
   "v4.public.signedOut.logIn": "Anmelden",
   "v4.public.source.opens": "Öffnet in einem neuen Tab",
-  "v4.public.openQuestions": "Offene Fragen"
+  "v4.public.openQuestions": "Offene Fragen",
+  "v4.public.flag.sentTitle": "Danke.",
+  "v4.public.flag.sentWait": "Ihre Meldung wurde gesendet. Die Antwort erscheint hier.",
+  "v4.public.flag.WITH_A_PERSON.text": "Eine Person wird dies lesen.",
+  "v4.public.flag.HIDDEN.text": "Eine automatische Prüfung hat Ihrer Meldung zugestimmt und diese Debatte ausgeblendet, ohne dass eine Person beteiligt war. Eine Person wird sie nun prüfen."
 }

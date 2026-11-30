@@ -100,7 +100,7 @@
    close as a point is checked and fill when it is. Nothing here loops. */
 .mp-run .mp-paths.rise > :nth-child(2){animation-delay:.09s}.mp-run .mp-paths.rise > :nth-child(3){animation-delay:.18s}.mp-run .mp-paths.rise > :nth-child(4){animation-delay:.27s}
 .mp-step{animation:mp-step .45s var(--ease) .4s backwards}
-.mp-pts{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:6px 8px;border:0;border-radius:999px;background:var(--raised);transition:transform .4s var(--spring)}
+.mp-pts{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:6px;border:0;border-radius:999px;background:var(--raised);transition:transform .4s var(--spring)}
 .mp-pts:active{transform:scale(.94);transition-duration:.1s}
 .mp-pts i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);transition:transform .45s var(--spring),background-color .3s var(--ease);animation:mp-dot .5s var(--spring) .5s backwards}
 .mp-pts i:nth-child(2){animation-delay:.58s;transition-delay:.04s}.mp-pts i:nth-child(3){animation-delay:.66s;transition-delay:.08s}.mp-pts i:nth-child(4){animation-delay:.74s;transition-delay:.12s}
@@ -232,6 +232,11 @@ li.mp-reason{padding:2px}
 /* a greyed button keeps its focus and its press (the press shows again why it waits) */
 .btn.off.mp-offKeep{pointer-events:auto;cursor:not-allowed}
 .mp-runQ{max-width:30ch}
+/* MapRunning before any path exists: the head and the map are the page column's own rows (one wrapper holds them for the
+   page's hooks), at the column's gap */
+.mp-runFirst{display:flex;flex-direction:column;gap:inherit;min-width:0}
+/* on a phone the map's column has no pinned bar under it here (the design's .mp-main ends at the bar), so it keeps its own room */
+@media (max-width:759px){.mp-runFirst{padding-bottom:40px}}
 .mp-back{display:inline-flex;align-items:center;gap:6px;align-self:flex-start}
 .mp-back svg{width:14px;height:14px}
 .mp-trail{align-items:center}
@@ -383,10 +388,7 @@ button.mp-pOpenB:focus-visible{outline-offset:4px}
 /* the room a pick box and its word take in a map card's last line, so the words never run under them (.mp-cbRoom) */
 .mp-pRoom{display:inline-flex;align-items:center;gap:12px;visibility:hidden}
 
-/* the dig block's own lines: the clock while a dig is about to start, a greyed button that still answers a press */
-.mp-pStarting{align-items:flex-start}
-.mp-pStarting > .tile{margin-top:-4px}
-.mp-pStartingLine{flex:1;min-width:0}
+/* the dig block's greyed button that still answers a press (the clock while a dig is about to start is .mp-sStarting) */
 .btn.mp-pOff{opacity:.42;cursor:not-allowed}
 .btn.mp-pOff:hover{transform:none;box-shadow:none}
 .btn.mp-pOff:active{transform:none}
@@ -575,3 +577,26 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 }
 
 /* ---------- end of waits, states and notes ---------- */
+
+/* The V4 layout's root (.v4Root, app/v4/layout.tsx) sits between the shell's column and the map's stage: it passes the
+   column on, so .mp-stage fills to the footer and a page that says one thing (.mp-one.mp-mid) is centred, as 12-map.js draws it. */
+.v4Root:has(> .mp-stage){display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* MapRunning: the stage holds the threads while the AIs look into it (.mp-stage.flowHost in 12-map.js). The canvas is laid
+   under the page's column (V4DebateClient RunThreads), sized to the stage, so the stage needs no overflow clip. */
+.mp-stage:has(> canvas.mp-runFlow){position:relative}
+.mp-stage > canvas.mp-runFlow{position:absolute;inset:0;z-index:0;width:100%;height:100%;display:block;pointer-events:none}
+.mp-stage:has(> canvas.mp-runFlow) > :is(.mp-main,.mp-one){position:relative;z-index:1}
+
+/* The public answer card (components/v4/V4PublicPage.tsx, V4PublicAnswerFirst) also stands inside narrow hosts: the staff
+   publication review's panel (60-staff.js StaffReviews) and the owner's review. Its two columns, the sides and the open
+   questions collapse by the page's width only (18-public-help.css), so in a ~470px panel the headline set in a narrow
+   column beside an empty one. The card is its own query container and, narrow, takes the design's phone layout
+   (18-public-help.css at max-width:759px): one column, the phone's padding, the sides and open questions stacked. */
+.tray[data-public-answer]{container-type:inline-size}
+@container (max-width:640px){
+  .tray[data-public-answer] .pd-ans{grid-template-columns:minmax(0,1fr);padding:22px 18px 24px;gap:22px}
+  .tray[data-public-answer] .pd-ansR{padding-top:0}
+  .tray[data-public-answer] .pd-ansH{line-height:1.12}
+  .tray[data-public-answer] .pd-sides,.tray[data-public-answer] .pd-open{grid-template-columns:minmax(0,1fr)}
+}

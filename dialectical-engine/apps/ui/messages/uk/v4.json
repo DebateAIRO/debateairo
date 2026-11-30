@@ -1078,5 +1078,9 @@
   "v4.public.ownKnowledge": "Із власних знань моделей ШІ, перевірено другою моделлю ШІ",
   "v4.public.signedOut.logIn": "Увійти",
   "v4.public.source.opens": "Відкривається в новій вкладці",
-  "v4.public.openQuestions": "Відкриті запитання"
+  "v4.public.openQuestions": "Відкриті запитання",
+  "v4.public.flag.sentTitle": "Дякуємо.",
+  "v4.public.flag.sentWait": "Повідомлення надіслано. Відповідь з’явиться тут.",
+  "v4.public.flag.WITH_A_PERSON.text": "Це прочитає людина.",
+  "v4.public.flag.HIDDEN.text": "Автоматична перевірка погодилася з вашим повідомленням і приховала ці дебати без участі людини. Тепер їх розгляне людина."
 }

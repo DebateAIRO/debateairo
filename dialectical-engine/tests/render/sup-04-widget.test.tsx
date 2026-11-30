@@ -85,13 +85,16 @@ describe("SUP-04 product-route support widget", () => {
     expect(document.querySelector<HTMLButtonElement>('button[aria-label="Ajutor"]')?.textContent).toBe("Ajutor");
   });
 
-  it("uses fixed lower-corner geometry and caps the expanded panel at seventy viewport percent", async () => {
+  it("uses fixed lower-corner geometry and gives the expanded panel the design's size, inside the window", async () => {
     // The redesign (95-help-widget.css): the design's dock in the lower corner, fixed to the screen by the app; the panel
-    // is capped at seventy viewport percent and its conversation scrolls inside.
+    // has the design's own size (710px, 672px on a phone), never more than the window leaves above the button, and its
+    // conversation scrolls inside.
     const css = await readFile("apps/ui/app/design/screens/95-help-widget.css", "utf8");
     expect(css).toMatch(/[.]sw-dock\s*\{[^}]*right:\s*\d+px[^}]*bottom:\s*\d+px/su);
     expect(css).toMatch(/[.]supportWidget[.]sw-dock\s*\{[^}]*position:\s*fixed/su);
-    expect(css).toMatch(/[.]supportWidget [.]sw-panel\s*\{[^}]*max-height:\s*min\(70vh/su);
+    expect(css).toMatch(/[.]supportWidget [.]sw-panel\s*\{[^}]*max-height:\s*min\(710px,\s*calc\(100vh - 112px\)\)/su);
+    expect(css).toMatch(/@media \(max-width:759px\)\{[^@]*[.]supportWidget [.]sw-panel\s*\{[^}]*max-height:\s*min\(672px,\s*calc\(100vh - 112px\)\)/su);
+    expect(css).not.toMatch(/70vh/u);
     expect(css).toMatch(/[.]sw-body\s*\{[^}]*overflow-y:\s*auto/su);
     expect(css).not.toMatch(/[.](?:sw-dock|sw-panel)[^{]*\{[^}]*[;{]top:/su);
   });

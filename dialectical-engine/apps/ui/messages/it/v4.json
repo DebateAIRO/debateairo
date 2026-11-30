@@ -1054,5 +1054,9 @@
   "v4.public.ownKnowledge": "Dalla conoscenza propria dei modelli di IA, verificato da un secondo modello di IA",
   "v4.public.signedOut.logIn": "Accedi",
   "v4.public.source.opens": "Si apre in una nuova scheda",
-  "v4.public.openQuestions": "Domande aperte"
+  "v4.public.openQuestions": "Domande aperte",
+  "v4.public.flag.sentTitle": "Grazie.",
+  "v4.public.flag.sentWait": "È stata inviata. La risposta comparirà qui.",
+  "v4.public.flag.WITH_A_PERSON.text": "Una persona leggerà questa segnalazione.",
+  "v4.public.flag.HIDDEN.text": "Un controllo automatico ha confermato la tua segnalazione e ha nascosto questo dibattito, senza l’intervento di persone. Ora una persona lo esaminerà."
 }

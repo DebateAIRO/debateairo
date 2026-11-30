@@ -34,7 +34,7 @@
 .av:hover{transform:translateY(-1px)}
 .av:active{transform:scale(.94)}
 .accountMenuPanel{position:fixed;z-index:60;display:flex;flex-direction:column}
-.accountMenuPanel svg{width:16px;height:16px;color:var(--text-2)}
+.accountMenuPanel svg{width:16px;height:16px}
 .accountMenuPanel .hr{margin:6px 4px}
 .accountMenuPanel .err{padding:6px 12px}
 .pop [role="menuitem"]:focus-visible{outline-offset:-2px;border-radius:10px}
@@ -109,7 +109,7 @@
 @keyframes menuDrop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 .pop.menuPop{transform-origin:top right;animation:menuDrop .25s var(--ease) backwards}
 [dir="rtl"] .pop.menuPop{transform-origin:top left}
-.menuWho{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.menuWho{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:var(--in,10px);background:color-mix(in srgb,var(--raised) 70%,transparent)}
 .menuPop :is(a,button){transition:background-color .2s var(--ease)}
 .menuPop :is(a,button) svg{transition:transform .4s var(--spring)}
 .menuPop :is(a,button):is(:hover,:focus-visible){background:var(--raised)}

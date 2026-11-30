@@ -167,6 +167,8 @@ describe("every auth screen styles its own controls", () => {
     const key = [...host.querySelectorAll("button")].find((button) => button.textContent === auth["auth.enroll.useSetupKey"])!;
     await act(async () => key.click());
     expect(host.querySelector("#enrollment-code")).not.toBeNull();
+    // The design (30-auth.js, ProtectAuthenticator): the key in groups of four.
+    expect(host.querySelector(".au-keyT")!.textContent).toBe("JBSW Y3DP EHPK 3PXP");
     expect(unstyled(host)).toEqual([]);
   });
 

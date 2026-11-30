@@ -55,7 +55,7 @@ html:has(.topbar.stick){scroll-padding-block-start:72px}
    While the cookie bar shows, the help button and its panel sit above it (the bar's height is --consent-bar-room), and
    the page keeps room under a focused field for the closed button too. */
 .appShell:has(> .consentBar) .supportWidget{bottom:calc(24px + var(--consent-bar-room,0px))}
-.appShell:has(> .consentBar) .supportWidget .sw-panel{max-height:calc(70vh - var(--consent-bar-room,0px))}
+.appShell:has(> .consentBar) .supportWidget .sw-panel{max-height:min(710px,calc(100vh - 112px - var(--consent-bar-room,0px)))}
 html:has(.supportWidget[data-widget-state="collapsed"]){scroll-padding-block-end:calc(var(--consent-bar-room,0px) + 90px)}
 @media (max-width:759px){
   .appShell:has(> .consentBar) .supportWidget{bottom:calc(16px + var(--consent-bar-room,0px))}

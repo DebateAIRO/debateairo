@@ -1126,5 +1126,9 @@
   "v4.public.ownKnowledge": "من معرفة نماذج الذكاء الاصطناعي نفسها، تحقّق منه نموذج ذكاء اصطناعي ثانٍ",
   "v4.public.signedOut.logIn": "تسجيل الدخول",
   "v4.public.source.opens": "يُفتح في علامة تبويب جديدة",
-  "v4.public.openQuestions": "أسئلة مفتوحة"
+  "v4.public.openQuestions": "أسئلة مفتوحة",
+  "v4.public.flag.sentTitle": "شكرًا لك.",
+  "v4.public.flag.sentWait": "أُرسل البلاغ. سيظهر الرد هنا.",
+  "v4.public.flag.WITH_A_PERSON.text": "سيقرأ هذا شخص.",
+  "v4.public.flag.HIDDEN.text": "وافق فحص آلي على بلاغك وأخفى هذه المناظرة، دون مشاركة أي شخص. سيراجعها الآن شخص."
 }

@@ -1030,5 +1030,9 @@
   "v4.public.ownKnowledge": "Yapay zekâ modellerinin kendi bilgisinden, ikinci bir yapay zekâ modeli kontrol etti",
   "v4.public.signedOut.logIn": "Oturum aç",
   "v4.public.source.opens": "Yeni sekmede açılır",
-  "v4.public.openQuestions": "Açık sorular"
+  "v4.public.openQuestions": "Açık sorular",
+  "v4.public.flag.sentTitle": "Teşekkürler.",
+  "v4.public.flag.sentWait": "Gönderildi. Yanıtımız burada görünecek.",
+  "v4.public.flag.WITH_A_PERSON.text": "Bunu bir kişi okuyacak.",
+  "v4.public.flag.HIDDEN.text": "Otomatik bir kontrol bildiriminizle aynı fikirde oldu ve bu tartışmayı gizledi; bu işlemde hiçbir kişi yer almadı. Şimdi bir kişi inceleyecek."
 }

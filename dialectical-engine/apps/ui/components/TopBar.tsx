@@ -149,6 +149,8 @@ type Place = "questions" | "library" | "help" | "pricing" | "login" | "ask" | ""
 
 function placeOf(pathname: string | null, maps: string | null, signedIn: boolean): Place {
   if (pathname === "/v4") return maps === "all" ? "questions" : "ask";
+  // A classic debate page is one of the person's questions (design 15-classic: "My questions" is marked there).
+  if (pathname?.startsWith("/debate/")) return "questions";
   if (pathname === "/" && signedIn) return "library";
   if (pathname === "/help" || pathname?.startsWith("/help/")) return "help";
   if (pathname === "/pricing") return "pricing";

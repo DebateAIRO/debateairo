@@ -1078,5 +1078,9 @@
   "v4.public.ownKnowledge": "Из собственных знаний моделей ИИ, проверено второй моделью ИИ",
   "v4.public.signedOut.logIn": "Войти",
   "v4.public.source.opens": "Откроется в новой вкладке",
-  "v4.public.openQuestions": "Открытые вопросы"
+  "v4.public.openQuestions": "Открытые вопросы",
+  "v4.public.flag.sentTitle": "Спасибо.",
+  "v4.public.flag.sentWait": "Сообщение отправлено. Ответ появится здесь.",
+  "v4.public.flag.WITH_A_PERSON.text": "Это прочитает человек.",
+  "v4.public.flag.HIDDEN.text": "Автоматическая проверка согласилась с вашим сообщением и скрыла эти дебаты без участия человека. Теперь их рассмотрит человек."
 }

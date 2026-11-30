@@ -1054,5 +1054,9 @@
   "v4.public.ownKnowledge": "Iz vlastitog znanja modela, provjerio drugi model",
   "v4.public.signedOut.logIn": "Prijava",
   "v4.public.source.opens": "Otvara se u novoj kartici",
-  "v4.public.openQuestions": "Otvorena pitanja"
+  "v4.public.openQuestions": "Otvorena pitanja",
+  "v4.public.flag.sentTitle": "Hvala.",
+  "v4.public.flag.sentWait": "Poslano je. Odgovor će se ovdje prikazati.",
+  "v4.public.flag.WITH_A_PERSON.text": "Osoba će ovo pročitati.",
+  "v4.public.flag.HIDDEN.text": "Automatska provjera složila se s vašom prijavom i sakrila ovu raspravu, bez sudjelovanja osobe. Osoba će je sada pregledati."
 }

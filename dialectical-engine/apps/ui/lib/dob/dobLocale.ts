@@ -6,19 +6,13 @@ import { t, type MessageCatalog } from "../i18n/translate.js";
 export type DobLocale = Readonly<{ tag: string; order: DobOrder; dir: "ltr" | "rtl" }>;
 
 /**
- * Explicit US/UK preferences determine formatting. Legacy `en` cookies retain
- * their Accept-Language behavior: US browsers get MDY, other English readers DMY.
+ * Explicit US/UK preferences determine formatting: a reader who chose English (US) gets MDY. Plain `en` (no region
+ * chosen, the default) follows the design (30-auth.js SignUp: Day, Month, Year) whatever the browser's region, so it
+ * reads DMY. The redesign's round two (30 Nov 2026) ended `en`'s Accept-Language rule; the parameter stays for callers.
  */
-export function resolveDobLocale(uiLocale: string, acceptLanguage: string | null = null): DobLocale {
+export function resolveDobLocale(uiLocale: string, _acceptLanguage: string | null = null): DobLocale {
   const definition = getLocale(uiLocale);
-  let tag: string = definition.code;
-  if (definition.code === "en") {
-    const englishTag = (acceptLanguage ?? "")
-      .split(",")
-      .map((entry) => entry.split(";")[0]!.trim())
-      .find((entry) => /^en(-|$)/i.test(entry));
-    tag = englishTag !== undefined && /^en-us$/i.test(englishTag) ? "en-US" : "en-GB";
-  }
+  const tag: string = definition.code === "en" ? "en-GB" : definition.code;
   return { tag, order: dobOrderForLocale(tag), dir: definition.dir };
 }
 

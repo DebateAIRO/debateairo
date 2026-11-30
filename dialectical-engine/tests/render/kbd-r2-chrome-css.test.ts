@@ -56,7 +56,7 @@ describe("the cookie bar never covers the control that has focus (WCAG 2.4.11)",
   it("lifts the Help button, and keeps its panel inside the window, while the bar is under them", () => {
     expect(declarations(base, ".appShell:has(> .consentBar) .supportWidget")).toBe("bottom:calc(24px + var(--consent-bar-room,0px))");
     expect(declarations(base, ".appShell:has(> .consentBar) .supportWidget .sw-panel")).toContain(
-      "max-height:calc(70vh - var(--consent-bar-room,0px))"
+      "max-height:min(710px,calc(100vh - 112px - var(--consent-bar-room,0px)))"
     );
   });
 });

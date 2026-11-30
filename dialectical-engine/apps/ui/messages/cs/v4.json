@@ -1078,5 +1078,9 @@
   "v4.public.ownKnowledge": "Z vlastních znalostí modelů AI, ověřeno druhým modelem AI",
   "v4.public.signedOut.logIn": "Přihlásit se",
   "v4.public.source.opens": "Otevře se na nové kartě",
-  "v4.public.openQuestions": "Otevřené otázky"
+  "v4.public.openQuestions": "Otevřené otázky",
+  "v4.public.flag.sentTitle": "Děkujeme.",
+  "v4.public.flag.sentWait": "Odesláno. Odpověď se zobrazí zde.",
+  "v4.public.flag.WITH_A_PERSON.text": "Vaše hlášení si přečte člověk.",
+  "v4.public.flag.HIDDEN.text": "Automatická kontrola souhlasila s vaším hlášením a debatu skryla, bez zapojení člověka. Nyní ji posoudí člověk."
 }

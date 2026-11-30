@@ -1102,5 +1102,9 @@
   "v4.public.ownKnowledge": "Ó eolas na samhlacha IS féin, seiceáilte ag an dara samhail IS",
   "v4.public.signedOut.logIn": "Sínigh isteach",
   "v4.public.source.opens": "Osclaítear i gcluaisín nua",
-  "v4.public.openQuestions": "Ceisteanna oscailte"
+  "v4.public.openQuestions": "Ceisteanna oscailte",
+  "v4.public.flag.sentTitle": "Go raibh maith agat.",
+  "v4.public.flag.sentWait": "Tá sé seolta. Taispeánfar an freagra anseo.",
+  "v4.public.flag.WITH_A_PERSON.text": "Léifidh duine é seo.",
+  "v4.public.flag.HIDDEN.text": "D’aontaigh seiceáil uathoibríoch le do thuairisc agus d’fholaigh sí an díospóireacht seo, gan aon duine páirteach ann. Déanfaidh duine athbhreithniú uirthi anois."
 }

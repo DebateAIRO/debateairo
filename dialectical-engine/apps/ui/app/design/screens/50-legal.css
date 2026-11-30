@@ -76,9 +76,9 @@ p .lg-code{padding:2px 6px;border-radius:6px;background:var(--raised);overflow-w
 /* the side menu of the legal pages (drawn by the shell): a short ink mark stands beside the page a reader is on,
    and under the pointer an item steps toward the text and shows the same mark, fainter */
 @media (min-width:760px){
-  .legalNav{padding:8px;border:1px solid var(--line);border-radius:20px;background:var(--surface);box-shadow:var(--depth)}
+  .legalNav{--in:calc(20px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:20px;background:var(--surface);box-shadow:var(--depth)}
   .legalNav .menuLbl{padding-left:18px}
-  .legalNav .menu a{position:relative;padding-left:18px;transition:color .2s var(--ease),background-color .25s var(--ease),transform .4s var(--spring)}
+  .legalNav .menu a{position:relative;padding-left:18px;border-radius:var(--in);transition:color .2s var(--ease),background-color .25s var(--ease),transform .4s var(--spring)}
   .legalNav .menu a::before{content:"";position:absolute;left:6px;top:50%;width:3px;height:18px;margin-top:-9px;border-radius:2px;background:var(--ink);opacity:0;transform:scaleY(.3);transition:opacity .2s var(--ease),transform .4s var(--spring)}
   .legalNav .menu a:not(.on):is(:hover,:focus-visible,.is-hot){background:color-mix(in srgb,var(--raised) 60%,transparent);color:var(--ink);transform:translateX(3px)}
   .legalNav .menu a:not(.on):is(:hover,:focus-visible,.is-hot)::before{opacity:.32;transform:none}

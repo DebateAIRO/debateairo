@@ -1054,5 +1054,9 @@
   "v4.public.ownKnowledge": "D’après les connaissances propres aux modèles d’IA, vérifié par un second modèle d’IA",
   "v4.public.signedOut.logIn": "Se connecter",
   "v4.public.source.opens": "S’ouvre dans un nouvel onglet",
-  "v4.public.openQuestions": "Questions ouvertes"
+  "v4.public.openQuestions": "Questions ouvertes",
+  "v4.public.flag.sentTitle": "Merci.",
+  "v4.public.flag.sentWait": "C’est envoyé. La réponse apparaîtra ici.",
+  "v4.public.flag.WITH_A_PERSON.text": "Une personne va le lire.",
+  "v4.public.flag.HIDDEN.text": "Une vérification automatique a confirmé votre signalement et a masqué ce débat, sans intervention d’une personne. Une personne va maintenant l’examiner."
 }

@@ -9,6 +9,7 @@ import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
 import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { openQuestionsOf } from "@/lib/v4/mapModel";
 import { pathSureOf, pointPointer, publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
 import { storyFateWords } from "@/lib/v3/storyWords";
 import type { PublicPathView } from "@/lib/v4/publicPage";
@@ -420,6 +421,12 @@ function PublicFound({ points, level, catalog, locale }: Readonly<{ points: read
   );
 }
 
+/** A line's short name ("Free fares for everyone" of "Free fares for everyone: held up."), or null when its shape names none. */
+function namedBy(line: string): string | null {
+  const label = cardLabel(line);
+  return label === line.replace(/\s+/gu, " ").trim() ? null : label;
+}
+
 /**
  * An opened path's "How sure", by pathSureOf's one rule: its own word with its bar (as the answer's), what a dig that rewrote it came to in
  * the story's fate words, or the sentence over its points when it has neither; nothing when there is nothing to say.
@@ -447,7 +454,10 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
   const bodyId = useId();
   // Task 63: a path debate's card is named by its path's title; a title the person wrote (a path they added or rewrote) is never marked as AI text.
   const title = view?.title ?? null;
-  const label = title ?? cardLabel(path.line);
+  // The design (18-public-help.js, PublicDebateUpdated): a path keeps its short name on its card after a dig rewrote its line; the new line is read
+  // in the open card. A rewritten line whose shape names no label is named by the line the path first had.
+  const firstLine = props.debate.story_short?.paths.find((one) => one.position_ref === path.positionRef)?.line;
+  const label = title ?? namedBy(path.line) ?? (firstLine === undefined ? null : namedBy(firstLine)) ?? cardLabel(path.line);
   const titleTheirs = title !== null && (view?.ownWords.includes(title) ?? false);
   const ownWords = (view?.ownWords ?? []).filter((one) => one !== title);
   const line = path.line.replace(/\s+/gu, " ").trim();
@@ -664,6 +674,11 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   if (showMap) return <PublicMapView map={map} catalog={catalog} locale={locale} onBack={closeMap} focusBack={openedByButton.current} />;
 
   const hasSides = forSide !== null || againstSide !== null;
+  // The design (18-public-help.js): under the two sides the slab lists the starred open question first, also when it hangs
+  // under a path ("Still argued", "A good place to start"), then the question's own; the map's root panel does the same
+  // (rootPanelOpen, map-f14). The path's card still lists it under "Where to dig from here".
+  const pathStar = openQuestionsOf(map).find((question) => question.star && question.pathId !== null);
+  const open = pathStar === undefined ? map.open : [pathStar, ...map.open];
   return (
     <div className="pd-wrap" data-public-answer-first>
       {/* The answer: the slab as on the map, then the two sides and what is still open. They rise once. */}
@@ -682,16 +697,16 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             <AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />
           </div>
         </div>
-        {hasSides || map.open.length > 0 ? (
+        {hasSides || open.length > 0 ? (
           <div className="panel pd-more">
             {hasSides ? (
               <Sides forSide={forSide} againstSide={againstSide} catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale}
                 {...(props.reviewDoors === undefined ? {} : { onRead: props.reviewDoors.onRead })} />
             ) : null}
-            {hasSides && map.open.length > 0 ? <hr className="hr" /> : null}
-            {map.open.length > 0 ? (
+            {hasSides && open.length > 0 ? <hr className="hr" /> : null}
+            {open.length > 0 ? (
               <ul className="pd-open" aria-label={t(catalog, "v4.public.openQuestions")}>
-                {map.open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
+                {open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
               </ul>
             ) : null}
           </div>

@@ -1030,5 +1030,9 @@
   "v4.public.ownKnowledge": "Perustuu tekoälymallien omaan tietoon, toinen tekoälymalli tarkisti",
   "v4.public.signedOut.logIn": "Kirjaudu sisään",
   "v4.public.source.opens": "Avautuu uuteen välilehteen",
-  "v4.public.openQuestions": "Avoimet kysymykset"
+  "v4.public.openQuestions": "Avoimet kysymykset",
+  "v4.public.flag.sentTitle": "Kiitos.",
+  "v4.public.flag.sentWait": "Ilmoitus on lähetetty. Vastaus näkyy tässä.",
+  "v4.public.flag.WITH_A_PERSON.text": "Ihminen lukee tämän.",
+  "v4.public.flag.HIDDEN.text": "Automaattinen tarkistus oli samaa mieltä ilmoituksesi kanssa ja piilotti tämän väittelyn ilman ihmisen osallistumista. Ihminen tarkastaa sen nyt."
 }
