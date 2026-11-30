@@ -7,6 +7,7 @@ import { ContractHttpError, type ContractClient, type LoginContinuationResponse,
 import { AuthShell } from '@/components/AuthShell';
 import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
 import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFieldMessage';
+import { EmailCodeForm, type SentEmailCode } from '@/components/auth/EmailCodeForm';
 import { VerificationResend } from '@/components/auth/VerificationResend';
 import { useStepFocus } from '@/components/auth/timedStep';
 import { AuthAlert, Choice, RouteRow, questionAndAction } from '@/components/auth/AuthParts';
@@ -23,12 +24,12 @@ import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode, sixDigitCodeToSend } from '@/lib/sixDigitCode';
 import { signInEmailShape } from '@/lib/authFormValidation';
-import { t, type MessageCatalog } from '@/lib/i18n/translate';
+import { formatDate, t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
 import authEnglish from '@/messages/en/auth.json';
-type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment'>>;
+type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'sendEmailSignInCode' | 'completeEmailSignInCode' | 'authMethods'>>;
 /** How this sign-in's second step was done, as far as the offer of a passkey on this device needs to know. */
-type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string };
+type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string } | { kind: 'email'; address: string };
 /**
  * Whether to offer "Add a passkey on this device" once signed in: after a passkey from another device (a phone that
  * scanned the code, or a security key), and after a code typed by an account that already uses a passkey, which is how
@@ -36,7 +37,13 @@ type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform'
  * account that signs in with an authenticator app alone is offered a passkey in Settings instead.
  */
 function offersPasskeyHere(proof: SignInProof): boolean {
-    return proof.kind === 'passkey' ? proof.attachment === 'cross-platform' : proof.accountHasPasskey;
+    // A code we emailed means this device has no passkey of the account's: it is always offered one.
+    return proof.kind === 'passkey' ? proof.attachment === 'cross-platform' : proof.kind === 'email' || proof.accountHasPasskey;
+}
+/** The newest of the account's passkeys that is still waiting before it confirms account changes: the one just added. */
+function newestWaitingPasskey(methods: { methods: ReadonlyArray<{ type: string; created_at: string; trusted_from?: string | null }> }): string | undefined {
+    return methods.methods.filter(method => method.type === 'passkey' && typeof method.trusted_from === 'string')
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0]?.trusted_from ?? undefined;
 }
 /** The browser's prompt ended without a passkey (closed, or none of the named passkeys here), or the site refused the one given. */
 function passkeyNotUsed(failure: unknown): boolean {
@@ -86,7 +93,18 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     // 'ended' says in `error` why it did not. `accountLabel` is the address the person signed in with, the name the
     // browser shows for the new passkey (unknown after a passkey sign-in: it is named once made). Nothing is stored,
     // so the offer comes back at each sign-in that meets the rule.
-    const [after, setAfter] = useState<{ stage: 'offer' | 'added' | 'ended'; accountLabel?: string } | null>(null);
+    // `emailed`: the sign-in used a code we emailed, so a passkey added now waits 7 days before it confirms account changes;
+    // `trustedFrom` is from when, once the site has said.
+    const [after, setAfter] = useState<{ stage: 'offer' | 'added' | 'ended'; accountLabel?: string; emailed?: boolean; trustedFrom?: string } | null>(null);
+    // "Email me a code": the last code sent (a new object for each), kept while "Back" shows the other ways, so pressing
+    // the choice again reopens it instead of sending another; `emailOpen` is whether its step is on screen.
+    // `signInEnded` is set once the sign-in itself is over (the code's 10 minutes, or the site refused it), when only
+    // starting again helps.
+    const [emailStep, setEmailStep] = useState<SentEmailCode | null>(null);
+    const [emailOpen, setEmailOpen] = useState(false);
+    const [signInEnded, setSignInEnded] = useState(false);
+    const [clearEmailCode, setClearEmailCode] = useState(0);
+    const emailAnnouncer = useFormAnnouncer();
     const afterAnnouncer = useFormAnnouncer();
     // Read once when the page opens, so the sign-in never waits on it; until it answers, nothing is offered.
     const platformPasskey = useRef(false);
@@ -94,7 +112,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     const left = useRef(false);
     // Each step swaps out the control that was pressed (Continue, Back to sign in, the authenticator/recovery-code
     // switch): focus lands on the step's code field, or on the headline when it has none, never on <body>.
-    const moved = useStepFocus(after ? `after:${after.stage}` : continuation ? `code:${method}` : 'credentials', () => codeField.current);
+    // An ended sign-in puts focus on its "Start again", which the alert above it explains.
+    const startAgainButton = useRef<HTMLButtonElement>(null);
+    const moved = useStepFocus(after ? `after:${after.stage}` : continuation ? signInEnded ? 'ended' : emailOpen ? 'email' : `code:${method}` : 'credentials', () => signInEnded ? startAgainButton.current : codeField.current);
     // Back from "Didn't get the verification email?" swaps sign-in back in: focus returns to the button that opened it.
     const resendEntry = useRef<HTMLButtonElement>(null);
     const backFromResend = useRef(false);
@@ -133,12 +153,14 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         setCompleting(false);
         setBusy(false);
         setContinuation(null);
+        setEmailStep(null);
+        setEmailOpen(false);
         setPassword('');
         setCode('');
         if (platformPasskey.current && offersPasskeyHere(proof) && client.passkeyGrantAfterSignIn && client.beginPasskeyEnrollment && client.completePasskeyEnrollment) {
             left.current = false;
             setError(null);
-            setAfter({ stage: 'offer', accountLabel: proof.kind === 'code' ? proof.address : undefined });
+            setAfter({ stage: 'offer', accountLabel: proof.kind === 'passkey' ? undefined : proof.address, emailed: proof.kind === 'email' });
             return;
         }
         // A used recovery code is never refilled, so there is no replacement code to show first.
@@ -184,8 +206,22 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 current: () => owner === sequence.current,
                 sending: () => { }
             });
-            if (result !== null && owner === sequence.current)
-                setAfter({ ...after, stage: 'added' });
+            if (result === null || owner !== sequence.current)
+                return;
+            // After an emailed code the new passkey waits before it confirms account changes: the success line says from
+            // when, read from the account's passkeys. Without that answer it says "after 7 days" instead.
+            let trustedFrom: string | undefined;
+            if (after.emailed && client.authMethods) {
+                try {
+                    trustedFrom = newestWaitingPasskey(await client.authMethods());
+                }
+                catch {
+                    trustedFrom = undefined;
+                }
+                if (owner !== sequence.current)
+                    return;
+            }
+            setAfter({ ...after, stage: 'added', trustedFrom });
         }
         catch (failure) {
             if (owner !== sequence.current)
@@ -221,12 +257,17 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             current = false;
         };
     }, [browser]);
+    // The success line after "Add a passkey on this device". After an emailed code it also says the new passkey waits
+    // before it confirms account changes, and how the wait ends sooner.
+    const addedLine = !after ? '' : !after.emailed ? t(catalog, "auth.afterSignIn.added", { action: t(catalog, "auth.passkey.signIn") })
+        : after.trustedFrom ? t(catalog, "auth.afterSignIn.addedWaitsUntil", { action: t(catalog, "auth.passkey.signIn"), date: formatDate(locale, after.trustedFrom, { dateStyle: 'long' }), trust: t(catalog, "auth.newPasskey.itWasMe") })
+        : t(catalog, "auth.afterSignIn.addedWaits", { action: t(catalog, "auth.passkey.signIn"), trust: t(catalog, "auth.newPasskey.itWasMe") });
     // The offer says each of its steps once; focus is moved to the headline by useStepFocus.
     useEffect(() => {
         if (after?.stage === 'offer')
             afterAnnouncer.announce(t(catalog, "auth.afterSignIn.title"));
         else if (after?.stage === 'added')
-            afterAnnouncer.announce(t(catalog, "auth.afterSignIn.added", { action: t(catalog, "auth.passkey.signIn") }));
+            afterAnnouncer.announce(addedLine);
     }, [after?.stage, afterAnnouncer.announce, catalog]);
     useEffect(() => {
         const next = new URLSearchParams(window.location.search).get('next');
@@ -312,8 +353,11 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             if (dispatched.current && !(failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500)) clearStoredSupportConversation();
             // After email and password the browser offers only this account's passkeys. A closed prompt or a refused passkey there
             // may mean this device holds none of them, where trying again cannot help: say so, and point to the other ways in.
+            // When a code by email is offered, that is the way the message points to.
             if (owner === sequence.current)
-                setError(t(catalog, continuation && passkeyNotUsed(failure) ? "auth.passkey.notOnThisDevice" : "auth.passkey.cancelled"));
+                setError(!continuation || !passkeyNotUsed(failure) ? t(catalog, "auth.passkey.cancelled")
+                    : continuation.available_methods.includes('email_code') && client.sendEmailSignInCode ? t(catalog, "auth.passkey.notOnThisDeviceEmail", { action: t(catalog, "auth.emailCode.choice") })
+                    : t(catalog, "auth.passkey.notOnThisDevice"));
         }
         finally {
             if (owner === sequence.current) {
@@ -356,6 +400,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 return;
             setPassword('');
             setContinuation(result);
+            setEmailStep(null);
+            setEmailOpen(false);
+            setSignInEnded(false);
             setMethod(result.available_methods.includes('totp') ? 'totp' : 'recovery_code');
             setCode('');
             attempt.current.edited();
@@ -415,16 +462,128 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             }
         }
     }
+    /**
+     * "Email me a code", and "Send a new code": the site emails a 6-digit code to the account's sign-in address (it never
+     * says which), and the code step shows. A new code ends the one before. Refusals: the sign-in has ended (401), or a
+     * limit on how many codes may be sent (429).
+     */
+    async function sendEmailCode() {
+        if (!continuation || flight.current || !client.sendEmailSignInCode)
+            return;
+        cancelConditional();
+        const owner = sequence.current;
+        const again = emailOpen;
+        flight.current = true;
+        setBusy(true);
+        setError(null);
+        try {
+            const sent = await client.sendEmailSignInCode(continuation.challenge_token);
+            if (owner !== sequence.current)
+                return;
+            setEmailStep({ expires_at: sent.expires_at, resend_after: sent.resend_after });
+            setEmailOpen(true);
+            setCodeError(null);
+            // Said once per code: where it went, or that a new one replaced the last; the wait is beside its button.
+            emailAnnouncer.announce(again ? t(catalog, "auth.emailCode.resent") : `${t(catalog, "auth.emailCode.title")}. ${t(catalog, "auth.emailCode.sentTo", { email })}`);
+            if (again)
+                setRefocusCode(n => n + 1);
+        }
+        catch (failure) {
+            if (owner !== sequence.current)
+                return;
+            if (failure instanceof ContractHttpError && failure.status === 401)
+                setSignInEnded(true);
+            else
+                setError(t(catalog, failure instanceof ContractHttpError && failure.status === 429 ? "auth.emailCode.tooManyCodes" : "auth.emailCode.sendFailed"));
+        }
+        finally {
+            if (owner === sequence.current) {
+                flight.current = false;
+                setBusy(false);
+            }
+        }
+    }
+    /** The choice "Email me a code": a code sent earlier in this sign-in, still in its time, is shown again as it was. */
+    function openEmailCode() {
+        if (flight.current)
+            return;
+        if (emailStep && Date.parse(emailStep.expires_at) > Date.now()) {
+            cancelConditional();
+            setError(null);
+            setEmailOpen(true);
+            return;
+        }
+        void sendEmailCode();
+    }
+    async function submitEmailCode(value: string) {
+        if (!continuation || !emailStep || flight.current || !client.completeEmailSignInCode)
+            return;
+        const owner = sequence.current;
+        const expiresAt = emailStep.expires_at;
+        flight.current = true;
+        setBusy(true);
+        setError(null);
+        try {
+            dispatched.current = true;
+            setCompleting(true);
+            const result = await client.completeEmailSignInCode(continuation.challenge_token, value);
+            if (owner === sequence.current)
+                finish(result, { kind: 'email', address: email });
+        }
+        catch (failure) {
+            const credentialRefused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;
+            if (!credentialRefused) clearStoredSupportConversation();
+            if (owner === sequence.current) {
+                // A 401 is a wrong code, or a sign-in that is over; past the code's time it can only be the second.
+                if (failure instanceof ContractHttpError && failure.status === 401 && Date.now() >= Date.parse(expiresAt))
+                    setSignInEnded(true);
+                else {
+                    setError(t(catalog, failure instanceof ContractHttpError && failure.status === 429 ? "auth.emailCode.tooManyTries"
+                        : failure instanceof ContractHttpError && failure.status === 401 ? "auth.emailCode.wrong" : "auth.emailCode.checkFailed"));
+                    setClearEmailCode(n => n + 1);
+                    setRefocusCode(n => n + 1);
+                }
+            }
+        }
+        finally {
+            if (owner === sequence.current) {
+                flight.current = false;
+                dispatched.current = false;
+                setCompleting(false);
+                setBusy(false);
+            }
+        }
+    }
+    // The code and the sign-in end together: once its time is over, the step says to start again.
+    useEffect(() => {
+        if (!emailStep || signInEnded)
+            return;
+        const timer = setTimeout(() => {
+            if (!flight.current) setSignInEnded(true);
+        }, Math.max(0, Date.parse(emailStep.expires_at) - Date.now()));
+        return () => clearTimeout(timer);
+    }, [emailStep, signInEnded]);
+    /** Back to the email and password form, as "Back to log in" does: a sign-in that ended can only start again. */
+    function startAgain() {
+        cancelConditional();
+        setContinuation(null);
+        setEmailStep(null);
+        setEmailOpen(false);
+        setSignInEnded(false);
+        setCode('');
+        setError(null);
+        setCodeError(null);
+    }
     const offered = continuation?.available_methods ?? [];
     // Signed in: the passkey offer (30-auth's choice card and quiet second way, as the lockout card draws them).
     if (after)
-        return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="key" title={t(catalog, "auth.afterSignIn.title")} description={after.stage === 'offer' ? t(catalog, "auth.afterSignIn.lede") : ''} focusTitle={moved} footer={null}>
+        return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="key" title={t(catalog, "auth.afterSignIn.title")} description={after.stage !== 'offer' ? '' : after.emailed ? `${t(catalog, "auth.afterSignIn.lede")} ${t(catalog, "auth.afterSignIn.ledeWaits")}` : t(catalog, "auth.afterSignIn.lede")} focusTitle={moved} footer={null}>
  {error ? <AuthAlert>{error}</AuthAlert> : null}
  {after.stage === 'offer' ? <>
  <div className="au-pick"><Choice icon="key" main text={t(catalog, "auth.afterSignIn.add")} disabled={busy} onClick={() => void addPasskeyHere()}/></div>
  <button type="button" className="btn quiet wide" onClick={goOn}>{t(catalog, "auth.afterSignIn.notNow")}</button>
  </> : <>
- {after.stage === 'added' ? <div className="note tell"><I.tick/><div><p className="b">{t(catalog, "auth.afterSignIn.added", { action: t(catalog, "auth.passkey.signIn") })}</p></div></div> : null}
+ {after.stage === 'added' ? <div className="note tell"><I.tick/><div><p className="b">{addedLine}</p></div></div> : null}
  <button type="button" className="btn wide authPrimary" onClick={goOn}>{t(catalog, "auth.continue")}</button>
  </>}
  {afterAnnouncer.region}
@@ -444,6 +603,29 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
  <RouteRow href="/recover" onClick={cancelConditional} text={t(catalog, "auth.login.help.codeLink")} hint={t(catalog, "auth.login.help.codeText")}/>
  </div></Fold></div>;
     const codeInvalid = !!codeError;
+    // The sign-in is over (the code's 10 minutes, or the site refused it): only starting again helps.
+    if (continuation && signInEnded)
+        return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="clock" title={t(catalog, "auth.login.twoStepVerification")} description="" focusTitle={moved} footer={null}>
+ <AuthAlert>{t(catalog, "auth.emailCode.ended")}</AuthAlert>
+ <button type="button" className="btn wide authPrimary" ref={startAgainButton} onClick={startAgain}>{t(catalog, "auth.emailCode.startAgain")}</button>
+ </AuthShell>;
+    // "Check your email": the address shown is the one typed here; the site never says which address it wrote to.
+    if (continuation && emailOpen && emailStep)
+        return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="mail" title={t(catalog, "auth.emailCode.title")} description={t(catalog, "auth.emailCode.sentTo", { email })} focusTitle={moved} footer={null}>
+ {error ? <AuthAlert>{error}</AuthAlert> : null}
+ <EmailCodeForm catalog={catalog} id="login-email" sent={emailStep} busy={busy} clear={clearEmailCode} inputRef={codeField} submitLabel={t(catalog, "auth.continue")} submitClass="btn wide authPrimary" onCode={value => void submitEmailCode(value)} onResend={() => void sendEmailCode()}/>
+ <div className="row between authMfaAlternatives">
+ <button type="button" className="link sm au-txt authBackButton" disabled={busy} onClick={() => {
+                setEmailOpen(false);
+                setError(null);
+            }}>{t(catalog, "auth.emailCode.back")}</button>
+ </div>
+ {emailAnnouncer.region}
+ </AuthShell>;
+    // The last of the ways after a password, drawn quieter than the passkey: the fallback for a device without one.
+    const emailChoice = offered.includes('email_code') && client.sendEmailSignInCode && client.completeEmailSignInCode
+        ? <div className="au-pick authEmailChoice"><Choice icon="mail" text={t(catalog, "auth.emailCode.choice")} say={t(catalog, "auth.emailCode.choiceHint")} sayId="login-email-code-hint" describedBy="login-email-code-hint" disabled={busy} onClick={openEmailCode}/></div>
+        : null;
     return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon={continuation ? "lock" : "user"} title={continuation ? t(catalog, "auth.login.twoStepVerification") : t(catalog, "auth.login.backToGraph")} description={t(catalog, "auth.login.securityPolicy")} focusTitle={moved} footer={null}>
  {error ? <AuthAlert>{error}</AuthAlert> : null}
  {continuation ? <>
@@ -490,6 +672,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
  <button className="btn wide" type="submit" disabled={busy}>{t(catalog, "auth.continue")}</button>
  {codeAnnouncer.region}
  </form> : null}
+ {emailChoice}
  <div className="row between authMfaAlternatives">
  {offered.includes('recovery_code') && method !== 'recovery_code' ? <button type="button" className="link sm au-txt" disabled={completing} onClick={() => {
                         if (dispatched.current) return;
@@ -511,15 +694,10 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                         setCode('');
                         attempt.current.edited();
                     }}>{t(catalog, "auth.login.useAuthenticatorCode")}</button> : null}
- <button type="button" className="link sm au-txt authBackButton" disabled={busy} onClick={() => {
-                cancelConditional();
-                setContinuation(null);
-                setCode('');
-                setError(null);
-                setCodeError(null);
-            }}>{t(catalog, "auth.login.backToSignIn")}</button>
+ <button type="button" className="link sm au-txt authBackButton" disabled={busy} onClick={startAgain}>{t(catalog, "auth.login.backToSignIn")}</button>
  </div>
  </div>
+ {emailAnnouncer.region}
  {!dispatched.current ? cantSignIn : null}
  </> : <>
  <div className="au-pick even">
