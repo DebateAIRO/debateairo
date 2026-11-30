@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PublicDebateSchema, PublicRunCallsSchema, RunCallsSchema, type RunCalls } from "@debateai/contract";
-import { callPlaceOf, callSiteOfTry, runCallsOf } from "@debateai/serve";
+import { PublicDebateSchema, PublicRunCallsSchema, RUN_TOTALS_LIMITS, RunCallsSchema, RunTotalsSchema, type RunCalls } from "@debateai/contract";
+import { callPlaceOf, callSiteOfTry, makerKey, runAndDigsBelow, runCallsOf, runTotalsOf, type RunTotalsRows } from "@debateai/serve";
+import { webMakerSlug } from "../../apps/runner/src/web-step.js";
 
 /*
  * How many AI calls a debate's paths made, and what for (packages/serve run-calls.ts). The fixture is the call sites of every
@@ -126,5 +127,104 @@ describe("the shapes", () => {
     const calls = PublicDebateSchema.shape.calls;
     expect(calls.safeParse(undefined).success).toBe(true);
     expect(calls.safeParse({ paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 5, retries: 1 }] }] }).success).toBe(true);
+  });
+});
+
+/* ----------------------------------------------------------------- the totals of a debate and its digs */
+
+const ROOT = "00000000-0000-4000-8000-000000000001";
+const DIG = "00000000-0000-4000-8000-000000000002";
+const DEEPER = "00000000-0000-4000-8000-000000000003";
+const OTHER = "00000000-0000-4000-8000-000000000004";
+const member = (runId: string, parent: string | null) => ({ run_id: runId, parent_run_id: parent, places: [], mode: null, joined_at: "2026-11-30T10:00:00.000Z" });
+const rows = (input: Partial<RunTotalsRows>): RunTotalsRows => ({ runIds: [ROOT], tries: [], searches: [], readings: [], ...input });
+
+describe("the runs a debate's totals count", () => {
+  it("is the run asked and every dig below it, never its parent or a sibling", () => {
+    const members = [member(ROOT, null), member(DIG, ROOT), member(DEEPER, DIG), member(OTHER, ROOT)];
+    expect(runAndDigsBelow(ROOT, members)).toEqual([ROOT, DIG, OTHER, DEEPER]);
+    expect(runAndDigsBelow(DIG.toUpperCase(), members)).toEqual([DIG, DEEPER]);
+    expect(runAndDigsBelow(OTHER, members)).toEqual([OTHER]);
+  });
+
+  it("is the run alone when it is in no investigation", () => {
+    expect(runAndDigsBelow(ROOT, [])).toEqual([ROOT]);
+  });
+});
+
+describe("a debate's totals", () => {
+  it("compares makers in the runner's maker shape, so a reading's maker and a model row's are the same company", () => {
+    for (const name of ["Z.AI", "DeepSeek", "OpenAI", "Alibaba", "Xiaomi", "Anthropic", "Maker X", "--odd--", "", "provider:hosted-x"]) {
+      expect(makerKey(name), name).toBe(webMakerSlug(name));
+    }
+  });
+
+  it("counts each maker once, through the reviewed rows, the recorded reply's maker, or the ref itself", () => {
+    const totals = runTotalsOf(rows({
+      tries: [
+        // Two refs of one GLM model, and Luna on two gates: two makers.
+        { actorRef: "preview:fixture-a", maker: null }, { actorRef: "preview:fixture-b", maker: "something else" },
+        { actorRef: "preview:gpt-6-luna", maker: null }, { actorRef: "preview:gpt-6-luna-nanogpt", maker: null },
+        // A ref with no reviewed row: its maker as another try of it recorded it.
+        { actorRef: "provider:hosted-x", maker: null }, { actorRef: "provider:hosted-x", maker: "Maker X" },
+        // A ref nobody recorded a maker for stands for one maker of its own.
+        { actorRef: "provider:unknown", maker: null }
+      ],
+      // A reading reused from an earlier debate made no try here; its maker still took part. "openai" is OpenAI above.
+      readings: [{ pageId: "p1", maker: "xiaomi", outcome: "READ" }, { pageId: "p1", maker: "openai", outcome: "READ" }]
+    }));
+    expect(totals).toEqual({ ais: 5, calls: 7, searches: 0, pages: 1, digs: 0 });
+  });
+
+  it("counts the searches that were sent and each page read once", () => {
+    const totals = runTotalsOf(rows({
+      runIds: [ROOT, DIG],
+      searches: [{ outcome: "FOUND" }, { outcome: "EMPTY" }, { outcome: "FAILED" }, { outcome: "REFUSED" }],
+      readings: [
+        { pageId: "P1", maker: "z.ai", outcome: "READ" }, { pageId: "p1", maker: "deepseek", outcome: "READ" },
+        { pageId: "p2", maker: "z.ai", outcome: "FAILED" }, { pageId: "p3", maker: "alibaba", outcome: "READ" }
+      ]
+    }));
+    expect(totals).toEqual({ ais: 3, calls: 0, searches: 3, pages: 2, digs: 1 });
+  });
+
+  it("counts every try of the practice debate as its calls, as its paths' and its own counts add up", () => {
+    const fixture = JSON.parse(readFileSync(new URL("../fixtures/run-calls/plus-five-paths.json", import.meta.url), "utf8")) as { tries: string[] };
+    const calls = runCallsOf({ runRef: RUN, tries: fixture.tries.map((callSiteKey) => ({ callSiteKey })), pathOfNode: none });
+    const all = [...calls.paths.flatMap((path) => path.counts), ...calls.whole].reduce((sum, one) => sum + one.calls + one.retries, 0);
+    const totals = runTotalsOf(rows({ tries: fixture.tries.map(() => ({ actorRef: "preview:deepseek-v4-1-flash", maker: null })) }));
+    expect(totals.calls).toBe(all);
+    expect(totals.ais).toBe(1);
+  });
+
+  it("is all zero for a debate with nothing yet, and holds a count past the contract's limit at the limit", () => {
+    expect(runTotalsOf(rows({}))).toEqual({ ais: 0, calls: 0, searches: 0, pages: 0, digs: 0 });
+    const many = runTotalsOf(rows({
+      runIds: Array.from({ length: RUN_TOTALS_LIMITS.digsMax + 3 }, (_, at) => `run-${String(at)}`),
+      tries: Array.from({ length: RUN_TOTALS_LIMITS.aisMax + 5 }, (_, at) => ({ actorRef: `provider:${String(at)}`, maker: null }))
+    }));
+    expect(many.digs).toBe(RUN_TOTALS_LIMITS.digsMax);
+    expect(many.ais).toBe(RUN_TOTALS_LIMITS.aisMax);
+  });
+});
+
+describe("the totals' shapes", () => {
+  const totals = { ais: 5, calls: 198, searches: 16, pages: 47, digs: 3 };
+  it("rides last and optional on the owner's read and the shared copy, so answers and copies from before still parse", () => {
+    expect(RunCallsSchema.parse({ run_ref: RUN, paths: [], whole: [] })).toEqual({ run_ref: RUN, paths: [], whole: [] });
+    expect(RunCallsSchema.parse({ run_ref: RUN, paths: [], whole: [], totals }).totals).toEqual(totals);
+    expect(Object.keys(RunCallsSchema.shape)).toEqual(["run_ref", "paths", "whole", "totals"]);
+    expect(Object.keys(PublicRunCallsSchema.shape)).toEqual(["paths", "totals"]);
+    expect(PublicRunCallsSchema.safeParse({ paths: [] }).success).toBe(true);
+    expect(PublicDebateSchema.shape.calls.safeParse({ paths: [], totals }).success).toBe(true);
+  });
+
+  it("takes whole counts only, within their limits, and no other member", () => {
+    expect(RunTotalsSchema.safeParse({ ...totals, ais: -1 }).success).toBe(false);
+    expect(RunTotalsSchema.safeParse({ ...totals, calls: 1.5 }).success).toBe(false);
+    expect(RunTotalsSchema.safeParse({ ...totals, ais: RUN_TOTALS_LIMITS.aisMax + 1 }).success).toBe(false);
+    expect(RunTotalsSchema.safeParse({ ...totals, makers: ["openai"] }).success).toBe(false);
+    const { digs: _digs, ...noDigs } = totals;
+    expect(RunTotalsSchema.safeParse(noDigs).success).toBe(false);
   });
 });
