@@ -1,7 +1,7 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax, BillingPrices } from "@debateai/contract";
 import { I, Tile } from "@/components/ui/kit";
-import { allowanceText, countryName, formatMoney, planName, pricedTax, taxInPrice, unpricedReason } from "@/lib/billing/format";
+import { countryName, debatesText, formatMoney, planName, pricedTax, sizeWorkText, taxInPrice, unpricedReason } from "@/lib/billing/format";
 import type { BillingPlanId } from "@/lib/billing/plans";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
@@ -66,7 +66,8 @@ const meterFill = (ratio: string): number => {
  * one is picked, so it works with no script), and Free is a quiet strip under it. The prices are in `currency`, the one
  * the place pays in (spec 2026-10-05 §2.16.1). A paid size of a PRICED place shows, large, its `total_price` a month:
  * the price the buyer pays, with the place's tax in it (Terms §12: "Prices include VAT, GST or sales tax, which depends
- * on where you live"). With the size picked, smaller, our price and that tax apart, or that the place adds no tax.
+ * on where you live"). With the size picked: about how many debates fit in its month, how that month compares with a
+ * Free month, and, smaller, our price and that tax apart, or that the place adds no tax.
  * Otherwise the slab says in one sentence what the price still needs (a country, a postal code, a moment) and shows no
  * figure, never a price before tax. Free costs nothing anywhere.
  *
@@ -100,7 +101,8 @@ export function PricingCards({
     return {
       id: plan.plan_id, name, split, bars: meterFill(plan.allowance_vs_plus),
       price: total === null ? null : perMonthParts(catalog, formatMoney(locale, total, currency)),
-      quota: allowanceText(catalog, locale, plan.plan_id, plan.allowance_vs_plus)
+      quota: debatesText(catalog, locale, plan.plan_id, plan.allowance_vs_plus),
+      work: sizeWorkText(catalog, locale, plan.allowance_vs_plus, free?.allowance_vs_plus)
     };
   });
   // The size picked when the page arrives: the middle one, as the design draws it.
@@ -142,6 +144,7 @@ export function PricingCards({
               {sizes.map((size) => (
                 <div key={size.id} className={`pl-v pl-v-${size.id}`} data-plan-detail={size.id}>
                   <p className="pl-q">{size.quota}</p>
+                  {size.work === null ? null : <p className="pl-work">{size.work}</p>}
                   {size.split === null ? null : <p className="pl-split">{size.split}</p>}
                 </div>
               ))}
@@ -176,7 +179,7 @@ export function PricingCards({
             </div>
           </div>
           <div>
-            <p className="b">{allowanceText(catalog, locale, "FREE", free.allowance_vs_plus)}</p>
+            <p className="b">{debatesText(catalog, locale, "FREE", free.allowance_vs_plus)}</p>
             <p className="t2 pl-frFeat">{t(catalog, "billing.pricing.freeFeatures")}</p>
           </div>
           <a className="btn out" href="/sign-up">{t(catalog, "billing.pricing.startFree")}</a>

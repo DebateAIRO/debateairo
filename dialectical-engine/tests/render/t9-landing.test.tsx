@@ -129,8 +129,8 @@ describe("T9-C1 route split & chrome", () => {
   });
 
   it("composes the landing sections in contract order", async () => {
-    // PROPERTY: the landing's structural sections stay in Chrome → Hero → Method → Pricing → Closing document order,
-    // the plans (Pricing) only while billing is on (build/landing, 2026-11-27). The sample exchange is not shown: it
+    // PROPERTY: the landing's structural sections stay in Chrome → Hero → Method → Twice → Pricing → Closing document
+    // order; the question asked twice (Twice) and the plans (Pricing) only while billing is on. The sample exchange is not shown: it
     // showed an older kind of debate, with scores and model codes.
     const order = async (): Promise<(string | null)[]> => [...(await renderRoute(null)).querySelectorAll("[data-landing-section]")]
       .map((section) => section.getAttribute("data-landing-section"));
@@ -140,7 +140,48 @@ describe("T9-C1 route split & chrome", () => {
       currency: "USD",
       plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
     });
-    expect(await order()).toEqual(["chrome", "hero", "method", "pricing", "closing"]);
+    expect(await order()).toEqual(["chrome", "hero", "method", "twice", "pricing", "closing"]);
+  });
+
+  it("sets one question on Free beside the same question on a paid plan, each with what it took and one point", async () => {
+    routeMocks.getBillingPlans.mockResolvedValueOnce({
+      currency: "USD",
+      plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
+    });
+    const section = (await renderRoute(null)).querySelector('[data-landing-section="twice"]')!;
+    // It says what the two debates are: practice debates on a test question, not a customer's.
+    expect(section.querySelector(".twNote")?.textContent).toContain("practice debates on one of our own test questions");
+    const free = section.querySelector('[data-twice="free"]')!;
+    const paid = section.querySelector('[data-twice="paid"]')!;
+    // What each took, in words, with one mark per AI call.
+    expect(free.querySelector(".twTotals")?.textContent).toBe("3 AIs · 38 AI calls · not checked on the web · 3 minutes");
+    expect(free.querySelectorAll(".twMarks i")).toHaveLength(38);
+    expect(paid.querySelector(".twTotals")?.textContent).toBe("4 AIs · 172 AI calls · 10 web searches · 8 pages read · 11 minutes");
+    expect(paid.querySelectorAll(".twMarks i")).toHaveLength(172);
+    expect(paid.querySelector(".twMarks")?.getAttribute("aria-label")).toBe("172 marks, one for each AI call");
+    // Free's point rests on what the AIs know; the paid one's on a page, quoted and linked.
+    expect(free.querySelector(".twBasis")?.textContent).toBe("From the AIs' own knowledge · checked by a second AI");
+    expect(free.querySelector("blockquote")).toBeNull();
+    const source = paid.querySelector<HTMLAnchorElement>(".twBasis a")!;
+    expect(source.getAttribute("href")).toBe("https://www.nationalacademies.org/read/27928/chapter/9");
+    expect(source.textContent).toBe("nationalacademies.org");
+    expect(source.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(paid.querySelector("blockquote")?.getAttribute("cite")).toBe(source.getAttribute("href"));
+    // The quote is the page's own words, in the page's language.
+    expect(paid.querySelector("blockquote")?.getAttribute("lang")).toBe("en");
+    expect(paid.querySelector("blockquote")?.textContent).toContain("to collect $7 million in fares");
+    expect(paid.querySelector(".twBasis")?.textContent).toContain("A second AI agreed, and the point rests on a page we looked up.");
+    // Every sentence the AIs wrote is marked as theirs: the answer, how sure, and the point, on both cards.
+    expect(section.querySelectorAll('[data-ai-generated="true"]')).toHaveLength(6);
+    // Each card leads on: Free to sign-up, the paid one to the plans on this page.
+    expect(free.querySelector("a.btn2")?.getAttribute("href")).toBe("/sign-up");
+    expect(paid.querySelector("a.go")?.getAttribute("href")).toBe("#pricing");
+    // Counts only: no score, no model code, no amount.
+    expect(section.textContent).not.toMatch(/claude|gpt|deepseek|glm|mimo|BASE |FINAL |€|USD|RON/iu);
+    // The only money on it is inside the quoted page's own words.
+    const outsideQuote = section.cloneNode(true) as Element;
+    outsideQuote.querySelector("blockquote")?.remove();
+    expect(outsideQuote.textContent).not.toContain("$");
   });
 
   it("keeps the route branch immediate and the landing a server component", () => {

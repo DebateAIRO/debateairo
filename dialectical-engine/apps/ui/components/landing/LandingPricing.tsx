@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
 import { REGION_COUNTRIES, regionCountryName } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
-import { allowanceText, countryName, formatMoney, planName, pricedTax, taxInPrice, unpricedReason, type PricedTax } from "@/lib/billing/format";
+import { countryName, debatesText, formatMoney, planName, pricedTax, sizeWorkText, taxInPrice, unpricedReason, type PricedTax } from "@/lib/billing/format";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { LandingPlaceForm } from "./LandingPlaceForm";
 
@@ -127,7 +127,8 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
       note: total === null || plans.tax == null
         ? (priced === "UNPRICED" ? t(billing, unpricedReason(place.status)) : null)
         : taxNote(billing, locale, currency, plans.tax, priced === "INCLUDED", total, plan.net_prices[currency]),
-      quota: allowanceText(billing, locale, plan.plan_id, plan.allowance_vs_plus)
+      quota: debatesText(billing, locale, plan.plan_id, plan.allowance_vs_plus),
+      work: sizeWorkText(billing, locale, plan.allowance_vs_plus, free?.allowance_vs_plus)
     };
   });
   const perMonth = perMonthWords(billing);
@@ -174,6 +175,9 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
                 {sizes.map((size) => <p key={size.id} className={`pv pv-${size.id} pQ`}>{size.quota}</p>)}
               </div>
               <div className="pvs">
+                {sizes.map((size) => <p key={size.id} className={`pv pv-${size.id} pWork`}>{size.work}</p>)}
+              </div>
+              <div className="pvs">
                 {sizes.map((size) => (
                   <p key={size.id} className={`pv pv-${size.id} pNote`}>{size.note === null ? null : <span>{size.note}</span>}</p>
                 ))}
@@ -206,7 +210,7 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
             </p>
           </div>
           <div className="frBody">
-            <p className="frQ">{allowanceText(billing, locale, "FREE", free.allowance_vs_plus)}</p>
+            <p className="frQ">{debatesText(billing, locale, "FREE", free.allowance_vs_plus)}</p>
             <p className="frFeat">{t(billing, "billing.pricing.freeFeatures")}</p>
           </div>
           <a className="btn2" href="/sign-up">{t(billing, "billing.pricing.startFree")}</a>

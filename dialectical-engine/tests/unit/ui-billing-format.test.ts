@@ -3,10 +3,12 @@ import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type:
 import {
   allowanceText,
   countryName,
+  debatesText,
   formatLongDate,
   formatMoney,
   planName,
   renewDayLabel,
+  sizeWorkText,
   taxInPrice,
   taxLabel
 } from "../../apps/ui/lib/billing/format.js";
@@ -37,6 +39,25 @@ describe("P18 billing formatting helpers", () => {
     expect(allowanceText(billingEnglish, "en", "PLUS", "1")).toBe("The Plus quota");
     expect(allowanceText(billingEnglish, "en", "PRO", "3")).toBe("3× the Plus quota");
     expect(allowanceText(billingEnglish, "en", "MAX", "15")).toBe("15× the Plus quota");
+  });
+
+  it("words a plan's size on the plans page as the debates that fit in a month, a larger size by its multiple of Plus", () => {
+    expect(debatesText(billingEnglish, "en", "FREE", "0.04")).toBe("About 5 quick debates a month");
+    expect(debatesText(billingEnglish, "en", "PLUS", "1")).toBe("About 12 researched debates a month");
+    expect(debatesText(billingEnglish, "en", "PRO", "3")).toBe("About 36 researched debates a month");
+    expect(debatesText(billingEnglish, "en", "MAX", "15")).toBe("About 180 researched debates a month");
+    // A size the page cannot read keeps the multiple's words, never a made-up count.
+    expect(debatesText(billingEnglish, "en", "PRO", "many")).toBe(allowanceText(billingEnglish, "en", "PRO", "many"));
+  });
+
+  it("compares a paid month with a Free month by a multiple it surely exceeds, and says how many debates fit in a day", () => {
+    // Free is written rounded down to a hundredth of Plus: 0.04 may be nearly 0.05, so Plus is more than 20 times it.
+    expect(sizeWorkText(billingEnglish, "en", "1", "0.04")).toBe("More than 20 times the AI work of a Free month. About 2 on any one day.");
+    expect(sizeWorkText(billingEnglish, "en", "3", "0.04")).toBe("More than 60 times the AI work of a Free month. About 6 on any one day.");
+    expect(sizeWorkText(billingEnglish, "en", "15", "0.04")).toBe("More than 300 times the AI work of a Free month. About 30 on any one day.");
+    // With no Free plan in the answer there is nothing to compare with; a size under half of Plus fits no whole debate a day.
+    expect(sizeWorkText(billingEnglish, "en", "1", null)).toBe("About 2 on any one day.");
+    expect(sizeWorkText(billingEnglish, "en", "0.4", null)).toBeNull();
   });
 
   it("builds the tax label from its parts, the amount first as spec §1.3 shows it, and handles the untaxed cases", () => {

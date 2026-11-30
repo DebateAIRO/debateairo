@@ -1,6 +1,7 @@
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
 import { formatDate, formatNumber, isEnglishLocale, t, type MessageCatalog } from "../i18n/translate.js";
 import type { BillingPlanId } from "./plans.js";
+import { debatesADay, debatesAMonth, workTimesFreeMonth } from "./planWork.js";
 
 const DECIMAL_PRICE = /^\d{1,9}\.\d{2}$/;
 
@@ -54,6 +55,30 @@ export function unpricedReason(status: BillingPlansPlace["status"] | undefined):
 
 export function planName(catalog: MessageCatalog, planId: BillingPlanId): string {
   return t(catalog, `billing.plans.${planId}.name`);
+}
+
+/**
+ * A plan's size as the plans page says it: about how many debates fit in a month ("About 12 researched debates a
+ * month"; Free's are "quick": no web search). Falls back to the multiple of Plus when the plan's size cannot be read.
+ */
+export function debatesText(catalog: MessageCatalog, locale: string, planId: BillingPlanId, ratio: string): string {
+  const count = debatesAMonth(planId, ratio);
+  if (count === null) return allowanceText(catalog, locale, planId, ratio);
+  return t(catalog, planId === "FREE" ? "billing.pricing.debatesFree" : "billing.pricing.debatesPaid", { count: formatNumber(locale, count) });
+}
+
+/**
+ * The small line under a paid size's debates: how its month compares with a Free month, and how many debates fit in one
+ * day. Either part is left out when it cannot be worked out; null when both are.
+ */
+export function sizeWorkText(catalog: MessageCatalog, locale: string, ratio: string, freeRatio: string | null | undefined): string | null {
+  const times = workTimesFreeMonth(ratio, freeRatio);
+  const aDay = debatesADay(ratio);
+  const parts = [
+    times === null ? null : t(catalog, "billing.pricing.workVsFree", { times: formatNumber(locale, times) }),
+    aDay === null ? null : t(catalog, "billing.pricing.debatesADay", { count: formatNumber(locale, aDay) })
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : parts.join(" ");
 }
 
 /** "3× the Plus allowance": the allowance as a multiple, never as dollars of credit (spec §1.2, §2.5.3). */

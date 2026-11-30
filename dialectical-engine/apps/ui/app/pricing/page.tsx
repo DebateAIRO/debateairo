@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { ContractHttpError, type BillingCurrency, type BillingPlansPlace, type BillingPlansTax } from "@debateai/contract";
 import { PricingCards, type PricingPlan } from "@/components/billing/PricingCards";
+import { PlanComparison } from "@/components/billing/PlanComparison";
 import { PricingPlaceForm } from "@/components/billing/PricingPlaceForm";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Note, Tile } from "@/components/ui/kit";
@@ -84,7 +85,8 @@ export default async function PricingPage({
   // Terms §12: the FAQ says what the cards say.
   const priced = pricedTax(plans);
   const answer = (key: string): JSX.Element => <p className="t2">{t(billingCatalog, key)}</p>;
-  // The design (45-plans.js Pricing, PricingTaxUnknown): the title and the lede, the plans tray (the place row, the
+  // The design (45-plans.js Pricing, PricingTaxUnknown): the title and the lede, one question on Free and on a paid
+  // plan side by side, the plans tray (the place row, the
   // slab of the three paid sizes, Free under it), the currency note, then the questions as folds beside their title.
   return (
     <>
@@ -99,6 +101,10 @@ export default async function PricingPage({
           ? <Note kind="bad" icon="warn" role="status">{t(billingCatalog, "billing.pricing.unavailable")}</Note>
           : (
             <>
+              <PlanComparison
+                catalog={billingCatalog} locale={locale} sizesHref="#pl-plans"
+                freeRatio={plans.plans.find((plan) => plan.plan_id === "FREE")?.allowance_vs_plus ?? null}
+              />
               <PricingCards
                 catalog={billingCatalog} locale={locale} currency={plans.currency} place={plans.place} tax={plans.tax}
                 plans={plans.plans}
@@ -112,6 +118,7 @@ export default async function PricingPage({
                 )}
               />
               <p className="sm mut pl-cur">{t(billingCatalog, "billing.pricing.currencyNote")}</p>
+              <p className="sm mut pl-cur">{t(billingCatalog, "billing.pricing.countsNote")}</p>
             </>
           )}
         <section className="pl-faq pricingFaq" aria-labelledby="pricing-faq">

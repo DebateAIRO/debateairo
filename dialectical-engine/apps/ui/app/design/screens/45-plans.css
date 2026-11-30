@@ -93,6 +93,38 @@
 .pl-faq .foldB p{max-width:34rem}
 .pl-faq .foldB p + p{margin-top:10px}
 .pl-legal{display:flex;flex-wrap:wrap;gap:8px 28px;padding-top:24px}
+/* one question on Free and on a paid plan, side by side, above the tray: Free's column on the page's surface, the paid
+   one on the slab. A mark is one AI call. In the month row a square is one debate, and a paid one is drawn as many
+   times wider as --pl-sq-sides says. */
+.pl-cmp{margin-bottom:56px}
+.pl-cmpHead{display:grid;gap:8px;margin-bottom:20px}
+.pl-cmpTable{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+.pl-cmpTable th,.pl-cmpTable td{padding:18px 24px;text-align:start;vertical-align:top;font-weight:400;line-height:1.5}
+.pl-cmpTable thead td,.pl-cmpTable tbody th{width:210px;padding-inline:0 20px;font-size:.9375rem;color:var(--text-2)}
+.pl-cmpTable tbody th{border-top:1px solid var(--line-strong)}
+.pl-cmpFree{background:var(--surface);color:var(--ink)}
+.pl-cmpPaid{background:var(--slab);color:var(--slab-ink)}
+.pl-cmpTable tbody .pl-cmpFree{border-top:1px solid var(--line)}
+.pl-cmpTable tbody .pl-cmpPaid{border-top:1px solid var(--slab-line)}
+.pl-cmpTable thead .pl-cmpFree,.pl-cmpTable thead .pl-cmpPaid{padding-top:22px;border-radius:16px 16px 0 0}
+.pl-cmpTable tbody tr:last-child .pl-cmpFree,.pl-cmpTable tbody tr:last-child .pl-cmpPaid{padding-bottom:24px;border-radius:0 0 16px 16px}
+.pl-cmpTable td > * + *{margin-top:12px}
+.pl-cmpName{display:block;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.75rem;line-height:1.1;letter-spacing:-.01em}
+.pl-cmpSub,.pl-cmpSmall{display:block;font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.pl-cmpPaid .pl-cmpSub,.pl-cmpPaid .pl-cmpSmall{color:var(--slab-2)}
+.pl-cmpNote{display:block;margin-top:6px;font-size:.8125rem;line-height:1.45}
+.pl-cmpBig{display:block;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.125rem;line-height:1.1;letter-spacing:-.01em;text-wrap:balance}
+.pl-cmpBig.sm{font-size:1.625rem;line-height:1.15}
+.pl-cmpMarks,.pl-cmpSquares{display:flex;flex-wrap:wrap}
+.pl-cmpMarks{gap:4px}
+.pl-cmpMarks i{width:12px;height:12px;border-radius:3px;background:var(--muted)}
+.pl-cmpSquares{--pl-sq:24px;gap:6px}
+.pl-cmpSquares i{width:var(--pl-sq);height:var(--pl-sq);border-radius:5px;background:var(--muted)}
+.pl-cmpPaid .pl-cmpSquares i{width:calc(var(--pl-sq) * var(--pl-sq-sides,3));height:calc(var(--pl-sq) * var(--pl-sq-sides,3));border-radius:9px}
+.pl-cmpPaid .pl-cmpMarks i,.pl-cmpPaid .pl-cmpSquares i{background:#7C9DFF}
+.pl-cmpTable .btn{display:inline-flex;margin-top:16px}
+.pl-work{margin-top:10px;max-width:40ch;line-height:1.45;color:var(--slab-ink)}
+.pl-work + .pl-split{margin-top:6px}
 @media (max-width:1179px){.pl-tAmt{font-size:2.25rem}}
 @media (max-width:1099px){.pl-stage{gap:20px 40px}.pl-free{grid-template-columns:minmax(0,220px) minmax(0,1fr) auto;gap:16px 28px}}
 @media (max-width:999px){.pl-faq{grid-template-columns:minmax(0,1fr);margin-top:72px}.pl-faqH{padding-top:0}}
@@ -233,3 +265,22 @@
 .pco-confirm .btn svg{width:14px;height:14px}
 /* the price on its way, under the form */
 .co-col > .state{align-self:flex-start;padding:0 4px}
+/* on a phone each row's name stands on its own line and the two plans share the line under it */
+@media (max-width:759px){
+  .pl-cmp{margin-bottom:40px}
+  .pl-cmpTable,.pl-cmpTable thead,.pl-cmpTable tbody{display:block}
+  .pl-cmpTable tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 6px}
+  .pl-cmpTable thead td{display:none}
+  .pl-cmpTable tbody th{grid-column:1/-1;width:auto;padding:18px 0 8px;border-top:0}
+  .pl-cmpTable th,.pl-cmpTable td{padding:14px}
+  .pl-cmpTable thead .pl-cmpFree,.pl-cmpTable thead .pl-cmpPaid,.pl-cmpTable tbody .pl-cmpFree,.pl-cmpTable tbody .pl-cmpPaid,
+  .pl-cmpTable tbody tr:last-child .pl-cmpFree,.pl-cmpTable tbody tr:last-child .pl-cmpPaid{padding:14px;border-top:0;border-radius:12px}
+  .pl-cmpName{font-size:1.375rem}
+  .pl-cmpBig{font-size:1.375rem;line-height:1.15}
+  .pl-cmpBig.sm{font-size:1.125rem;line-height:1.25}
+  .pl-cmpMarks{gap:3px}
+  .pl-cmpMarks i{width:8px;height:8px;border-radius:2px}
+  .pl-cmpSquares{--pl-sq:13px;gap:4px}
+  .pl-cmpPaid .pl-cmpSquares i{border-radius:6px}
+  .pl-cmpTable .btn{width:100%;padding-inline:8px}
+}

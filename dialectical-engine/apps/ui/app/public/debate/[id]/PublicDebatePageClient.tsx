@@ -49,7 +49,8 @@ export function PublicDebatePageClient({
   chromeCatalog = chromeEnglish,
   v4Catalog = v4English,
   newDebateCatalog,
-  crisisCountryHint = null
+  crisisCountryHint = null,
+  plansHref
 }: {
   debate: PublicDebate;
   locale: LocaleCode;
@@ -71,6 +72,8 @@ export function PublicDebatePageClient({
   v4Catalog?: MessageCatalog;
   newDebateCatalog?: MessageCatalog;
   crisisCountryHint?: string | null;
+  /** The plans page's address while paid plans are sold; none while billing is off. */
+  plansHref?: string;
 }) {
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
@@ -122,6 +125,7 @@ export function PublicDebatePageClient({
             storyLocale={storyLocale}
             locale={locale}
             lane={{ catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint }}
+            {...(plansHref === undefined ? {} : { plansHref })}
             onDetails={() => undefined}
             onRead={() => undefined}
           />

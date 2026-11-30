@@ -700,6 +700,7 @@ apps/ui/components/billing/ChargeOutcome.tsx
 apps/ui/components/billing/ChargeStatusPoller.tsx
 apps/ui/components/billing/CheckoutFlow.tsx
 apps/ui/components/billing/LegalAcceptGate.tsx
+apps/ui/components/billing/PlanComparison.tsx
 apps/ui/components/billing/PricingCards.tsx
 apps/ui/components/billing/PricingPlaceForm.tsx
 apps/ui/components/billing/ResetSentence.tsx
@@ -737,9 +738,11 @@ apps/ui/components/landing/LandingPlaceForm.tsx
 apps/ui/components/landing/LandingPricing.tsx
 apps/ui/components/landing/LandingSample.tsx
 apps/ui/components/landing/LandingThemeToggle.tsx
+apps/ui/components/landing/LandingTwice.tsx
 apps/ui/components/landing/cards.ts
 apps/ui/components/landing/motion.d.mts
 apps/ui/components/landing/motion.mjs
+apps/ui/components/landing/twice.ts
 apps/ui/components/languageSwitcherPlacement.source-test.mjs
 apps/ui/components/languageSwitcherState.test.mjs
 apps/ui/components/languageSwitcherState.ts
@@ -805,6 +808,7 @@ apps/ui/components/v4/V4MapUndoNote.tsx
 apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4Outline.tsx
+apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
 apps/ui/components/v4/V4PendingMap.tsx
@@ -863,6 +867,7 @@ apps/ui/lib/billing/format.ts
 apps/ui/lib/billing/formatReset.ts
 apps/ui/lib/billing/fundingFailure.ts
 apps/ui/lib/billing/paymentMarks.ts
+apps/ui/lib/billing/planWork.ts
 apps/ui/lib/billing/plans.ts
 apps/ui/lib/billing/room.ts
 apps/ui/lib/billing/roomCatalog.ts

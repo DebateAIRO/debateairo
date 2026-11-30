@@ -351,6 +351,33 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .plansLede{display:grid}
 .de .plansLede > span{grid-area:1/1}
 /* Watermelon's nested look: a soft tray, and the panels sit in it with a smaller corner */
+/* one question asked twice: Free's card on the page's surface, the paid one dark in both themes. A mark is one AI call. */
+.de .twice{padding-top:0}
+.de .twAsk{display:grid;gap:8px;margin-bottom:28px}
+.de .twQ{margin:0;max-width:30ch;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.75rem;line-height:1.2;letter-spacing:-.01em;color:var(--ink)}
+.de .twNote{margin:0;max-width:70ch;font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.de .twGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.de .twCard{--tw-ink:var(--ink);--tw-2:var(--text-2);--tw-line:var(--line);--tw-mark:var(--muted);display:flex;flex-direction:column;align-items:flex-start;gap:20px;padding:28px;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--tw-ink)}
+.de .twPaid{--tw-ink:#F3F5F9;--tw-2:#B7C0D0;--tw-line:rgba(255,255,255,.16);--tw-mark:#7C9DFF;border-color:transparent;background:#121826}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .twPaid{background:#232C3C}}
+:root[data-mode="chamber"] .de .twPaid{background:#232C3C}
+.de .twCard p{margin:0}
+.de .twHead{display:grid;gap:4px}
+.de .twName{margin:0;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.75rem;line-height:1.1;letter-spacing:-.01em;color:var(--tw-ink)}
+.de .twTotals{font-size:.9375rem;line-height:1.45;color:var(--tw-2)}
+.de .twMarks{display:flex;flex-wrap:wrap;gap:4px;min-height:66px;align-content:flex-start}
+.de .twMarks i{width:10px;height:10px;border-radius:3px;background:var(--tw-mark)}
+.de .twAns{display:grid;gap:8px}
+.de .twLbl{font-size:.8125rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--tw-2)}
+.de .twAnsT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.375rem;line-height:1.25;color:var(--tw-ink)}
+.de .twSure{font-size:.9375rem;line-height:1.5;color:var(--tw-2)}
+.de .twPoint{display:grid;gap:10px;align-self:stretch;padding:16px;border:1px solid var(--tw-line);border-radius:14px}
+.de .twPointT{font-size:1.0625rem;line-height:1.45;color:var(--tw-ink)}
+.de .twQuote{margin:0;padding-left:14px;border-left:2px solid var(--tw-mark);line-height:1.45;color:var(--tw-ink)}
+.de .twBasis{font-size:.875rem;line-height:1.45;color:var(--tw-2)}
+.de .twBasis a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.de .twEnd{margin-top:auto;color:var(--tw-2)}
+.de .twPaid .go{min-width:0;height:44px;padding:0 20px}
 .de .tray{--in:calc(28px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}
 .de .place{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:10px 12px 18px}
 .de .place label{font-size:.875rem;font-weight:500;line-height:1.45;color:var(--muted)}
@@ -391,6 +418,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .pQ{margin:0;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
 .de .pNote{display:grid;margin:8px 0 0;font-size:.875rem;line-height:1.45;color:var(--slab-2)}
 .de .pNote > span{grid-area:1/1}
+.de .pWork{margin:10px 0 0;max-width:40ch;line-height:1.45;color:var(--slab-ink)}
 /* the quota drawn in bars, as the sorting field draws points: one bar is one Plus quota, and Max fills all fifteen */
 .de .meter{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:6px;height:64px}
 .de .qc{position:relative;overflow:hidden;border-radius:7px;background:var(--slab-tile);box-shadow:inset 0 0 0 1px var(--slab-line)}
@@ -607,4 +635,11 @@ html:has(.de){scroll-behavior:smooth}
   .de .tgl .tl{display:none}
   .de .tgl .tglMark{display:inline-flex}
   .de .links a.navCta{margin-left:4px}
+}
+@media (max-width:759px){
+  .de .twGrid{grid-template-columns:minmax(0,1fr)}
+  .de .twCard{padding:20px 18px 22px;border-radius:18px}
+  .de .twQ{font-size:1.375rem}
+  .de .twMarks{min-height:0}
+  .de .twMarks i{width:8px;height:8px;border-radius:2px}
 }
