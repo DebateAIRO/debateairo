@@ -1,4 +1,4 @@
-import { randomBytes as cryptoRandomBytes } from "node:crypto";
+import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
 import { TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
 import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT, CONTENT_RULE_V1_HEADING } from "./content-rule.js";
@@ -361,6 +361,62 @@ export function splitFramedMaterialBlock(block: string, count: number): Readonly
   if (!Array.isArray(fields) || fields.length <= count) return null;
   return Object.freeze({ shared: renderMaterialBlock(fence, fields.slice(0, count) as FramedMaterialField[]),
     rest: renderMaterialBlock(fence, fields.slice(count) as FramedMaterialField[]) });
+}
+
+/**
+ * A rendered material block as two blocks under the same fence: the one field called `name`, and every other field in
+ * the block's own order. For a field that several calls carry as the same bytes although it is not their first (an
+ * arguing call's `sources`). Null when `block` is not a block, holds no such field, holds it twice, or holds nothing else.
+ */
+export function splitFramedMaterialField(block: string, name: string): Readonly<{ shared: string; rest: string }> | null {
+  const firstLine = block.indexOf("\n");
+  const lastLine = block.lastIndexOf("\n");
+  if (firstLine < 0 || lastLine <= firstLine) return null;
+  const fence = block.slice(0, firstLine);
+  if (block.slice(lastLine + 1) !== fence) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(block.slice(firstLine + 1, lastLine));
+  } catch {
+    return null;
+  }
+  const fields = typeof parsed === "object" && parsed !== null ? (parsed as { readonly fields?: unknown }).fields : undefined;
+  if (!Array.isArray(fields)) return null;
+  const named = (field: unknown): boolean => typeof field === "object" && field !== null && (field as { readonly name?: unknown }).name === name;
+  const shared = fields.filter(named);
+  if (shared.length !== 1 || fields.length < 2) return null;
+  return Object.freeze({ shared: renderMaterialBlock(fence, shared as FramedMaterialField[]),
+    rest: renderMaterialBlock(fence, fields.filter((field) => !named(field)) as FramedMaterialField[]) });
+}
+
+/**
+ * A fence source for calls that carry one field as the same bytes: the fence is the same on every call (derived from
+ * `seed`), so that field's block is the same text and a vendor's cache can serve it; the canary stays fresh on every
+ * call. `buildFramedPrompt` asks 16 bytes for the fence and 12 for the canary. The seed is never stored.
+ */
+export function sharedFenceRandomBytes(seed: Buffer): (size: number) => Buffer {
+  const fence = createHash("sha256").update("debateai.shared-fence.v1").update(seed).digest().subarray(0, 16);
+  return (size: number) => size === 16 ? Buffer.from(fence) : cryptoRandomBytes(size);
+}
+
+/**
+ * A chat request's messages with the shared field first, for a wire whose cache reads the start of the request: one fixed
+ * system sentence, then one user turn holding the shared field's block, the packet's own system text (the instruction, the
+ * safety frame and the per-call markers, untouched), and the block of the other fields. Later turns follow as they are.
+ * The packet as built is what is recorded and guarded; only the bytes sent are arranged. A packet this cannot be said of
+ * (no system message first, a first user turn that is not one block, no such field) is returned as it is.
+ */
+export function sharedFirstChatMessages(messages: PromptPacket["messages"], sharedField: string, systemSentence: string):
+  PromptPacket["messages"] {
+  const [system, first, ...later] = messages;
+  if (system === undefined || first === undefined || system.role !== "system" || first.role !== "user") return messages;
+  const split = splitFramedMaterialField(first.content, sharedField);
+  if (split === null) return messages;
+  return Object.freeze([
+    Object.freeze({ role: "system" as const, content: systemSentence }),
+    Object.freeze({ role: "user" as const, content: `${split.shared}\n\n${system.content}\n\n${split.rest}` }),
+    ...later
+  ]);
 }
 
 /**

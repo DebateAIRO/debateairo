@@ -154,6 +154,11 @@ export type DebateWebPacks = Readonly<{
   citedExtract: (locator: string | null) => EngineCitedExtract | undefined;
   /** R22: each extract's name and text, for the recorded form of every prompt that carries it (passage-record.ts). */
   passages: ReadonlyMap<string, string>;
+  /**
+   * Whether the arguing legs read the same packs in the same order (a path debate, a dig's map paths): their `sources` texts
+   * are then the same bytes wherever the legs back the same field, so the debate frames them under one fence and sends them first.
+   */
+  sharedByLegs: boolean;
 }>;
 
 /** One pick's pack as a dig's map path reads it. */
@@ -199,7 +204,8 @@ export function debateWebPacks(packs: readonly WebPack[], shared: readonly WebPa
     packOf: (pathRef) => byPath.get(pathRef),
     digPacksOf: (pathRef) => digByPath.get(pathRef) ?? Object.freeze([]),
     citedExtract: (locator) => locator === null ? undefined : extracts.get(locator),
-    passages
+    passages,
+    sharedByLegs: [...digByPath.values()].some((reads) => reads.length > 0)
   });
 }
 

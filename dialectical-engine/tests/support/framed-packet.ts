@@ -1,4 +1,5 @@
 import {
+  ANTHROPIC_DOSSIER_FIRST_SYSTEM,
   buildFramedPrompt,
   readPromptFrame,
   type FramedMaterialField,
@@ -135,5 +136,31 @@ export function wirePacket(body: string): WirePacket {
   if (!Array.isArray(messages)) {
     throw new TypeError("WIRE_PACKET_MESSAGES_ABSENT");
   }
-  return Object.freeze({ messages: messages as WirePacket["messages"] });
+  return Object.freeze({ messages: packetOfSharedFirstChat(messages as WirePacket["messages"]) });
+}
+
+/**
+ * A chat body sent with a shared field first (`sharedFirstChatMessages`: the fixed sentence as the system message, then one
+ * user turn of the shared field's block, the packet's system text and the block of the other fields) read back as a packet
+ * the frame reader takes: the system text first, then one block of every field, the shared one leading. Any other body is
+ * returned as it is.
+ */
+function packetOfSharedFirstChat(messages: WirePacket["messages"]): WirePacket["messages"] {
+  const [system, first, ...later] = messages;
+  if (system?.role !== "system" || system.content !== ANTHROPIC_DOSSIER_FIRST_SYSTEM || first?.role !== "user" || typeof first.content !== "string") {
+    return messages;
+  }
+  const content = first.content;
+  const fence = content.slice(0, content.indexOf("\n"));
+  const sharedEnd = content.indexOf(`\n${fence}\n\n`, fence.length);
+  const restStart = content.lastIndexOf(`\n\n${fence}\n`);
+  if (fence === "" || sharedEnd < 0 || restStart <= sharedEnd || !content.endsWith(`\n${fence}`)) return messages;
+  const envelope = (block: string) => JSON.parse(block.slice(fence.length + 1, block.length - fence.length - 1)) as { fields: unknown[] };
+  const whole = envelope(content.slice(0, sharedEnd + 1 + fence.length));
+  whole.fields.push(...envelope(content.slice(restStart + 2)).fields);
+  return [
+    { role: "system", content: content.slice(sharedEnd + 1 + fence.length + 2, restStart) },
+    { role: "user", content: `${fence}\n${JSON.stringify(whole)}\n${fence}` },
+    ...later
+  ];
 }
