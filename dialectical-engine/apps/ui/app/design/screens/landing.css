@@ -391,6 +391,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .pQ{margin:0;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
 .de .pNote{display:grid;margin:8px 0 0;font-size:.875rem;line-height:1.45;color:var(--slab-2)}
 .de .pNote > span{grid-area:1/1}
+.de .pWork{margin:10px 0 0;max-width:40ch;line-height:1.45;color:var(--slab-ink)}
 /* the quota drawn in bars, as the sorting field draws points: one bar is one Plus quota, and Max fills all fifteen */
 .de .meter{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:6px;height:64px}
 .de .qc{position:relative;overflow:hidden;border-radius:7px;background:var(--slab-tile);box-shadow:inset 0 0 0 1px var(--slab-line)}
