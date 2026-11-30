@@ -877,15 +877,39 @@ function withShareScope(body: any, draftView: boolean) {
   return draftView || C.AskRoomResponseSchema.safeParse(full).success ? full : body;
 }
 
+/**
+ * The typical share the mock sends beside each share (the contract's TypicalShareSchema), made-up figures in tenths of a
+ * percent per path: of the month and, on a paid plan, of today. A thorough dig takes more.
+ */
+const TYPICAL_PERMILLE_PER_PATH = Object.freeze({ month: 3, monthHigh: 5, day: 14, dayHigh: 22 });
+
+function mockTypicalShare(plan_id: string | null, paths: number, scale = 1) {
+  const of = (perPath: number): number => Math.min(1000, Math.max(1, Math.round(perPath * paths * scale)));
+  return {
+    month_permille: of(TYPICAL_PERMILLE_PER_PATH.month),
+    month_high_permille: of(TYPICAL_PERMILLE_PER_PATH.monthHigh),
+    ...(plan_id === "FREE" ? {} : { day_permille: of(TYPICAL_PERMILLE_PER_PATH.day), day_high_permille: of(TYPICAL_PERMILLE_PER_PATH.dayHigh) })
+  };
+}
+
+/** The start step with its typical share per path count (one per count up to the widest), at the read's depth. */
+function withTypicalShares(step: ReturnType<typeof startStepRoomPart>, plan_id: string | null, depth: number) {
+  return { ...step, typical_share_by_paths: Array.from({ length: Math.max(...step.widths.options) }, (_, index) => mockTypicalShare(plan_id, index + 1, depth)) };
+}
+
 function roomRead(
   mode: RoomMode, now = Date.now(), plan_id: PlanMode = planMode, reserveKept = anyInvestigationOpen(),
   digMode: "quick" | "thorough" | null = null, depth = 1
 ) {
   // Draft words: the person's one reserve is KEPT while an investigation is open; BLOCKED is a FULL day until its reset.
   const reserve = mode === "BLOCKED" ? { reserve: "BLOCKED" as const } : reserveKept ? { reserve: "KEPT" as const } : {};
-  // W2-7 (money rule): a read for a new question carries its estimate too, as a share of today.
-  const share = digMode !== null ? { dig_share_percent: DIG_SHARE_PERCENT[digMode] }
-    : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick } : { start_share_percent: START_SHARE_PERCENT };
+  // W2-7 (money rule): a read for a new question carries its estimate too, as a share of today. Beside each share, its typical
+  // share (a dig's of one path; a new question's of the start step's default width).
+  const share = digMode !== null
+    ? { dig_share_percent: DIG_SHARE_PERCENT[digMode], dig_typical_share: mockTypicalShare(plan_id, 1, digMode === "thorough" ? 2 : 1) }
+    : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick, dig_typical_share: mockTypicalShare(plan_id, 1) }
+      : { start_share_percent: START_SHARE_PERCENT,
+        start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default, depth) };
   const plan = {
     plan_id,
     // shape_settings is left out on purpose: the contract allows only `true` or absent, and absent means "off".
@@ -897,7 +921,7 @@ function roomRead(
     ...share,
     // V4 start step, Task 80: the step before Start (How wide and each path count's share at this depth), on a new question's read
     // only; a dig's read carries its own share instead (the contract allows one estimate per read).
-    ...("start_share_percent" in share ? { start_step: startStepRoomPart(plan_id, depth, now) } : {})
+    ...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth) } : {})
   };
   // One builder per room word (a table: the source law wants a default and an exhaustive fall-through in any switch).
   const rooms: Readonly<Record<RoomMode, () => Record<string, unknown>>> = {

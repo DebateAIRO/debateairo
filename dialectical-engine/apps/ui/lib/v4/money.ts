@@ -6,6 +6,7 @@ import {
   type MonthPause,
   type RunProjection,
   type StartStepRoom,
+  type TypicalShare,
   type UsageBorrow
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
@@ -86,8 +87,8 @@ export function sharePeriodOf(room: AskRoom | null): SharePeriod {
 export function digShareLine(room: AskRoom | null, paths?: number): MoneyLine | null {
   const byPaths = room?.dig_share_by_paths;
   const percent = paths === undefined || byPaths === undefined || byPaths.length === 0 || !Number.isFinite(paths)
-    ? room?.dig_share_percent
-    : byPaths[Math.min(byPaths.length, Math.max(1, Math.trunc(paths))) - 1];
+    ? digUpToPercent(room) ?? undefined
+    : typicalWholePercent(digTypicalShare(room, paths), true) ?? byPaths[Math.min(byPaths.length, Math.max(1, Math.trunc(paths))) - 1];
   return percent === undefined || percent <= 0 ? null : Object.freeze({ key: "v4.dig.quotaShare", values: { percent } });
 }
 
@@ -99,10 +100,80 @@ export function digShareLine(room: AskRoom | null, paths?: number): MoneyLine | 
  * "… of today" otherwise. Without it (today's callers) the room read's window stands, as above.
  */
 export function startShareLine(room: AskRoom | null, freePlan?: boolean): MoneyLine | null {
-  const percent = room?.start_share_percent;
+  const percent = startOwnPercent(room) ?? undefined;
   if (percent === undefined || percent <= 0) return null;
   const period: SharePeriod = freePlan === undefined ? sharePeriodOf(room) : freePlan ? "PERSON_MONTH" : "PERSON_DAY";
   return Object.freeze({ key: period === "PERSON_DAY" ? "v4.room.startShare" : `v4.room.startShare.${period}`, values: { percent } });
+}
+
+/**
+ * A typical share as the whole percent the page's numbers beside the line show (the meter, a "+4%" mark, a button's "up to
+ * 6%"), so they agree with the line: of today on a plan with a day, else of the month; `high` picks the figure the runs rarely
+ * go past, for the words "up to". At least 1; null without a share to say.
+ */
+export function typicalWholePercent(share: TypicalShare | null | undefined, high: boolean): number | null {
+  if (share === null || share === undefined) return null;
+  const ofDay = share.day_permille !== undefined && share.day_high_permille !== undefined;
+  const permille = ofDay ? (high ? share.day_high_permille! : share.day_permille!) : (high ? share.month_high_permille : share.month_permille);
+  return permille > 0 ? Math.max(1, Math.round(permille / 10)) : null;
+}
+
+/** A read's own typical share for a dig or a new question; null on a read that carries none (team funding, an older server). */
+function ownTypicalShare(room: AskRoom | null, kind: "dig" | "start"): TypicalShare | null {
+  if (room === null || "funding" in room) return null;
+  return (kind === "dig" ? room.dig_typical_share : room.start_typical_share) ?? null;
+}
+
+/**
+ * A share in tenths of a percent as the typical line writes it: one decimal below 10% ("0.6"), whole from 10% ("12"), in the
+ * page's own number form ("0,6" in Romanian).
+ */
+export function sharePermilleText(permille: number, locale: string): string {
+  const percent = permille / 10;
+  return percent < 10
+    ? formatNumber(dateLocale(locale), percent, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    : formatNumber(dateLocale(locale), Math.round(percent), { maximumFractionDigits: 0 });
+}
+
+/**
+ * Before a new question or a dig: what similar finished runs usually take of this month, and of today on a plan with a day,
+ * and the most they rarely go past, of the month: "Usually about 1.2% of this month (5.4% of today), rarely more than 2.0%."
+ * (Free: the month alone). A dig's line keeps "You can still finish your report." (`dig`). Null without a share to say.
+ */
+export function typicalShareLine(share: TypicalShare | null | undefined, dig: boolean, locale: string): MoneyLine | null {
+  if (share === null || share === undefined || !(share.month_permille > 0)) return null;
+  const month = sharePermilleText(share.month_permille, locale);
+  const high = sharePermilleText(Math.max(share.month_high_permille, share.month_permille), locale);
+  if (share.day_permille === undefined || !(share.day_permille > 0)) {
+    return Object.freeze({ key: dig ? "v4.share.typical.digMonth" : "v4.share.typical.month", values: { month, high } });
+  }
+  return Object.freeze({
+    key: dig ? "v4.share.typical.digDay" : "v4.share.typical.day",
+    values: { month, day: sharePermilleText(share.day_permille, locale), high }
+  });
+}
+
+/**
+ * The typical share of a new question of `paths` paths: the room read's start step's own for that count (`typical_share_by_paths`,
+ * entry i - 1 for i paths; a count outside them reads the nearest entry, as `startPathsShare` does), else the read's own
+ * (`start_typical_share`). Null when the server sent neither: the page then shows today's line.
+ */
+export function startTypicalShare(room: AskRoom | null, paths: number | null): TypicalShare | null {
+  const byPaths = room?.start_step?.typical_share_by_paths;
+  if (byPaths !== undefined && byPaths.length > 0 && paths !== null && Number.isFinite(paths)) {
+    return byPaths[Math.min(byPaths.length, Math.max(1, Math.trunc(paths))) - 1] ?? null;
+  }
+  return room === null || "funding" in room ? null : room.start_typical_share ?? null;
+}
+
+/** A dig's typical share for `paths` paths (`dig_typical_share_by_paths`, as `startTypicalShare` reads), else the read's own. */
+export function digTypicalShare(room: AskRoom | null, paths?: number): TypicalShare | null {
+  if (room === null || "funding" in room) return null;
+  const byPaths = room.dig_typical_share_by_paths;
+  if (byPaths !== undefined && byPaths.length > 0 && paths !== undefined && Number.isFinite(paths)) {
+    return byPaths[Math.min(byPaths.length, Math.max(1, Math.trunc(paths))) - 1] ?? null;
+  }
+  return room.dig_typical_share ?? null;
 }
 
 /**
@@ -117,9 +188,27 @@ export const SHARE_DELTA_SHOW_MS = 2_000;
  * Null without the start step or its shares (an internal grant, billing off): the page then shows no share.
  */
 export function startPathsShare(step: StartStepRoom | null, paths: number): number | null {
+  if (!Number.isFinite(paths)) return null;
+  // The typical share of that count, when the read carries one per count: the same figure the line beside it says.
+  const typical = step?.typical_share_by_paths;
+  const fromTypical = typical === undefined || typical.length === 0 ? null
+    : typicalWholePercent(typical[Math.min(typical.length, Math.max(1, Math.trunc(paths))) - 1], false);
+  if (fromTypical !== null) return fromTypical;
   const shares = step?.share_by_paths;
-  if (shares === undefined || shares.length === 0 || !Number.isFinite(paths)) return null;
+  if (shares === undefined || shares.length === 0) return null;
   return shares[Math.min(shares.length, Math.max(1, Math.trunc(paths))) - 1] ?? null;
+}
+
+/** A new question's own share as a whole percent: the read's typical one when it carries one, else `start_share_percent`. Null without. */
+export function startOwnPercent(room: AskRoom | null): number | null {
+  const percent = typicalWholePercent(ownTypicalShare(room, "start"), false) ?? room?.start_share_percent;
+  return percent === undefined || percent <= 0 ? null : percent;
+}
+
+/** A dig's own "up to" share as a whole percent: the read's typical high one when it carries one, else `dig_share_percent`. Null without. */
+export function digUpToPercent(room: AskRoom | null): number | null {
+  const percent = typicalWholePercent(ownTypicalShare(room, "dig"), true) ?? room?.dig_share_percent;
+  return percent === undefined || percent <= 0 ? null : percent;
 }
 
 /**
@@ -215,9 +304,7 @@ export function limitLineWhileReportWaits(line: MoneyLine, reportWaits: boolean)
  * cannot be read or names no share. It costs no AI call and no quota.
  */
 export async function readDigShare(query: AskRoomQuery, client: Pick<ContractClient, "getAskRoom"> = contractClient): Promise<number | null> {
-  const room = await readDigRoom(query, client);
-  const percent = room?.dig_share_percent;
-  return percent === undefined || percent <= 0 ? null : percent;
+  return digUpToPercent(await readDigRoom(query, client));
 }
 
 /**

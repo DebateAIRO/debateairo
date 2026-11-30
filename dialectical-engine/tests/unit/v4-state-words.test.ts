@@ -82,8 +82,12 @@ describe("the shared state words (journey-f22)", () => {
   });
 
   it("no V4 line promises an unmeasured time (journey-f16, wait-f3): no \"usually\", no \"about N\" or \"N to M minutes\"", () => {
-    const lines = Object.entries(CATALOG);
+    // The typical share before a start ("Usually about 1.2% of this month …") says a share of the quota measured from finished runs,
+    // never a time, so its "usually" is not this rule's.
+    const lines = Object.entries(CATALOG).filter(([key]) => !key.startsWith("v4.share.typical."));
     expect(lines.filter(([, line]) => /\busually\b|\babout \d|\d+\s*(?:to|-|–)\s*\d+\s*(?:minutes?|hours?)/iu.test(line)).map(([key]) => key)).toEqual([]);
+    expect(Object.keys(CATALOG).filter((key) => key.startsWith("v4.share.typical."))
+      .every((key) => !/minutes?|hours?|seconds?/iu.test(CATALOG[key]!))).toBe(true);
     // wait-f3's question line (v4.debate.usually) and the report page's timed line (v4.investigation.writingSince) went with
     // the unused keys: no page read them.
   });

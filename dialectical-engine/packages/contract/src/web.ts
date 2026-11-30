@@ -304,6 +304,29 @@ export type RoomReserve = z.infer<typeof RoomReserveSchema>;
  */
 export const DigSharePercentSchema = z.number().int().min(0).max(100).multipleOf(5);
 
+/**
+ * The typical share shown before a new question or a dig starts: what similar finished runs usually take, and the most they
+ * rarely go past, each in tenths of a percent (12 is 1.2%; 0 for nothing, otherwise 1 to 1000), of the person's month and,
+ * on a plan with a day, of today. `month_high_permille` is never below `month_permille`, nor the day's high below its own.
+ */
+const SharePermilleSchema = z.number().int().min(0).max(1000);
+export const TypicalShareSchema = z.object({
+  month_permille: SharePermilleSchema,
+  month_high_permille: SharePermilleSchema,
+  day_permille: SharePermilleSchema.optional(),
+  day_high_permille: SharePermilleSchema.optional()
+}).strict().superRefine((share, context) => {
+  if (share.month_high_permille < share.month_permille) {
+    context.addIssue({ code: "custom", path: ["month_high_permille"], message: "the high share is never below the typical one" });
+  }
+  if ((share.day_permille === undefined) !== (share.day_high_permille === undefined)) {
+    context.addIssue({ code: "custom", path: ["day_permille"], message: "a day's typical and high shares come together" });
+  } else if (share.day_permille !== undefined && share.day_high_permille! < share.day_permille) {
+    context.addIssue({ code: "custom", path: ["day_high_permille"], message: "the high share is never below the typical one" });
+  }
+});
+export type TypicalShare = z.infer<typeof TypicalShareSchema>;
+
 /** The share of `dayLimitMicros` that `digEstimateMicros` takes, rounded half up to the nearest 5%, within 5-100 when > 0. */
 export function digSharePercent(digEstimateMicros: number, dayLimitMicros: number): number {
   if (!Number.isSafeInteger(digEstimateMicros) || digEstimateMicros < 0

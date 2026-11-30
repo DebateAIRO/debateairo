@@ -1215,6 +1215,7 @@ packages/budget/src/model-spend.ts
 packages/budget/src/person-allowance.ts
 packages/budget/src/room.ts
 packages/budget/src/spend-lock.ts
+packages/budget/src/typical-estimate.ts
 packages/budget/src/web-charge.ts
 packages/budget/src/web-estimate.ts
 packages/contract/src/account-memory.ts

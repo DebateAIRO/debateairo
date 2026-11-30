@@ -49,7 +49,7 @@ import {
   DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema, DigLinkModeSchema
 } from "./account-memory.js";
 export * from "./account-memory.js";
-import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
+import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
@@ -513,7 +513,8 @@ function roomReserveIssues(answer: Readonly<{ room: string; scope: string | null
  */
 function roomMoneyIssues(answer: Readonly<{ room: string; scope: string | null; new_starts?: string | undefined;
   start_share_percent?: number | undefined; dig_share_percent?: number | undefined; start_step?: unknown;
-  dig_share_by_paths?: readonly number[] | undefined }>, context: z.RefinementCtx): void {
+  dig_share_by_paths?: readonly number[] | undefined; start_typical_share?: unknown; dig_typical_share?: unknown;
+  dig_typical_share_by_paths?: readonly unknown[] | undefined }>, context: z.RefinementCtx): void {
   if (answer.new_starts !== undefined && (answer.room !== "FULL" || !PERSON_SCOPES.has(answer.scope ?? ""))) {
     context.addIssue({ code: "custom", message: "new starts wait only for the reset of a full person window" });
   }
@@ -529,6 +530,14 @@ function roomMoneyIssues(answer: Readonly<{ room: string; scope: string | null; 
   if (answer.dig_share_by_paths !== undefined && answer.dig_share_percent === undefined) {
     context.addIssue({ code: "custom", message: "the share per path count comes with a dig's read and its share" });
   }
+  // The typical share is a new question's or a dig's, as the read's own share is: never both, never a new question's beside a
+  // dig's share, never a dig's beside a new question's share or start step.
+  const startTypical = answer.start_typical_share !== undefined;
+  const digTypical = answer.dig_typical_share !== undefined || answer.dig_typical_share_by_paths !== undefined;
+  if ((startTypical && (digTypical || answer.dig_share_percent !== undefined))
+    || (digTypical && (answer.start_share_percent !== undefined || answer.start_step !== undefined))) {
+    context.addIssue({ code: "custom", message: "a typical share is a new question's or a dig's, as the read's own share is" });
+  }
 }
 
 /**
@@ -537,6 +546,8 @@ function roomMoneyIssues(answer: Readonly<{ room: string; scope: string | null; 
  * whole percent (Task 38's rule), so a combine that takes one path away always shows.
  */
 const DigShareByPathsSchema = z.array(z.number().int().min(0).max(100)).min(1).max(7);
+/** The typical share (TypicalShareSchema, ./web.ts) for each number of paths, entry i - 1 for i paths (1 to 7). */
+const TypicalShareByPathsSchema = z.array(TypicalShareSchema).min(1).max(7);
 
 /**
  * V4 start step, Task 14 (spec 2026-11-03 §2.6): How wide's choices (1 to 3 path counts, whole numbers 1 to 7, rising)
@@ -559,10 +570,15 @@ export const StartStepWidthsSchema = z.object({
 export const StartStepRoomSchema = z.object({
   lists: z.enum(["ON", "OFF"]),
   widths: StartStepWidthsSchema,
-  share_by_paths: z.array(z.number().int().min(0).max(100)).optional()
+  share_by_paths: z.array(z.number().int().min(0).max(100)).optional(),
+  // The typical share of a debate of 1, 2, … paths (TypicalShareSchema), one entry per path count up to the widest.
+  typical_share_by_paths: TypicalShareByPathsSchema.optional()
 }).strict().superRefine((room, context) => {
   if (room.share_by_paths !== undefined && room.share_by_paths.length !== Math.max(...room.widths.options)) {
     context.addIssue({ code: "custom", path: ["share_by_paths"], message: "one share per path count, up to the widest" });
+  }
+  if (room.typical_share_by_paths !== undefined && room.typical_share_by_paths.length !== Math.max(...room.widths.options)) {
+    context.addIssue({ code: "custom", path: ["typical_share_by_paths"], message: "one typical share per path count, up to the widest" });
   }
 });
 export type StartStepRoom = z.infer<typeof StartStepRoomSchema>;
@@ -601,7 +617,12 @@ const CustomerAskRoomResponseSchema = z.object({
   // V4 start step, Task 14: the step before Start, present only when its switch is on for the read's plan.
   start_step: StartStepRoomSchema.optional(),
   // V4 start step, Task 79b: a path debate's dig's share for each number of paths (DigShareByPathsSchema), beside its own share.
-  dig_share_by_paths: DigShareByPathsSchema.optional()
+  dig_share_by_paths: DigShareByPathsSchema.optional(),
+  // The typical share (TypicalShareSchema, ./web.ts) of a new question's own class or of a dig's, beside the read's own share.
+  start_typical_share: TypicalShareSchema.optional(),
+  dig_typical_share: TypicalShareSchema.optional(),
+  // A path debate's dig's typical share for each number of paths, beside `dig_share_by_paths`.
+  dig_typical_share_by_paths: TypicalShareByPathsSchema.optional()
 }).strict().superRefine((answer, context) => {
   roomReserveIssues(answer, context);
   roomMoneyIssues(answer, context);

@@ -1,6 +1,7 @@
+import type { TypicalShare } from "@debateai/contract";
 import type { AskRoom } from "../billing/room.js";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
-import { limitLine, limitWindowOf, resetText, sharePeriodOf, type LimitWindow } from "./money.js";
+import { digTypicalShare, limitLine, limitWindowOf, resetText, sharePeriodOf, typicalWholePercent, type LimitWindow } from "./money.js";
 import type { DigTarget } from "./types.js";
 
 /*
@@ -130,14 +131,23 @@ export function quotaByPaths(input: Readonly<{
 }>): V4DigQuota {
   const byPaths = input.room?.dig_share_by_paths;
   if (byPaths === undefined || byPaths.length === 0 || input.quota.waitLine !== null) return input.quota;
+  // The typical share of the same count, when the read carries one per count; else the quota's own.
+  const typicalByPaths = input.room !== null && !("funding" in input.room) ? input.room.dig_typical_share_by_paths : undefined;
   const percentOf = (target: DigTarget): number | null => {
     const paths = input.pathsOf(target);
     const percent = byPaths[Math.min(byPaths.length, Math.max(1, Math.trunc(paths))) - 1];
-    return percent === undefined || percent <= 0 ? null : percent;
+    if (percent === undefined || percent <= 0) return null;
+    // A button's "up to 6%" is the figure the runs rarely go past, so it agrees with the typical line beside it.
+    const typicalHigh = typicalByPaths === undefined || typicalByPaths.length === 0 ? null
+      : typicalWholePercent(digTypicalShare(input.room, paths), true);
+    return typicalHigh ?? percent;
   };
   const { quota, catalog, locale } = input;
+  const typical = typicalByPaths === undefined || typicalByPaths.length === 0 ? quota.typical
+    : (target: DigTarget): TypicalShare | null => (percentOf(target) === null ? null : digTypicalShare(input.room, input.pathsOf(target)));
   return Object.freeze({
     ...quota,
+    ...(typical === undefined ? {} : { typical }),
     share: (target: DigTarget) => percentOf(target) ?? quota.share(target),
     label: (target: DigTarget, tray?: boolean) => {
       const percent = percentOf(target);
@@ -190,4 +200,9 @@ export type V4DigQuota = Readonly<{
   periodLine: string | null;
   /** New digs wait for a reset: the visible line saying why and from when; null while digs can start. */
   waitLine: string | null;
+  /**
+   * The typical share of a dig of this target, when the server sent one (`typicalShareLine` says it); absent or null: the share
+   * line keeps today's words.
+   */
+  typical?: (target: DigTarget) => TypicalShare | null;
 }>;

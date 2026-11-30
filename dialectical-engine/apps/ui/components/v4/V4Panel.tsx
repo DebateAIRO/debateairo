@@ -11,7 +11,7 @@ import type { DigProgress } from "@/lib/v4/digProgress";
 import { findOpenQuestion, isFinishedRewrite } from "@/lib/v4/mapModel";
 import { digWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { placeOf } from "@/components/v4/mapDigHelpers";
-import type { MoneyLine } from "@/lib/v4/money";
+import { typicalShareLine, type MoneyLine } from "@/lib/v4/money";
 import { pauseOfDig } from "@/lib/v4/monthPause";
 import { draftTarget, isPointDigTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
 import type { V4PointAngleChoice } from "@/lib/v4/usePointAngles";
@@ -644,7 +644,12 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const parts = labelParts(label);
   // MapDigUndo: while this place's dig counts down its Undo window the foot says only that it starts (the greyed button stays,
   // dig-f7, so focus can come back to it); the share of a press already made is not said again beside it.
-  const shareLine = waiting || starting !== null ? null : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);
+  // The typical line ("Usually about … You can still finish your report."), where the server sent it and a share line shows;
+  // else today's words.
+  const typical = period === null ? null : typicalShareLine(quota?.typical?.(props.target) ?? null, true, panel.locale);
+  const shareLine = waiting || starting !== null ? null
+    : typical !== null ? t(panel.catalog, typical.key, typical.values)
+      : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);
   const after = shareLine === null && waiting ? parts.rest : null;
   const modesId = `${waitId}-modes`;
   return (

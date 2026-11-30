@@ -344,6 +344,7 @@ import {
   accessOfWaitingRun,
   nextWholeMinute,
   runSettingsClassOfAsk,
+  typicalShareBody,
   type AskRoom,
   type AskRoomAnswer,
   type AskRoomPort,
@@ -5311,11 +5312,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       ...(startWidths === null ? {} : { start_step: {
         lists: options.startStep?.route === "PREVIEW" ? "ON" as const : "OFF" as const,
         widths: { options: [...startWidths.options], default: startWidths.default },
-        ...(answer.startShareByPaths === undefined ? {} : { share_by_paths: [...answer.startShareByPaths] })
+        ...(answer.startShareByPaths === undefined ? {} : { share_by_paths: [...answer.startShareByPaths] }),
+        ...(answer.startTypicalShareByPaths === undefined ? {} : { typical_share_by_paths: answer.startTypicalShareByPaths.map(typicalShareBody) })
       } }),
       // V4 start step, Task 79b (owner answer Q19): a path debate's dig's share for each number of paths, when the room gave it (a dig's
       // read where the start step runs, under the money rule). Absent: today's body, byte for byte.
-      ...(answer.digShareByPaths === undefined ? {} : { dig_share_by_paths: [...answer.digShareByPaths] })
+      ...(answer.digShareByPaths === undefined ? {} : { dig_share_by_paths: [...answer.digShareByPaths] }),
+      // The typical shares, when the room gave them (what similar finished runs usually take, and rarely go past). Absent: the page
+      // shows today's line.
+      ...(answer.startTypicalShare === undefined ? {} : { start_typical_share: typicalShareBody(answer.startTypicalShare) }),
+      ...(answer.digTypicalShare === undefined ? {} : { dig_typical_share: typicalShareBody(answer.digTypicalShare) }),
+      ...(answer.digTypicalShareByPaths === undefined ? {} : { dig_typical_share_by_paths: answer.digTypicalShareByPaths.map(typicalShareBody) })
     }));
   });
 

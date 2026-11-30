@@ -5,7 +5,8 @@ import { StartStepRoomSchema, type StartStepRoom } from "../../packages/contract
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { shareChangeText } from "../../apps/ui/lib/v4/digQuota.js";
 import {
-  SHARE_DELTA_SHOW_MS, shareDeltaLine, startPathsShare, startPathsShareLine, startShareChange, startShareLine
+  SHARE_DELTA_SHOW_MS, digUpToPercent, shareDeltaLine, startOwnPercent, startPathsShare, startPathsShareLine, startShareChange, startShareLine,
+  typicalWholePercent
 } from "../../apps/ui/lib/v4/money.js";
 import { pathPlanFromMenu } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
@@ -171,5 +172,49 @@ describe("Task 69: the words (chat-quota-word-on-choosing-card, r2-2)", () => {
     expect(lines.filter(([, value]) => /allowance/iu.test(value))).toEqual([]);
     expect(lines.filter(([, value]) => /left after|\bleft\b|remain/iu.test(value))).toEqual([]);
     expect(Object.entries(CATALOG).filter(([key, value]) => key.startsWith("v4.start.") && /allowance|left after/iu.test(value))).toEqual([]);
+  });
+});
+
+/*
+ * The numbers beside the typical line agree with it. When a read carries typical shares, the meter, a "+4%" mark and a
+ * button's "up to 6%" read the same figures as the line "Usually about … of this month (… of today), rarely more than …":
+ * of today on a plan with a day, else of the month; "up to" reads the figure the runs rarely go past. A read without typical
+ * shares keeps the server's own whole percents. Every share here is made up.
+ */
+describe("the whole percents beside the typical line", () => {
+  const DAY = { month_permille: 12, month_high_permille: 20, day_permille: 104, day_high_permille: 176 };
+  const MONTH_ONLY = { month_permille: 150, month_high_permille: 214 };
+  const WITH_TYPICAL: StartStepRoom = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 },
+    share_by_paths: [20, 40, 60, 80, 100, 100, 100],
+    typical_share_by_paths: [1, 2, 3, 4, 5, 6, 7].map((paths) => ({ month_permille: 4 * paths, month_high_permille: 6 * paths,
+      day_permille: 36 * paths, day_high_permille: 54 * paths })) });
+
+  it("a typical share as a whole percent: of today with a day, else of the month; the high figure for 'up to'; at least 1", () => {
+    expect(typicalWholePercent(DAY, false)).toBe(10);
+    expect(typicalWholePercent(DAY, true)).toBe(18);
+    expect(typicalWholePercent(MONTH_ONLY, false)).toBe(15);
+    expect(typicalWholePercent(MONTH_ONLY, true)).toBe(21);
+    expect(typicalWholePercent({ month_permille: 2, month_high_permille: 3 }, false)).toBe(1);
+    expect(typicalWholePercent(null, false)).toBeNull();
+    expect(typicalWholePercent({ month_permille: 0, month_high_permille: 0 }, false)).toBeNull();
+  });
+
+  it("a path count's share and its change read the typical share of today, never the room's own careful figure", () => {
+    expect(startPathsShare(WITH_TYPICAL, 5)).toBe(18);
+    expect(startPathsShare(WITH_TYPICAL, 9)).toBe(25);
+    expect(startShareChange(WITH_TYPICAL, 5, 7)).toEqual({ percent: 25, delta: 7 });
+    // A read without typical shares: the server's own figures, as before.
+    expect(startPathsShare(PLUS, 5)).toBe(18);
+    expect(startPathsShare(NO_SHARE, 5)).toBeNull();
+  });
+
+  it("a read's own share: the typical one when it carries one, else the server's whole percent", () => {
+    expect(startOwnPercent(room({ start_share_percent: 60, start_typical_share: DAY }))).toBe(10);
+    expect(startOwnPercent(room({ start_share_percent: 60 }))).toBe(60);
+    expect(startOwnPercent(room())).toBeNull();
+    expect(digUpToPercent(room({ dig_share_percent: 45, dig_typical_share: DAY }))).toBe(18);
+    expect(digUpToPercent(room({ plan_id: "FREE", dig_share_percent: 45, dig_typical_share: MONTH_ONLY }))).toBe(21);
+    expect(digUpToPercent(room({ dig_share_percent: 45 }))).toBe(45);
+    expect(digUpToPercent(null)).toBeNull();
   });
 });

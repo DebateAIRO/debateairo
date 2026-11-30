@@ -24,7 +24,8 @@ const PRODUCT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * count of the holds on the site's day, which a request login's row rule had counted for the requester alone, and X36 frames the sign-in and
  * recovery steps that hand out a stored secret or open a session on the API's word: a passkey's credential and its sign-in, a recovery's
  * proof, its proof and its mail's lease, and a saved code's use, each the marker's alone; with 0187 X36 has 7 and the map 24: X36 also
- * frames the list of the bound account's own passkeys that a sign-in after the first step names to the browser, the marker's alone too).
+ * frames the list of the bound account's own passkeys that a sign-in after the first step names to the browser, the marker's alone too;
+ * X20 then has 2 and the map 25: the typical figure's sample reads the same runs as the room's estimate).
  */
 const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X10: [
@@ -40,7 +41,7 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X18f: ["packages/db/src/identity.ts#readRecoveryCodeForConfirmation"],
   X18g: ["packages/db/src/identity.ts#readRecoveryCodeForUse"],
   X18j: ["packages/db/src/publication.ts#readAuthorPseudonym"],
-  X20: ["packages/budget/src/estimate.ts#readRecentRunUsage"],
+  X20: ["packages/budget/src/estimate.ts#readRecentRunUsage", "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
   X22: ["packages/db/src/run-wait.ts#siteLineBlocking"],
   X23: [
     "packages/budget/src/model-spend.ts#admitNewRun",

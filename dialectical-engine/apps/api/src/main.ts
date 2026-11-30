@@ -879,6 +879,9 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
     line: new RunWaitRepository(pool),
     estimator,
     estimatorFor: async (version) => (await admissionCache.admissionSettingsFor(version)).estimator!,
+    // The typical shares a room read shows (they decide nothing): the site version's, or the question's version's.
+    typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .typicalEstimator ?? null,
     personAllowance,
     entitlements,
     billingPlans,

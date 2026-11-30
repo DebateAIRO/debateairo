@@ -21,6 +21,9 @@ import {
   type RunSettingsClass,
   type ScopeRoom,
   type SpendScope,
+  type TypicalCostEstimator,
+  type TypicalRunClass,
+  type TypicalRunCost,
   type WaitsFor,
   waitingShapeClassOf
 } from "@debateai/budget";
@@ -237,6 +240,12 @@ export type AskRoomOptions = Readonly<{
    * ADMISSION_ESTIMATOR_FALLBACK line per version): an estimate never refuses an ask or strands a waiting run.
    */
   estimatorFor?: (registerVersion: number) => Promise<CostEstimator>;
+  /**
+   * The typical figure's estimator for a settings version (undefined: the site version's), what similar finished runs were
+   * really charged, for the typical shares a room read shows. It decides nothing. Absent, null, or one that cannot be had: the
+   * read carries no typical share, and the page shows today's line.
+   */
+  typicalEstimatorFor?: (registerVersion: number | undefined) => Promise<TypicalCostEstimator | null>;
   personAllowance: PersonAllowanceSource;
   entitlements: AskRoomEntitlements | null;
   /**
@@ -322,7 +331,24 @@ export type AskRoomAnswer = Readonly<{
    * dig) as a whole share of today (`wholeSharePercent`), for i from 1 to `dig.paths.maxPaths`. Beside `digSharePercent`, which stays.
    */
   digShareByPaths?: readonly number[];
+  /**
+   * The typical shares, beside the members above and under the same conditions (the money rule, a window to show them of, no
+   * internal grant), when the typical estimator can be had: what similar finished runs usually take and rarely go past
+   * (`TypicalShare`). `startTypicalShare` / `digTypicalShare`: the question's own class, beside `startSharePercent` /
+   * `digSharePercent`; `startTypicalShareByPaths` / `digTypicalShareByPaths`: entry i - 1 for i paths, beside
+   * `startShareByPaths` / `digShareByPaths`.
+   */
+  startTypicalShare?: TypicalShare;
+  digTypicalShare?: TypicalShare;
+  startTypicalShareByPaths?: readonly TypicalShare[];
+  digTypicalShareByPaths?: readonly TypicalShare[];
 }>;
+
+/**
+ * A typical figure and its high one as shares, in tenths of a percent (`sharePermille`), of the person's month and, on a plan
+ * with a day, of today. Each is of the window's whole limit, as the usage bars and a finished run's share are.
+ */
+export type TypicalShare = Readonly<{ monthPermille: number; monthHighPermille: number; dayPermille?: number; dayHighPermille?: number }>;
 
 export interface AskRoomReader {
   readRoom(question: RoomQuestion): Promise<AskRoomAnswer>;
@@ -418,7 +444,11 @@ type RoomMeasure = Readonly<{
   moneyRule: boolean;
   /** NV-43: the owner's day share is FULL; only ever true for an owner with no window (billing off). */
   ownerShareFull: boolean;
+  /** The whole limits of the person's month and day windows (null: no such window), for the typical shares. */
+  quotaLimits: QuotaLimits;
 }>;
+
+export type QuotaLimits = Readonly<{ monthMicros: number | null; dayMicros: number | null }>;
 
 type RoomEvaluation = Readonly<{
   admission: Admission;
@@ -426,6 +456,7 @@ type RoomEvaluation = Readonly<{
   personUses: ReadonlyArray<RoomWindowUse>;
   waitReason: WaitReason;
   moneyRule: boolean;
+  quotaLimits: QuotaLimits;
   estimateMicros: number;
   waiting: ReadonlyArray<WaitingRunRef>;
   expected: Readonly<{ waitsUntil: Date; worstScope: SpendScope; waitsFor?: WaitsFor }>;
@@ -456,6 +487,43 @@ export function wholeSharePercent(estimateMicros: number, limitMicros: number): 
   // round(estimate * 100 / limit), half up: floor((estimate * 200 + limit) / (limit * 2)).
   const percent = Math.floor((estimateMicros * 200 + limitMicros) / (limitMicros * 2));
   return Math.min(100, Math.max(1, percent));
+}
+
+/**
+ * A figure as a share of a limit in tenths of a percent (12 is 1.2%), so a small share of a month never reads as 0 or 1%. 0 for
+ * nothing; else rounded half up, at least 1 and at most 1000, in integers.
+ */
+export function sharePermille(micros: number, limitMicros: number): number {
+  if (!Number.isSafeInteger(micros) || micros < 0 || !Number.isSafeInteger(limitMicros) || limitMicros <= 0) {
+    throw new RangeError("SHARE_PERMILLE_INPUT_INVALID");
+  }
+  if (micros === 0) return 0;
+  if (micros >= limitMicros) return 1000;
+  const limit = BigInt(limitMicros);
+  const permille = Number((BigInt(micros) * 2000n + limit) / (limit * 2n));
+  return Math.min(1000, Math.max(1, permille));
+}
+
+/** A typical figure and its high one as shares of the month and, when there is one, of the day (`TypicalShare`). */
+export function typicalShareOf(cost: TypicalRunCost, limits: QuotaLimits & Readonly<{ monthMicros: number }>): TypicalShare {
+  const day = limits.dayMicros;
+  return Object.freeze({
+    monthPermille: sharePermille(cost.typicalMicros, limits.monthMicros),
+    monthHighPermille: sharePermille(cost.highMicros, limits.monthMicros),
+    ...(day === null ? {} : { dayPermille: sharePermille(cost.typicalMicros, day), dayHighPermille: sharePermille(cost.highMicros, day) })
+  });
+}
+
+/** A typical share as the room read's body carries it (the contract's TypicalShareSchema). */
+export function typicalShareBody(share: TypicalShare): Readonly<{
+  month_permille: number; month_high_permille: number; day_permille?: number; day_high_permille?: number;
+}> {
+  return Object.freeze({
+    month_permille: share.monthPermille,
+    month_high_permille: share.monthHighPermille,
+    ...(share.dayPermille === undefined || share.dayHighPermille === undefined ? {}
+      : { day_permille: share.dayPermille, day_high_permille: share.dayHighPermille })
+  });
 }
 
 /**
@@ -871,7 +939,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const money = grant === null ? {
       ...moneyRuleMembers(question, evaluation, await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question)),
       ...await this.#startShareByPaths(question, evaluation),
-      ...await this.#digShareByPaths(question, evaluation)
+      ...await this.#digShareByPaths(question, evaluation),
+      ...await this.#typicalShares(question, evaluation)
     } : {};
     const admission = evaluation.admission;
     switch (admission.kind) {
@@ -1268,6 +1337,62 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     return { digShareByPaths: Object.freeze(shares) };
   }
 
+  /**
+   * The typical shares of a room read, beside today's shares and under their conditions: the money rule, a window to show them
+   * of (the person's day, or Free's month) and the person's month. The class is the question's plan tier and depth, whether it
+   * searches the web (a start's or a path debate's dig's web depth; else, for a new question, its own class's web part, and for
+   * a dig, a paid plan), and whether it is a dig. The question's own figure is for its own paths (a dig's, its picks; one
+   * without, one); with a start's or a path debate's dig's widths, each path count's too. Nothing when the typical estimator
+   * cannot be had or cannot answer: the page then shows today's line.
+   */
+  async #typicalShares(question: RoomQuestion, evaluation: RoomEvaluation): Promise<Pick<AskRoomAnswer,
+    "startTypicalShare" | "digTypicalShare" | "startTypicalShareByPaths" | "digTypicalShareByPaths">> {
+    const monthMicros = evaluation.quotaLimits.monthMicros;
+    if (!evaluation.moneyRule || todayOf(evaluation) === undefined || monthMicros === null || monthMicros < 1) return {};
+    const estimator = await this.#typicalEstimatorFor(question.registerVersion);
+    if (estimator === null) return {};
+    const dayMicros = evaluation.quotaLimits.dayMicros;
+    const limits = Object.freeze({ monthMicros, dayMicros: dayMicros !== null && dayMicros >= 1 ? dayMicros : null });
+    const { planTier, depth, shape } = question.settingsClass;
+    const dig = question.dig;
+    const start = question.start;
+    const web = dig !== undefined
+      ? dig.paths !== undefined ? dig.paths.web !== null : planTier !== "free"
+      : start !== undefined ? start.web !== null : question.settingsClass.web !== undefined;
+    const runClass: TypicalRunClass = Object.freeze({ planTier, depth, web, origin: dig === undefined ? "START" as const : "DIG" as const });
+    const shareFor = async (paths: number): Promise<TypicalShare> => typicalShareOf(await estimator.typicalCostMicros(runClass, paths), limits);
+    const byPaths = async (maxPaths: number): Promise<readonly TypicalShare[]> => {
+      const shares: TypicalShare[] = [];
+      for (let paths = 1; paths <= maxPaths; paths += 1) shares.push(await shareFor(paths));
+      return Object.freeze(shares);
+    };
+    try {
+      if (dig === undefined) {
+        const own = await shareFor(shape?.paths ?? 1);
+        const widths = start !== undefined && shape !== undefined ? { startTypicalShareByPaths: await byPaths(start.maxPaths) } : {};
+        return { startTypicalShare: own, ...widths };
+      }
+      const own = await shareFor(Math.max(dig.picks ?? 1, 1));
+      const widths = dig.paths !== undefined && shape !== undefined ? { digTypicalShareByPaths: await byPaths(dig.paths.maxPaths) } : {};
+      return { digTypicalShare: own, ...widths };
+    } catch (error) {
+      console.error(JSON.stringify({ kind: "DEBATEAI_TYPICAL_SHARE", code: "TYPICAL_SHARE_UNAVAILABLE",
+        cause: error instanceof TypeError ? error.message : "UNTYPED" }));
+      return {};
+    }
+  }
+
+  /** The typical estimator of a settings version, or null when the room has none or it cannot be had. */
+  async #typicalEstimatorFor(version: number | undefined): Promise<TypicalCostEstimator | null> {
+    const typicalFor = this.#options.typicalEstimatorFor;
+    if (typicalFor === undefined) return null;
+    try {
+      return await typicalFor(version);
+    } catch {
+      return null;
+    }
+  }
+
   /** The site's live debates at its cap, counted under `SITE_CONCURRENT_DEBATES_LOCK` on the decision's own transaction. */
   async #siteIsBusy(tx: PoolClient, gate: AskAdmissionGate): Promise<boolean> {
     await tx.query(SITE_CONCURRENT_DEBATES_LOCK);
@@ -1321,7 +1446,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   async #evaluate(question: RoomQuestion, now: Date, hold: AdmissionHold | null): Promise<RoomEvaluation> {
     // Side-by-side spec §13 (S10): the question's own version's estimate (precheck, the locked decision, the room read).
     const estimateMicros = await (await this.#estimatorFor(question.registerVersion)).estimateMicros(question.settingsClass);
-    const { rooms, personUses, waitReason, moneyRule } = await this.#measure(question.access, estimateMicros, now);
+    const { rooms, personUses, waitReason, moneyRule, quotaLimits } = await this.#measure(question.access, estimateMicros, now);
     const waiting = await this.#waitingOf(question.access);
     const nextTickAt = nextWholeMinute(now);
     // A FULL scope already makes this question wait; the line cannot change that.
@@ -1338,7 +1463,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       hold
     });
     return Object.freeze({
-      admission, rooms, personUses, waitReason, moneyRule, estimateMicros, waiting, expected: waitingUntil({ rooms, nextTickAt })
+      admission, rooms, personUses, waitReason, moneyRule, quotaLimits, estimateMicros, waiting, expected: waitingUntil({ rooms, nextTickAt })
     });
   }
 
@@ -1476,7 +1601,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       ? Object.freeze({ waitsFor: "PERSON" as const, personRecheckAt: fullOnSpendUntil ?? nextWholeMinute(now) })
       : Object.freeze({ waitsFor: "SITE" as const, personRecheckAt: null });
     return Object.freeze({
-      rooms: Object.freeze(rooms), personUses: Object.freeze(personUses), waitReason, moneyRule, ownerShareFull
+      rooms: Object.freeze(rooms), personUses: Object.freeze(personUses), waitReason, moneyRule, ownerShareFull,
+      quotaLimits: Object.freeze({
+        monthMicros: windows.find((window) => window.scope === "PERSON_MONTH")?.limitMicros ?? null,
+        dayMicros: windows.find((window) => window.scope === "PERSON_DAY")?.limitMicros ?? null
+      })
     });
   }
 
