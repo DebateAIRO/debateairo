@@ -619,7 +619,7 @@ export class PostgresSessionRepository {
     }> | Readonly<{
       grantId: string;
       grantTokenHash: string;
-      action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "REMOVE_AUTH_METHOD" | "LINK_PROVIDER" | "UNLINK_PROVIDER" | "ENABLE_EMAIL_CODES";
+      action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "REMOVE_AUTH_METHOD" | "LINK_PROVIDER" | "UNLINK_PROVIDER" | "ENABLE_EMAIL_CODES" | "TRUST_PASSKEY";
       targetFactorId?:string; targetProvider?:"google"|"apple"|"facebook"|"x";
       expiresAt: Date;
     }>;
@@ -633,6 +633,15 @@ export class PostgresSessionRepository {
           userId:input.identity.userId,ownerRef:input.identity.ownerRef,passwordHash:input.identity.passwordHash,factorId:input.identity.factorId,acceptedStep:input.acceptedStep,
           sessionId:input.currentSessionId,tokenHash:input.currentTokenHash,replacementTokenHash:input.replacementTokenHash,replacementCsrfHash:input.replacementCsrfHash,bindingContext:input.bindingContext,idleExpiresAt:input.idleExpiresAt,
           grantHash:input.grant.grantTokenHash
+        },JSON.stringify({ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id})]);
+        return result.rows[0]?.valid===true;
+      }
+      // 0201: the permission to say "It was me" for one new passkey is kept in its own table too.
+      if(input.grant!==undefined && input.grant.action==="TRUST_PASSKEY" && "targetFactorId" in input.grant) {
+        const result=await client.query<{valid:boolean}>('SELECT identity.rotate_passkey_trust_step_up($1,$2) AS valid', [{
+          userId:input.identity.userId,ownerRef:input.identity.ownerRef,passwordHash:input.identity.passwordHash,factorId:input.identity.factorId,acceptedStep:input.acceptedStep,
+          sessionId:input.currentSessionId,tokenHash:input.currentTokenHash,replacementTokenHash:input.replacementTokenHash,replacementCsrfHash:input.replacementCsrfHash,bindingContext:input.bindingContext,idleExpiresAt:input.idleExpiresAt,
+          grantHash:input.grant.grantTokenHash,targetFactorId:input.grant.targetFactorId
         },JSON.stringify({ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id})]);
         return result.rows[0]?.valid===true;
       }

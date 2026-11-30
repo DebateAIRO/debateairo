@@ -172,7 +172,8 @@ export class PostgresConsumerAuthRepository {
             }>('SELECT identity.prepare_consumer_passkey_enrollment($1,$2) AS value', [input, JSON.stringify(currentLegal)]);
             const candidate = preflight.rows[0]!.value;
             const response = await validateOptions(candidate);
-            await client.query('SELECT identity.begin_consumer_passkey_enrollment($1,$2,$3)', [{ ...input, optionsExpiresAt: candidate.expiresAt }, JSON.stringify(currentLegal), prepared]);
+            // 0201: an enrollment that spends 0199's grant given to a weak session is written down, so its passkey is born new.
+            await client.query('SELECT identity.begin_consumer_passkey_enrollment_v2($1,$2,$3)', [{ ...input, optionsExpiresAt: candidate.expiresAt }, JSON.stringify(currentLegal), prepared]);
             return response;
         });
     }
@@ -208,9 +209,11 @@ export class PostgresConsumerAuthRepository {
             const result = await client.query<{
                 value: ConsumerSessionCommit & {
                     optionsContext: ConsumerEnrollmentOptions;
+                    trustedFrom?: string | null;
                 };
-            }>('SELECT identity.complete_consumer_passkey_enrollment_v2($1,$2,$3) AS value', [input, JSON.stringify(currentLegal), prepared]);
-            const { optionsContext, ...committed } = result.rows[0]!.value;
+            }>('SELECT identity.complete_consumer_passkey_enrollment_v3($1,$2,$3) AS value', [input, JSON.stringify(currentLegal), prepared]);
+            // 0201's `trustedFrom` (a passkey born new) is read from the sign-in methods, not carried on the session's commit.
+            const { optionsContext, trustedFrom: _trustedFrom, ...committed } = result.rows[0]!.value;
             await validateFutureOptions(optionsContext);
             return committed;
         });
