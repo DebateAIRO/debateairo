@@ -18,8 +18,11 @@ export class PostgresConsumerSecurityRepository {
     private readonly transactions: ProfileTransactions;
     constructor(private readonly pool: Pool, audit: AuditContextHasher) { this.transactions = new ProfileTransactions(pool, audit); }
     async readPasswordState(session: ProfileSession): Promise<string | null> { return (await this.pool.query('SELECT identity.read_consumer_security_password_state($1) value', [session])).rows[0].value; }
-    /** The sign-in methods, each with `synced` (0199): whether a passkey is kept in a syncing password manager; null for an authenticator app. */
-    async authMethods(session: ProfileSession, password: ConsumerPasswordPath): Promise<unknown> { return (await this.pool.query('SELECT identity.read_consumer_auth_methods_v2($1) AS value', [{ ...session, ...password }])).rows[0].value; }
+    /**
+     * The sign-in methods, each with `synced` (0199): whether a passkey is kept in a syncing password manager; null for an
+     * authenticator app. And `email_codes` (0200): on, off, or not_offered.
+     */
+    async authMethods(session: ProfileSession, password: ConsumerPasswordPath): Promise<unknown> { return (await this.pool.query('SELECT identity.read_consumer_auth_methods_v3($1) AS value', [{ ...session, ...password }])).rows[0].value; }
     /**
      * The single-use ADD_PASSKEY grant for a session whose last full sign-in is at most 10 minutes old by the database clock
      * (0199), bound to the session and its current token like a confirmation's grant. The database refuses everything else.
@@ -39,7 +42,9 @@ export class PostgresConsumerSecurityRepository {
         expiresAt: string;
     }> {
         await this.pool.query('SELECT identity.prune_consumer_security_challenges($1)', [input.challengeCapacity]);
-        return (await this.pool.query('SELECT identity.begin_consumer_security_step_up($1) AS value', [input])).rows[0].value;
+        // 0200: the confirmation for ENABLE_EMAIL_CODES has its own beginning, which writes the same challenge row.
+        const begin = input.authorization.action === 'ENABLE_EMAIL_CODES' ? 'begin_email_codes_step_up' : 'begin_consumer_security_step_up';
+        return (await this.pool.query(`SELECT identity.${begin}($1) AS value`, [input])).rows[0].value;
     }
     async readStepUp(input: ProfileSession & Readonly<{
         handleHash: string;
@@ -55,8 +60,8 @@ export class PostgresConsumerSecurityRepository {
     }>, source: AuthSourceContext): Promise<{
         authorization: Readonly<Record<string, string>>;
         expiresAt: string;
-    }> { return this.mutate('complete_consumer_security_step_up', input, source); }
-    private async mutate<T>(name: 'remove_consumer_auth_method' | 'regenerate_consumer_recovery_codes' | 'complete_consumer_security_step_up' | 'mfa_recovery_pending_cancel' | 'grant_passkey_after_sign_in', input: unknown, source: AuthSourceContext): Promise<T> {
+    }> { return this.mutate(input.authorization.action === 'ENABLE_EMAIL_CODES' ? 'complete_email_codes_step_up' : 'complete_consumer_security_step_up', input, source); }
+    private async mutate<T>(name: 'remove_consumer_auth_method' | 'regenerate_consumer_recovery_codes' | 'complete_consumer_security_step_up' | 'complete_email_codes_step_up' | 'mfa_recovery_pending_cancel' | 'grant_passkey_after_sign_in', input: unknown, source: AuthSourceContext): Promise<T> {
         return this.transactions.audited(source, async (c, context) => (await c.query(`SELECT identity.${name}($1,$2) AS value`, [input, context])).rows[0].value as T);
     }
 }

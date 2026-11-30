@@ -157,7 +157,7 @@ export class PostgresConsumerAuthRepository {
     }
     async completeTotpEnrollment(input:TotpEnrollmentLookup & Readonly<{userId:string;factorId:string;secretCiphertext:CryptoEnvelope;acceptedStep:number;passwordHashSnapshot?:string|null;passwordUsable?:boolean;material?:ConsumerSessionPersistence}>,currentLegal:readonly ConsumerLegalPair[],source:AuthSourceContext):Promise<ConsumerSessionCommit> {
         return this.audited(source,async(client,prepared)=>{
-            const result=await client.query('SELECT identity.complete_secure_totp_enrollment($1,$2,$3) AS value',[input,JSON.stringify(currentLegal),prepared]);
+            const result=await client.query('SELECT identity.complete_secure_totp_enrollment_v2($1,$2,$3) AS value',[input,JSON.stringify(currentLegal),prepared]);
             return result.rows[0]!.value;
         });
     }
@@ -209,7 +209,7 @@ export class PostgresConsumerAuthRepository {
                 value: ConsumerSessionCommit & {
                     optionsContext: ConsumerEnrollmentOptions;
                 };
-            }>('SELECT identity.complete_consumer_passkey_enrollment($1,$2,$3) AS value', [input, JSON.stringify(currentLegal), prepared]);
+            }>('SELECT identity.complete_consumer_passkey_enrollment_v2($1,$2,$3) AS value', [input, JSON.stringify(currentLegal), prepared]);
             const { optionsContext, ...committed } = result.rows[0]!.value;
             await validateFutureOptions(optionsContext);
             return committed;
@@ -219,6 +219,6 @@ export class PostgresConsumerAuthRepository {
     async completeLogin(input: ConsumerLoginCompletion, source: AuthSourceContext): Promise<ConsumerSessionCommit> {
         return crossAccount("X36", () => this.audited(source, async (client, prepared) => { const result = await client.query<{
             value: ConsumerSessionCommit;
-        }>('SELECT identity.complete_consumer_passkey_login($1,$2) AS value', [input, prepared]); return result.rows[0]!.value; }, 'login'));
+        }>('SELECT identity.complete_consumer_passkey_login_v2($1,$2) AS value', [input, prepared]); return result.rows[0]!.value; }, 'login'));
     }
 }

@@ -50,7 +50,7 @@ export class PostgresConsumerRecoveryRepository {
         expiresAt: string;
     }> { return this.tx.audited(source, async (c, context) => (await c.query('SELECT identity.begin_recovery_enrollment($1,$2) value', [input, context])).rows[0].value); }
     async readEnrollment(input: Readonly<Record<string, unknown>>): Promise<RecoveryEnrollment> { return (await this.pool.query('SELECT identity.read_recovery_enrollment($1) value', [input])).rows[0].value; }
-    async completeEnrollment(input: Readonly<Record<string, unknown>>, legal: readonly ConsumerLegalPair[], source: AuthSourceContext): Promise<ConsumerSessionCommit> { return this.tx.audited(source, async (c, context) => (await c.query('SELECT identity.complete_recovery_enrollment($1,$2,$3) value', [input, JSON.stringify(legal), context])).rows[0].value); }
+    async completeEnrollment(input: Readonly<Record<string, unknown>>, legal: readonly ConsumerLegalPair[], source: AuthSourceContext): Promise<ConsumerSessionCommit> { return this.tx.audited(source, async (c, context) => (await c.query('SELECT identity.complete_recovery_enrollment_v2($1,$2,$3) value', [input, JSON.stringify(legal), context])).rows[0].value); }
     /** Same key-destruction lease as erasure. Current-channel account locks live through the bounded send. */
     async withDeliveryLease<T>(userId: string, tokenHash: string, use: (record: RecoveryDelivery) => Promise<T>): Promise<T | null> {
         return crossAccount("X36", () => withConsumerMailLease(this.pool, userId, async (c) => {
