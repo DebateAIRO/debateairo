@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { PublicDebateSchema, type PublicDebate, type RunTotals } from "@debateai/contract";
+import { PublicContributionSchema, PublicDebateSchema, type CallCount, type PublicDebate, type RunTotals } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import type { RunTotalsRows } from "@debateai/serve";
-import { pageCountsIn, pageCountsOf, pageTotalsOf, type PageCounts } from "../../apps/api/src/public-page-counts.js";
+import { digCallsOf, pageCountsIn, pageCountsOf, pageTotalsOf, type PageCounts } from "../../apps/api/src/public-page-counts.js";
 import { mergedPublicDebate, textPiecesOf } from "../../apps/api/src/public-tree.js";
 import { callsWithoutWeb } from "../../apps/ui/lib/v4/runCalls.js";
 import { PUBLIC_REF_FOUR_DAY, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -136,5 +136,53 @@ describe("the mock API's public page", () => {
     expect(debate.contributions).toHaveLength(1);
     expect(debate.calls?.totals?.digs).toBe(1);
     expect(debate.calls!.totals!.calls).toBeGreaterThan(debate.calls!.paths.flatMap((path) => path.counts).reduce((sum, one) => sum + one.calls + one.retries, 0));
+  });
+});
+
+describe("a dig's own calls on the page", () => {
+  const KINDS: readonly CallCount[] = [{ kind: "WEB", calls: 1, retries: 0 }, { kind: "ARGUING", calls: 1, retries: 1 }];
+  const withKinds = pageCountsOf({ publicationRef: PAGE, digRunId: DIG_A, base: BASE, kinds: KINDS,
+    dig: rows({ tries: ["preview:gpt-6-luna-nanogpt", "preview:claude-haiku-5-5", "preview:claude-haiku-5-5"] }) });
+
+  it("a copy keeps the dig's calls by kind beside its total; a copy written before it keeps the total alone and still reads", () => {
+    expect(withKinds.kinds).toEqual(KINDS);
+    expect(withKinds.calls).toBe(3);
+    expect(pageCountsIn({ counts_ref: COUNTS_A })?.kinds).toBeUndefined();
+    expect(pageCountsIn({ counts_ref: { ...withKinds, kinds: [{ kind: "ARGUING", calls: 1, retries: 0 }, { kind: "WEB", calls: 1, retries: 0 }] } })).toBeNull();
+  });
+
+  it("is each shown dig's newest copy: its total, and its kinds when that copy kept them", () => {
+    const older = { ...withKinds, calls: 1, kinds: [{ kind: "WEB" as const, calls: 1, retries: 0 }] };
+    const calls = digCallsOf([older, COUNTS_B, null, withKinds]);
+    expect(calls.get(withKinds.dig_ref)).toEqual({ total: 3, counts: KINDS });
+    expect(calls.get(COUNTS_B.dig_ref)).toEqual({ total: 1 });
+    expect(calls.size).toBe(2);
+  });
+
+  it("rides last and optional on a contribution, counts only", () => {
+    const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]).contributions![0]!;
+    const { calls: _none, ...without } = seeded;
+    expect(PublicContributionSchema.parse(without)).toEqual(without);
+    expect(PublicContributionSchema.parse({ ...without, calls: { total: 3, counts: KINDS } }).calls).toEqual({ total: 3, counts: KINDS });
+    expect(PublicContributionSchema.parse({ ...without, calls: { total: 3 } }).calls).toEqual({ total: 3 });
+    expect(Object.keys(PublicContributionSchema.shape).at(-1)).toBe("calls");
+    for (const extra of [{ model: "x" }, { cost: 1 }, { makers: 2 }]) {
+      expect(PublicContributionSchema.safeParse({ ...without, calls: { total: 3, ...extra } }).success, JSON.stringify(extra)).toBe(false);
+    }
+  });
+
+  it("the public read gives each contribution its dig's own calls, from the newest copy of that dig the page shows", () => {
+    const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
+    const position = seeded.contributions![0]!.position_ref;
+    const { contributions: _c, main_answer_update: _m, ...snapshot } = seeded;
+    const copy = (counts: PageCounts | null, ownRewrite: boolean) => ({ v: 1, line: "A dig's line.", summary: "A dig's summary.", fate: "HELD_UP", what_changed: ["It changed."],
+      own_rewrite: ownRewrite, written_at: "2026-11-30T10:00:00.000Z", on_ref: null, dig_paths: [], ...(counts === null ? {} : { counts_ref: counts }) });
+    const update = (seq: number, content: unknown): PublicPageUpdateRead => ({ update_seq: seq, update_id: `f2000000-0000-4000-8000-00000000000${String(seq)}`, kind: "PATH",
+      position_ref: position, recorded_at: "2026-11-30T10:00:00.000Z", contributed_at: "2026-11-30T10:00:00.000Z", contributor: "Steady Lark", content: content as never });
+    const older = { ...withKinds, calls: 1, kinds: [{ kind: "WEB" as const, calls: 1, retries: 0 }] };
+    const page = mergedPublicDebate(snapshot as PublicDebate, { reports: [], open: (content) => content,
+      updates: [update(1, copy(older, true)), update(2, copy(COUNTS_B, true)), update(3, copy(withKinds, false)), update(4, copy(null, true))] });
+    expect(page.contributions!.map((one) => one.calls ?? null)).toEqual([{ total: 3, counts: KINDS }, { total: 1 }, { total: 3, counts: KINDS }, null]);
+    expect(PublicDebateSchema.parse(page)).toEqual(page);
   });
 });

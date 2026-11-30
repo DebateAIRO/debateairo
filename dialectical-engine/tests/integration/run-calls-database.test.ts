@@ -271,6 +271,8 @@ describe("the totals of a debate and its digs", () => {
     expect(all.base.maker_refs).toHaveLength(7);
     expect(all).toMatchObject({ calls: 2, searches: 1, pages: 1 });
     expect(all.maker_refs).toHaveLength(2);
+    // The dig's calls by kind, as the owner's page counts a dig's: its web planning and its arguing.
+    expect(all.kinds).toEqual([{ kind: "WEB", calls: 1, retries: 0 }, { kind: "ARGUING", calls: 1, retries: 0 }]);
     // Published before any dig joined: the debate as published is the first debate alone.
     const early = await readPageCounts(runtime, { publicationRef: page, rootRunId: ana.runId, publishedAt: new Date(0), digRunId: runs.other });
     expect(early.base).toMatchObject({ calls: 5, searches: 2, pages: 1, digs: 0 });

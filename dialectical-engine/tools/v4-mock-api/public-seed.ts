@@ -10,7 +10,7 @@
  * shows three different mixes (mostly sure, mixed, mostly sure for the case named) beside the first page's, and none for the page with no tree.
  * The list counts each row's mix by the contract's one public rule (public-votes.ts), the rule the page itself counts with, so they agree.
  */
-import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
+import { mockDigCalls, mockRunCalls, mockRunTotals } from "./calls-seed.js";
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_AUTHOR_GONE = "f1000000-0000-4000-8000-000000000002";
 export const PUBLIC_UPDATE_REF = "f2000000-0000-4000-8000-000000000001";
@@ -178,7 +178,11 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         line: "Office trials kept the same output, also in teams that serve customers every day: held up.",
         summary: "A dig looked at customer-facing teams. They kept their output where they shared the fifth day in turns.",
         fate: "HELD_UP", what_changed: ["Customer-facing teams are now covered, with the shared fifth day they needed."],
-        update_ref: "f4100000-0000-4000-8000-000000000003", own_rewrite: true, on_ref: null, dig_paths: []
+        update_ref: "f4100000-0000-4000-8000-000000000003", own_rewrite: true, on_ref: null,
+        dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000b1", line: "Customer-facing teams kept their output with a shared fifth day: held up.", fate: "HELD_UP",
+          points: ["Teams that took the fifth day in turns answered customers as fast as before."] }],
+        // The dig's own AI calls, shown under it as each of the debate's paths shows its own.
+        calls: mockDigCalls(mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true))
       }],
       calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths,
         totals: mockRunTotals([mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false), mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true)]) }

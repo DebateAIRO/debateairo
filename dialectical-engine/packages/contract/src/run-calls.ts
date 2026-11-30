@@ -1,5 +1,9 @@
 import { z } from "zod";
+import { CALL_COUNT_LIMITS, CallCountsSchema, type CallKind } from "./call-counts.js";
 import { PathIdSchema } from "./start-paths.js";
+
+// The counts by kind live in ./call-counts.ts, which imports nothing of the contract, so the public page's shapes (./web.ts) can use them.
+export { CALL_KINDS, CallCountSchema, PublicDigCallsSchema, type CallCount, type CallKind, type PublicDigCalls } from "./call-counts.js";
 
 /**
  * How many AI calls a debate made, and what for, so a person sees what their credits paid for. Counts only: never an
@@ -10,28 +14,11 @@ import { PathIdSchema } from "./start-paths.js";
  * its points and its summing up. The calls for the debate as a whole (the final answer and its checks, the story, and
  * anything that names no path) are `whole`.
  */
-export const CALL_KINDS = Object.freeze(["WEB", "ARGUING", "SCORING", "CHECKING", "SUMMING", "ANSWER", "STORY", "OTHER"] as const);
-export type CallKind = typeof CALL_KINDS[number];
 /** The kinds a path's own calls can be, in the order the page shows them. */
 export const PATH_CALL_KINDS = Object.freeze(["WEB", "ARGUING", "SCORING", "CHECKING", "SUMMING"] as const satisfies readonly CallKind[]);
 export type PathCallKind = typeof PATH_CALL_KINDS[number];
 
-export const RUN_CALLS_LIMITS = Object.freeze({ pathsMax: 8, countMax: 100_000 });
-
-const count = z.number().int().min(0).max(RUN_CALLS_LIMITS.countMax);
-
-/** One kind's calls: first tries and retries. A kind with neither is left out. */
-export const CallCountSchema = z.object({ kind: z.enum(CALL_KINDS), calls: count, retries: count }).strict()
-  .refine((one) => one.calls + one.retries > 0, { message: "A kind with no calls is left out" });
-export type CallCount = z.infer<typeof CallCountSchema>;
-
-/** Kinds in CALL_KINDS order, each at most once. */
-const CallCountsSchema = z.array(CallCountSchema).max(CALL_KINDS.length).superRefine((counts, context) => {
-  const order = counts.map((one) => CALL_KINDS.indexOf(one.kind));
-  if (order.some((at, index) => index > 0 && at <= order[index - 1]!)) {
-    context.addIssue({ code: "custom", message: "Kinds are listed once each, in their order" });
-  }
-});
+export const RUN_CALLS_LIMITS = Object.freeze({ pathsMax: 8, countMax: CALL_COUNT_LIMITS.countMax });
 
 export const RunCallsPathSchema = z.object({ path_id: PathIdSchema, counts: CallCountsSchema }).strict();
 export type RunCallsPath = z.infer<typeof RunCallsPathSchema>;
