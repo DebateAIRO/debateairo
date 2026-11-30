@@ -65,8 +65,11 @@ export function makerKey(maker: string): string {
 
 const atMost = (value: number, max: number): number => Math.min(value, max);
 
-/** The totals from the rows. Each count is held to the contract's limit, so a count past it never fails the read. */
-export function runTotalsOf(rows: RunTotalsRows): RunTotals {
+/**
+ * Every maker that made a try or a reading in the rows, each once in 0132's maker shape. For a count only: a caller that keeps
+ * them (the public page's counts, apps/api public-tree.ts) keeps a digest of each, never the name.
+ */
+export function makerKeysOf(rows: Pick<RunTotalsRows, "tries" | "readings">): ReadonlySet<string> {
   const recorded = new Map<string, string>();
   for (const one of rows.tries) if (one.maker !== null && !recorded.has(one.actorRef)) recorded.set(one.actorRef, one.maker);
   const makers = new Set<string>();
@@ -74,6 +77,12 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
     makers.add(makerKey(previewModelRowForRef(one.actorRef)?.maker ?? recorded.get(one.actorRef) ?? one.actorRef));
   }
   for (const reading of rows.readings) makers.add(makerKey(reading.maker));
+  return makers;
+}
+
+/** The totals from the rows. Each count is held to the contract's limit, so a count past it never fails the read. */
+export function runTotalsOf(rows: RunTotalsRows): RunTotals {
+  const makers = makerKeysOf(rows);
   const pages = new Set(rows.readings.filter((reading) => reading.outcome === "READ").map((reading) => reading.pageId.toLowerCase()));
   const max = RUN_TOTALS_LIMITS.countMax;
   return RunTotalsSchema.parse({
@@ -88,7 +97,14 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
 /** The rows of the run asked and the digs below it. The caller has checked that the run is the reader's. */
 export async function readRunTotalsRows(executor: Executor, runId: string): Promise<RunTotalsRows> {
   const investigation = await new PostgresInvestigationRunnerRepository(executor).ofRun(runId);
-  const runIds = runAndDigsBelow(runId, investigation?.members ?? []);
+  return readRowsOfRuns(executor, runAndDigsBelow(runId, investigation?.members ?? []));
+}
+
+/**
+ * The rows of exactly these runs, the first counted as the debate and the rest as its digs. The caller has checked that it may
+ * read every one of them (the owner's own, or the cross-account marker's login for a public page's sweep).
+ */
+export async function readRowsOfRuns(executor: Executor, runIds: readonly string[]): Promise<RunTotalsRows> {
   const web = new PostgresWebEvidenceRepository(executor);
   const [tries, ...evidence] = await Promise.all([
     executor.query<{ actor_ref: string; maker: string | null }>(

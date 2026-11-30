@@ -712,6 +712,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
     });
   }
 
+  /**
+   * The debate a publication's snapshot names and when its snapshot was written; null when it is not public now. The page's sweep
+   * reads it, outside any request, for the counts each page copy keeps (./public-page-counts.ts). No content is opened.
+   */
+  async readPublicationRun(publicationRef: string): Promise<Readonly<{ runId: string; publishedAt: Date }> | null> {
+    const snapshot = await this.repository.readPublic(publicationRef);
+    return snapshot === null ? null : Object.freeze({ runId: snapshot.runId, publishedAt: snapshot.createdAt });
+  }
+
   /** The first snapshot with what contributions and reports added since. A failure to read them serves the snapshot alone. */
   async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string): Promise<PublicDebate | null> {
     if (this.publicPage === null) return snapshot;
