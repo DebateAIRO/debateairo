@@ -7,6 +7,7 @@ import {
   mapLockedLanguage, mapMergeSpec, mapProviderPieces, mapPromptContractHash, mapRunAngleMap, mapSnowballSpec,
   type MapCallOutcome, type MapCaller, type MapCallRequest, type MapStepSpec
 } from "@debateai/map";
+import { beforeSealStep } from "../support/contentRuleHistory.js";
 
 const RO_CTX = { questionLine: "Ar trebui România să adopte euro?", languageName: "Romanian", languageTag: "ro" };
 const ANGLES = (language?: string) => JSON.stringify({ ...(language === undefined ? {} : { question_language: language }), angles: [
@@ -87,7 +88,8 @@ describe("a map with no lock keeps today's prompts (tag und)", () => {
 
   it("the six non-planner steps frame exactly today's contract and material", () => {
     const pins = [mapListSpec(UND, ANGLE), mapListSpec(UND, null), mapSnowballSpec(UND, []), mapMergeSpec(UND, []), mapGapSpec(UND, [], []),
-      mapChooseSpec(UND, [], [])].map((spec) => sha({ contract: spec.contract, material: spec.material }));
+      // As before the step that added the form of address after the language sentence: nothing else in them moved.
+      mapChooseSpec(UND, [], [])].map((spec) => sha({ contract: { ...spec.contract, instruction: beforeSealStep(spec.contract.instruction) }, material: spec.material }));
     expect(pins).toEqual([
       "c42fcf731f8c38e39921d8b405baecd78a405065ae5b1b2223148dc984ed532a",
       "3ef1bae31d8173c430ec1bf868c12e7e4b64909df4938d290d56d92891615599",

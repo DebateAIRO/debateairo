@@ -291,6 +291,19 @@ comparing judges' prompt contract. Nothing reads it without an `engineVersionPol
 
 **R3 moves the engine seal again.** A register version for this code carries `engineContractHash` `ba2f15d5d89b2f7b4c3168e2f7908f5d3130aa55fc4929ad0825b15028500a4d` (was `8298e1b36638369d2e1bd58111eec69d1c997f9475965ed183c8750491053473` after R2b): R3 appends the map's eight engine-2 contracts and the fixed-words position contracts. Nothing reads it without an `engineVersionPolicy` row, so the runner boots either way. A practice register saved with an engine row before this seal must be rebuilt: the runner refuses a stale seal at boot. Rebuild it by running the practice with `--register-next` (tools/preview-practice/README.md, "Optional flags"), which composes this code's next version, with this code's own seal, in the throwaway database.
 
+**Content rule version 2 moves every prompt seal.** The frame now sends content rule version 2 (rule 4 reworded: the
+human-dignity opening only where a position cannot be argued without breaking rule 1 or 2), and the rule's text is part of
+every sealed fingerprint. A register version for this code carries `judgeContractHash`
+`f8e966470ce67683982138e1d70e3ea0ff4114ff0abbb430d22655d1749050a9` (was `810d611a72cbf486d7027ca444e2181541a60c4843c42ebaed549eb4577bf1ee`),
+`composerContractHash` `eb2d7499e4c679864ca7e7ca36281aed7dad134e97e13484db94b600443480b2` (was `6fb174d4d75ad1d39bf8246f741a7ab0ee60fc2b6d117aa228de83cfca29324d`),
+`conformanceContractHash` `785861cf6da2b33f160664767f4a202399f0162f7bcaba3f2e6fa39a543ba105` (was `02e01cbfebf1eeb96e61eb9a56cdbccb7ca1f8fae32186ef7a8c72ab9834c2bd`),
+`mapContractHash` `97017d87ae2d3187185362a8fb095c95761d9dff6e9650811c4f73802c809c0b` (was `d46c0c12d8164c9b01db78ff64ab58515e8a2f98887d5a433c090b40dcd39b71`)
+and `engineContractHash` `4790dabffc78af2c109672bc9b5fd9652e7536b05880eef5df15a6031b7eedab` (was
+`c22db360c077865f4acc938055053434442898f1d5151e0490f09faa19f55528`; the same step also seals `ask.clarify.v4`, V4's path steps and the writers
+that speak about the question). The older release refuses a version with these seals and this one refuses a version without them
+(`REGISTER_PROMPT_CONTRACT_HASH_MISMATCH`, `MAP_CONTRACT_HASH_MISMATCH`, `ENGINE_CONTRACT_HASH_MISMATCH`), so the release publishes its own
+register version as any release that moves a seal does; a debate started on the older version finishes on the older release.
+
 There is no `debateShapePolicy` row: leave out `--debate-shape`, so the shape stays off. Any other added or
 changed row: stop and ask.
 

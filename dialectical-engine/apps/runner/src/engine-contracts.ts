@@ -2,12 +2,16 @@ import { createHash } from "node:crypto";
 import {
   ASK_CLARIFY_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
-  judgeSourcesSealedContracts
+  judgeSourcesSealedContracts, PATH_ROOT_V2_SEALED_CONTRACTS
 } from "@debateai/judgement";
-import { MAP_ENGINE_CONTRACT_NAMES, mapEnginePromptContracts } from "@debateai/map";
+import { MAP_ENGINE_CONTRACT_NAMES, PATH_GAP_SEALED_CONTRACTS, START_STEP_SEALED_CONTRACTS, mapEnginePromptContracts } from "@debateai/map";
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import { SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT } from "@debateai/serve";
-import { INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS } from "@debateai/story";
+import {
+  INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
+  PATH_REWRITE_V3_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
+  REPORT_OVERALL_SEALED_CONTRACTS
+} from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "./answer-checker-sources.js";
 
 /**
@@ -77,8 +81,9 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...WEB_R22_SEALED_CONTRACTS,
     ...PATH_REWRITE_V2_SEALED_CONTRACTS,
     // R22 clarify lane (plan 2026-10-31 decision 29, the instruction approved word for word; the answer form a draft): dynamic step 2's small
-    // call, which the API makes before a debate exists. It is sealed with the engine's so no release changes it unseen. Since 17 Nov the
-    // list holds version 3 too (Design Document v2 16b: version 2's words and the sentence that says the question back), the one asked.
+    // call, which the API makes before a debate exists. It is sealed with the engine's so no release changes it unseen. The list holds
+    // version 3 (Design Document v2 16b: version 2's words and the sentence that says the question back), then version 4 (version 3's
+    // words and the form of address), the one asked.
     ...ASK_CLARIFY_SEALED_CONTRACTS,
     // R22 report 2 (plan 2026-10-31 decision 26): the writer who may ask once for deeper paths, the later version's, and the
     // checker of "every path in the material". The v2 three stay sealed, unused.
@@ -103,7 +108,21 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS,
     // Fewer pages read whole (a draft wording): in a Quick look dig, reader 1 first chooses from titles and openings the pages of a
     // path worth reading whole, when the path found more than the cap.
-    ...WEB_PREPICK_SEALED_CONTRACTS
+    ...WEB_PREPICK_SEALED_CONTRACTS,
+    // V4's path steps, as the runner asks them: the start step's five (the lists, the merge, the late merge, the combine and the fit),
+    // the gap round after Start, the path root writer v2 (the person's words said as theirs, assumptions about the world, no role for
+    // the reader), each path's answer so far and its check, and the first debate's story v6 and its check. The v1 path root writer
+    // and story v5 stay drafts, in no seal, asked by nothing.
+    ...START_STEP_SEALED_CONTRACTS,
+    ...PATH_GAP_SEALED_CONTRACTS,
+    ...PATH_ROOT_V2_SEALED_CONTRACTS,
+    ...PATH_OUTCOME_SEALED_CONTRACTS,
+    ...PATH_FINAL_V6_SEALED_CONTRACTS,
+    // The writers that speak about the question, never about how the answer was made, and end with what it means for its purpose: the
+    // report's answer v6 (with and without the follow-up debates, first and later versions), its check v5 and its story v2 pair; then
+    // the dig rewrite's writer and checker v3. The versions they replace stay sealed, unused.
+    ...REPORT_PLAIN_SEALED_CONTRACTS,
+    ...PATH_REWRITE_V3_SEALED_CONTRACTS
   ]);
 }
 

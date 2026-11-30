@@ -7,7 +7,7 @@ import type { PathGapRound } from "@debateai/contract";
 import type { FramedMaterialField, MapReplySalvageRepair, ModelReplyFacts } from "@debateai/providers";
 import { mapNamesInternalWord } from "./internal-words.js";
 import { mapErrorCodeOf, type MapCallOutcome, type MapCaller } from "./orchestrator.js";
-import { PATH_GAP_DRAFT_CONTRACTS, PATH_GAP_LIMITS } from "./path-gap-prompts.js";
+import { PATH_GAP_SEALED_CONTRACTS, PATH_GAP_LIMITS } from "./path-gap-prompts.js";
 import { mapContractInLanguage } from "./prompts.js";
 import { mapClassifyReply, type MapReplyCheck } from "./replies.js";
 import type { MapReplySalvage, MapSalvaged } from "./salvage.js";
@@ -84,7 +84,7 @@ export function pathGapSpec(ctx: Readonly<{ questionLine: string; languageName: 
   if (input.paths.length === 0) throw new TypedDomainError("PATH_GAP_INVALID", "PATH_GAP_INVALID: a gap round is given one path or more");
   const lock = mapLockedLanguage(ctx);
   const expected = lock === null ? replyLanguageExpectation(ctx.questionLine) : lockedReplyLanguageExpectation(lock, ctx.questionLine);
-  const [draft] = PATH_GAP_DRAFT_CONTRACTS;
+  const [draft] = PATH_GAP_SEALED_CONTRACTS;
   const told = ctx.readingLevel === null ? draft! : Object.freeze({ ...draft!, instruction: `${draft!.instruction}\n\n${READER_SENTENCE_WRITING}` });
   const material: FramedMaterialField[] = [{ name: "question_line", content: ctx.questionLine },
     { name: "paths", content: JSON.stringify(input.paths.map((path) => ({ id: path.pathId, title: path.title, question: path.question,

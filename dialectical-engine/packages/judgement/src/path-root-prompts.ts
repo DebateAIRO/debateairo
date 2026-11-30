@@ -22,7 +22,7 @@ export const JUDGE_PATH_ROOT_DIRECTIVE = "Write one claim on what this angle sho
   + "that it is an assumption. Never mention the material you were given or how the debate works, and never restate the "
   + "main question.";
 
-// OWNER WORDING — approve before switch-on (the owner's words of 4 Nov, AI instructions batch 1; Task 92 seals them).
+// OWNER WORDING — approved; sealed in version 2 (the owner's words of 4 Nov, AI instructions batch 1).
 export const PATH_ROOT_NO_INVENTION_SENTENCE = "Never invent evidence, citations, or sources that are outside of the given text.";
 
 /** The sealed first sentence of the judge's shared rules, which the path root's own copy replaces with the owner's. */
@@ -81,18 +81,18 @@ export const PATH_ROOT_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freez
  * VERSION 2 OF THE PATH ROOT WRITER. Real claims obeyed half of v1's assumption sentence and broke the other half ("the question
  * gives no data on…", "since the material offers no points…"), and called the reader by a role ("the voter should…"). Version 2
  * says the person's words as theirs or leaves them out, states an assumption as one about the world, assumes nothing about where
- * the person lives or what they are, and speaks to the person as "you". Every other word, the shared rules and the forms are v1's.
- * DRAFTS, as v1 is: in no seal until the owner has read them; v1 stays as it is and is no longer asked.
+ * the person lives or what they are, and speaks to the person as "you"; the familiar form of "you" is the language sentence's, which
+ * every call of it carries. Every other word, the shared rules and the forms are v1's.
+ * SEALED, in the engine's seal; v1 stays a draft, in no seal, and is no longer asked.
  */
-// OWNER WORDING DRAFT — approve before switch-on (no reader sentence: code adds it with a level).
+// OWNER WORDING — approved; sealed (no reader sentence: code adds it with a level).
 export const JUDGE_PATH_ROOT_V2_DIRECTIVE = "Write one claim on what this angle shows about the person's question, and where it "
   + "comes out. Argue it with the views and the points you were given, where they help. Words the person wrote are theirs: "
   + "say them as theirs or leave them out, and never present them as a finding. When the claim needs a fact that is not known, "
   + "state it as an assumption about the world (\"this assumes that…\"), never as something the question or anything you were "
   + "given does not provide. Never mention the material you were given or how the debate works, and never restate the main "
   + "question. Do not assume where the person lives or works, or what they are, unless the question says so, and never call "
-  + "them by a role such as voter or reader: speak to them as \"you\", in the familiar form their language uses between "
-  + "people who know each other (in Romanian, \"tu\").";
+  + "them by a role such as voter or reader: speak to them as \"you\" (the language sentence after it names the form).";
 
 export function judgePathRootV2PromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
   return Object.freeze({
@@ -111,8 +111,8 @@ export function judgePathRootSourcesV2PromptContract(claim: keyof typeof JUDGE_C
   });
 }
 
-/** Version 2's four drafts, in the order a seal would append them. */
-export const PATH_ROOT_V2_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
+/** Version 2's four contracts, in the order engineSealedContracts() appends them. */
+export const PATH_ROOT_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   judgePathRootV2PromptContract("unknown"), judgePathRootV2PromptContract("resolved"),
   judgePathRootSourcesV2PromptContract("unknown"), judgePathRootSourcesV2PromptContract("resolved")
 ]);

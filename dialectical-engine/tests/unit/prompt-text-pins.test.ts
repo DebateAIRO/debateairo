@@ -72,7 +72,7 @@ import {
   createAdvisorySummaryService
 } from "../../apps/api/src/support/cases.js";
 import {
-  CONTENT_FOLLOW_UP_SENTENCES, STRUCTURE_REPAIR_ANSWER_FORM, STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_INSTRUCTION,
+  CONTENT_FOLLOW_UP_SENTENCES, CONTENT_RULE_V1_TEXT, STRUCTURE_REPAIR_ANSWER_FORM, STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_INSTRUCTION,
   STRUCTURE_REPAIR_PROMPT_CONTRACT, promptContractFingerprintText, type PromptPacket
 } from "@debateai/providers";
 import { framedInstruction } from "../support/framed-packet.js";
@@ -952,7 +952,10 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
     ].join("\n"));
     expect(STRUCTURE_REPAIR_ANSWER_FORM).toBe("Return only one JSON object in exactly the form the answer_form field describes, with no text before or after it and no code fence. Every text, number and true or false value in it is copied exactly from broken_reply.");
     // Pre-flight PF-A46: the literal hex, so a changed contract fails here (the recomputation alone could never fail).
-    expect(STRUCTURE_REPAIR_CONTRACT_HASH).toBe("62f5c7adc9053facd24afd4af298b70a2e4ae601d2d288d45036b71cc6504843");
+    // 62f5c7ad…4843 with content rule version 1 (history: what it was sealed with); content rule version 2 moved it.
+    expect(createHash("sha256").update(promptContractFingerprintText(STRUCTURE_REPAIR_PROMPT_CONTRACT, CONTENT_RULE_V1_TEXT)).digest("hex"))
+      .toBe("62f5c7adc9053facd24afd4af298b70a2e4ae601d2d288d45036b71cc6504843");
+    expect(STRUCTURE_REPAIR_CONTRACT_HASH).toBe("0983b7298f723a632aa9211195a38e1445c51aca44a5813585993340eb4d5fa8");
     expect(createHash("sha256").update(promptContractFingerprintText(STRUCTURE_REPAIR_PROMPT_CONTRACT)).digest("hex")).toBe(STRUCTURE_REPAIR_CONTRACT_HASH);
   });
 

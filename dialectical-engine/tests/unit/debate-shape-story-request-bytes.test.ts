@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { StoryBody, StoryVerdictBasis } from "@debateai/contract";
-import { buildFramedPrompt } from "@debateai/providers";
+import { buildFramedPrompt, promptContractFingerprintText } from "@debateai/providers";
 import {
   buildStoryCheckerContract,
   buildStoryMaterial,
   buildStorytellerContract,
   loadStoryPack,
   resolveStoryPackDir,
-  storyContractHash,
   storyContractInArgumentLanguage,
   storyMaterialHasMapFields,
   toCheckerPromptMaterial,
@@ -17,6 +16,7 @@ import {
   type StoryRunSnapshot,
   type StorySnapshotNode
 } from "@debateai/story";
+import { beforeSealStep, packetBeforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 /**
  * Whole-branch review I-1, ruling W-STORY: with no map field in the material (every story while the debate shape is
@@ -106,11 +106,12 @@ function requestsFor(material: StoryMaterial): { readonly sha256: string; readon
   for (const language of [null, "Romanian"]) {
     const storyteller = storyContractInArgumentLanguage(buildStorytellerContract(pack, mapFields), language);
     const checker = storyContractInArgumentLanguage(buildStoryCheckerContract(pack, mapFields), language);
-    contractHashes.push(storyContractHash(storyteller), storyContractHash(checker));
+    // As before the step that sent content rule version 2 and the form of address: nothing else in them moved.
+    contractHashes.push(...[storyteller, checker].map((contract) => createHash("sha256").update(beforeSealStep(promptContractFingerprintText(contract))).digest("hex")));
     for (const prior of [null, "The summary overstates the result; see P2."]) {
-      packets.push(buildFramedPrompt({ contract: storyteller, material: toStoryPromptMaterial(material, prior), randomBytes: fixedBytes }).packet);
+      packets.push(packetBeforeContentRuleV2(buildFramedPrompt({ contract: storyteller, material: toStoryPromptMaterial(material, prior), randomBytes: fixedBytes }).packet));
     }
-    packets.push(buildFramedPrompt({ contract: checker, material: toCheckerPromptMaterial(material, CANDIDATE), randomBytes: fixedBytes }).packet);
+    packets.push(packetBeforeContentRuleV2(buildFramedPrompt({ contract: checker, material: toCheckerPromptMaterial(material, CANDIDATE), randomBytes: fixedBytes }).packet));
   }
   const text = JSON.stringify(packets);
   return { sha256: createHash("sha256").update(text).digest("hex"), bytes: Buffer.byteLength(text, "utf8"), contractHashes };

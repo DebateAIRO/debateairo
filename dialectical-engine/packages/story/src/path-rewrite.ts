@@ -178,13 +178,13 @@ export const PATH_REWRITE_V2_SEALED_CONTRACTS: readonly PromptContract[] = Objec
  * The reader met the old view sentence's words back ("your wording is weighed as your view, not as a finding"). Version 3 says the
  * person's view as theirs or leaves it out, and adds one paragraph: the path's text speaks about the question, never about how it was
  * made; an assumption is one about the world; nothing is assumed about where the person lives or what they are; one familiar form of
- * address. Every other word is v2's. DRAFTS: in no seal until the owner has read them; v2 stays sealed and is no longer asked.
+ * address. Every other word is v2's. SEALED, in the engine's seal; v2 stays sealed and is no longer asked.
  */
 const PATH_REWRITE_V2_VIEW_SENTENCE = "The person's view is theirs: weigh it, and never present it as a finding.";
-// OWNER WORDING DRAFT — approve before switch-on.
+// OWNER WORDING — approved; sealed.
 export const PATH_REWRITE_V3_VIEW_SENTENCE = "The person's view is theirs: say it as theirs (\"you suggested that…\") or leave it out; never "
   + "present it as a finding, and never say how it was weighed.";
-// OWNER WORDING DRAFT — approve before switch-on.
+// OWNER WORDING — approved; sealed.
 export const PATH_REWRITE_V3_PLAIN_PARAGRAPH = "In every text the person reads, speak about the question itself: never mention an earlier "
   + "text, a report, a check, the material, or what the question does not give, and state an assumption as an assumption about the "
   + "world (\"this assumes that…\"). Do not assume where the person lives or works, or what they are, unless the question says so. "
@@ -193,7 +193,7 @@ export const PATH_REWRITE_V3_PLAIN_PARAGRAPH = "In every text the person reads, 
 const PATH_REWRITE_V2_LAST_PARAGRAPH = "Use only what the material shows:";
 /** The v2 sentence the verdict sentence follows, in the paragraph on what became of the path. */
 const PATH_REWRITE_V2_WEIGHED_SENTENCE = "For each answer the dig weighed, write one line saying what it was and what became of it.";
-// OWNER WORDING DRAFT — approve before switch-on. The runner's material carries each dig path's own finding as `verdict`.
+// OWNER WORDING — approved; sealed. The runner's material carries each dig path's own finding as `verdict`.
 export const PATH_REWRITE_V3_VERDICT_SENTENCE = "Each dig path may carry `verdict`, the dig's own finding for that path (HELD_UP, PARTLY_HELD, "
   + "FELL or SET_ASIDE): when it is FELL or SET_ASIDE, say plainly in the rewrite that the position did not hold, and do not present "
   + "it as support.";
@@ -207,7 +207,7 @@ function withV3Words(v2: string): string {
     .replace(`\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`, `\n\n${PATH_REWRITE_V3_PLAIN_PARAGRAPH}\n\n${PATH_REWRITE_V2_LAST_PARAGRAPH}`);
 }
 export const PATH_REWRITE_WRITER_V3_INSTRUCTION = withV3Words(PATH_REWRITE_WRITER_V2_INSTRUCTION);
-// OWNER WORDING DRAFT — approve before switch-on: v2's checker with one more line before the last.
+// OWNER WORDING — approved; sealed: v2's checker with one more line before the last.
 export const PATH_REWRITE_CHECKER_V3_LINE = "- it speaks about the question, never about an earlier text, a report, a check, the material, how a "
   + "view was weighed, or what the question does not give, and assumes nothing about where the person lives or what they are that "
   + "the question does not say;";
@@ -220,8 +220,8 @@ export const PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT: PromptContract = Object.fre
 export const PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: "path-rewrite.checker.v3", instruction: PATH_REWRITE_CHECKER_V3_INSTRUCTION, answerForm: PATH_REWRITE_CHECKER_ANSWER_FORM
 });
-/** The two drafts a rewrite sends now, in the order a seal would append them. */
-export const PATH_REWRITE_V3_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
+/** The two a rewrite sends, in the order engineSealedContracts() appends them. */
+export const PATH_REWRITE_V3_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT
 ]);
 

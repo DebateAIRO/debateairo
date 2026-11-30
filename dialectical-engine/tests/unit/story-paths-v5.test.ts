@@ -21,7 +21,7 @@ import {
   engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance, type StoryPolicy
 } from "@debateai/register";
 import {
-  PATH_FINAL_DRAFT_CONTRACTS, PATH_FINAL_V6_DRAFT_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_PATHS_CHECK_CONTRACT_ID,
+  PATH_FINAL_DRAFT_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_PATHS_CHECK_CONTRACT_ID,
   STORY_PATHS_CHECK_CRITERIA, STORY_PATHS_CHECK_V5_ANSWER_FORM, STORY_PATHS_CONTRACT_ID, STORY_PATHS_ISSUES, STORY_PATHS_LADDER,
   STORY_PATHS_INPUT_OVER_LIMIT, STORY_PATHS_LIMITS, STORY_PATHS_V5_ANSWER_FORM, StoryPathsCheckVerdictSchema, StoryWriter, loadStoryPack,
   resolveStoryPackDir, storyLengthField, storyPathsGuard, storyPathsIssues, storyPathsMaterial, storyPathsPointsOf, type StoryNodeEnrichment,
@@ -238,7 +238,7 @@ describe("the two drafted contracts", () => {
   });
 
   it("await the owners' wording; no instruction names a field and no form shows an id a model could copy", () => {
-    expect(readFileSync(join(process.cwd(), "packages/story/src/path-final.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1)
+    expect(readFileSync(join(process.cwd(), "packages/story/src/path-final.ts"), "utf8").split("// OWNER WORDING — approved; sealed inside version 6").length - 1)
       .toBe(2);
     for (const contract of PATH_FINAL_DRAFT_CONTRACTS) {
       expect(contract.instruction, contract.contractId).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
@@ -374,8 +374,8 @@ describe("the material", () => {
     expect(built.fits).toBe(true);
     expect(built.bodyBytes + ROOM).toBeLessThanOrEqual(LINE);
     // The measured packet is the storyteller's, the larger of the two first packets over the same fields.
-    const teller = bodyBytes(buildFramedPrompt({ contract: PATH_FINAL_V6_DRAFT_CONTRACTS[0]!, material: built.fields }).packet);
-    const check = bodyBytes(buildFramedPrompt({ contract: PATH_FINAL_V6_DRAFT_CONTRACTS[1]!, material: built.fields }).packet);
+    const teller = bodyBytes(buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[0]!, material: built.fields }).packet);
+    const check = bodyBytes(buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[1]!, material: built.fields }).packet);
     expect(built.bodyBytes).toBe(teller);
     expect(teller).toBeGreaterThan(check);
     // Every path stands whole on every step: only points leave.
@@ -609,7 +609,7 @@ describe("the 100K line, on every packet as it leaves", () => {
 
   it("the guard measures a packet as the material is measured: at the line it passes as it is, one byte over it is refused", () => {
     const at = (bytes: number): PromptPacket => {
-      const framed = (filler: number) => buildFramedPrompt({ contract: PATH_FINAL_V6_DRAFT_CONTRACTS[0]!,
+      const framed = (filler: number) => buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[0]!,
         material: [{ name: "points", content: "a".repeat(filler) }], randomBytes: closingRandomBytes(SEED) }).packet;
       const base = bodyBytes(framed(0));
       return framed(bytes - base);

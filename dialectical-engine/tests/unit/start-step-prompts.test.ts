@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { READER_SENTENCE_WRITING, START_STEP_LIMITS, lockedReplyLanguageExpectation, questionLanguageFromRun, replyLanguageExpectation } from "@debateai/kernel";
 import {
-  MAP_STEPS, START_INTERNAL_FIELD_NAMES, START_STEP_CONTRACT_NAMES, START_STEP_DRAFT_CONTRACTS, START_WORD_TARGETS, mapContractNameOf,
+  MAP_STEPS, START_INTERNAL_FIELD_NAMES, START_STEP_CONTRACT_NAMES, START_STEP_CONTRACTS, START_WORD_TARGETS, mapContractNameOf,
   mapEngineContractNameOf, startCombineReplySchema, startFitReplySchema, startListSpec, startMergeLateSpec, startMergeSpec, type MapAngle,
   type StartSpecContext
 } from "@debateai/map";
@@ -37,45 +37,45 @@ const issuesOf = (classification: Readonly<{ parseStatus: string; parseError?: s
 const SRC = join(process.cwd(), "packages/map/src");
 
 describe("the five drafted contracts", () => {
-  it("are named and ordered for the seal, and none is sealed or read as a map contract yet", () => {
-    expect(START_STEP_CONTRACT_NAMES.map((name) => START_STEP_DRAFT_CONTRACTS[name].contractId))
+  it("are named and ordered for the seal, sealed in that order, and none is read as a map contract", () => {
+    expect(START_STEP_CONTRACT_NAMES.map((name) => START_STEP_CONTRACTS[name].contractId))
       .toEqual(["start.list.v1", "start.merge.v1", "start.merge-late.v1", "start.combine.v1", "start.fit.v1"]);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
     for (const name of START_STEP_CONTRACT_NAMES) {
-      const id = START_STEP_DRAFT_CONTRACTS[name].contractId;
-      expect(sealed, id).not.toContain(id);
+      const id = START_STEP_CONTRACTS[name].contractId;
+      expect(sealed, id).toContain(id);
       expect(mapContractNameOf(id), id).toBeNull();
       expect(mapEngineContractNameOf(id), id).toBeNull();
     }
-    expect(Object.isFrozen(START_STEP_DRAFT_CONTRACTS)).toBe(true);
+    expect(Object.isFrozen(START_STEP_CONTRACTS)).toBe(true);
     expect(START_WORD_TARGETS).toEqual({ title: 6, question: 20, why: 15, cardSentence: 30, reason: 15 });
   });
 
-  it("each awaits the owners' wording; no instruction names a field, no form shows an id a model could copy, every form starts strict", () => {
-    expect(readFileSync(join(SRC, "start-prompts.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1).toBe(5);
+  it("each is the owners' wording, sealed; no instruction names a field, no form shows an id a model could copy, every form starts strict", () => {
+    expect(readFileSync(join(SRC, "start-prompts.ts"), "utf8").split("// OWNER WORDING — approved; sealed").length - 1).toBe(5);
     for (const name of START_STEP_CONTRACT_NAMES) {
-      const contract = START_STEP_DRAFT_CONTRACTS[name];
+      const contract = START_STEP_CONTRACTS[name];
       expect(contract.instruction, name).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
       expect(contract.answerForm, name).not.toMatch(/\b(pt[1-9][1-6]|kp\d{2}|cd[1-3]|sg[1-9]|g[1-7]|b[1-8])\b/u);
       expect(contract.answerForm.startsWith("Return only one JSON object with exactly this schema and no additional keys:"), name).toBe(true);
       expect(contract.instruction, name).not.toContain(READER_SENTENCE_WRITING);
       expect(contract.instruction, name).not.toContain("Write for the reader");
     }
-    expect(START_STEP_DRAFT_CONTRACTS.list.answerForm).toContain("paths has 3 to 6 entries.");
-    expect(START_STEP_DRAFT_CONTRACTS.merge.answerForm).toContain("cards has 0 to 3 entries; suggestions has 0 to 9 entries.");
-    expect(START_STEP_DRAFT_CONTRACTS.mergeLate.answerForm).toContain("fits has at most one entry per path.");
-    expect(START_STEP_DRAFT_CONTRACTS.combine.answerForm).toContain(`<about ${String(START_WORD_TARGETS.title)} words>`);
+    expect(START_STEP_CONTRACTS.list.answerForm).toContain("paths has 3 to 6 entries.");
+    expect(START_STEP_CONTRACTS.merge.answerForm).toContain("cards has 0 to 3 entries; suggestions has 0 to 9 entries.");
+    expect(START_STEP_CONTRACTS.mergeLate.answerForm).toContain("fits has at most one entry per path.");
+    expect(START_STEP_CONTRACTS.combine.answerForm).toContain(`<about ${String(START_WORD_TARGETS.title)} words>`);
     // Task 92a (owner, 4 Nov): the merges' words set no group size, so the forms hold none either, and never offer 54 as a target.
     for (const name of ["merge", "mergeLate"] as const) {
-      expect(START_STEP_DRAFT_CONTRACTS[name].answerForm, name).toContain("a path has 1 or more ids");
-      expect(START_STEP_DRAFT_CONTRACTS[name].answerForm, name).not.toContain("1 to 4 ids");
-      expect(START_STEP_DRAFT_CONTRACTS[name].answerForm, name).not.toContain(String(START_STEP_LIMITS.viewpointsMax));
+      expect(START_STEP_CONTRACTS[name].answerForm, name).toContain("a path has 1 or more ids");
+      expect(START_STEP_CONTRACTS[name].answerForm, name).not.toContain("1 to 4 ids");
+      expect(START_STEP_CONTRACTS[name].answerForm, name).not.toContain(String(START_STEP_LIMITS.viewpointsMax));
     }
   });
 
   it("the two merges say what the owner wrote on 4 Nov, word for word", () => {
     // The owner's words (page "AI Instructions, Batch 1", 4 Nov ~23:05), byte for byte.
-    expect(START_STEP_DRAFT_CONTRACTS.merge.instruction).toBe("Several people suggested what is worth looking into for this question; you are "
+    expect(START_STEP_CONTRACTS.merge.instruction).toBe("Several people suggested what is worth looking into for this question; you are "
       + "given their suggestions, each with an id. First, mark every suggestion that says the same as another in other words as a repeat of it. "
       + "Then make the list of paths: put suggestions that clearly belong together into one path, with a short title that represents all of them "
       + "and one question that covers them and names only what they add, without repeating the main question; keep suggestions that say different "
@@ -85,30 +85,30 @@ describe("the five drafted contracts", () => {
       + "two paths that ask almost the same thing and could be combined into one path (but you decided not to, because they do contain separate "
       + "angles), with a short reason, or a path that fits inside another. Write it in the question's language.");
     // Task 91h (owner, 9 Nov: "Approve the words"): the "Combine?" reason's language, one sentence after the sentence that asks for it.
-    expect(START_STEP_DRAFT_CONTRACTS.merge.instruction.endsWith("with a short reason, or a path that fits inside another. "
+    expect(START_STEP_CONTRACTS.merge.instruction.endsWith("with a short reason, or a path that fits inside another. "
       + "Write it in the question's language.")).toBe(true);
-    expect(START_STEP_DRAFT_CONTRACTS.mergeLate.instruction).toBe("More suggestions arrived for this question after its list of paths was made. "
+    expect(START_STEP_CONTRACTS.mergeLate.instruction).toBe("More suggestions arrived for this question after its list of paths was made. "
       + "You are given the list so far, and the new suggestions, each with an id. Never change, reorder or remove a path of the list so far. Mark "
       + "every new suggestion that says the same as a suggestion already listed, or as another new one, as a repeat of it. Put the other new "
       + "suggestions into new paths: suggestions that clearly belong together go into one path, with a short title and one question that covers "
       + "them and names only what they add, without repeating the main question. When a new path fits inside a path of the list so far, say which.");
     for (const name of ["merge", "mergeLate"] as const) {
-      expect(START_STEP_DRAFT_CONTRACTS[name].instruction, name).not.toContain("at most four");
-      expect(START_STEP_DRAFT_CONTRACTS[name].instruction, name).not.toContain("who wrote which");
+      expect(START_STEP_CONTRACTS[name].instruction, name).not.toContain("at most four");
+      expect(START_STEP_CONTRACTS[name].instruction, name).not.toContain("who wrote which");
     }
     // Approved as written (the same page): the list, combine and fit drafts keep their text of 7feeba8d9.
-    expect(START_STEP_DRAFT_CONTRACTS.list.instruction).toBe("Suggest what is worth looking into before this question is investigated. You are "
+    expect(START_STEP_CONTRACTS.list.instruction).toBe("Suggest what is worth looking into before this question is investigated. You are "
       + "given one to four angles to look from. For each angle, suggest paths that someone looking from that angle would think of and others might "
       + "miss. A path is a short title and one question that, once looked into, helps answer the main question from its angle, with one short line "
       + "on why it matters. Suggest three to six paths in all, each clearly different from the others. Do not answer the main question and do not "
       + "repeat it in other words.");
-    expect(START_STEP_DRAFT_CONTRACTS.combine.instruction).toBe("The asker wants to look into several points together, as one path of their main "
+    expect(START_STEP_CONTRACTS.combine.instruction).toBe("The asker wants to look into several points together, as one path of their main "
       + "question. The main question is given only so you know what the path is for: do not repeat it and do not reword it. Write one short title "
       + "and one question that cover all the points together and name only what this path adds.");
-    expect(START_STEP_DRAFT_CONTRACTS.fit.instruction).toBe("The asker wrote their own point of view and wants it looked into. You are given the "
+    expect(START_STEP_CONTRACTS.fit.instruction).toBe("The asker wrote their own point of view and wants it looked into. You are given the "
       + "paths they have chosen, each with a key. Say which one path it fits inside, so it needs no path of its own, or that it fits none. Do not "
       + "judge whether the point of view is right.");
-    expect(readFileSync(join(SRC, "start-prompts.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1).toBe(5);
+    expect(readFileSync(join(SRC, "start-prompts.ts"), "utf8").split("// OWNER WORDING — approved; sealed").length - 1).toBe(5);
   });
 
   it("no file of the map package takes a value from the contract", () => {
@@ -156,7 +156,7 @@ describe("the material and the reader", () => {
       const instruction = spec.contract.instruction;
       const at = instruction.indexOf(`\n\n${READER_SENTENCE_WRITING}\n\n`);
       expect(at, spec.contract.contractId).toBeGreaterThan(0);
-      expect(instruction.slice(0, at), spec.contract.contractId).toBe(START_STEP_DRAFT_CONTRACTS[
+      expect(instruction.slice(0, at), spec.contract.contractId).toBe(START_STEP_CONTRACTS[
         spec.contract.contractId === "start.list.v1" ? "list" : spec.contract.contractId === "start.merge.v1" ? "merge" : "mergeLate"].instruction);
     }
     for (const spec of [startListSpec(CTX_EN, [G1], 1), startMergeSpec(CTX_EN, { said: [], viewpoints: SIX }),

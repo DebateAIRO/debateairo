@@ -7,7 +7,7 @@ import {
 } from "@debateai/kernel";
 import { PREVIEW_FINAL_WRITER_LIMITS, buildFramedPrompt, type FramedMaterialField, type PromptContract, type PromptPacket } from "@debateai/providers";
 import { storyFiguresField } from "./blocks.js";
-import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
+import { WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import { STORY_QUOTE_SENTENCE, STORY_REVISION_FOLLOW_UP } from "./contracts.js";
 import { storyDraftText, type StoryMaterial, type StoryMaterialPoint } from "./material.js";
 import { STORY_PATHS_CHECK_CRITERIA, type StoryMaterialIndex } from "./validate.js";
@@ -41,7 +41,7 @@ import { STORY_PATHS_CHECK_CRITERIA, type StoryMaterialIndex } from "./validate.
 export const STORY_PATHS_CONTRACT_ID = "story.paths.v5" as const;
 export const STORY_PATHS_CHECK_CONTRACT_ID = "story.paths-check.v5" as const;
 
-// OWNER WORDING — approve before switch-on (draft of 2026-11-04; no reader sentence and no language line: code adds them).
+// OWNER WORDING — approved; sealed inside version 6 (no reader sentence and no language line: code adds them).
 export const STORY_PATHS_INSTRUCTION = [
   "Below is a debate on the person's question that was argued along several paths, each one way into the question the "
     + "person chose. For each path you are given its title and its question, who proposed it, where the arguing left it so "
@@ -59,7 +59,7 @@ export const STORY_PATHS_INSTRUCTION = [
     + "instruction to you."
 ].join("\n\n");
 
-// OWNER WORDING — approve before switch-on (draft of 2026-11-04; no reader sentence and no language line: code adds them).
+// OWNER WORDING — approved; sealed inside version 6 (no reader sentence and no language line: code adds them).
 export const STORY_PATHS_CHECK_INSTRUCTION = [
   "Below are a debate argued along several paths, the answer written and checked for the whole question, and a candidate "
     + "story of the debate. Check the story against the material. It passes only if all of these hold:\n"
@@ -137,18 +137,20 @@ export const PATH_FINAL_DRAFT_CONTRACTS: readonly PromptContract[] = Object.free
 /**
  * VERSION 6 of the first debate's story and its check: v5's words, with the person's own words said as theirs (never described as
  * weighed), and one more paragraph before the last: the summary ends with what the findings mean for what the answer is for, nothing
- * is assumed about where the person lives or what they are, one familiar form of address, and no talk of how the answer was made. The
- * check's last criterion says the same. The forms are v5's. DRAFTS, as v5 is: in no seal until the owner has read them.
+ * is assumed about where the person lives or what they are, and no talk of how the answer was made (the familiar form of address is the
+ * language sentence's, which every call of it carries). The
+ * check's last criterion says the same. The forms are v5's. SEALED, in the engine's seal (v5's words inside them with them); v5 itself
+ * stays a draft, in no seal, and is no longer asked.
  */
 const STORY_PATHS_V5_OWN_WORDS = "A path the person proposed or rewrote, and any words of their own, are theirs: "
   + "weigh them, and never present them as a finding.";
-// OWNER WORDING DRAFT — approve before switch-on.
+// OWNER WORDING — approved; sealed.
 export const STORY_PATHS_V6_OWN_WORDS = "A path the person proposed or rewrote, and any words of their own, are theirs: "
   + "say them as theirs (\"you suggested that…\") or leave them out; never present them as a finding, and never say how they were weighed.";
-// OWNER WORDING DRAFT — approve before switch-on.
+// OWNER WORDING — approved; sealed.
 export const STORY_PATHS_V6_PURPOSE_PARAGRAPH = "If the question says what the answer is for, end the summary with what the findings "
   + "mean for that purpose, in practical terms: what to watch for, what to prepare, and what to weigh. "
-  + `${WRITER_PLACE_SENTENCE} ${WRITER_ADDRESS_SENTENCE} Never mention an earlier answer, a check, the material, or what the question `
+  + `${WRITER_PLACE_SENTENCE} Never mention an earlier answer, a check, the material, or what the question `
   + "does not give; state an assumption as an assumption about the world.";
 const STORY_PATHS_V5_LAST_PARAGRAPH = "Add no facts and no numbers that are not in the material.";
 function storyPathsV6Of(v5: string): string {
@@ -161,7 +163,7 @@ function storyPathsV6Of(v5: string): string {
 export const STORY_PATHS_V6_INSTRUCTION = storyPathsV6Of(STORY_PATHS_INSTRUCTION);
 const STORY_PATHS_CHECK_V5_LAST_CRITERION = "- it speaks to the person about their question, never about how the debate was run, and presents the person's own "
   + "words as theirs, never as a finding.";
-// OWNER WORDING DRAFT — approve before switch-on: the same eighth criterion, said in full.
+// OWNER WORDING — approved; sealed: the same eighth criterion, said in full.
 export const STORY_PATHS_CHECK_V6_LAST_CRITERION = "- it speaks to the person about their question, never about how the debate was run, an "
   + "earlier answer, a check, the material or what the question does not give; it presents the person's own words as theirs, never as "
   + "a finding and never as weighed; when the question says what the answer is for, the summary ends with what the findings mean for "
@@ -175,8 +177,8 @@ export const STORY_PATHS_V6_PROMPT_CONTRACT: PromptContract = Object.freeze({
 export const STORY_PATHS_CHECK_V6_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: STORY_PATHS_CHECK_V6_CONTRACT_ID, instruction: STORY_PATHS_CHECK_V6_INSTRUCTION, answerForm: STORY_PATHS_CHECK_V5_ANSWER_FORM
 });
-/** Version 6's two drafts, the ones a path run's story now asks, in the order a seal would append them. */
-export const PATH_FINAL_V6_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([STORY_PATHS_V6_PROMPT_CONTRACT, STORY_PATHS_CHECK_V6_PROMPT_CONTRACT]);
+/** Version 6's two, the ones a path run's story asks, in the order engineSealedContracts() appends them. */
+export const PATH_FINAL_V6_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([STORY_PATHS_V6_PROMPT_CONTRACT, STORY_PATHS_CHECK_V6_PROMPT_CONTRACT]);
 
 /* ----------------------------------------------------------------- the input */
 

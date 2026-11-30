@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { LENGTH_GUIDANCE_START } from "@debateai/kernel";
-import { promptContractFingerprintText, readPromptFrame } from "@debateai/providers";
+import { CONTENT_RULE_V1_TEXT, promptContractFingerprintText, readPromptFrame } from "@debateai/providers";
 import {
   SYNTHESIZER_ANSWER_FORM,
   SYNTHESIZER_CONTRACT_ID,
@@ -26,6 +26,7 @@ import {
 } from "@debateai/serve";
 import { buildSynthesisRolePrompt, buildSynthesizerPromptPacket, codePromptContractHashes } from "../../apps/runner/src/index.js";
 import { synthesisRequestFixture } from "../support/synthesisRequestFixture.js";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 /**
  * The owner's blind reading (2026-10-15): in Romanian answers the writer translated v3's English rule word for
@@ -82,6 +83,8 @@ const GONE = ["it is not yet settled", "would settle it"] as const;
 const COMPOSER_V3 = "4b141d3ab287366c4969f89e04649c5f1cc951d433206ffa0295527eba4df90f";
 const COMPOSER_V3_LENGTH_V1 = "9a46af295fe2c32c3ce386253dbedb6061004b564b68acdf25a3eccf08b25662";
 const COMPOSER_V4_LENGTH_V2 = "879d2c5d0213832fe466537603e5171e53248cce41188473550616d2dd5b4a47";
+/** The composer seal the code gives since content rule version 2: the reading-level text with version 2's rule. */
+const COMPOSER_RULE_V2 = "eb2d7499e4c679864ca7e7ca36281aed7dad134e97e13484db94b600443480b2";
 const COMPOSER_READER = "6fb174d4d75ad1d39bf8246f741a7ab0ee60fc2b6d117aa228de83cfca29324d";
 
 describe("answer writer v4: the provisional answer in plain words of the question's language (owner, 2026-10-15)", () => {
@@ -136,18 +139,19 @@ describe("answer writer v4: the provisional answer in plain words of the questio
       instruction: `${SYNTHESIZER_INSTRUCTIONS} ${SYNTHESIZER_LENGTH_V1_SENTENCE}`,
       answerForm: V3_FORM
     });
-    expect(sha256(promptContractFingerprintText(SYNTHESIZER_V3_PROMPT_CONTRACT))).toBe(COMPOSER_V3);
+    // History: sealed with content rule version 1, the rule the frame sent then.
+    expect(sha256(promptContractFingerprintText(SYNTHESIZER_V3_PROMPT_CONTRACT, CONTENT_RULE_V1_TEXT))).toBe(COMPOSER_V3);
     expect(SYNTHESIZER_V3_CONTRACTS_FINGERPRINT_TEXT).toBe([
       promptContractFingerprintText(SYNTHESIZER_V3_PROMPT_CONTRACT),
       promptContractFingerprintText(SYNTHESIZER_LENGTH_V1_PROMPT_CONTRACT)].join("\n---\n"));
-    expect(sha256(SYNTHESIZER_V3_CONTRACTS_FINGERPRINT_TEXT)).toBe(COMPOSER_V3_LENGTH_V1);
+    expect(sha256(beforeContentRuleV2(SYNTHESIZER_V3_CONTRACTS_FINGERPRINT_TEXT))).toBe(COMPOSER_V3_LENGTH_V1);
   });
 
   it("keeps v4 + length.v2 as history (879d2c5d...), and moves composerContractHash to the reading-level text, which the runner checks the register against", () => {
     expect(SYNTHESIZER_V4_CONTRACTS_FINGERPRINT_TEXT).toBe([
       promptContractFingerprintText(SYNTHESIZER_PROMPT_CONTRACT),
       promptContractFingerprintText(SYNTHESIZER_LENGTH_V2_PROMPT_CONTRACT)].join("\n---\n"));
-    expect(sha256(SYNTHESIZER_V4_CONTRACTS_FINGERPRINT_TEXT)).toBe(COMPOSER_V4_LENGTH_V2);
+    expect(sha256(beforeContentRuleV2(SYNTHESIZER_V4_CONTRACTS_FINGERPRINT_TEXT))).toBe(COMPOSER_V4_LENGTH_V2);
     expect(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT).toBe([
       promptContractFingerprintText(SYNTHESIZER_PROMPT_CONTRACT),
       promptContractFingerprintText(SYNTHESIZER_LENGTH_PROMPT_CONTRACT),
@@ -157,7 +161,9 @@ describe("answer writer v4: the provisional answer in plain words of the questio
     expect(composer).not.toBe(COMPOSER_V3);
     expect(composer).not.toBe(COMPOSER_V3_LENGTH_V1);
     expect(composer).not.toBe(COMPOSER_V4_LENGTH_V2);
-    expect(composer).toBe(COMPOSER_READER);
-    expect(codePromptContractHashes().composer).toBe(COMPOSER_READER);
+    // The reading-level text gave COMPOSER_READER with content rule version 1; content rule version 2 moved it once more.
+    expect(sha256(beforeContentRuleV2(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT))).toBe(COMPOSER_READER);
+    expect(composer).toBe(COMPOSER_RULE_V2);
+    expect(codePromptContractHashes().composer).toBe(COMPOSER_RULE_V2);
   });
 });

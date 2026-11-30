@@ -6,7 +6,7 @@ import { buildDevelopmentRunnerRegisterRows } from "../../apps/runner/src/dev-de
 import {
   EVALUATOR_CONTRACTS_FINGERPRINT_TEXT, EVALUATOR_CONTRACT_TEXT, EVALUATOR_PROMPT_CONTRACT, EVALUATOR_V1_PROMPT_CONTRACT
 } from "@debateai/runner";
-import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
+import { CONTENT_RULE_V1_TEXT, promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import { SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT, SYNTHESIZER_PROMPT_CONTRACT } from "@debateai/serve";
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -79,9 +79,10 @@ describe("F-SEALEDROWS-A · the conformance fingerprint is the evaluator prompt,
     // fingerprint moves again, to a NEW sealed value; serve.evaluator.v1's f205421c…9dcc stays history
     // (register versions sealed before v2, the preview's 11 among them, carry it). v2's 660ec7cb…e22f below is itself
     // history since LG-C Task 13: the conformance row now seals v2 + length.v1 (108f1b29…22f6).
-    expect(sha256(promptContractFingerprintText(EVALUATOR_V1_PROMPT_CONTRACT as PromptContract)))
+    // Both are sealed with content rule version 1, the rule the frame sent then, and are read with it.
+    expect(sha256(promptContractFingerprintText(EVALUATOR_V1_PROMPT_CONTRACT as PromptContract, CONTENT_RULE_V1_TEXT)))
       .toBe("f205421cc088ff2f3b4981bfffbfaa09224c2d0ec974c2852ad4b2138e929dcc");
-    expect(sha256(promptContractFingerprintText(EVALUATOR_PROMPT_CONTRACT as PromptContract)))
+    expect(sha256(promptContractFingerprintText(EVALUATOR_PROMPT_CONTRACT as PromptContract, CONTENT_RULE_V1_TEXT)))
       .toBe("660ec7cba5aa70bbd29e190580b7385802cd21bc6b212d11646b54c1d84ee22f");
   });
 
@@ -103,9 +104,10 @@ describe("F-SEALEDROWS-A · the conformance fingerprint is the evaluator prompt,
     const acceptance = Object.fromEntries((await buildAcceptanceRegisterRows()).map((r) => [r.rowKey, r.value]));
     const development = Object.fromEntries((await buildDevelopmentRunnerRegisterRows()).map((r) => [r.rowKey, r.value]));
     // Debate shape (Phase 2b Task 4): the judge seal grew from e7f7e4b0…1365 (frozen V1, history) by six contracts to
-    // aac53407…2612 (frozen V2, history); length guidance (LG-C2 Task 11) appended the 18 length variants.
+    // aac53407…2612 (frozen V2, history); length guidance (LG-C2 Task 11) appended the 18 length variants (810d611a…f1ee, history
+    // since content rule version 2, which moved every seal once more).
     expect(acceptance.judgeContractHash)
-      .toBe("810d611a72cbf486d7027ca444e2181541a60c4843c42ebaed549eb4577bf1ee");
+      .toBe("f8e966470ce67683982138e1d70e3ea0ff4114ff0abbb430d22655d1749050a9");
     // serve.synthesizer.v2 (2026-10-09) superseded the v1 composer seal
     // d96e7cc9…c866, and serve.synthesizer.v3 (2026-10-12, practice debate 3)
     // superseded v2's 340e11a6…8b70 (register versions sealed before each keep
@@ -114,9 +116,9 @@ describe("F-SEALEDROWS-A · the conformance fingerprint is the evaluator prompt,
     // (owner-approved wording, 2026-10-15) with its length variant length.v2
     // superseded v3 + length.v1's 9a46af29…5662, which is history too. The V4 reading level and the language-neutral
     // length sentence (owner N6 and 17 Oct #5, 2026-10-29) — v4 + length.v3 + reader.v1 + length.reader.v1 — superseded
-    // v4 + length.v2's 879d2c5d…4a47, which is history too.
+    // v4 + length.v2's 879d2c5d…4a47, which is history too. Content rule version 2 moved that seal (6fb174d4…324d, history).
     expect(acceptance.composerContractHash)
-      .toBe("6fb174d4d75ad1d39bf8246f741a7ab0ee60fc2b6d117aa228de83cfca29324d");
+      .toBe("eb2d7499e4c679864ca7e7ca36281aed7dad134e97e13484db94b600443480b2");
     // Both deployments seal the same values, or one of them is seeding a prompt
     // the other never sends.
     expect(development.judgeContractHash).toBe(acceptance.judgeContractHash);

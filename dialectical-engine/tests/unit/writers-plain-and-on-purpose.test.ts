@@ -12,22 +12,22 @@
 import { describe, expect, it } from "vitest";
 import { InvestigationReportStorySchema, type PublicMaterial, type StartMenu } from "@debateai/contract";
 import {
-  DIGNITY_OPENING_PHRASES, LENGTH_GUIDANCE_START, PROCESS_TALK_PHRASES, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, dignityOpeningAskedOnce,
+  ADDRESS_FORM_SENTENCE, DIGNITY_OPENING_PHRASES, LENGTH_GUIDANCE_START, argumentLanguageDirective, questionLanguageSentence, PROCESS_TALK_PHRASES, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, dignityOpeningAskedOnce,
   opensWithDignityFraming, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, processTalkIn, processTalkIssues, type QuestionLanguage
 } from "@debateai/kernel";
 import {
-  CONTENT_RULE_TEXT, CONTENT_RULE_V2_ID, CONTENT_RULE_V2_RULE_4, CONTENT_RULE_V2_TEXT, ProviderContentUnacceptedError, buildFramedPrompt,
+  CONTENT_RULE_TEXT, CONTENT_RULE_V1_TEXT, CONTENT_RULE_V2_ID, CONTENT_RULE_V2_RULE_4, CONTENT_RULE_V2_TEXT, ProviderContentUnacceptedError, buildFramedPrompt,
   contentFollowUpSentence, readPromptFrame, schemaFailureLocator, type ProviderCallRequest, type ProviderGateway
 } from "@debateai/providers";
 import {
-  ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_ADDRESS_SENTENCE, ASK_CLARIFY_V4_DRAFT_CONTRACT, JUDGE_PATH_ROOT_DIRECTIVE,
-  JUDGE_PATH_ROOT_V2_DIRECTIVE, Judge, framedAskClarify, PATH_ROOT_V2_DRAFT_CONTRACTS, judgeLegFrameSpec
+  ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_ADDRESS_SENTENCE, ASK_CLARIFY_V4_PROMPT_CONTRACT, JUDGE_PATH_ROOT_DIRECTIVE,
+  JUDGE_PATH_ROOT_V2_DIRECTIVE, Judge, framedAskClarify, PATH_ROOT_V2_SEALED_CONTRACTS, judgeLegFrameSpec
 } from "@debateai/judgement";
 import {
-  PATH_REWRITE_CHECKER_V3_INSTRUCTION, PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_V3_DRAFT_CONTRACTS, PATH_REWRITE_WRITER_V2_INSTRUCTION,
-  PATH_REWRITE_V3_VERDICT_SENTENCE, PATH_REWRITE_WRITER_V3_INSTRUCTION, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_PLAIN_DRAFT_CONTRACTS, REPORT_REPLY_ISSUES,
+  PATH_REWRITE_CHECKER_V3_INSTRUCTION, PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_WRITER_V2_INSTRUCTION,
+  PATH_REWRITE_V3_VERDICT_SENTENCE, PATH_REWRITE_WRITER_V3_INSTRUCTION, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_REPLY_ISSUES,
   REPORT_STORY_CHECKER_V2_INSTRUCTION, REPORT_STORY_WRITER_V2_INSTRUCTION, REPORT_WRITER_FOLLOW_UPS_LINES, REPORT_WRITER_INVESTIGATION_LINES,
-  REPORT_WRITER_LATER_VERSION_LINE, REPORT_WRITER_ONE_DEBATE_LINES, PATH_FINAL_V6_DRAFT_CONTRACTS, STORY_PATHS_CHECK_V6_INSTRUCTION, STORY_PATHS_INSTRUCTION,
+  REPORT_WRITER_LATER_VERSION_LINE, REPORT_WRITER_ONE_DEBATE_LINES, PATH_FINAL_V6_SEALED_CONTRACTS, STORY_PATHS_CHECK_V6_INSTRUCTION, STORY_PATHS_INSTRUCTION,
   STORY_PATHS_V6_INSTRUCTION, WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE, pathRewriteReplyIssues,
   reportAnswerIssues, reportAnswerV6Contract, reportStoryIssues, shortAnswerRepeatsTheAnswer, type PathRewriteDraft, type ReportAnswerDraft
 } from "@debateai/story";
@@ -114,19 +114,19 @@ describe("A: the process phrases", () => {
 /* ----------------------------------------------------------------- A and B: the new words */
 
 describe("A and B: the writers' new words", () => {
-  it("are drafts in no seal, each a new id; the sealed words they replace stay as they were", () => {
+  it("are sealed, each a new id; the sealed words they replace stay as they were", () => {
     const sealed = new Set(engineSealedContracts().map((contract) => contract.contractId));
-    const drafts = [...REPORT_PLAIN_DRAFT_CONTRACTS, ...PATH_REWRITE_V3_DRAFT_CONTRACTS, ...PATH_ROOT_V2_DRAFT_CONTRACTS, ...PATH_FINAL_V6_DRAFT_CONTRACTS];
+    const drafts = [...REPORT_PLAIN_SEALED_CONTRACTS, ...PATH_REWRITE_V3_SEALED_CONTRACTS, ...PATH_ROOT_V2_SEALED_CONTRACTS, ...PATH_FINAL_V6_SEALED_CONTRACTS];
     expect(drafts.map((contract) => contract.contractId)).toEqual(["report.answer.v6", "report.answer.follow-ups.v6", "report.answer.later.v6",
       "report.answer.later.follow-ups.v6", "report.answer-check.v5", "report.story.v2", "report.story-check.v2", "path-rewrite.writer.v3",
       "path-rewrite.checker.v3", "judge.path-root.unknown.v2", "judge.path-root.resolved.v2", "judge.path-root.unknown.sources.v2",
       "judge.path-root.resolved.sources.v2", "story.paths.v6", "story.paths-check.v6"]);
-    expect(drafts.filter((contract) => sealed.has(contract.contractId))).toEqual([]);
+    expect(drafts.filter((contract) => !sealed.has(contract.contractId))).toEqual([]);
     expect(REPORT_WRITER_INVESTIGATION_LINES).toContain("A view marked as the person's is theirs: weigh it, and never present it as a finding.");
   });
 
   it("no writer is told to weigh the person's view, to say what an earlier report changed, or what the question does not give", () => {
-    const writers = [...REPORT_PLAIN_DRAFT_CONTRACTS.map((contract) => contract.instruction), PATH_REWRITE_WRITER_V3_INSTRUCTION, JUDGE_PATH_ROOT_V2_DIRECTIVE,
+    const writers = [...REPORT_PLAIN_SEALED_CONTRACTS.map((contract) => contract.instruction), PATH_REWRITE_WRITER_V3_INSTRUCTION, JUDGE_PATH_ROOT_V2_DIRECTIVE,
       STORY_PATHS_V6_INSTRUCTION];
     for (const words of writers) {
       expect(words).not.toContain("weigh it");
@@ -159,7 +159,7 @@ describe("A and B: the writers' new words", () => {
   });
 
   it("every answer writer ends with the purpose, assumes nothing about where the reader is, and keeps one familiar form of address", () => {
-    for (const contract of REPORT_PLAIN_DRAFT_CONTRACTS.filter((one) => one.contractId.startsWith("report.answer."))) {
+    for (const contract of REPORT_PLAIN_SEALED_CONTRACTS.filter((one) => one.contractId.startsWith("report.answer."))) {
       expect(contract.instruction, contract.contractId).toContain("If the question says what the answer is for, end with what the findings mean for that purpose");
       expect(contract.instruction, contract.contractId).toContain(WRITER_PLACE_SENTENCE);
       expect(contract.instruction, contract.contractId).toContain(WRITER_ADDRESS_SENTENCE);
@@ -172,10 +172,19 @@ describe("A and B: the writers' new words", () => {
     expect(WRITER_PLACE_SENTENCE).toContain("if you live or do business there");
     // The owner chose the familiar form; the clarifying questions' draft says the same.
     expect(WRITER_ADDRESS_SENTENCE).toContain("the familiar form their language uses between people who know each other (in Romanian, \"tu\")");
-    for (const words of [PATH_REWRITE_WRITER_V3_INSTRUCTION, JUDGE_PATH_ROOT_V2_DIRECTIVE, STORY_PATHS_V6_INSTRUCTION, REPORT_STORY_WRITER_V2_INSTRUCTION]) {
+    // A writer whose calls carry no language sentence says the form itself; the path root writer and the first debate's story are told it
+    // by the language sentence every call of theirs carries (ADDRESS_FORM_SENTENCE), so their own words do not say it twice.
+    for (const words of [PATH_REWRITE_WRITER_V3_INSTRUCTION, REPORT_STORY_WRITER_V2_INSTRUCTION]) {
       expect(words).toContain("familiar form");
       expect(words).not.toContain("polite form");
     }
+    for (const words of [JUDGE_PATH_ROOT_V2_DIRECTIVE, STORY_PATHS_V6_INSTRUCTION]) expect(words).not.toContain("familiar form");
+    expect(ADDRESS_FORM_SENTENCE).toBe("Where a text speaks to the person who asked, use the familiar form of \u201Cyou\u201D that their language uses "
+      + "between people who know each other (in Romanian, \u201Ctu\u201D), and keep that one form.");
+    // No character JSON escapes: the directive appears on the wire byte for byte.
+    expect(JSON.stringify(ADDRESS_FORM_SENTENCE)).toBe(`"${ADDRESS_FORM_SENTENCE}"`);
+    expect(questionLanguageSentence(ROMANIAN).endsWith(` ${ADDRESS_FORM_SENTENCE}`)).toBe(true);
+    expect(argumentLanguageDirective("Romanian").endsWith(` ${ADDRESS_FORM_SENTENCE}`)).toBe(true);
     // The first debate's story: its summary ends with the purpose too, and its check's last criterion says so.
     expect(STORY_PATHS_V6_INSTRUCTION).toContain("end the summary with what the findings mean for that purpose");
     expect(STORY_PATHS_V6_INSTRUCTION).toContain(WRITER_PLACE_SENTENCE);
@@ -342,13 +351,14 @@ describe("C: the public report's writer is told the debate's language and the re
 /* ----------------------------------------------------------------- the form of address in the clarifying questions */
 
 describe("the clarifying questions speak in the same familiar form as the answers", () => {
-  it("version 4 is version 3's words and form with the address sentence, a draft in no seal; the API reads it as version 3 once sealed", () => {
-    expect(ASK_CLARIFY_V4_DRAFT_CONTRACT.contractId).toBe("ask.clarify.v4");
-    expect(ASK_CLARIFY_V4_DRAFT_CONTRACT.instruction).toBe(`${ASK_CLARIFY_V3_PROMPT_CONTRACT.instruction} ${ASK_CLARIFY_V4_ADDRESS_SENTENCE}`);
-    expect(ASK_CLARIFY_V4_DRAFT_CONTRACT.answerForm).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT.answerForm);
+  it("version 4 is version 3's words and form with the address sentence, sealed after version 3; the API asks it and reads it as version 3", () => {
+    expect(ASK_CLARIFY_V4_PROMPT_CONTRACT.contractId).toBe("ask.clarify.v4");
+    expect(ASK_CLARIFY_V4_PROMPT_CONTRACT.instruction).toBe(`${ASK_CLARIFY_V3_PROMPT_CONTRACT.instruction} ${ASK_CLARIFY_V4_ADDRESS_SENTENCE}`);
+    expect(ASK_CLARIFY_V4_PROMPT_CONTRACT.answerForm).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT.answerForm);
     expect(ASK_CLARIFY_V4_ADDRESS_SENTENCE).toContain("familiar form");
-    expect(engineSealedContracts().map((contract) => contract.contractId)).not.toContain("ask.clarify.v4");
-    const packet = framedAskClarify("Should I move?", { contract: ASK_CLARIFY_V4_DRAFT_CONTRACT,
+    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(["ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4"]);
+    expect(engineSealedContracts().map((contract) => contract.contractId)).toContain("ask.clarify.v4");
+    const packet = framedAskClarify("Should I move?", { contract: ASK_CLARIFY_V4_PROMPT_CONTRACT,
       earlier: { questions: [{ text: "Where?", answers: ["Cluj"] }], answers: [{ question: "Where?", answer: "Cluj" }] } });
     expect(readPromptFrame(packet).fields.map((entry) => entry.name)).toEqual(["question", "earlier"]);
   });
@@ -411,11 +421,11 @@ describe("the dignity opening: asked about once, never a reason to fail a call",
   });
 });
 
-/* ----------------------------------------------------------------- the content rule's version 2 (a draft) */
+/* ----------------------------------------------------------------- the content rule's version 2 */
 
-describe("content rule version 2 is a draft beside version 1", () => {
-  it("is version 1 with its own name and rule 4 reworded; the frame still sends version 1", () => {
-    const one = CONTENT_RULE_TEXT.split("\n");
+describe("content rule version 2 is the one sent; version 1 is kept beside it", () => {
+  it("is version 1 with its own name and rule 4 reworded; the frame sends version 2, never version 1", () => {
+    const one = CONTENT_RULE_V1_TEXT.split("\n");
     const two = CONTENT_RULE_V2_TEXT.split("\n");
     expect(two).toHaveLength(one.length);
     expect(two[0]).toBe(one[0]!.replace("debateai.content-rule.v1", CONTENT_RULE_V2_ID));
@@ -423,7 +433,9 @@ describe("content rule version 2 is a draft beside version 1", () => {
     expect(two[4]).toBe(CONTENT_RULE_V2_RULE_4);
     expect(CONTENT_RULE_V2_RULE_4).toContain("ONLY when the position you are asked to author, support, attack or defend cannot be argued at all");
     expect(CONTENT_RULE_V2_RULE_4).toContain("never mention this rule or human dignity as a framing of your answer");
-    expect(buildFramedPrompt({ contract: { contractId: "t.v1", instruction: "Do it.", answerForm: "{}" }, material: [] }).packet.messages[0]!.content)
-      .toContain(CONTENT_RULE_TEXT);
+    expect(CONTENT_RULE_TEXT).toBe(CONTENT_RULE_V2_TEXT);
+    const system = buildFramedPrompt({ contract: { contractId: "t.v1", instruction: "Do it.", answerForm: "{}" }, material: [] }).packet.messages[0]!.content;
+    expect(system).toContain(CONTENT_RULE_V2_TEXT);
+    expect(system).not.toContain("debateai.content-rule.v1");
   });
 });

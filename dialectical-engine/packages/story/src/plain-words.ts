@@ -1,7 +1,6 @@
 /**
  * Sentences every writer of text the person reads is told, in the same words wherever they are sent (the overall answer, the
- * report's story, the first debate's story). OWNER WORDING DRAFTS — approve before switch-on: each new contract that holds one is
- * in no seal until the owner has read it.
+ * report's story, the first debate's story). OWNER WORDING — approved; sealed in every contract that holds one.
  */
 
 /** The reader's place and role are the question's to say, never the writer's to assume. */

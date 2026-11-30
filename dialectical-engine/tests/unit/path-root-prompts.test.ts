@@ -75,8 +75,10 @@ describe("the four drafted contracts", () => {
   });
 
   it("awaits the owners' wording; the draft names no field, and no base instruction carries the reader sentence", () => {
-    // The directive and the owner's sentence on sources, each under its own marker.
-    expect(readFileSync(join(SRC, "path-root-prompts.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1).toBe(2);
+    // The v1 directive, a draft, under its marker; the owner's sentence on sources and the v2 directive, sealed in version 2, under theirs.
+    const source = readFileSync(join(SRC, "path-root-prompts.ts"), "utf8");
+    expect(source.split("// OWNER WORDING — approve before switch-on").length - 1).toBe(1);
+    expect(source.split("// OWNER WORDING — approved; sealed").length - 1).toBe(2);
     expect(JUDGE_PATH_ROOT_DIRECTIVE).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
     for (const name of new Set([...JUDGE_PATH_ROOT_MATERIAL_FIELDS, ...JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, "question_language"])) {
       expect(JUDGE_PATH_ROOT_DIRECTIVE, name).not.toContain(name);

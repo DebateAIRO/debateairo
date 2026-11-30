@@ -3254,7 +3254,7 @@ export class AnthropicMessagesProviderGateway implements ProviderGateway {
 
 // V-11 addendum layers 1-3: THE one frame every hand-off is built with, and the
 // door that refuses a packet built any other way. See ./prompt-frame.ts.
-export { CONTENT_RULE_ID, CONTENT_RULE_TEXT, CONTENT_RULE_HEADING, CONTENT_RULE_V2_ID, CONTENT_RULE_V2_RULE_4, CONTENT_RULE_V2_TEXT } from "./content-rule.js";
+export { CONTENT_RULE_ID, CONTENT_RULE_TEXT, CONTENT_RULE_HEADING, CONTENT_RULE_V1_HEADING, CONTENT_RULE_V1_ID, CONTENT_RULE_V1_TEXT, CONTENT_RULE_V2_HEADING, CONTENT_RULE_V2_ID, CONTENT_RULE_V2_RULE_4, CONTENT_RULE_V2_TEXT } from "./content-rule.js";
 
 export {
   FRAMED_MATERIAL_FORMAT,

@@ -12,7 +12,7 @@ import { attemptCeilingForPhase, parseCostEnvelopeBasis, type CostEnvelopePhase 
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/providers";
 import {
-  PATH_OUTCOME_CALL_SITE, PATH_OUTCOME_CALL_SITE_PREFIX, PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_DRAFT_CONTRACTS, PATH_OUTCOME_REPLY_ISSUES,
+  PATH_OUTCOME_CALL_SITE, PATH_OUTCOME_CALL_SITE_PREFIX, PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_REPLY_ISSUES,
   PATH_OUTCOME_WRITER_CONTRACT_ID, PathOutcomeCheckerReplySchema, PathOutcomeReplySchema, pathOutcomeCallSiteKey, pathOutcomeCallSiteRole,
   pathOutcomeReplyIssues, pathRewriteCallSiteKey, type PathOutcomeDraft
 } from "@debateai/story";
@@ -24,18 +24,18 @@ import { framedFixturePacket } from "../support/framed-packet.js";
 /* ----------------------------------------------------------------- the drafts */
 
 describe("the two drafted contracts", () => {
-  it("are path.outcome.v1 and path.outcome-check.v1, in seal order, and neither is sealed yet", () => {
+  it("are path.outcome.v1 and path.outcome-check.v1, in seal order, and both are sealed", () => {
     expect([PATH_OUTCOME_WRITER_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]).toEqual(["path.outcome.v1", "path.outcome-check.v1"]);
-    expect(PATH_OUTCOME_DRAFT_CONTRACTS.map((contract) => contract.contractId)).toEqual([PATH_OUTCOME_WRITER_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
-    expect(Object.isFrozen(PATH_OUTCOME_DRAFT_CONTRACTS)).toBe(true);
+    expect(PATH_OUTCOME_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([PATH_OUTCOME_WRITER_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
+    expect(Object.isFrozen(PATH_OUTCOME_SEALED_CONTRACTS)).toBe(true);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    for (const contract of PATH_OUTCOME_DRAFT_CONTRACTS) expect(sealed, contract.contractId).not.toContain(contract.contractId);
+    for (const contract of PATH_OUTCOME_SEALED_CONTRACTS) expect(sealed, contract.contractId).toContain(contract.contractId);
   });
 
-  it("await the owners' wording; no instruction names a field and no form shows an id a model could copy", () => {
-    expect(readFileSync(join(process.cwd(), "packages/story/src/path-outcome.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1)
+  it("are the owners' wording, sealed; no instruction names a field and no form shows an id a model could copy", () => {
+    expect(readFileSync(join(process.cwd(), "packages/story/src/path-outcome.ts"), "utf8").split("// OWNER WORDING — approved; sealed").length - 1)
       .toBe(2);
-    for (const contract of PATH_OUTCOME_DRAFT_CONTRACTS) {
+    for (const contract of PATH_OUTCOME_SEALED_CONTRACTS) {
       expect(contract.instruction, contract.contractId).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
       for (const name of ["own_words", "question_language", "answer_so_far", "what_changed", "rests_on"]) {
         expect(contract.instruction, `${contract.contractId} ${name}`).not.toContain(name);
@@ -52,7 +52,7 @@ describe("the two drafted contracts", () => {
   });
 
   it("the writer's form names every member of the reply and asks for refs from the points only", () => {
-    const [writer, checker] = PATH_OUTCOME_DRAFT_CONTRACTS;
+    const [writer, checker] = PATH_OUTCOME_SEALED_CONTRACTS;
     for (const member of ["line", "summary", "fate", "what_changed", "text", "rests_on", "view", "outcome", "scope", "reason", "revision_problems"]) {
       expect(writer!.answerForm, member).toContain(`${member}`);
     }
