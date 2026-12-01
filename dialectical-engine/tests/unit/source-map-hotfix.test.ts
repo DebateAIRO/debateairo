@@ -23,6 +23,13 @@ const environmentAt = (now: number, environment: NodeJS.ProcessEnv = {}, text = 
   hotfix.childEnvironment({ environment, now, workspace: text, lock: locked });
 
 describe("the exact expiring 2026-11-01 process allowance", () => {
+  // The allowance is replayed against the package rules as they stood while it ran: the live files have since raised
+  // the glob floor past 14.0.2, which the allowance rightly refuses on any day it still applies.
+  const then = join(root, "tests/fixtures/early-use-2026-11-01");
+  const workspace = readFileSync(join(then, "pnpm-workspace.excerpt.txt"), "utf8");
+  const lock = readFileSync(join(then, "pnpm-lock.excerpt.txt"), "utf8");
+  const environmentAt = (now: number, environment: NodeJS.ProcessEnv = {}, text = workspace, locked = lock) =>
+    hotfix.childEnvironment({ environment, now, workspace: text, lock: locked });
   const approved = Date.parse("2026-11-01T00:00:00.000Z");
   const pins = {
     "follow-redirects@1.16.2": Date.parse("2026-11-01T21:32:25.963Z"),
