@@ -1,7 +1,7 @@
 {
   "eyebrow": "Récupération de l’application d’authentification",
   "request.title": "Vous avez perdu votre application d’authentification ?",
-  "request.description": "Utilisez votre mot de passe actuel et une adresse e-mail vérifiée pour configurer une nouvelle application d’authentification.",
+  "request.description": "Ceci concerne les comptes qui se connectent avec un mot de passe et une application d’authentification. Utilisez votre mot de passe actuel et une adresse e-mail vérifiée pour configurer une nouvelle application d’authentification.",
   "email": "Adresse e-mail du compte",
   "email.hint": "Saisissez l’adresse e-mail principale de votre compte, même si vous voulez recevoir le lien sur votre adresse de récupération.",
   "destination": "Envoyer le lien à",
@@ -44,7 +44,7 @@
   "waiting.title": "Pour votre sécurité, cela se termine dans 24 heures.",
   "waiting.description": "Si ce n’était pas vous, utilisez le lien d’annulation que nous avons envoyé par e-mail à toutes vos adresses.",
   "waiting.when": "Vous pourrez terminer à partir de",
-  "waiting.hint": "D’ici là, votre application d’authentification actuelle, vos codes de récupération et vos sessions ouvertes continuent de fonctionner. Une fois les 24 heures écoulées, nous vous enverrons un lien par e-mail pour terminer. Il vous faudra votre mot de passe actuel.",
+  "waiting.hint": "D’ici là, votre application d’authentification actuelle, vos codes de récupération et vos sessions connectées continuent de fonctionner. Une fois les 24 heures écoulées, nous vous enverrons un lien par e-mail pour terminer. Il vous faudra votre mot de passe actuel.",
   "finishCheck.title": "Vérification de votre lien.",
   "finishCheck.description": "Cela prend un instant.",
   "finishCheck.retry": "Réessayer",

@@ -1,7 +1,7 @@
 {
   "eyebrow": "Autentifikācijas lietotnes atkopšana",
   "request.title": "Vai pazaudējāt autentifikācijas lietotni?",
-  "request.description": "Lai iestatītu jaunu autentifikācijas lietotni, izmantojiet pašreizējo paroli un apstiprinātu e-pasta adresi.",
+  "request.description": "Tas ir paredzēts kontiem, kuros pierakstās ar paroli un autentifikācijas lietotni. Lai iestatītu jaunu autentifikācijas lietotni, izmantojiet pašreizējo paroli un apstiprinātu e-pasta adresi.",
   "email": "Konta e-pasta adrese",
   "email.hint": "Ievadiet sava konta galveno e-pasta adresi, pat ja vēlaties, lai saite tiktu nosūtīta uz atkopšanas adresi.",
   "destination": "Nosūtīt saiti uz",

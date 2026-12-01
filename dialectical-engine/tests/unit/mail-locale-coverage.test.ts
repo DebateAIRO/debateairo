@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { awaitsTranslation } from "../support/mailKeysAwaitingTranslation.js";
 
 /**
- * S01 C01.8 (SPEC-v3 R-28, Appendix B A-2): the key-level walk over the 139 auth.* copy keys of
+ * S01 C01.8 (SPEC-v3 R-28, Appendix B A-2): the key-level walk over the 143 auth.* copy keys of
  * packages/mail-templates/messages/en/mail.json, for each of the 35 catalogue codes. Each locale's own file is read
  * directly, so the en fallback of packages/mail-templates/src/render.ts is never taken. Three checks per locale: a
  * non-empty string for every key; the same placeholders as English; and no English value shipped under the D-75
@@ -66,21 +66,21 @@ describe("S01 mail-locale key walk", () => {
     expect(CODES).toHaveLength(35);
   });
 
-  it("en holds the 139 auth keys", () => {
-    expect(AUTH_KEYS).toHaveLength(139);
+  it("en holds the 143 auth keys", () => {
+    expect(AUTH_KEYS).toHaveLength(143);
   });
 
   for (const code of CODES) {
     const catalogue = catalogueOf(code);
 
     it(`every auth key holds a non-empty string in its own catalogue (${code})`, () => {
-      expect(AUTH_KEYS).toHaveLength(139);
+      expect(AUTH_KEYS).toHaveLength(143);
       const missing = AUTH_KEYS.filter((key) => ownText(catalogue, key) === null);
       expect(missing).toEqual([]);
     });
 
     it(`placeholders equal the English placeholders (${code})`, () => {
-      expect(AUTH_KEYS).toHaveLength(139);
+      expect(AUTH_KEYS).toHaveLength(143);
       const differ = AUTH_KEYS.filter((key) => {
         const value = ownText(catalogue, key);
         return value !== null && JSON.stringify(placeholdersOf(value)) !== JSON.stringify(placeholdersOf(englishOf(key)));
@@ -90,7 +90,7 @@ describe("S01 mail-locale key walk", () => {
 
     if (code !== "en") {
       it(`no English value is shipped after the R-29 strip (${code})`, () => {
-        expect(AUTH_KEYS).toHaveLength(139);
+        expect(AUTH_KEYS).toHaveLength(143);
         const shipped = AUTH_KEYS.filter((key) => {
           const value = ownText(catalogue, key);
           return value !== null && shipsEnglish(englishOf(key), value);

@@ -1,7 +1,7 @@
 {
   "eyebrow": "Khôi phục ứng dụng xác thực",
   "request.title": "Bạn đã mất ứng dụng xác thực?",
-  "request.description": "Dùng mật khẩu hiện tại và một email đã xác nhận để thiết lập ứng dụng xác thực thay thế.",
+  "request.description": "Mục này dành cho tài khoản đăng nhập bằng mật khẩu và ứng dụng xác thực. Dùng mật khẩu hiện tại và một email đã xác nhận để thiết lập ứng dụng xác thực thay thế.",
   "email": "Email tài khoản",
   "email.hint": "Nhập địa chỉ email chính của tài khoản, ngay cả khi bạn muốn gửi liên kết đến email khôi phục.",
   "destination": "Gửi liên kết đến",

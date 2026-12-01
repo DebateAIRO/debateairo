@@ -1,7 +1,7 @@
 {
   "eyebrow": "Obnovení ověřovací aplikace",
   "request.title": "Ztratili jste ověřovací aplikaci?",
-  "request.description": "Pro nastavení nové ověřovací aplikace použijte své současné heslo a potvrzenou e-mailovou adresu.",
+  "request.description": "Toto je pro účty, ke kterým se přihlašuje heslem a ověřovací aplikací. Pro nastavení nové ověřovací aplikace použijte své současné heslo a potvrzenou e-mailovou adresu.",
   "email": "E-mailová adresa účtu",
   "email.hint": "Zadejte hlavní e-mailovou adresu svého účtu, i když chcete odkaz poslat na adresu pro obnovení.",
   "destination": "Poslat odkaz na",

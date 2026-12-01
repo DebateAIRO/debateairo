@@ -1,7 +1,7 @@
 {
   "eyebrow": "Obnovitev aplikacije za preverjanje pristnosti",
   "request.title": "Ste izgubili aplikacijo za preverjanje pristnosti?",
-  "request.description": "Z veljavnim geslom in potrjenim e-poštnim naslovom nastavite nadomestno aplikacijo za preverjanje pristnosti.",
+  "request.description": "To je za račune, ki se prijavljajo z geslom in aplikacijo za preverjanje pristnosti. Z veljavnim geslom in potrjenim e-poštnim naslovom nastavite nadomestno aplikacijo za preverjanje pristnosti.",
   "email": "E-poštni naslov računa",
   "email.hint": "Vnesite glavni e-poštni naslov svojega računa, tudi če želite, da se povezava pošlje na rezervni naslov.",
   "destination": "Povezavo pošljite na",

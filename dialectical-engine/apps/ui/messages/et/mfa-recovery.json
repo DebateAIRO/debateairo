@@ -1,7 +1,7 @@
 {
   "eyebrow": "Autentimisrakenduse taastamine",
   "request.title": "Kas kaotasite autentimisrakenduse?",
-  "request.description": "Asendava autentimisrakenduse seadistamiseks kasutage oma praegust parooli ja kinnitatud e-posti aadressi.",
+  "request.description": "See on kontodele, kuhu logitakse sisse parooli ja autentimisrakendusega. Asendava autentimisrakenduse seadistamiseks kasutage oma praegust parooli ja kinnitatud e-posti aadressi.",
   "email": "Konto e-posti aadress",
   "email.hint": "Sisestage oma konto peamine e-posti aadress, isegi kui soovite lingi saata taasteaadressile.",
   "destination": "Saatke link aadressile",
