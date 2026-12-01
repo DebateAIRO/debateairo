@@ -273,7 +273,15 @@ export async function runNativeOperator(argv=process.argv.slice(2)) {
  const migration=await lineage.loadMigrationPlan();
  // NV-54: tsx chose its Map cache when loadTsxApi evaluated it; the peer actor check admits only PATH/LANG/LC_ALL/TZ.
  restoreCacheSwitch();
- return withActiveNativePool({publicPeerModule:'/opt/debateai-v3-preview/operator/recovery106-v1/native-common106.mjs',auth106Names:migration.manifest.cohorts.auth106,peerArguments},async pool=>{
+ return withActiveNativePool({publicPeerModule:'/opt/debateai-v3-preview/operator/recovery106-v1/native-common106.mjs',auth106Names:migration.manifest.cohorts.auth106,peerArguments},
+  pool=>runNativeOperation(pool,{plan,source,hosted,databaseAhead,modules:{db,register,publisher,verify}}));
+}
+/**
+ * The operator's work on the open native pool: one checked plan, with this release's own modules (`db`, `register`, the
+ * publish kit the plan selects as `publisher`, `verify`). runNativeOperator hands it the pool only after every source
+ * and plan check; tests run it on a real database with the same modules.
+ */
+export async function runNativeOperation(pool,{plan,source,hosted,databaseAhead,modules:{db,register,publisher,verify}}) {
   if(plan.operation==='apply-and-plan')await db.migrate(pool);
   const base=await publisher.readSealedSnapshot(pool,plan.selectedBaseRegisterVersion);
   if(base.snapshotSha256!==plan.selectedBaseSnapshotSha256)refuse('PREVIEW_SELECTED_BASE_DRIFT');
@@ -298,7 +306,6 @@ export async function runNativeOperator(argv=process.argv.slice(2)) {
   const input={publicationId:plan.publicationId,sourceRef:`preview-auth-dev-v1 ${source.sourceRevision}/${source.sourceTree}; operator sha256:${plan.operatorManifestSha256}`,snapshot,approval};
   const receipt=plan.operation!=='publish'?publication:hosted?await publisher.publishPreviewRegisterV3(pool,input):await publisher.publishPreviewRegisterV2(pool,input);
   return verify.verifyNativeState(pool,{sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,nativeSourceSha256:source.nativeSha256,publication:receipt},{databaseAhead});
- });
 }
 /** The exact refusal verify-native.ts gives a database that lacks a forward step of this source (any number of steps). */
 const PENDING_FORWARD_STEP=/^PREVIEW_NATIVE_VERIFY_PENDING_FORWARD_STEP: not applied yet: \d{4}_[a-z0-9_]+\.sql(?:, \d{4}_[a-z0-9_]+\.sql){0,63}\. Verify never applies a migration; run the native operator with operation apply-and-plan first\.$/;

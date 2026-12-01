@@ -545,6 +545,27 @@ describe('publish kit v3: the optional previewLineUpPolicy row and the answer se
     expect(replaced.changedKeys).toContain(PREVIEW_LINE_UP_POLICY_ROW_KEY);
   });
 
+  it('a base sealed before DeepSeek\'s older build was marked replaced: composing from it without a line-up refuses on the carried line-up alone', async () => {
+    const f = await fixture();
+    const OLDER = 'deepseek-ai/DeepSeek-V4.1-Flash', OLDER_REF = 'preview:deepseek-v4-1-flash';
+    // The live line-up and the DeepSeek checker, then the newer build put back to the older one, as the code before sealed it.
+    const base = ([...compose(await v3(LIVE, undefined, { checker: 'deepseek', deepseekEnabledOnGate: true }), f.v12).rows] as Row[]).map(row =>
+      row.rowKey === PREVIEW_LINE_UP_POLICY_ROW_KEY ? { ...row, valueJsonText: row.valueJsonText.replaceAll(`"${DEEPSEEK_MODEL}"`, `"${OLDER}"`) }
+        : ['evaluatorRoleRef', 'storyCheckerRoleRef'].includes(row.rowKey) ? { ...row, valueJsonText: canonical({ ...JSON.parse(row.valueJsonText), providerRef: OLDER_REF }) } : row);
+    expect(seats(base)).toEqual(['preview:fixture-a', OLDER_REF, 'preview:fixture-a', OLDER_REF]);
+    // The source a plan without lineUp and checkerChoice builds (a verify or apply-and-plan plan, as the release tool writes
+    // them): the line-up row is carried from the base and checked again, and that is the refusal.
+    const bare = await v3();
+    expect(refusal(() => compose(bare, base, '13'))).toContain('PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced');
+    // The checker seats never refuse there: without a choice the source seals GLM's checker in place of the base's ref (a
+    // changed row in the delta), so the older ref is never carried; given the line-up, the same source composes.
+    const withLineUp = compose(await v3(LIVE), base, '13');
+    expect(seats([...withLineUp.rows] as Row[])).toEqual(['preview:fixture-a', GLM_B, 'preview:fixture-a', GLM_B]);
+    expect(withLineUp.changedKeys).toEqual(expect.arrayContaining([PREVIEW_LINE_UP_POLICY_ROW_KEY, 'evaluatorRoleRef', 'storyCheckerRoleRef']));
+    // A plan that names the older ref as a seat refuses on its own rule.
+    await expect(v3(LIVE, { writer: HAIKU_REF, checker: OLDER_REF })).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-replaced');
+  });
+
   it('refuses Qwen in an answer seat, on its own or as a story seat', async () => {
     for (const choice of [{ writer: 'preview:qwen-3-8-flash', checker: GLM_B }, { writer: HAIKU_REF, checker: 'preview:qwen-3-8-flash' },
       { writer: HAIKU_REF, checker: GLM_B, storyChecker: 'preview:qwen-3-8-flash' }])
