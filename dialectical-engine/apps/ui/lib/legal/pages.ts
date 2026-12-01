@@ -173,10 +173,10 @@ export function inventoryCopy(legal: MessageCatalog): MessageCatalog {
  * Privacy 3.12 (V4 start step, owner 3 Nov 2026): `clarifyQuestions` and `suggestPaths` are the two calls made when
  * the person presses Next, before a debate starts.
  */
-export type ProviderPurpose = "arguments" | "judging" | "story" | "search" | "synthesisCheck" | "publicationCheck" | "questionCheck" | "reportCheck" | "clarifyQuestions" | "suggestPaths" | "support" | "payments";
+export type ProviderPurpose = "arguments" | "judging" | "story" | "search" | "readPages" | "synthesisCheck" | "publicationCheck" | "questionCheck" | "reportCheck" | "clarifyQuestions" | "suggestPaths" | "support" | "payments";
 
 /** Privacy 3.15: `payments` is the payment provider's one job (NETOPIA_PROVIDER), the only row that is not an AI provider. */
-export const PROVIDER_PURPOSES: readonly ProviderPurpose[] = Object.freeze(["arguments", "judging", "story", "search", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support", "payments"]);
+export const PROVIDER_PURPOSES: readonly ProviderPurpose[] = Object.freeze(["arguments", "judging", "story", "search", "readPages", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support", "payments"]);
 
 /**
  * A yes/no fact from the provider's contract, or "unconfirmed" until someone has read that contract. "notApplicable"
@@ -438,8 +438,9 @@ export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: "GPT-6 Luna (OpenAI)",
   entity: "NanoGPT LLC",
   homeCountryKey: "legal.providers.unitedStates",
-  // A line-up model like Amazon's: the same jobs.
-  purposes: AMAZON_BEDROCK_PROVIDER.purposes,
+  // A line-up model like Amazon's: the same jobs. Privacy 1.6: it is also one of the models that read the web pages a
+  // search found (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER), wherever its NanoGPT address is set.
+  purposes: Object.freeze<ProviderPurpose[]>([...AMAZON_BEDROCK_PROVIDER.purposes, "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationNanoGpt",
   retentionKey: "legal.providers.retentionNanoGpt",
@@ -644,7 +645,9 @@ export type TermsVersion = Readonly<{
  * terms change, the version they replace gets a row that links to its archived English text, by that text's sha256.
  */
 export const TERMS_VERSIONS: readonly TermsVersion[] = Object.freeze([
-  { version: "1.3", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.4", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.3", noteKey: "legal.archive.meta", current: false,
+    href: "/terms/versions/aeb4e326ca8209167726c67407d50a3fe2e68e3851aa41062bd298dda5ed1aa2" },
   { version: "1.2", noteKey: "legal.archive.meta", current: false,
     href: "/terms/versions/d63614a6fd2fd15bbd86a41054a452139b64459413a89f7f52f0b4787f0ea99a" },
   { version: "1.1", noteKey: "legal.archive.meta", current: false,

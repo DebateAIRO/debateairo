@@ -512,12 +512,12 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
-  version: "1.5",
-  sha256: "69210b46c85201f5ffe544ffd9a80b0afc62f5cde9168539cdd05d43db85f641",
-  eyebrow: "BEARTAS PRÍOBHÁIDEACHAIS · v1.5 · I bhFEIDHM 30 SAMHAIN 2026",
+  version: "1.6",
+  sha256: "d20e39a3e03b5bda413b8408998860fb794f85878afc62f7487fec5b7c17e34d",
+  eyebrow: "BEARTAS PRÍOBHÁIDEACHAIS · v1.6 · I bhFEIDHM 1 NOLLAIG 2026",
   title: "An méid a stórálaimid, agus an fáth",
   lede: "Do chearta agus ár n-oibleagáidí faoin GDPR (EU) 2016/679, i bhfriotal soiléir. Ceithre rannán déag agus Iarscríbhinn B — scrollaigh go dtí an deireadh.",
-  endMarker: "DEIREADH AN BHEARTAIS · GDPR (EU) 2016/679 · v1.5",
+  endMarker: "DEIREADH AN BHEARTAIS · GDPR (EU) 2016/679 · v1.6",
   contact: "privacy@dezbatere.ro",
   bodyLabel: "Téacs an Bheartais Príobháideachais",
   sectionIdPrefix: "policy-section-",

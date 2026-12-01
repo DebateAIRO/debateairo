@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: In short
-eyebrow: TERMS OF SERVICE · v1.3 · EFFECTIVE 30 NOVEMBER 2026
+eyebrow: TERMS OF SERVICE · v1.4 · EFFECTIVE 1 DECEMBER 2026
 title: What you agree to
 lede: The contract between you and DMS Merchandise Shop S.R.L., in plain language. Nineteen sections and Annex A — scroll to the end.
-endMarker: END OF TERMS · v1.3
+endMarker: END OF TERMS · v1.4
 bodyLabel: Terms of Service text
 annexTitle: Annex A — Regional terms
 jumps:
@@ -21,7 +21,7 @@ jumps:
 18 GOVERNING LAW
 -->
 
-**Version 1.3 · Effective 30 November 2026 · Previous versions at dezbatere.ro/terms/versions · Language: English.**
+**Version 1.4 · Effective 1 December 2026 · Previous versions at dezbatere.ro/terms/versions · Language: English.**
 
 **In short.** You must be 18 or over. Dialectical Engine builds arguments with AI models and everything it generates may be wrong — it is not advice. On the Free plan your debates are public when finished, after an AI check; on a paid plan they are private unless you publish them. Once public, anyone can read a debate, and it stays public. Text you submit is sent to the AI providers listed in our Provider Register, mainly DeepInfra, in the United States. The terms of DeepInfra and Anthropic do not allow them to train models on it. One model reaches us through NanoGPT; section 8 says what we have not yet confirmed about it. The web search provider receives only the short search phrases the models write (section 8). Report illegal content at support@dezbatere.ro whether or not you have an account. Romanian law governs, but your local consumer protections stay with you.
 
@@ -80,7 +80,7 @@ You submit a question or a claim. Dialectical Engine sends it to several third-p
 
 ## 6. Your account
 
-You register with an email address, and you may add a recovery email address and a phone number; we do not check that the number is yours, and you cannot sign in with it. You sign in with a passkey, which uses your device's usual face, fingerprint or PIN check, or with your password, or, where the sign-in page offers it, with your Google, Apple or X account. A password, or a Google, Apple or X account, is never enough on its own: you must also give a code from your authentication app, use a passkey or enter one of your recovery codes, and your account must always keep a passkey or an authentication app. If you sign in with Google, Apple or X, that company's own terms also apply between you and it. We give you a random **pseudonym**, which is the name shown on anything you publish. It cannot be changed. Keep your password, your passkeys, your authentication app and your recovery codes safe. You are responsible for activity under your account, except where it results from our failure.
+You register with an email address, and you may add a recovery email address and a phone number; we do not check that the number is yours, and you cannot sign in with it. You sign in with a passkey, which uses your device's usual face, fingerprint or PIN check, or with your password, or, where the sign-in page offers it, with your Google or Apple account. A password, or a Google or Apple account, is never enough on its own: you must also give a code from your authentication app, use a passkey or enter one of your recovery codes. After your password, on a device that has no passkey of yours, you may instead type a 6-digit code we send to your email address, unless you have switched this off in Settings. Your account must always keep a passkey or an authentication app. If you sign in with Google or Apple, that company's own terms also apply between you and it. We give you a random **pseudonym**, which is the name shown on anything you publish. It cannot be changed. Keep your password, your passkeys, your authentication app and your recovery codes safe. You are responsible for activity under your account, except where it results from our failure.
 
 You may hold one account unless we agree otherwise. Do not share, sell or transfer it.
 
@@ -255,7 +255,7 @@ We tell you in advance, on a durable medium, what is changing and when. If the c
 
 **To these Terms.** We may change these Terms for the same kinds of reasons. For changes that do not reduce your rights, we post the new version with a summary of what changed and email you at least **30 days** before it takes effect; continuing to use Dialectical Engine after that date means you accept it, and you may close your account before then. For changes that reduce your rights — including price increases on an existing plan, lower limits, removed features, new uses of your content, or changes to liability, governing law or dispute resolution — we ask you to accept the new version expressly at your next sign-in, and the change applies only going forward. We never make a change retroactive, and we never use this section to change the core of what you have paid for mid-term without offering you a way out. Prior versions stay available at dezbatere.ro/terms/versions.
 
-Version 1.3 replaced version 1.2: section 8 now says that the model made by OpenAI is served through NanoGPT, a company in the United States that passes the text to another company, and what we have and have not confirmed about it. It no longer says that Amazon serves that model. The summary and Annex A were changed to match. Version 1.2 replaced version 1.1: section 9 now says what an upvote on a public debate is, that each account has one for each debate and can take it back, that the list shows how many upvotes a debate has and never who gave them, and that a count must not be changed with more than one account or by automated means. Version 1.1 replaced version 1.0: section 8 now says that DeepInfra runs on its own servers every model a debate is given through it, and the summary was changed to match.
+Version 1.4 replaced version 1.3: section 6 now says that, after your password, on a device that has no passkey of yours, you may give a 6-digit code we email you as the second step, unless you have switched this off in Settings. It no longer names X as a way to sign in, because the site does not offer it. Version 1.3 replaced version 1.2: section 8 now says that the model made by OpenAI is served through NanoGPT, a company in the United States that passes the text to another company, and what we have and have not confirmed about it. It no longer says that Amazon serves that model. The summary and Annex A were changed to match. Version 1.2 replaced version 1.1: section 9 now says what an upvote on a public debate is, that each account has one for each debate and can take it back, that the list shows how many upvotes a debate has and never who gave them, and that a count must not be changed with more than one account or by automated means. Version 1.1 replaced version 1.0: section 8 now says that DeepInfra runs on its own servers every model a debate is given through it, and the summary was changed to match.
 
 ## 15. Liability
 

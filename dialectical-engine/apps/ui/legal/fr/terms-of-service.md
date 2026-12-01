@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: En bref
-eyebrow: CONDITIONS D’UTILISATION · v1.3 · PRISE D’EFFET 30 NOVEMBRE 2026
+eyebrow: CONDITIONS D’UTILISATION · v1.4 · PRISE D’EFFET 1 DÉCEMBRE 2026
 title: Ce que vous acceptez
 lede: Le contrat entre vous et DMS Merchandise Shop S.R.L., en termes clairs. Dix-neuf sections et l’annexe A — faites défiler jusqu’à la fin.
-endMarker: FIN DES CONDITIONS · v1.3
+endMarker: FIN DES CONDITIONS · v1.4
 bodyLabel: Texte des Conditions d’utilisation
 annexTitle: Annexe A — Conditions régionales
 jumps:
@@ -21,7 +21,7 @@ jumps:
 18 DROIT APPLICABLE
 -->
 
-**Version 1.3 · Effective 30 novembre 2026 · Versions précédentes sur dezbatere.ro/terms/versions · Langue : français.**
+**Version 1.4 · Effective 1 décembre 2026 · Versions précédentes sur dezbatere.ro/terms/versions · Langue : français.**
 
 **In short.** Vous devez avoir au moins 18 ans. Dialectical Engine construit des arguments à l’aide de modèles d’IA et tout ce qu’il génère peut être erroné — il ne s’agit pas d’un conseil. Sur la formule gratuite, vos débats deviennent publics une fois terminés, après une vérification par IA ; sur une formule payante, ils restent privés, sauf si vous les publiez. Un débat public peut être lu par tous, et il reste public. Le texte que vous soumettez est transmis aux fournisseurs d’IA inscrits dans notre Registre des fournisseurs, principalement DeepInfra, aux États-Unis. Les conditions de DeepInfra et d’Anthropic ne leur permettent pas d’entraîner des modèles dessus. Un modèle nous parvient via NanoGPT ; la section 8 précise ce que nous n’avons pas encore confirmé à son sujet. Le fournisseur de recherche sur le web ne reçoit que les courtes expressions de recherche que rédigent les modèles (section 8). Signalez tout contenu illicite à support@dezbatere.ro, que vous ayez ou non un compte. Le droit roumain s’applique, mais les protections locales dont vous bénéficiez en tant que consommateur demeurent acquises.
 

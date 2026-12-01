@@ -512,12 +512,12 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
-  version: "1.5",
-  sha256: "4300fdfa207a6eaf7c1c849e9d749344b2e0f058b9ff02026154e760386e82a7",
-  eyebrow: "PRIVĀTUMA POLITIKA · v1.5 · SPĒKĀ NO 2026. GADA 30. NOVEMBRA",
+  version: "1.6",
+  sha256: "655e2cfe2221535bdae6b138772cff25e3e195d29db95a268283825d503edd87",
+  eyebrow: "PRIVĀTUMA POLITIKA · v1.6 · SPĒKĀ NO 2026. GADA 1. DECEMBRA",
   title: "Ko mēs glabājam un kāpēc",
   lede: "Jūsu tiesības un mūsu pienākumi saskaņā ar GDPR (EU) 2016/679, izklāstīti vienkāršā valodā. Četrpadsmit sadaļas un B pielikums — ritiniet līdz beigām.",
-  endMarker: "POLITIKAS BEIGAS · GDPR (EU) 2016/679 · v1.5",
+  endMarker: "POLITIKAS BEIGAS · GDPR (EU) 2016/679 · v1.6",
   contact: "privacy@dezbatere.ro",
   bodyLabel: "Privātuma politikas teksts",
   sectionIdPrefix: "policy-section-",

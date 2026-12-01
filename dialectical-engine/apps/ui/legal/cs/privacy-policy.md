@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Stručně
-eyebrow: ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.5 · ÚČINNÉ OD 30. LISTOPADU 2026
+eyebrow: ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.6 · ÚČINNÉ OD 1. PROSINCE 2026
 title: Co uchováváme a proč
 lede: Vaše práva a naše povinnosti podle GDPR (EU) 2016/679 srozumitelným jazykem. Čtrnáct oddílů a příloha B — přejděte až na konec.
-endMarker: KONEC ZÁSAD · GDPR (EU) 2016/679 · v1.5
+endMarker: KONEC ZÁSAD · GDPR (EU) 2016/679 · v1.6
 bodyLabel: Text zásad ochrany osobních údajů
 annexTitle: Příloha B — Regionální podmínky ochrany osobních údajů
 jumps:
@@ -19,7 +19,7 @@ jumps:
 13 SOUBORY COOKIE
 -->
 
-**Version 1.5 · Effective 30. listopadu 2026 · Předchozí verze na dezbatere.ro/privacy/versions · Správce: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.6 · Effective 1. prosince 2026 · Předchozí verze na dezbatere.ro/privacy/versions · Správce: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Shromažďujeme údaje nezbytné pro účet a to, co zadáte do svých debat. To, co napíšete asistentovi podpory, se předává jeho modelu AI, aby vám mohl odpovědět, a nic z toho neuchováváme. Vaše otázky jsou předávány poskytovatelům AI uvedeným v našem Registru, především poskytovateli DeepInfra, ve Spojených státech. Podmínky DeepInfra a Anthropic jim nedovolují trénovat modely na tom, co napíšete. Jeden model využíváme prostřednictvím služby NanoGPT; oddíl 5 uvádí, co jsme o něm zatím nepotvrdili. Poskytovatel vyhledávání na webu obdrží pouze krátké vyhledávací fráze, které napíší modely (oddíl 5). Náš poskytovatel hostingu uchovává váš účet a vaše debaty v Londýně ve Spojeném království; oddíl 5 uvádí, kam dále vaše údaje putují. V bezplatném tarifu jsou debaty po dokončení veřejné, po kontrole AI; v placeném tarifu jsou soukromé, dokud je nezveřejníte. Výmaz účtu zničí klíče k vašim soukromým údajům v ostrém provozu služby, ale nevymaže naše zálohy, z nichž některé tyto klíče obsahují (oddíl 7); veřejné debaty zůstanou veřejné a váš pseudonym se z nich odstraní. Můžete nás kontaktovat na privacy@dezbatere.ro a osoby uvedené v debatě se na nás mohou obrátit i bez účtu.
 

@@ -512,12 +512,12 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
-  version: "1.5",
-  sha256: "35906241b1069de93e756a3921b8fd896d5a7c198dfd144ebdeca71969a128c3",
-  eyebrow: "ADATVÉDELMI SZABÁLYZAT · v1.5 · HATÁLYOS 2026. NOVEMBER 30.",
+  version: "1.6",
+  sha256: "e6740a6bfc26e9243f6cb98e934c4249595254a99a81ffcbcc0dd18a130d684b",
+  eyebrow: "ADATVÉDELMI SZABÁLYZAT · v1.6 · HATÁLYOS 2026. DECEMBER 1.",
   title: "Mit tárolunk és miért",
   lede: "Az Ön jogai és a GDPR (EU) 2016/679 szerinti kötelezettségeink közérthetően. Tizennégy szakasz és a B. melléklet — görgessen a végéig.",
-  endMarker: "A SZABÁLYZAT VÉGE · GDPR (EU) 2016/679 · v1.5",
+  endMarker: "A SZABÁLYZAT VÉGE · GDPR (EU) 2016/679 · v1.6",
   contact: "privacy@dezbatere.ro",
   bodyLabel: "Az Adatvédelmi szabályzat szövege",
   sectionIdPrefix: "policy-section-",

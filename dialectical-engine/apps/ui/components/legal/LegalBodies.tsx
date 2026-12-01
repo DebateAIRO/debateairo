@@ -345,6 +345,7 @@ const PURPOSE_KEYS: Readonly<Record<ProviderPurpose, string>> = {
   judging: "legal.providers.purpose.judging",
   story: "legal.providers.purpose.story",
   search: "legal.providers.purpose.search",
+  readPages: "legal.providers.purpose.readPages",
   synthesisCheck: "legal.providers.purpose.synthesisCheck",
   publicationCheck: "legal.providers.purpose.publicationCheck",
   questionCheck: "legal.providers.purpose.questionCheck",
