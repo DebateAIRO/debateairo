@@ -340,8 +340,9 @@ export const DEEPINFRA_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: PREVIEW_DEEPINFRA_MODELS.map(([, label]) => label).join(", "),
   entity: "Deep Infra Inc.",
   // Privacy 3.12: its models are among the several companies' AIs that write the lists of what to look into when
-  // the person presses Next, before a debate starts.
-  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, "suggestPaths"]),
+  // the person presses Next, before a debate starts. Privacy 1.6: DeepSeek and GLM read the web pages a search found
+  // (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER).
+  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, "suggestPaths", "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationDeepInfra",
   retentionKey: "legal.providers.retentionDeepInfra",
@@ -375,8 +376,9 @@ export const ANTHROPIC_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
   // and of the question check before a debate starts (synthesis-flag S04-R5; PP §5). Privacy 3.12: when the person
   // presses Next it suggests the clarifying questions (ask.clarify) and merges the lists of what to look into (the
   // start step's one Haiku merge). It is also the model of the publication check, which reads a debate's public text
-  // before it goes public and what is added to a public debate (PP §5), and of the Report button's check.
-  purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths"]),
+  // before it goes public and what is added to a public debate (PP §5), and of the Report button's check. Privacy 1.6:
+  // it is the first reader of the web pages a search found (apps/runner/src/web-step.ts, WEB_READER_ONE_MODEL).
+  purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationAnthropic",
   retentionKey: "legal.providers.retentionAnthropic",
@@ -616,10 +618,10 @@ export function providerRegister(companies: readonly string[] | null): readonly 
   // The checks (of a synthesis, of a debate's public text before it goes public, of a question and of a report) always
   // call Claude Haiku 5.5 on Anthropic's API, the model and contract the support chat uses. When the Anthropic row is
   // not shown, the support chat's row names every check, so the Register still names their recipient. The same holds
-  // for the two jobs before a debate starts that run on Claude Haiku 5.5.
+  // for the two jobs before a debate starts that run on Claude Haiku 5.5, and for reading the web pages a search found.
   const support = reviewed.includes(ANTHROPIC_PREVIEW_PROVIDER)
     ? SUPPORT_PROVIDER
-    : Object.freeze({ ...SUPPORT_PROVIDER, purposes: Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support"]) });
+    : Object.freeze({ ...SUPPORT_PROVIDER, purposes: Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages", "support"]) });
   return Object.freeze([...reviewed, ...unchecked, PERPLEXITY_PROVIDER, support]);
 }
 
