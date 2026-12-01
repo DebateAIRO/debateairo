@@ -111,6 +111,15 @@ describe("the public read", () => {
     expect(page.calls?.totals).toEqual({ ais: 4, calls: 5, searches: 2, pages: 2, digs: 2 });
   });
 
+  it("counts a path a dig added once, as any dig on the page, and the dig made on it since once more", () => {
+    const added = (seq: number, counts: PageCounts, mark: boolean): PublicPageUpdateRead => ({ ...update(seq, "PATH", { ...pathCopy(counts), ...(mark ? { added_path: true } : {}) }),
+      position_ref: "added:w" });
+    const page = read([added(1, COUNTS_A, true), added(2, COUNTS_B, true)]);
+    expect(page.contributions!.map((one) => [one.added_path ?? null, one.calls?.total ?? null])).toEqual([[true, 2], [null, 1]]);
+    // As the first test's two digs: the debate as published, then each dig once.
+    expect(page.calls?.totals).toEqual({ ais: 5, calls: 3 + 2 + 1, searches: 2, pages: 2, digs: 3 });
+  });
+
   it("shows no totals while it shows a dig whose copy carries none, and keeps each path's calls", () => {
     const withPaths = { ...snapshot, calls: { paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 4, retries: 0 }] }], totals: snapshot.calls!.totals } } as PublicDebate;
     const page = mergedPublicDebate(withPaths, { updates: [update(1, "PATH", pathCopy())], reports: [], open: (content) => content });
