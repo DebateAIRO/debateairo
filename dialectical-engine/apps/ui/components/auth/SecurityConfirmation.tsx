@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useId, useRef, useState } from 'react';
-import { ContractHttpError, type AuthMethodsResponse, type ContractClient, type StepUpAuthorizationRequest, type StepUpResponse } from '@debateai/contract';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ContractHttpError, EVERYDAY_CONFIRMATION_ACTIONS, PASSKEY_NOT_YET_TRUSTED, type AuthMethodsResponse, type ContractClient, type EmailConfirmAuthorization, type StepUpAuthorizationRequest, type StepUpResponse } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
@@ -8,10 +8,18 @@ import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/secur
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode } from '@/lib/sixDigitCode';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
+import { EmailCodeForm, type SentEmailCode } from './EmailCodeForm';
 import { I } from '@/components/ui/kit';
-import { t, type MessageCatalog } from '@/lib/i18n/translate';
+import { useChromeI18n } from '@/lib/i18n/I18nProvider';
+import { formatDate, t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
-export type SecurityConfirmationClient = Partial<Pick<ContractClient, 'authMethods' | 'beginPasskeyStepUp' | 'completePasskeyStepUp' | 'stepUp' | 'beginSocialStepUp' | 'readAccountEmail'>>;
+export type SecurityConfirmationClient = Partial<Pick<ContractClient, 'authMethods' | 'beginPasskeyStepUp' | 'completePasskeyStepUp' | 'stepUp' | 'beginSocialStepUp' | 'readAccountEmail' | 'sendEmailConfirmCode' | 'completeEmailConfirmCode'>>;
+/** The everyday actions, the only ones an emailed code may confirm; anything else is never offered one. */
+function everyday(authorization: StepUpAuthorizationRequest): authorization is StepUpAuthorizationRequest & EmailConfirmAuthorization {
+    return (EVERYDAY_CONFIRMATION_ACTIONS as readonly string[]).includes(authorization.action);
+}
+/** Actions the site confirms only with a passkey, or password and authenticator code: never through a sign-in provider. */
+const NO_PROVIDER: readonly string[] = ['ENABLE_EMAIL_CODES', 'TRUST_PASSKEY'];
 export interface SecurityConfirmationProps {
     authorization: StepUpAuthorizationRequest;
     catalog: MessageCatalog;
@@ -39,6 +47,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
     const usedInitial = useRef<string | null>(null);
     const id = useId();
     const browser = useRef(provided ?? createConsumerWebAuthnBrowser()).current;
+    const { locale } = useChromeI18n();
     const flight = useRef(false);
     const sequence = useRef(0);
     const attempt = useRef(createCodeAttempt());
@@ -56,6 +65,17 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
     const [passwordMode, setPasswordMode] = useState(false);
     // The radio look only: the passkey is the chosen way, and Confirm starts it.
     const [passkeyChosen, setPasskeyChosen] = useState(false);
+    // "Email me a code": whether its step is open, the last code sent for this action (kept while another way is open,
+    // so reopening shows it again), and a counter the field empties on after a refused code.
+    const [emailMode, setEmailMode] = useState(false);
+    const [emailSent, setEmailSent] = useState<SentEmailCode | null>(null);
+    const [emailClear, setEmailClear] = useState(0);
+    const emailField = useRef<HTMLInputElement>(null);
+    const [refocusEmail, setRefocusEmail] = useState(0);
+    useEffect(() => {
+        if (refocusEmail)
+            emailField.current?.focus();
+    }, [refocusEmail]);
     const announcer = useFormAnnouncer();
     // Keyboard audit 2026-11-12: a refused password + code disabled both fields while it ran, so focus fell to
     // <body>. Bumped on a refusal; the effect runs once the fields are enabled again.
@@ -71,6 +91,8 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
         browser.cancel();
         flight.current = false;
         setBusy(false);
+        setEmailSent(null);
+        setEmailMode(false);
         let active = true;
         void (client.authMethods ?? contractClient.authMethods)().then(value => {
             if (active)
@@ -120,7 +142,11 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
         }
         catch (failure) {
             if (owner === sequence.current) {
-                if (onError)
+                // A passkey added after an emailed-code sign-in confirms this kind of action only from its date. That is
+                // said here whoever opened the check: it is not a closed prompt, and another way works now.
+                if (failure instanceof ContractHttpError && failure.status === 409 && failure.serverCode === PASSKEY_NOT_YET_TRUSTED && failure.passkeyTrustedFrom)
+                    setError(t(catalog, "auth.passkey.notYetTrusted", { date: formatDate(locale, failure.passkeyTrustedFrom, { dateStyle: 'long' }) }));
+                else if (onError)
                     onError(failure);
                 else
                     setError(t(catalog, "auth.passkey.cancelled"));
@@ -209,6 +235,95 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             setError(t(catalog, "auth.social.unavailable"));
         }
     }
+    /**
+     * "Email me a code" for an everyday action: a code to the account's sign-in address, which only this action's
+     * confirmation takes. "Send a new code" asks again; a new code ends the one before. Every refusal is said in this
+     * check, whoever opened it: the person can try again, ask for a new code, or pick another way.
+     */
+    async function sendEmailCode() {
+        if (flight.current || disabled || !everyday(authorization))
+            return;
+        const owner = sequence.current;
+        const again = emailSent !== null && emailMode;
+        flight.current = true;
+        browser.cancel();
+        setBusy(true);
+        setError(null);
+        setSignInAgain(null);
+        try {
+            const sent = await (client.sendEmailConfirmCode ?? contractClient.sendEmailConfirmCode)(authorization.action === 'EXPORT_DATA' ? { action: 'EXPORT_DATA' } : { action: authorization.action, target_run_id: authorization.target_run_id });
+            if (owner !== sequence.current)
+                return;
+            setEmailSent({ expires_at: sent.expires_at, resend_after: sent.resend_after });
+            setEmailMode(true);
+            announcer.announce(again ? t(catalog, "auth.emailCode.resent") : t(catalog, "auth.emailCode.sentToAccount"));
+            setRefocusEmail(n => n + 1);
+        }
+        catch (failure) {
+            if (owner === sequence.current)
+                emailRefusal(failure, "auth.emailCode.tooManyCodes", "auth.emailCode.sendFailed", null);
+        }
+        finally {
+            if (owner === sequence.current) {
+                flight.current = false;
+                setBusy(false);
+            }
+        }
+    }
+    async function emailProof(value: string) {
+        if (flight.current || disabled || !emailSent)
+            return;
+        const owner = sequence.current;
+        const expiresAt = emailSent.expires_at;
+        flight.current = true;
+        setBusy(true);
+        setError(null);
+        setSignInAgain(null);
+        try {
+            const result = await (client.completeEmailConfirmCode ?? contractClient.completeEmailConfirmCode)(value);
+            if (owner === sequence.current)
+                await finish(result);
+        }
+        catch (failure) {
+            if (owner === sequence.current) {
+                emailRefusal(failure, "auth.emailCode.tooManyTries", "auth.emailCode.checkFailed", expiresAt);
+                setEmailClear(n => n + 1);
+                setRefocusEmail(n => n + 1);
+            }
+        }
+        finally {
+            if (owner === sequence.current) {
+                flight.current = false;
+                setBusy(false);
+            }
+        }
+    }
+    function emailRefusal(failure: unknown, limited: string, otherwise: string, expiresAt: string | null) {
+        if (failure instanceof ContractHttpError && (failure.serverCode === 'SESSION_REQUIRED' || failure.serverCode === 'COOKIE_SESSION_REQUIRED')) {
+            setError(t(catalog, "auth.security.sessionExpired"));
+            setSignInAgain(`/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`);
+        }
+        else if (failure instanceof ContractHttpError && failure.status === 429)
+            setError(t(catalog, limited));
+        // A 401 on a code is a wrong code, or one whose 10 minutes are over.
+        else if (failure instanceof ContractHttpError && failure.status === 401 && expiresAt !== null)
+            setError(t(catalog, Date.now() >= Date.parse(expiresAt) ? "auth.emailCode.expired" : "auth.emailCode.wrong"));
+        else
+            setError(t(catalog, otherwise));
+    }
+    /** Opens the emailed code: a code sent for this action and still in its time is shown again; otherwise one is sent. */
+    function chooseEmail() {
+        browser.cancel();
+        setPasswordMode(false);
+        setPasskeyChosen(false);
+        if (emailSent && Date.parse(emailSent.expires_at) > Date.now()) {
+            setError(null);
+            setEmailMode(true);
+            setRefocusEmail(n => n + 1);
+            return;
+        }
+        void sendEmailCode();
+    }
     // The design's identity check (40-settings checkFirst / checkCode): the ways to confirm as wide buttons, one under
     // the other; once "Password, 6-digit authentication code" is open, the passkey steps back to an outline, a rule
     // parts it from the open form, and the refusal sits on the red tint over the two fields.
@@ -230,6 +345,15 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
     const passwordWords = t(catalog, "auth.security.passwordMethod").split(/\s+·\s+/u).join(", ");
     const confirmClass = destructive ? "btn danger" : "btn";
     const hasPassword = !!methods?.available_step_up_methods.includes('password_totp');
+    // The emailed code is a way only for the everyday actions (publish, delete a private debate, export the data).
+    const hasEmail = !!methods?.available_step_up_methods.includes('email_code') && everyday(authorization) && !!(client.sendEmailConfirmCode ?? contractClient.sendEmailConfirmCode);
+    const emailOpen = hasEmail && emailMode && emailSent !== null;
+    const hasProvider = !!methods?.available_step_up_methods.includes('provider') && !NO_PROVIDER.includes(authorization.action);
+    const emailWords = t(catalog, "auth.emailCode.choice");
+    const emailForm = (before?: ReactNode, after?: ReactNode) => emailSent ? <>
+ <p className="t2">{t(catalog, "auth.emailCode.sentToAccount")}</p>
+ <EmailCodeForm catalog={catalog} id={`${id}-email`} sent={emailSent} busy={busy || disabled} clear={emailClear} inputRef={emailField} submitLabel={t(catalog, "auth.security.confirm")} submitClass={confirmClass} onCode={value => void emailProof(value)} onResend={() => void sendEmailCode()} before={before} after={after}/>
+ </> : null;
     const passwordForm = (
  <form className="stack" method="post" action="/settings/security" noValidate onSubmit={e => {
                         e.preventDefault();
@@ -290,24 +414,30 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             }}>{t(catalog, "auth.security.confirm")}</button>{cancel("btn quiet")}</div></> : <>
 {look === 'radios' ? <>
  {refusal}
- {methods?.available_step_up_methods.includes('provider') ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
- {methods && (hasPasskey || hasPassword) ? <div className="stack g8" role="radiogroup" aria-label={t(catalog, "auth.security.title")}>
- {hasPasskey ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passkeyChosen} disabled={busy || disabled} onChange={() => { setPasskeyChosen(true); setPasswordMode(false); }}/><span className="radBox" aria-hidden="true"/><span>{t(catalog, "auth.passkey.use")}</span></label> : null}
- {hasPassword ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passwordMode} disabled={busy || disabled} onChange={() => { browser.cancel(); setPasskeyChosen(false); setPasswordMode(true); }}/><span className="radBox" aria-hidden="true"/><span>{passwordWords}</span></label> : null}
+ {methods && hasProvider ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
+ {methods && (hasPasskey || hasPassword || hasEmail) ? <div className="stack g8" role="radiogroup" aria-label={t(catalog, "auth.security.title")}>
+ {hasPasskey ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passkeyChosen} disabled={busy || disabled} onChange={() => { setPasskeyChosen(true); setPasswordMode(false); setEmailMode(false); }}/><span className="radBox" aria-hidden="true"/><span>{t(catalog, "auth.passkey.use")}</span></label> : null}
+ {hasPassword ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passwordMode} disabled={busy || disabled} onChange={() => { browser.cancel(); setPasskeyChosen(false); setPasswordMode(true); setEmailMode(false); }}/><span className="radBox" aria-hidden="true"/><span>{passwordWords}</span></label> : null}
+ {hasEmail ? <label className="rad"><input type="radio" name={`${id}-way`} checked={emailMode} disabled={busy || disabled} onChange={() => { browser.cancel(); setPasskeyChosen(false); setPasswordMode(false); setEmailMode(true); }}/><span className="radBox" aria-hidden="true"/><span>{emailWords}</span></label> : null}
  </div> : null}
- {passwordOpen ? passwordForm : methods ? <div className="row end g8">{cancel("btn out")}{passkeyChosen && hasPasskey ? <button type="button" className={confirmClass} disabled={busy || disabled} onClick={() => void passkey()}>{t(catalog, "auth.security.confirm")}</button> : null}</div> : null}
+ {passwordOpen ? passwordForm
+ : emailOpen ? emailForm(cancel("btn out"))
+ : methods ? <div className="row end g8">{cancel("btn out")}{passkeyChosen && hasPasskey ? <button type="button" className={confirmClass} disabled={busy || disabled} onClick={() => void passkey()}>{t(catalog, "auth.security.confirm")}</button> : null}{emailMode && hasEmail ? <button type="button" className="btn" disabled={busy || disabled} onClick={chooseEmail}>{emailWords}</button> : null}</div> : null}
  {!methods && !error ? <p className="t2" role="status">{t(catalog, "auth.login.checking")}</p> : null}
  {!methods ? cancel("btn out") : null}
  </> : <>
- {passwordOpen ? null : refusal}
- {methods?.available_step_up_methods.includes('provider') ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
+ {passwordOpen || emailOpen ? null : refusal}
+ {methods && hasProvider ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
  {methods ? <div className="stack g8 authSecurityActions">
- {hasPasskey ? <button type="button" className={passwordOpen ? "btn out wide" : "btn wide"} disabled={busy || disabled} onClick={() => void passkey()}><I.key />{t(catalog, "auth.passkey.use")}</button> : null}
+ {hasPasskey ? <button type="button" className={passwordOpen || emailOpen ? "btn out wide" : "btn wide"} disabled={busy || disabled} onClick={() => void passkey()}><I.key />{t(catalog, "auth.passkey.use")}</button> : null}
  {methods.available_step_up_methods.includes('password_totp') && !passwordOpen ? <button type="button" className="btn out wide" aria-expanded={false} aria-pressed={false} disabled={busy || disabled} onClick={() => {
                     browser.cancel();
+                    setEmailMode(false);
                     setPasswordMode(true);
                 }}>{passwordWords}</button> : null}
- {passwordOpen ? null : cancel("btn quiet wide")}
+ {/* The fallback for a device without a passkey: last, and the main button only when it is the one way. */}
+ {hasEmail && !emailOpen ? <button type="button" className={hasPasskey || hasPassword ? "btn out wide" : "btn wide"} aria-expanded={false} disabled={busy || disabled} onClick={chooseEmail}><I.mail />{emailWords}</button> : null}
+ {passwordOpen || emailOpen ? null : cancel("btn quiet wide")}
  </div> : null}
  {passwordOpen ? <>
  {hasPasskey ? <hr className="hr" /> : null}
@@ -317,6 +447,11 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
                 }}>{passwordWords}</button>
  {refusal}
  {passwordForm}</> : null}
+ {emailOpen && !passwordOpen ? <>
+ {hasPasskey || hasPassword ? <hr className="hr" /> : null}
+ <button type="button" className="b st-lb" aria-expanded={true} disabled={busy || disabled} onClick={() => setEmailMode(false)}>{emailWords}</button>
+ {refusal}
+ {emailForm(undefined, cancel("btn quiet"))}</> : null}
  {!methods && !error ? <p className="t2" role="status">{t(catalog, "auth.login.checking")}</p> : null}
  {!methods ? cancel("btn quiet") : null}
  </>}

@@ -354,7 +354,10 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // 0196: the Owner's two of a public dig's failed last step (GET /v1/admin/failed-steps, POST …/{dig}/retry).
     // The count of a debate's AI calls (GET /v1/runs/{id}/calls): 226.
     // 0199: a passkey added right after a sign-in (POST /v1/auth/passkeys/after-sign-in): 227.
-    expect(contractInventory.routes).toHaveLength(227);
+    // 0200: sign in with an emailed code (POST /v1/auth/login/email-code/send and …/complete) and its switch in Settings
+    // (POST /v1/account/email-codes/off and …/on): 231. 0201 adds a new passkey's three (GET /v1/account/new-passkeys, POST …/trust,
+    // …/remove) and the emailed code that confirms an everyday action (POST /v1/auth/step-up/email-code/send, …/complete): 236.
+    expect(contractInventory.routes).toHaveLength(236);
   });
 });
 

@@ -38,6 +38,8 @@ export type MailPurpose =
   | "consumer-recovery"
   | "consumer-security-notice"
   | "password-reset"
+  | "sign-in-code"
+  | "confirm-code"
   | "email-recovery"
   | "billing"
   | "data-export"
@@ -63,6 +65,10 @@ const PURPOSE_CLASS: Readonly<Record<MailPurpose, MailPurposeClass>> = Object.fr
   // Owner's ruling, 2026-11-02: receipts and renewal notices use the reserve, so a flood of sign-ups cannot cost a paying customer their receipt.
   "billing": "security",
   "password-reset": "security",
+  // An emailed sign-in code (0200): without it the person cannot finish signing in, so it uses the reserve.
+  "sign-in-code": "security",
+  // An emailed code that confirms an everyday action (0201): the person is waiting on it, so it uses the reserve too.
+  "confirm-code": "security",
   "email-recovery": "security",
   "owner-notice": "security",
   // V4 (moved onto the V4 line 2026-11-07; class awaiting the owner's confirmation): the team's content-free notices to its Owner,

@@ -37,7 +37,8 @@ import { moderationStatementsOf, type ModerationStatementPorts } from "./moderat
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
-import { runInRequestScope, setRequestCredential } from "@debateai/db";
+import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
@@ -110,7 +111,7 @@ import {
   AccountPhoneProfileSchema, PhoneProfileRevealRequestSchema, PhoneProfileRevealSchema, PhoneProfileUpdateRequestSchema,
   RecoveryEmailSettingsSchema, RecoveryEmailRequestSchema, RecoveryEmailRemoveRequestSchema,
   StepUpAuthorizationRequestSchema,
-  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
+  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema, EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
   type Answer,
   type AnswerIndex,
   type ArgumentLanguage,
@@ -1554,6 +1555,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/auth/passkeys/login/options", auth: "public", origin: "trusted", resource: "identity", action: "passkey-login-options" },
   { route: "POST /v1/auth/passkeys/login/complete", auth: "public", origin: "trusted", resource: "identity", action: "passkey-login-complete" },
   { route: "POST /v1/auth/login", auth: "public", origin: "trusted", resource: "identity", action: "login" },
+  // Sign in with an emailed code (0200): the second step after the password, held to the exact Origin like login.
+  { route: "POST /v1/auth/login/email-code/send", auth: "public", origin: "trusted", resource: "identity", action: "login" },
+  { route: "POST /v1/auth/login/email-code/complete", auth: "public", origin: "trusted", resource: "identity", action: "login" },
   { route: "POST /v1/auth/logout", auth: "user", resource: "session-self", action: "logout" },
   { route: "GET /v1/auth/sessions", auth: "user", resource: "session-owner", action: "list" },
   { route: "DELETE /v1/auth/sessions/{id}", auth: "user", resource: "session-owner", action: "revoke" },
@@ -1568,7 +1572,17 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/auth/passkeys/step-up/complete", auth:"user",resource:"session-self",action:"consumer-security" },
   // A passkey added right after a sign-in (0199): the ADD_PASSKEY grant without a second check, inside the sign-in's window.
   { route: "POST /v1/auth/passkeys/after-sign-in", auth:"user",resource:"session-self",action:"consumer-security" },
+  // Settings → Security, emailed sign-in codes (0200): off with the session alone, on with an ENABLE_EMAIL_CODES grant.
+  { route: "POST /v1/account/email-codes/off", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/email-codes/on", auth:"user",resource:"session-self",action:"consumer-security" },
+  // A new passkey (0201): the notice's light read on any page, "It was me" and "Remove it".
+  { route: "GET /v1/account/new-passkeys", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/new-passkeys/trust", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/new-passkeys/remove", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/step-up", auth: "user", resource: "session-self", action: "step-up" },
+  // An emailed code that confirms one everyday action (0201), beside the other confirmations.
+  { route: "POST /v1/auth/step-up/email-code/send", auth: "user", resource: "session-self", action: "step-up" },
+  { route: "POST /v1/auth/step-up/email-code/complete", auth: "user", resource: "session-self", action: "step-up" },
   { route: "GET /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "read-age-confirmation" },
   { route: "POST /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "confirm-age" },
   // Sensitive-data consent (V, 2026-09-29): the one-time agreement before the first debate.
@@ -2735,6 +2749,8 @@ const COUNTRY_SERVICE_UNAVAILABLE = "COUNTRY_SERVICE_UNAVAILABLE";
 /** Every POST that can end in a new session. Cancel links ("this wasn't me") stay open everywhere. */
 const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
   "/v1/auth/login",
+  "/v1/auth/login/email-code/send",
+  "/v1/auth/login/email-code/complete",
   "/v1/auth/passkeys/login/options",
   "/v1/auth/passkeys/login/complete",
   "/v1/auth/social/:provider/begin",
@@ -3328,6 +3344,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     reply.status(404).send({ error: "NOT_FOUND", message: "NOT_FOUND" }));
   api.setErrorHandler((error, request, reply) => {
     if (error instanceof SocialAuthError) return reply.status(error.statusCode).send({error:error.code,message:error.code});
+    // A new passkey (0201) proven for a serious action, or a confirmation begun when every passkey is new: told apart from a
+    // wrong passkey, with the time from which it confirms.
+    if (error instanceof PasskeyNotYetTrustedError && !reply.sent && !reply.raw.headersSent) {
+      return reply.status(409).send(PasskeyNotYetTrustedSchema.parse({ error: PASSKEY_NOT_YET_TRUSTED, message: PASSKEY_NOT_YET_TRUSTED, trusted_from: error.trustedFrom.toISOString() }));
+    }
     if (error instanceof TurnstileGateError) {
       return reply.status(error.statusCode).send({ error: error.code, message: error.code });
     }
@@ -3531,6 +3552,28 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header('set-cookie',[sessionCookie(result.sessionToken,SESSION_IDLE_MAX_AGE_SECONDS),csrfCookie(result.response.csrf_token,SESSION_IDLE_MAX_AGE_SECONDS)]);
       return reply.send(result.response);
     });
+    api.post('/v1/account/email-codes/off',credentialRoutePolicy('POST /v1/account/email-codes/off'),async(request,reply)=>{
+      if(security.switchOffEmailCodes===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.switchOffEmailCodes(request.body,request.authenticatedSession!,sourceFor(request)));
+    });
+    api.post('/v1/account/email-codes/on',credentialRoutePolicy('POST /v1/account/email-codes/on'),async(request,reply)=>{
+      if(security.switchOnEmailCodes===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.switchOnEmailCodes(request.body,request.authenticatedSession!,sourceFor(request)));
+    });
+    // A new passkey (0201): the light read for a notice on any page, "It was me" and "Remove it".
+    api.get('/v1/account/new-passkeys',routePolicy('GET /v1/account/new-passkeys'),async(request,reply)=>{
+      if(!admitOrRefuse(reply,'publicReads','GET /v1/account/new-passkeys',clientIpNetworkScope(sourceFor(request).ip)))return reply;
+      if(security.newPasskeys===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.newPasskeys(request.authenticatedSession!));
+    });
+    api.post('/v1/account/new-passkeys/trust',credentialRoutePolicy('POST /v1/account/new-passkeys/trust'),async(request,reply)=>{
+      if(security.trustNewPasskey===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      await security.trustNewPasskey(request.body,request.authenticatedSession!,sourceFor(request));return reply.status(204).send();
+    });
+    api.post('/v1/account/new-passkeys/remove',credentialRoutePolicy('POST /v1/account/new-passkeys/remove'),async(request,reply)=>{
+      if(security.removeNewPasskey===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      await security.removeNewPasskey(request.body,request.authenticatedSession!,sourceFor(request));return reply.status(204).send();
+    });
     // No rotation: the session keeps its token, so the answer carries back the CSRF token the request was checked with.
     api.post('/v1/auth/passkeys/after-sign-in',credentialRoutePolicy('POST /v1/auth/passkeys/after-sign-in'),async(request,reply)=>{
       const grant=await security.grantPasskeyAfterSignIn(request.body,request.authenticatedSession!,sourceFor(request));
@@ -3582,6 +3625,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         password: typeof body.password === "string" ? body.password : ""
       }, sourceFor(request), proof);
       return reply.status(202).send(LoginContinuationResponseSchema.parse({ status: result.status, challenge_token: result.challengeToken, available_methods:result.availableMethods??["totp"] }));
+    });
+    // Sign in with an emailed code (0200): the code to the sign-in address, then the six digits. Every refusal is the
+    // login's AUTH_CREDENTIALS_INVALID, and a limit (the database's or the sign-in budget) MFA_RATE_LIMITED.
+    api.post("/v1/auth/login/email-code/send", credentialRoutePolicy("POST /v1/auth/login/email-code/send"), async (request, reply) => {
+      const body = parseRequest(EmailSignInCodeSendRequestSchema, request.body);
+      if (options.sessions!.sendEmailCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const sent = await options.sessions!.sendEmailCode({ challengeToken: body.challenge_token }, sourceFor(request));
+      return reply.send(EmailSignInCodeSentResponseSchema.parse({ status: "code_sent", expires_at: sent.expiresAt.toISOString(),
+        resend_after: sent.resendAfter === null ? null : sent.resendAfter.toISOString() }));
+    });
+    api.post("/v1/auth/login/email-code/complete", credentialRoutePolicy("POST /v1/auth/login/email-code/complete"), async (request, reply) => {
+      const body = parseRequest(EmailSignInCodeCompleteRequestSchema, request.body);
+      if (options.sessions!.completeEmailCodeLogin === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      return completeAuthenticatedResponse(reply, await options.sessions!.completeEmailCodeLogin({ challengeToken: body.challenge_token, code: body.code }, sourceFor(request)));
     });
     api.post("/v1/auth/logout", credentialRoutePolicy("POST /v1/auth/logout"), async (request, reply) => {
       const authenticated = request.authenticatedSession;
@@ -3704,6 +3761,27 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           : {step_up_grant:{...authorization,token:rotated.grantToken,expires_at:rotated.grantExpiresAt.toISOString()}})
 
       });
+    });
+    // An emailed code that confirms one everyday action (0201): a signed-in session asks for it, then types it. The session
+    // is not rotated, so the answer carries back the CSRF token the request was checked with.
+    api.post("/v1/auth/step-up/email-code/send", credentialRoutePolicy("POST /v1/auth/step-up/email-code/send"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
+      if (options.sessions!.sendEmailConfirmCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const body = parseRequest(EmailConfirmCodeSendRequestSchema, request.body);
+      const sent = await options.sessions!.sendEmailConfirmCode({ session: authenticated, authorization: body.authorization }, sourceFor(request));
+      return reply.send(EmailConfirmCodeSentResponseSchema.parse({ status: "code_sent", expires_at: sent.expiresAt.toISOString(), resend_after: sent.resendAfter === null ? null : sent.resendAfter.toISOString() }));
+    });
+    api.post("/v1/auth/step-up/email-code/complete", credentialRoutePolicy("POST /v1/auth/step-up/email-code/complete"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
+      if (options.sessions!.completeEmailConfirmCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const body = parseRequest(EmailConfirmCodeCompleteRequestSchema, request.body);
+      const done = await options.sessions!.completeEmailConfirmCode({ session: authenticated, code: body.code }, sourceFor(request));
+      const csrf = request.cookieRefresh?.csrfToken;
+      if (csrf === undefined || csrf === null) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      return reply.send(StepUpResponseSchema.parse({ status: "step_up_complete", csrf_token: csrf,
+        step_up_grant: { ...done.authorization, token: done.grantToken, expires_at: done.grantExpiresAt.toISOString() } }));
     });
   }
   api.delete("/v1/account",credentialRoutePolicy("DELETE /v1/account"),async (request,reply)=>{

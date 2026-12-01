@@ -159,6 +159,15 @@ export function sameAccountContextSource(recorded: AccountContextSource | undefi
 }
 
 /**
+ * Runs `fn` as background work outside every request scope and every `crossAccount` frame, whatever the caller's context:
+ * a statement on a pool with a cross-account target goes to that target, as a timer's does. For work a request only wakes
+ * (a mail worker it starts at once), which must not run as the request's login or carry its credential.
+ */
+export function outsideRequestScope<T>(fn: () => T): T {
+  return state.frame.exit(() => state.scope.exit(fn));
+}
+
+/**
  * Runs `fn` with its statements on each pool's OWN connections: an anonymous request scope (no credential) outside every
  * `crossAccount` frame, whatever the caller's context. For a read that must answer for the login a request runs as.
  */

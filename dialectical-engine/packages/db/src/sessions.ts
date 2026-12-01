@@ -24,7 +24,7 @@ export interface LoginContinuationIdentity extends Omit<LoginIdentityRecord,"fac
   readonly factorId: string|null;
   readonly secretCiphertext: CryptoEnvelope|null;
   readonly passwordHash:string|null;
-  readonly availableMethods?: readonly ("passkey"|"totp"|"recovery_code")[];
+  readonly availableMethods?: readonly ("passkey"|"totp"|"recovery_code"|"email_code")[];
 }
 
 export interface LoginChallengeRecord extends LoginContinuationIdentity {
@@ -170,7 +170,8 @@ export class PostgresSessionRepository {
   }
 
   async findLoginIdentity(emailBlindIndex: Buffer): Promise<LoginContinuationIdentity | null> {
-    const result=await this.pool.query<{value:LoginContinuationIdentity|null}>("SELECT identity.read_secure_login_identity($1) AS value",[emailBlindIndex]);
+    // 0200: the reader that also offers an emailed code, and admits an account whose only way in is one.
+    const result=await this.pool.query<{value:LoginContinuationIdentity|null}>("SELECT identity.read_secure_login_identity_v2($1) AS value",[emailBlindIndex]);
     return result.rows[0]?.value??null;
   }
 
@@ -188,7 +189,7 @@ export class PostgresSessionRepository {
     const prepared = await this.prepareAuditContext(input.source, "login");
     return this.transaction(async (client) => {
       const result = await client.query<{ valid: boolean }>(`
-        SELECT identity.create_login_challenge_with_audit(
+        SELECT identity.create_login_challenge_v2(
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb
         ) AS valid
       `, [input.identity.userId,input.identity.ownerRef,input.identity.passwordHash,
@@ -273,10 +274,10 @@ export class PostgresSessionRepository {
           bindingHash:input.bindingHash,browserHash:input.browserHash,admittedProviders:input.admittedProviders,
           material:{sessionId:input.sessionId,sessionTokenHash:input.sessionTokenHash,csrfTokenHash:input.csrfTokenHash,sessionBindingContext:input.sessionBindingContext,idleExpiresAt:input.idleExpiresAt,absoluteExpiresAt:input.absoluteExpiresAt},
           acceptedStep:input.acceptedStep};
-        return (await client.query('SELECT identity.complete_social_login($1,$2) valid',[p,{ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id}])).rows[0]?.valid===true;
+        return (await client.query('SELECT identity.complete_social_login_v2($1,$2) valid',[p,{ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id}])).rows[0]?.valid===true;
       }
       const result = await client.query<{ valid: boolean }>(`
-        SELECT identity.complete_totp_login_with_audit(
+        SELECT identity.complete_totp_login_v2(
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16::jsonb
         ) AS valid
       `, [input.challenge.userId,input.challenge.ownerRef,input.challenge.passwordHash,
@@ -376,10 +377,10 @@ export class PostgresSessionRepository {
           bindingHash:input.bindingHash,browserHash:input.browserHash,admittedProviders:input.admittedProviders,
           material:{sessionId:input.sessionId,sessionTokenHash:input.sessionTokenHash,csrfTokenHash:input.csrfTokenHash,sessionBindingContext:input.sessionBindingContext,idleExpiresAt:input.idleExpiresAt,absoluteExpiresAt:input.absoluteExpiresAt},
           recoveryCodeId:input.recoveryCodeId,recoveryCodeHash:input.recoveryCodeHash};
-        return (await client.query('SELECT identity.complete_social_login($1,$2) valid',[p,{ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id}])).rows[0]?.valid===true;
+        return (await client.query('SELECT identity.complete_social_login_v2($1,$2) valid',[p,{ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id}])).rows[0]?.valid===true;
       }
       const result = await client.query<{ valid: boolean }>(`
-        SELECT identity.complete_recovery_login_with_audit(
+        SELECT identity.complete_recovery_login_v2(
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17::jsonb
         ) AS valid
       `, [input.challenge.userId,input.challenge.ownerRef,input.challenge.passwordHash,
@@ -618,7 +619,7 @@ export class PostgresSessionRepository {
     }> | Readonly<{
       grantId: string;
       grantTokenHash: string;
-      action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "REMOVE_AUTH_METHOD" | "LINK_PROVIDER" | "UNLINK_PROVIDER";
+      action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "REMOVE_AUTH_METHOD" | "LINK_PROVIDER" | "UNLINK_PROVIDER" | "ENABLE_EMAIL_CODES" | "TRUST_PASSKEY";
       targetFactorId?:string; targetProvider?:"google"|"apple"|"facebook"|"x";
       expiresAt: Date;
     }>;
@@ -626,6 +627,24 @@ export class PostgresSessionRepository {
     if (input.grant !== undefined) assertCredentialHash(input.grant.grantTokenHash);
     const prepared = await this.prepareAuditContext(input.source);
     return this.transaction(async (client) => {
+      // 0200: the permission to switch emailed codes back on is kept in its own table, beside the step-up grants.
+      if(input.grant!==undefined && input.grant.action==="ENABLE_EMAIL_CODES") {
+        const result=await client.query<{valid:boolean}>('SELECT identity.rotate_email_codes_step_up($1,$2) AS valid', [{
+          userId:input.identity.userId,ownerRef:input.identity.ownerRef,passwordHash:input.identity.passwordHash,factorId:input.identity.factorId,acceptedStep:input.acceptedStep,
+          sessionId:input.currentSessionId,tokenHash:input.currentTokenHash,replacementTokenHash:input.replacementTokenHash,replacementCsrfHash:input.replacementCsrfHash,bindingContext:input.bindingContext,idleExpiresAt:input.idleExpiresAt,
+          grantHash:input.grant.grantTokenHash
+        },JSON.stringify({ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id})]);
+        return result.rows[0]?.valid===true;
+      }
+      // 0201: the permission to say "It was me" for one new passkey is kept in its own table too.
+      if(input.grant!==undefined && input.grant.action==="TRUST_PASSKEY" && "targetFactorId" in input.grant) {
+        const result=await client.query<{valid:boolean}>('SELECT identity.rotate_passkey_trust_step_up($1,$2) AS valid', [{
+          userId:input.identity.userId,ownerRef:input.identity.ownerRef,passwordHash:input.identity.passwordHash,factorId:input.identity.factorId,acceptedStep:input.acceptedStep,
+          sessionId:input.currentSessionId,tokenHash:input.currentTokenHash,replacementTokenHash:input.replacementTokenHash,replacementCsrfHash:input.replacementCsrfHash,bindingContext:input.bindingContext,idleExpiresAt:input.idleExpiresAt,
+          grantHash:input.grant.grantTokenHash,targetFactorId:input.grant.targetFactorId
+        },JSON.stringify({ipArgon2id:prepared.ipArgon2id,userAgentArgon2id:prepared.userAgentArgon2id})]);
+        return result.rows[0]?.valid===true;
+      }
       if(input.grant!==undefined && ["REMOVE_AUTH_METHOD","REGENERATE_RECOVERY_CODES","LINK_PROVIDER","UNLINK_PROVIDER"].includes(input.grant.action)) {
         const g=input.grant;
         const result=await client.query<{valid:boolean}>('SELECT identity.rotate_consumer_totp_step_up($1,$2) AS valid', [{

@@ -5,6 +5,7 @@
 /* a page that draws its own chrome (the landing page, the sign-in shell, a bare page) */
 .appShell:has([data-own-chrome]) > .topbar,
 .appShell:has([data-own-chrome]) > .footl{display:none}
+.appShell:has([data-own-chrome]) > .newPasskeyNotice{display:none}
 /* a page with the full footer (legal pages, plans) has no one-line footer under it */
 .appShell:has(.foot) > .footl{display:none}
 /* a page whose design shows no quota ring */
@@ -126,6 +127,8 @@
 .toast.toastShown{position:fixed;left:50%;bottom:24px;z-index:70;transform:translateX(-50%);animation:rise .35s var(--ease) backwards}
 .newVersionNote{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0;grid-template-columns:20px minmax(0,1fr) auto;align-items:center}
 .newVersionNote > .t2{color:var(--ink)}
+/* the notice about a new passkey, under the bar as the new-version line is */
+.newPasskeyNotice{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0}
 @media (prefers-reduced-motion:reduce){.toast.toastShown{animation:none}}
 
 /* Owner, 28 Nov 2026: the language and the theme are in the top bar at every width (the footers no longer hold them).

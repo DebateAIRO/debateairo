@@ -79,9 +79,10 @@ const bidiIn = (text: string): string[] => [...text].filter((character) => BIDI_
   .map((character) => `U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`);
 
 describe("R-33: no bidi control character in any plain-text part", () => {
-  it("the guard covers the 37 display locales and the 14 account templates", () => {
+  it("the guard covers the 37 display locales and the 15 account templates", () => {
     expect(ACCOUNT_MAIL_LOCALES).toHaveLength(37);
-    expect(ACCOUNT_MAIL_TEMPLATES).toHaveLength(14);
+    // 0200 adds the "new sign-in" notice (security-new-sign-in-v1).
+    expect(ACCOUNT_MAIL_TEMPLATES).toHaveLength(15);
     expect(CODES).toHaveLength(35);
   });
 

@@ -36,7 +36,12 @@ export class ContractHttpError extends Error {
      * response that carries the header — the admission gate's 429 always does.
      */
     readonly retryAfterMs: number | null = null,
-    readonly questionNotStarted: QuestionNotStarted | null = null
+    readonly questionNotStarted: QuestionNotStarted | null = null,
+    /**
+     * A new passkey (0201): set only for 409 PASSKEY_NOT_YET_TRUSTED whose body parses as `PasskeyNotYetTrustedSchema`, the
+     * time from which that passkey confirms the action (at a confirmation's beginning, the soonest of the account's).
+     */
+    readonly passkeyTrustedFrom: string | null = null
   ) {
     super(message);
     this.name = "ContractHttpError";

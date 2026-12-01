@@ -479,7 +479,13 @@ describe('actual signed-provider and restricted-database journeys', () => {
             await expect(h.sessions.completeLogin(input, { ...source, socialBrowserHash: socialHash('browser', 'b'.repeat(43)) })).rejects.toThrow('AUTH_CREDENTIALS_INVALID');
             const logged = await h.sessions.completeLogin(input, source);
             expect(logged.status).toBe('authenticated');
-            expect(await h.sessions.authenticate(logged.sessionToken, source)).not.toBeNull();
+            const signedIn = await h.sessions.authenticate(logged.sessionToken, source);
+            expect(signedIn).not.toBeNull();
+            // 0200: the session says it was signed in by a provider and an authenticator code; the sign-up's session says sign-up.
+            expect((await db.pool.query('SELECT first_step,second_step,passkey_id FROM identity.session_sign_in_step WHERE session_id=$1', [signedIn!.session.session_id])).rows)
+                .toEqual([{ first_step: 'PROVIDER', second_step: 'TOTP', passkey_id: null }]);
+            expect((await db.pool.query("SELECT first_step,second_step FROM identity.session_sign_in_step WHERE user_id=$1 AND first_step='SIGN_UP'", [signedIn!.userId])).rows)
+                .toEqual([{ first_step: 'SIGN_UP', second_step: 'NEW_TOTP' }]);
             await expect(h.sessions.completeLogin(input, source)).rejects.toThrow();
         }
         finally {

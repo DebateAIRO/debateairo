@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { passkeyWaitingRefusal } from './consumer-security.js';
 import type { AuditContextHasher, CryptoEnvelope } from '@debateai/crypto';
 import { recordSignupItalyApproval, type AuthSourceContext, type PendingAccountInput } from './identity.js';
 import { ProfileTransactions, type ProfileSession } from './account-profile.js';
@@ -138,7 +139,12 @@ export class PostgresSocialIdentityRepository {
     async completeStepUp(input: Readonly<Record<string, unknown>>, source: AuthSourceContext): Promise<{
         authorization: Record<string, string>;
         expiresAt: string;
-    }> { return this.tx.audited(source, async (c, audit) => (await c.query('SELECT identity.complete_social_step_up($1,$2) value', [input, audit])).rows[0].value); }
+    }> {
+        // 0201: with a new passkey, a serious action is refused (PasskeyNotYetTrustedError) and an everyday one leaves the
+        // session's last full sign-in proof where it was.
+        try { return await this.tx.audited(source, async (c, audit) => (await c.query('SELECT identity.complete_social_step_up_v2($1,$2) value', [input, audit])).rows[0].value); }
+        catch (error) { throw passkeyWaitingRefusal(error); }
+    }
     async linked(session: ProfileSession, password: unknown, admittedProviders: readonly string[]): Promise<unknown> { return (await this.pool.query('SELECT identity.read_social_links($1) value', [{ ...session, ...(password as object), admittedProviders }])).rows[0].value; }
     async unlink(session: ProfileSession, provider: string, grantHash: string, password: unknown, admittedProviders: readonly string[], source: AuthSourceContext): Promise<void> { await this.tx.audited(source, async (c, audit) => { await c.query('SELECT identity.unlink_social_identity($1,$2)', [{ ...session, provider, grantHash, ...(password as object), admittedProviders }, audit]); }); }
 }

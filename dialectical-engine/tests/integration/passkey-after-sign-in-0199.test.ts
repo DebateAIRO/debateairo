@@ -76,8 +76,9 @@ type Account = Awaited<ReturnType<typeof account>>;
 /** The second device's sign-in: email and password, then the recovery code, as the API runs it. */
 async function signInWithRecoveryCode(a: Account): Promise<Readonly<{ token: string; csrf: string; session: AuthenticatedSession }>> {
   const begun = await runInRequestScope(() => a.sessions.beginLogin({ email: a.email, password: PASSWORD }, a.source));
-  // A passkey-only account: no authenticator app, so this device can answer only with a recovery code.
-  expect([...begun.availableMethods].sort()).toEqual(['passkey', 'recovery_code']);
+  // A passkey-only account: no authenticator app, so this device can answer only with a recovery code (or, since 0200, a
+  // code emailed to its sign-in address).
+  expect([...begun.availableMethods].sort()).toEqual(['email_code', 'passkey', 'recovery_code']);
   const done = await runInRequestScope(() => a.sessions.completeLogin({ challengeToken: begun.challengeToken, code: a.code }, a.source));
   const session = await inRequest(done.sessionToken, () => a.sessions.authenticate(done.sessionToken, a.source));
   if (session === null) throw new Error('NO_SESSION');

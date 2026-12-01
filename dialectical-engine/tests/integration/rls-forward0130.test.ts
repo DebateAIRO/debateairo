@@ -124,9 +124,12 @@ async function rolledBack<T>(db: TestDatabase, body: (client: PoolClient) => Pro
     client.release();
   }
 }
-/** A later step with constant digests (tests/integration/migration-per-step.test.ts's probe) that declares `amends`. */
+/**
+ * A later step with constant digests (tests/integration/migration-per-step.test.ts's probe) that declares `amends`. Numbered
+ * 0901, so it sorts after every real step, whichever step is the chain head.
+ */
 const probe = (previous: ChainStep, amends: NonNullable<ChainStep["amendsPostconditionsOf"]>): ChainStep => Object.freeze({
-  name: "0199_probe_amendment.sql", version: "0199_probe_amendment-v1", manifestSha256: "f".repeat(64), sourceSha256: "e".repeat(64), sql: "SELECT 1",
+  name: "0901_probe_amendment.sql", version: "0901_probe_amendment-v1", manifestSha256: "f".repeat(64), sourceSha256: "e".repeat(64), sql: "SELECT 1",
   previousName: previous.name, previousManifestSha256: previous.manifestSha256, previousVerifierSha256: previous.verifierSha256,
   verifierPath: previous.verifierPath, verifierSha256: previous.verifierSha256, verifierSql: previous.verifierSql,
   postconditionEvidence: async () => "d".repeat(64), n1: previous.n1, amendsPostconditionsOf: amends
@@ -401,7 +404,7 @@ describe("S1.2 migration 0130 on an empty database", () => {
       files.replace = undefined;
     }
     // A later step that declares an amendment of a step not yet applied is refused before anything is recorded.
-    const late = { step: "0199_probe_later.sql", relations: ["core.run"], field: "relrowsecurity" as const, value: true as const, policies: [] };
+    const late = { step: "0902_probe_later.sql", relations: ["core.run"], field: "relrowsecurity" as const, value: true as const, policies: [] };
     chain.shape = (steps) => [...steps, probe(steps.at(-1) as ChainStep, [late])];
     try {
       await expect(migrate(db.pool)).rejects.toThrow("MIGRATION_FORWARD_CHAIN_AMENDMENT_ORDER");
@@ -409,11 +412,11 @@ describe("S1.2 migration 0130 on an empty database", () => {
       chain.shape = undefined;
     }
     // A recorded amendment made by a step this code has not applied is refused on the next migrate().
-    await db.pool.query("INSERT INTO public.debateai_schema_migration_step_amendment(source_name,amended_by,amendment,postcondition_evidence_digest,recorded_at) VALUES('0117_debate_shape_map.sql','0199_probe_later.sql','{}',$1,now())", ["0".repeat(64)]);
+    await db.pool.query("INSERT INTO public.debateai_schema_migration_step_amendment(source_name,amended_by,amendment,postcondition_evidence_digest,recorded_at) VALUES('0117_debate_shape_map.sql','0902_probe_later.sql','{}',$1,now())", ["0".repeat(64)]);
     try {
-      await expect(migrate(db.pool)).rejects.toThrow("MIGRATION_FORWARD_CHAIN_AMENDMENT_BINDING_DRIFT 0199_probe_later.sql");
+      await expect(migrate(db.pool)).rejects.toThrow("MIGRATION_FORWARD_CHAIN_AMENDMENT_BINDING_DRIFT 0902_probe_later.sql");
     } finally {
-      await db.pool.query("DELETE FROM public.debateai_schema_migration_step_amendment WHERE amended_by='0199_probe_later.sql'");
+      await db.pool.query("DELETE FROM public.debateai_schema_migration_step_amendment WHERE amended_by='0902_probe_later.sql'");
     }
     // The amendment table is the installer's alone, as the receipt and declaration tables are.
     await db.pool.query("GRANT SELECT ON public.debateai_schema_migration_step_amendment TO debateai_runtime");
@@ -507,7 +510,7 @@ describe("S1.2 migration 0130 on an empty database", () => {
     // (d) with two amendments of one step, the one with the greatest amended_by decides: a later probe step amends 0117
     // as 0130 did (its digest re-measured after it, so equal), then each amendment in turn is drifted.
     const SHAPE = "0117_debate_shape_map.sql";
-    const PROBE = "0199_probe_amendment.sql";
+    const PROBE = "0901_probe_amendment.sql";
     const { relations, policies } = AMENDMENTS.find(({ step }) => step === SHAPE)!;
     const declared = { step: SHAPE, relations, field: "relrowsecurity" as const, value: true as const, policies };
     chain.shape = (steps) => [...steps, probe(steps.at(-1) as ChainStep, [declared])];

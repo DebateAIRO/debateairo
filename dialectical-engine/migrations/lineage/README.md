@@ -10,13 +10,13 @@ base verifier).
 
 Every migration after 0110 is a forward step in an ordered chain anchored on 0110; 0111 (NETOPIA, PR-54, PR-58) is the
 first, the auth DB batch (0112, below) the second, Part C's prices (0113, below) the third, role rotation (0114,
-below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth, and a passkey added right after a sign-in (0199, below) the eighty-ninth. A step is added with new files only; NNNN is its number, the step before's number plus one:
+below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth, and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth, and a new passkey waits (0201, below) the ninety-first. A step is added with new files only; NNNN is its number, the step before's number plus one:
 
 1. `migrations/NNNN_<name>.sql`: the SQL, forward-only and replayable.
 2. A manifest in `lineage/`, shaped like `billing-netopia-forward111.json`: its version, the recipe's SHA-256,
-   `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0199: 0199,
-   `passkey-after-sign-in-forward0199.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
-   which 0112 to 0129 keep; 0131 to 0199 keep 0130's),
+   `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0201: 0201,
+   `new-passkey-wait-forward0201.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
+   which 0112 to 0129 keep; 0131 to 0201 keep 0130's),
    and its own migration and verifier. (0111's own `previous` is 0110: `auth-dev-preview-20261006-forward110.json`
    and the sealed `verify-effective-capabilities.sql`.)
 3. A new verifier `lineage/verify-effective-capabilities-NNNN.sql` only when the step adds billing relations or
@@ -2166,3 +2166,131 @@ Its `previous` is 0198, so its `previous.manifestSha256` is the SHA-256 of `repo
 step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the
 one-liner of 0184's section, with this step's manifest). When another branch takes 0199 first on `origin/dev`, renumber
 this step as 0193's section says and set `previous` to the step then before it.
+
+## Sign in with an emailed code (0200)
+
+The ninetieth chain step, after a passkey added right after a sign-in (0199). After the right email and password, on a
+device with no passkey for the account, the second step may be a 6-digit code emailed to the account's sign-in address:
+10 minutes, only in the browser that typed the password, only after a password (never after a provider's first step).
+Each sign-in finished with a code mails "a new sign-in" to every verified address. Emailed codes are on unless the
+account switched them off in Settings; switching them back on needs a fresh passkey, or password and authenticator code,
+confirmation. Accounts that are or were staff are never offered a code. Every new session also gets a row saying which
+second step signed it in.
+
+- `0200_emailed_sign_in_code.sql`, `emailed-sign-in-code-forward0200.json`, `packages/db/src/migration-forward0200.ts`
+  (`loadForward0200`, appended last to `STEPS`, `MIGRATION_FORWARD0200_` refusals): five tables and twenty-nine definers.
+  - `identity.email_code_setting` (no row means on), `identity.email_sign_in_code` (a keyed hash of each code, never the
+    code; its sign-in, 10 minutes, tries and end; kept 24 hours for the daily limit), `identity.email_sign_in_mail` (the
+    code's mail to the sign-in address, the code sealed under the account's key and erased once sent or useless, and the
+    `NEW_SIGN_IN` notice to every verified address; leased and retried as 0188's), `identity.email_code_grant` (the
+    single-use ENABLE_EMAIL_CODES permission, bound to the session and its rotated token) and
+    `identity.session_sign_in_step` (first step, second step, which passkey; written only by
+    `identity.record_session_sign_in_internal`, which no login may call; read by `identity.read_session_sign_in_step_internal`).
+  - The limits are the database's: 5 tries per code, counted before the code is compared under the code row's lock; 3
+    codes per sign-in; 60 seconds between codes; 10 codes per account in any 24 hours. A new code ends the one before.
+    `identity.request_email_sign_in_code` moves the sign-in's `expires_at` to the code's end, at most 20 minutes after
+    the sign-in began. `identity.complete_email_code_login` makes the session with `identity.insert_consumer_session_internal`,
+    writes `EMAIL_CODE` and queues the notices. `identity.switch_off_email_codes` ends any live code.
+  - New functions stand beside the earlier ones that must answer differently: `identity.read_secure_login_identity_v2`
+    (`email_code` among the methods, an account with no other method admitted), `identity.create_login_challenge_v2`,
+    `identity.read_consumer_auth_methods_v3` (0199's reader plus `email_codes`: on, off or not_offered), and seven
+    wrappers that call the unchanged sign-in completions and then write the session's sign-in step:
+    `identity.complete_totp_login_v2`, `identity.complete_recovery_login_v2`, `identity.complete_social_login_v2`,
+    `identity.complete_consumer_passkey_login_v2`, `identity.complete_consumer_passkey_enrollment_v2`,
+    `identity.complete_secure_totp_enrollment_v2`, `identity.complete_recovery_enrollment_v2`. The release before keeps
+    calling the older functions; a session it makes has no sign-in step row.
+  - The new notice kind and the new permission have tables of their own instead of a widened CHECK: a new kind on
+    `identity.consumer_security_notice` or a new action on `identity.step_up_grant` would change what 0112's and 0115's
+    postcondition digests recorded, which only an amendment row can carry, and a release already out refuses an
+    amendment made by a step it does not know (`AMENDMENT_BINDING_DRIFT`), which would make this a stop-first upload.
+- Everything belongs to the identity owner of 0099's sign-in readers and 0115's export (the owner of
+  `identity.read_email_settings`); the step refuses to apply, `EMAILED_SIGN_IN_CODE_OWNER_UNABLE`, where that owner could
+  not run what the functions run. EXECUTE goes to `debateai_authorization_runtime` for the sign-in, switch and
+  confirmation functions, to `debateai_rls_all_accounts` for the passkey sign-in wrapper (as 0098's completion) and the
+  mail worker's `identity.claim_email_sign_in_mail`, `identity.finish_email_sign_in_mail` and `identity.prune_email_sign_in`,
+  and to `debateai_data_export_worker` for `identity.read_data_export_email_sign_in`. Their behaviour on real rows is
+  `tests/integration/emailed-sign-in-code-0200.test.ts`.
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: new tables and functions the release before never
+reads or calls, no earlier table, function, CHECK or grant changed, and no billing relation or function, so its manifest
+names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. One
+statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the new objects their owner. It amends no
+earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag,
+settings, volatility, body and ACL; the tables' owner, ACL, columns, constraints, indexes and triggers), which every
+later `migrate()` compares.
+
+The database step goes first: a release's start refuses while one of its steps is pending (`apply-and-plan`, above), so
+the API that calls the functions never runs on a database without them. The release before never calls them, so the
+step can stay applied if the site goes back to that release.
+
+Its `previous` is 0199, so its `previous.manifestSha256` is the SHA-256 of `passkey-after-sign-in-forward0199.json`.
+Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its
+manifest (the one-liner of 0184's section, with this step's manifest). When another branch takes 0200 first on
+`origin/dev`, renumber this step as 0193's section says and set `previous` to the step then before it.
+
+## A new passkey waits (0201)
+
+The ninety-first chain step, after sign in with an emailed code (0200). With 0199 and 0200 together, someone who knows the
+password and can read the mailbox could sign in with an emailed code, add a passkey of their own through 0199's window, and
+confirm everything with it. A passkey added through that window by a session whose sign-in was weak (an emailed code, or a
+passkey that was itself still new) is now born "new": it signs in and confirms the everyday actions (PUBLISH,
+DELETE_PRIVATE_DEBATE, EXPORT_DATA) at once, and anything else only once it is 7 days old. "It was me" trusts it at once,
+"Remove it" removes it and ends the sessions it let in, and an emailed code may confirm the everyday actions.
+
+- `0201_new_passkey_wait.sql`, `new-passkey-wait-forward0201.json`, `packages/db/src/migration-forward0201.ts`
+  (`loadForward0201`, appended last to `STEPS`, `MIGRATION_FORWARD0201_` refusals): four tables and twenty-nine definers.
+  - `identity.passkey_wait` (one row per passkey born new: the session that added it, `trusted_from` 7 days later by the
+    database clock, or the moment of "It was me" with `vouched_at`; a passkey without a row was trusted from the start),
+    `identity.passkey_wait_grant` (0199's grant given to a weak session, then the enrollment it began),
+    `identity.passkey_trust_grant` (the single-use TRUST_PASSKEY permission for one new passkey, bound to the session and
+    its rotated token as 0200's `identity.email_code_grant` is) and `identity.email_confirm_code` (a keyed hash of each
+    confirmation code, never the code; the session, the everyday action, 10 minutes, 5 tries; its mail to the sign-in
+    address, the code sealed under the account's key and erased once sent or useless; kept 24 hours for the daily limit).
+  - The 7 days and the 10 minutes are each one function, `identity.new_passkey_wait_internal()` and
+    `identity.new_passkey_vouch_window_internal()`; the everyday actions are `identity.everyday_action_internal(text)`.
+    A session's sign-in is strong (`identity.session_sign_in_strong_internal`) when 0200's recorded second step was an
+    authenticator code, a recovery code, a method set up in the same step, or a passkey already trusted when it signed in;
+    a session with no recorded step is strong unless one of the account's passkeys was new when it was made.
+  - Born new: `identity.grant_passkey_after_sign_in_v2` gives 0199's grant and, in a weak session, writes it down;
+    `identity.begin_consumer_passkey_enrollment_v2` carries that mark to the enrollment the grant begins;
+    `identity.complete_consumer_passkey_enrollment_v3` writes the passkey's `identity.passkey_wait` row. The API cannot say
+    "trusted": the database decides from the session's recorded sign-in.
+  - Confirmations: `identity.begin_consumer_security_step_up_v2` and `identity.complete_consumer_security_step_up_v2` take
+    every action (the consumer ones, 0200's ENABLE_EMAIL_CODES, TRUST_PASSKEY). A new passkey proven for a serious action
+    is refused `CONSUMER_SECURITY_PASSKEY_WAITING`, its detail the time it becomes trusted; for an everyday one it is granted
+    without moving `identity.session.last_mfa_at`, so 0199's window never reopens. `identity.complete_social_step_up_v2`
+    does the same for the provider confirmation, and `identity.rotate_passkey_trust_step_up` gives TRUST_PASSKEY to
+    password and authenticator code.
+  - "It was me" is `identity.trust_new_passkey` (a TRUST_PASSKEY grant, or no further check from a session whose sign-in
+    was strong and at most 10 minutes old, measured from the sign-in); "Remove it" is `identity.remove_new_passkey` (a
+    REMOVE_AUTH_METHOD grant, or no further check from a strong session), which also ends the sessions signed in with the
+    passkey and the session that added it, as `identity.remove_consumer_auth_method_v2` now does for a passkey still new.
+  - `identity.read_consumer_auth_methods_v4` adds `trusted_from`, `email_code` among the confirmation methods and
+    `new_passkey_actions`; `identity.read_new_passkeys` is the light reader a page may call on every load (no lock).
+  - The emailed confirmation code: `identity.read_email_confirm_code`, `identity.request_email_confirm_code` (60 seconds
+    between codes, 10 per account in 24 hours, apart from the sign-in codes' ten) and `identity.complete_email_confirm_code`
+    (the try counted before the comparison, the grant bound to the session and its current token, no rotation, no move of
+    `last_mfa_at`). Its mail rides 0200's worker through `identity.claim_email_sign_in_mail_v2`,
+    `identity.finish_email_sign_in_mail_v2` and `identity.prune_email_sign_in_v2`, which call 0200's functions first.
+  - The release before keeps calling 0199's and 0200's functions and the older ones beside them, whose answers do not change.
+- Everything belongs to the identity owner of 0200's objects (the owner of `identity.read_email_settings`); the step refuses
+  to apply, `NEW_PASSKEY_WAIT_OWNER_UNABLE`, where that owner could not run what the functions run. EXECUTE goes to
+  `debateai_authorization_runtime` for the fifteen request functions, to `debateai_rls_all_accounts` for the mail worker's
+  three, and to `debateai_data_export_worker` for `identity.read_data_export_new_passkeys`. Their behaviour on real rows is
+  `tests/integration/new-passkey-wait-0201.test.ts`.
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: new tables and functions the release before never reads or
+calls, no earlier table, function, CHECK or grant changed, and no billing relation or function, so its manifest names
+0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. One statement
+carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the new objects their owner. It amends no earlier
+step and has no `replayVerifierSql`: its check is its postcondition digest, which every later `migrate()` compares.
+
+The database step goes first: a release's start refuses while one of its steps is pending (`apply-and-plan`, above), so
+the API that calls the functions never runs on a database without them. The release before never calls them, so the
+step can stay applied if the site goes back to that release.
+
+Its `previous` is 0200, so its `previous.manifestSha256` is the SHA-256 of `emailed-sign-in-code-forward0200.json`.
+Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its
+manifest (the one-liner of 0184's section, with this step's manifest), and after an edit of 0200 recompute this
+manifest's `previous.manifestSha256`. When another branch takes 0201 first on `origin/dev`, renumber this step as 0193's
+section says and set `previous` to the step then before it.

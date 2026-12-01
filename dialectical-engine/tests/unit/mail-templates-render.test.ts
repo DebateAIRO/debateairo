@@ -37,6 +37,8 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   chargeDate: "2026-10-29T10:00:00.000Z",
   requested: "2026-10-08T10:00:00.000Z",
   happened: "2026-11-05T09:30:00.000Z",
+  // 0200: an emailed sign-in code (six digits, a leading zero kept).
+  code: "012345",
   // 0157: the statement of reasons links the item and the full statement in the account.
   itemUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
   reportUrl: "https://dezbatere.ro/v4/debate/11111111-1111-4111-8111-111111111111/report",
