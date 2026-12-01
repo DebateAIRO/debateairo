@@ -3716,7 +3716,8 @@ exit 0
 
 What to expect: five gate lines `<gate> gate: code this release; state active; window open true`, two lines
 `<service>-<LABEL>.env: 8 model addresses; Luna's address there; the Amazon socket named; NanoGPT's Luna address there;
-the NanoGPT socket named; this release's start check of the addresses: accepted 8`, then `GATEREADY_DONE`. On `GATEREADY_NOT_DONE` the last line names what is missing, and
+the NanoGPT socket named; this release's start check of the addresses: accepted 8`, then `GATEREADY_DONE` (9 and
+`accepted 9` on the upload that ran DS1017_ENV: "A newer build of a seated model: the upload that brings it"). On `GATEREADY_NOT_DONE` the last line names what is missing, and
 each `MISSING` line above it says which gate or file. Nothing has changed and the site is up. GATEREADY runs inside the
 window from SB3 to the switch, where pieces 1 and 2 never run, so what you may do depends on the name:
 - `piece 3` (BEDROCK_ENV not run, or not done): run BEDROCK_ENV, then GATEREADY again.
@@ -3923,14 +3924,260 @@ What changes against the Amazon gate's upload:
   place, the release check, a settings activation and the switch ask that it is installed, runs this release's gate code
   and is `active` (`SETTINGS_GATE_HELPER_DIFFERS:nanogpt` otherwise). A gate with no key is `active` too.
 
+- **A later upload** whose A2 lists a changed gate file redeploys the NanoGPT gate too, with every other installed gate,
+  before the practice ("Every gate on this release's gate code", in the next section).
+
 **What NanoGPT receives, and the notice.** NanoGPT LLC (United States) receives the questions of debates that seat Luna
-through NanoGPT, and passes them to a company it does not name (README-nanogpt.md, "In plain words"). It receives
-nothing before piece 4. The Privacy Policy and the Terms must name NanoGPT before Luna is seated through it, and when any
-account outside the team exists by then, the Privacy Policy section 14 notice goes out first and its time to object
-passes, as for the Amazon gate.
+through NanoGPT, and passes them to a company it does not name (README-nanogpt.md, "In plain words"). From the release
+that makes Luna a reader of web pages, it also receives, for every debate that searches the web, the question, the
+path's answer and the page texts Luna re-reads: Luna reads from the server's list of model addresses, not from the
+line-up, so it reads as soon as its key is in, before any line-up seats it (README-nanogpt.md, "Luna reads web pages
+before it debates"). It receives nothing before the key. What the Privacy Policy in force asks before a new recipient
+receives anything (its section on changes: the texts that name NanoGPT on the live site, and the notice and its time
+to object when that section asks for them) is done before the key goes in. The key never goes in from SB3 to the
+switch; on the upload day it may follow once SB13b passed, when the release that just became current carries those
+texts.
 
 **The way back.** As for the Amazon gate ("The way back" in the section above): the NanoGPT gate can stay, stopped. An
 older release's files never named its socket or its row, so it is simply not asked.
+
+## A newer build of a seated model: the upload that brings it (DeepSeek's -1017)
+
+**In plain words.** DeepInfra serves DeepSeek-V4.1-Flash in a newer build, `deepseek-ai/DeepSeek-V4.1-Flash-1017`: the
+same maker, the same list prices, the same thinking menu. From this release on the app seats only the newer build. The
+older row is marked replaced: no new settings version may seat it (`PREVIEW_LINE_UP_POLICY_INVALID:<list>:replaced` at
+SB3 or SV1, `answer-seat-replaced` for a seat, `SETTINGS_GATE_REPLACED` at a check), while a debate admitted on a
+version that seats it still finishes. The checker that plans call `deepseek` (`--checker deepseek`) is now the newer
+build (`preview:deepseek-v4-1-flash-1017`), and DeepSeek reads web pages only as the newer build. The website's build
+list (`all-models`) names the newer build too.
+
+So the upload that first carries this code moves DeepSeek in five places, and none of them happens by itself: the
+DeepInfra gate (it must switch the newer build on), the practice's copy of the settings, the line-up SB3 publishes, the
+new release's api and runner files (the newer build's model address), and the new release's ui file (the build list).
+A version that seats the newer build without its address in the files is refused by the check
+(`SETTINGS_NEEDS_ENV_CHANGE:TARGET:deepseek-ai/DeepSeek-V4.1-Flash-1017`), so the switch could not activate it. A
+website whose ui file names the old build list does not start (`PREVIEW_UI_STARTUP_REFUSED`).
+
+In the order the upload meets them:
+
+| When | What | Its check |
+|---|---|---|
+| after A7, before SB2 | every installed gate on this release's gate code ("Every gate on this release's gate code", below) | each gate's `activate`, then GATES4 |
+| right after that, before SB2 | the newer build switched on at the DeepInfra gate: its probe, then DS1017_GO | the probe's fields; DS1017_GO; the gate's start check |
+| before SB2, on the server | LINEUP1017: the active line-up with the newer build in place of the older one, as `$ART/line-up.json` | LINEUP1017 |
+| before SB2, on the Mac | DS1017ROW: the newer build's address in the practice's `settings.env`; then the practice with `--line-up` | DS1017ROW; the practice's verdict |
+| SB1b | the website's build list differs from the old release's ui file: recorded, not a stop | SB1b |
+| SB3 | `LINEUP="$ART/line-up.json"` | SB3; the owner reads the delta |
+| right after SB5 (on the drained path, DR1) | DS1017_ENV: the address in the new release's api and runner files; UILIST: the build list in its ui file | DS1017_ENV, UILIST |
+| right before the owner's yes | GATEREADY prints `9 model addresses` and `accepted 9` | GATEREADY |
+| after SB14, on the owner's yes | the older build out of the DeepInfra GO, once no open debate can call it | the gate's start check |
+
+None of it runs from SB3 to the switch except DS1017_ENV and UILIST, which change only the new release's own files.
+
+**Every gate on this release's gate code.** Each gate's GO binds the hashes of the two gate files
+(`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py`). When A2 lists a changed gate file
+(its line "gate and lifecycle files changed (A10)"), every installed gate takes the new files before the practice: the
+practice, the release check, a settings activation and the switch ask the gates with this release's code
+(`SETTINGS_GATE_HELPER_DIFFERS:<gate>` otherwise), and the newer build is a row of the new helper only. This is
+`deploy/preview-gate/v3/README.md`, "Redeploy (2026-10-12)", steps 1 to 6, once for each gate, at a quiet hour (each
+gate's `status` shows `in_flight` 0), with the owner's yes. Read GATESBEFORE first (the three older gates), and the
+Amazon and NanoGPT gates' `status`.
+
+| Gate | `G` | `GO` | `P` | service | install step 1 of |
+|---|---|---|---|---|---|
+| DeepInfra | `/opt/debateai-v3-preview/operator/deepinfra-budget-v3` | `/etc/debateai-v3-preview/provider-deepinfra-go-v3.json` | `/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3` | `debateai-preview-provider-budget.service` | `README.md` |
+| Anthropic | `/opt/debateai-v3-preview/operator/anthropic-budget-v1` | `/etc/debateai-v3-preview/provider-anthropic-go-v1.json` | `/var/lib/debateai-v3-preview/provider-anthropic-authority-v1` | `debateai-preview-anthropic-budget.service` | `README-anthropic.md` |
+| Perplexity | `/opt/debateai-v3-preview/operator/perplexity-budget-v1` | `/etc/debateai-v3-preview/provider-perplexity-go-v1.json` | `/var/lib/debateai-v3-preview/provider-perplexity-authority-v1` | `debateai-preview-perplexity-budget.service` | `README-perplexity.md` |
+| Amazon Bedrock | `/opt/debateai-v3-preview/operator/bedrock-budget-v1` | `/etc/debateai-v3-preview/provider-bedrock-go-v1.json` | `/var/lib/debateai-v3-preview/provider-bedrock-authority-v1` | `debateai-preview-bedrock-budget.service` | `README-bedrock.md` |
+| NanoGPT | `/opt/debateai-v3-preview/operator/nanogpt-budget-v1` | `/etc/debateai-v3-preview/provider-nanogpt-go-v1.json` | `/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1` | `debateai-preview-nanogpt-budget.service` | `README-nanogpt.md` |
+
+Step 3's `R` is this upload's release folder (`. /root/preview-archive/rNN-names.sh; R=$CAPI/dialectical-engine`), and
+its `R ok` line must print. Step 4 changes only the GO's two hashes (`ONLY_HASHES_CHANGED`): the Anthropic gate keeps
+its calls at once, and no limit changes. Step 6's `activate` must show `"provider": "<this gate>"`, `"state":
+"active"` and `"window_open": true`. An Amazon or NanoGPT gate with no key is redeployed the same way; its `activate`
+opens its window for another 31 days. Re-install the units (README-nanogpt.md, install step 3a) only when A2 also lists
+a changed unit file under `deploy/preview-gate/v3/systemd`. Then GATES4 ("The Amazon Bedrock gate: the upload that
+brings it") must print five lines `gate code this release; state active` and `GATES4_DONE`. From the first redeploy
+until the switch, the running release's own settings activations are refused (`SETTINGS_GATE_HELPER_DIFFERS`): nobody
+activates settings in that time. The running release keeps serving on the new code: the change only adds a row.
+
+**The newer build at the DeepInfra gate.** First its probe: `deploy/preview-gate/v3/README.md`, "Switching on DeepSeek,
+MiMo and Qwen", step 1, whose command already names `--model deepseek-ai/DeepSeek-V4.1-Flash-1017`; every field must
+show its "Good" value. Then DS1017_GO writes the GO again with the newer build added to `enabled_models`, right after
+the older one, and nothing else changed (never install step 4's `jq -n`, which writes a first-install GO), then `stop`
+and `activate`. The older build stays switched on for the debates admitted on a version that seats it. Then that
+section's start check, the last command of its step 2 (`deepinfra_models.py check`), must print `"status": "ok"`.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# DS1017_GO: the DeepInfra gate's GO with DeepSeek's newer build added to enabled_models, right after the older one, nothing else changed; then stop and activate. Prints no figure.
+GO=/etc/debateai-v3-preview/provider-deepinfra-go-v3.json; NEWM=deepseek-ai/DeepSeek-V4.1-Flash-1017; OLDM=deepseek-ai/DeepSeek-V4.1-Flash
+NH=$(sha256sum "$CAPI/dialectical-engine/packages/providers/ops/preview_budget_helper.py" | cut -d' ' -f1)
+[ "$(jq -r '.helper_sha256 // empty' "$GO")" = "$NH" ] || { echo "DS1017_GO_NOT_DONE: the DeepInfra gate does not run this release's gate code yet (\"Every gate on this release's gate code\" first; nothing changed)"; exit 1; }
+if jq -e --arg m "$NEWM" '.enabled_models | index($m) != null' "$GO" > /dev/null; then
+  echo "the GO switches the newer build on already (nothing written)"
+else
+  B=$S/provider-deepinfra-go-v3.before-ds1017.json; N=$S/provider-deepinfra-go-v3.ds1017.json
+  [ ! -e "$B" ] && [ ! -e "$N" ] || { echo "DS1017_GO_NOT_DONE: $B or $N exists (look first; nothing changed)"; exit 1; }
+  cp -p "$GO" "$B"
+  jq --arg m "$NEWM" --arg o "$OLDM" '.enabled_models |= (index($o) as $i | if $i == null then . + [$m] else .[0:$i + 1] + [$m] + .[$i + 1:] end)' "$B" > "$N"
+  [ "$(jq -cS 'del(.enabled_models)' "$B")" = "$(jq -cS 'del(.enabled_models)' "$N")" ] && [ "$(jq -c --arg m "$NEWM" '.enabled_models - [$m]' "$N")" = "$(jq -c '.enabled_models' "$B")" ] || { echo "DS1017_GO_NOT_DONE: the new GO would change more than the one model (nothing changed; the draft is $N): ask"; exit 1; }
+  cp -p "$GO" "$GO.new" && cat "$N" > "$GO.new" && mv "$GO.new" "$GO"
+  cmp -s "$N" "$GO" || { echo "DS1017_GO_NOT_DONE: the new GO is not in place: compare $GO with $B; ask"; exit 1; }
+fi
+/usr/bin/python3 -I "$GD/preview_budget_authority.py" stop --private "$PD" > /dev/null || { echo "DS1017_GO_NOT_DONE: the gate's stop refused: ask"; exit 1; }
+A=$(/usr/bin/python3 -I "$GD/preview_budget_authority.py" activate --private "$PD" --go "$GO") || { echo "DS1017_GO_NOT_DONE: activate refused (the gate is stopped: read its status, then ask)"; exit 1; }
+[ "$(jq -r '"\(.state) \(.window_open)"' <<<"$A")" = 'active true' ] || { echo "DS1017_GO_NOT_DONE: the gate is not active with its window open after activate (the gate is stopped: read its status, then ask)"; exit 1; }
+echo "deepinfra gate: active, window open; switched-on models $(jq -r '.enabled_models | join(", ")' "$GO")"
+echo DS1017_GO_DONE
+```
+
+To go back before SB3: put `$S/provider-deepinfra-go-v3.before-ds1017.json` back the same way (a copy of the live GO,
+its content replaced, moved into place), then `stop` and `activate`.
+
+**The line-up SB3 publishes (LINEUP1017).** SB3 carries the active version's line-up into the new version and checks it
+again, so a line-up that seats the older build stops SB3 with `PREVIEW_LINE_UP_POLICY_INVALID:<list>:replaced`. LINEUP1017
+reads the active version's line-up row (as "A new line-up file from the active one" does) and writes it, with the newer
+build in place of the older one in both lists and in the thinking table, as `$ART/line-up.json`: SB3's `LINEUP`. It
+only reads the database. When the active line-up does not seat the older build, it writes nothing and says to leave
+`LINEUP` empty.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# LINEUP1017: the active settings version's line-up with DeepSeek's newer build in place of the older one (both lists and the thinking table), as $ART/line-up.json (root 0644) for SB3's LINEUP. Nothing live changes.
+OLDM=deepseek-ai/DeepSeek-V4.1-Flash; NEWM=deepseek-ai/DeepSeek-V4.1-Flash-1017
+[ -d "$ART" ] && [ -s "$S/active-before" ] || { echo "LINEUP1017_NOT_DONE: SB1 and A2 first"; exit 1; }
+[ ! -e "$ART/line-up.json" ] || { echo "LINEUP1017_NOT_DONE: $ART/line-up.json exists (look first)"; exit 1; }
+AV=$(cat "$S/active-before")
+ROW=$(psqlq "SELECT jsonb_build_object('lineUp', value_json - 'kind') FROM register.register_row WHERE register_version = $AV AND row_key = 'previewLineUpPolicy'") || { echo "LINEUP1017_NOT_DONE: the database is unreadable"; exit 1; }
+[ -n "$ROW" ] || { echo "LINEUP1017_NOT_DONE: the active version $AV has no line-up row: ask"; exit 1; }
+NEW=$(jq -c --arg o "$OLDM" --arg n "$NEWM" 'def swap: map(if . == $o then $n else . end); .lineUp.free_model_ids |= swap | .lineUp.premium_model_ids |= swap | .lineUp.thinking_levels |= (if . == null then null else with_entries(if .key == $o then .key = $n else . end) end)' <<<"$ROW") || { echo "LINEUP1017_NOT_DONE: the line-up row does not read: ask"; exit 1; }
+jq -e --arg o "$OLDM" '[.lineUp.free_model_ids[], .lineUp.premium_model_ids[], ((.lineUp.thinking_levels // {}) | keys[])] | index($o) == null' <<<"$NEW" > /dev/null || { echo "LINEUP1017_NOT_DONE: the older build is still named: ask"; exit 1; }
+if [ "$(jq -cS . <<<"$NEW")" = "$(jq -cS . <<<"$ROW")" ]; then
+  echo "the active line-up does not seat the older build: leave SB3's LINEUP empty (nothing written)"
+else
+  ( umask 022; printf '%s\n' "$NEW" > "$ART/line-up.json" )
+  echo "line-up file: $ART/line-up.json (SB3's LINEUP)"
+fi
+jq -r '.lineUp | "free: \(.free_model_ids | join(", "))\npremium: \(.premium_model_ids | join(", "))\nthinking table: \(if .thinking_levels == null then "none" else (.thinking_levels | keys | join(", ")) end)"' <<<"$NEW"
+echo LINEUP1017_DONE
+```
+
+The answer seats: SB3 reads them from the active version's publish plan (`CP`). A checker chosen as `deepseek`
+(`checkerChoice`) becomes the newer build by itself. Seats named one by one (`answerSeats`) that name
+`preview:deepseek-v4-1-flash` stop SB3 with `answer-seat-replaced`: then ask, before SB3.
+
+**The practice (DS1017ROW, on the Mac).** S-2's copy of the settings lists the server's addresses, without the newer
+build. Run DS1017ROW the way LUNAROW runs (save it as `~/ds1017-row.sh`; run `bash ~/ds1017-row.sh <the full path of
+the dialectical-engine folder> "$P/settings.env"` in S-6's second terminal, after S-5's `scp` and after LUNAROW), copy
+`$ART/line-up.json` down beside it as `$P/line-up.json` (it holds no figure), and give `--line-up "$P/line-up.json"` to
+`formats` and to the debate, in place of the export's line-up. The changed rows the practice prints then match SB3's.
+
+```bash
+#!/usr/bin/env bash
+# DS1017ROW: DeepSeek's newer build's model address, printed by this commit's own code, added right after the older build's row in the practice's copy of settings.env on the Mac. Nothing on the server changes; no value is printed.
+set -euo pipefail
+REPO=$(cd "${1:?usage: bash ds1017-row.sh <the dialectical-engine folder> <the settings.env of the practice>}" && pwd)
+F=${2:?usage: bash ds1017-row.sh <the dialectical-engine folder> <the settings.env of the practice>}
+KT=PROVIDER_DISCOVERY_TARGETS_JSON
+nd() { echo "DS1017ROW_NOT_DONE: $1"; exit 1; }
+[ -f "$F" ] || nd "$F is not a file (S-5 copies settings.env into the folder P)"
+[ "$(grep -c "^$KT=" "$F" || true)" = 1 ] || nd "$KT is not in $F exactly once: ask"
+ROW=$(zsh -lic "cd '$REPO' && node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from \"./packages/providers/src/preview-models.ts\"; console.log(JSON.stringify(previewTargetJsonRow(\"preview:deepseek-v4-1-flash-1017\")));'" | tail -n 1) || nd "this commit's code did not print the newer build's row (are the packages installed?)"
+[ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW" 2>/dev/null || true)" = "preview:deepseek-v4-1-flash-1017 deepseek-ai/DeepSeek-V4.1-Flash-1017" ] || nd "the row the code printed is not the newer build's: ask"
+T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provider_ref == $row.provider_ref) then . else ([.[].provider_ref] | index("preview:deepseek-v4-1-flash")) as $i | if $i == null then . else .[0:$i + 1] + [$row] + .[$i + 1:] end end | select(([.[].provider_ref] | index($row.provider_ref)) as $j | $j != null and $j > 0 and .[$j - 1].provider_ref == "preview:deepseek-v4-1-flash")') || nd "$F holds no row for the older build, or the newer build's row is not right after it: ask"
+[ -e "$F.before-ds1017" ] || cp -p "$F" "$F.before-ds1017"
+cp -p "$F" "$F.ds1017"
+T="$T" awk -v kt="$KT" 'index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.ds1017"
+diff <(grep -v "^$KT=" "$F.before-ds1017") <(grep -v "^$KT=" "$F.ds1017") > /dev/null || nd "another line of $F would change ($F.ds1017 is only a draft): ask"
+mv "$F.ds1017" "$F"
+echo "settings.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the newer build's right after the older one"
+echo DS1017ROW_DONE
+```
+
+**The new release's files (DS1017_ENV, UILIST), right after SB5.** DS1017_ENV adds the newer build's model address,
+printed by the new release's own code, to `api-$LABEL.env` and `runner-$LABEL.env`, right after the older build's row
+(Luna's two rows stay last, as BEDROCK_ENV keeps them). The older build's address stays: the old release's debates
+still call it. The old release's files do not change. Each run keeps a copy of each file first and checks that only
+that line differs.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# DS1017_ENV: DeepSeek's newer build's model address (preview:deepseek-v4-1-flash-1017) in api- and runner-<LABEL>.env, right after the older build's row. Nothing else changes; no value is printed.
+KT=PROVIDER_DISCOVERY_TARGETS_JSON; TS=$(date -u +%Y%m%dT%H%M%SZ)
+[ ! -e "$ART/api-launch.json" ] || { echo "DS1017_ENV_NOT_DONE: $ART/api-launch.json exists: SB10 made the launch plans already (nothing changed): ask"; exit 1; }
+ROW=$( cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from "./packages/providers/src/preview-models.ts"; console.log(JSON.stringify(previewTargetJsonRow("preview:deepseek-v4-1-flash-1017")));' ) || { echo "DS1017_ENV_NOT_DONE: the release's code did not print the newer build's row"; exit 1; }
+[ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW")" = "preview:deepseek-v4-1-flash-1017 deepseek-ai/DeepSeek-V4.1-Flash-1017" ] || { echo "DS1017_ENV_NOT_DONE: the row is not the newer build's"; exit 1; }
+for SVC in api runner; do
+  F=$E/$SVC-$LABEL.env; D=$S/$SVC-$LABEL.env.before-ds1017; [ ! -e "$D" ] || D=$D-$TS
+  [ "$(grep -c "^$KT=" "$F")" = 1 ] || { echo "DS1017_ENV_NOT_DONE: $KT is not in $SVC-$LABEL.env exactly once"; exit 1; }
+  [ ! -e "$D" ] || { echo "DS1017_ENV_NOT_DONE: $D exists (run it again a second later)"; exit 1; }
+  cp -p "$F" "$D"
+  MODE=$(stat -c '%a %U:%G' "$F")
+  T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provider_ref == $row.provider_ref) then . else ([.[].provider_ref] | index("preview:deepseek-v4-1-flash")) as $i | if $i == null then . else .[0:$i + 1] + [$row] + .[$i + 1:] end end | select(([.[].provider_ref] | index($row.provider_ref)) as $j | $j != null and $j > 0 and .[$j - 1].provider_ref == "preview:deepseek-v4-1-flash")') || { echo "DS1017_ENV_NOT_DONE: $SVC-$LABEL.env holds no row for the older build, or the newer build's row is not right after it: ask"; exit 1; }
+  cp -p "$F" "$F.ds1017"
+  T="$T" awk -v kt="$KT" 'index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.ds1017"
+  diff <(grep -v "^$KT=" "$D") <(grep -v "^$KT=" "$F.ds1017") > /dev/null || { echo "DS1017_ENV_NOT_DONE: another line of $SVC-$LABEL.env would change ($F.ds1017 is only a draft)"; exit 1; }
+  [ "$(stat -c '%a %U:%G' "$F.ds1017")" = "$MODE" ] || { echo "DS1017_ENV_NOT_DONE: the draft's mode or owner differs ($F.ds1017)"; exit 1; }
+  mv "$F.ds1017" "$F"
+  echo "$SVC-$LABEL.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the newer build's right after the older one"
+done
+[ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS .)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS .)" ] || { echo "DS1017_ENV_NOT_DONE: the API's and the runner's addresses differ (the copies before: $S/*-$LABEL.env.before-ds1017)"; exit 1; }
+echo DS1017_ENV_DONE
+```
+
+What to expect: each of the two lines says `9 model addresses, the newer build's right after the older one`, then
+`DS1017_ENV_DONE`. A second run changes nothing in the files and keeps one more copy. Never put a kept copy back by
+hand: a copy taken before a later step's line would take that line out again.
+
+UILIST writes the website's build list (the value SB1b's `build-env` printed for `NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON`)
+into `ui-$LABEL.env`, which SB5 copied with the old release's list. Run it whenever SB1b printed that the list
+differs (SB1b then left `$S/ui-model-list-changed`); it changes that one line and nothing else, and checks the result by
+the same hash SB1b compares. It runs before SB10, whose launch plans start the website from this file.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# UILIST: the website's build list (NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON) in the new release's own ui file, as SB1b's build-env printed it. Only that line changes.
+K=NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON; U=$E/ui-$LABEL.env; BE=$S/build-env-all-models.json
+[ -s "$BE" ] || { echo "UILIST_NOT_DONE: $BE is missing (SB1b first)"; exit 1; }
+[ -f "$U" ] && [ "$(stat -c '%a %U' "$U")" = "640 root" ] || { echo "UILIST_NOT_DONE: $U is not root's 0640 file (SB5 first)"; exit 1; }
+[ ! -e "$ART/ui-launch.json" ] || { echo "UILIST_NOT_DONE: $ART/ui-launch.json exists: SB10 made the launch plans already (nothing changed): ask"; exit 1; }
+[ "$(grep -c "^$K=" "$U")" = 1 ] || { echo "UILIST_NOT_DONE: $K is not in $U exactly once: ask"; exit 1; }
+V=$(jq -r --arg k "$K" '.values[$k].value' "$BE"); H=$(jq -r --arg k "$K" '.values[$k].sha256' "$BE")
+[ "$(printf '%s' "$V" | sha256sum | cut -d' ' -f1)" = "$H" ] || { echo "UILIST_NOT_DONE: $BE does not read (its list and its hash disagree): ask"; exit 1; }
+if [ "$(sed -n "s/^$K=//p" "$U")" = "$V" ]; then
+  echo "ui-$LABEL.env: the build list is this release's already (nothing written)"
+else
+  [ ! -e "$S/ui-$LABEL.env.before-list" ] || { echo "UILIST_NOT_DONE: $S/ui-$LABEL.env.before-list exists: UILIST ran for this release before (look first)"; exit 1; }
+  cp -p "$U" "$S/ui-$LABEL.env.before-list"
+  cp -p "$U" "$U.new"
+  V="$V" awk -v k="$K" 'index($0, k "=") == 1 { print k "=" ENVIRON["V"]; next } { print }' "$S/ui-$LABEL.env.before-list" > "$U.new"
+  diff <(grep -v "^$K=" "$S/ui-$LABEL.env.before-list") <(grep -v "^$K=" "$U.new") > /dev/null && [ "$(stat -c '%a %U' "$U.new")" = "640 root" ] || { echo "UILIST_NOT_DONE: another line, the mode or the owner would change ($U.new is only a draft): ask"; exit 1; }
+  mv "$U.new" "$U"
+fi
+[ "$(sed -n "s/^$K=//p" "$U" | tr -d '\n' | sha256sum | cut -d' ' -f1)" = "$H" ] || { echo "UILIST_NOT_DONE: the line in $U is not the build list (the file before is $S/ui-$LABEL.env.before-list): ask"; exit 1; }
+lc release-env.mjs same --labels "$OLABEL,$LABEL" --slots "$OSLOT,$SLOT" || { echo "UILIST_NOT_DONE: a SAME check is BAD (above; the file before is $S/ui-$LABEL.env.before-list)"; exit 1; }
+echo "ui-$LABEL.env: the build list is this release's"
+echo UILIST_DONE
+```
+
+**What the owner reads at SB3.** The delta changes `previewLineUpPolicy` (the older build's id replaced by the newer
+one, nothing else), `configuredProviderSet` (the register lists the newer build's reference beside the older one), and,
+when the checker is DeepSeek, `evaluatorRoleRef` and `storyCheckerRoleRef` (the checker moves to the newer build). Those
+two are on A9's watch list, so its second line prints them after `STOP:`: on this upload that is the owner's decision,
+named in the yes, not a fault. Compare the rows with the practice's line `practising on this code's next version`.
+
+**Later: the older build out of the gate.** Once SB14 wrote the old release's receipt and SV5's query shows no open
+debate on a version that seats the older build, the DeepInfra GO without it (the gate README's step 2, the model taken
+out of `enabled_models`), on the owner's yes. Its row stays in the code and in the gate's table, for the records.
+
+**The way back.** WB2 makes the old release current again with its own settings version, which seats the older build;
+the gate still switches both on, so its debates run. A new version that seats the older build cannot be made any more;
+to undo the move after the old release retired, the next upload carries the change it needs.
 
 ## The step before Start, switched on in the upload
 
@@ -5644,16 +5891,30 @@ the next upload starts from.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# SB1b: A5 on the template layout: the public build values of the all-models list against ui-<OLABEL>.env, by hash only.
-[ ! -e "$S/build-env-all-models.json" ] || { echo "SB1B_NOT_DONE: an earlier build-env output exists"; exit 1; }
-rel build-env --models all-models --release-key "$KEY" > "$S/build-env-all-models.json"
+# SB1b: A5 on the template layout: the public build values of the all-models list, for the name the old release answers as, against ui-<OLABEL>.env, by hash only.
+[ ! -e "$S/build-env-all-models.json" ] && [ ! -e "$S/ui-model-list-changed" ] || { echo "SB1B_NOT_DONE: an earlier build-env output exists"; exit 1; }
+ORIGIN=$(sed -n 's/^PUBLIC_APP_URL=//p' "$E/ui-$OLABEL.env")
+[ -n "$ORIGIN" ] || { echo "SB1B_NOT_DONE: ui-$OLABEL.env names no PUBLIC_APP_URL"; exit 1; }
+rel build-env --models all-models --release-key "$KEY" --origin "$ORIGIN" > "$S/build-env-all-models.json"
 for K in NODE_ENV PUBLIC_APP_URL NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON TURNSTILE_SITE_KEY; do
   T=$(jq -r --arg k "$K" '.values[$k].sha256' "$S/build-env-all-models.json"); U=$(sed -n "s/^$K=//p" "$E/ui-$OLABEL.env" | tr -d '\n' | sha256sum | cut -d' ' -f1)
-  echo "$K tool ${T:0:16} ui-$OLABEL.env ${U:0:16}"; [ "$T" = "$U" ] || { echo "SB1B_NOT_DONE: $K differs from ui-$OLABEL.env"; exit 1; }
+  echo "$K tool ${T:0:16} ui-$OLABEL.env ${U:0:16}"
+  [ "$T" = "$U" ] && continue
+  # The build list alone may differ: this release's code names other models. UILIST then writes it into ui-<LABEL>.env after SB5.
+  [ "$K" = NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON ] || { echo "SB1B_NOT_DONE: $K differs from ui-$OLABEL.env"; exit 1; }
+  printf '%s\n' "$K" > "$S/ui-model-list-changed"
+  echo "$K: this release's build list differs from the old release's: UILIST writes it into ui-$LABEL.env after SB5"
 done
 [ "$(jq -r '.values.RELEASE_KEY.value' "$S/build-env-all-models.json")" = "$KEY" ] || { echo "SB1B_NOT_DONE: build-env did not print this release's key"; exit 1; }
 echo SB1B_DONE
 ```
+
+SB1b compares the values for the name the old release answers as (its `PUBLIC_APP_URL`, given to `build-env` as
+`--origin`): on dezbatere.ro its address and its Turnstile key, on the test name the test name's. Every value must be
+the same, except the build list (`NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON`) when this release's code names other models
+than the old release's (for example DeepSeek's newer build): SB1b then says so and leaves `$S/ui-model-list-changed`,
+and UILIST writes the new list into the new release's ui file right after SB5 ("A newer build of a seated model: the
+upload that brings it"). Without it the new website would not start.
 
 ### SB2. The practice (on the Mac; owner rule: before every upload)
 
@@ -5715,7 +5976,7 @@ step needs no "nothing running" guard.
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
 # SB3: the plan (billing-on inputs, the live checker) and the native operator's proposal, in the new release's own native-plan file.
-LINEUP=''                                                 # the first upload with the line-up row (T+1) only: "$ART/line-up.json"; else empty
+LINEUP=''                                                 # "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build), or on the first upload with the line-up row (T+1); else empty
 NEWNUM=''                                                 # the numbers this upload takes from hosted-billing-v1.json, on purpose: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits, one space between; empty = the live numbers stay
 LIMITS=''                                                 # only with billingPlans in NEWNUM: the plans whose limits change, up or down (read "What a change does to the people who already have a plan" below first), e.g. 'PLUS PRO'; else empty
 STARTSTEP=''                                              # yes: this upload switches the step before Start on (SHAPEON ran first); else empty
@@ -5773,9 +6034,11 @@ is the old release's own site version, the plan starts from the old release's ve
 activation of another version, from that version's kept plans (`/opt/debateai-v3-preview/artifacts/settings-v<version>/`,
 SV2 of "Changing debate settings without an upload"). The hosted inputs, the checker or the answer seats and role
 rotation are read from the same plans (a plan does not take them from its base), so the upload's site version keeps
-every activated debate setting. `LINEUP` stays empty, except once: the first
+every activated debate setting. `LINEUP` stays empty, except in two uploads: the first
 upload with the line-up row (T+1) sets it to the file its first step printed ("The first upload with this change
-(T+1)" in "Changing debate settings without an upload"); from then on the line-up row comes with the active version.
+(T+1)" in "Changing debate settings without an upload"), and an upload whose code no longer lets a seated model be
+seated (a newer build replaces it) sets it to the file LINEUP1017 wrote ("A newer build of a seated model: the upload
+that brings it"). Otherwise the line-up row comes with the active version.
 
 **The step before Start (`STARTSTEP`).** Empty on most uploads. On the upload that switches the step before Start on
 (the owner's choice), set it to `yes` after SHAPEON ("The step before Start, switched on in the upload") wrote
@@ -5949,8 +6212,9 @@ jq -r '["abuseLimits","admissionPolicy","billingPlans","costEnvelopePolicy"] as 
 ```
 
 Gate files: A10's check. A changed
-gate file follows spec §9's rule for gate rows: a change that only widens (adds a model, raises a bound) is deployed now,
-before SB4, as the gate README says; one that narrows waits until the old release has retired.
+gate file follows spec §9's rule for gate rows: a change that only widens (adds a model, raises a bound) is deployed
+before the practice (SB2), on every installed gate at once ("Every gate on this release's gate code", in "A newer build
+of a seated model: the upload that brings it"); one that narrows waits until the old release has retired.
 
 ### SB3b. SB3 once more (its plan, proposal and numbers record set aside)
 
@@ -6646,6 +6910,10 @@ NRC="$HOME/.config/debateai-preview.netrc"; echo "watching /login from $(date -u
 ```
 
 Any line it printed during the switch is an error a visitor saw: tell the owner.
+
+**On an open site** (no site password: MAIN-SITE.md 6b or 8.1b, after PWOFF2) the watcher needs no password and no
+netrc file, and nothing is typed: the same loop with the main name and without `--netrc-file`,
+`echo "watching /login from $(date -u +%H:%M:%S)"; while :; do c=$(curl -s -o /dev/null -m 15 -w '%{http_code}' https://dezbatere.ro/login || true); [ "$c" = 200 ] || echo "$(date -u +%H:%M:%S) $c"; sleep 0.5; done`.
 
 ```sh
 set -euo pipefail

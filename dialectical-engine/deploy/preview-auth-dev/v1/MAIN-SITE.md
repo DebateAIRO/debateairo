@@ -486,6 +486,14 @@ put it in place:
 `install -o root -g root -m 0644 <fixed file> /etc/debateai-v3-preview/auth-dev-v1/mail-plan.json.new && mv -f /etc/debateai-v3-preview/auth-dev-v1/mail-plan.json.new /etc/debateai-v3-preview/auth-dev-v1/mail-plan.json`.
 Never change `transportTimeoutMs`: it must stay 5000.
 
+**Once mail runs on plan v2 (part 4: MAIL_ALLOW, then MAIL_OPEN).** MAILPLAN checks the v1 plan on the test name only,
+so from MAIL_ALLOW on it prints `MAILPLAN_NOT_DONE` for a plan that is right. Do not run it then, before an upload or
+on its day (part 2, step 8, is for an upload while the plan is still v1). Plan v2 checks each mail against the
+release's own templates, so a release that adds a kind of mail (a sign-in code, a confirmation code, a new notice)
+needs no change to the plan or to its allow-list. What to read instead: the plan's `schema` and `recipients`
+(`jq -r '.schema, .recipients' /etc/debateai-v3-preview/auth-dev-v1/mail-plan.json`, as root; it prints no address),
+and, after the switch, OPENCHECK's two mail lines (6b.4).
+
 ### 1.6 The old test debates, and the staff screens
 
 Debates cannot be deleted: the database refuses to delete a debate's rows, by design. What strangers and friends can
@@ -2591,7 +2599,8 @@ the two staff name lines. With the lines naming the other name the API refuses t
   staff screens are on or off. A rename done with an earlier version of this document, after STAFFOFF, left them
   naming the test name; STAFFMAIN (5.7) moves them then. Either way STAFFMAIN is what puts the screens on under
   dezbatere.ro: never put the policy line back by hand there (`PREVIEW_STAFF_ORIGIN_MISMATCH`).
-- For SB1b and A5, compare the website's build values with
+- SB1b reads the name from the old release's own ui file and gives it to `build-env` as `--origin` by itself. For A5
+  (the old layout) compare the website's build values with
   `rel build-env --origin https://dezbatere.ro --models <stage> --release-key "$KEY"`. Without `--origin` the report
   holds the test name's values. The website build itself does not change: one build serves both names.
 - In the release guide's commands that name the host (curl, jq, `NO_PROXY`), write dezbatere.ro by hand instead of
@@ -2626,7 +2635,9 @@ the two staff name lines. With the lines naming the other name the API refuses t
   changes are in it. The list stays in the database and counts again, while 6b is open, once a release that carries
   it is the current one.
 - If you watch a later upload's switch from the Mac (the release guide's SB13 watcher), write `machine dezbatere.ro`
-  in `~/.config/debateai-preview.netrc` and `https://dezbatere.ro/login` in the watch line.
+  in `~/.config/debateai-preview.netrc` and `https://dezbatere.ro/login` in the watch line. With the site open (6b,
+  8.1b) no password is asked: use the release guide's open-site watch line, which needs no netrc file.
+- The mail plan is v2 from part 4 on: do not run MAILPLAN before a later upload (1.5 says why and what to read).
 - While payments are real, 7.12 adds two rules to every later upload. Once real payments were ever on, its LIVEAFTER
   rule holds before any rbD-B.
 
