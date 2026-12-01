@@ -140,8 +140,9 @@ export function NewPasskeyNotice({ sessionHint, client = contractClient }: Reado
           : <p className="t2" ref={message} tabIndex={-1}>{t(catalog, "chrome.newPasskey.switchedOff")}</p>}
         {error ? <p className="t2" role="alert">{error}</p> : null}
         {stage === "ask" ? <div className="row g8 wrap">
-          {trust === "now" ? <button type="button" className="btn sm" disabled={busy} onClick={trustNow}>{trustWords}</button>
-            : trust === "after_confirmation" ? <a className="btn sm" href={settingsHref}>{trustWords}</a> : null}
+          {/* Both answers are drawn alike: a highlighted "It was me" would invite a press from someone who did not add the passkey. */}
+          {trust === "now" ? <button type="button" className="btn out sm" disabled={busy} onClick={trustNow}>{trustWords}</button>
+            : trust === "after_confirmation" ? <a className="btn out sm" href={settingsHref}>{trustWords}</a> : null}
           {remove === "now" ? <button type="button" className="btn out sm" disabled={busy} onClick={removeNow}>{removeWords}</button>
             : remove === "after_confirmation" ? <a className="btn out sm" href={settingsHref}>{removeWords}</a> : null}
           {trust === "not_available" || remove === "not_available" ? <a className="btn out sm" href={settingsHref}>{t(catalog, "chrome.newPasskey.openSettings")}</a> : null}
