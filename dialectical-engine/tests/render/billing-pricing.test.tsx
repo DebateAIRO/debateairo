@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
-import { REGION_COUNTRIES } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES } from "@debateai/kernel";
 
 const mocks = vi.hoisted(() => ({
   locale: "en",
@@ -345,7 +345,8 @@ describe("P18 /pricing", () => {
     expect(empty.querySelector('input[type="hidden"][name="country"]')).toBeNull();
     const select = empty.querySelector("#pricing-country") as HTMLSelectElement;
     expect([select.name, select.required, select.value]).toEqual(["country", true, ""]);
-    expect(select.options).toHaveLength(REGION_COUNTRIES.length + 1);
+    expect(select.options).toHaveLength(SERVED_REGION_COUNTRIES.length + 1);
+    expect([...select.options].map((option) => option.value)).not.toContain("GB");
     expect([...select.options].find((option) => option.value === "RO")?.textContent).toBe("Romania");
     expect((empty.querySelector('[data-pricing-place] button[type="submit"]') as HTMLButtonElement).disabled).toBe(false);
   });

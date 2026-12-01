@@ -1,17 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import {
-  REGION_CONTINENTS,
-  REGION_COUNTRIES,
-  US_STATES,
-  regionContinentOf,
-  regionFlag,
-  regionCountryName,
-  regionCountriesOf,
-  type RegionContinent
-} from "@debateai/kernel";
+import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { SERVED_US_STATES, regionContinentOf, regionCountryName, regionFlag, type RegionContinent } from "@debateai/kernel";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { regionSearchEntries, searchRegionCountries } from "@/lib/regionSearch";
 import { I } from "@/components/ui/kit";
 
 export type RegionPick = Readonly<{ country: string | null; usState: string }>;
@@ -29,19 +21,6 @@ function continentName(catalog: MessageCatalog, continent: RegionContinent): str
   }
 }
 
-/** How many columns the country grid shows as laid out (two; one in a narrow container), read from the page. */
-function gridColumns(grid: HTMLElement | null): number {
-  if (grid === null || typeof getComputedStyle !== "function") return 2;
-  /* The resolved value is one length per column ("130px 130px"); a declared one may hold functions ("minmax(0, 1fr)"). */
-  const tracks = getComputedStyle(grid).gridTemplateColumns.replace(/\([^()]*\)/g, "").trim();
-  return tracks === "" || tracks === "none" ? 2 : tracks.split(/\s+/).length;
-}
-
-/** A name compared without case or accents, for typing a letter to jump to a country. */
-function plain(text: string, locale: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase(locale);
-}
-
 export function RegionField({
   catalog, locale, value, onChange, disabled, errorId, idPrefix = "signup-region", label, placeholder, askUsState = true
 }: Readonly<{
@@ -54,7 +33,7 @@ export function RegionField({
   errorId?: string;
   /** The ids' prefix, so a page other than sign-up (the pricing page) can hold its own picker. */
   idPrefix?: string;
-  /** The visible label and the empty trigger's text; sign-up's "Region" and "Select your region" by default. */
+  /** The visible label and the empty trigger's text; sign-up's "Country" and "Select your country" by default. */
   label?: string;
   placeholder?: string;
   /** Sign-up asks a US resident's state; the pricing page asks the postal code instead, as the checkout does. */
@@ -62,18 +41,27 @@ export function RegionField({
 }>): JSX.Element {
   const triggerId = `${idPrefix}-trigger`;
   const popoverId = `${idPrefix}-popover`;
+  const searchId = `${idPrefix}-search`;
+  const listId = `${idPrefix}-list`;
   const valueId = `${idPrefix}-value`;
   const stateId = `${idPrefix}-state`;
+  const optionId = (code: string) => `${idPrefix}-option-${code}`;
   const [open, setOpen] = useState(false);
-  const [continent, setContinent] = useState<RegionContinent | null>(null);
+  const [query, setQuery] = useState("");
+  /* The option the arrows last moved to; null follows the list (the picked country, else the first match). */
+  const [activeCode, setActiveCode] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const backRef = useRef<HTMLButtonElement | null>(null);
-  const firstContinentRef = useRef<HTMLButtonElement | null>(null);
-  /* Keyboard audit round 4: the country grid is one Tab stop, moved with the arrow keys (roving tabindex). */
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const [stopCode, setStopCode] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const pickedContinent = value.country === null ? null : regionContinentOf(value.country);
+
+  const entries = useMemo(() => regionSearchEntries(locale), [locale]);
+  const names = useMemo(() => new Map(entries.map(({ code, name }) => [code, name])), [entries]);
+  const matches = useMemo(() => searchRegionCountries(query, entries, locale), [query, entries, locale]);
+  const active = activeCode !== null && matches.includes(activeCode) ? activeCode
+    : query.trim() === "" && value.country !== null && matches.includes(value.country) ? value.country
+    : matches[0] ?? null;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -98,30 +86,32 @@ export function RegionField({
     if (disabled) setOpen(false);
   }, [disabled]);
 
+  /* Opening puts the caret in the search, so a person types the country straight away. */
+  useEffect(() => {
+    if (open) searchRef.current?.focus();
+  }, [open]);
+
+  /* The active option stays in view while the arrows move through a long list. */
+  useEffect(() => {
+    if (!open || active === null) return;
+    const option = listRef.current?.querySelector<HTMLElement>(`.regionCountry[data-code="${active}"]`);
+    if (typeof option?.scrollIntoView === "function") option.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
+
+  function openWith(seed: string): void {
+    if (disabled) return;
+    setQuery(seed);
+    setActiveCode(null);
+    setOpen(true);
+  }
+
   function toggle(): void {
     if (disabled) return;
     if (open) {
       setOpen(false);
       return;
     }
-    setContinent(pickedContinent);
-    setStopCode(null);
-    setOpen(true);
-  }
-
-  function showCountries(next: RegionContinent): void {
-    if (disabled) return;
-    setContinent(next);
-    setStopCode(null);
-    queueMicrotask(() => backRef.current?.focus());
-  }
-
-  function showContinents(): void {
-    if (disabled) return;
-    /* Back lands on the continent just left, not the first one (keyboard audit 2026-11-12). */
-    const left = continent;
-    setContinent(null);
-    queueMicrotask(() => (wrapperRef.current?.querySelector<HTMLButtonElement>(`.regionContinent[data-continent="${left}"]`) ?? firstContinentRef.current)?.focus());
+    openWith("");
   }
 
   function pickCountry(code: string): void {
@@ -131,50 +121,47 @@ export function RegionField({
     queueMicrotask(() => triggerRef.current?.focus());
   }
 
-  const countries = continent === null ? [] : regionCountriesOf(continent, locale).map(({ code }) => code);
-  /* The stop: where the arrows last left it, else the chosen country, else the first. */
-  const stop = stopCode !== null && countries.includes(stopCode) ? stopCode
-    : value.country !== null && countries.includes(value.country) ? value.country : countries[0] ?? null;
+  /* On the closed trigger a letter opens the list already searching for it; the arrows open it too. */
+  function onTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>): void {
+    if (open || disabled || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openWith("");
+    } else if (event.key.length === 1 && event.key.trim() !== "") {
+      event.preventDefault();
+      openWith(event.key);
+    }
+  }
 
-  function onCountryKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, code: string): void {
+  function onSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const at = countries.indexOf(code);
-    const rtl = event.currentTarget.closest("[dir]")?.getAttribute("dir") === "rtl";
-    const columns = gridColumns(gridRef.current);
+    const at = active === null ? -1 : matches.indexOf(active);
     let next: number | null = null;
     switch (event.key) {
-      case "ArrowRight": next = at + (rtl ? -1 : 1); break;
-      case "ArrowLeft": next = at + (rtl ? 1 : -1); break;
-      case "ArrowDown": next = at + columns; break;
-      case "ArrowUp": next = at - columns; break;
-      case "Home": next = 0; break;
-      case "End": next = countries.length - 1; break;
-      default: {
-        /* A letter jumps to the next country whose name starts with it (Space still picks). */
-        if (event.key.length !== 1 || event.key.trim() === "") return;
-        const letter = plain(event.key, locale);
-        const order = [...countries.slice(at + 1), ...countries.slice(0, at + 1)];
-        const found = order.find((candidate) => plain(regionCountryName(candidate, locale), locale).startsWith(letter));
-        if (found === undefined) return;
-        next = countries.indexOf(found);
-      }
+      case "ArrowDown": next = Math.min(at + 1, matches.length - 1); break;
+      case "ArrowUp": next = Math.max(at - 1, 0); break;
+      case "PageDown": next = Math.min(at + 8, matches.length - 1); break;
+      case "PageUp": next = Math.max(at - 8, 0); break;
+      case "Enter":
+        /* Enter picks the active country and never submits the form around the picker. */
+        event.preventDefault();
+        if (active !== null) pickCountry(active);
+        return;
+      default: return;
     }
     event.preventDefault();
-    if (next < 0 || next >= countries.length) return;
-    const target = countries[next]!;
-    setStopCode(target);
-    gridRef.current?.querySelector<HTMLButtonElement>(`.regionCountry[data-code="${target}"]`)?.focus();
+    if (next >= 0 && matches[next] !== undefined) setActiveCode(matches[next]!);
   }
 
   /* The design's select (30-auth.js region): the label, then a button drawn as a select with the flag, the country and
-     its continent, and the chevron. Its two-level list opens under it as the design's popover (.pop). */
+     its continent, and the chevron. It opens the design's popover (.pop): a search the caret starts in, then one list
+     of every country, narrowed as the person types (a combobox: the caret stays in the search, the arrows move the
+     active country, Enter picks it). */
   return (
     <div className="field authField regionField" ref={wrapperRef} onKeyDown={(event) => {
       if (!open || event.key !== "Tab") return;
-      const last = wrapperRef.current?.querySelector(".regionContinent:last-of-type, .regionCountry:last-of-type");
-      /* The country grid is one stop, so Tab from any country leaves the popover. */
-      const fromCountry = event.target instanceof Element && event.target.classList.contains("regionCountry");
-      if ((!event.shiftKey && (event.target === last || fromCountry)) || (event.shiftKey && event.target === triggerRef.current)) setOpen(false);
+      /* The search is the popover's one stop, so Tab or Shift+Tab from it leaves and closes the list. */
+      if (event.target === searchRef.current || (event.shiftKey && event.target === triggerRef.current)) setOpen(false);
     }}>
       <label className="label" htmlFor={triggerId}>{label ?? t(catalog, "auth.region.label")}</label>
       <span className="selWrap regionPicker">
@@ -185,11 +172,12 @@ export function RegionField({
         ref={triggerRef}
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
-        // The label names the button "Region"; the chosen country (or the placeholder) and any error
+        // The label names the button "Country"; the chosen country (or the placeholder) and any error
         // are its description, so a screen reader says what is picked.
         aria-describedby={errorId ? `${valueId} ${errorId}` : valueId}
         disabled={disabled}
         onClick={toggle}
+        onKeyDown={onTriggerKeyDown}
       >
         {value.country === null ? null : <span className="au-flagE regionFlag" aria-hidden="true">{regionFlag(value.country)}</span>}
         <span className={value.country === null ? "t2 regionName" : "regionName"} id={valueId}>{value.country === null ? placeholder ?? t(catalog, "auth.region.placeholder") : regionCountryName(value.country, locale)}</span>
@@ -198,45 +186,47 @@ export function RegionField({
       <I.chev />
       {open ? (
         <div className="pop au-regionPop regionPopover" id={popoverId}>
-          {continent === null ? (
-            <>
-              <div className="sm mut au-regionHead regionHeader">{t(catalog, "auth.region.continentHeader")}</div>
-              {REGION_CONTINENTS.map((row, index) => (
-                <button
-                  type="button"
-                  className="regionContinent"
-                  data-continent={row}
-                  key={row}
-                  disabled={disabled}
-                  ref={index === 0 ? firstContinentRef : undefined}
-                  onClick={() => showCountries(row)}
-                >
-                  <span className="grow regionContinentName">{continentName(catalog, row)}</span>
-                  <span className="sm mut num regionCount">{String(REGION_COUNTRIES.filter((country) => country.continent === row).length)}</span>
-                  <I.right className="ic au-regionGo" />
-                </button>
-              ))}
-            </>
-          ) : (
-            <>
-              <div className="au-regionTop regionTop">
-                <button type="button" className="au-regionBack regionBack" ref={backRef} disabled={disabled} onClick={showContinents}><I.left className="ic" />{t(catalog, "auth.region.back").replace(/^‹\s*/u, "")}</button>
-                <span className="b au-regionTitle regionContinentTitle" id={`${popoverId}-continent`}>{continentName(catalog, continent)}</span>
-              </div>
-              {/* Round 4 review: one Tab stop moved with the arrow keys, so a list a screen reader names and counts ("1 of 35"). */}
-              <div className="au-regionGrid regionGrid" ref={gridRef} role="listbox" aria-labelledby={`${popoverId}-continent`}>
-                {countries.map((code) => (
-                  <button type="button" role="option" aria-selected={code === value.country} className="regionCountry" data-code={code} data-picked={String(code === value.country)} key={code} disabled={disabled}
-                    tabIndex={code === stop ? 0 : -1} onFocus={() => setStopCode(code)} onKeyDown={(event) => onCountryKeyDown(event, code)} onClick={() => pickCountry(code)}>
-                    <span className="au-flagE regionCellFlag" aria-hidden="true">{regionFlag(code)}</span>
-                    <span className="sm mut num regionCellCode">{code}</span>
-                    <span className="grow regionCellName">{regionCountryName(code, locale)}</span>
-                    <span className="au-regionTick regionDiamond" aria-hidden="true">{code === value.country ? <I.tick className="ic" /> : null}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+          <div className="au-regionSearch regionSearch">
+            <I.search className="ic au-regionSearchIcon" />
+            <input
+              ref={searchRef}
+              id={searchId}
+              type="text"
+              className="input au-regionQuery regionQuery"
+              role="combobox"
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-controls={listId}
+              aria-activedescendant={active === null ? undefined : optionId(active)}
+              aria-label={t(catalog, "auth.region.searchLabel")}
+              placeholder={t(catalog, "auth.region.searchPlaceholder")}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
+              value={query}
+              disabled={disabled}
+              onChange={(event) => { setQuery(event.target.value); setActiveCode(null); }}
+              onKeyDown={onSearchKeyDown}
+            />
+          </div>
+          {matches.length === 0
+            ? <p className="sm mut au-regionEmpty regionEmpty" role="status">{t(catalog, "auth.region.noMatch")}</p>
+            : null}
+          <div className="au-regionList regionList" id={listId} ref={listRef} role="listbox" aria-label={label ?? t(catalog, "auth.region.label")} hidden={matches.length === 0}>
+            {matches.map((code) => (
+              <button type="button" role="option" aria-selected={code === value.country} className="regionCountry" id={optionId(code)} data-code={code}
+                data-active={String(code === active)} data-picked={String(code === value.country)} key={code} disabled={disabled} tabIndex={-1}
+                /* A press keeps the caret in the search, so the list never closes under the pointer. */
+                onMouseDown={(event) => event.preventDefault()} onClick={() => pickCountry(code)}>
+                <span className="au-flagE regionCellFlag" aria-hidden="true">{regionFlag(code)}</span>
+                <span className="grow regionCellName">{names.get(code) ?? code}</span>
+                <span className="sm mut num regionCellCode">{code}</span>
+                <span className="au-regionTick regionDiamond" aria-hidden="true">{code === value.country ? <I.tick className="ic" /> : null}</span>
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
       </span>
@@ -246,7 +236,7 @@ export function RegionField({
           <span className="selWrap">
             <select id={stateId} name="us-state" className="select regionStateSelect" data-state={value.usState === "" ? "bad" : "ok"} value={value.usState} disabled={disabled} onChange={(event) => onChange({ country: "US", usState: event.target.value })}>
               <option value="">{t(catalog, "auth.region.statePlaceholder")}</option>
-              {US_STATES.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}
+              {SERVED_US_STATES.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}
             </select>
             <I.chev />
           </span>

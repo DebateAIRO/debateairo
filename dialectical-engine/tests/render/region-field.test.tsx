@@ -3,7 +3,7 @@ vi.mock("@/components/auth/TurnstileChallenge", async()=>{const {useEffect}=awai
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REGION_CONTINENTS, US_STATE_CODES, US_STATES, regionFlag } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES, SERVED_US_STATES, regionFlag } from "@debateai/kernel";
 import { ContractHttpError } from "@debateai/contract";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
@@ -73,10 +73,17 @@ async function fillFlow(): Promise<void> {
 async function submitFlow(): Promise<void> {
   await act(async () => { query<HTMLFormElement>('form[data-form="signup"]').dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 }
-async function pick(continent: string, code: string): Promise<void> {
+async function pick(code: string): Promise<void> {
   await click("#signup-region-trigger");
-  await click(`.regionContinent[data-continent="${continent}"]`);
   await click(`.regionCountry[data-code="${code}"]`);
+}
+/** Types into the open picker's search as a person would (React reads the native value setter and an input event). */
+async function typeSearch(text: string): Promise<void> {
+  const input = query<HTMLInputElement>("#signup-region-search");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 beforeEach(() => {
@@ -105,48 +112,67 @@ describe("RegionField artboard states", () => {
   });
   it("E2 renders a labelled empty trigger without picked-only content", async () => {
     await mountRegion();
-    expect(query<HTMLLabelElement>('label[for="signup-region-trigger"]').textContent).toBe("Region");
+    expect(query<HTMLLabelElement>('label[for="signup-region-trigger"]').textContent).toBe("Country");
     const trigger = query<HTMLButtonElement>("#signup-region-trigger");
     expect(trigger.type).toBe("button");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(trigger.textContent).toContain("Select your region");
+    expect(trigger.textContent).toContain("Select your country");
     // 2026-11-28 redesign: the design draws the chevron as its icon beside the trigger (.selWrap), not a ▾ glyph.
     expect(trigger.closest(".selWrap")?.querySelector(":scope > svg")).not.toBeNull();
     for (const selector of [".regionFlag", ".regionPath", ".regionPopover", "#signup-region-state"]) expect(host.querySelector(selector)).toBeNull();
   });
 
-  it("E3 opens the seven continent rows in design order with their counts", async () => {
+  it("E3 opens a search the caret starts in, over one list of every country", async () => {
     await mountRegion();
+    query<HTMLButtonElement>("#signup-region-trigger").focus();
     await click("#signup-region-trigger");
     expect(query("#signup-region-trigger").getAttribute("aria-expanded")).toBe("true");
     expect(query("#signup-region-trigger").getAttribute("aria-controls")).toBe("signup-region-popover");
-    expect(query(".regionHeader").textContent).toBe("CONTINENT");
-    expect(all<HTMLElement>(".regionContinent .regionContinentName").map((row) => row.textContent)).toEqual([...REGION_CONTINENTS]);
-    expect(all<HTMLElement>(".regionContinent .regionCount").map((row) => row.textContent)).toEqual(["12", "12", "35", "10", "5", "7", "3"]);
-    // 2026-11-28 redesign: each row ends with the design's arrow icon instead of a › glyph.
-    expect(all<HTMLElement>(".regionContinent").every((row) => row.lastElementChild?.matches("svg.au-regionGo"))).toBe(true);
+    const search = query<HTMLInputElement>("#signup-region-search");
+    expect(document.activeElement).toBe(search);
+    expect(search.getAttribute("role")).toBe("combobox");
+    expect(search.getAttribute("aria-controls")).toBe("signup-region-list");
+    expect(search.getAttribute("aria-label")).toBe("Search countries");
+    expect(search.placeholder).toBe("Type a country");
+    // No continents any more: one list of the countries we serve, alphabetical.
+    expect(host.querySelector(".regionContinent")).toBeNull();
+    const cells = all<HTMLElement>(".regionCountry");
+    expect(cells).toHaveLength(SERVED_REGION_COUNTRIES.length);
+    const names = cells.map((cell) => cell.querySelector(".regionCellName")!.textContent!);
+    expect(names).toEqual([...names].sort(new Intl.Collator("en").compare));
+    for (const cell of cells) expect(cell.querySelector(".regionCellFlag")?.textContent).toBe(regionFlag(cell.dataset.code!));
+    // Countries we do not serve are not offered.
+    for (const code of ["GB", "CH", "LI", "UA", "RS", "BR", "TW"]) expect(host.querySelector(`.regionCountry[data-code="${code}"]`)).toBeNull();
   });
 
-  it("E4 shows the English Europe grid and returns to continents", async () => {
+  it("E4 narrows the list as the person types, by name, code, English alias or a word inside the name", async () => {
     await mountRegion();
     await click("#signup-region-trigger");
-    await click('.regionContinent[data-continent="Europe"]');
-    // 2026-11-28 redesign: the back arrow is the design's icon; the catalogue's ‹ is left off the words.
-    expect(query(".regionBack").textContent).toBe("Continents");
-    expect(query(".regionBack").firstElementChild?.tagName.toLowerCase()).toBe("svg");
-    expect(query(".regionContinentTitle").textContent).toBe("Europe");
-    const cells = all<HTMLElement>(".regionCountry");
-    expect(cells).toHaveLength(35);
-    expect([cells[0]?.dataset.code, cells[0]?.querySelector(".regionCellName")?.textContent]).toEqual(["AT", "Austria"]);
-    expect([cells.at(-1)?.dataset.code, cells.at(-1)?.querySelector(".regionCellName")?.textContent]).toEqual(["GB", "United Kingdom"]);
-    for (const cell of cells) expect(cell.querySelector(".regionCellFlag")?.textContent).toBe(regionFlag(cell.dataset.code!));
-    await click(".regionBack");
-    expect(all(".regionContinent")).toHaveLength(7);
+    const codes = () => all<HTMLElement>(".regionCountry").map((cell) => cell.dataset.code);
+    await typeSearch("rom");
+    expect(codes()).toEqual(["RO"]);
+    await typeSearch("ROMÂ");
+    expect(codes(), "case and accents never matter").toEqual(["RO"]);
+    await typeSearch("usa");
+    expect(codes()[0], "a common English name").toBe("US");
+    await typeSearch("uk");
+    expect(codes(), "a country we do not serve is never found").not.toContain("GB");
+    await typeSearch("de");
+    expect(codes()[0], "the whole code first").toBe("DE");
+    await typeSearch("zeal");
+    expect(codes(), "a word inside the name").toEqual(["NZ"]);
+    await typeSearch("zzzz");
+    expect(codes()).toEqual([]);
+    expect(query(".regionEmpty").textContent).toBe("No country matches that.");
+    expect(query<HTMLElement>(".regionList").hidden).toBe(true);
+    await typeSearch("");
+    expect(codes()).toHaveLength(SERVED_REGION_COUNTRIES.length);
+    expect(host.querySelector(".regionEmpty")).toBeNull();
   });
 
   it("E5 shows a picked Romanian flag, name and continent path", async () => {
     await mountRegion();
-    await pick("Europe", "RO");
+    await pick("RO");
     expect(query("#signup-region-trigger").getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelector(".regionPopover")).toBeNull();
     expect(query(".regionFlag").textContent).toBe("🇷🇴");
@@ -159,23 +185,25 @@ describe("RegionField artboard states", () => {
     await mountRegion();
     const description = (): string =>
       (query("#signup-region-trigger").getAttribute("aria-describedby") ?? "").split(" ").map((id) => host.querySelector(`#${id}`)?.textContent ?? "").join(" ");
-    expect(description()).toBe("Select your region");
-    await pick("Europe", "RO");
+    expect(description()).toBe("Select your country");
+    await pick("RO");
     expect(description()).toBe("Romania");
   });
 
-  it("E6 reopens the picked continent and marks only that cell", async () => {
+  it("E6 reopens with an empty search, the picked country active and the only one marked", async () => {
     await mountRegion();
-    await pick("Europe", "RO");
+    await pick("RO");
     await click("#signup-region-trigger");
-    expect(host.querySelector(".regionHeader")).toBeNull();
+    expect(query<HTMLInputElement>("#signup-region-search").value).toBe("");
     expect(query('.regionCountry[data-code="RO"]').getAttribute("data-picked")).toBe("true");
-    expect(all<HTMLElement>('.regionCountry[data-picked="false"]')).toHaveLength(34);
+    expect(query('.regionCountry[data-code="RO"]').getAttribute("aria-selected")).toBe("true");
+    expect(all<HTMLElement>('.regionCountry[data-picked="false"]')).toHaveLength(SERVED_REGION_COUNTRIES.length - 1);
+    expect(query("#signup-region-search").getAttribute("aria-activedescendant")).toBe("signup-region-option-RO");
   });
 
   it("E7 closes by trigger, Escape and outside press while keeping the pick", async () => {
     await mountRegion();
-    await pick("Europe", "RO");
+    await pick("RO");
     await click("#signup-region-trigger");
     await click("#signup-region-trigger");
     expect(host.querySelector(".regionPopover")).toBeNull();
@@ -191,16 +219,14 @@ describe("RegionField artboard states", () => {
     expect(query(".regionName").textContent).toBe("Romania");
   });
 
-  it("P4 keeps the picked path while browsing a different continent", async () => {
+  it("P4 keeps the picked country while a search is typed and then abandoned", async () => {
     await mountRegion();
-    await pick("Europe", "RO");
+    await pick("RO");
     await click("#signup-region-trigger");
-    await click(".regionBack");
-    await click('.regionContinent[data-continent="Asia"]');
+    await typeSearch("ger");
     await click("#signup-region-trigger");
+    expect(query(".regionName").textContent).toBe("Romania");
     expect(query(".regionPath").textContent).toBe("Europe, RO");
-    await click("#signup-region-trigger");
-    expect(query(".regionContinentTitle").textContent).toBe("Europe");
   });
 
   it("P6 closes on Escape even when focus has left a pointer-opened popover", async () => {
@@ -211,138 +237,56 @@ describe("RegionField artboard states", () => {
     expect(host.querySelector(".regionPopover")).toBeNull();
   });
 
-  it("P16 closes when Tab exits the final continent row", async () => {
-    await mountRegion();
-    await click("#signup-region-trigger");
-    await key('.regionContinent[data-continent="Oceania"]', "Tab");
-    expect(host.querySelector(".regionPopover")).toBeNull();
-  });
-
-  it("Q1 keeps the list open when an inside header or padding press moves focus to body", async () => {
+  it("Q1 keeps the list open when an inside press on the padding or the list moves focus to body", async () => {
     await mountRegion();
     query<HTMLButtonElement>("#signup-region-trigger").focus();
     await click("#signup-region-trigger");
-    await insidePress(".regionHeader");
-    expect(host.querySelector(".regionPopover"), "inside header press").not.toBeNull();
-    query<HTMLButtonElement>("#signup-region-trigger").focus();
     await insidePress(".regionPopover");
     expect(host.querySelector(".regionPopover"), "inside padding press").not.toBeNull();
+    await insidePress(".regionList");
+    expect(host.querySelector(".regionPopover"), "inside list press").not.toBeNull();
   });
 
-  it("Q2 keeps the grid open when an inside title or gap press moves focus to body", async () => {
+  it("Q3 the search is the popover's one Tab stop: Tab or Shift+Tab from it closes the list", async () => {
     await mountRegion();
     await click("#signup-region-trigger");
-    await click('.regionContinent[data-continent="Europe"]');
-    expect(document.activeElement).toBe(query(".regionBack"));
-    await insidePress(".regionContinentTitle");
-    expect(host.querySelector(".regionPopover"), "inside title press").not.toBeNull();
-    query<HTMLButtonElement>(".regionBack").focus();
-    await insidePress(".regionGrid");
-    expect(host.querySelector(".regionPopover"), "inside grid gap press").not.toBeNull();
-  });
-
-  // Round 4 (D4): the country grid is one Tab stop, so Tab from any country leaves the popover (it was: only the last
-  // cell, when every country was a stop); Shift+Tab from a country goes back to Back and keeps it open.
-  it("Q3 closes on Tab from the grid (one stop), but stays open on Shift+Tab from it", async () => {
-    await mountRegion();
+    expect(all<HTMLButtonElement>(".regionCountry").every((cell) => cell.tabIndex === -1)).toBe(true);
+    await key("#signup-region-search", "Tab");
+    expect(host.querySelector(".regionPopover")).toBeNull();
     await click("#signup-region-trigger");
-    await click('.regionContinent[data-continent="Europe"]');
-    const cells = all<HTMLButtonElement>(".regionCountry");
-    await act(async () => cells.at(-2)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
-    expect(host.querySelector(".regionPopover")).not.toBeNull();
-    await key(`.regionCountry[data-code="${cells.at(-2)!.dataset.code}"]`, "Tab");
+    await act(async () => query("#signup-region-search").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
     expect(host.querySelector(".regionPopover")).toBeNull();
   });
 
-  it("Q4 closes on Shift+Tab from the trigger, but stays open from the first row", async () => {
+  it("Q4 closes on Shift+Tab from the trigger", async () => {
     await mountRegion();
     await click("#signup-region-trigger");
-    const shiftTab = async (selector: string) => act(async () => query<HTMLElement>(selector).dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })
-    ));
-    await shiftTab('.regionContinent[data-continent="Africa"]');
-    expect(host.querySelector(".regionPopover")).not.toBeNull();
-    await shiftTab("#signup-region-trigger");
+    await act(async () => query("#signup-region-trigger").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
     expect(host.querySelector(".regionPopover")).toBeNull();
   });
 
-  /* What a browser does with a key on a focused native button (jsdom does not): Enter clicks on keydown, Space
-     clicks on keyup — and Firefox/Safari send that keyup click to whatever holds focus by then. Unless the page
-     cancelled the keydown, which is what the old per-button key handler did before running the action itself. */
-  async function nativeKey(selector: string, value: "Enter" | " "): Promise<void> {
-    const target = query<HTMLElement>(selector);
-    target.focus();
-    let allowed = true;
-    await act(async () => { allowed = target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true })); });
-    if (value === "Enter") {
-      if (allowed) await act(async () => target.click());
-      return;
-    }
-    await act(async () => { await Promise.resolve(); });
-    const keyupTarget = document.activeElement as HTMLElement;
-    await act(async () => keyupTarget.dispatchEvent(new KeyboardEvent("keyup", { key: value, bubbles: true, cancelable: true })));
-    await act(async () => keyupTarget.click());
-  }
-
-  it("E8 activates focusable rows and back controls with Enter and Space (native button activation)", async () => {
+  it("E8 a country is a button: a pointer press keeps the caret in the search, a click picks it", async () => {
     await mountRegion();
     await click("#signup-region-trigger");
-    const continent = query<HTMLButtonElement>('.regionContinent[data-continent="Europe"]');
-    expect(continent.type).toBe("button");
-    expect(isLocked(continent)).toBe(false);
-    expect(continent.tabIndex).not.toBe(-1);
-    await nativeKey('.regionContinent[data-continent="Europe"]', "Enter");
-    expect(document.activeElement).toBe(query(".regionBack"));
     const country = query<HTMLButtonElement>('.regionCountry[data-code="RO"]');
     expect(country.type).toBe("button");
     expect(isLocked(country)).toBe(false);
-    // Round 4 (D4): the grid is one Tab stop (roving tabindex); the country that has focus holds it.
-    await act(async () => country.focus());
-    expect(country.tabIndex).toBe(0);
-    await nativeKey('.regionCountry[data-code="RO"]', " ");
+    let allowed = true;
+    await act(async () => { allowed = country.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); });
+    expect(allowed, "the press does not take focus from the search").toBe(false);
+    await act(async () => country.click());
     expect(query(".regionName").textContent).toBe("Romania");
     expect(document.activeElement).toBe(query("#signup-region-trigger"));
-    await click("#signup-region-trigger");
-    const back = query<HTMLButtonElement>(".regionBack");
-    expect(back.type).toBe("button");
-    expect(isLocked(back)).toBe(false);
-    expect(back.tabIndex).not.toBe(-1);
-    await nativeKey(".regionBack", "Enter");
-    expect(document.activeElement).toBe(query('.regionContinent[data-continent="Europe"]'));
   });
 
-  // Keyboard audit 2026-11-12 (AUTH-19): Space acts once. The keyup click must not reopen the list on the trigger
-  // that took focus, nor flip back to the continents from the Back button that took focus.
-  it("E8b Space on a continent or a country acts once", async () => {
+  it("E9 gates the served US states (not Tennessee or Mississippi), clears after leaving the US and retains on re-pick", async () => {
     await mountRegion();
-    await click("#signup-region-trigger");
-    await nativeKey('.regionContinent[data-continent="Oceania"]', " ");
-    expect(query(".regionContinentTitle").textContent).toBe("Oceania");
-    expect(document.activeElement).toBe(query(".regionBack"));
-    await nativeKey('.regionCountry[data-code="AU"]', " ");
-    expect(query(".regionName").textContent).toBe("Australia");
-    expect(host.querySelector(".regionPopover")).toBeNull();
-    expect(document.activeElement).toBe(query("#signup-region-trigger"));
-  });
-
-  // Keyboard audit 2026-11-12 (AUTH-18): Back lands on the continent the person just left.
-  it("E8c Back focuses the continent that was open", async () => {
-    await mountRegion();
-    await click("#signup-region-trigger");
-    for (const continent of ["Oceania", "Asia"]) {
-      await click(`.regionContinent[data-continent="${continent}"]`);
-      await click(".regionBack");
-      expect(document.activeElement).toBe(query(`.regionContinent[data-continent="${continent}"]`));
-    }
-  });
-
-  it("E9 gates the 51 US states, clears after leaving the US and retains on re-pick", async () => {
-    await mountRegion();
-    await pick("North America", "US");
+    await pick("US");
     expect(query<HTMLLabelElement>('label[for="signup-region-state"]').textContent).toBe("State");
     const select = query<HTMLSelectElement>("#signup-region-state");
-    expect(Array.from(select.options, (option) => option.value)).toEqual(["", ...US_STATE_CODES]);
-    expect(Array.from(select.options, (option) => option.textContent)).toEqual(["Select a state", ...US_STATES.map((state) => state.name)]);
+    expect(Array.from(select.options, (option) => option.value)).toEqual(["", ...SERVED_US_STATES.map((state) => state.code)]);
+    for (const closed of ["TN", "MS"]) expect(Array.from(select.options, (option) => option.value)).not.toContain(closed);
+    expect(Array.from(select.options, (option) => option.textContent)).toEqual(["Select a state", ...SERVED_US_STATES.map((state) => state.name)]);
     expect(select.dataset.state).toBe("bad");
     // 2026-11-28 redesign: the design marks the line with its icon, so the catalogue's ✗ and ✓ are left off the words.
     expect(query('.authValidity[data-state="bad"]').textContent).toBe("Select your state.");
@@ -350,36 +294,31 @@ describe("RegionField artboard states", () => {
     await act(async () => { select.value = "CA"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(query<HTMLSelectElement>("#signup-region-state").dataset.state).toBe("ok");
     expect(query('.authValidity[data-state="ok"]').textContent).toBe("Region complete");
-    await click("#signup-region-trigger");
-    await click(".regionBack");
-    await click('.regionContinent[data-continent="Europe"]');
-    await click('.regionCountry[data-code="RO"]');
+    await pick("RO");
     expect(host.querySelector("#signup-region-state")).toBeNull();
-    await click("#signup-region-trigger");
-    await click(".regionBack");
-    await click('.regionContinent[data-continent="North America"]');
-    await click('.regionCountry[data-code="US"]');
+    await pick("US");
     expect(query<HTMLSelectElement>("#signup-region-state").value).toBe("");
     const again = query<HTMLSelectElement>("#signup-region-state");
     await act(async () => { again.value = "TX"; again.dispatchEvent(new Event("change", { bubbles: true })); });
-    await click("#signup-region-trigger");
-    await click('.regionCountry[data-code="US"]');
+    await pick("US");
     expect(query<HTMLSelectElement>("#signup-region-state").value).toBe("TX");
   });
 
-  it("E10 localizes Romanian continent and country names while state names stay English", async () => {
+  it("E10 localizes and searches Romanian country names, finds the English name too, while state names stay English", async () => {
     await mountRegion("ro");
     await click("#signup-region-trigger");
-    expect(all(".regionContinentName").map((row) => row.textContent)).toEqual(REGION_CONTINENTS.map((continent) => romanian[`auth.region.continent.${continent === "Middle East" ? "middleEast" : continent === "North America" ? "northAmerica" : continent === "South America" ? "southAmerica" : continent.toLowerCase()}` as keyof typeof romanian]));
-    await click('.regionContinent[data-continent="Europe"]');
+    expect(query<HTMLInputElement>("#signup-region-search").placeholder).toBe(romanian["auth.region.searchPlaceholder"]);
     const names = all(".regionCellName").map((row) => row.textContent!);
     expect(names).toContain("Germania");
     expect(names).toEqual([...names].sort(new Intl.Collator("ro").compare));
-    await click(".regionBack");
-    await click('.regionContinent[data-continent="North America"]');
+    await typeSearch("germ");
+    expect(all<HTMLElement>(".regionCountry").map((cell) => cell.dataset.code)).toEqual(["DE"]);
+    await typeSearch("germany");
+    expect(all<HTMLElement>(".regionCountry").map((cell) => cell.dataset.code), "the English name").toEqual(["DE"]);
+    await typeSearch("statele");
     expect(all(".regionCellName").map((row) => row.textContent)).toContain("Statele Unite ale Americii");
     await click('.regionCountry[data-code="US"]');
-    expect(Array.from(query<HTMLSelectElement>("#signup-region-state").options, (option) => option.textContent).slice(1)).toEqual(US_STATES.map((state) => state.name));
+    expect(Array.from(query<HTMLSelectElement>("#signup-region-state").options, (option) => option.textContent).slice(1)).toEqual(SERVED_US_STATES.map((state) => state.name));
   });
 
   it("E11 disables creation until a country and, for the US, a state are picked", async () => {
