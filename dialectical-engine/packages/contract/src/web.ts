@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
+import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
 import { STORY_RUNAWAY_LIMITS, StoryFateSchema } from "./story.js";
 
@@ -72,6 +74,8 @@ export const WEB_CONTRACT_LIMITS = Object.freeze({
   /** The points a public contribution lists on one of its dig's paths, and how long one may be. */
   publicPointsMax: 60,
   publicPointMaxChars: 4_000,
+  /** The sources listed under one of a public dig's paths: the extracts its points cite, each once. */
+  publicDigPathSourcesMax: 64,
   /** A public debate's report versions served with it (decisions 13, 16). */
   publicReportsMax: 200
 });
@@ -301,6 +305,29 @@ export type RoomReserve = z.infer<typeof RoomReserveSchema>;
  */
 export const DigSharePercentSchema = z.number().int().min(0).max(100).multipleOf(5);
 
+/**
+ * The typical share shown before a new question or a dig starts: what similar finished runs usually take, and the most they
+ * rarely go past, each in tenths of a percent (12 is 1.2%; 0 for nothing, otherwise 1 to 1000), of the person's month and,
+ * on a plan with a day, of today. `month_high_permille` is never below `month_permille`, nor the day's high below its own.
+ */
+const SharePermilleSchema = z.number().int().min(0).max(1000);
+export const TypicalShareSchema = z.object({
+  month_permille: SharePermilleSchema,
+  month_high_permille: SharePermilleSchema,
+  day_permille: SharePermilleSchema.optional(),
+  day_high_permille: SharePermilleSchema.optional()
+}).strict().superRefine((share, context) => {
+  if (share.month_high_permille < share.month_permille) {
+    context.addIssue({ code: "custom", path: ["month_high_permille"], message: "the high share is never below the typical one" });
+  }
+  if ((share.day_permille === undefined) !== (share.day_high_permille === undefined)) {
+    context.addIssue({ code: "custom", path: ["day_permille"], message: "a day's typical and high shares come together" });
+  } else if (share.day_permille !== undefined && share.day_high_permille! < share.day_permille) {
+    context.addIssue({ code: "custom", path: ["day_high_permille"], message: "the high share is never below the typical one" });
+  }
+});
+export type TypicalShare = z.infer<typeof TypicalShareSchema>;
+
 /** The share of `dayLimitMicros` that `digEstimateMicros` takes, rounded half up to the nearest 5%, within 5-100 when > 0. */
 export function digSharePercent(digEstimateMicros: number, dayLimitMicros: number): number {
   if (!Number.isSafeInteger(digEstimateMicros) || digEstimateMicros < 0
@@ -346,8 +373,12 @@ export const DebateInvestigationSchema = z.object({
 });
 export type DebateInvestigation = z.infer<typeof DebateInvestigationSchema>;
 
-/** POST body of "Write my report": nothing but the request; the route names the investigation. */
-export const InvestigationCloseRequestSchema = z.object({}).strict();
+/**
+ * POST body of "Write my report": the route names the investigation. `email_report`: the person ticked "Email me the report as
+ * a PDF when it is ready", so the report version this press starts or joins is mailed to them once it is ready. Absent or false:
+ * no mail (a second press that ticked nothing keeps a first press's wish).
+ */
+export const InvestigationCloseRequestSchema = z.object({ email_report: z.boolean().optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The new dig model (plan 2026-10-30-dig-model-revision.md, task W2-7; owner answers of 30 Oct, "Dig model revision").
@@ -505,6 +536,88 @@ export function webRanOnFree(web: Readonly<{ paths: readonly Readonly<{ search: 
   return (web?.paths ?? []).some((path) => path.search.status === "NOT_ON_PLAN");
 }
 
+/**
+ * A public debate's "how sure" mix (design frames LibraryPublic and PublicDebate; owner, 30 Nov 2026): how many of its published
+ * points carry each trust word, and how many no second AI checked (counted apart, never drawn in the bar). The public list's row
+ * (`PublicDebateSummary.trust_counts`, apps/api/src/publications.ts) and the debate's own page (apps/ui/lib/v4/publicMap.ts) both
+ * take it from `publicTrustCounts` below, so a row and the page it opens never show two mixes. Counts only: never a point, a
+ * score or a model.
+ */
+export const PublicTrustCountsSchema = z.object({
+  sure: z.number().int().nonnegative(),
+  sure_for_case: z.number().int().nonnegative(),
+  still_argued: z.number().int().nonnegative(),
+  didnt_hold: z.number().int().nonnegative(),
+  unchecked: z.number().int().nonnegative()
+}).strict();
+export type PublicTrustCounts = z.infer<typeof PublicTrustCountsSchema>;
+
+/** A story path, a contribution's path or a dig's own path, as the public rule reads it: which position, and what became of it. */
+type PublicFatedPath = Readonly<{ position_ref: string; fate: string }>;
+/**
+ * What the public rule reads of a public debate (PublicDebate carries all of it; this file never imports ./index.js): the
+ * published tree, the short story's paths and the contributions made since, oldest first (as the API serves them).
+ */
+export type PublicTrustSource = Readonly<{
+  answer: Readonly<{ tree_included?: boolean | undefined; nodes?: readonly (TrustRulePoint & Readonly<{ node_id: string }>)[] | undefined }>;
+  story_short?: Readonly<{ paths: readonly PublicFatedPath[] }> | undefined;
+  contributions?: readonly (PublicFatedPath & Readonly<{
+    update_ref?: string | undefined;
+    own_rewrite?: boolean | undefined;
+    on_ref?: string | null | undefined;
+    dig_paths?: readonly PublicFatedPath[] | undefined;
+  }>)[] | undefined;
+}>;
+
+/**
+ * The positions of a public debate's story paths whose newest fate is FELL: each path at its newest text, the contributions read
+ * oldest first, a contribution landing on the dig it names (`on_ref`) before the debate's own paths, as the public page lays them
+ * out (apps/ui/lib/v4/publicPage.ts publicPathViews). Only the debate's own paths count: a dig's path is not a published point.
+ */
+export function publicFellPositions(debate: PublicTrustSource): ReadonlySet<string> {
+  type Fated = { ref: string; fate: string };
+  const paths: Fated[] = (debate.story_short?.paths ?? []).map((path) => ({ ref: path.position_ref, fate: path.fate }));
+  const digs: { ref: string | null; paths: Fated[] }[] = [];
+  for (const contribution of debate.contributions ?? []) {
+    const ref = contribution.position_ref;
+    const path = digs.find((dig) => dig.ref === contribution.on_ref)?.paths.find((own) => own.ref === ref)
+      ?? paths.find((own) => own.ref === ref) ?? digs.flatMap((dig) => dig.paths).find((own) => own.ref === ref);
+    if (path === undefined) continue;
+    // A dig's own rewrite opens a dig (its own paths), under which a later contribution may land.
+    if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
+      digs.push({ ref: contribution.update_ref ?? null, paths: (contribution.dig_paths ?? []).map((own) => ({ ref: own.position_ref, fate: own.fate })) });
+    }
+    path.fate = contribution.fate;
+  }
+  return new Set(paths.filter((path) => path.fate === "FELL").map((path) => path.ref));
+}
+
+const PUBLIC_TRUST_KEYS: Readonly<Record<TrustWord, Exclude<keyof PublicTrustCounts, "unchecked">>> = {
+  SURE: "sure", SURE_FOR_CASE: "sure_for_case", STILL_ARGUED: "still_argued", DIDNT_HOLD: "didnt_hold"
+};
+
+/**
+ * The ONE counting rule of a public debate's mix: every published point once (the first copy of a node id), worded by
+ * `trustOfPoint`; a point no second AI checked is counted apart. A public snapshot carries no web part, so whether its debate
+ * ran on Free cannot be read: "Sure" rests on the server's own checked flag, which a Free debate never has, so the rule counts
+ * it as not Free. A point is "fell" when it is the position of a path whose newest fate is FELL (publicFellPositions). Null
+ * when the debate was published without its tree: nothing was published to count.
+ */
+export function publicTrustCounts(debate: PublicTrustSource): PublicTrustCounts | null {
+  if (debate.answer.tree_included !== true) return null;
+  const fell = publicFellPositions(debate);
+  const counts = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
+  const seen = new Set<string>();
+  for (const node of debate.answer.nodes ?? []) {
+    if (seen.has(node.node_id)) continue;
+    seen.add(node.node_id);
+    const { trust } = trustOfPoint(node, { free: false, fell: fell.has(node.node_id) });
+    if (trust === null) counts.unchecked += 1;
+    else counts[PUBLIC_TRUST_KEYS[trust]] += 1;
+  }
+  return counts;
+}
+
 /** A point named by the rewrite (a node id, as the answer's points are named). */
 const RewritePointRefSchema = z.string().trim().min(1).max(160);
 /**
@@ -572,11 +685,16 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
 }
 
 /** One rewrite of a path by one dig. Only a finished rewrite carries text; a writing or failed one leaves the path's. */
+/**
+ * 0197: what a dig's rewrite that has not finished means to the person: DELAYED (a failure on our side, kept for a later try or another
+ * attempt: nothing is lost) or NOT_FINISHED (no attempt is left, or none can help). Absent: writing as usual, or a rewrite served before 0197.
+ */
+export const PATH_REWRITE_RETRY = ["DELAYED", "NOT_FINISHED"] as const;
 export const PathRewriteSchema = z.discriminatedUnion("state", [
-  z.object({ ...RewriteBase, state: z.literal("WRITING") }).strict(),
+  z.object({ ...RewriteBase, state: z.literal("WRITING"), retry: z.literal("DELAYED").optional() }).strict(),
   finishedRewrite("READY"),
   finishedRewrite("READY_WITH_RESERVATION"),
-  z.object({ ...RewriteBase, state: z.literal("FAILED"), failed_at: z.iso.datetime() }).strict()
+  z.object({ ...RewriteBase, state: z.literal("FAILED"), failed_at: z.iso.datetime(), retry: z.enum(PATH_REWRITE_RETRY).optional() }).strict()
 ]).superRefine((rewrite, context) => {
   const settledAt = rewrite.state === "WRITING" ? null : rewrite.state === "FAILED" ? rewrite.failed_at : rewrite.rewritten_at;
   if (settledAt !== null && Date.parse(settledAt) < Date.parse(rewrite.dig_finished_at)) {
@@ -1027,14 +1145,27 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * the public page) or KEPT_PRIVATE (the check refused it or could not run: the dig stays theirs, and the page is unchanged). REMOVED_AFTER_REVIEW: it was on the page and was taken off after a review (decision 33); no reason and no staff name.
  * 0157 (gap 5): KEPT_PRIVATE_BY_REVIEW, it was still running when its debate was hidden, so the review kept it private, not its check; OFF_THE_PAGE_FOR_REVIEW, it
  * passed the check but is off the page while a review runs (its debate is hidden, or an earlier dig was taken out), and was not found to break any rule.
+ * DELAYED: finishing it failed on our side and is being tried again (its rewrite or its check is late: nothing is lost). NOT_FINISHED: it could finally not be finished
+ * because of a problem on our side, so the page is unchanged (no rewrite of it was stored, or none could be checked).
  */
 export const AnswerContributionSchema = z.object({
   public_ref: z.uuid(),
-  state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "REMOVED_AFTER_REVIEW", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW"]),
+  state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "REMOVED_AFTER_REVIEW", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW", "DELAYED", "NOT_FINISHED"]),
   /** The digger's own rewrite of the path, for the digger only. Null: not written (yet), or closed by a review. Never a run id, and nothing of the debate above it. */
   rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()) }).strict().nullable().optional()
 }).strict();
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
+
+/**
+ * One source under a public dig's path: a checked extract of the dig's, exactly as a first debate's point shows it (`WebSourceSchema`; `extract_id`
+ * is the code the points write, "S1-22"), and `cited_by`, the places (from 1) of the path's points that cite it, so a later dig and the report
+ * know which point rests on it.
+ */
+export const PublicDigSourceSchema = z.object({
+  ...WebSourceSchema.shape,
+  cited_by: z.array(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)
+}).strict();
+export type PublicDigSource = z.infer<typeof PublicDigSourceSchema>;
 
 /**
  * A contribution as the public page shows it, on its path, with the date. `contributor` is a pseudonym, or null once the name went (the page
@@ -1057,8 +1188,14 @@ export const PublicContributionSchema = z.object({
     position_ref: PositionRefSchema,
     line: z.string().trim().min(1).max(STORY_RUNAWAY_LIMITS.positionLineMaxChars),
     fate: StoryFateSchema,
-    points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax)
-  }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional()
+    points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax),
+    // The checked extracts these points cite, by the code the points' text uses ("S1-22"). Codes start again at S1-1 in every dig, so this
+    // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
+    sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional()
+  }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional(),
+  // The AI calls of the dig this came from (./call-counts.ts), as the newest copy of that dig the page shows counted them: counts only.
+  // Last and optional: a page read before it, and a dig whose copies kept no counts, parse without it.
+  calls: PublicDigCallsSchema.optional()
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
 
@@ -1129,7 +1266,9 @@ export const PublicMaterialSchema = z.object({
   paths: z.array(PublicMaterialPathSchema),
   digs: z.array(PublicMaterialDigSchema),
   /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
-  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable()
+  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
+  /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
+  reading_level: z.enum(READING_LEVELS).optional()
 }).strict();
 export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
 export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;

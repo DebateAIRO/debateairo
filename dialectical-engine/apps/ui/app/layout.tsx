@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
 import { TopBar } from "@/components/TopBar";
 import { NewVersionNote } from "@/components/NewVersionNote";
+import { NewPasskeyNotice } from "@/components/NewPasskeyNotice";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { LegalDocumentsProvider } from "@/components/consent/LegalDocumentsProvider";
 import { SupportConversationGuard } from "@/components/support/SupportConversationGuard";
@@ -36,6 +37,7 @@ import "./design/screens/30-auth.css";
 import "./design/screens/40-settings.css";
 import "./design/screens/45-plans.css";
 import "./design/screens/50-legal.css";
+import "./design/screens/52-contact.css";
 import "./design/screens/60-staff.css";
 import "./design/screens/70-consent.css";
 import "./design/screens/95-help-widget.css";
@@ -151,6 +153,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </Suspense>
                 {/* Side-by-side C13: an old open page learns a newer version is out; one quiet line, never a block. */}
                 <NewVersionNote />
+                {/* A passkey added to the account from another device after an emailed-code sign-in: read once on a
+                    signed-in page, and drawn only when there is one (components/NewPasskeyNotice.tsx). */}
+                <NewPasskeyNotice sessionHint={session} />
                 {/* The one main landmark for every page; pages render divs inside it. */}
                 <main id="main-content" tabIndex={-1} className="appMain">
                   <AuthCatalogProvider catalog={auth}>{children}</AuthCatalogProvider>

@@ -32,7 +32,7 @@
 /* the account menu drops from its button; an item tints and its icon steps forward */
 @keyframes gt-drop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 .pop.gt-pop{position:absolute;transform-origin:top right;animation:gt-drop .25s var(--ease) backwards}
-.gt-who{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.gt-who{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:var(--in,10px);background:color-mix(in srgb,var(--raised) 70%,transparent)}
 [dir="rtl"] .gt-pop{transform-origin:top left}
 .gt-pop :is(a,button){transition:background-color .2s var(--ease)}
 .gt-pop :is(a,button) svg{transition:transform .4s var(--spring)}

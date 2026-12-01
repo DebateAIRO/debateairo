@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import type { StaffApiClient } from "../lib/staffApi.js";
-import { t, type MessageCatalog } from "../lib/i18n/translate.js";
+import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
+import type { LocaleCode } from "../lib/i18n/locales.js";
 import { Btn, Done, Failed, Field, Hd } from "./staff/StaffParts";
 export type OwnerPossessionReceipt = Awaited<ReturnType<StaffApiClient["possess"]>>;
 /** Receipts and status the parent keeps, so collapsing the disclosure that holds this panel never loses a receipt the owner still has to pass on. */
@@ -9,9 +10,10 @@ export interface OwnerPossessionRecord {
     readonly receipts: readonly OwnerPossessionReceipt[];
     readonly status: string | null;
 }
-export function OwnerPossessionPanel({ client, catalog, disabled, onAuthorityEnded, onBusyChange, record, onRecordChange }: {
+export function OwnerPossessionPanel({ client, catalog, locale = "en", disabled, onAuthorityEnded, onBusyChange, record, onRecordChange }: {
     client: StaffApiClient;
     catalog: MessageCatalog;
+    locale?: LocaleCode;
     disabled: boolean;
     onAuthorityEnded: () => void;
     onBusyChange: (busy: boolean) => void;
@@ -64,11 +66,15 @@ export function OwnerPossessionPanel({ client, catalog, disabled, onAuthorityEnd
             onBusyChange(false);
         }
     }
-    /* "Receipt: {id} · Expires: {expires}" is one catalogue line; the design shows its two parts on two lines. */
+    /* "Receipt: {id} · Expires: {expires}" is one catalogue line; the design shows its two parts on two lines, the expiry
+       as a date and time read in the page's language, as every other staff date is. */
     const receiptLine = (receipt: OwnerPossessionReceipt, number: number) => {
-        const [first = "", second = ""] = t(catalog, "staff.possessionReceipt", { id: SLOT, expires: receipt.expires_at }).split(/\s+·\s+/u);
+        const [first = "", second = ""] = t(catalog, "staff.possessionReceipt", { id: SLOT, expires: SLOT }).split(/\s+·\s+/u);
         const [before = "", after = ""] = first.split(SLOT);
-        return <><p><span className="mut num" aria-hidden="true">{number}</span>{before}<span className="sf-id">{receipt.receipt_id}</span>{after}</p>{second !== "" ? <p className="sm t2 num">{second}</p> : null}</>;
+        const [ahead = "", behind = ""] = second.split(SLOT);
+        /* The exact instant stays on the <time> element, for the operator who needs it to the second. */
+        const expires = <time dateTime={receipt.expires_at}>{formatDate(locale, receipt.expires_at, { dateStyle: "medium", timeStyle: "short" })}</time>;
+        return <><p><span className="mut num" aria-hidden="true">{number}</span>{before}<span className="sf-id">{receipt.receipt_id}</span>{after}</p>{second !== "" ? <p className="sm t2 num">{ahead}{expires}{behind}</p> : null}</>;
     };
     return <>
     <form data-owner-possession onSubmit={submit}>

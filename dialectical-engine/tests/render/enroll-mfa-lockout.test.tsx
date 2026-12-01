@@ -83,7 +83,7 @@ it('social sign-up shows the same card after its own set-up, under the set-up he
   expect(document.querySelector('h1')?.textContent).toBe(TITLE);
   expect(document.body.textContent).not.toContain('Protect your account');
   expect(document.body.textContent).not.toContain('Two-step verification');
-  expect(document.body.textContent).not.toContain('Back to sign in');
+  expect(document.body.textContent).not.toContain('Back to log in');
   expect(document.activeElement).toBe(cardHeading());
   expect(state.assign).not.toHaveBeenCalled();
   await click('Later');

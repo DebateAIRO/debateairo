@@ -13,7 +13,8 @@ import { buildApi, type AskApplication } from "@debateai/api";
 import { AskClarifyResponseSchema, WEB_CONTRACT_LIMITS } from "@debateai/contract";
 import {
   ASK_CLARIFY_CONTRACT_ID, ASK_CLARIFY_DRAFT_CONTRACTS, ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V2_CONTRACT_ID,
-  ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_CONTRACT_ID, ASK_CLARIFY_V3_PROMPT_CONTRACT, framedAskClarify
+  ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_CONTRACT_ID, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_CONTRACT_ID,
+  ASK_CLARIFY_V4_PROMPT_CONTRACT, framedAskClarify
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptContract, type PromptPacket } from "@debateai/providers";
 import { createAskClarify, readAskClarifyReply } from "../../apps/api/src/ask-clarify.js";
@@ -99,7 +100,8 @@ describe("version 3 (Design Document v2, 16b)", () => {
   });
 
   it("is sealed: on the call's sealed list after version 1, in the engine's seal right after it, and off the drafts' list", () => {
-    expect(ASK_CLARIFY_SEALED_CONTRACTS).toEqual([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT]);
+    // Version 4 (version 3's words and form with the form of address) follows it on the list, and is the one asked.
+    expect(ASK_CLARIFY_SEALED_CONTRACTS).toEqual([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT]);
     expect(ASK_CLARIFY_SEALED_CONTRACTS[1]).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT);
     expect(Object.isFrozen(ASK_CLARIFY_SEALED_CONTRACTS)).toBe(true);
     expect(Object.isFrozen(ASK_CLARIFY_V3_PROMPT_CONTRACT)).toBe(true);
@@ -107,6 +109,7 @@ describe("version 3 (Design Document v2, 16b)", () => {
     const at = engine.indexOf(ASK_CLARIFY_PROMPT_CONTRACT);
     expect(at).toBeGreaterThan(-1);
     expect(engine[at + 1]).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT);
+    expect(engine[at + 2]).toBe(ASK_CLARIFY_V4_PROMPT_CONTRACT);
     expect(engine.filter((contract) => contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID)).toHaveLength(1);
     // Version 2 was never sealed by itself (version 3 holds its words): it alone is left on the drafts' list, and no call asks it.
     expect(ASK_CLARIFY_DRAFT_CONTRACTS).toEqual([ASK_CLARIFY_V2_DRAFT_CONTRACT]);
@@ -122,10 +125,10 @@ describe("version 3 (Design Document v2, 16b)", () => {
 });
 
 describe("the version gate", () => {
-  it("as shipped (no list stood in): asks with version 3, and the reply says the question back", async () => {
+  it("as shipped (no list stood in): asks with version 4, read as version 3, and the reply says the question back", async () => {
     const { port, packets, reports } = gateway([JSON.stringify(V3_REPLY)]);
     const answer = await port.read(OWNER, QUESTION, null);
-    expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V3_CONTRACT_ID);
+    expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V4_CONTRACT_ID);
     expect(answer).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
     expect(reports).toEqual([]);
   });

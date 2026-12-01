@@ -125,7 +125,7 @@ describe("P18 /pricing", () => {
     }
   });
 
-  it("shows the four plans in price order with prices, the quota as a multiple, and the right next step", async () => {
+  it("shows the four plans in price order with prices, the debates that fit in a month, and the right next step", async () => {
     mocks.getBillingPlans.mockResolvedValue(TEXAS);
     const document = await renderPricing();
     // The design: the three paid sizes on the slab, in price order, then Free under it.
@@ -143,20 +143,67 @@ describe("P18 /pricing", () => {
     expect(taxLine(document, "PLUS")?.textContent).toBe("$20.00 + $1.25 Sales tax (6.25%, United States)");
     expect(price(tile(document, "PRO"))).toBe("$53.13 a month");
     expect(taxLine(document, "PRO")?.textContent).toBe("$50.00 + $3.13 Sales tax (6.25%, United States)");
-    expect(detailText(document, "PLUS")).toContain("The Plus quota");
+    // A size says about how many debates fit in its month, how that month compares with a Free month (Free is written
+    // as 0.05 of Plus, rounded down, so Plus is surely more than 16 times it), and how many fit in one day.
+    expect(detailText(document, "PLUS")).toContain("About 12 researched debates a month");
+    expect(detailText(document, "PLUS")).toContain("More than 16 times the AI work of a Free month. About 2 on any one day.");
     expect(choose(document, "PLUS")?.getAttribute("href")).toBe("/checkout?plan=PLUS");
     expect(choose(document, "PLUS")?.textContent).toBe("Choose Plus");
-    expect(detailText(document, "PRO")).toContain("3× the Plus quota");
-    expect(detailText(document, "MAX")).toContain("15× the Plus quota");
+    expect(detailText(document, "PRO")).toContain("About 36 researched debates a month");
+    expect(detailText(document, "PRO")).toContain("More than 50 times the AI work of a Free month. About 6 on any one day.");
+    expect(detailText(document, "MAX")).toContain("About 180 researched debates a month");
+    expect(detailText(document, "MAX")).toContain("More than 250 times the AI work of a Free month. About 30 on any one day.");
+    expect(document.body.textContent).not.toMatch(/the Plus quota|small monthly quota|debaters/u);
     // One quota bar is one Plus quota: each size hands the meter its multiple.
     const tray = document.querySelector<HTMLElement>("[data-pricing-cards]")!;
     expect(["PLUS", "PRO", "MAX"].map((id) => tray.style.getPropertyValue(`--pl-n-${id}`))).toEqual(["1", "3", "15"]);
     const free = document.querySelector('[data-plan="FREE"]')!;
-    expect(free.textContent).toContain("A small monthly quota");
+    expect(free.textContent).toContain("About 5 quick debates a month");
+    expect(free.textContent).toContain(billingEnglish["billing.pricing.freeFeatures"]);
+    expect(document.body.textContent).toContain(billingEnglish["billing.pricing.paidFeatures"]);
+    expect(document.body.textContent).toContain(billingEnglish["billing.pricing.countsNote"]);
     expect(free.querySelector("a")?.getAttribute("href")).toBe("/sign-up");
     expect(document.querySelector('a[href="/terms"]')).not.toBeNull();
     expect(document.querySelector('a[href="/privacy"]')).not.toBeNull();
     expect(document.body.textContent).toContain(CURRENCY_NOTE);
+  });
+
+  it("sets one question on Free and on a paid plan side by side above the plans, each debate drawn to its size", async () => {
+    mocks.getBillingPlans.mockResolvedValue(ROMANIA);
+    const document = await renderPricing();
+    const comparison = document.querySelector("[data-plan-comparison]")!;
+    // Above the plans tray, and its "Choose a size" leads to the tray.
+    expect(comparison.compareDocumentPosition(document.querySelector("#pl-plans")!) & 4).toBe(4);
+    expect(comparison.querySelector<HTMLAnchorElement>("a.btn.cta")?.getAttribute("href")).toBe("#pl-plans");
+    expect(comparison.querySelector<HTMLAnchorElement>("a.btn.out")?.getAttribute("href")).toBe("/sign-up");
+    // Two columns, Free and Paid, and a row per thing compared, each named for a screen reader.
+    expect([...comparison.querySelectorAll("thead th")].map((head) => head.getAttribute("scope"))).toEqual(["col", "col"]);
+    const rows = [...comparison.querySelectorAll("tbody tr")];
+    expect(rows.map((row) => row.querySelector("th")?.getAttribute("scope"))).toEqual(Array.from({ length: 7 }, () => "row"));
+    const cells = (at: number) => [rows[at]!.querySelector(".pl-cmpFree")!, rows[at]!.querySelector(".pl-cmpPaid")!] as const;
+    // One mark per AI call, with the count in words beside them.
+    const [freeWork, paidWork] = cells(0);
+    expect(freeWork.textContent).toContain("About 45 AI calls");
+    expect(freeWork.querySelectorAll(".pl-cmpMarks i")).toHaveLength(45);
+    expect(freeWork.querySelector(".pl-cmpMarks")?.getAttribute("aria-label")).toBe("45 marks, one for each AI call");
+    expect(paidWork.textContent).toContain("About 200 AI calls");
+    expect(paidWork.querySelectorAll(".pl-cmpMarks i")).toHaveLength(200);
+    // Only a paid plan checks the web.
+    expect(cells(1)[0].textContent).toBe("No. The AIs argue from what they already know.");
+    expect(cells(1)[1].textContent).toBe("Yes. 10 to 16 web searches and 25 to 80 pages read. Each quote links to its page.");
+    expect(cells(2).map((cell) => cell.textContent)).toEqual(["3, each from a different company", "5+, each from a different company"]);
+    // The month: a square per debate, and a paid month against a Free one (Free is written as 0.05 of Plus here).
+    const [freeMonth, paidMonth] = cells(6);
+    expect(freeMonth.querySelectorAll(".pl-cmpSquares i")).toHaveLength(5);
+    expect(freeMonth.textContent).toContain("5 quick debates");
+    expect(freeMonth.textContent).toContain("About 220 AI calls in all. Nothing looked up on the web.");
+    expect(paidMonth.querySelectorAll(".pl-cmpSquares i")).toHaveLength(12);
+    expect(paidMonth.textContent).toContain("12 researched debates, more than 16 times the AI work of a Free month");
+    expect(paidMonth.textContent).toContain("On Plus: about 2,400 AI calls, more than 120 web searches and more than 300 pages read for you.");
+    // A paid debate's square is drawn three times as wide as a Free one.
+    expect((comparison as HTMLElement).style.getPropertyValue("--pl-sq-sides")).toBe("3");
+    // Counts only: never an amount of money.
+    expect(comparison.textContent).not.toMatch(/[$€]|RON|lei/u);
   });
 
   it("shows the prices in the currency the place pays in, with the note under the cards (spec 2026-10-05 §2.16.1)", async () => {
@@ -183,7 +230,8 @@ describe("P18 /pricing", () => {
     // Under the size's quota, in the small split style: our price and the tax on it apart, with the rate and the country.
     const split = taxLine(document, "PLUS");
     expect(split?.className).toBe("pl-split");
-    expect(split?.previousElementSibling?.className).toBe("pl-q");
+    expect(split?.previousElementSibling?.className).toBe("pl-work");
+    expect(split?.previousElementSibling?.previousElementSibling?.className).toBe("pl-q");
     expect(split?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
     expect(price(tile(document, "PRO"))).toBe("€59.50 a month");
     expect(taxLine(document, "PRO")?.textContent).toBe("€50.00 + €9.50 MwSt. (19%, Germany)");
@@ -244,7 +292,11 @@ describe("P18 /pricing", () => {
       for (const id of PAID) {
         const card = tile(document, id)!;
         expect(card.querySelector(".pl-tAmt"), prompt).toBeNull();
-        expect(`${card.textContent} ${detailText(document, id)}`, prompt).not.toMatch(/\$|€|RON|a month|\+|No tax added/u);
+        // No price and no "a month" beside one: the tile is the size's name alone ("a month" in the size's detail is
+        // the count of debates, which is no price).
+        expect(card.querySelector(".pl-tPer"), prompt).toBeNull();
+        expect(card.textContent, prompt).not.toMatch(/a month/u);
+        expect(`${card.textContent} ${detailText(document, id)}`, prompt).not.toMatch(/\$|€|RON|\+|No tax added/u);
         // The way to each plan stays.
         expect(choose(document, id)?.getAttribute("href")).toBe(`/checkout?plan=${id}`);
       }

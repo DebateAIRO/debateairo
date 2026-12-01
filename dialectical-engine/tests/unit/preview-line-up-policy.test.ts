@@ -20,7 +20,7 @@ import {
 } from "@debateai/register";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -30,7 +30,7 @@ const LIVE_PREMIUM = [GLM, DEEPSEEK, MIMO, QWEN, HAIKU];
  * The owner's live table (final, 2026-10-13; memory "thinking-effort-owner-setting-2026-10-12"), pasted verbatim, as
  * SA1's test (`tests/unit/preview-line-up.test.ts`) carries it: the first settings version must seal it unchanged.
  */
-const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
+const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
 const value = (change: Record<string, unknown> = {}): Record<string, unknown> => ({
   kind: "PREVIEW_LINE_UP_POLICY", free_model_ids: LIVE_FREE, premium_model_ids: LIVE_PREMIUM,
   thinking_levels: OWNER_LIVE_TABLE, ...change

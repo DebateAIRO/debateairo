@@ -9,6 +9,7 @@ import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from 
 import { I, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { PublicSourceCard } from "@/components/v4/V4PublicSource";
+import { CitedText } from "@/components/v4/V4CitedText";
 import { V4WaitCard } from "@/components/v4/V4WaitCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import {
@@ -21,13 +22,13 @@ import { addDig, DIG_UNDO_MS, digTargetKey, dismissDig, readDigUndo, undoDig, us
 import { picksButtonLabel, publicDigPeriodLine } from "@/lib/v4/digQuota";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
-import { sharePeriodOf } from "@/lib/v4/money";
+import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
 import {
   publicDigAnchor, publicDigParentKey, publicDigShare, publicPathAnchor, publicSuggestionsFor, rememberPublicDig, usePublicDigsStarted,
   waitingPublicDig, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import {
-  contributorName, pressPublicReport, publicDigAsk, publicReportWaitLine, reportsNewestFirst, type PublicAddition, type PublicPathView, type PublicReportPress
+  contributorName, digSourceTargets, pressPublicReport, publicDigAsk, publicReportWaitLine, reportsNewestFirst, type PublicAddition, type PublicPathView, type PublicReportPress
 } from "@/lib/v4/publicPage";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { publicReportWriting, reportShown } from "@/lib/v4/publicReport";
@@ -40,6 +41,7 @@ import { picksMax } from "@/lib/v4/suggestions";
 import type { DigMode, PendingDig, ReadingLevel } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
+import { V4PublicDigCalls } from "./V4Calls";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
@@ -110,6 +112,8 @@ type LaneActions = Readonly<{
   share: number | null;
   /** public-d3 A: the period that share is of, named once by the switch (null: no share known). */
   periodLine: string | null;
+  /** The typical line in that share's place, when the room read carries one ("Usually about …"); absent or null: the share. */
+  typicalLine?: string | null;
   /** public-d2: the path's own suggestions, when the public read carries them. */
   suggestionsFor(path: PublicPathView): readonly PublicDigSuggestion[];
   /**
@@ -176,6 +180,12 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
   // follow-up): every reader of a public page, its owner included, sees the period alone ("of today"; "of this month" on
   // Free). Only the person's own map adds "· you can still finish your report".
   const periodLine = share === null ? null : publicDigPeriodLine(room, catalog);
+  // The typical line, where the room read carries one beside the share: a public page's, so without the map's "You can still
+  // finish your report".
+  const typicalLine = useMemo(() => {
+    const line = share === null ? null : typicalShareLine(digTypicalShare(room), false, locale);
+    return line === null ? null : t(catalog, line.key, line.values);
+  }, [share, room, locale, catalog]);
   const publicRef = debate.public_ref;
   const question = debate.question;
   const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
@@ -246,8 +256,9 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     return line === null ? null : t(catalog, line.key, line.values);
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
-    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, suggestionsFor, startDig, writeReport, reportWait
-  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, suggestionsFor, startDig, writeReport, reportWait]);
+    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig,
+    writeReport, reportWait
+  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig, writeReport, reportWait]);
   return (
     <LaneContext.Provider value={actions}>
       {children}
@@ -555,7 +566,9 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
             {picksButtonLabel(Math.max(1, picked), null, catalog, locale)}
           </button>
           {/* public-d3 A / journey-f8: the share, with its period named once, beside the button where the room read says one. */}
-          {actions.share === null ? null : (
+          {actions.share === null ? null : actions.typicalLine !== undefined && actions.typicalLine !== null ? (
+            <span className="sm t2" data-public-dig-cost>{actions.typicalLine}</span>
+          ) : (
             <span className="sm t2" data-public-dig-cost>
               {t(catalog, "v4.undo.barShare", { percent: actions.share })}
               {actions.periodLine === null ? null : <> <span data-public-dig-share>{actions.periodLine}</span></>}
@@ -595,6 +608,8 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
   const digs = path.digs.filter((dig) => dig.paths.length > 0);
   const digBox = depth > 0 && actions && path.canDig;
   const anchor = { id: publicPathAnchor(path), tabIndex: -1 };
+  // A code in the points whose source is listed under this path links to that source.
+  const cited = digSourceTargets(path);
   if (path.summary === null && changed.length === 0 && path.additions.length === 0 && path.points.length === 0 && digs.length === 0 && !digBox) {
     // Nothing to say yet: the place stays, so a dig's result can still be shown and glowed here.
     return <span className="pd-anchor" {...anchor} />;
@@ -604,7 +619,17 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
       {path.summary === null ? null : <p dir="auto" data-ai-generated="true">{path.summary}</p>}
       {changed.map((line, at) => <p key={at} className="sm t2" dir="auto" data-ai-generated="true">{line}</p>)}
       {path.additions.map((addition, at) => <Addition key={at} addition={addition} catalog={catalog} locale={locale} />)}
-      {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true">{point}</p>)}
+      {/* A dig path's arguments as the AIs wrote them, unedited (they may carry source codes and quotes in other languages): folded,
+          under the path's own line, which says what they came to. A code whose source is listed links to it. */}
+      {path.points.length === 0 ? null : (
+        <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")}>
+          <div className="stack g4" data-public-dig-points>
+            {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>)}
+          </div>
+        </Fold>
+      )}
+      {/* The sources of this path's own points, right under them: before the deeper digs, which carry their own lists. */}
+      <PublicDigPathSources sources={path.sources} targets={cited} catalog={catalog} locale={locale} />
       {digs.map((dig, at) => (
         <div key={dig.ref ?? at} className="stack g4" data-public-dig-paths={depth === 0 ? "" : "deeper"}
           {...(dig.ref === null ? {} : { id: publicDigAnchor(dig.ref), tabIndex: -1 })}>
@@ -616,10 +641,34 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
               <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} />
             </div>
           ))}
+          {/* The dig's own AI calls, after its paths, as each of the debate's paths has its own after its note: counts only. */}
+          <V4PublicDigCalls calls={dig.calls} catalog={catalog} />
         </div>
       ))}
       {digBox ? <V4PublicDigBox path={path} catalog={catalog} locale={locale} /> : null}
     </div>
+  );
+}
+
+/**
+ * A dig path's sources: each checked extract its points cite, under the code their text writes ("S1-22"), so a code in the text is found here.
+ * Open at first, so the codes can be searched for on the page. Each dig has its own list: the codes start again at S1-1 in every dig.
+ */
+function PublicDigPathSources({ sources, targets, catalog, locale }: Readonly<{
+  sources: PublicPathView["sources"]; targets: ReadonlyMap<string, string>; catalog: MessageCatalog; locale: string;
+}>) {
+  if (sources.length === 0) return null;
+  return (
+    <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.investigation.heading.sources")} defaultOpen>
+      <div className="cards pd-srcs" data-public-dig-sources>
+        {sources.map((source) => (
+          <PublicSourceCard key={source.extract_id} code={source.extract_id} anchorId={targets.get(source.extract_id)} catalog={catalog} site={source.site} link={source.link} title={source.title}
+            about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}
+            date={source.published_on === null ? null : formatDate(locale, `${source.published_on}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })}
+            flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])]} />
+        ))}
+      </div>
+    </Fold>
   );
 }
 
@@ -629,6 +678,10 @@ function PublicReport({ report, catalog, locale }: Readonly<{ report: PublicRepo
   const { story } = report;
   const sourcesId = useId();
   const ai = { "data-ai-generated": "true" as const, dir: "auto" as const };
+  // The report's whole answer, a paragraph to each blank line the AIs left in it.
+  const whole = report.answer.segments
+    .flatMap((segment) => segment.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0))
+    .map((paragraph, at) => <p key={at} className="t2" {...ai}>{paragraph}</p>);
   return (
     <article className="tray" data-version={report.report_version}>
       <div className="panel lg stack g24">
@@ -640,9 +693,23 @@ function PublicReport({ report, catalog, locale }: Readonly<{ report: PublicRepo
         <dl className="kv pd-kv">
           <dt>{t(catalog, "v4.investigation.heading.answer")}</dt>
           <dd>
-            {/* N14 (approved): no story this time; the report's whole answer stands in. */}
-            {story !== null ? <p className="q" {...ai}>{story.short_answer}</p> : <p className="t2" role="status">{t(catalog, "v4.investigation.noStory")}</p>}
-            {report.answer.segments.map((segment, at) => <p key={at} className="t2" {...ai}>{segment}</p>)}
+            {/* The short answer, with the whole answer one click away (the whole answer opens with the short answer's own sentences, so
+                both open would say them twice). N14 (approved): no story this time; the report's whole answer stands in, open. */}
+            {story !== null ? (
+              <>
+                <p className="q" {...ai}>{story.short_answer}</p>
+                {whole.length > 0 ? (
+                  <Fold className="pd-mini" head={t(catalog, "v4.answerCard.readWhole")}>
+                    <div className="stack g8" data-public-report-whole>{whole}</div>
+                  </Fold>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p className="t2" role="status">{t(catalog, "v4.investigation.noStory")}</p>
+                {whole}
+              </>
+            )}
           </dd>
           {story === null ? null : (
             <>

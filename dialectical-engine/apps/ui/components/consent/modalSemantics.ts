@@ -124,7 +124,7 @@ function hiddenByClosedDetails(element: HTMLElement): boolean {
 
 /**
  * Queried at the moment `Tab` is pressed and never cached: the set changes while a surface is
- * open (the policy modal's `I have read it` is `disabled` until the scroll gate latches).
+ * open (a control can become disabled or appear while the surface is up).
  */
 function focusableWithin(container: HTMLElement | null): HTMLElement[] {
   if (container === null) return [];

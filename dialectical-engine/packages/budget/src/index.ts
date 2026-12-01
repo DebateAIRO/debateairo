@@ -66,16 +66,22 @@ export {
   readUsageCounters,
   runCostEnvelopeReached,
   runCostEnvelopeRoomKept,
+  settledChargeForUsage,
   sharedWallReached,
   storyCostEnvelopeReached,
+  vendorFigureMicros,
+  type ChargeBasis,
   type CostEnvelopePhase,
   type DailyCostEnvelopeDecision,
   type ProviderCachePrices,
   type ProviderTargetPrice,
   type ProviderVendorPrices,
+  type ReportedCostMember,
   type ReportedUsage,
   type RunCostEnvelopeDecision,
-  type UsageCounterRead
+  type SettledCharge,
+  type UsageCounterRead,
+  type VendorFigureFallback
 } from "./cost-envelope.js";
 
 /**
@@ -120,6 +126,7 @@ export {
   type InFlightSpend,
   type LanguageCheckSpendEntry,
   type QuestionCheckSpendEntry,
+  type ListFallbackNote,
   type ModelSpendEntry,
   type ModelSpendSource,
   type ModelSpendStore,
@@ -231,6 +238,19 @@ export {
   type RunShapeClass,
   waitingShapeClassOf
 } from "./estimate.js";
+/** The typical figure shown before a start, from what similar finished runs were really charged; it decides nothing. */
+export {
+  PostgresTypicalRunSampleSource,
+  RecentChargesTypicalEstimator,
+  TYPICAL_RUN_SPEND_SOURCES,
+  typicalRunCostFromSamples,
+  typicalStartPerPathMicros,
+  type TypicalCostEstimator,
+  type TypicalRunClass,
+  type TypicalRunCost,
+  type TypicalRunSample,
+  type TypicalRunSampleSource
+} from "./typical-estimate.js";
 
 /** Budget spec 2026-09-28 §2.6 (B3): the day lock, then the person lock, for every room decision. */
 export { withSpendDecisionLock } from "./spend-lock.js";

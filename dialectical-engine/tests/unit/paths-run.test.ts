@@ -10,7 +10,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { START_SEAT_REUSE_SUFFIX, mapAnglesSpec, mapPromptContractHash, type MapCallOutcome, type MapCallRequest, type MapCaller, type MapSeat } from "@debateai/map";
 import { replyLanguageExpectation } from "@debateai/kernel";
 import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
-import { WEB_DIG_PLANNER_V3_CONTRACT_ID } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_V4_CONTRACT_ID } from "@debateai/judgement";
 import { runRunnerWebStep } from "../../apps/runner/src/web-step.js";
 import type { WebReuseSource } from "../../apps/runner/src/web-reuse.js";
 import { membersOf, memoryStore, perplexity, stepInput, team } from "../support/web-step-world.js";
@@ -321,7 +321,7 @@ describe("a dig of a path debate on the runner's web step", () => {
         paths: [1, 2].map((no) => ({ pathNo: no, pathRef: `b${String(no)}`, chosen: `Q${String(no)}?\nT${String(no)}` })) }
     });
     const planners = ais.haiku.bodies.filter((body) => readPromptFrame({ messages: (JSON.parse(body) as { messages: PromptPacket["messages"] }).messages })
-      .contractId === WEB_DIG_PLANNER_V3_CONTRACT_ID);
+      .contractId === WEB_DIG_PLANNER_V4_CONTRACT_ID);
     const told = planners.map((body) => readPromptFrame({ messages: (JSON.parse(body) as { messages: PromptPacket["messages"] }).messages })
       .fields.find((entry) => entry.name === "already_investigated")?.content);
     return { result, told, asked };

@@ -79,8 +79,8 @@ async function serverPlan(base: readonly Row[], version: string, hosted: unknown
 }
 
 describe("hosted settings: read, with the server-only settings set aside unread", () => {
-  const config = JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash",
+  const config = JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash",
       "claude-haiku-5-5"], requested_thinking_level: "high",
     budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
     anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock", scope_id: "preview-practice-hosted" });
@@ -119,7 +119,7 @@ describe("hosted settings: read, with the server-only settings set aside unread"
     expect(settings).toMatchObject({ previewConfig: null, runner: { DEPLOYMENT_MODE: "hosted", PREVIEW_ENV_LINE_UP: null } });
     expect(settings.setAsideKeys).toHaveLength(serverOnly.length);
     const lineUp = parsePreviewLineUp({ free_model_ids: ["zai-org/GLM-5.3-Flash", "claude-haiku-5-5"],
-      premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "claude-haiku-5-5"], thinking_levels: null });
+      premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "claude-haiku-5-5"], thinking_levels: null });
     expect(practiceSettingsWithLineUp(settings, lineUp, { trial: false }).previewConfig).toMatchObject({
       scope_id: "preview-practice-hosted", free_model_ids: lineUp.free_model_ids, premium_model_ids: lineUp.premium_model_ids });
   });
@@ -209,8 +209,8 @@ describe("--register-next on the hosted preview: publish kit v3, as the server's
 
   it("--register-next --line-up (addition D23): the row goes into the code's next version itself, kit v2 or kit v3, as the plan's --line-up", async () => {
     const lineUp = parsePreviewLineUp({ free_model_ids: ["zai-org/GLM-5.3-Flash", "claude-haiku-5-5"],
-      premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "claude-haiku-5-5"],
-      thinking_levels: { "deepseek-ai/DeepSeek-V4.1-Flash": { level: "low" } } });
+      premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "claude-haiku-5-5"],
+      thinking_levels: { "deepseek-ai/DeepSeek-V4.1-Flash-1017": { level: "low" } } });
     expect((await parsePracticeNextRegisterInputs({ lineUp })).choices).toEqual({ lineUp });
     expect((await parsePracticeNextRegisterInputs({ lineUp: null })).choices).toEqual({});
     const base = await local12();

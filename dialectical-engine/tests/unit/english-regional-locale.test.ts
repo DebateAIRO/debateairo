@@ -46,7 +46,9 @@ describe("regional English preferences", () => {
   it.each([
     ["en-US", "en-GB,en;q=0.9", "en-US", ["m", "d", "y"]],
     ["en-GB", "en-US,en;q=0.9", "en-GB", ["d", "m", "y"]],
-    ["en", "en-US,en;q=0.9", "en-US", ["m", "d", "y"]],
+    // The redesign's round two (30 Nov 2026, 30-auth.js SignUp: Day, Month, Year): plain en reads DMY whatever the
+    // browser's region; only the reader's explicit English (US) choice reads MDY.
+    ["en", "en-US,en;q=0.9", "en-GB", ["d", "m", "y"]],
     ["en", "en-GB,en;q=0.9", "en-GB", ["d", "m", "y"]]
   ] as const)("uses %s with browser %s for formatting", (locale, browser, tag, order) => {
     expect(resolveDobLocale(locale, browser)).toEqual({ tag, order, dir: "ltr" });

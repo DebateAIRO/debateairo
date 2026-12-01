@@ -1,7 +1,8 @@
-import type { InvestigationReportVersion } from "@debateai/contract";
+import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
 import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
+import { totalsLine } from "../v4/runTotals.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
 
@@ -55,6 +56,8 @@ export type InvestigationReportPdfModel = Readonly<{
   webNote: string | null;
   shortened: string | null;
   pointsTo: Readonly<{ title: string; lead: string | null; paragraphs: readonly string[]; reservation: string | null }>;
+  /** What went into the answer, the debate and its digs counted together, under the short answer; null: no line. */
+  totals: string | null;
   wouldChange: Readonly<{ title: string; text: string }> | null;
   paths: Readonly<{ title: string; intro: string; items: readonly InvestigationReportPdfPath[] }> | null;
   howItWent: Readonly<{ title: string; paragraphs: readonly string[] }> | null;
@@ -108,6 +111,11 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   catalogs: ReportCatalogs;
   /** r2-13: the debate ran on the Free plan, which never looks anything up on the web. */
   free?: boolean;
+  /**
+   * The totals of the debate and its digs as they stood when this PDF was made (a dig made later shows in a PDF made later),
+   * printed in the words of `catalogs.totalsCatalog`. Absent, null, or without those words: no line.
+   */
+  totals?: RunTotals | null;
 }>): InvestigationReportPdfModel {
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
@@ -136,6 +144,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       paragraphs: Object.freeze([...answer.segments]),
       reservation: version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
     }),
+    totals: catalogs.totalsCatalog === undefined ? null : totalsLine(input.totals, catalogs.totalsCatalog, locale),
     wouldChange: story === null ? null : Object.freeze({ title: t(publicCatalog, "public.story.changeLead"), text: story.what_would_change }),
     paths: paths.length === 0 ? null : Object.freeze({
       title: t(publicCatalog, "public.report.investigation.paths"),

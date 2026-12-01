@@ -8,6 +8,8 @@
  * and the pack read again inside the arguing. Each call is priced like a real one: its input at its row's input price
  * (a cached instruction part at the 5-minute cache-write price, the dearest way it can be billed), its output at the
  * full max_tokens it asks for. Searches are 0.1 cent each.
+ * The share shown to a person before a start no longer reads this figure: it shows what similar finished runs were really
+ * charged (typical-estimate.ts, `RecentChargesTypicalEstimator`), and the room's older share members keep reading this one.
  *
  * Nothing here knows a model: the caller hands in each role's price (the dearest of the role's candidates), so the
  * same arithmetic serves the hosted room and the preview's gate check.

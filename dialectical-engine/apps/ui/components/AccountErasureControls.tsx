@@ -276,8 +276,10 @@ export function AccountErasureControls({
       {confirming && scheduled === null && status !== null ? (
         <StDialog title={t(catalog, "settings.erasure.schedule")} sub={t(authCatalog, "auth.security.title")} titleId="erasure-check-title"
           returnFocusRef={heading} onClose={() => { returnFocus.current = true; setConfirming(false); }}>
+          {/* The design's identity check (SettingsCheckCode): a refused password or code is said inside the dialog, on the
+              red tint above the fields, so the check says it itself (no onError); a refused schedule is said in the section. */}
           <SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'DELETE_ACCOUNT'}} disabled={!confirmed}
-            onError={failure=>setMessage(failureMessage(failure,catalog))} onConfirmed={scheduleConfirmed}
+            onConfirmed={scheduleConfirmed}
             onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>
         </StDialog>
       ) : null}

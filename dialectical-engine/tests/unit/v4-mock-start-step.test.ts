@@ -462,7 +462,7 @@ describe("V4 mock API: server.ts serves the step (Task 80)", () => {
     expect(room).toContain("query.data.depth");
     const read = between("function roomRead(", "/** GET /v1/billing/subscription");
     expect(read).toContain("settings_version: startSettingsVersion(now)");
-    expect(read).toContain('...("start_share_percent" in share ? { start_step: startStepRoomPart(plan_id, depth, now) } : {})');
+    expect(read).toContain('...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth) } : {})');
   });
 
   it("the usage that moves, the state's counters, the startup self-check and the room scene switch", () => {

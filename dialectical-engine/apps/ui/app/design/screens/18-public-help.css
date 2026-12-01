@@ -33,6 +33,14 @@
 .pd-secH{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 /* a path: a living card. Its whole face is the button that opens it; its round mark points down, and up once open */
 .pd-paths{display:flex;flex-direction:column;gap:12px}
+/* under a debate that looked nothing up on the web: what a paid plan adds to the same question. White marks are the
+   debate's own AI calls, blue ones what a paid debate makes besides. */
+.pd-paid{display:grid;gap:14px;justify-items:start;padding:24px 28px;border-radius:20px;background:var(--slab);color:var(--slab-ink)}
+.pd-paid h2{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.5rem;line-height:1.2;letter-spacing:-.01em;color:var(--slab-ink)}
+.pd-paid p{max-width:62ch;color:var(--slab-2)}
+.pd-paidMarks{display:flex;flex-wrap:wrap;gap:4px}
+.pd-paidMarks i{width:8px;height:8px;border-radius:2px;background:var(--slab-ink)}
+.pd-paidMarks i.more{background:#7C9DFF}
 .pd-path{flex-direction:row;align-items:center;gap:10px 20px}
 .pd-path > h3{flex:1 1 0;min-width:0}
 .card button.pd-pathH{position:static;display:block;width:100%;padding:0;border:0;background:none;text-align:left;color:inherit}
@@ -61,6 +69,8 @@
 /* a source: a small living card that is one link to the page */
 .card.tight.pd-srcC{gap:4px;max-width:480px}
 .cards > .card.tight.pd-srcC{max-width:none}
+/* a point's own sources (PublicPoint lists them in .cards): each card as wide as the design's lone card under the fold */
+.pd-pt .cards > .card.tight.pd-srcC{max-width:480px}
 .pd-srcC q{quotes:"“" "”"}
 .pd-srcTop{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .pd-srcTop > p{min-width:0;overflow-wrap:anywhere}
@@ -151,6 +161,9 @@
 .hp-foot{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 .tray.hp-turns .hp-foot{flex-direction:row;align-items:center;gap:8px 16px;margin-top:0;padding-left:20px}
 .tray.hp-turns .hp-foot > .card{flex:1 1 0}
+/* the app lists a reply's sources (role="list"): the list takes the card's place in the row, and its cards its width */
+.tray.hp-turns .hp-foot > [role="list"]{flex:1 1 0;min-width:0}
+.tray.hp-turns .hp-foot > [role="list"] .card.tight.hp-src{width:100%}
 /* a reply's source: a small card that is one link to the guide page */
 .card.tight.hp-src{flex-direction:row;align-items:center;gap:12px;width:min(440px,100%);padding:12px 14px}
 .hp-src .cardLink{font-size:.875rem;line-height:1.45;font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;transition:text-decoration-thickness .2s var(--ease)}
@@ -237,6 +250,8 @@
 .pd-skRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px}
 .pd-skAnswer .panel{min-height:220px}
 @media (max-width:759px){.pd-acts{width:100%}}
+/* a report on a phone: its labels over their lines, as the shared key-value list sets them there (the design draws no report at this width) */
+@media (max-width:759px){.pd-kv{grid-template-columns:minmax(0,1fr)}}
 
 /* help: the page's own part fills the layout's column (focus can rest on it); its column is the screen's */
 .hp-page{flex:1;display:flex;flex-direction:column;min-width:0}
@@ -266,3 +281,10 @@
   .tray.hp-turns .hp-foot{padding-inline-start:0}
   .tray.hp-turns .hp-foot > .sm{padding-left:0;padding-inline-start:14px}
 }
+/* the updated answer on the slab is whole paragraphs: the first part in the slab's own ink (the kit's .lead would give it the
+   page's grey, unreadable on the dark slab), the later parts in the slab's second ink, never louder than the first */
+.pd-ans .lead:not(.t2){color:var(--slab-ink)}
+/* a dig path's sources: as many columns of cards as the well has room for, at least 280px each */
+.cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+/* on a phone the card's arrow says it opens elsewhere; the words stay in the link's name for screen readers */
+@media (max-width:759px){.pd-srcTop .cardMore{display:none}}

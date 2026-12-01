@@ -85,10 +85,10 @@ describe("auth front-door parity", () => {
     // Review M4 2026-10-09: a used recovery code is never refilled, so sign-in has no replacement-code branch.
     expect(login).not.toMatch(/replacement_recovery_code/);
     for (const [key, english] of [
-      ["auth.passkey.signIn", "Sign in with a passkey"],
+      ["auth.passkey.signIn", "Log in with a passkey"],
       ["auth.login.useRecoveryCode", "Use a recovery code"],
       ["auth.login.authenticationCodeLabel", "6-digit authentication code"],
-      ["auth.login.backToSignIn", "Back to sign in"]
+      ["auth.login.backToSignIn", "Back to log in"]
     ] as const) {
       expect(login).toContain(`t(catalog, "${key}")`);
       expect(englishAuthCatalog[key], `${key} English catalogue value`).toBe(english);

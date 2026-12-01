@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "개인정보 처리방침",
   "consent.policy.close": "닫기",
   "consent.policy.questions": "질문:",
-  "consent.policy.gateHint": "계속하려면 처리방침의 끝까지 내려 확인하세요.",
-  "consent.policy.gateOpened": "끝에 도달했습니다. 이제 계속할 수 있습니다.",
   "consent.policy.acknowledge": "읽고 확인했습니다",
   "consent.preferences.factCount": "21개 항목 모두 서비스가 작동하는 데 필요합니다.",
   "consent.preferences.factNothing": "필수가 아닌 항목은 없으며, 다른 누구와도 공유하지 않습니다.",

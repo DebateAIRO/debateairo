@@ -38,7 +38,7 @@
 .cl-bar .tab:not(.on):is(:hover,.is-hot){background-color:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
 .cl-bar .tab:not(.on):is(:hover,.is-hot) svg{transform:scale(1.15)}
 .cl-bar .tab:active{transform:scale(.96);transition-duration:.1s}
-.tray.cl-view{padding:24px}
+.tray.cl-view{--in:initial;padding:24px}
 /* a point. The question and a slot still waiting are still boxes (.cl-pt alone); a finished point is a living card
    (.card.tight.cl-pt): a press anywhere on it opens the point, and its own buttons sit above that */
 .cl-pt{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background-color:var(--surface)}
@@ -259,6 +259,17 @@
 .cl-crumb:focus-visible{border-radius:999px}
 /* a long claim in the path shortens with an ellipsis instead of pushing the page sideways (a real claim is longer than the drawn one) */
 .trayTop > .cl-path{min-width:0;max-width:100%}
+.cl-crumbT{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* ClassicSplit: the path from the root stays one line beside "choose a level to step back up", as drawn; the claim in
+   focus (the last crumb) gives way and ends in an ellipsis instead of dropping to a row of its own, while the crumbs above
+   it keep their words (a long one ends in its own ellipsis). A phone keeps the design's wrapping. */
+@media (min-width:760px){
+  .trayTop > .cl-path{flex:1 1 0;flex-wrap:nowrap}
+  .trayTop > .cl-path > *{flex:none}
+  .trayTop > .cl-path > .cl-crumb{max-width:12em}
+  .trayTop > .cl-path > .cl-crumb.on{flex:0 1 auto;min-width:0;max-width:none}
+  .trayTop > .cl-path + .sm{flex:none}
+}
 /* Map. A box keeps its own corners under the keyboard's ring */
 .card.cl-cell:focus-visible{border-radius:12px}
 /* the keys hint shows only while a box of this map has the keyboard's ring, in place of the pointer's */
@@ -313,6 +324,9 @@
 .cl-popCatch{position:fixed;inset:0;z-index:44}
 .pop.cl-pop.cl-popAt{position:fixed;width:min(400px,calc(100vw - 16px));max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;transform:translate(-50%,-100%)}
 .pop.cl-popAt[data-placement="below"]{transform:translate(-50%,0)}
+/* opened from a point's own Challenge button, the card hangs from the point's card, left edge on its left edge (.cl-pop) */
+.pop.cl-popAt[data-align="start"]{transform:none}
+.pop.cl-popAt[data-align="start"][data-placement="above"]{transform:translateY(-100%)}
 .pop.cl-pop:focus-visible{outline-offset:-2px}
 .cl-popF .say{padding:10px 12px;border-radius:10px}
 /* the guide hangs from the top of the window, as the design draws it, and scrolls when the window is short */

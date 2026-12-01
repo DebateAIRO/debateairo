@@ -10,10 +10,10 @@ import {
   readerField, type LengthGuide, type ReadingLevel
 } from "@debateai/kernel";
 import {
-  JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_LEG_KINDS,
+  JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_LEG_KINDS, WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE,
   JUDGE_PATH_ROOT_DIRECTIVE, JUDGE_PATH_ROOT_MATERIAL_FIELDS, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   PATH_ROOT_DRAFT_CONTRACTS, PATH_ROOT_JUDGE_INSTRUCTIONS, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, PATH_ROOT_NO_INVENTION_SENTENCE, framedJudgePromptForTest, judgeLegFrameSpec, judgeLegLengthStep, judgeLegModelRole, judgePathRootContractForReader,
-  judgePathRootPromptContract, judgePathRootSourcesPromptContract, type JudgeLeg
+  judgePathRootPromptContract, judgePathRootSourcesPromptContract, judgePathRootSourcesV2PromptContract, judgePathRootV2PromptContract, type JudgeLeg
 } from "@debateai/judgement";
 import { readPromptFrame } from "@debateai/providers";
 import { storyContractForReader } from "@debateai/story";
@@ -58,7 +58,14 @@ describe("the four drafted contracts", () => {
     const SEALED_SENTENCE = "Never invent evidence, citations, or sources.";
     expect(PATH_ROOT_NO_INVENTION_SENTENCE).toBe("Never invent evidence, citations, or sources that are outside of the given text.");
     expect(PATH_ROOT_JUDGE_INSTRUCTIONS).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS.slice(SEALED_SENTENCE.length));
-    expect(PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS_WITH_SOURCES.slice(SEALED_SENTENCE.length));
+    // With sources, the rules of the arguing legs' second sources version: an extract in another language quoted in a faithful translation.
+    expect(PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS_WITH_SOURCES.slice(SEALED_SENTENCE.length)
+      + ` ${WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE}`);
+    // Version 2's sources drafts quote an extract in another language in a faithful translation too; its plain drafts list no extract.
+    for (const claim of ["unknown", "resolved"] as const) {
+      expect(judgePathRootSourcesV2PromptContract(claim).instruction).toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
+      expect(judgePathRootV2PromptContract(claim).instruction).not.toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
+    }
     for (const contract of PATH_ROOT_DRAFT_CONTRACTS) {
       expect(contract.instruction.split(PATH_ROOT_NO_INVENTION_SENTENCE).length - 1, contract.contractId).toBe(1);
       expect(contract.instruction, contract.contractId).not.toContain(`${SEALED_SENTENCE} `);
@@ -68,8 +75,10 @@ describe("the four drafted contracts", () => {
   });
 
   it("awaits the owners' wording; the draft names no field, and no base instruction carries the reader sentence", () => {
-    // The directive and the owner's sentence on sources, each under its own marker.
-    expect(readFileSync(join(SRC, "path-root-prompts.ts"), "utf8").split("// OWNER WORDING — approve before switch-on").length - 1).toBe(2);
+    // The v1 directive, a draft, under its marker; the owner's sentence on sources and the v2 directive, sealed in version 2, under theirs.
+    const source = readFileSync(join(SRC, "path-root-prompts.ts"), "utf8");
+    expect(source.split("// OWNER WORDING — approve before switch-on").length - 1).toBe(1);
+    expect(source.split("// OWNER WORDING — approved; sealed").length - 1).toBe(2);
     expect(JUDGE_PATH_ROOT_DIRECTIVE).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
     for (const name of new Set([...JUDGE_PATH_ROOT_MATERIAL_FIELDS, ...JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, "question_language"])) {
       expect(JUDGE_PATH_ROOT_DIRECTIVE, name).not.toContain(name);
@@ -111,9 +120,9 @@ describe("the reader sentence: the story's rule, mirrored", () => {
 describe("the path-root leg", () => {
   it("frames under its contract with the reader sentence before the language line, only with a level", () => {
     for (const claim of ["unknown", "resolved"] as const) {
-      const base = judgePathRootPromptContract(claim).instruction;
+      const base = judgePathRootV2PromptContract(claim).instruction;
       const plain = framedJudgePromptForTest(leg("plain"), Q, "Romanian", claim, RO, GUIDE).packet;
-      expect(readPromptFrame(plain).contractId).toBe(`judge.path-root.${claim}.v1`);
+      expect(readPromptFrame(plain).contractId).toBe(`judge.path-root.${claim}.v2`);
       expect(systemOf(plain)).toContain(`${base}\n\n${READER_SENTENCE_WRITING} ${questionLanguageSentence(RO)}`);
       const none = framedJudgePromptForTest(leg(null), Q, "Romanian", claim, RO, GUIDE).packet;
       expect(systemOf(none)).toContain(`${base} ${questionLanguageSentence(RO)}`);
@@ -121,8 +130,8 @@ describe("the path-root leg", () => {
       const unlocked = framedJudgePromptForTest(leg("background"), Q, "English", claim, null, GUIDE).packet;
       expect(systemOf(unlocked)).toContain(`${base}\n\n${READER_SENTENCE_WRITING} ${argumentLanguageDirective("English")}`);
       const sourced = framedJudgePromptForTest(leg("expert", SOURCES), Q, "Romanian", claim, RO, GUIDE).packet;
-      expect(readPromptFrame(sourced).contractId).toBe(`judge.path-root.${claim}.sources.v1`);
-      expect(systemOf(sourced)).toContain(`${judgePathRootSourcesPromptContract(claim).instruction}\n\n${READER_SENTENCE_WRITING} ${questionLanguageSentence(RO)}`);
+      expect(readPromptFrame(sourced).contractId).toBe(`judge.path-root.${claim}.sources.v2`);
+      expect(systemOf(sourced)).toContain(`${judgePathRootSourcesV2PromptContract(claim).instruction}\n\n${READER_SENTENCE_WRITING} ${questionLanguageSentence(RO)}`);
     }
   });
 

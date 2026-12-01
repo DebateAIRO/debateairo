@@ -6,7 +6,7 @@
 // the server. Only the new sections are read; the R19 recipe above them stays as it ran.
 import { describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -826,11 +826,13 @@ const VARS: Readonly<Record<string, string>> = Object.freeze({
   CC: '{"perDebate":12,"perModelPerDebate":3,"perModelPerRunner":{"default":50}}',
   LG: '{"kind":"LENGTH_GUIDANCE_POLICY"}', SHAPE: 'off',
   // S18 fix round 1: the choices a plan does not take from its base, read from the active version's publish plan.
-  DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off',
+  DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off', PANEL: 'per-path',
   // SB3's two lists: the inputs the upload takes from the owner's file, and the plans whose limits change, up or down.
   NEWNUM: 'billingPlans dailyCeilingMicros', LIMITS: 'PLUS PRO',
   // A4's to A7's loops over the six release folders.
-  RELS, KIND: 'candidate', ROLE: 'api'
+  RELS, KIND: 'candidate', ROLE: 'api',
+  // SB1b: the name the old release answers as, read from its ui file.
+  ORIGIN: 'https://dezbatere.ro'
 });
 
 type Invocation = Readonly<{ tool: string; script: string; argv: readonly string[]; line: string }>;
@@ -1073,7 +1075,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     for (const text of ['First, with the release that runs now, an activation without Qwen', 'Then the upload', 'Last, the gate',
       'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:partner_served', 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-partner-served',
       'SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash', 'start the upload again from SB1', 'Bringing Qwen back',
-      'enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro"]']) expect(prose, text).toContain(text);
+      'enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro"]']) expect(prose, text).toContain(text);
     const blocks = blocksOf(qwen);
     // The jq line takes Qwen out of both lists, and its table entry (an empty table becomes null).
     const file = blocks.find(block => block.lines.some(line => line.includes('line-up-no-qwen.json')))!.lines.join('\n');
@@ -1118,9 +1120,9 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
       return { status: result.status, out: result.stdout.trim().split('\n') };
     };
     const value = (premium: readonly string[], table: unknown = null) => JSON.stringify({ kind: 'PREVIEW_LINE_UP_POLICY',
-      free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5'], premium_model_ids: premium, thinking_levels: table });
+      free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'], premium_model_ids: premium, thinking_levels: table });
     // The live shape: no Qwen in the lists, its thinking-table entry kept, no seat on it, no open debate that can call it.
-    const live = value(['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5', 'XiaomiMiMo/MiMo-V2.6-Pro'], { 'Qwen/Qwen3.8-Flash': { level: 'medium' } });
+    const live = value(['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5', 'XiaomiMiMo/MiMo-V2.6-Pro'], { 'Qwen/Qwen3.8-Flash': { level: 'medium' } });
     expect(run(live, '0', '')).toEqual({ status: 0, out: ['active settings version 27: Qwen in the lists 0 time(s), in the answer seats 0 time(s)',
       'open debates on a version that seats Qwen: none', 'QWENOUT_DONE'] });
     // Debates still open on a version that seats Qwen: wait for them.
@@ -1196,23 +1198,23 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     for (const gone of ['The legal texts\' date is the upload day in every case', 'that day is the upload day: they go live on the site at DR6',
       '`Legal texts: ready for release.` with the upload day twice', 'It must print `Effective <today>` twice.']) expect(runbook, gone).not.toContain(gone);
     expect(runbook).toContain('Each legal text\'s day follows its own rule in every case (step 3, and the release guide\'s section "The legal texts\' day"): one the live site already carries keeps its day, and a new version takes the upload day.');
-    expect(runbook).toContain('The day follows a rule for each text on its own (the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`): a text whose current version the live site already carries keeps its day, and a new version takes the upload day, because it goes live on the site at DR6. Today the Terms 1.1 and the Privacy Policy 1.2 are on the live site and keep their days, 24 November 2026 and 25 November 2026; a newer version of either takes the upload day. This upload carries the Terms 1.2 and the Privacy Policy 1.4, both new versions, which take the upload day.');
+    expect(runbook).toContain('The day follows a rule for each text on its own (the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`): a text whose current version the live site already carries keeps its day, and a new version takes the upload day, because it goes live on the site at DR6. Today the Terms 1.3 and the Privacy Policy 1.5 are on the live site and keep their days, 30 November 2026 and 30 November 2026; a newer version of either takes the upload day. This upload carries the Terms 1.4 and the Privacy Policy 1.6, both new versions, which take the upload day.');
     expect(runbook).not.toContain('a new Privacy Policy version takes the upload day');
     expect(runbook).toContain("grep -Ho 'Version [0-9.]* · Effective [0-9]* [A-Za-z]* 20[0-9]*' apps/ui/legal/en/terms-of-service.md apps/ui/legal/en/privacy-policy.md");
     expect(runbook).toContain('The same version must show the same day. A newer version must show the upload day.');
     expect(runbook).toContain('`Legal texts: ready for release.` with each text\'s day right (its live day for a version the site carries, the upload day for a new one: the release guide\'s section "The legal texts\' day")');
-    expect(runbook).toContain('**1. The texts\' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version the live site already carries must show its live day (in this upload neither text), and a new version must show today (in this upload both, the Terms 1.2 and the Privacy Policy 1.4; the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`).');
+    expect(runbook).toContain('**1. The texts\' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version the live site already carries must show its live day (in this upload neither text), and a new version must show today (in this upload both, the Terms 1.4 and the Privacy Policy 1.6; the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`).');
     // PRECHECK reads each text by its own rule, and the runbook quotes the two lines it prints for this upload.
     const precheck = scriptOf('PRECHECK').lines;
     expect(precheck).toContain('for KT in TERMS:terms-of-service PRIVACY:privacy-policy; do');
     expect(precheck.join('\n')).toContain('echo "legal day: $T ${V:-unread}, in the live release, keeps ${WANT:-unread}"');
     expect(precheck.join('\n')).toContain('echo "legal day: $T ${V:-unread}, new in this release, takes $DAY"');
     expect(guide).not.toContain('for T in terms-of-service privacy-policy; do grep -qF "Effective $DAY "');
-    expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.2, new in this release, takes <today>` and `legal day: privacy-policy 1.4, new in this release, takes <today>`. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
+    expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.4, new in this release, takes <today>` and `legal day: privacy-policy 1.6, new in this release, takes <today>`. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
     for (const gone of ['still asks both texts to take effect today', 'Ask before the upload day how that is settled', 'as both do today']) expect(runbook, gone).not.toContain(gone);
     // The versions the runbook names for this upload are the ones in the texts.
-    expect(read('apps/ui/legal/en/terms-of-service.md')).toMatch(/Version 1\.2 · Effective /u);
-    expect(read('apps/ui/legal/en/privacy-policy.md')).toMatch(/Version 1\.4 · Effective /u);
+    expect(read('apps/ui/legal/en/terms-of-service.md')).toMatch(/Version 1\.4 · Effective /u);
+    expect(read('apps/ui/legal/en/privacy-policy.md')).toMatch(/Version 1\.6 · Effective /u);
     // The section the runbook points to is there, and the line it greps is in both texts.
     expect(guide).toContain('**The legal texts\' day.** An upload that carries a new version');
     for (const text of ['terms-of-service', 'privacy-policy']) expect(read(`apps/ui/legal/en/${text}.md`), text).toMatch(/Version [0-9.]+ · Effective [0-9]{1,2} [A-Z][a-z]+ 20[0-9]{2}/u);
@@ -1231,7 +1233,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(t1Blocks[0]!.lines).toContain('mv "$TMP" "$ART/line-up.json"');
     // Step 2: SB3 takes it (and only then: empty by default).
     const sb3 = scriptOf('SB3').lines;
-    expect(sb3).toContain('LINEUP=\'\'                                                 # the first upload with the line-up row (T+1) only: "$ART/line-up.json"; else empty');
+    expect(sb3).toContain('LINEUP=\'\'                                                 # "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build), or on the first upload with the line-up row (T+1); else empty');
     expect(sb3.find(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '))).toContain('--hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out');
     // Step 3, after SB5: the new release's two env files keep only the gate part, checked, and no other line changes.
     const sockets = t1Blocks[1]!.lines.join('\n');
@@ -1327,7 +1329,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     const plan = sb3.findIndex(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '));
     expect(from).toBeGreaterThan(-1);
     expect(plan).toBeGreaterThan(from);
-    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} --hosted-billing "$HB"');
+    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB"');
     // The hosted inputs are the active version's, except where the owner's file is named (the site-inputs tests below).
     expect(sb3.some(line => line.startsWith('  HB=$(jq -c .hostedBilling "$ART/site-inputs.json") && NAMED=$(jq -c .change "$ART/site-inputs.json") && '))).toBe(true);
     expect(sb3).toContain('  HB=$(jq -c .hostedBilling "$FROM"); NAMED=\'[]\'');
@@ -1909,8 +1911,9 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     return [...found[0]!.lines];
   };
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
-  const { PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
-  const ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.map(ref => previewTargetJsonRow(ref));
+  const { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
+  // The server's addresses at that upload: every reviewed ref but the later ones (PREVIEW_LATER_PROVIDER_REFS), which it lacked.
+  const ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
   const OPS = join(ROOT, 'packages/providers/ops');
   const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
   const GATES = [
@@ -2528,7 +2531,7 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(sanity).toBe(apply + 1);
     expect(lines[sanity + 1]).toMatch(/^put "\$ART\/native-plan-apply-and-plan.json"/);
     const refusal = lines.find(line => line.startsWith('[ "$OUT" = "exit 0" ] ||'))!;
-    for (const word of ['equal = nothing applied (rbD-A, or DR4AGAIN)', '[MIGRATION_LOCK_RETRY]', 'else rbD-B', 'only the proposal refused: ask']) expect(refusal, word).toContain(word);
+    for (const word of ['equal = nothing applied (rbD-A, or DR4AGAIN)', '[MIGRATION_LOCK_RETRY]', 'else rbD-B', 'only the check after them refused: ask']) expect(refusal, word).toContain(word);
   });
 
   it('DR4AGAIN never moves DR4\'s plan file, and goes on only when the ledger is SB1\'s plus the first new steps in order', () => {
@@ -2536,8 +2539,8 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(lines.filter(code).some(line => /mv "\$ART\/native-plan-apply-and-plan\.json"/.test(line))).toBe(false);
     expect(at(lines, 'mv "$ART/native-apply-and-plan.json" "$S/native-apply-and-plan.try-$TS.json"')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
     expect(at(lines, 'cmp -s "$ART/native-plan-apply-and-plan.json" "$NP"')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
-    // All applied and only the proposal refused: DR4 says ask, and so does DR4AGAIN.
-    expect(at(lines, 'every step is applied already, so only the proposal was refused (as DR4 says): ask')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
+    // All applied and only the check after them refused: DR4 says ask, and so does DR4AGAIN.
+    expect(at(lines, 'every step is applied already, so only the check after them refused (as DR4 says): ask')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
     const prefix = [lines.find(line => line.startsWith('K=0; for M in '))!, lines.find(line => line.startsWith('TOPK=$('))!, lines.find(line => line.includes('the first $K of this release\'s migrations in order'))!];
     const dir = mkdtempSync(join(tmpdir(), 'guide-dr4again-'));
     try {
@@ -2785,7 +2788,7 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
 
   it('SHAPEON adds only startStep, with the release\'s own start values, and refuses every row that would leave the step off', () => {
     const lines = named('SHAPEON');
-    const lineUp = { kind: 'PREVIEW_LINE_UP_POLICY', free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5'] };
+    const lineUp = { kind: 'PREVIEW_LINE_UP_POLICY', free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'] };
     const good = { debateShapePolicy: BASE, engineVersionPolicy: { kind: 'ENGINE_VERSION_POLICY' }, lengthGuidancePolicy: { kind: 'LENGTH_GUIDANCE_POLICY' }, previewLineUpPolicy: lineUp } as Record<string, unknown>;
     const run = (rows: Record<string, unknown>) => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-shapeon-'));
@@ -2929,8 +2932,8 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
     const { parsePracticeLineUpText } = await import('../../tools/preview-practice/practice-settings.js');
     const dir = mkdtempSync(join(tmpdir(), 'guide-lineup-'));
     try {
-      const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'claude-haiku-5-5'],
-        thinking_levels: { 'deepseek-ai/DeepSeek-V4.1-Flash': { level: 'low' } } };
+      const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'],
+        thinking_levels: { 'deepseek-ai/DeepSeek-V4.1-Flash-1017': { level: 'low' } } };
       const exportOf = (newest: string) => JSON.stringify({ schema: 'x', versions: [{ register_version: '22' }, { register_version: newest }],
         rows: [{ register_version: '22', row_key: 'previewLineUpPolicy', value_json: JSON.stringify({ kind: 'PREVIEW_LINE_UP_POLICY', ...lineUp, free_model_ids: ['old'] }) },
           { register_version: '23', row_key: 'previewLineUpPolicy', value_json: JSON.stringify({ kind: 'PREVIEW_LINE_UP_POLICY', ...lineUp }) }] });
@@ -3129,5 +3132,259 @@ describe('before the downtime: room in the release lock, the package store, and 
     // The order on the template layout, in the guide and in the owner's runbook.
     expect(section.replace(/\s+/g, ' ')).toContain('so the order there is A4, SB1b, A6, A7');
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('A3, A4, SB1b (in place of A5), A6 and A7');
+  });
+});
+
+describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its steps, run by bash on a made-up server', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const section = sectionOf(guide, '## A newer build of a seated model: the upload that brings it (DeepSeek\'s -1017)');
+  const flat = section.replace(/\s+/g, ' ');
+  const named = (step: string) => {
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith(`# ${step}: `)));
+    expect(found, step).toHaveLength(1);
+    return [...found[0]!.lines];
+  };
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const OLDM = 'deepseek-ai/DeepSeek-V4.1-Flash', NEWM = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+  const { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRowForRef, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
+  const { assertDeploymentProviderTargets, assertPricedProviderTargets, parseProviderDiscoveryTargets } = await import('../../packages/providers/src/index.js');
+  const { assertPreviewTargetSet } = await import('../../packages/providers/src/preview-test.js');
+  const { assertPreviewLineUpSeatable, parsePreviewLineUp } = await import('../../packages/providers/src/preview-line-up.js');
+  // The server's addresses before this upload (no later ref), and after DS1017_ENV: every reviewed ref, in register order.
+  const OLD_ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
+  const NEW_ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.map(ref => previewTargetJsonRow(ref));
+  const targetsOf = (text: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(text)![1]!) as unknown[];
+  /** The start check GATEREADY runs with the release's own code: how many addresses it accepts, or why it refuses. */
+  const startCheck = (rows: unknown[]) => {
+    const configured = PREVIEW_REVIEWED_PROVIDER_REFS.map(providerRef => ({ providerRef, maker: previewModelRowForRef(providerRef)!.maker, adapterKind: previewModelRowForRef(providerRef)!.adapterKind }));
+    try {
+      const targets = parseProviderDiscoveryTargets(JSON.stringify(rows), configured);
+      assertDeploymentProviderTargets(targets, { mode: 'hosted', nodeEnv: 'production' }); assertPricedProviderTargets(targets, 'hosted'); assertPreviewTargetSet(targets);
+      return `accepted ${targets.length}`;
+    } catch (error) { return `refused ${(error as Error).message}`; }
+  };
+  /** A made-up server in a new folder: the release folder (a link to this checkout), its etc, S, ART and a gate folder. */
+  function server() {
+    const dir = mkdtempSync(join(tmpdir(), 'guide-ds1017-'));
+    mkdirSync(join(dir, 'capi'));
+    symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+    for (const folder of ['etc/auth-dev-v1', 'S', 'art', 'gd', 'pd']) mkdirSync(join(dir, folder), { recursive: true });
+    return dir;
+  }
+  /** A made-up release's name for the names line: "r", a register version and twelve hex digits. */
+  const MADE_UP_RELEASE = ['r39', '0123456789ab'].join('-');
+  /**
+   * A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it. The
+   * scratch folder reaches the shell as the variable `D`, never as a path written into the text: a folder name with a
+   * quote in it could otherwise end the text's own quoting.
+   */
+  function step(dir: string, lines: readonly string[], extra: readonly string[] = []) {
+    const body = lines.slice(2).map(line => line.replaceAll('/etc/debateai-v3-preview/', '$D/etc/').replaceAll(NODE, process.execPath)
+      .replaceAll('/usr/bin/python3 -I', 'stubpy'));
+    const setup = ['set -euo pipefail',
+      `E="$D/etc/auth-dev-v1"; LABEL=rX; OLABEL=rW; SLOT=B; OSLOT=A; ${['KEY', MADE_UP_RELEASE].join('=')}; CAPI="$D/capi"; S="$D/S"; ART="$D/art"; GD="$D/gd"; PD="$D/pd"`,
+      "stat() { echo '640 root'; }", ...extra];
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env: { ...process.env, D: dir } });
+    return out.stdout.trim().split('\n');
+  }
+
+  it('the section says where each step comes, and its scripts are of the runbook\'s form and parse', () => {
+    const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When') && !line.startsWith('| Gate'));
+    expect(rows.filter(row => !row.startsWith('| DeepInfra') && !row.startsWith('| Anthropic') && !row.startsWith('| Perplexity') && !row.startsWith('| Amazon') && !row.startsWith('| NanoGPT'))
+      .map(row => row.split('|')[1]!.trim())).toEqual(['after A7, before SB2', 'right after that, before SB2', 'before SB2, on the server', 'before SB2, on the Mac', 'SB1b', 'SB3',
+      'right after SB5 (on the drained path, DR1)', 'right before the owner\'s yes', 'after SB14, on the owner\'s yes']);
+    // The gate table names all five installed gates, the NanoGPT gate included, with the folders GATES4 reads.
+    for (const gate of ['nanogpt-budget-v1', 'provider-nanogpt-go-v1.json', 'provider-nanogpt-authority-v1', 'debateai-preview-nanogpt-budget.service', 'bedrock-budget-v1', 'deepinfra-budget-v3'])
+      expect(section, gate).toContain(gate);
+    for (const name of ['DS1017_GO', 'LINEUP1017', 'DS1017_ENV', 'UILIST']) {
+      const lines = named(name);
+      expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
+      expect(lines.at(-1), name).toBe(`echo ${name}_DONE`);
+      for (const line of lines) {
+        for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], `${name}: ${line}`).toBe(name);
+        if (line.includes('_NOT_DONE')) expect(line, `${name}: ${line}`).toMatch(/exit 1/);
+      }
+      expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status, name).toBe(0);
+    }
+    const mac = named('DS1017ROW');
+    expect(mac.slice(0, 3)).toEqual(['#!/usr/bin/env bash', expect.stringMatching(/^# DS1017ROW: /), 'set -euo pipefail']);
+    expect(mac.at(-1)).toBe('echo DS1017ROW_DONE');
+    expect(spawnSync('bash', ['-n'], { input: mac.join('\n') }).status).toBe(0);
+    // The practice's row and the server's are printed by the same call of the release's own code.
+    expect(mac.join('\n')).toContain('previewTargetJsonRow(\\"preview:deepseek-v4-1-flash-1017\\")');
+    expect(named('DS1017_ENV').join('\n')).toContain('previewTargetJsonRow("preview:deepseek-v4-1-flash-1017")');
+    // The gate's GO is never written from scratch, and the older build stays switched on.
+    expect(flat).toContain('never install step 4\'s `jq -n`');
+    expect(flat).toContain('The older build stays switched on for the debates admitted on a version that seats it.');
+    // SB3 takes the file, and the other places that read the gates and the files point here.
+    expect(guide).toContain('# "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build)');
+    expect(guide.replace(/\s+/g, ' ')).toContain('(9 and `accepted 9` on the upload that ran DS1017_ENV');
+    expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every installed gate at once');
+  });
+
+  it('the old build may not be seated by the new code, the swapped line-up may, and the new addresses pass the release\'s start check', () => {
+    const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', OLDM, 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', OLDM, 'XiaomiMiMo/MiMo-V2.6-Pro', 'claude-haiku-5-5'], thinking_levels: { [OLDM]: { level: 'low' } } };
+    expect(() => assertPreviewLineUpSeatable(parsePreviewLineUp(lineUp))).toThrow(/replaced/);
+    expect(startCheck(OLD_ROWS)).toBe(`accepted ${OLD_ROWS.length}`);
+    expect(startCheck(NEW_ROWS)).toBe(`accepted ${NEW_ROWS.length}`);
+    expect(NEW_ROWS.length).toBe(OLD_ROWS.length + 1);
+  });
+
+  it('LINEUP1017 writes the active line-up with the newer build in both lists and the thinking table, and nothing when it is not seated', () => {
+    const dir = server();
+    try {
+      const row = { lineUp: { free_model_ids: ['zai-org/GLM-5.3-Flash', OLDM, 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', OLDM, 'XiaomiMiMo/MiMo-V2.6-Pro', 'claude-haiku-5-5'], thinking_levels: { [OLDM]: { level: 'low' }, 'claude-haiku-5-5': { level: 'medium' } } } };
+      writeFileSync(join(dir, 'row.json'), JSON.stringify(row));
+      writeFileSync(join(dir, 'S', 'active-before'), '38\n');
+      const psqlq = 'psqlq() { cat "$D/row.json"; }';
+      const out = step(dir, named('LINEUP1017'), [psqlq]);
+      expect(out.at(-1), out.join('\n')).toBe('LINEUP1017_DONE');
+      expect(out).toContain(`free: zai-org/GLM-5.3-Flash, ${NEWM}, claude-haiku-5-5`);
+      const written = JSON.parse(readFileSync(join(dir, 'art', 'line-up.json'), 'utf8'));
+      expect(written).toEqual({ lineUp: { free_model_ids: ['zai-org/GLM-5.3-Flash', NEWM, 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', NEWM, 'XiaomiMiMo/MiMo-V2.6-Pro', 'claude-haiku-5-5'], thinking_levels: { [NEWM]: { level: 'low' }, 'claude-haiku-5-5': { level: 'medium' } } } });
+      // The file is one the new code may seal: the same parser and seat check as SB3's publish kit.
+      expect(() => assertPreviewLineUpSeatable(parsePreviewLineUp(written.lineUp))).not.toThrow();
+      // A second run finds the file and changes nothing.
+      expect(step(dir, named('LINEUP1017'), [psqlq]).at(-1)).toMatch(/^LINEUP1017_NOT_DONE: .*line-up\.json exists \(look first\)$/);
+      // A line-up without the older build: nothing written, LINEUP stays empty.
+      rmSync(join(dir, 'art', 'line-up.json'));
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp: { ...row.lineUp, free_model_ids: ['zai-org/GLM-5.3-Flash', 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'claude-haiku-5-5'], thinking_levels: null } }));
+      const none = step(dir, named('LINEUP1017'), [psqlq]);
+      expect(none).toContain('the active line-up does not seat the older build: leave SB3\'s LINEUP empty (nothing written)');
+      expect(none.at(-1)).toBe('LINEUP1017_DONE');
+      expect(existsSync(join(dir, 'art', 'line-up.json'))).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 30_000);
+
+  it('DS1017_ENV adds the release\'s own row right after the older build in both files, once, and BEDROCK_ENV\'s order still holds', () => {
+    const dir = server();
+    try {
+      const file = (service: string) => join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`);
+      const before = `REGISTER_VERSION=39\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(OLD_ROWS)}\nNODE_ENV=production\n`;
+      for (const service of ['api', 'runner']) writeFileSync(file(service), before, { mode: 0o600 });
+      const out = step(dir, named('DS1017_ENV'));
+      expect(out.slice(-3), out.join('\n')).toEqual([`api-rX.env: ${NEW_ROWS.length} model addresses, the newer build's right after the older one`,
+        `runner-rX.env: ${NEW_ROWS.length} model addresses, the newer build's right after the older one`, 'DS1017_ENV_DONE']);
+      for (const service of ['api', 'runner']) {
+        const text = readFileSync(file(service), 'utf8');
+        expect(targetsOf(text)).toEqual(NEW_ROWS);
+        expect(text.replace(/^PROVIDER_DISCOVERY_TARGETS_JSON=.*$/m, '')).toBe(before.replace(/^PROVIDER_DISCOVERY_TARGETS_JSON=.*$/m, ''));
+        expect(readFileSync(join(dir, 'S', `${service}-rX.env.before-ds1017`), 'utf8')).toBe(before);
+      }
+      // Luna's two rows stay last, as BEDROCK_ENV and LUNAROW keep them; the release's start check accepts the list.
+      expect((targetsOf(readFileSync(file('api'), 'utf8')) as Array<{ provider_ref: string }>).slice(-2).map(row => row.provider_ref)).toEqual(['preview:gpt-6-luna', 'preview:gpt-6-luna-nanogpt']);
+      expect(startCheck(targetsOf(readFileSync(file('api'), 'utf8')))).toBe(`accepted ${NEW_ROWS.length}`);
+      // A second run changes nothing.
+      const once = readFileSync(file('api'), 'utf8');
+      expect(step(dir, named('DS1017_ENV')).at(-1)).toBe('DS1017_ENV_DONE');
+      expect(readFileSync(file('api'), 'utf8')).toBe(once);
+      // A file without the older build's row: it stops, nothing changes (the copies of the runs above set aside first:
+      // two runs in the same second would stop on the copy's name instead).
+      for (const name of readdirSync(join(dir, 'S'))) rmSync(join(dir, 'S', name));
+      writeFileSync(file('api'), `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(OLD_ROWS.filter(row => row.provider_ref !== 'preview:deepseek-v4-1-flash'))}\n`, { mode: 0o600 });
+      expect(step(dir, named('DS1017_ENV')).at(-1)).toMatch(/^DS1017_ENV_NOT_DONE: api-rX\.env holds no row for the older build/);
+      // After SB10's launch plans it changes nothing.
+      writeFileSync(join(dir, 'art', 'api-launch.json'), '{}');
+      expect(step(dir, named('DS1017_ENV')).at(-1)).toMatch(/^DS1017_ENV_NOT_DONE: .*api-launch\.json exists/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('DS1017ROW adds the same row to the practice\'s copy of the settings on the Mac, once', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'guide-ds1017row-'));
+    try {
+      const lines = named('DS1017ROW');
+      writeFileSync(join(dir, 'ds1017-row.sh'), [...lines.slice(0, 3), 'zsh() { shift; bash -c "$1"; }', ...lines.slice(3)].join('\n'));
+      const env = { ...process.env, PATH: `${resolve(process.execPath, '..')}:${process.env.PATH ?? ''}` };
+      const run = (file: string) => spawnSync('bash', [join(dir, 'ds1017-row.sh'), ROOT, file], { encoding: 'utf8', env }).stdout.trim().split('\n');
+      const settings = join(dir, 'settings.env');
+      const before = `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(OLD_ROWS)}\nREGISTER_VERSION=38\nDEBATEAI_DEPLOYMENT_MODE=hosted`;
+      writeFileSync(settings, before, { mode: 0o600 });
+      expect(run(settings).slice(-2)).toEqual([`settings.env: ${NEW_ROWS.length} model addresses, the newer build's right after the older one`, 'DS1017ROW_DONE']);
+      expect(targetsOf(readFileSync(settings, 'utf8'))).toEqual(NEW_ROWS);
+      expect(readFileSync(`${settings}.before-ds1017`, 'utf8')).toBe(before);
+      const once = readFileSync(settings, 'utf8');
+      expect(run(settings).at(-1)).toBe('DS1017ROW_DONE');
+      expect(readFileSync(settings, 'utf8')).toBe(once);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('SB1b compares the values for the old release\'s own name, and lets only the build list differ, which UILIST then writes', async () => {
+    const tool = await import('../../deploy/' + 'preview-release/v1/release-artifacts.mjs');
+    const roster = await import('../../deploy/' + 'preview-auth-dev/v1/environment.mjs');
+    const KEY = 'r39-0123456789ab', K = 'NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON';
+    const report = tool.buildEnvironmentReport(KEY, 'all-models', 'https://dezbatere.ro');
+    const value = (key: string) => report.values[key].value as string;
+    const newList = value(K), oldList = newList.replaceAll(NEWM, OLDM);
+    // The old release's list is no reviewed list of this code: a website started on it refuses; the build's list is one.
+    expect(roster.isReviewedModelRosterFlag(oldList)).toBe(false);
+    expect(roster.isReviewedModelRosterFlag(newList)).toBe(true);
+    const dir = server();
+    try {
+      writeFileSync(join(dir, 'be.json'), JSON.stringify(report));
+      const rel = 'rel() { cat "$D/be.json"; }';
+      const ui = (list: string, site = value('TURNSTILE_SITE_KEY')) => writeFileSync(join(dir, 'etc', 'auth-dev-v1', 'ui-rW.env'),
+        `NODE_ENV=production\nPUBLIC_APP_URL=https://dezbatere.ro\n${K}=${list}\nTURNSTILE_SITE_KEY=${site}\n`);
+      const sb1b = scriptOf('SB1B').lines;
+      expect(sb1b.join('\n')).toContain('rel build-env --models all-models --release-key "$KEY" --origin "$ORIGIN" > "$S/build-env-all-models.json"');
+      ui(oldList);
+      const out = step(dir, sb1b, [rel]);
+      expect(out.at(-1), out.join('\n')).toBe('SB1B_DONE');
+      expect(out).toContain(`${K}: this release's build list differs from the old release's: UILIST writes it into ui-rX.env after SB5`);
+      expect(existsSync(join(dir, 'S', 'ui-model-list-changed'))).toBe(true);
+      // Any other value that differs stops it.
+      for (const name of ['build-env-all-models.json', 'ui-model-list-changed']) rmSync(join(dir, 'S', name));
+      ui(newList, 'another-site-key');
+      expect(step(dir, sb1b, [rel]).at(-1)).toBe('SB1B_NOT_DONE: TURNSTILE_SITE_KEY differs from ui-rW.env');
+      // UILIST: the new release's ui file, as SB5 copied it from the old one, gets the build list and nothing else.
+      rmSync(join(dir, 'S', 'build-env-all-models.json'));
+      ui(oldList);
+      expect(step(dir, sb1b, [rel]).at(-1)).toBe('SB1B_DONE');
+      const uiFile = join(dir, 'etc', 'auth-dev-v1', 'ui-rX.env');
+      const before = `NODE_ENV=production\nRELEASE_KEY=${KEY}\n${K}=${oldList}\nPORT=3200\n`;
+      writeFileSync(uiFile, before, { mode: 0o600 });
+      const lc = 'lc() { echo "same $*"; }';
+      const done = step(dir, named('UILIST'), [lc]);
+      expect(done.slice(-3), done.join('\n')).toEqual(['same release-env.mjs same --labels rW,rX --slots A,B', 'ui-rX.env: the build list is this release\'s', 'UILIST_DONE']);
+      expect(readFileSync(uiFile, 'utf8')).toBe(before.replace(oldList, newList));
+      expect(readFileSync(join(dir, 'S', 'ui-rX.env.before-list'), 'utf8')).toBe(before);
+      expect(step(dir, named('UILIST'), [lc])).toContain('ui-rX.env: the build list is this release\'s already (nothing written)');
+      writeFileSync(join(dir, 'art', 'ui-launch.json'), '{}');
+      expect(step(dir, named('UILIST'), [lc]).at(-1)).toMatch(/^UILIST_NOT_DONE: .*ui-launch\.json exists/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('DS1017_GO adds the newer build right after the older one and changes nothing else, only on this release\'s gate code', () => {
+    const dir = server();
+    try {
+      const go = join(dir, 'etc', 'provider-deepinfra-go-v3.json');
+      const helper = createHash('sha256').update(readFileSync(join(ROOT, 'packages/providers/ops/preview_budget_helper.py'))).digest('hex');
+      const GO = { schema: 'preview-provider-budget-go-v3', helper_sha256: helper, provider: 'deepinfra', enabled_models: ['zai-org/GLM-5.3-Flash', OLDM, 'XiaomiMiMo/MiMo-V2.6-Pro'], scope_id: 'preview-deepinfra-v3-20261010', max_concurrent_calls: 10 };
+      writeFileSync(go, JSON.stringify(GO), { mode: 0o600 });
+      const stubpy = 'stubpy() { echo \'{"state":"active","window_open":true,"today_spend_usd":"1.00"}\'; }';
+      const out = step(dir, named('DS1017_GO'), [stubpy]);
+      expect(out.slice(-2), out.join('\n')).toEqual([`deepinfra gate: active, window open; switched-on models zai-org/GLM-5.3-Flash, ${OLDM}, ${NEWM}, XiaomiMiMo/MiMo-V2.6-Pro`, 'DS1017_GO_DONE']);
+      expect(out.join('\n')).not.toContain('1.00');
+      const now = JSON.parse(readFileSync(go, 'utf8'));
+      expect(now).toEqual({ ...GO, enabled_models: ['zai-org/GLM-5.3-Flash', OLDM, NEWM, 'XiaomiMiMo/MiMo-V2.6-Pro'] });
+      expect(JSON.parse(readFileSync(join(dir, 'S', 'provider-deepinfra-go-v3.before-ds1017.json'), 'utf8'))).toEqual(GO);
+      // Run again: the GO already has it; nothing is written.
+      expect(step(dir, named('DS1017_GO'), [stubpy])).toContain('the GO switches the newer build on already (nothing written)');
+      // A gate still on older code: nothing changes.
+      writeFileSync(go, JSON.stringify({ ...GO, helper_sha256: '0'.repeat(64) }));
+      expect(step(dir, named('DS1017_GO'), [stubpy]).at(-1)).toMatch(/^DS1017_GO_NOT_DONE: the DeepInfra gate does not run this release's gate code yet/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 30_000);
+
+  it('the NanoGPT guide, the owner\'s runbook and the switch\'s watcher say what holds now', () => {
+    const nano = read('deploy/preview-gate/v3/README-nanogpt.md').replace(/\s+/g, ' ');
+    for (const text of ['**The key goes in right before the first probe, never inside an upload.**', 'on the upload day itself it may follow once SB13b passed',
+      'a call that reaches a gate with no key is refused before anything is set aside, and the gate does not halt'])
+      expect(nano, text).toContain(text);
+    expect(nano).not.toContain('So the texts naming NanoGPT and the notice are owed before step 3');
+    const main = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
+    expect(main).toContain('**Once mail runs on plan v2 (part 4: MAIL_ALLOW, then MAIL_OPEN).** MAILPLAN checks the v1 plan on the test name only');
+    expect(main).toContain('SB1b reads the name from the old release\'s own ui file and gives it to `build-env` as `--origin` by itself.');
+    expect(guide.replace(/\s+/g, ' ')).toContain('**On an open site** (no site password: MAIN-SITE.md 6b or 8.1b, after PWOFF2) the watcher needs no password and no netrc file');
+    expect(guide.replace(/\s+/g, ' ')).toContain('From the release that makes Luna a reader of web pages, it also receives');
   });
 });

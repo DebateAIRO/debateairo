@@ -865,8 +865,8 @@ describe("PROVIDER_CHARGE_BOOKED_MAX: a sent call the gate charged at its reserv
   const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
   const REF = "preview:mimo-v2-6-pro";
   const preview = parsePreviewProviderTestConfig(JSON.stringify({
-    deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", MIMO], requested_thinking_level: "high",
+    deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", MIMO], requested_thinking_level: "high",
     budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture-scope"
   }))!;
   const gatewayFor = (port: PreviewBudgetPort, slept: number[], ledger: ProviderLedgerInput[], sent: string[]) => {

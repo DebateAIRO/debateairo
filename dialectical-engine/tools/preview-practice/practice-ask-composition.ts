@@ -52,7 +52,8 @@ import {
   PostgresModelSpendStore,
   preStartChargeWriterPresent,
   recordPreStartCharge,
-  type CostEstimator
+  type CostEstimator,
+  type TypicalCostEstimator
 } from "@debateai/budget";
 import {
   createPreviewGuardedFetch,
@@ -194,6 +195,8 @@ export function composePracticeAskRoom(input: Readonly<{
   money: NonNullable<Awaited<ReturnType<typeof composePracticeAskMoney>>>;
   estimator: CostEstimator | null;
   estimatorFor: (registerVersion: number) => Promise<CostEstimator>;
+  /** As main.ts: the typical shares' estimator of a version (undefined: the site version's); left out, none. */
+  typicalEstimatorFor?: (registerVersion: number | undefined) => Promise<TypicalCostEstimator | null>;
   /** Side-by-side spec §13 (C14, Task S13), as main.ts: the gate reads the activation pointer, NULL = this version. */
   siteVersion: number;
 }>): AskRoom | undefined {
@@ -215,6 +218,7 @@ export function composePracticeAskRoom(input: Readonly<{
     line: new RunWaitRepository(pool),
     estimator,
     estimatorFor: input.estimatorFor,
+    ...(input.typicalEstimatorFor === undefined ? {} : { typicalEstimatorFor: input.typicalEstimatorFor }),
     personAllowance,
     entitlements,
     billingPlans,
@@ -327,6 +331,8 @@ export async function composePracticeAsk(input: Readonly<{
   const askRoom = money === null ? undefined : composePracticeAskRoom({
     pool, settings, money, estimator: siteAdmission.estimator, siteVersion: environment.REGISTER_VERSION,
     estimatorFor: async (version) => (await admissionCache.admissionSettingsFor(version)).estimator!,
+    typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .typicalEstimator ?? null,
     ...(input.roomDecisionPool === undefined ? {} : { roomDecisionPool: input.roomDecisionPool })
   });
   // Pinned final writers (R1d): they work through the rotation; refused with the rotation off, before any AI is asked.

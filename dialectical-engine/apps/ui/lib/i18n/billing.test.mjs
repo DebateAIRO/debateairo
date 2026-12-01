@@ -12,6 +12,7 @@ import { assertLocalizedCatalog, assertTranslationSample } from "./catalogContra
 const root = process.cwd();
 const ownedFiles = [
   "components/billing/UsageBars.tsx", "components/billing/PricingCards.tsx", "components/billing/PricingPlaceForm.tsx",
+  "components/billing/PlanComparison.tsx",
   "app/pricing/page.tsx", "lib/billing/format.ts",
   "components/billing/ChargeStatusPoller.tsx",
   "components/billing/CheckoutFlow.tsx", "app/checkout/page.tsx", "app/checkout/return/page.tsx",
@@ -324,9 +325,9 @@ test("/pricing and /cancel say the plans renew monthly until cancelled, and the 
     "Paid plans are monthly subscriptions, paid in advance, that renew every month until you cancel. Every paid plan has the same features and differs only in AI credit each month, with a daily and a weekly share so it lasts all month.");
   const refund = "If you cancel during a month you have paid for, you can also ask at support@dezbatere.ro for a refund of the share of that month's price you have not used, measured by the plan's credit, however many days have passed; once we refund, the plan ends.";
   assert.equal(english["billing.pricing.faqCancelAnswer"],
-    `Yes, at any time, in Settings or on the cancel page without signing in. You keep your plan until the month you paid for ends. ${refund}`);
+    `Yes, at any time, in Settings or on the cancel page without logging in. You keep your plan until the month you paid for ends. ${refund}`);
   assert.equal(english["billing.cancelPage.lede"],
-    `Cancelling stops the renewal: you keep your plan until the end of the month you paid for. ${refund} Enter the email address of your account. We'll send you a link that cancels your plan. You don't need to sign in.`);
+    `Cancelling stops the renewal: you keep your plan until the end of the month you paid for. ${refund} Enter the email address of your account. We'll send you a link that cancels your plan. You don't need to log in.`);
   // The same refund rule, in the same words, as the English Terms (section 12, "Statutory rights first.").
   const terms = readFileSync(join(root, "legal/en/terms-of-service.md"), "utf8");
   for (const words of ["measured by the plan's credit, however many days have passed", "Ask at support@dezbatere.ro; once we refund, the plan ends."]) {
@@ -418,10 +419,11 @@ const RETIRED_PLAN_LINES = {
 // questions are public. The other languages were translated again on 24 November 2026: their paid line names the same
 // choice in the words of their own v4.digMode.*, and offers no model strength either.
 const V4_PLAN_LINES = {
-  en: ["2 debaters, carefully chosen low-cost models, fixed settings. Free questions and their debates are public.",
-    "3 debaters, all settings, and a choice of Quick look or Thorough for each question", ["Quick look", "Thorough"]],
-  ro: ["2 participanți la dezbatere, modele cu cost redus alese cu grijă, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
-    "3 participanți la dezbatere, toate setările și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
+  en: ["3 AIs from 3 companies, carefully chosen low-cost models, no web search, fixed settings. Free questions and their debates are public.",
+    "5+ AIs from different companies, web search with a link to every page quoted, 3, 5 or 7 paths, and a choice of Quick look or Thorough for each question",
+    ["Quick look", "Thorough"]],
+  ro: ["3 modele IA de la 3 companii, alese cu grijă dintre cele cu cost redus, fără căutare pe web, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
+    "5+ modele IA de la companii diferite, căutare pe web cu link către fiecare pagină citată, 3, 5 sau 7 căi și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
     ["Privire rapidă", "Analiză amănunțită"]],
 };
 

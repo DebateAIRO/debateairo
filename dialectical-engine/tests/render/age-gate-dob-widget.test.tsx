@@ -145,7 +145,8 @@ describe("markup contract (8l)", () => {
 describe("field order per locale (8g)", () => {
   it.each([
     ["en", "en-GB,en;q=0.9", ["d", "m", "y"]],
-    ["en", "en-US,en;q=0.9", ["m", "d", "y"]],
+    // Round two of the redesign (30-auth.js SignUp): plain en follows the design's Day, Month, Year in a US browser too.
+    ["en", "en-US,en;q=0.9", ["d", "m", "y"]],
     ["en-US", "en-GB,en;q=0.9", ["m", "d", "y"]],
     ["en-GB", "en-US,en;q=0.9", ["d", "m", "y"]],
     ["ja", null, ["y", "m", "d"]],
@@ -180,7 +181,7 @@ describe("typing", () => {
   });
 
   it("follows the en-US order when advancing", async () => {
-    await mount("en", "en-US");
+    await mount("en-US", "en-US");
     await act(async () => input("m").focus());
     await typeKeys("0314");
     expect(focused()).toBe("dob-y");
@@ -242,7 +243,7 @@ describe("paste of a full date fills all three", () => {
   }
 
   it("reads day/month order from the locale (en-US month first)", async () => {
-    await mount("en", "en-US");
+    await mount("en-US", "en-US");
     await paste("d", "03/04/1998");
     expect(latest).toEqual({ d: "04", m: "03", y: "1998" });
   });
@@ -368,7 +369,7 @@ describe("validation messages (first that applies)", () => {
   });
 
   it("uses the month-first wording in en-US", async () => {
-    await mount("en", "en-US");
+    await mount("en-US", "en-US");
     await submit();
     expect(message().textContent).toBe("Enter the month, day and year.");
   });

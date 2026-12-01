@@ -31,8 +31,9 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
     expect(entry?.zeroRetention).toBe("yes");
     expect(entry?.training).toBe("no");
     expect(entry?.checkedOn).toBe("2026-11-17");
-    // Privacy 3.12: its models also write lists of what to look into before a debate starts.
-    expect(entry?.purposes).toEqual(["arguments", "judging", "story", "suggestPaths"]);
+    // Privacy 3.12: its models also write lists of what to look into before a debate starts. Privacy 1.6: two of them
+    // (DeepSeek and GLM) read the web pages a search found.
+    expect(entry?.purposes).toEqual(["arguments", "judging", "story", "suggestPaths", "readPages"]);
     expect(entry?.purposesConfirmed).toBe(true);
     // The support chat's model stays last, after Perplexity.
     expect(register.map((row) => row.key)).toEqual(["deepinfra", "perplexity", "support"]);
@@ -65,15 +66,15 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
 });
 
 describe("with no answer from the API, the page lists every reviewed company", () => {
-  it("lists DeepInfra, then Amazon and NanoGPT, just before Perplexity and the support chat's model, and no model", () => {
+  it("lists DeepInfra, then NanoGPT, just before Perplexity and the support chat's model, and no model", () => {
     for (const companies of [null, []]) {
       const register = providerRegister(companies);
       expect(register.at(-1)?.key).toBe("support");
       expect(register.at(-2)?.key).toBe("perplexity");
-      // Amazon Bedrock's checked row follows DeepInfra's, and NanoGPT's follows Amazon's.
+      // NanoGPT's checked row follows DeepInfra's; Amazon serves none of the site's models to us, so it is not listed.
       expect(register.at(-3)?.key).toBe("nanogpt");
-      expect(register.at(-4)?.key).toBe("amazon");
-      expect(register.at(-5)?.key).toBe("deepinfra");
+      expect(register.at(-4)?.key).toBe("deepinfra");
+      expect(register.map((row) => row.key)).not.toContain("amazon");
       const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={register} />);
       expect(html).toContain('id="legal-provider-deepinfra"');
       expect(html).toContain("Deep Infra Inc.");

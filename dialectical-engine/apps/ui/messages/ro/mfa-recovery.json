@@ -1,7 +1,7 @@
 {
   "eyebrow": "Recuperarea autentificatorului",
   "request.title": "Ați pierdut aplicația de autentificare?",
-  "request.description": "Folosiți parola actuală și o adresă de e-mail confirmată pentru a configura o nouă aplicație de autentificare.",
+  "request.description": "Aceasta este pentru conturile care se autentifică cu parolă și aplicație de autentificare. Folosiți parola actuală și o adresă de e-mail confirmată pentru a configura o nouă aplicație de autentificare.",
   "email": "Adresa de e-mail a contului",
   "email.hint": "Introduceți adresa principală de e-mail a contului, chiar dacă doriți ca linkul să fie trimis la adresa de rezervă.",
   "destination": "Trimiteți linkul la",
@@ -44,7 +44,7 @@
   "waiting.title": "Din motive de siguranță, recuperarea se încheie peste 24 de ore.",
   "waiting.description": "Dacă nu ați fost dumneavoastră, folosiți linkul pentru anulare pe care vi l-am trimis prin e-mail la toate adresele dumneavoastră.",
   "waiting.when": "Puteți încheia începând cu",
-  "waiting.hint": "Până atunci, aplicația de autentificare actuală, codurile de recuperare și sesiunile conectate funcționează în continuare. După cele 24 de ore, vă trimitem prin email un link pentru încheiere. Veți avea nevoie de parola actuală.",
+  "waiting.hint": "Până atunci, aplicația de autentificare actuală, codurile de recuperare și sesiunile autentificate funcționează în continuare. După cele 24 de ore, vă trimitem prin e-mail un link pentru încheiere. Veți avea nevoie de parola actuală.",
   "finishCheck.title": "Verificăm linkul.",
   "finishCheck.description": "Durează doar un moment.",
   "finishCheck.retry": "Încercați din nou",

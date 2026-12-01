@@ -1332,6 +1332,16 @@ export {
   type AnswerRoleRotationPolicyState
 } from "./answer-role-rotation-policy.js";
 export {
+  PANEL_SCORING_MODES,
+  PANEL_SCORING_POLICY_MEMBERS,
+  PANEL_SCORING_POLICY_ROW_KEY,
+  panelScoringPolicyFromValue,
+  panelScoringPolicyRow,
+  readPanelScoringPolicy,
+  type PanelScoringMode,
+  type PanelScoringPolicyState
+} from "./panel-scoring-policy.js";
+export {
   CALL_CONCURRENCY_LIMITS,
   CALL_CONCURRENCY_POLICY_ROW_KEY,
   CALL_CONCURRENCY_POLICY_MEMBERS,
@@ -1659,6 +1669,8 @@ export {
 export {
   SETTINGS_EXEMPT_CEILING_ROW_KEY,
   readSettingsSeatRefs,
+  settingsGateNotServedToUsCodes,
+  settingsGateReplacedCodes,
   settingsGatePartnerServedCodes,
   settingsGateThinkingCodes,
   settingsGateTokenCeilingCodes,

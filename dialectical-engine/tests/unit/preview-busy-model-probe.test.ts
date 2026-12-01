@@ -18,7 +18,7 @@ import {
   PROVIDER_PROBE_UNBILLED_REFUSAL
 } from "@debateai/providers";
 
-const DEEPSEEK_REF = "preview:deepseek-v4-1-flash";
+const DEEPSEEK_REF = "preview:deepseek-v4-1-flash-1017";
 const TARGET = parseProviderDiscoveryTargets(JSON.stringify([previewTargetJsonRow(DEEPSEEK_REF)]),
   [{ providerRef: DEEPSEEK_REF, maker: "DeepSeek" }])[0]!;
 

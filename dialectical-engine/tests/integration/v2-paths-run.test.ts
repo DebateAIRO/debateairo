@@ -17,7 +17,7 @@ import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@
 import { WEB_CONTRACT_LIMITS, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import { CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
-import { REPORT_ANSWER_V4_PROMPT_CONTRACT, StoryRepository } from "@debateai/story";
+import { REPORT_ANSWER_V6_PROMPT_CONTRACT, StoryRepository } from "@debateai/story";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { requestedReviewEdges, reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
@@ -77,9 +77,9 @@ const own = (): StoryEncryptedOwner => owner!;
  */
 const HAIKU_TELLS: RotatedRoles = Object.freeze({
   rule: ROLE_ROTATION_RULE,
-  answerWriter: rotationPick("preview:qwen-3-8-flash"), answerChecker: rotationPick("preview:deepseek-v4-1-flash"),
-  storyteller: rotationPick("preview:claude-haiku-5-5"), storyChecker: rotationPick("preview:deepseek-v4-1-flash"),
-  opener: rotationPick("preview:deepseek-v4-1-flash"), eligibleModelIds: Object.freeze([DEEPSEEK, MIMO, QWEN, HAIKU])
+  answerWriter: rotationPick("preview:qwen-3-8-flash"), answerChecker: rotationPick("preview:deepseek-v4-1-flash-1017"),
+  storyteller: rotationPick("preview:claude-haiku-5-5"), storyChecker: rotationPick("preview:deepseek-v4-1-flash-1017"),
+  opener: rotationPick("preview:deepseek-v4-1-flash-1017"), eligibleModelIds: Object.freeze([DEEPSEEK, MIMO, QWEN, HAIKU])
 });
 /** Task 54d: the same roles, with Haiku in the second seat (b2's root first goes to Haiku, MiMo argues b3, Qwen is the spare). */
 const HAIKU_SECOND: RotatedRoles = Object.freeze({ ...HAIKU_TELLS, eligibleModelIds: Object.freeze([DEEPSEEK, HAIKU, MIMO, QWEN]) });
@@ -758,8 +758,9 @@ describe("each path's answer so far as soon as its own checks end, then the main
     expect(run.gates.requests.filter((request) => request.kind === "COMPOSE" || request.kind === "EVALUATOR")).toEqual([]);
     const writer = run.gates.requests.filter((request) => request.kind === "REPORT_ANSWER" && request.answer === "OK");
     expect(writer).toHaveLength(1);
-    expect(materialOf(writer[0]!).contractId).toBe(REPORT_ANSWER_V4_PROMPT_CONTRACT.contractId);
-    expect(wirePacket(stubChatBody(writer[0]!.provider, writer[0]!.body)).messages[0]!.content).toContain(REPORT_ANSWER_V4_PROMPT_CONTRACT.instruction);
+    // The answer writer v6 (it speaks about the question and ends with what it means for its purpose), with no follow-up debates.
+    expect(materialOf(writer[0]!).contractId).toBe(REPORT_ANSWER_V6_PROMPT_CONTRACT.contractId);
+    expect(wirePacket(stubChatBody(writer[0]!.provider, writer[0]!.body)).messages[0]!.content).toContain(REPORT_ANSWER_V6_PROMPT_CONTRACT.instruction);
     // The care sentence is the question's, once, in the main answer's question; the place reaches an answer so far, the main answer and
     // the story (Task 53's (a) and (b)).
     expect((materialOf(writer[0]!).fields.find((field) => field.name === "question")?.content ?? "").split("What I care about is: keeping bills low.")).toHaveLength(2);

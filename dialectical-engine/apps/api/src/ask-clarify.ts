@@ -4,7 +4,7 @@ import {
   AskClarifyResponseSchema, ClarifyRestatementSchema, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion,
   type ClarifyRestatement, type ClarifyRestatementPart
 } from "@debateai/contract";
-import { ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V2_CONTRACT_ID, ASK_CLARIFY_V3_CONTRACT_ID, framedAskClarify } from "@debateai/judgement";
+import { ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V2_CONTRACT_ID, ASK_CLARIFY_V3_CONTRACT_ID, ASK_CLARIFY_V4_CONTRACT_ID, framedAskClarify } from "@debateai/judgement";
 import {
   ANTHROPIC_MESSAGES_BASE_URL, ANTHROPIC_MESSAGES_PATH, PREVIEW_ANTHROPIC_MESSAGES_URL, appendFramedRejection, decodeModelJson, type PromptContract,
   type PromptPacket
@@ -297,17 +297,20 @@ export function createAskClarify(deps: Readonly<{
   deadlineMs?: number;
   newId?: () => string;
   /**
-   * V4 start step, Task 76d: the sealed contracts of the call (ASK_CLARIFY_SEALED_CONTRACTS: version 1 and, since 17 Nov, version 3); a
-   * test stands in another list. The call is asked with version 3 (version 2 and the sentence, Design Document v2 16b) when that is on
-   * the list, else with version 2 when that is, else with version 1.
+   * V4 start step, Task 76d: the sealed contracts of the call (ASK_CLARIFY_SEALED_CONTRACTS: versions 1, 3 and 4); a test stands in
+   * another list. The call is asked with version 4 (version 3 and the form of address) when that is on the list, else with version 3
+   * (version 2 and the sentence, Design Document v2 16b) when that is, else with version 2 when that is, else with version 1.
    */
   sealed?: readonly PromptContract[];
 }>): AskClarifyPort {
   const deadlineMs = deps.deadlineMs ?? ASK_CLARIFY_DEADLINE_MS;
   const sealed = deps.sealed ?? ASK_CLARIFY_SEALED_CONTRACTS;
-  const later = sealed.find((contract) => contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID)
+  // Version 4 (version 3's words and form, with the form of address), sealed; read exactly as version 3.
+  const later = sealed.find((contract) => contract.contractId === ASK_CLARIFY_V4_CONTRACT_ID)
+    ?? sealed.find((contract) => contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID)
     ?? sealed.find((contract) => contract.contractId === ASK_CLARIFY_V2_CONTRACT_ID) ?? null;
-  const version: AskClarifyVersion = later === null ? "v1" : later.contractId === ASK_CLARIFY_V3_CONTRACT_ID ? "v3" : "v2";
+  const version: AskClarifyVersion = later === null ? "v1"
+    : later.contractId === ASK_CLARIFY_V3_CONTRACT_ID || later.contractId === ASK_CLARIFY_V4_CONTRACT_ID ? "v3" : "v2";
   const cacheKey = randomBytes(32);
   const cache = new Map<string, Readonly<{ at: number; answer: AskClarifyResponse }>>();
   /**

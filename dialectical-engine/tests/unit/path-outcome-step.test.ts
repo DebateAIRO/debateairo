@@ -38,7 +38,7 @@ const QUESTION: PathRewriteQuestion = Object.freeze({ line: Q, place: null, time
 const ENGLISH = Object.freeze({ name: "English", tag: "en" });
 const HAIKU = Object.freeze({ providerRef: "ref-haiku", model: PREVIEW_V2_FINAL_SEATS.writer, maker: "Anthropic" });
 const GLM = Object.freeze({ providerRef: "ref-glm", model: PREVIEW_V2_FINAL_SEATS.checker, maker: "Z.AI" });
-const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek" });
+const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" });
 const SHARED = ["question", "path", "viewpoints", "points", "sources"];
 const LINE = PATH_REWRITE_BODY_MAX_BYTES;
 const ROOM = PATH_REWRITE_ROUND_TWO_ROOM_BYTES;
@@ -611,6 +611,17 @@ describe("pathRewriteDigPathsOfRoots", () => {
     // Given the judges' order, it is pathRewriteDigPathsOf exactly.
     expect(pathRewriteDigPathsOfRoots(snapshot, enrichment, new Map(), [{ ref: DIG_NODES.no, rootNodeId: DIG_NODES.no },
       { ref: DIG_NODES.yes, rootNodeId: DIG_NODES.yes }])).toEqual(pathRewriteDigPathsOf(snapshot, enrichment));
+  });
+
+  it.each([["HIDDEN-LOW-SCORE", "Recorded strength 0.3117 is at or below the ruled hidden-node threshold"],
+    ["UNAUTHORED-BRANCH-HALTED", "Expansion halted after transport exhaustion; no node was authored to hide or reveal"]])
+  ("a root in force that %s set aside still gives its path; a set-aside point under it is left out", (_mark, halted) => {
+    const marked = { ...snapshot, nodes: snapshot.nodes.map((node) => node.nodeId === DIG_NODES.no || node.nodeId === DIG_NODES.bridge ? { ...node, excludedReason: halted } : node) };
+    const paths = pathRewriteDigPathsOfRoots(marked, enrichment, new Map(), [{ ref: "b1", rootNodeId: DIG_NODES.no }]);
+    expect(paths.map((path) => [path.positionRef, path.statement, path.points.map((one) => one.id)])).toEqual([
+      ["b1", "No: winter ridership falls by half.", [DIG_NODES.queues]]]);
+    // An R22 dig's set-aside position is still left out, as before.
+    expect(pathRewriteDigPathsOf(marked, enrichment).map((path) => path.positionRef)).toEqual([DIG_NODES.yes]);
   });
 });
 

@@ -1,7 +1,7 @@
 {
   "eyebrow": "Athshlánú na haipe fhíordheimhnithe",
   "request.title": "Ar chaill tú d’aip fhíordheimhnithe?",
-  "request.description": "Úsáid do phasfhocal reatha agus ríomhphost deimhnithe chun aip fhíordheimhnithe nua a shocrú.",
+  "request.description": "Is do chuntais a shíníonn isteach le pasfhocal agus aip fíordheimhnithe é seo. Úsáid do phasfhocal reatha agus ríomhphost deimhnithe chun aip fhíordheimhnithe nua a shocrú.",
   "email": "Seoladh ríomhphoist an chuntais",
   "email.hint": "Cuir isteach príomhsheoladh ríomhphoist do chuntais, fiú más mian leat an nasc a sheoladh chuig do sheoladh ríomhphoist athshlánaithe.",
   "destination": "Seol an nasc chuig",
@@ -44,7 +44,7 @@
   "waiting.title": "Ar mhaithe le do shábháilteacht, críochnófar é seo i gceann 24 uair an chloig.",
   "waiting.description": "Mura tusa a rinne é, úsáid an nasc cealaithe a sheol muid chuig do sheoltaí go léir.",
   "waiting.when": "Is féidir leat críochnú ó",
-  "waiting.hint": "Go dtí sin, oibríonn d’aip fhíordheimhnithe reatha, do chóid aisghabhála agus do sheisiúin logáilte isteach. Nuair a bheidh na 24 uair an chloig caite, seolfaimid nasc chugat ar ríomhphost chun críochnú. Beidh do phasfhocal reatha ag teastáil uait.",
+  "waiting.hint": "Go dtí sin, oibríonn d’aip fhíordheimhnithe reatha, do chóid aisghabhála agus do sheisiúin shínithe isteach. Nuair a bheidh na 24 uair an chloig caite, seolfaimid nasc chugat ar ríomhphost chun críochnú. Beidh do phasfhocal reatha ag teastáil uait.",
   "finishCheck.title": "Ag seiceáil do nasc.",
   "finishCheck.description": "Tógann sé nóiméad.",
   "finishCheck.retry": "Bain triail eile as",

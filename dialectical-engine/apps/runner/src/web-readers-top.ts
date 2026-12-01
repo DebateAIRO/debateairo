@@ -5,7 +5,7 @@
  *
  * Plain words: after reader 1 has read every page of a path and the pick has chosen its top pages, two more AIs read
  * those top pages whole, each from another company. Makers count as companies, even when one vendor hosts them (owner,
- * Q11): DeepSeek and GLM, with Qwen as the other choice, never reader 1's company. They read the top pages there are,
+ * Q11): the runner's order names them (DeepSeek and Luna, GLM as the other choice), never reader 1's company. They read the top pages there are,
  * up to 3 on Quick look and up to 5 on Thorough, at least 1 (owner, 30 Oct, "read what there is"; code passes the
  * pages, the sealed wording web.read-top.v2 names no number); with no top page they are not asked. Then code, never
  * an AI:
@@ -13,7 +13,11 @@
  * - merges the same extract found by several readers (reader 1's checked extracts included) into one, with who found it;
  * - records each page's grades by reader and their spread;
  * - keeps the readers' "still worth looking into" lines as suggestion material (W4-3, kind "needs more web");
- * - when a reader fails, marks the page as read by fewer AIs. The debate goes on;
+ * - when a reader's call fails (no usable reply, and no money stop), asks the next seat of another company once in its
+ *   place, under the same reader number at a `:seat:runnerUp` call site; when that fails too, or there is
+ *   no such seat, marks the page as read by fewer AIs. The debate goes on;
+ * - names the top pages both readers graded 0 (`offSubject`), which the web step leaves out of the pack: reader 1 alone
+ *   chose them, and two other companies found nothing in them for this question;
  * - when a reader's reply is cut off at its output room (Task 91j D, owner 9 Nov, after the paid Plus test lost two so),
  *   keeps the whole page entries it wrote before the cut (`cutReplyWholeEntries`, each entry in the answer form), with no
  *   extra call: the start estimate reserves one call per top reader per pack. Its leads, written after the pages, are lost.
@@ -76,6 +80,8 @@ export type WebReaderOneReading = Readonly<{ pageId: string; grade: WebGrade; ex
 export type WebTopReaderCallInput = Readonly<{
   reader: WebTopReader;
   seat: WebTopReaderSeat;
+  /** True when `seat` reads in place of the reader's first seat, whose call failed (its call site carries `:seat:runnerUp`). */
+  backup: boolean;
   callSiteKey: string;
   contract: PromptContract;
   material: readonly FramedMaterialField[];
@@ -88,8 +94,11 @@ export type WebTopReaderCallInput = Readonly<{
  */
 export type WebTopReaderCallOutcome =
   | Readonly<{ kind: "ANSWERED"; content: string; maker: string; reply?: ModelReplyFacts }>
-  /** `cutOff` (Task 91j D): the reply ended at its output room; the maker that wrote it. */
-  | Readonly<{ kind: "UNAVAILABLE"; cutOff?: Readonly<{ maker: string }> }>;
+  /**
+   * `cutOff` (Task 91j D): the reply ended at its output room; the maker that wrote it. `noBackup`: the failure was a money
+   * stop, so no other company is asked in this reader's place.
+   */
+  | Readonly<{ kind: "UNAVAILABLE"; cutOff?: Readonly<{ maker: string }>; noBackup?: true }>;
 export type WebTopReaderCall = (input: WebTopReaderCallInput) => Promise<WebTopReaderCallOutcome>;
 
 /** Why a reader is missing: no other company on the line-up, too few top pages, the call failed, or a same-company answer. */
@@ -130,6 +139,11 @@ export type WebTopReadersResult = Readonly<{
   /** Extracts readers 2 and 3 copied that the checker did not find on the page (the practice report counts them). */
   droppedExtracts: Readonly<Record<WebTopReader, number>>;
   leads: readonly WebTopLead[];
+  /**
+   * The top pages both readers 2 and 3 read and graded 0, in pick order: off the question or of no help, whatever reader 1
+   * said. The web step leaves them out of the pack. A page only one of them graded (the other failed) is kept.
+   */
+  offSubject: readonly string[];
 }>;
 
 /** Thinking low (owner, 2026-10-30): the step the call sites belong to, and the level the line-up's table gives it. */
@@ -141,9 +155,9 @@ export const WEB_TOP_READERS_THINKING: Readonly<{ step: PreviewThinkingStep; lev
 const sameMaker = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /**
- * Readers 2 and 3 for one path: the first two seats, in the line-up's order (DeepSeek, GLM, then Qwen), whose makers are
- * neither reader 1's nor each other's. DeepSeek and GLM take turns as reader 2, path by path. With only one other company
- * there is one reader; with none, none.
+ * Readers 2 and 3 for one path: the first two seats, in the order given (the runner's WEB_TOP_READER_MODEL_ORDER), whose
+ * makers are neither reader 1's nor each other's. The two take turns as reader 2, path by path. With only one other
+ * company there is one reader; with none, none.
  */
 export function webTopReaderSeats(input: Readonly<{
   pathIndex: number; readerOneMaker: string; candidates: readonly WebTopReaderSeat[];
@@ -162,6 +176,10 @@ export function webTopReaderSeats(input: Readonly<{
 }
 
 /* ----------------------------------------------------------------- the material, the texts on the way to the vendor */
+
+/** One reader's call judged: its kept reply, or why it failed and whether another company may read in its place. */
+type Settled = Readonly<{ kind: "READ"; maker: string; reply: WebReadTopReply }>
+  | Readonly<{ kind: "FAILED"; failure: WebTopReaderFailure; backup: boolean }>;
 
 /** The normalised finish reason of a reply cut off at its output room (`PROVIDER_FINISH_REASON_LENGTH`). */
 const CUT_OFF_FINISH_REASON = "length";
@@ -283,34 +301,75 @@ export async function runWebTopReaders(input: Readonly<{
       callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader), providerRef: seat.providerRef })));
     // Task 91j D: the last reply each reader's call saw cut off at its output room, as the gateway classified it.
     const cutReplies = new Map<WebTopReader, string>();
-    const answered = await Promise.all(seats.map(({ reader, seat }) => input.call({
-      reader, seat, callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader), contract: WEB_READ_TOP_V2_PROMPT_CONTRACT,
-      material, pageTexts, classifyContent: (content, reply) => {
-        if (reply?.finishReason === CUT_OFF_FINISH_REASON) cutReplies.set(reader, content);
-        return classifyWebReadTopReply(content, reply, promptIds);
-      }
-    })));
-    // In reader order. An answer is kept only from a company that is not reader 1's, not the other reader's planned one
-    // and not one already kept, so no two readings of a page ever share a maker (0132 refuses that: SAME_MAKER), a
-    // FAILED reading under its planned maker included.
-    const keptMakers: string[] = [];
-    seats.forEach(({ reader, seat }, index) => {
-      const got = answered[index]!;
-      const otherPlanned = seats.filter((entry) => entry.reader !== reader).map((entry) => entry.seat.maker);
-      const failed = (failure: WebTopReaderFailure) => {
-        outcomes.set(reader, Object.freeze({ reader, maker: seat.maker, providerRef: seat.providerRef, outcome: "FAILED", failure }));
-        for (const page of sent) readings.push(Object.freeze({ pageId: page.pageId, reader, maker: seat.maker, outcome: "FAILED", grade: null }));
-      };
+    const ask = (reader: WebTopReader, seat: WebTopReaderSeat, backup: boolean): Promise<WebTopReaderCallOutcome> => {
+      cutReplies.delete(reader);
+      return input.call({
+        reader, seat, backup, callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader, backup), contract: WEB_READ_TOP_V2_PROMPT_CONTRACT,
+        material, pageTexts, classifyContent: (content, reply) => {
+          if (reply?.finishReason === CUT_OFF_FINISH_REASON) cutReplies.set(reader, content);
+          return classifyWebReadTopReply(content, reply, promptIds);
+        }
+      });
+    };
+    // An answer is kept only from a company that is not reader 1's, not the other reader's and not one already kept, so no
+    // two readings of a page ever share a maker (0132 refuses that: SAME_MAKER), a FAILED reading under its maker included.
+    const settle = (reader: WebTopReader, got: WebTopReaderCallOutcome, others: readonly string[]): Settled => {
       const cutText = got.kind === "UNAVAILABLE" && got.cutOff !== undefined ? cutReplies.get(reader) : undefined;
       const cut = cutText === undefined ? null : readCutReply(cutText);
       if (got.kind === "UNAVAILABLE" && (cut === null || !cut.pages.some((entry) => promptIds.includes(entry.page_id)))) {
-        return failed("UNAVAILABLE");
+        return Object.freeze({ kind: "FAILED", failure: "UNAVAILABLE", backup: got.noBackup !== true });
       }
       const maker = got.kind === "ANSWERED" ? got.maker : got.cutOff!.maker;
-      if ([input.readerOneMaker, ...otherPlanned, ...keptMakers].some((other) => sameMaker(other, maker))) return failed("SAME_MAKER");
+      if ([input.readerOneMaker, ...others].some((other) => sameMaker(other, maker))) return Object.freeze({ kind: "FAILED", failure: "SAME_MAKER", backup: false });
       const reply = got.kind === "ANSWERED" ? readReply(got.content, got.reply) : cut;
-      if (reply === null) return failed("UNREADABLE");
-      keptMakers.push(maker);
+      if (reply === null) return Object.freeze({ kind: "FAILED", failure: "UNREADABLE", backup: true });
+      return Object.freeze({ kind: "READ", maker, reply });
+    };
+    const answered = await Promise.all(seats.map(({ reader, seat }) => ask(reader, seat, false)));
+    // In reader order, each reader's first seat.
+    const final = new Map<WebTopReader, Readonly<{ seat: WebTopReaderSeat; settled: Settled }>>();
+    const keptMakers: string[] = [];
+    seats.forEach(({ reader, seat }, index) => {
+      const otherPlanned = seats.filter((entry) => entry.reader !== reader).map((entry) => entry.seat.maker);
+      const settled = settle(reader, answered[index]!, [...otherPlanned, ...keptMakers]);
+      if (settled.kind === "READ") keptMakers.push(settled.maker);
+      final.set(reader, Object.freeze({ seat, settled }));
+    });
+    // A reader whose call failed (no usable reply, and no money stop) is replaced once by the next seat in the
+    // order of another company, which reads the same pages under the same reader number. Each spare reads for one reader.
+    const spares = input.candidates.filter((candidate) => !seats.some(({ seat }) => seat.providerRef === candidate.providerRef)
+      && !sameMaker(candidate.maker, input.readerOneMaker));
+    const swaps: Array<Readonly<{ reader: WebTopReader; seat: WebTopReaderSeat }>> = [];
+    for (const { reader } of seats) {
+      const first = final.get(reader)!;
+      if (first.settled.kind === "READ" || !first.settled.backup) continue;
+      const taken = [...seats.filter((entry) => entry.reader !== reader).map((entry) => entry.seat.maker), ...keptMakers,
+        ...swaps.map((swap) => swap.seat.maker)];
+      const spare = spares.find((candidate) => !swaps.some((swap) => swap.seat.providerRef === candidate.providerRef)
+        && !taken.some((maker) => sameMaker(maker, candidate.maker)));
+      if (spare !== undefined) swaps.push(Object.freeze({ reader, seat: spare }));
+    }
+    if (swaps.length > 0) {
+      input.openReplayStep?.(swaps.map(({ reader, seat }) => Object.freeze({
+        callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader, true), providerRef: seat.providerRef })));
+      const swapped = await Promise.all(swaps.map(({ reader, seat }) => ask(reader, seat, true)));
+      swaps.forEach(({ reader, seat }, index) => {
+        const other = TOP_READERS.find((entry) => entry !== reader)!;
+        const otherNow = final.get(other);
+        const otherMaker = otherNow === undefined ? [] : [otherNow.settled.kind === "READ" ? otherNow.settled.maker : otherNow.seat.maker];
+        const settled = settle(reader, swapped[index]!, [...otherMaker, ...keptMakers]);
+        if (settled.kind === "READ") keptMakers.push(settled.maker);
+        final.set(reader, Object.freeze({ seat, settled }));
+      });
+    }
+    for (const { reader } of seats) {
+      const { seat, settled } = final.get(reader)!;
+      if (settled.kind === "FAILED") {
+        outcomes.set(reader, Object.freeze({ reader, maker: seat.maker, providerRef: seat.providerRef, outcome: "FAILED", failure: settled.failure }));
+        for (const page of sent) readings.push(Object.freeze({ pageId: page.pageId, reader, maker: seat.maker, outcome: "FAILED", grade: null }));
+        continue;
+      }
+      const { maker, reply } = settled;
       const pages = new Map<string, Readonly<{ grade: WebGrade; extracts: readonly string[] }>>();
       for (const entry of reply.pages) {
         const storeId = storeIdOf.get(entry.page_id);
@@ -324,7 +383,7 @@ export async function runWebTopReaders(input: Readonly<{
         readings.push(Object.freeze({ pageId: page.pageId, reader, maker, outcome: read === undefined ? "FAILED" : "READ",
           grade: read?.grade ?? null }));
       }
-    });
+    }
   }
   for (const reader of TOP_READERS) {
     if (outcomes.has(reader)) continue;
@@ -387,6 +446,7 @@ export async function runWebTopReaders(input: Readonly<{
     extracts: Object.freeze(extracts.map((entry) => Object.freeze({ pageId: entry.pageId, quote: entry.quote,
       foundBy: Object.freeze(entry.foundBy) }))),
     droppedExtracts: Object.freeze(dropped),
-    leads: Object.freeze(leads.map((lead) => Object.freeze({ text: lead.text, from: Object.freeze(lead.from) })))
+    leads: Object.freeze(leads.map((lead) => Object.freeze({ text: lead.text, from: Object.freeze(lead.from) }))),
+    offSubject: Object.freeze(pages.filter((page) => page.grades[READER_TWO] === 0 && page.grades[READER_THREE] === 0).map((page) => page.pageId))
   });
 }

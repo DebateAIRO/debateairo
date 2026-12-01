@@ -9,11 +9,12 @@ import { V4CopyLink } from "@/components/v4/V4PublicMark";
 import { usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
 import { SupportWidget } from "@/components/support/SupportWidget";
-import { Tile } from "@/components/ui/kit";
+import { Tile, VoteArrow } from "@/components/ui/kit";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publicPageHref } from "@/lib/v4/publicState";
+import { shortVoteCount } from "@/lib/upvoteWords";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -34,6 +35,9 @@ import { takeRetried } from "./CouldNotLoad";
  * question, the byline under a globe, "Copy link" and "Report a problem"; then the answer, the paths, the reports; for a reader who is not signed in the
  * page's one call, "Ask your own question", with the threads behind it; and the standing notice on the blue tint (we tell).
  * The props of the old workspace's catalogues stay, so the server page and its callers need no change; they are no longer read.
+ * The byline's upvote count (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): a tag after the byline, shown, never
+ * pressed (the vote box lives on the library's list of public debates); none when the API sent no count (its count read failed, or an
+ * API from before it).
  */
 export function PublicDebatePageClient({
   debate,
@@ -45,7 +49,8 @@ export function PublicDebatePageClient({
   chromeCatalog = chromeEnglish,
   v4Catalog = v4English,
   newDebateCatalog,
-  crisisCountryHint = null
+  crisisCountryHint = null,
+  plansHref
 }: {
   debate: PublicDebate;
   locale: LocaleCode;
@@ -67,6 +72,8 @@ export function PublicDebatePageClient({
   v4Catalog?: MessageCatalog;
   newDebateCatalog?: MessageCatalog;
   crisisCountryHint?: string | null;
+  /** The plans page's address while paid plans are sold; none while billing is off. */
+  plansHref?: string;
 }) {
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
@@ -89,6 +96,15 @@ export function PublicDebatePageClient({
                 <h1 ref={title} tabIndex={-1} className="h-page pd-title" lang={storyLocale} dir="auto">{debate.question}</h1>
                 <div className="pd-by">
                   <div className="pd-byW"><Tile icon="globe" kind="pair" size="sm" /><p className="sm t2" data-public-byline>{published}</p></div>
+                  {debate.vote_count === undefined ? null : (
+                    <span className="tag" data-public-votes>
+                      <span className="voteMark">
+                        <VoteArrow />
+                        <span aria-hidden="true">{shortVoteCount(locale, debate.vote_count)}</span>
+                        <span className="sr">{t(homeCatalog, "home.landing.topVotes", { count: debate.vote_count })}</span>
+                      </span>
+                    </span>
+                  )}
                 </div>
                 {debate.changed_after_review === true
                   ? <p className="sm mut" data-public-changed>{t(v4Catalog, "v4.public.changedAfterReview")}</p>
@@ -109,6 +125,7 @@ export function PublicDebatePageClient({
             storyLocale={storyLocale}
             locale={locale}
             lane={{ catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint }}
+            {...(plansHref === undefined ? {} : { plansHref })}
             onDetails={() => undefined}
             onRead={() => undefined}
           />

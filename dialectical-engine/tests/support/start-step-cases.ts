@@ -219,7 +219,7 @@ export async function shapedChoice(drive: StartStepDrive, client: Pick<ContractC
 
 /** The lean Free line-up the switched-on world runs (GLM, DeepSeek, Qwen, Haiku; free-plan-month's line-up). */
 export const LEAN_FREE_MODEL_IDS: readonly string[] = Object.freeze([
-  "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"
+  "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"
 ]);
 
 /**

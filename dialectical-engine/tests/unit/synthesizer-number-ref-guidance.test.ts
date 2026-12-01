@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buildSynthesizerPromptPacket, parseComposerOutput } from "@debateai/runner";
 import { buildSynthesizerRequest, SYNTHESIZER_PROMPT_CONTRACT, SYNTHESIZER_V2_PROMPT_CONTRACT, SYNTHESIZER_V3_PROMPT_CONTRACT } from "@debateai/serve";
-import { promptContractFingerprintText, readPromptFrame } from "@debateai/providers";
+import { CONTENT_RULE_V1_TEXT, promptContractFingerprintText, readPromptFrame } from "@debateai/providers";
 
 const NODE = "11111111-1111-4111-8111-111111111111";
 function packet() {
@@ -55,13 +55,17 @@ describe("synthesizer served-number reference guidance (serve.synthesizer.v3, ke
   // answer writer v4 (2026-10-15) v4 + length.v2. v3 is now read from its exported HISTORY contract; the contract
   // actually sent is v4, whose own fingerprint is pinned beside it.
   it("derives v3's own fingerprint (register 12's composer seal) and v4's, the framed contract actually sent", () => {
-    expect(sha256(promptContractFingerprintText(SYNTHESIZER_V3_PROMPT_CONTRACT)))
+    // Sealed with content rule version 1 (the rule the frame sent then): read with it, each gives the seal it shipped with.
+    expect(sha256(promptContractFingerprintText(SYNTHESIZER_V3_PROMPT_CONTRACT, CONTENT_RULE_V1_TEXT)))
       .toBe("4b141d3ab287366c4969f89e04649c5f1cc951d433206ffa0295527eba4df90f");
-    expect(sha256(promptContractFingerprintText(SYNTHESIZER_PROMPT_CONTRACT)))
+    expect(sha256(promptContractFingerprintText(SYNTHESIZER_PROMPT_CONTRACT, CONTENT_RULE_V1_TEXT)))
       .toBe("8f8758a91f14c39e2571538bcf8401f6ac01d3821e7901ac0a1da1cda07db14a");
     // v2 history keeps its seal byte for byte (the preview's register versions 10 and 11 carry it).
-    expect(sha256(promptContractFingerprintText(SYNTHESIZER_V2_PROMPT_CONTRACT)))
+    expect(sha256(promptContractFingerprintText(SYNTHESIZER_V2_PROMPT_CONTRACT, CONTENT_RULE_V1_TEXT)))
       .toBe("340e11a6ec58453a607114f1c31263ddfc92beb8698f70093c75b89472368b70");
+    // v4, the contract actually sent, with the rule sent now (content rule version 2).
+    expect(sha256(promptContractFingerprintText(SYNTHESIZER_PROMPT_CONTRACT)))
+      .toBe("8639eaf13a1b1922b4df6373806d1ef76dbbcab0428b96585f8b9b57fffa7ea7");
     expect(packet().messages[0]!.content).toContain(SYNTHESIZER_PROMPT_CONTRACT.answerForm);
   });
 });

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
   askQuestionMaxBytes, detectCrisis, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
-  type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary
+  type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary, type TypicalShare
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
 import { I, State, Tile } from "@/components/ui/kit";
@@ -30,6 +30,7 @@ import { V4MapSeed } from "@/components/v4/V4MapSeed";
 import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { contractClient } from "@/lib/api";
+import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -45,7 +46,8 @@ import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
 import { foldTransform, type FoldRect } from "@/lib/v4/foldMove";
 import { buildV4PendingMap } from "@/lib/v4/mapModel";
 import {
-  limitLine, startPathsShare, startPathsShareLine, startShareChange, startShareLine, startsWaitLine, usedUpLine, type MoneyLine
+  limitLine, startOwnPercent, startPathsShare, startPathsShareLine, startShareChange, startShareLine, startsWaitLine, startTypicalShare, typicalShareLine,
+  usedUpLine, type MoneyLine
 } from "@/lib/v4/money";
 import { isPicking, PATH_PLAN_LIMITS, pathPlanFromMenu, pathPlanFromPicks, pathPlanOwnWords, type PathPlan } from "@/lib/v4/pathPlan";
 import {
@@ -368,7 +370,14 @@ function roomIsFree(room: AskRoom): boolean {
 function stepOnePercentOf(room: AskRoom | null, free: boolean): number | null {
   const step = room?.start_step ?? null;
   const width = step === null ? null : free ? Math.min(step.widths.default, PATH_PLAN_LIMITS.freePathsMax) : step.widths.default;
-  return (width === null ? null : startPathsShare(step, width)) ?? room?.start_share_percent ?? null;
+  return (width === null ? null : startPathsShare(step, width)) ?? startOwnPercent(room);
+}
+
+/** Step 1's typical share: of the same width as `stepOnePercentOf`'s, else the room read's own; null when the server sent none. */
+function stepOneTypicalOf(room: AskRoom | null, free: boolean): TypicalShare | null {
+  const step = room?.start_step ?? null;
+  const width = step === null ? null : free ? Math.min(step.widths.default, PATH_PLAN_LIMITS.freePathsMax) : step.widths.default;
+  return startTypicalShare(room, width);
 }
 
 function rectOf(element: Element | null | undefined): FoldRect | null {
@@ -740,6 +749,9 @@ function V4AskForm({
   // Task 50b (owner answer Q4, "Goal in answer"): the words of each "What do you care about most?" a reading brought, so Start marks
   // its answer in the purpose lines (`cares: true`) and the run knows the person stated a goal without reading the words.
   const [caresAsked, setCaresAsked] = useState<readonly string[]>([]);
+  // The words of each "What do you want the answer for?" a reading brought: when the AIs choose the paths and the person answered it,
+  // Start asks for at least one path that says what the findings mean for that purpose (pathPlanFromMenuForPurpose).
+  const [purposeAsked, setPurposeAsked] = useState<readonly string[]>([]);
   // Task 76g: a new line's call is told the earlier wording's questions (the reply's own: the site's country is the page's) and
   // the answers given, within the request's bounds.
   const earlier = useMemo((): AskClarifyEarlier | null => {
@@ -768,6 +780,8 @@ function V4AskForm({
     const fresh = clarifyingQuestions(landed.reply);
     const caresText = landed.reply.source === "AI" ? landed.reply.cares?.text : undefined;
     if (caresText !== undefined && !caresAsked.includes(caresText)) setCaresAsked([...caresAsked, caresText]);
+    const purposeText = landed.reply.source === "AI" ? landed.reply.purpose?.text : undefined;
+    if (purposeText !== undefined && !purposeAsked.includes(purposeText)) setPurposeAsked([...purposeAsked, purposeText]);
     const after = fresh.map((one) => withSiteCountryFirst(one, siteCountry));
     const onScreen = [...shown.questions, ...shown.kept];
     if (onScreen.length === 0) {
@@ -836,6 +850,11 @@ function V4AskForm({
     ...(restored === null ? {} : { kept: restored })
   });
   const plan = start.plan;
+  // 25-gates.js QuestionLanguage: the language pop-up stands over step 1, where the question was typed. The offer comes from
+  // step 2's reading stream (Task 76, ask-f7), so while it waits for an answer the page behind it draws step 1 (the words as
+  // typed, Next) in step 2's place; step 2 keeps its state and comes back with Use or Keep, and "Edit my question" stays on step 1.
+  const languageOver = step === "read" && start.languageOffer !== null;
+  const stepOneShown = step === "ask" || languageOver;
 
   // Task 76f (saved-questions spec §3.3; owner card "When saved"): the account keeps step 2 once its check passed: signed in, the
   // start step on the site, the consent given, step 2 shown (not during Start's Undo window, nor after its send), no language offer
@@ -1004,7 +1023,9 @@ function V4AskForm({
   // Task 76 (choose-f14): step 1's share is the share of the room's default width (Free: at most 3 paths), in the same unit
   // as step 2's (planIsFree); a room with no start step keeps the room read's own share. Task 76b: the same share in the note.
   const stepOnePercent = stepOnePercentOf(ask.room, freePlan);
-  const startShare = startShareLine(stepOnePercent === null || ask.room === null ? ask.room : { ...ask.room, start_share_percent: stepOnePercent }, freePlan);
+  // The typical line, when the server sent it (what similar finished runs usually take); else today's line, unchanged.
+  const startShare = typicalShareLine(stepOneTypicalOf(ask.room, freePlan), false, locale)
+    ?? startShareLine(stepOnePercent === null || ask.room === null ? ask.room : { ...ask.room, start_share_percent: stepOnePercent }, freePlan);
   const stepOneRoomLines = (
     <>
       <V4MoneyLines lines={startShare === null ? [] : [startShare]} catalog={catalog} />
@@ -1077,15 +1098,27 @@ function V4AskForm({
   // ask-f19: the step-1 box follows the words' height (and the width the page now has); Task 76b: also once it is back.
   const pendingShown = pending !== null;
   useBrowserLayoutEffect(() => {
-    if (step !== "ask" || pendingShown) return;
+    if (!stepOneShown || pendingShown) return;
     growToWords(questionField.current);
-  }, [question, step, pendingShown]);
+  }, [question, stepOneShown, pendingShown]);
   useEffect(() => {
-    if (step !== "ask") return;
+    if (!stepOneShown) return;
     const regrow = () => growToWords(questionField.current);
     window.addEventListener("resize", regrow);
     return () => window.removeEventListener("resize", regrow);
-  }, [step]);
+  }, [stepOneShown]);
+  // QuestionLanguage: Use or Keep brings step 2 back in step 1's place, with nothing holding focus (what held it went with
+  // step 2); focus goes to step 2's heading, as when step 2 first opened. "Edit my question" is step 1's own move (above).
+  const languageWasOver = useRef(false);
+  useEffect(() => {
+    if (languageOver) {
+      languageWasOver.current = true;
+      return;
+    }
+    if (!languageWasOver.current) return;
+    languageWasOver.current = false;
+    if (step === "read" && focusIsLost()) readHeading.current?.focus();
+  }, [languageOver, step]);
 
   /** Task 76b: a new press clears what the last one said (its refusal, its declined consent, its plan line, "Cancelled."). */
   function clearPressLines(): void {
@@ -1162,7 +1195,8 @@ function V4AskForm({
         // names the question the account keeps, which the server removes once it accepts the debate.
         await save.flush();
         if (sending.chosenBy === "PERSON" && start.plan?.paths.some((path) => path.wording === "WRITING") === true) setPendingPhase("WRITING");
-        const handed = await start.handOver({ chosenBy: sending.chosenBy, questionLine: sending.line });
+        const forPurpose = sending.purposeLines?.answers?.some((answer) => purposeAsked.includes(answer.question)) === true;
+        const handed = await start.handOver({ chosenBy: sending.chosenBy, questionLine: sending.line, forPurpose });
         setPendingPhase("SENDING");
         handOver = sending.carryOn ? { ...handed, carryOnToReport: true as const } : handed;
         const kept = savedIdRef.current;
@@ -2027,8 +2061,15 @@ function V4AskForm({
   const pendingWords = pending === null ? "" : pending.share === null ? t(catalog, "v4.start.undo.noteNoShare")
     // the design writes no middle dot in visible words: "Starting your question, about 18% of today"
     : unDot(t(catalog, "v4.start.undo.note", { share: t(catalog, pending.share.key, pending.share.values) }));
+  // 12-map.js MapRunning (as the map page's own hand-off draws it): the stage, the page column, the four steps with the map's
+  // marked and the question large, then the map while the AIs look into it.
   const pendingView = pending === null || pendingMap === null ? null : (
-    <div ref={pendingBox} className="m4DebMain a4AskPendingMap" id="page-content" tabIndex={-1}>
+    <div className="mp-stage a4AskPendingStage">
+    <div ref={pendingBox} className="mp-main m4DebMain a4AskPendingMap" id="page-content" tabIndex={-1}>
+      <div className="stack g16">
+        <V4Steps current="map" shape="line" catalog={catalog} />
+        <p className="q big mp-runQ" dir="auto">{ownWords(pending.line)}</p>
+      </div>
       <V4PendingMap
         map={pendingMap}
         catalog={catalog}
@@ -2052,6 +2093,7 @@ function V4AskForm({
           </>
         )}
       />
+    </div>
     </div>
   );
   // Design Document v2 (16b): a stretch of the sentence leads to its question: the group comes into view and the focus goes to
@@ -2093,12 +2135,13 @@ function V4AskForm({
   // The redesign (build/app/screens/10-ask.js): step 1 is a stage with the landing page's threads behind it, meeting at the
   // question box; the form on the left, on the right "My questions" and "Not started yet" (or, on a first visit, the seed of
   // the map). Step 2 is the step's head, then the two panels side by side in a tray, then the start bar.
-  // The Beta note: on step 1, under the question box (and its first-visit lines), as the design places it.
+  // The Beta note: on step 1, under the question box, as the design places it (10-ask.js Ask). A first visit draws none
+  // (10-ask.js AskFirstVisit: the promise line and the Free notice only), so it shows once the account says it is a return.
   const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;
   return (
     <>
       {header}
-      {pendingView !== null ? pendingView : step === "ask" ? (
+      {pendingView !== null ? pendingView : stepOneShown ? (
         <ThreadsHost className="ak-stage" density={0.42}>
           <div ref={stepOne} className="ak-in a4AskMain" id="page-content" tabIndex={-1}>
             <div className="ak-form">
@@ -2155,7 +2198,7 @@ function V4AskForm({
                 </p>
               )}
               {publicNotice}
-              {betaNote}
+              {promise === "NONE" ? betaNote : null}
 
               {/* Task 75d (owner, 5 Nov, second round): the level choice is on every first screen, starting on Plain words. */}
               <div data-quiet="1">
@@ -2421,6 +2464,8 @@ function V4AskForm({
             pathCount={startRoom === null ? null : plan?.paths.length ?? start.width}
             sharePercent={start.sharePercent}
             shareDelta={start.shareDelta}
+            typicalLine={startRoom === null ? null
+              : typicalShareLine(startTypicalShare(site.latestRoom, plan?.paths.length ?? start.width), false, locale)}
             state={barState}
             onStart={() => void pressStart("PERSON")}
             justAnswer={{ shown: !start.shaped, ready: barState === "READY", onPress: () => void pressStart("AIS") }}

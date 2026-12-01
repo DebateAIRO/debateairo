@@ -34,7 +34,7 @@
  * THE DIG (R22 decision 9; owner Q7 and the answers of 31 Oct: "always a pair"; "top 3 pages for each chosen path, truly like a
  * first debate"): a dig is a short follow-up debate on what the person chose on one path, and each chosen path (each pick) is
  * searched and read as a first debate's path is. Its web part:
- * - each pick has its own planner (`planDigWebSearches`, web.plan-dig.v3, all at once), told what the whole debate already
+ * - each pick has its own planner (`planDigWebSearches`, web.plan-dig.v4, all at once), told what the whole debate already
  *   investigated (`alreadyInvestigated`, AI text only), which writes none with its reason, or a pair, and a local pair in the
  *   question's language and country when it judges that worth it; code freezes them (`freezeDigQuerySet`: side `dig`, W1-2's
  *   guard); Free and the off switch make no call, as for a first debate;
@@ -60,17 +60,19 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
   PostgresDigPicksRunnerRepository, PostgresInvestigationRunnerRepository, PostgresPassageRetentionRepository, PostgresWebEvidenceRepository, RunRepository,
-  WEB_EVIDENCE_CARRIERS, WEB_PLAN_CARRIER, WEB_REPLY_TEXT_CARRIER, WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun, webReplyTextRef, encryptAttestedLeasedContentForRun,
+  WEB_EVIDENCE_CARRIERS, WEB_PLAN_CARRIER, WEB_REPLY_TEXT_CARRIER, WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun, webExtractTextRef, webReplyTextRef, encryptAttestedLeasedContentForRun,
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type WebEvidenceRead, type WebPlanPathRecord, type WebSealed
 } from "@debateai/db";
 import { cutQuoteAtWordEdge, questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
 import { addressKey, digSearchSameAs, findVerbatim, selectPathPages, siteOf } from "@debateai/evidence";
 import {
-  WEB_TOP_COUNT_BY_MODE, webPickCallSiteKey, type WebMode, type WebPlannerPoint
+  WEB_PREPICK_PROMPT_CONTRACT, WEB_TOP_COUNT_BY_MODE, webPickCallSiteKey, webPrePickCallSiteKey, webPrePickMaterialFields, webPrePickReplySchema,
+  type WebMode, type WebPlannerPoint
 } from "@debateai/judgement";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage } from "@debateai/kernel";
 import {
-  PROVIDER_CONTENT_LENGTH_EXCEEDED, ProviderContentUnacceptedError, buildFramedPrompt, packetWithPageTexts, type CallBound, type FramedMaterialField, type PerplexityPage,
+  PROVIDER_CONTENT_LENGTH_EXCEEDED, ProviderContentUnacceptedError, buildFramedPrompt, decodeModelJson, decodedRepairsOf, packetWithPageTexts,
+  packetWithPassageRefs, parsedWithRepairs, rememberingAcceptedReply, type CallBound, type ContentClassification, type ModelReplyFacts, type FramedMaterialField, type PerplexityPage,
   type PerplexitySearchMode, type PerplexitySearchPort, type PerplexitySearchRequest, type PromptContract, type PromptPacket,
   type ProviderGateway, type ProviderReplyRecord
 } from "@debateai/providers";
@@ -96,12 +98,28 @@ import {
 
 /** Reader 1 (owner, 30 Oct): Claude Haiku, the cheapest reader and the best at copying word for word. */
 export const WEB_READER_ONE_MODEL = "claude-haiku-5-5" as const;
-/** Readers 2 and 3, in the line-up's order (owner Q11): DeepSeek and GLM, Qwen as the other choice. */
+/**
+ * Readers 2 and 3, in order: DeepSeek and GPT-6 Luna through NanoGPT, GLM as the other choice. They are
+ * taken from every model the server has an address for, whether or not the line-up seats it, so Luna reads only where its
+ * NanoGPT address is set; without it DeepSeek and GLM read. GLM also reads in place of a reader whose call failed
+ * (web-readers-top.ts). Qwen is not in the order: it is partner-served, and a backup must never send it debate text.
+ */
 export const WEB_TOP_READER_MODEL_ORDER = Object.freeze([
-  "deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash"
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"
 ] as const);
 /** The most extracts one pack names (0132's `extract_labels` limit). */
 export const WEB_PACK_EXTRACTS_MAX = 64 as const;
+/**
+ * The most new pages reader 1 reads whole for one chosen path of a Quick look dig. A path of four searches finds up to 20, and
+ * each long page is read whole in a call of its own. A path that found more first asks reader 1 to choose, from each page's
+ * title, site and opening, the ones worth reading whole (`WEB:prepick:<path>`); when that call fails, the best-ranked pages of
+ * every search are read, so each search keeps its own best. Pages reused from the investigation cost no reading and are not
+ * counted. Five: the most a path read in the recorded dig when it was not flooded (2 to 5), above the 3 top pages, so the pick
+ * still chooses.
+ */
+export const WEB_DIG_QUICK_PAGES_READ_MAX = 5 as const;
+/** How much of a page's text the choice reads: its opening, cut at a word edge. */
+export const WEB_PREPICK_OPENING_CHARS = 600 as const;
 
 /* ----------------------------------------------------------------- the shapes */
 
@@ -776,7 +794,20 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       log("WEB_REUSE_UNREAD", { runId, path: index, code: codeOf(error) });
     }
   }
-  for (const page of chosen) {
+  // A Quick look dig reads at most WEB_DIG_QUICK_PAGES_READ_MAX new pages whole per chosen path: reader 1's choice from titles
+  // and openings, or, when that call fails, the best-ranked pages across its searches. The pages left out are not stored: no
+  // reader reads them and nothing shows them.
+  const reusedHere = (page: (typeof chosen)[number]): boolean => readBefore.has(addressKey(page.url) ?? "");
+  const capped = group.searchMode === "DIG" && input.mode === "quick";
+  const newPages = chosen.filter((page) => !reusedHere(page));
+  let readNew = new Set(newPages);
+  if (capped && newPages.length > WEB_DIG_QUICK_PAGES_READ_MAX) {
+    const picked = await prePickedPages(context, newPages.map((page) => Object.freeze({ key: `${page.searchId}:${String(page.rank)}`, page })));
+    readNew = new Set(picked ?? [...newPages].sort((a, b) => a.rank - b.rank || a.order - b.order).slice(0, WEB_DIG_QUICK_PAGES_READ_MAX));
+    log(picked === null ? "WEB_DIG_PAGES_CAPPED_BY_RANK" : "WEB_DIG_PAGES_CHOSEN", { runId, path: index, found: newPages.length, kept: readNew.size });
+  }
+  const kept = chosen.filter((page) => reusedHere(page) || readNew.has(page));
+  for (const page of kept) {
     const pageId = webStepRowId(runId, "page", page.searchId, String(page.rank));
     const site = siteOf(page.url)!;
     const reusedFrom = readBefore.get(addressKey(page.url) ?? "") ?? null;
@@ -882,8 +913,10 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     } catch (error) {
       if (stops(error)) throw error;
       log("WEB_READER_CALL_UNAVAILABLE", { runId, path: index, callSiteKey: request.callSiteKey, code: codeOf(error) });
+      // A money stop: no other company is asked in this reader's place.
+      const noBackup = input.stopsHere?.(error) === true ? { noBackup: true as const } : {};
       // Task 91j D: a reply cut off at its output room: the reader keeps its whole entries, with no extra call.
-      return cutOffError(error) ? { kind: "UNAVAILABLE", cutOff: { maker: member.maker } } : { kind: "UNAVAILABLE" };
+      return cutOffError(error) ? { kind: "UNAVAILABLE", cutOff: { maker: member.maker }, ...noBackup } : { kind: "UNAVAILABLE", ...noBackup };
     }
   };
   const readOf = new Map(read.pages.filter((page): page is ReaderOnePageRead => page.outcome === "READ").map((page) => [page.pageId, page]));
@@ -926,11 +959,24 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     written(answer);
   }
 
+  // A top page both readers 2 and 3 graded 0 (now, or when a reused page was read in the investigation) is left out: reader 1
+  // alone chose it, and two other companies found nothing in it for this question. Its readings stay on record.
+  const bothGradedZero = (readings: readonly Readonly<{ outcome: string; grade: number | null }>[]): boolean =>
+    readings.filter((reading) => reading.outcome === "READ").length >= 2 && readings.every((reading) => reading.outcome !== "READ" || reading.grade === 0);
+  const offSubject = new Set([...top.offSubject,
+    ...read.top.filter((pageId) => carriedTop.has(pageId) && bothGradedZero(known.get(pageId)!.topReadings))]);
+  const keptTop = read.top.filter((pageId) => !offSubject.has(pageId));
+  if (offSubject.size > 0) log("WEB_TOP_PAGES_OFF_SUBJECT", { runId, path: index, left: offSubject.size, kept: keptTop.length });
+  const missing = read.calls.some((entry) => entry.outcome === "UNAVAILABLE") ? "WEB_READER_CALL_UNAVAILABLE"
+    : top.readers.some((reader) => reader.outcome === "FAILED") ? "WEB_TOP_READER_FAILED" : firstFailure;
+  // No page left: the path keeps no pack, as a search that found nothing, and its debate argues from what the AIs know.
+  if (keptTop.length === 0) return outcome(missing);
+
   // The checked extracts of the top pages (merged across readers), in top order, labelled S<path>-<n>. A carried page's
   // extracts are checked again on the text the group holds (one fetched again may have changed since).
   const freshOf = new Map<string, WebTopReadersResult["extracts"][number][]>();
   for (const extract of top.extracts) freshOf.set(extract.pageId, [...(freshOf.get(extract.pageId) ?? []), extract]);
-  const merged = read.top.flatMap((pageId) => carriedTop.has(pageId)
+  const merged = keptTop.flatMap((pageId) => carriedTop.has(pageId)
     ? known.get(pageId)!.extracts.filter((extract) => findVerbatim(pageOf.get(pageId)!.text, extract.quote) !== null)
       .map((extract) => Object.freeze({ pageId, quote: extract.quote, foundBy: extract.foundBy }))
     : freshOf.get(pageId) ?? []);
@@ -946,7 +992,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
         cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extractId, { quote: cutQuoteAtWordEdge(extract.quote) })));
     }
   }
-  if (read.top.length > 0) written(await store.recordPicks(runId, group.pathRef, read.top));
+  written(await store.recordPicks(runId, group.pathRef, keptTop));
 
   // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
   const packId = webStepRowId(runId, "pack", group.pathRef);
@@ -954,16 +1000,60 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels,
     pack: cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
       path_ref: group.pathRef,
-      pages: read.top.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
+      pages: keptTop.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
         title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
         // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
         note: readOf.get(pageId)?.note ?? null }; }),
       extracts: extracts.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
       leads: top.leads.map((lead) => lead.text)
     }) }));
-  const missing = read.calls.some((entry) => entry.outcome === "UNAVAILABLE") ? "WEB_READER_CALL_UNAVAILABLE"
-    : top.readers.some((reader) => reader.outcome === "FAILED") ? "WEB_TOP_READER_FAILED" : firstFailure;
-  return outcome(missing, read.top, packId, labels);
+  return outcome(missing, keptTop, packId, labels);
+}
+
+/**
+ * Reader 1's choice of a Quick look dig path's pages to read whole, from each page's title, site and opening (one call), or null
+ * when it cannot be had (no reader 1, the call failed): the caller then reads the best-ranked. An empty choice is a choice: no
+ * page is worth reading. The openings are page text, so the call record names each by a reference, never its words.
+ */
+async function prePickedPages<T extends Readonly<{ title: string | null; url: string; date: string | null; text: string }>>(
+  context: GroupContext, pages: readonly Readonly<{ key: string; page: T }>[]): Promise<readonly T[] | null> {
+  const { input, log, stops, group } = context;
+  const readerOne = context.readerOne;
+  if (readerOne === null) return null;
+  const promptIds = pages.map((_, at) => `p${String(at + 1)}`);
+  const openings = pages.map(({ page }) => cutQuoteAtWordEdge(page.text, WEB_PREPICK_OPENING_CHARS));
+  const material = webPrePickMaterialFields({ question: input.question, answer: group.answer, readMax: WEB_DIG_QUICK_PAGES_READ_MAX,
+    pages: pages.map(({ page }, at) => ({ pageId: promptIds[at]!, title: page.title ?? siteOf(page.url) ?? "", site: siteOf(page.url) ?? "",
+      date: page.date, opening: openings[at]! })) });
+  const texts = new Map(pages.map(({ key }, at) => [webExtractTextRef(webStepRowId(input.runId, "page-opening", key)), openings[at]!] as const));
+  const packet = packetWithPassageRefs(buildFramedPrompt({ contract: WEB_PREPICK_PROMPT_CONTRACT, material }).packet, texts);
+  const chosenOf = (value: unknown): readonly number[] | null => {
+    const parsed = webPrePickReplySchema.safeParse(value);
+    if (!parsed.success) return null;
+    const at = [...new Set(parsed.data.read)].map((id) => promptIds.indexOf(id)).filter((index) => index >= 0);
+    return at.length === 0 && parsed.data.read.length > 0 ? null : at.slice(0, WEB_DIG_QUICK_PAGES_READ_MAX);
+  };
+  const classify = (content: string, reply: ModelReplyFacts | undefined): ContentClassification => {
+    const decoded = decodeModelJson(content, reply);
+    if (!decoded.ok) return Object.freeze({ parseStatus: "PARSE_FAILED", parseError: "WEB_PREPICK_REPLY_NOT_JSON" });
+    if (chosenOf(decoded.value) === null) {
+      return Object.freeze({ parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify([{ code: "custom", path: ["read"], message: "WEB_PREPICK_IDS_UNKNOWN" }]) });
+    }
+    return parsedWithRepairs(decodedRepairsOf(decoded));
+  };
+  const remembered = rememberingAcceptedReply(classify);
+  try {
+    const result = await readerOne.provider.call({ ...callShape(input, context.keepRoom), callSiteKey: webPrePickCallSiteKey(group.index),
+      providerRef: readerOne.providerRef, packet, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, texts),
+      classifyContent: remembered.classifyContent });
+    const decoded = decodeModelJson(result.content, remembered.acceptedAs(result.content).reply);
+    const chosen = decoded.ok ? chosenOf(decoded.value) : null;
+    return chosen === null ? null : Object.freeze(chosen.map((at) => pages[at]!.page));
+  } catch (error) {
+    if (stops(error)) throw error;
+    log("WEB_PREPICK_UNAVAILABLE", { runId: input.runId, path: group.index, code: codeOf(error) });
+    return null;
+  }
 }
 
 /** What every web reader call shares (the planner's shape): the run, the work item, the seal, the bound, root 0's room. */

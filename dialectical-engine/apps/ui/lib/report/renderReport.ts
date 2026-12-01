@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Font, renderToBuffer } from "@react-pdf/renderer";
-import type { Answer, AnswerDisclosure, AnswerStory } from "@debateai/contract";
+import type { Answer, AnswerDisclosure, AnswerStory, RunTotals } from "@debateai/contract";
 import { InvestigationReportDocument } from "./InvestigationReportDocument.js";
 import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } from "./investigationReportModel.js";
 import { installPdfAiMark } from "./pdfAiMark.js";
@@ -143,6 +143,8 @@ export async function renderInvestigationReportPdf(input: Readonly<{
   catalogs: ReportCatalogs;
   /** r2-13: the debate ran on Free (the PDF then says it was not checked on the web). */
   free?: boolean;
+  /** The debate's and its digs' totals when the PDF is made, printed under the short answer (catalogs.totalsCatalog's words). */
+  totals?: RunTotals | null;
   fontDirectory?: string;
 }>): Promise<Buffer> {
   if (!reportSupportedForLocale(input.catalogs.locale)) throw new RangeError(`REPORT_LOCALE_UNSUPPORTED: ${input.catalogs.locale}`);

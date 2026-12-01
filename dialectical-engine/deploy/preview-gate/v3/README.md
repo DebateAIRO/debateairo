@@ -29,15 +29,19 @@ What is new in v3:
   makes one tiny paid call to it ("Reply exactly: OK") and sees whether it works as expected.
 - **`status` shows today's spend per model.**
 
-### The four reviewed models
+### The five reviewed models
 
 | Model | Maker | Price the gate charges (per million tokens, in / out) | Longest answer allowed (tokens) | Thinking levels (first = the app's default) | JSON mode | Most one call can set aside |
 |---|---|---|---|---|---|---|
 | `zai-org/GLM-5.3-Flash` | Z.AI | $0.15 / $0.50 | 32,768 | "high", "low" | allowed | $0.0560 |
 | `deepseek-ai/DeepSeek-V4.1-Flash` | DeepSeek | $0.20 / $0.60 | 32,768 | "high", "low", "none" | not allowed | $0.0725 |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | DeepSeek | $0.20 / $0.60 | 32,768 | "high", "low", "none" | not allowed | $0.0725 |
 | `XiaomiMiMo/MiMo-V2.6-Pro` | Xiaomi | $0.43 / $0.87 | 32,768 | default (none sent), "none" | not allowed | $0.1421 |
 | `Qwen/Qwen3.8-Flash` | Alibaba | $0.113 / $0.382 | 32,768 | default (none sent), "low", "medium", "none" | not allowed | $0.0424 |
 
+- DeepSeek has two rows: `-1017` is DeepInfra's newer build of the same model, and the one a new settings version
+  seats. The older id stays enabled until no debate admitted on a settings version that seats it is still running;
+  then a GO without it (Switch them on, below) takes it out.
 - Thinking levels (spec 2026-10-12): each model has a reviewed menu of thinking levels, only the
   ones its maker documents. A request carries `reasoning_effort` with one word from its model's
   menu, or no `reasoning_effort` at all where the menu says "default (none sent)" (the vendor's
@@ -107,7 +111,7 @@ gate's GO file; the two caps below are in the caps file.
 | DeepInfra (this gate) | in its GO | in its GO | 10 | this README |
 | Anthropic (Claude Haiku) | in its GO | in its GO | 2 | its own gate: README-anthropic.md |
 | Perplexity (web search, $0.001 a search) | in its GO | in its GO | 10 | its own gate: README-perplexity.md |
-| Amazon Bedrock (GPT-6 Luna) | in its GO | in its GO | 4 | its own gate: README-bedrock.md |
+| Amazon Bedrock (GPT-6 Luna) | in its GO | in its GO | 4 | its own gate, installed but not in use now: README-bedrock.md |
 | NanoGPT (GPT-6 Luna) | in its GO | in its GO | in its GO | its own gate: README-nanogpt.md |
 | Google | none | - | - | parked; the split is set again if it comes back |
 
@@ -602,7 +606,7 @@ or spent).
 
 ```sh
 P=/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3; GO=/etc/debateai-v3-preview/provider-deepinfra-go-v3.json; A=/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py
-systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-deepinfra -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf) -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 -/etc/debateai-v3-preview/provider-nanogpt-go-v1.json -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model deepseek-ai/DeepSeek-V4.1-Flash
+systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-deepinfra -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf) -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 -/etc/debateai-v3-preview/provider-nanogpt-go-v1.json -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model deepseek-ai/DeepSeek-V4.1-Flash-1017
 ```
 
 For MiMo, use `--model XiaomiMiMo/MiMo-V2.6-Pro` instead; for Qwen, `--model Qwen/Qwen3.8-Flash`.
@@ -626,8 +630,8 @@ How to read the one line it prints:
 
 **2. Switch them on (a new GO, then `activate`).** Write the GO again (install step 4) with the
 models added to `enabled_models`, and the SAME `scope_id`, pot, calls and `max_concurrent_calls`. For
-all four models:
-`enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]`.
+all five models:
+`enabled_models:["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]`.
 Then:
 
 ```sh

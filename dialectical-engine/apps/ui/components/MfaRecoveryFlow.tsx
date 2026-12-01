@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, createMfaRecoveryClient, type MfaRecoveryClient, type MfaRecoveryState } from "@debateai/contract";
-import { AuthScreen, AuthAlert, Check, CodeColumns, PressAct, RouteRow, Statement, WaitDate, Ways, firstSentence, sentences } from "@/components/auth/AuthParts";
+import { AuthScreen, AuthAlert, Check, CodeColumns, DateThenTime, PressAct, RouteRow, Statement, WaitDate, Ways, firstSentence, sentences } from "@/components/auth/AuthParts";
 import { Facts, I, Note, type IconName } from "@/components/ui/kit";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -131,7 +131,7 @@ export function MfaRecoveryFlow({ catalog = english, locale = "en", client = bro
   const [doneSame, doneWait] = firstSentence(text("done.hint"), locale);
   const waitingFacts = sentences(text("waiting.hint"), locale);
   const WAITING_ICONS: readonly IconName[] = ["shield", "mail", "key"];
-  const waitDate = notBefore ? <WaitDate before={text("waiting.when")} date={<time dateTime={notBefore}>{when(notBefore)}</time>} /> : null;
+  const waitDate = notBefore ? <WaitDate before={text("waiting.when")} date={<time dateTime={notBefore}><DateThenTime text={when(notBefore)} time={new Intl.DateTimeFormat(dateLocale, { timeStyle: "short" }).format(new Date(notBefore))} /></time>} /> : null;
   const HEADS: Partial<Record<Phase, IconName>> = { request: "phone", email_link: "lock", factor_required: "phone", totp_required: "phone", codes_required: "doc", ack_required: "doc", ready: "clock", finish_ready: "key", cancel_link: "out" };
   const headIcon = HEADS[phase];
   const head = headIcon === undefined ? null : { title: text(`${prefix}.title`), lede: phase === "request" ? requestLede : text(`${prefix}.description`), icon: headIcon };

@@ -146,15 +146,17 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(1600, runId);
-    // r2-8 / answer Q17: the first card is the question as it was sent, its answers sentences in it, never chips or pins.
-    expect(flat(page().querySelector(".m4MapRoot .m4MapRootTitle"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
+    // r2-8 / answer Q17: the question as it was sent, its answers sentences in it, never chips or pins. 12-map.js MapRunning:
+    // while the AIs look into it that is the page's large title; the map draws no question card.
+    expect(flat(page().querySelector(".mp-runQ"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
+    expect(page().querySelector(".m4MapRoot")).toBeNull();
     // Art. 50(2), the owner's "Never mark the question": the question as sent and the page's heading are the person's.
-    expect(page().querySelector(".m4MapRoot .m4MapRootTitle")!.closest("[data-ai-generated]")).toBeNull();
+    expect(page().querySelector(".mp-runQ")!.closest("[data-ai-generated]")).toBeNull();
     for (const heading of page().querySelectorAll("h1")) expect(heading.closest("[data-ai-generated]"), heading.textContent ?? "").toBeNull();
     expect(page().querySelector(".m4ChoiceChips")).toBeNull();
-    // journey-d2: the waiting card sits under it, with its one state line.
+    // journey-d2: the waiting card is the first column's one card, under "Your question", with its one state line.
     expect(waitWord()).toBe(CATALOG["v4.state.LOOKING"]);
-    expect(page().querySelector(".m4MapRootExtra [data-wait-block]")).not.toBeNull();
+    expect(page().querySelector(".m4MapRootCol > .m4MapRootExtra [data-wait-block]")).not.toBeNull();
     // The paths beside it, in order, each being looked into.
     expect([...page().querySelectorAll("[data-path-card]")].map((node) => node.getAttribute("data-path-card"))).toEqual(["b1", "b2", "b3"]);
     for (const id of ["b1", "b2", "b3"]) expect(flat(card(id))).toContain(CATALOG["v4.paths.looking"]);
@@ -380,25 +382,27 @@ describe("the carry-on line (wait-f16, Task 57b)", () => {
     });
     await mountMap(1600, runId);
     expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.DIGS"]);
-    expect(runReads.calls).toBe(0);
-    await advance(59_000);
-    expect(runReads.calls).toBe(0);
-    await advance(1_100);
+    // The one read for the finished run's share of the month (it is SETTLED, so it is not asked again for that).
     await settle();
     expect(runReads.calls).toBe(1);
+    await advance(59_000);
+    expect(runReads.calls).toBe(1);
+    await advance(1_100);
+    await settle();
+    expect(runReads.calls).toBe(2);
     part = "REPORT";
     await advance(60_000);
     await settle();
-    expect(runReads.calls).toBe(2);
+    expect(runReads.calls).toBe(3);
     expect(flat(page().querySelector(".m4CarryOn [aria-current=step]"))).toBe(CATALOG["v4.paths.carryOn.REPORT"]);
     part = null;
     await advance(60_000);
     await settle();
-    expect(runReads.calls).toBe(3);
+    expect(runReads.calls).toBe(4);
     expect(page().querySelector(".m4CarryOn")).toBeNull();
     await advance(180_000);
     await settle();
-    expect(runReads.calls).toBe(3);
+    expect(runReads.calls).toBe(4);
   });
 });
 

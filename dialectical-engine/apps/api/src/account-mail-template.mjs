@@ -4,7 +4,7 @@
 // This file prints no sentence of its own; the brand line and the footer domain are the only literals left.
 export const ACCOUNT_MAIL_BOUNDARY = 'dialectical-account-v1';
 export const ACCOUNT_MAIL_LOCALES = Object.freeze(['bg','hr','cs','da','nl','en','et','fi','fr','de','el','hu','ga','it','lv','lt','mt','pl','pt','ro','ru','sk','sl','es','sv','uk','zh','hi','id','ja','ko','vi','ar','he','tr','en-US','en-GB']);
-export const ACCOUNT_MAIL_TEMPLATES = Object.freeze(['verification-v1','recovery-v1','security-scheduled-v1','security-cancelled-v1','security-completion-v1','email-change-confirm-v1','email-change-notice-v1','email-change-unavailable-v1','consumer-recovery-v1','security-method-changed-v1','security-codes-regenerated-v1','security-recovery-proved-v1','security-recovery-completed-v1','security-recovery-code-used-v1']);
+export const ACCOUNT_MAIL_TEMPLATES = Object.freeze(['verification-v1','recovery-v1','security-scheduled-v1','security-cancelled-v1','security-completion-v1','email-change-confirm-v1','email-change-notice-v1','email-change-unavailable-v1','consumer-recovery-v1','security-method-changed-v1','security-codes-regenerated-v1','security-recovery-proved-v1','security-recovery-completed-v1','security-recovery-code-used-v1','security-new-sign-in-v1']);
 // The paragraph slots of each template, in print order; the copy key is auth.acc.<template>.<slot> (names of record:
 // commands/auth-keys.expected). Every template also reads .subject, and the five with a link read .action.
 const ACCOUNT_COPY_PARAGRAPHS = Object.freeze({
@@ -15,6 +15,7 @@ const ACCOUNT_COPY_PARAGRAPHS = Object.freeze({
   'security-recovery-proved-v1': ['p1', 'p2', 'p3'],
   'security-recovery-code-used-v1': ['p1', 'p2', 'p3'],
   'security-recovery-completed-v1': ['p1', 'p2', 'p3'],
+  'security-new-sign-in-v1': ['p1', 'p2', 'p3'],
   'recovery-v1': ['p1', 'p2', 'p3', 'p4'],
   'security-scheduled-v1': ['p1', 'p2'],
   'security-cancelled-v1': ['p1', 'p2'],

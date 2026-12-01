@@ -12,14 +12,16 @@ import { LockoutPrompt } from '../../apps/ui/components/auth/LockoutPrompt';
 const TITLE = "Don't get locked out";
 const WHY = 'If you lose your phone, these let you back in straight away — without them, getting back in is slower and harder.';
 const MUST_TITLE = 'Save your recovery codes';
-const MUST_WHY = 'Your passkey lives on this device or in its password manager. If you lose it, a saved recovery code is the only way back into your account.';
+// The card's reason says where the passkey lives. On this device only is also what it says when the site does not say.
+const MUST_WHY = 'Your passkey lives only on this device. To sign in on another device you will need a recovery code, so save them now.';
+const MUST_WHY_SYNCED = 'Your passkey is kept in your password manager, so it also works on your other devices signed in to it. If you ever lose access to it, a saved recovery code is the way back into your account.';
 const factor = '11111111-1111-4111-8111-111111111111';
 const proof = (action: string) => ({ status: 'step_up_complete', csrf_token: 'c'.repeat(43), step_up_grant: { token: 'g'.repeat(43), action, expires_at: new Date(Date.now() + 300000).toISOString() } });
-type Shape = Partial<{ passkey: boolean; totp: boolean; codes: number }>;
+type Shape = Partial<{ passkey: boolean; totp: boolean; codes: number; synced: boolean | null }>;
 // An authenticator app unless the shape says otherwise; `passkey: true` alone is a passkey-only account.
 const methods = (over: Shape = {}) => ({
   methods: [
-    ...(over.passkey ? [{ factor_id: factor, type: 'passkey', label: 'My key', created_at: '2026-10-01T10:00:00Z', last_used_at: null, removable: false }] : []),
+    ...(over.passkey ? [{ factor_id: factor, type: 'passkey', label: 'My key', created_at: '2026-10-01T10:00:00Z', last_used_at: null, removable: false, ...(over.synced === undefined ? {} : { synced: over.synced }) }] : []),
     ...((over.totp ?? !over.passkey) ? [{ factor_id: '22222222-2222-4222-8222-222222222222', type: 'totp', label: null, created_at: '2026-10-01T10:00:00Z', last_used_at: null, removable: false }] : [])],
   recovery_codes_remaining: over.codes ?? 0, available_step_up_methods: ['password_totp'], step_up_providers: []
 });
@@ -69,6 +71,16 @@ it('a passkey-only account without codes gets the card that asks it to save code
   expect(document.body.textContent).toContain(MUST_TITLE);
   expect(document.body.textContent).toContain(MUST_WHY);
   expect(onDone).not.toHaveBeenCalled();
+});
+it('a passkey kept in a password manager is said to work on the other devices signed in to it', async () => {
+  await mount(client({ passkey: true, synced: true }));
+  expect(document.body.textContent).toContain(MUST_WHY_SYNCED);
+  expect(document.body.textContent).not.toContain(MUST_WHY);
+});
+it.each([false, null])('a passkey on this device only (synced %s) asks for the codes for any other device', async synced => {
+  await mount(client({ passkey: true, synced }));
+  expect(document.body.textContent).toContain(MUST_WHY);
+  expect(document.body.textContent).not.toContain(MUST_WHY_SYNCED);
 });
 it('a failed read never holds the person back', async () => {
   const c = client(); c.authMethods.mockRejectedValue(new Error('PRIVATE'));

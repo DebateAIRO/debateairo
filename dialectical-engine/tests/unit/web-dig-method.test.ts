@@ -6,7 +6,7 @@
 // The dig's own suggestions are asked once its rewrite's row is stored, each path's set kept in the suggestions store.
 import { describe, expect, it } from "vitest";
 import {
-  WEB_DIG_PLANNER_V2_INSTRUCTION, WEB_DIG_PLANNER_V3_CONTRACT_ID, WEB_DIG_PLANNER_V3_INSTRUCTION, WEB_SUGGEST_DIG_CONTRACT_ID, WEB_SUGGEST_DIG_INSTRUCTION
+  WEB_DIG_PLANNER_V2_INSTRUCTION, WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_DIG_PLANNER_V3_INSTRUCTION, WEB_SUGGEST_DIG_CONTRACT_ID, WEB_SUGGEST_DIG_INSTRUCTION
 } from "@debateai/judgement";
 import { createPerplexitySearchPort, previewThinkingStepOf, readPromptFrame, type PromptPacket, type ProviderCallRequest } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
@@ -32,7 +32,7 @@ const PICKS = Object.freeze([
 const INVESTIGATED = JSON.stringify([{ paths: [{ line: "Moving pays more at first.", fate: "PARTLY_HELD", points: [{ text: "Pay is higher.", side: "for", disputed: false }] }] }]);
 const frameOf = (body: string) => readPromptFrame({ messages: (JSON.parse(body) as { messages: PromptPacket["messages"] }).messages });
 const field = (body: string, name: string): string => frameOf(body).fields.find((entry) => entry.name === name)?.content ?? "";
-const plannersOf = (bodies: readonly string[]) => bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_V3_CONTRACT_ID);
+const plannersOf = (bodies: readonly string[]) => bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_V4_CONTRACT_ID);
 const chosenIn = (packet: PromptPacket): string => readPromptFrame(packet).fields.find((entry) => entry.name === "chosen")?.content ?? "";
 
 type Search = Readonly<{ side?: "for" | "against"; local?: boolean; query: string }>;
@@ -215,9 +215,10 @@ describe("the owner's answer: the top pages of each chosen path, truly like a fi
     const readerOne = ais.haiku.bodies.filter((body) => frameOf(body).contractId.startsWith("web.read-all"));
     for (const pick of THREE) {
       const word = wordsOf(pick.text);
-      // Reader 1: this pick's 10 pages, read against this pick's words; none of another pick's.
+      // Reader 1: the 5 of this pick's 10 pages it chose to read whole (a Quick look dig's cap), read against this pick's words; none
+      // of another pick's.
       const own = readerOne.filter((body) => field(body, "answer") === pick.text).flatMap(pagesOf);
-      expect(own).toHaveLength(10);
+      expect(own).toHaveLength(5);
       expect(own.every((page) => page.title.startsWith(word))).toBe(true);
       // Readers 2 and 3, one maker each: this pick's top 3, against this pick's words.
       for (const vendor of [ais.deepseek, ais.glm]) {
@@ -262,8 +263,10 @@ describe("the owner's answer: the top pages of each chosen path, truly like a fi
       dig: { picks: THREE as never, alreadyInvestigated: "[]", reuse: source } }));
     expect(result.dig!.reusedPageIds).toHaveLength(1);
     const sent = ais.haiku.bodies.filter((body) => frameOf(body).contractId.startsWith("web.read-all"));
-    expect(sent.filter((body) => field(body, "answer") === THREE[0]!.text).flatMap(pagesOf)).toHaveLength(9);
-    expect(sent.filter((body) => field(body, "answer") === THREE[1]!.text).flatMap(pagesOf)).toHaveLength(10);
+    // The reused page is not read and not counted: each path reads the 5 new pages reader 1 chose (a Quick look dig's cap).
+    expect(sent.filter((body) => field(body, "answer") === THREE[0]!.text).flatMap(pagesOf)).toHaveLength(5);
+    expect(sent.filter((body) => field(body, "answer") === THREE[0]!.text).flatMap(pagesOf).map((page) => page.title)).not.toContain("rent report 1");
+    expect(sent.filter((body) => field(body, "answer") === THREE[1]!.text).flatMap(pagesOf)).toHaveLength(5);
   });
 });
 
@@ -622,8 +625,9 @@ describe("the approved wording, word for word (OWNER WORDING: a change is a new 
     expect(WEB_DIG_PLANNER_V3_INSTRUCTION).toBe(PLANNER_V3);
     expect(WEB_DIG_PLANNER_V2_INSTRUCTION).toBe(PLANNER_V3.replace("write two searches", "write up to two searches").replace("write two more searches", "write up to two more searches"));
     // 17 Nov: ask.clarify.v3 was sealed beside ask.clarify.v1 and the report's three goal versions after the v4 writers, all after
-    // these three: they moved four places from the end.
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-22, -19)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
+    // these three: they moved four places from the end. Then the planner v4 and reader 1 v3 (two more) and the fourteen sources
+    // variants v2, and reader 1's choice of pages; then ask.clarify.v4 beside v3 and the twenty-three V4 path steps and plain writers; then the three grouped panel contracts.
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-66, -63)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
     expect(ENGINE_SEALED_CONTRACT_IDS).toContain("web.plan-dig.v1");
   });
   it("the suggestions", () => {

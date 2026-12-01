@@ -579,9 +579,16 @@ export default function DebatePageClient({
   initialFloor = null,
   publicFloor = null,
   initialMapView = null,
-  publicMapView = null
+  publicMapView = null,
+  freePublicNotice = null
 }: {
   id: string;
+  /**
+   * The Free-plan line ("On the Free plan your question and its debate are public. Don't include personal details.",
+   * `newDebate.freePublicNotice` in the reader's language). The Visibility card shows it under "Open the public version"
+   * when the owner's plan read says Free (design 15-classic.js ClassicVisPublic); null shows nothing.
+   */
+  freePublicNotice?: string | null;
   initialDebate: DebateDetail | null;
   /** UI-01: the raw V3 answer behind initialDebate — the honesty surfaces render from it. */
   initialAnswer?: Answer | null;
@@ -725,11 +732,24 @@ export default function DebatePageClient({
   const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   // anchorBottom lets the popover open below its anchor when there is no room above it; `part` is
   // set when a Challenge button opened it (the "Which part?" box's starting words).
-  const [popover, setPopover] = useState<(PopoverState & { anchorBottom: number; part?: string }) | null>(null);
+  const [popover, setPopover] = useState<(PopoverState & { anchorBottom: number; part?: string; hang?: { left: number; width: number } }) | null>(null);
   const [investigation, setInvestigation] = useState<{ nodeId: string; status: string; flagged: string } | null>(
     null
   );
   const [scrutiny, setScrutiny] = useState<Record<string, string>>({});
+  // ClassicVisPublic: whether the owner is on the Free plan, from their plan read, once the debate is shown; a failed
+  // read (or an internal account, which has no plan) shows no Free-plan line.
+  const [ownerOnFree, setOwnerOnFree] = useState(false);
+  const debateShown = debate !== null;
+  useEffect(() => {
+    if (!debateShown || publicMode || freePublicNotice === null) return undefined;
+    let live = true;
+    void Promise.resolve().then(() => contractClient.getBillingUsage()).then(
+      (usage) => { if (live) setOwnerOnFree(usage.plan_id === "FREE"); },
+      () => undefined
+    );
+    return () => { live = false; };
+  }, [debateShown, publicMode, freePublicNotice]);
   const [guideOpen, setGuideOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [scoringDiagnosticsOpen, setScoringDiagnosticsOpen] = useState(false);
@@ -1429,11 +1449,14 @@ export default function DebatePageClient({
 
   function openChallenge(node: DebateNode, anchor: HTMLElement, text = "") {
     if (publicMode) return;
-    const rect = anchor.getBoundingClientRect();
+    // 15-classic.js ClassicChallenge: the card hangs from the point's own card (the button's card), under it.
+    const card = anchor.closest<HTMLElement>(".card") ?? anchor;
+    const rect = card.getBoundingClientRect();
     // A Challenge button (no text) asks which part, starting from a selection in this argument's
     // prose: the keyboard's way to challenge a passage (keyboard audit 2026-11-12, DEB1-9).
     const part = text === "" ? proseSelectionOf(node.id) : undefined;
-    setPopover({ nodeId: node.id, x: rect.left + rect.width / 2, y: rect.top - 8, anchorBottom: rect.bottom, text, part });
+    setPopover({ nodeId: node.id, x: rect.left + rect.width / 2, y: rect.top - 8, anchorBottom: rect.bottom, text, part,
+      hang: { left: rect.left, width: rect.width } });
   }
 
   // Thread, Split and Canvas each render a Challenge affordance only when they
@@ -1866,6 +1889,7 @@ export default function DebatePageClient({
           setError(requestFailureMessage("DEBATE_READ", failure, debateChromeCatalog));
         }); }}
         catalog={publicCatalog}
+        freePlanNotice={ownerOnFree ? freePublicNotice : null}
       /> : null}
 
       {/* ---- what opens over the page ---- */}
@@ -1911,6 +1935,7 @@ export default function DebatePageClient({
         <ChallengePopover
           state={popover}
           anchorBottom={popover.anchorBottom}
+          hang={popover.hang}
           part={popover.part}
           returnFocus={() => nodeFocusTarget(popover.nodeId)}
           onClose={() => setPopover(null)}

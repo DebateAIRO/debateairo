@@ -30,8 +30,6 @@ const SWIPE_MAX_DRIFT_PX = 40;
 const SWIPE_EDGE_PX = 24;
 /** How long "3 of 5" shows after a swipe. */
 const POSITION_SHOWN_MS = 1_500;
-/** map-d1: a window shorter than this folds the answer card into its line. */
-const SHORT_QUERY = "(max-height: 699px)";
 /** Stands in for the place's title while the "You are in" sentence is read from the catalogue. */
 const PLACE_SLOT = "⁣⁣";
 
@@ -251,20 +249,6 @@ export function usePositionFlash(): readonly [Readonly<{ n: number; total: numbe
     return () => window.clearTimeout(timer);
   }, [position]);
   return [position, setPosition];
-}
-
-/** map-d1: whether the window is short (under about 700 px), so the answer card starts folded. */
-export function useShortWindow(): boolean {
-  const [short, setShort] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia(SHORT_QUERY);
-    const update = (): void => setShort(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return short;
 }
 
 /** map-f10: past the map in one step, to the answer of the question open in the panel (shown once it has focus). */

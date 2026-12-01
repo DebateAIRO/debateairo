@@ -67,7 +67,7 @@ describe("R2 B11b: the reversed prompt (only the answers' order changes)", () =>
 
 const vote = (seat: number, letter: string | null, extra: Partial<TranscriptJudgeVote> = {}): TranscriptJudgeVote => Object.freeze({
   seat, maker: ["deepseek", "xiaomi", "anthropic"][seat - 1]!, providerRef: `preview:m${String(seat)}`,
-  modelId: ["deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "claude-haiku-5-5"][seat - 1]!,
+  modelId: ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "claude-haiku-5-5"][seat - 1]!,
   letter, conditional: letter === null ? null : false, questionKind: letter === null ? null : "general", sameAs: [], ...extra });
 const attempt = (seat: number, replyForm: string, packet: PromptPacket | null, sequence: number) => ({
   sequence, callSiteKey: `VERDICT:judge:${String(seat)}`, providerRef: `preview:m${String(seat)}`, replyForm,

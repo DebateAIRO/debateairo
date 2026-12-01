@@ -339,16 +339,46 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .mT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.15;letter-spacing:-.01em;color:var(--ink)}
 .de .mB{margin:4px 0 0;max-width:44ch;color:var(--text-2)}
 
-/* ---------- Plans: the paid plan is one thing in three sizes, so it is one dark slab with a size to pick; Free sits under it ---------- */
+/* ---------- Plans: the paid plan is one thing in three sizes, so it is one slab with a size to pick; Free sits under it.
+   Light: a white slab on the light tray, the sizes on soft grey tiles, the size picked in the dark ink thumb. Dark: the
+   raised navy slab with the light thumb. ---------- */
 .de .plans{background:var(--surface);border-block:1px solid var(--line);
-  --slab:#121826;--slab-ink:#F3F5F9;--slab-2:#B7C0D0;--slab-3:#8D97AB;--slab-tile:rgba(255,255,255,.07);--slab-hover:rgba(255,255,255,.11);--slab-line:rgba(255,255,255,.16);
-  --thumb:#FFFFFF;--thumb-ink:#121826;--thumb-2:#4A5468}
-@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--thumb:#EEF2F8}}
-:root[data-mode="chamber"] .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--thumb:#EEF2F8}
+  --slab:#FFFFFF;--slab-ink:#121826;--slab-2:#4A5468;--slab-3:#5E6779;--slab-tile:#F3F5F9;--slab-hover:#EAEEF4;--slab-line:rgba(18,24,38,.14);
+  --slab-edge:inset 0 0 0 1px #E3E7EF,0 1px 2px rgba(18,24,38,.04),0 18px 40px -28px rgba(18,24,38,.22);
+  --thumb:#121826;--thumb-ink:#FFFFFF;--thumb-2:#B7C0D0}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}}
+:root[data-mode="chamber"] .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}
 .de .plansLede{display:grid}
 .de .plansLede > span{grid-area:1/1}
 /* Watermelon's nested look: a soft tray, and the panels sit in it with a smaller corner */
-.de .tray{padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}
+/* one question asked twice: Free's card on the page's surface, the paid one dark in both themes. A mark is one AI call. */
+.de .twice{padding-top:0}
+.de .twAsk{display:grid;gap:8px;margin-bottom:28px}
+.de .twQ{margin:0;max-width:30ch;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.75rem;line-height:1.2;letter-spacing:-.01em;color:var(--ink)}
+.de .twNote{margin:0;max-width:70ch;font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.de .twGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.de .twCard{--tw-ink:var(--ink);--tw-2:var(--text-2);--tw-line:var(--line);--tw-mark:var(--muted);display:flex;flex-direction:column;align-items:flex-start;gap:20px;padding:28px;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--tw-ink)}
+.de .twPaid{--tw-ink:#F3F5F9;--tw-2:#B7C0D0;--tw-line:rgba(255,255,255,.16);--tw-mark:#7C9DFF;border-color:transparent;background:#121826}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .twPaid{background:#232C3C}}
+:root[data-mode="chamber"] .de .twPaid{background:#232C3C}
+.de .twCard p{margin:0}
+.de .twHead{display:grid;gap:4px}
+.de .twName{margin:0;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.75rem;line-height:1.1;letter-spacing:-.01em;color:var(--tw-ink)}
+.de .twTotals{font-size:.9375rem;line-height:1.45;color:var(--tw-2)}
+.de .twMarks{display:flex;flex-wrap:wrap;gap:4px;min-height:66px;align-content:flex-start}
+.de .twMarks i{width:10px;height:10px;border-radius:3px;background:var(--tw-mark)}
+.de .twAns{display:grid;gap:8px}
+.de .twLbl{font-size:.8125rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--tw-2)}
+.de .twAnsT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.375rem;line-height:1.25;color:var(--tw-ink)}
+.de .twSure{font-size:.9375rem;line-height:1.5;color:var(--tw-2)}
+.de .twPoint{display:grid;gap:10px;align-self:stretch;padding:16px;border:1px solid var(--tw-line);border-radius:14px}
+.de .twPointT{font-size:1.0625rem;line-height:1.45;color:var(--tw-ink)}
+.de .twQuote{margin:0;padding-left:14px;border-left:2px solid var(--tw-mark);line-height:1.45;color:var(--tw-ink)}
+.de .twBasis{font-size:.875rem;line-height:1.45;color:var(--tw-2)}
+.de .twBasis a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.de .twEnd{margin-top:auto;color:var(--tw-2)}
+.de .twPaid .go{min-width:0;height:44px;padding:0 20px}
+.de .tray{--in:calc(28px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}
 .de .place{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:10px 12px 18px}
 .de .place label{font-size:.875rem;font-weight:500;line-height:1.45;color:var(--muted)}
 .de .selWrap{position:relative;display:inline-flex}
@@ -359,7 +389,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .btn2:active{transform:scale(.98)}
 .de .btn2:focus-visible{border-radius:999px}
 
-.de .slab{padding:28px;border-radius:20px;background:var(--slab);color:var(--slab-ink)}
+.de .slab{padding:28px;border-radius:20px;background:var(--slab);color:var(--slab-ink);box-shadow:var(--slab-edge,none)}
 /* three sizes to pick from; a light thumb slides under the one picked (Watermelon's tabs, on a spring) */
 .de .tiles{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
 .de .thumb{position:absolute;left:0;top:0;width:calc((100% - 16px) / 3);height:100%;border-radius:16px;background:var(--thumb);pointer-events:none;transition:transform var(--roll-d,.4s) var(--roll,var(--ease))}
@@ -388,6 +418,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .pQ{margin:0;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
 .de .pNote{display:grid;margin:8px 0 0;font-size:.875rem;line-height:1.45;color:var(--slab-2)}
 .de .pNote > span{grid-area:1/1}
+.de .pWork{margin:10px 0 0;max-width:40ch;line-height:1.45;color:var(--slab-ink)}
 /* the quota drawn in bars, as the sorting field draws points: one bar is one Plus quota, and Max fills all fifteen */
 .de .meter{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:6px;height:64px}
 .de .qc{position:relative;overflow:hidden;border-radius:7px;background:var(--slab-tile);box-shadow:inset 0 0 0 1px var(--slab-line)}
@@ -402,7 +433,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .go:hover::after{animation:sheen .7s linear}
 .de .go:focus-visible{outline:2px solid var(--slab-ink);outline-offset:3px;border-radius:999px}
 
-.de .pFree{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:16px 40px;align-items:center;margin-top:8px;padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.de .pFree{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:16px 40px;align-items:center;margin-top:8px;padding:24px 28px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface)}
 .de .pName{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
 .de .frAmt{margin:6px 0 0;font-size:1.125rem;font-weight:700;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--ink)}
 .de .frBody p{margin:0}
@@ -426,13 +457,13 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .cTitle{max-width:21ch;font-size:3.75rem;line-height:1.04;letter-spacing:-.02em;text-wrap:balance}
 .de .cLede{margin-top:24px;max-width:60ch}
 /* the list sits on its own ground, so the threads pass behind it on their way to the button */
-.de .top5{width:min(100%,1040px);margin-top:64px;padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg);text-align:left}
+.de .top5{width:min(100%,1040px);margin-top:64px;--in:calc(28px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg);text-align:left}
 .de .topHead{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 24px;padding:14px 14px 18px}
 .de .topT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
 .de .topBy{display:flex;gap:14px;margin:0;font-size:.875rem;line-height:1.45;color:var(--text-2)}
 .de .topList{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:8px}
 /* a living card, as in the app: it lifts and leans toward the pointer, and two threads meet on its edge there */
-.de .topItem{--mx:50%;--px:0;--py:0;position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;align-items:start;padding:18px 20px;border:1px solid var(--line);border-radius:20px;background:var(--surface);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .3s var(--ease),border-color .2s var(--ease)}
+.de .topItem{--mx:50%;--px:0;--py:0;position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;align-items:start;padding:18px 20px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .3s var(--ease),border-color .2s var(--ease)}
 .de .topItem::before,.de .topItem::after{content:"";position:absolute;top:-1px;width:0;height:2px;border-radius:2px;opacity:0;pointer-events:none;transition:width .35s var(--ease),opacity .25s var(--ease)}
 .de .topItem::before{left:20px;background:var(--pro)}
 .de .topItem::after{right:20px;background:var(--con)}
@@ -459,31 +490,24 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .cFree{margin:16px 0 0;font-size:.875rem;line-height:1.45;color:var(--muted)}
 .de .notice .inr p{max-width:none}
 
-/* ---------- footer: the name and the company behind it, seven links, the marks a shop has to show, one closing line ---------- */
-.de .foot{background:var(--surface);border-top:1px solid var(--line);padding:72px 0 28px;line-height:1.5;color:var(--text-2)}
-.de .fTop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:40px 96px;align-items:start}
-.de .fWord{display:inline-block;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink);text-decoration:none}
+/* ---------- footer (owner, 29 Nov 2026: very small): the marks a shop has to show on the left, the links on the right, the copyright line under them ---------- */
+.de .foot{background:var(--surface);border-top:1px solid var(--line);padding:24px 0 20px;line-height:1.5;color:var(--text-2)}
+.de .fTop{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px 32px}
 /* who runs the shop: the name, the office, the two registry numbers, how to reach us */
-.de .fCo{display:flex;flex-direction:column;gap:4px;margin:18px 0 0;max-width:56ch;font-size:.875rem;font-style:normal;line-height:1.5;color:var(--text-2)}
-.de .fCo p{margin:0}
-.de .fName{font-weight:600;color:var(--ink)}
-.de .fPair{display:flex;flex-wrap:wrap;gap:0 24px}
-.de .fCo a{color:var(--text-2);text-decoration:underline;text-underline-offset:3px}
-.de .fNav{display:grid;grid-template-columns:repeat(2,auto);gap:12px 72px;padding-top:8px}
-.de .fList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.de .fNav{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-left:auto}
+.de .fList{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 16px;font-size:.8125rem;line-height:1.5}
 .de .fList a,.de .fLink{color:var(--ink);font-weight:500;text-decoration:none}
 .de .fLink{padding:0;border:0;background:none;font:inherit;font-weight:500;text-align:left;cursor:pointer}
 .de .fList a:hover,.de .fLink:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
-/* the marks NETOPIA's shop approval asks for and ANPC's badge, in one tray like the one the plans sit in */
-.de .fTrust{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px 40px;margin-top:56px;padding:16px 16px 16px 24px;border:1px solid var(--line);border-radius:20px;background:var(--bg)}
-.de .fGroup{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}
-.de .fLbl{font-size:.875rem;line-height:1.45;color:var(--muted)}
+/* the marks NETOPIA's shop approval asks for and ANPC's badge, left of the links; their names are the groups' labels */
+.de .fTrust{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px}
+.de .fGroup{display:flex;align-items:center}
 .de .marks{display:flex;flex-wrap:wrap;gap:8px}
 /* a stand-in for artwork we do not redraw here: the real marks are already in the app */
 .de .ph{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);font-size:.875rem;font-weight:600;line-height:1.2;color:var(--ink);white-space:nowrap}
 .de .ph.anpc{width:250px;height:50px;max-width:100%}
-.de .footLine{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;margin-top:24px;font-size:.875rem}
-.de .footMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 24px}
+.de .footLine{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 24px;margin-top:16px;font-size:.75rem}
+.de .footMeta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px}
 .de .footMeta a{color:var(--text-2);text-decoration:underline;text-underline-offset:3px}
 .de .madeIn{display:inline-flex;align-items:center;gap:6px}
 .de .madeIn .heart{width:14px;height:14px;color:var(--con)}
@@ -497,8 +521,6 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 @media (max-width:1099px){
   .de .pStage{gap:20px 40px}
   .de .pFree{grid-template-columns:minmax(0,220px) minmax(0,1fr) auto;gap:16px 28px}
-  .de .fTop{gap:40px 56px}
-  .de .fNav{gap:12px 40px}
 }
 @media (max-width:999px){
   .de .hideM{display:none}
@@ -514,12 +536,12 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   .de .sec{padding:72px 0}
   .de .mStep{padding:18px 20px 20px 18px;gap:2px 16px}
   .de .mStep::after{left:43px}
-  .de .top5{margin-top:44px;padding:6px;border-radius:24px}
-  .de .topItem{padding:16px;border-radius:18px}
+  .de .top5{margin-top:44px;--in:calc(24px - 6px - 1px);padding:6px;border-radius:24px}
+  .de .topItem{padding:16px;border-radius:var(--in,18px)}
   .de .topLead{padding:20px 18px 22px}
   .de .topLead .topN{font-size:2.25rem}
   .de .cActions{margin-top:44px}
-  .de .tray{padding:6px;border-radius:24px}
+  .de .tray{--in:calc(24px - 6px - 1px);padding:6px;border-radius:24px}
   .de .place{padding:10px 8px 14px}
   .de .slab{padding:14px;border-radius:18px}
   .de .tiles{grid-template-columns:minmax(0,1fr)}
@@ -534,19 +556,16 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   .de .qc{border-radius:5px}
   .de .pFoot{margin-top:22px;padding:20px 4px 4px}
   .de .pGo,.de .go{width:100%}
-  .de .pFree{grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 18px 22px;border-radius:18px}
+  .de .pFree{grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 18px 22px;border-radius:var(--in,18px)}
   .de .pFree .btn2{justify-self:start}
   .de .closing{padding:88px 0 96px}
   .de .cTitle{font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
-  .de .foot{padding-top:48px}
-  /* owner, 28 Nov 2026: only a phone stacks the footer's link columns under the company block */
-  .de .fTop{grid-template-columns:minmax(0,1fr)}
-  .de .fNav{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;padding-top:0;justify-content:start}
-  .de .fList{gap:0}
-  .de .fList a,.de .fLink{display:inline-block;padding:11px 0}
-  .de .fTrust{margin-top:32px;padding:16px;border-radius:18px}
-  .de .fGroup{width:100%}
-  .de .fLbl{width:100%}
+  .de .foot{padding:20px 0 16px}
+  /* owner, 29 Nov 2026: a phone stacks the badge over the links, each link a 44px row to tap */
+  .de .fTop{flex-direction:column;align-items:flex-start;gap:8px}
+  .de .fNav{align-items:flex-start;gap:0;margin-left:0}
+  .de .fList{justify-content:flex-start;gap:0 20px}
+  .de .fList a,.de .fLink{display:inline-flex;align-items:center;min-height:44px}
 }
 @media (max-width:379px){
   .de .beta{display:none}
@@ -616,4 +635,11 @@ html:has(.de){scroll-behavior:smooth}
   .de .tgl .tl{display:none}
   .de .tgl .tglMark{display:inline-flex}
   .de .links a.navCta{margin-left:4px}
+}
+@media (max-width:759px){
+  .de .twGrid{grid-template-columns:minmax(0,1fr)}
+  .de .twCard{padding:20px 18px 22px;border-radius:18px}
+  .de .twQ{font-size:1.375rem}
+  .de .twMarks{min-height:0}
+  .de .twMarks i{width:8px;height:8px;border-radius:2px}
 }

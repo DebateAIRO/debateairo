@@ -112,6 +112,8 @@ function apiOver(world: World, input: Readonly<{ ownClosings?: boolean; publicFl
       pool: {} as never,
       tree: {
         readTreeOfRun: async (runId: string) => runId === RUN ? { publication_ref: PUBLICATION, dig_update_id: null } : null,
+        // 0195's report states: none here (what the owner's read shows of them is tests/unit/owner-public-report-read.test.ts).
+        readReportStates: async () => [],
         openReport: async (ownerRef: string, publicationRef: string, reportId: string) => {
           if (publicationRef !== PUBLICATION) return { outcome: "NOT_PUBLIC", reportId: null, reportVersion: null, carrierRunId: null };
           world.versions.push({ writer: ownerRef, outcome: null });

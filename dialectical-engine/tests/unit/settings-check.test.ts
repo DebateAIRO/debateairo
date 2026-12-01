@@ -74,7 +74,7 @@ const SOCKETS = {
 const PREVIEW_GATE = parsePreviewEnvironmentConfig(JSON.stringify(SOCKETS))!.gate;
 const [REF_A, REF_B] = PREVIEW_REVIEWED_PROVIDER_REFS as readonly [string, string];
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
 /** SA10: a version's line-up as sealed; the default names only GLM (the seats' model), so the default checks pass. */
@@ -321,6 +321,22 @@ describe("check-version on the preview: the line-up and every model it can seat 
     expect(await checkRunner(tableOnly.readers, previewRunner())).toMatchObject({ verdict: "PASS", codes: [] });
     const api = apiReaders({ readSite: async () => apiSite(), readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, QWEN])) });
     expect((await checkApi(api.readers, previewApi())).codes).toEqual([]);
+  });
+
+  it("SETTINGS_GATE_NOT_SERVED_TO_US:<model>: a version that seats Amazon's GPT-6 Luna, in a list of AIs or in an answer seat, under its own code", async () => {
+    // Amazon refuses OpenAI's models for our account; the same model through NanoGPT is seatable.
+    const LUNA = "us.openai.gpt-6-luna";
+    expect(previewModelRow(LUNA)?.notServedToUs).toBe(true);
+    const withBedrockGate = previewRunner({ PREVIEW_GATE_SETTINGS: parsePreviewEnvironmentConfig(JSON.stringify({ ...SOCKETS,
+      bedrock_budget_socket: "/run/debateai-v3-preview/bedrock-budget-v1.sock" }))!.gate });
+    const listed = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, LUNA])) });
+    expect((await checkRunner(listed.readers, withBedrockGate)).codes).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    const seated = runnerReaders({ readRoleRefs: async () => [REF_A, "preview:gpt-6-luna", REF_A, REF_B] });
+    expect((await checkRunner(seated.readers, withBedrockGate)).codes).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    // Beside Qwen, each keeps its own code.
+    const both = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, QWEN, LUNA])) });
+    expect((await checkRunner(both.readers, withBedrockGate)).codes)
+      .toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`, `SETTINGS_GATE_PARTNER_SERVED:${QWEN}`]);
   });
 
   it("SETTINGS_GATE_THINKING_UNREVIEWED:<model>:<level>: a table an older, wider menu sealed, read as sealed and checked against this code's menus", async () => {

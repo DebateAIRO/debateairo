@@ -85,8 +85,13 @@ export const TotpEnrollmentOptionsResponseSchema = z.object({
 export type TotpEnrollmentOptionsResponse = z.infer<typeof TotpEnrollmentOptionsResponseSchema>;
 export const TotpEnrollmentResponseSchema = z.union([AuthenticationResponseSchema, z.object({ status: z.literal("enrolled") }).strict()]);
 export type TotpEnrollmentResponse = z.infer<typeof TotpEnrollmentResponseSchema>;
+/**
+ * POST /v1/auth/login, first step's answer. `email_code`: the account may finish with a code emailed to its sign-in
+ * address (POST /v1/auth/login/email-code/send, then …/complete); it is offered only after a password, never after a
+ * provider's first step, and is the last choice a page shows.
+ */
 export const LoginContinuationResponseSchema = z.object({ status: z.literal("mfa_required"), challenge_token: HandleSchema,
-  available_methods: z.array(z.enum(["passkey", "totp", "recovery_code"])).min(1).max(3)
+  available_methods: z.array(z.enum(["passkey", "totp", "recovery_code", "email_code"])).min(1).max(4)
 }).strict();
 export type LoginContinuationResponse = z.infer<typeof LoginContinuationResponseSchema>;
 /**
@@ -101,6 +106,39 @@ export type LoginBeginRequest = z.infer<typeof LoginBeginRequestSchema>;
 /** POST /v1/auth/login, second step: bound to the first by its challenge, so it carries no proof. */
 export const LoginCompleteRequestSchema = z.object({ challenge_token: HandleSchema, code: z.string().min(1).max(64) }).strict();
 export type LoginCompleteRequest = z.infer<typeof LoginCompleteRequestSchema>;
+/** How long an emailed sign-in code works, counted from when it was sent; the sign-in ends with it (database step 0200). */
+export const EMAIL_SIGN_IN_CODE_LIFETIME_SECONDS = 600 as const;
+/** The least time between two codes for one sign-in. */
+export const EMAIL_SIGN_IN_CODE_RESEND_SECONDS = 60 as const;
+/** Wrong tries one code takes; the fifth wrong one ends it, and a new code must be asked for. */
+export const EMAIL_SIGN_IN_CODE_TRIES = 5 as const;
+/** Codes one sign-in may ask for, and codes one account may be sent in any 24 hours. */
+export const EMAIL_SIGN_IN_CODES_PER_SIGN_IN = 3 as const;
+export const EMAIL_SIGN_IN_CODES_PER_DAY = 10 as const;
+/** An emailed code is six digits; leading zeros count. */
+export const EMAIL_SIGN_IN_CODE_PATTERN = /^\d{6}$/u;
+/**
+ * POST /v1/auth/login/email-code/send: the challenge the first step answered (the password is proven), from the browser
+ * that typed it. A code is emailed to the sign-in address; asking again ends the code before. Refusals: 401
+ * AUTH_CREDENTIALS_INVALID for every sign-in that may not have a code, 429 MFA_RATE_LIMITED for a limit.
+ */
+export const EmailSignInCodeSendRequestSchema = z.object({ challenge_token: HandleSchema }).strict();
+export type EmailSignInCodeSendRequest = z.infer<typeof EmailSignInCodeSendRequestSchema>;
+/**
+ * `expires_at`: when this code and the sign-in end. `resend_after`: from when another code may be asked for, or null when
+ * this sign-in may have no more (three sent, the account's daily ten reached, or no time left before it ends).
+ */
+export const EmailSignInCodeSentResponseSchema = z.object({
+  status: z.literal("code_sent"), expires_at: z.iso.datetime(), resend_after: z.iso.datetime().nullable()
+}).strict();
+export type EmailSignInCodeSentResponse = z.infer<typeof EmailSignInCodeSentResponseSchema>;
+/**
+ * POST /v1/auth/login/email-code/complete: the six digits the person typed. Answered as the other sign-ins are
+ * (AuthenticationResponse, the session's cookies). A wrong code is 401 AUTH_CREDENTIALS_INVALID; 429 MFA_RATE_LIMITED
+ * when the code's tries or the sign-in budget are used up (ask for a new code).
+ */
+export const EmailSignInCodeCompleteRequestSchema = z.object({ challenge_token: HandleSchema, code: z.string().regex(EMAIL_SIGN_IN_CODE_PATTERN) }).strict();
+export type EmailSignInCodeCompleteRequest = z.infer<typeof EmailSignInCodeCompleteRequestSchema>;
 /** POST /v1/auth/recovery/start; `turnstile_token` (action "account-recovery") as for sign-in, under TURNSTILE_RECOVERY_REQUIRED. */
 export const RecoveryStartRequestSchema = z.object({ email: z.string().min(1).max(320), turnstile_token: TurnstileTokenSchema.optional() }).strict();
 export type RecoveryStartRequest = z.infer<typeof RecoveryStartRequestSchema>;
@@ -230,6 +268,7 @@ export const consumerAuthContractSchemas = Object.freeze({
  ConsumerRecoveryProveRequestSchema,ConsumerRecoveryProofResponseSchema,RecoveryEnrollmentBeginRequestSchema,RecoveryEnrollmentCompleteRequestSchema,RecoveryEnrollmentOptionsResponseSchema,PendingOnboardingStatusRequestSchema,PendingOnboardingCompleteRequestSchema,RecoveryEvidenceStatusRequestSchema,RecoveryEvidenceCompleteRequestSchema,OnboardingRequirementsResponseSchema,
   BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
   LoginBeginRequestSchema, LoginCompleteRequestSchema, RecoveryStartRequestSchema,
+  EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
   BeginPasskeyEnrollmentRequestSchema, CompletePasskeyEnrollmentRequestSchema, BeginPasskeyLoginRequestSchema, CompletePasskeyLoginRequestSchema, PasskeyEnrollmentResponseSchema,
   CatalogLocaleCodeSchema, LocaleCodeSchema, RegisterRequestSchema, ResendVerificationRequestSchema, VerifyEmailRequestSchema,
   RegistrationVerificationAckSchema, ResendVerificationAckSchema, VerificationAckSchema, AuthenticationResponseSchema,

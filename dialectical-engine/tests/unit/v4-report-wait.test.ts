@@ -171,7 +171,12 @@ describe("writeReport: a further report refused until the reset is its own answe
 
   it("a 202 and a finished report read as before", async () => {
     expect(await writeReport(RUN, clientAnswering(202, { state: "WRITING", report_version: 2, waiting_for_digs: 0 })))
-      .toEqual({ kind: "WRITING", reportVersion: 2, waitingForDigs: 0 });
+      .toEqual({ kind: "WRITING", reportVersion: 2, waitingForDigs: 0, emailed: false });
     expect(await writeReport(RUN, clientAnswering(409, { error: "INVESTIGATION_CLOSED", message: "INVESTIGATION_CLOSED" }))).toEqual({ kind: "CLOSED" });
+  });
+
+  it("the report by email: a 202 that says the wish was kept reads emailed", async () => {
+    expect(await writeReport(RUN, clientAnswering(202, { state: "WRITING", report_version: 2, waiting_for_digs: 0, email_report: true }), { emailReport: true }))
+      .toEqual({ kind: "WRITING", reportVersion: 2, waitingForDigs: 0, emailed: true });
   });
 });

@@ -1,4 +1,4 @@
-import { ContractHttpError, webRanOnFree, type Answer, type AnswerDisclosure, type AnswerStory, type ContractClient } from "@debateai/contract";
+import { ContractHttpError, webRanOnFree, type Answer, type AnswerDisclosure, type AnswerStory, type ContractClient, type RunTotals } from "@debateai/contract";
 import publicEnglish from "../../messages/en/public.json" with { type: "json" };
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../aiDisclosure.js";
 import { DEFAULT_LOCALE, isLocale, LOCALE_COOKIE, type LocaleCode } from "../i18n/locales.js";
@@ -11,12 +11,16 @@ import { renderInvestigationReportPdf } from "./renderReport.js";
 import type { FinishedInvestigationReport } from "./investigationReportModel.js";
 import { renderReportPdfOffThread } from "./reportRenderWorker.js";
 import { REPORT_RENDER_LIMITS, ReportRenderGate } from "./reportRenderGate.js";
+import { reportContentDisposition } from "./reportFilename.js";
 import {
   loadReportCatalogs,
   reportSupportedForLocale,
+  withTotalsWords,
   type ReportCatalogLoader,
   type ReportCatalogs
 } from "./reportLanguage.js";
+
+export { reportContentDisposition, reportFilename, reportSlug, reportUnicodeSlug } from "./reportFilename.js";
 
 /**
  * GET /debate/{id}/report (spec 2026-09-26 §10, §14.3): the owner's full report
@@ -35,14 +39,6 @@ export type ReportRenderer = (input: Readonly<{
   generatedAt: Date;
   catalogs: ReportCatalogs;
 }>) => Promise<Buffer>;
-
-/**
- * The slug's limits. 60 characters (as a reader counts them) keeps the name
- * readable; 180 UTF-8 bytes keeps "debate-<slug>-<yyyy-mm-dd>.pdf" within the
- * 255-byte file-name limit of common file systems, whatever the script.
- */
-const SLUG_LIMITS = Object.freeze({ characters: 60, utf8Bytes: 180 });
-const SLUG_FALLBACK = "report";
 
 function textHeaders(): Record<string, string> {
   return { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
@@ -114,85 +110,6 @@ const REPORT_INITIATORS: ReadonlySet<string> = new Set(["same-origin", "none"]);
  */
 export function reportInitiatorAllowed(fetchSite: string | null | undefined): boolean {
   return fetchSite === null || fetchSite === undefined || REPORT_INITIATORS.has(fetchSite);
-}
-
-const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/**
- * A slug cut to SLUG_LIMITS: whole characters only, at the last word break in
- * reach when there is one, and the fallback when nothing is left.
- */
-function limitSlug(slug: string): string {
-  const pieces = Array.from(graphemes.segment(slug), ({ segment }) => segment);
-  let kept = 0;
-  let bytes = 0;
-  while (kept < pieces.length && kept < SLUG_LIMITS.characters) {
-    const size = Buffer.byteLength(pieces[kept]!, "utf8");
-    if (bytes + size > SLUG_LIMITS.utf8Bytes) break;
-    bytes += size;
-    kept += 1;
-  }
-  let cut = pieces;
-  if (kept < pieces.length) {
-    const lastBreak = pieces[kept] === "-" ? kept : pieces.lastIndexOf("-", kept - 1);
-    cut = pieces.slice(0, lastBreak > 0 ? lastBreak : kept);
-  }
-  const result = cut.join("").replace(/-+$/u, "");
-  return result.length === 0 ? SLUG_FALLBACK : result;
-}
-
-/**
- * The ASCII fallback slug for `filename="…"`: the Latin letters and digits
- * that survive dropping their accents (no transliteration), lower-case,
- * joined by hyphens; "report" when none survive.
- */
-export function reportSlug(question: string): string {
-  return limitSlug(question
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, ""));
-}
-
-/**
- * The real slug for `filename*=UTF-8''…`: the question's own letters, marks
- * and digits in any script, lower-case, joined by hyphens; "report" when none
- * are left. A broken UTF-16 pair is not a letter, so it never reaches the
- * percent-encoding.
- */
-export function reportUnicodeSlug(question: string): string {
-  return limitSlug(question
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, ""));
-}
-
-function datedName(slug: string, now: Date): string {
-  return `debate-${slug}-${now.toISOString().slice(0, 10)}.pdf`;
-}
-
-/** The ASCII file name: `debate-<slug>-<yyyy-mm-dd>.pdf`. */
-export function reportFilename(question: string, now: Date): string {
-  return datedName(reportSlug(question), now);
-}
-
-/** RFC 5987 value-chars: percent-encode everything but the attr-chars encodeURIComponent would let through. */
-function rfc5987(value: string): string {
-  return encodeURIComponent(value).replace(/['()*]/g, (character) =>
-    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
-  );
-}
-
-/**
- * The attachment header: the ASCII name for every browser, and the real name
- * (RFC 6266 / RFC 5987) for the browsers that read it, so a Romanian or
- * Japanese question keeps readable letters.
- */
-export function reportContentDisposition(question: string, now: Date): string {
-  const unicodeName = datedName(reportUnicodeSlug(question), now);
-  return `attachment; filename="${reportFilename(question, now)}"; filename*=UTF-8''${rfc5987(unicodeName)}`;
 }
 
 /** The same resolution as lib/serverApi.ts getDebateServer: an answer id first, then a run id. */
@@ -438,13 +355,16 @@ export async function handleReportHeadRequest(input: ReportRequestInput): Promis
 
 /* ------------------------------------------------------------------- the final report's PDF (plan 2026-10-31 decision 17) */
 
-export type InvestigationReportReader = Pick<ContractClient, "readAnswer" | "readRunAnswer" | "readRun" | "readInvestigation" | "readSession">;
+/** `readRunCalls` gives the totals line; a reader without it makes the PDF without the line. */
+export type InvestigationReportReader = Pick<ContractClient, "readAnswer" | "readRunAnswer" | "readRun" | "readInvestigation" | "readSession">
+  & Partial<Pick<ContractClient, "readRunCalls">>;
 
 export type InvestigationReportRenderer = (input: Readonly<{
   question: string;
   version: FinishedInvestigationReport;
   catalogs: ReportCatalogs;
   free: boolean;
+  totals?: RunTotals | null;
 }>) => Promise<Buffer>;
 
 export type InvestigationReportRequestInput = Readonly<{
@@ -466,6 +386,8 @@ interface ReadyInvestigationReport {
   readonly kind: "ready";
   /** The client the reads were made with (the owner's session); GET asks it for the owner, the render gate's key. */
   readonly client: InvestigationReportReader;
+  /** The investigation's first debate: its totals count it and all its digs. */
+  readonly rootRunId: string;
   readonly question: string;
   readonly version: FinishedInvestigationReport;
   readonly questionTag: string | null;
@@ -489,10 +411,12 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
   let questionTag: string | null;
   let free: boolean;
   let version: FinishedInvestigationReport | undefined;
+  let rootRunId: string;
   try {
     client = input.client();
     const answer = await readAnswerByIdOrRun(client, input.id);
     const read = await client.readInvestigation(answer.run_ref);
+    rootRunId = read.root_run_id;
     const rootAnswer = read.root_run_id.toLowerCase() === answer.run_ref.toLowerCase() ? answer : await client.readRunAnswer(read.root_run_id);
     question = ownWords(rootAnswer.question_line);
     free = webRanOnFree(rootAnswer.web);
@@ -505,7 +429,18 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
   const locale = questionLocale(questionTag, input.interfaceLocale);
   if (version === undefined) return refuse(404, locale, notAvailableLine);
   if (!(input.supported ?? reportSupportedForLocale)(locale)) return refuse(404, locale, unsupportedLine);
-  return { kind: "ready", client, question, version, questionTag, locale, free };
+  return { kind: "ready", client, rootRunId, question, version, questionTag, locale, free };
+}
+
+/** The totals of the investigation's first debate and its digs, read with the owner's session; null when they cannot be read. */
+async function readReportTotals(client: InvestigationReportReader, rootRunId: string): Promise<RunTotals | null> {
+  if (client.readRunCalls === undefined) return null;
+  try {
+    return (await client.readRunCalls(rootRunId)).totals ?? null;
+  } catch {
+    console.error("[INVESTIGATION_REPORT_TOTALS_UNREAD]");
+    return null;
+  }
 }
 
 /**
@@ -533,13 +468,18 @@ export async function handleInvestigationReportRequest(input: InvestigationRepor
     const refusal = upstreamRefusal(failure, prepared.locale);
     return textResponse(refusal.status, refusal.line(catalogs.publicCatalog));
   }
+  // The totals line counts the debate and its digs as they stand now, when this PDF is made: a dig made later shows in a PDF
+  // made later. A read that fails makes the PDF without the line.
+  const totals = await readReportTotals(prepared.client, prepared.rootRunId);
+  if (totals !== null) catalogs = await withTotalsWords(catalogs, load);
   const gate = input.gate ?? processRenderGate;
   const admission = await gate.admit(owner, input.signal);
   if (admission.kind !== "admitted") return busyResponse(admission.kind === "busy" ? 429 : 503, gate, catalogs);
   let pdf: Buffer;
   try {
     if (input.signal?.aborted === true) return busyResponse(503, gate, catalogs);
-    pdf = await (input.render ?? renderInvestigationReportPdf)({ question: prepared.question, version: prepared.version, catalogs, free: prepared.free });
+    pdf = await (input.render ?? renderInvestigationReportPdf)({ question: prepared.question, version: prepared.version, catalogs, free: prepared.free,
+      totals });
   } catch {
     console.error("[INVESTIGATION_REPORT_RENDER_FAILED]");
     return textResponse(500, tryAgainLine(catalogs.publicCatalog));

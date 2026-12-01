@@ -1,7 +1,7 @@
 {
   "eyebrow": "Kimlik doğrulama uygulamasını kurtarma",
   "request.title": "Kimlik doğrulama uygulamanızı mı kaybettiniz?",
-  "request.description": "Yeni bir kimlik doğrulama uygulaması kurmak için geçerli parolanızı ve doğrulanmış bir e-posta adresini kullanın.",
+  "request.description": "Bu, parola ve kimlik doğrulama uygulamasıyla oturum açan hesaplar içindir. Yeni bir kimlik doğrulama uygulaması kurmak için geçerli parolanızı ve doğrulanmış bir e-posta adresini kullanın.",
   "email": "Hesap e-posta adresi",
   "email.hint": "Bağlantının yedek adresinize gönderilmesini isteseniz bile hesabınızın ana e-posta adresini girin.",
   "destination": "Bağlantıyı şu adrese gönderin",
@@ -44,7 +44,7 @@
   "waiting.title": "Güvenliğiniz için bu işlem 24 saat sonra tamamlanacak.",
   "waiting.description": "Bu işlemi siz başlatmadıysanız, tüm e-posta adreslerinize gönderdiğimiz iptal bağlantısını kullanın.",
   "waiting.when": "Şu zamandan itibaren tamamlayabilirsiniz",
-  "waiting.hint": "O zamana kadar mevcut kimlik doğrulama uygulamanız, kurtarma kodlarınız ve oturumlarınız çalışmaya devam eder. 24 saat dolduğunda, işlemi tamamlamanız için size e-postayla bir bağlantı göndereceğiz. Mevcut parolanıza ihtiyacınız olacak.",
+  "waiting.hint": "O zamana kadar mevcut kimlik doğrulama uygulamanız, kurtarma kodlarınız ve açık oturumlarınız çalışmaya devam eder. 24 saat dolduğunda, işlemi tamamlamanız için size e-postayla bir bağlantı göndereceğiz. Mevcut parolanıza ihtiyacınız olacak.",
   "finishCheck.title": "Bağlantınız kontrol ediliyor.",
   "finishCheck.description": "Bu bir an sürer.",
   "finishCheck.retry": "Yeniden deneyin",

@@ -42,12 +42,14 @@
 
 /* ---- TEAM: /admin/team ---- */
 .sf-nav{position:sticky;top:24px}
-/* "On this page": one thread down the side, and a knot of ink where the reader is */
+/* the tabs (the design's "On this page"): one thread down the side, and a knot of ink at the tab that is open */
 @media (min-width:760px){
-  .sf-nav .menu{gap:0;border-left:1px solid var(--line-strong)}
-  .sf-nav .menu a{margin-left:-1px;padding:8px 6px 8px 12px;border-left:2px solid transparent;border-radius:0 10px 10px 0;transition:color .2s var(--ease),border-color .2s var(--ease)}
-  .sf-nav .menu a:hover{border-left-color:var(--muted)}
-  .sf-nav .menu a.on{border-left-color:var(--ink);background:none}
+  .sf-nav .sf-tabs{gap:0;border-left:1px solid var(--line-strong)}
+  .sf-nav .sf-tabs a{margin-left:-1px;padding:8px 6px 8px 12px;border-left:2px solid transparent;border-radius:0 10px 10px 0;transition:color .2s var(--ease),border-color .2s var(--ease)}
+  .sf-nav .sf-tabs a:hover{border-left-color:var(--muted)}
+  .sf-nav .sf-tabs a.on{border-left-color:var(--ink);background:none}
+  /* the other staff pages, under the tabs: the list's own rows, a little apart from the tabs */
+  .sf-nav .hr{margin:12px 0}
 }
 /* a member's details: a quiet fold in the member's own row, with no lines of its own */
 .fold.sf-fm{border:0}
@@ -75,7 +77,7 @@
 .sf-hint{max-width:76ch}
 .sf-fact{margin-top:6px}
 /* a group with nothing in it: an open slot, not a card, so the eye passes to what can be done */
-.sf-none{padding:18px 27px;border:1px dashed color-mix(in srgb,var(--muted) 50%,transparent);border-radius:20px;color:var(--text-2)}
+.sf-none{padding:18px 27px;border:1px dashed color-mix(in srgb,var(--muted) 50%,transparent);border-radius:var(--in,20px);color:var(--text-2)}
 /* the audit table is an object like the panels beside it, and its columns are named */
 .sf-audit{box-shadow:var(--depth)}
 .sf-audit thead th{background:color-mix(in srgb,var(--raised) 55%,transparent)}
@@ -187,5 +189,18 @@
 .sf-contents > .btn:not(.wide){align-self:flex-start}
 /* what the AIs wrote, opened under a review, wraps whatever it holds */
 .rv-split [data-review-detail] p{overflow-wrap:anywhere}
+/* the Team page's tabs: each tab's panel lays its groups out as the column does; a closed one, or one with nothing in it, takes no room */
+.sf-tab{display:flex;flex-direction:column;gap:24px;min-width:0}
+.sf-tab:empty,.sf-tab[hidden]{display:none}
+/* how many things wait in a tab: a small orange chip at the tab's end (the kit's tag, made to fit the tab's line). The tab
+   is the box its visually hidden words are placed in, so on a phone they stay inside the row that scrolls sideways instead
+   of widening the page. */
+.sf-tabs a{position:relative;gap:10px}
+.sf-tabs .sf-count{height:22px;margin-left:auto;padding:0 8px;font-variant-numeric:tabular-nums}
+@media (max-width:759px){.sf-tabs .sf-count{margin-left:0}}
 /* a long button name in a staff form wraps on a phone instead of running past the page's edge */
 @media (max-width:759px){.sf-form .btn{max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}}
+/* a row of the Owner's failed steps: room above and below its line, so its buttons and outcome never touch the next row's title */
+.sf-step{padding:18px 0}
+.sf-step:first-child{padding-top:0}
+.sf-step:last-child{padding-bottom:0}

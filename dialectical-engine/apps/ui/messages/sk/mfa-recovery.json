@@ -1,7 +1,7 @@
 {
   "eyebrow": "Obnovenie overovacej aplikácie",
   "request.title": "Stratili ste overovaciu aplikáciu?",
-  "request.description": "Použite svoje aktuálne heslo a overený e-mail a nastavte náhradnú overovaciu aplikáciu.",
+  "request.description": "Toto je pre účty, do ktorých sa prihlasuje heslom a overovacou aplikáciou. Použite svoje aktuálne heslo a overený e-mail a nastavte náhradnú overovaciu aplikáciu.",
   "email": "E-mailová adresa účtu",
   "email.hint": "Zadajte hlavnú e-mailovú adresu svojho účtu, aj keby ste chceli, aby sa odkaz poslal na záložnú adresu.",
   "destination": "Odkaz pošlite na",

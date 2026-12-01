@@ -27,7 +27,7 @@ test("Turn 3 library shares one row anatomy and carries real public model metada
   assert.match(library, /<Link className="cardLink" href=\{`\/v4\/debate\//);
   assert.match(library, /<Link className="cardLink" href=\{`\/public\/debate\//);
   assert.doesNotMatch(library, /className="(?:card|cardLink)[^"]*"[^>]*style=/);
-  assert.match(kit, /\.card\{[^}]*padding:20px 22px;border:1px solid var\(--line\);border-radius:20px;background-color:var\(--surface\);/);
+  assert.match(kit, /\.card\{[^}]*padding:20px 22px;border:1px solid var\(--line\);border-radius:var\(--in,20px\);background-color:var\(--surface\);/);
   assert.match(kit, /\.cardLink\{color:inherit;text-decoration:none\}/);
   assert.match(kit, /\.cardLink::after\{content:"";position:absolute;inset:0;border-radius:inherit\}/);
 });

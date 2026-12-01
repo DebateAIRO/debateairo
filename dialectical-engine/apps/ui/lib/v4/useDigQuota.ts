@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { TypicalShare } from "@debateai/contract";
 import type { AskRoom, AskRoomQuery } from "../billing/room.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { effectiveDigMode, v4RoomQuery } from "./askConfig.js";
 import { digButtonLabel, digPeriodLine, digWaitLine, digWaitOf, shareOfTarget, type DigShares, type V4DigQuota } from "./digQuota.js";
-import { readDigRoom, readDigShare } from "./money.js";
+import { digTypicalShare, digUpToPercent, readDigRoom, readDigShare } from "./money.js";
 import { useQuotaRefresh } from "./quotaPulse.js";
 import type { DigMode, DigTarget, ReadingLevel } from "./types.js";
 
@@ -48,8 +49,7 @@ export function digRoomQuery(room: AskRoom, parentRunId: string, mode: DigMode, 
 }
 
 function shareOf(room: AskRoom | null): number | null {
-  const percent = room?.dig_share_percent;
-  return percent === undefined || percent <= 0 ? null : percent;
+  return digUpToPercent(room);
 }
 
 /** The main read, asked again after each quota moment: the newest answer for the same question, else the page's own. */
@@ -116,12 +116,18 @@ export function useDigQuota(input: Readonly<{
     const wait = digWaitOf(room);
     const share = (target: DigTarget): number | null => (wait === null ? shareOfTarget(target, shares) : null);
     const anyShare = shares.whole !== null || shares.picks !== null;
+    // The main read's typical share, for the dig that read is for (the picks while some wait, else a whole dig); the whole dig's
+    // second read carries none, so its line keeps today's words.
+    const mainTypical = digTypicalShare(room);
+    const typical = (target: DigTarget): TypicalShare | null =>
+      (mainTypical === null || share(target) === null || (target.kind === "picks") !== (picks > 0) ? null : mainTypical);
     return Object.freeze({
       label: (target: DigTarget, tray?: boolean) => digButtonLabel({ target, share: share(target), wait, catalog, locale, tray: tray === true }),
       share,
+      typical,
       periodLine: wait === null && anyShare ? digPeriodLine(room, catalog) : null,
       waitLine: digWaitLine(room, catalog, locale)
     });
-  }, [room, shares, catalog, locale]);
+  }, [room, shares, picks, catalog, locale]);
   return { quota, room };
 }

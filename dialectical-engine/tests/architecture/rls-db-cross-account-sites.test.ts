@@ -24,12 +24,18 @@ const PRODUCT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * count of the holds on the site's day, which a request login's row rule had counted for the requester alone, and X36 frames the sign-in and
  * recovery steps that hand out a stored secret or open a session on the API's word: a passkey's credential and its sign-in, a recovery's
  * proof, its proof and its mail's lease, and a saved code's use, each the marker's alone; with 0187 X36 has 7 and the map 24: X36 also
- * frames the list of the bound account's own passkeys that a sign-in after the first step names to the browser, the marker's alone too).
+ * frames the list of the bound account's own passkeys that a sign-in after the first step names to the browser, the marker's alone too;
+ * with the owner's decision of 30 Nov 2026 X10 has 4 and the map 25: X10 also frames the public page's own upvote count, 0194's count
+ * reader asked for that one debate on the API's system login, the marker's alone as the list's count is, in its own statement apart
+ * from readPublic's so a count that cannot be read never takes the page down;
+ * X20 then has 2 and the map 26: the typical figure's sample reads the same runs as the room's estimate).
  */
 const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X10: [
     "packages/db/src/publication.ts#listPublicRefs",
     "packages/db/src/publication.ts#readPublic",
+    // The owner's decision of 30 Nov 2026 (design frames PublicDebate and PublicDebateSignedIn): the count on a public page's byline.
+    "packages/db/src/publication.ts#readPublicUpvoteCount",
     "packages/db/src/publication.ts#revalidatePublic"
   ],
   X18a: ["packages/db/src/sessions.ts#readRecoveryCodeForLogin"],
@@ -40,7 +46,7 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X18f: ["packages/db/src/identity.ts#readRecoveryCodeForConfirmation"],
   X18g: ["packages/db/src/identity.ts#readRecoveryCodeForUse"],
   X18j: ["packages/db/src/publication.ts#readAuthorPseudonym"],
-  X20: ["packages/budget/src/estimate.ts#readRecentRunUsage"],
+  X20: ["packages/budget/src/estimate.ts#readRecentRunUsage", "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
   X22: ["packages/db/src/run-wait.ts#siteLineBlocking"],
   X23: [
     "packages/budget/src/model-spend.ts#admitNewRun",

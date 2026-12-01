@@ -33,7 +33,7 @@ import {
   EntitlementRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInternalAllowanceRepository, PostgresInvestigationReportRepository,
   PostgresInvestigationRepository, PostgresOwnClosingsReader, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicFlagRepository, PostgresPublicPageRepository,
   PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, PostgresWebResearchedRepository, ProviderProbeRepository,
-  RunWaitRepository, ServeDisclosureRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, migrate, type Pool
+  RunWaitRepository, ServeDisclosureRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, migrate, PostgresReportMailWishRepository, type Pool
 } from "@debateai/db";
 import { MapChoiceRepository } from "@debateai/map";
 import {
@@ -65,6 +65,7 @@ import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "../../app
 import { continuedRunWake, runHandoverOf } from "../../apps/api/src/month-pause.js";
 import { createProviderDiscoveryResolver, parseDeclaredProviderTargets } from "../../apps/api/src/provider-discovery.js";
 import { freeSweepCursor, sweepFreePublications, sweepPublicPage } from "../../apps/api/src/public-tree.js";
+import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import type { PublicationContentCheck, PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "../../apps/api/src/purpose-lines.js";
@@ -108,7 +109,7 @@ import { currentTestFile } from "./master-key-guard.js";
 import { apiTestPools, endProvisionedRlsLogins, runnerTestPool, type ApiTestPools } from "./rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "./testDatabase.js";
 
-const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
+const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
 const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-12T08:00:00.000Z" };
 const SOURCE_REVISION = "d".repeat(40);
@@ -438,6 +439,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
     digModel: new PostgresDigModelRepository(apiPool), investigations,
     investigationReports: { reports: new PostgresInvestigationReportRepository(apiPool), investigations, owns: async (ownerRef: string, runId: string) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
       openRootContent: investigationReportContentOpener(apiPool) },
+    // The report by email (0198), as main.ts: a ticked press keeps its wish on the request login.
+    reportMailWishes: new PostgresReportMailWishRepository(apiPool),
     webResearched: { record: (ownerRef: string, runId: string, pageId: string) => new PostgresWebResearchedRepository(apiPool).record(ownerRef, runId, pageId),
       markActivity: async (ownerRef: string, runId: string) => { if (await investigations.open(ownerRef, runId) !== null) await investigations.touch(ownerRef, runId); } },
     digPicks: new PostgresDigPicksRepository(apiPool), purposeLines: postgresPurposeLines(apiPool),
@@ -492,7 +495,12 @@ export async function startR22World(options: R22WorldOptions = {}) {
     await sweepInvestigationClosings(investigationClose);
     await sweepPublicTree({ ...pathRewrite.publicTree, reports: publicReports, staleMs: 0 });
     await sweepPublicPage({ pool: apiPool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck, reportContentCheck: contentCheck,
-      withPublicationKey: (ref, use) => publications.withPublicationKey(ref, use) });
+      withPublicationKey: (ref, use) => publications.withPublicationKey(ref, use),
+      // As main.ts: each page copy keeps its dig's counts and the published debate's, read on this sweep's own login.
+      pageCounts: async ({ publicationRef, digRunId }) => {
+        const publication = await publications.readPublicationRun(publicationRef);
+        return publication === null ? null : readPageCounts(apiPool, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
+      } });
     await sweepFreePublications({ contributions: publicContributions, cursor: freeCursor, publishOne: async (waiting) => {
       const owner = await publicPage.readFreeOwner(waiting.run_id);
       if (owner === null) return "NOT_WAITING";

@@ -190,7 +190,13 @@ export const InvestigationReportsSchema = z.object({
    * owner's read only, whether their next "Write my report" would be the debate's first report (none written or being written, theirs
    * or a visitor's), which goes ahead while new starts wait for the reset. A yes or no only; absent where the API reads no counts.
    */
-  first_closing_left: z.boolean().optional()
+  first_closing_left: z.boolean().optional(),
+  /**
+   * The debate is public: "Write my report" writes the report on its public page, and `versions` ends with the reports that page shows
+   * (whoever wrote them), numbered on after any written before it went public, then the one being written there. A public debate never
+   * closes, so under a finished version the page offers "Update my report" (a new report) instead of "Keep digging". Absent: a private debate.
+   */
+  public_debate: z.literal(true).optional()
 }).strict().superRefine((read, context) => {
   if (read.versions.some((version, at) => version.report_version !== at + 1)) {
     context.addIssue({ code: "custom", message: "report versions are 1, 2, 3… in order" });
@@ -212,7 +218,9 @@ export type InvestigationReports = z.infer<typeof InvestigationReportsSchema>;
 export const InvestigationReportAcceptedSchema = z.object({
   state: z.literal("WRITING"),
   report_version: z.number().int().positive(),
-  waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax)
+  waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax),
+  /** The press asked for the report by email and the wish is kept with this version: it is mailed once it is ready. */
+  email_report: z.literal(true).optional()
 }).strict();
 export type InvestigationReportAccepted = z.infer<typeof InvestigationReportAcceptedSchema>;
 

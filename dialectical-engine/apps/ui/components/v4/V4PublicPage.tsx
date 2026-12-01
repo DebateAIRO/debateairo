@@ -8,8 +8,10 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
-import { cardLabel } from "@/lib/v4/mapLooks";
-import { publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
+import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { openQuestionsOf } from "@/lib/v4/mapModel";
+import { pathSureOf, pointPointer, publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
+import { storyFateWords } from "@/lib/v3/storyWords";
 import type { PublicPathView } from "@/lib/v4/publicPage";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion, type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
@@ -20,6 +22,10 @@ import { V4PublicFlag } from "./V4PublicFlag";
 import { V4MapTree, type MapPiecesProps } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { howSureSentence } from "./V4TrustBar";
+import { V4CallsFold } from "./V4Calls";
+import { V4PaidPlanBand } from "./V4PaidPlanBand";
+import { V4Totals } from "./V4Totals";
+import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 
 /*
  * Owner's screen review, 3 Nov 2026 (public-d1 A, with the chat answers and Round 2): the public page, answer first. A stranger reads, in this order:
@@ -72,7 +78,14 @@ type V4PublicPageProps = Readonly<{
    * answer and "Read" on each side's strongest point, which open the review's local panels. A stranger's page never has them.
    */
   reviewDoors?: Readonly<{ onDetails: () => void; onRead: (nodeId: string) => void }>;
+  /** The plans page's address while paid plans are sold: a debate that looked nothing up on the web then says what a paid plan adds. */
+  plansHref?: string;
 }>;
+
+/** A text the AIs wrote as paragraphs (a blank line between them), each paragraph once, empty ones left out. */
+function paragraphsOf(text: string): string[] {
+  return text.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);
+}
 
 /** The AI-text marks for a piece of text in the debate's language. */
 function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; lang: string; dir: "auto" }> {
@@ -87,6 +100,36 @@ function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
 /** "How sure: …" over the large bar (kit.howSure): the sentence in words, never a count (map-f8, map-f28). */
 function PublicHowSure({ counts, unchecked, catalog }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog }>) {
   return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked)} shares={shadesOf(counts)} />;
+}
+
+/**
+ * "How sure" beside the answer. The answer's own words lead: a path debate's own trust word for its answer (`branches.main_trust`, the
+ * weakest-path rule, as the owner's map says it) and the storyteller's own sentence on how sure the answer is. The count of the points
+ * (howSureSentence) speaks for the answer only when the debate has neither: a majority of agreed points can read "Mostly sure" over an
+ * answer that is still argued. The bar and its key stay whenever the published tree has checked points.
+ */
+function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; catalog: MessageCatalog; storyLocale: string }>) {
+  const word = map.mainTrust ?? null;
+  const confidence = map.confidence?.trim() ?? "";
+  const story = confidence.length > 0 ? <p className="t2" {...aiText(storyLocale)} data-public-confidence>{confidence}</p> : null;
+  const key = words ? (
+    <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
+  ) : null;
+  if (word === null && story === null) return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} />{key}</> : null;
+  return (
+    <>
+      {word === null ? null : (
+        <div className="howSure" data-public-how-sure={word}>
+          <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{t(catalog, answerSureKey(word))}</span></p>
+          {words ? <Mix {...shadesOf(map.counts)} /> : null}
+        </div>
+      )}
+      {story}
+      {word === null && words ? <Mix {...shadesOf(map.counts)} /> : null}
+      {key}
+    </>
+  );
 }
 
 /** The paths whose cards the address opens: `?path=<id>`, or the path that holds the dig box `?dig=<ref>` names (the way back after signing in). */
@@ -217,10 +260,12 @@ function PublicAnswer({ debate, map, catalog, storyCatalog, storyLocale, locale 
   return (
     <>
       <div className="pd-contents" data-public-main-update>
+        {/* The updated answer is whole paragraphs, not a headline: the section keeps one heading of its own, for the page's outline. */}
+        <h2 className="sr">{t(catalog, "v4.mainAnswer.title")}</h2>
         <div className="pd-contents" data-ai-generated="true" lang={storyLocale}>
-          {update.segments.map((segment, at) => (at === 0
-            ? <h2 key={at} className="pd-ansH" dir="auto">{segment.text}</h2>
-            : <p key={at} className="lead t2" dir="auto">{segment.text}</p>))}
+          {update.segments.flatMap((segment, at) => paragraphsOf(segment.text).map((paragraph, line) => (
+            <p key={`${at}:${line}`} className={at === 0 ? "lead" : "lead t2"} dir="auto">{paragraph}</p>
+          )))}
         </div>
         <p className="sm mut">
           {t(catalog, "v4.public.mainUpdated", { date: formatDate(locale, update.updated_at, { year: "numeric", month: "long", day: "numeric" }) })}
@@ -263,14 +308,18 @@ function Sides({ forSide, againstSide, catalog, publicCatalog, storyLocale, onRe
 }
 
 /** One open question: its kind in the site's words, the star's words when it carries the star, and its text as the AIs wrote it. */
-function OpenLine({ question, catalog, storyLocale }: Readonly<{ question: V4OpenQuestion; catalog: MessageCatalog; storyLocale: string }>) {
+function OpenLine({ question, catalog, storyLocale, pointer = false }: Readonly<{
+  question: V4OpenQuestion; catalog: MessageCatalog; storyLocale: string;
+  /** The page already shows this question's whole text (a still-argued point, under "What we found"): only a short pointer to it here. */
+  pointer?: boolean;
+}>) {
   return (
     <li className="stack g4" data-public-open={question.id}>
       <span className="sm mut">{t(catalog, `v4.map.openKind.${question.kind}`)}</span>
       {question.star ? (
         <span className="sm b" data-public-star><span className="pd-star" aria-hidden="true">★</span> {t(catalog, "v4.map.starHint")}</span>
       ) : null}
-      <p {...aiText(storyLocale)}>{question.text}</p>
+      <p {...aiText(storyLocale)} {...(pointer ? { "data-public-open-pointer": "" } : {})}>{pointer ? pointPointer(question.text) : question.text}</p>
     </li>
   );
 }
@@ -378,6 +427,31 @@ function PublicFound({ points, level, catalog, locale }: Readonly<{ points: read
   );
 }
 
+/** A line's short name ("Free fares for everyone" of "Free fares for everyone: held up."), or null when its shape names none. */
+function namedBy(line: string): string | null {
+  const label = cardLabel(line);
+  return label === line.replace(/\s+/gu, " ").trim() ? null : label;
+}
+
+/**
+ * An opened path's "How sure", by pathSureOf's one rule: its own word with its bar (as the answer's), what a dig that rewrote it came to in
+ * the story's fate words, or the sentence over its points when it has neither; nothing when there is nothing to say.
+ */
+function PathHowSure({ path, view, words, catalog, publicCatalog }: Readonly<{
+  path: V4Path; view: PublicPathView | undefined; words: boolean; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+}>) {
+  const sure = pathSureOf(path, view);
+  if (sure === null) return null;
+  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} />;
+  const said = sure.kind === "word" ? t(catalog, answerSureKey(sure.word)) : storyFateWords(sure.fate, publicCatalog);
+  return (
+    <div className="howSure" {...(sure.kind === "word" ? { "data-public-how-sure": sure.word } : { "data-public-path-fate": sure.fate })}>
+      <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{said}</span></p>
+      {sure.kind === "word" && words && path.points.some((point) => point.trust !== null) ? <Mix {...shadesOf(path.counts)} /> : null}
+    </div>
+  );
+}
+
 /** One path: a living card whose whole face opens it; opened, its card heads a well holding everything the page holds about it. */
 function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
   path: V4Path; view: PublicPathView | undefined; open: boolean; onToggle: () => void; words: boolean; props: V4PublicPageProps;
@@ -386,7 +460,10 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
   const bodyId = useId();
   // Task 63: a path debate's card is named by its path's title; a title the person wrote (a path they added or rewrote) is never marked as AI text.
   const title = view?.title ?? null;
-  const label = title ?? cardLabel(path.line);
+  // The design (18-public-help.js, PublicDebateUpdated): a path keeps its short name on its card after a dig rewrote its line; the new line is read
+  // in the open card. A rewritten line whose shape names no label is named by the line the path first had.
+  const firstLine = props.debate.story_short?.paths.find((one) => one.position_ref === path.positionRef)?.line;
+  const label = title ?? namedBy(path.line) ?? (firstLine === undefined ? null : namedBy(firstLine)) ?? cardLabel(path.line);
   const titleTheirs = title !== null && (view?.ownWords.includes(title) ?? false);
   const ownWords = (view?.ownWords ?? []).filter((one) => one !== title);
   const line = path.line.replace(/\s+/gu, " ").trim();
@@ -429,16 +506,23 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
         </div>
       ) : null}
       {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} />}
+      {/* Each path's AI calls, counted when the debate was published; counts only, never the owner's share of credits. */}
+      <V4CallsFold counts={pathCallCounts(props.debate.calls, path.positionRef ?? path.id)} scope="path" catalog={catalog} look="public" />
     </>
   );
   const found = checked ? <PublicFound points={path.points} level={publicDebateLevel(props.debate)} catalog={catalog} locale={locale} /> : null;
+  // The open questions that are this path's own points, by the id publicMap gives them ("p:" and the point's id).
+  const foundIds = new Set(path.points.filter((point) => point.trust !== null).map((point) => `p:${point.id}`));
   const dig = (
     <>
       {path.open.length > 0 ? (
         <>
           <h4 className="h-sec">{t(catalog, "v4.panel.whereToDig")}</h4>
           <ul className="stack g12">
-            {path.open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
+            {/* A still-argued point is both a finding and a place to dig: "What we found" holds its whole text, so here it is a pointer. */}
+            {path.open.map((question) => (
+              <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} pointer={found !== null && foundIds.has(question.id)} />
+            ))}
           </ul>
         </>
       ) : null}
@@ -455,7 +539,9 @@ function PathCard({ path, view, open, onToggle, words, props }: Readonly<{
           {found === null ? null : <div className="pd-blk pd-b3">{found}</div>}
         </div>
         <div className="pd-col">
-          {checked ? <div className="pd-blk pd-b2"><PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} /></div> : null}
+          {pathSureOf(path, view) === null ? null : (
+            <div className="pd-blk pd-b2"><PathHowSure path={path} view={view} words={words} catalog={catalog} publicCatalog={props.publicCatalog} /></div>
+          )}
           <div className="pd-blk pd-b4">{dig}</div>
         </div>
       </div>
@@ -596,6 +682,12 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   if (showMap) return <PublicMapView map={map} catalog={catalog} locale={locale} onBack={closeMap} focusBack={openedByButton.current} />;
 
   const hasSides = forSide !== null || againstSide !== null;
+  const paidBandCalls = props.plansHref === undefined ? null : callsWithoutWeb(debate.calls, map.paths.flatMap((path) => path.points));
+  // The design (18-public-help.js): under the two sides the slab lists the starred open question first, also when it hangs
+  // under a path ("Still argued", "A good place to start"), then the question's own; the map's root panel does the same
+  // (rootPanelOpen, map-f14). The path's card still lists it under "Where to dig from here".
+  const pathStar = openQuestionsOf(map).find((question) => question.star && question.pathId !== null);
+  const open = pathStar === undefined ? map.open : [pathStar, ...map.open];
   return (
     <div className="pd-wrap" data-public-answer-first>
       {/* The answer: the slab as on the map, then the two sides and what is still open. They rise once. */}
@@ -611,33 +703,27 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             <PublicAnswer debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} locale={locale} />
           </div>
           <div className="pd-ansR">
-            {words ? (
-              <>
-                <PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} />
-                <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-                  argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
-              </>
-            ) : map.confidence !== null && map.confidence.trim().length > 0 ? (
-              // Without a published tree there is no bar: the storyteller's own plain sentence says how sure the answer is.
-              <p className="t2" {...aiText(storyLocale)}>{map.confidence}</p>
-            ) : null}
+            <AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />
           </div>
         </div>
-        {hasSides || map.open.length > 0 ? (
+        {hasSides || open.length > 0 ? (
           <div className="panel pd-more">
             {hasSides ? (
               <Sides forSide={forSide} againstSide={againstSide} catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale}
                 {...(props.reviewDoors === undefined ? {} : { onRead: props.reviewDoors.onRead })} />
             ) : null}
-            {hasSides && map.open.length > 0 ? <hr className="hr" /> : null}
-            {map.open.length > 0 ? (
+            {hasSides && open.length > 0 ? <hr className="hr" /> : null}
+            {open.length > 0 ? (
               <ul className="pd-open" aria-label={t(catalog, "v4.public.openQuestions")}>
-                {map.open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
+                {open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
               </ul>
             ) : null}
           </div>
         ) : null}
       </section>
+
+      {/* What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before. */}
+      <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />
 
       {map.paths.length > 0 ? (
         <Section id="public-paths-title" title={t(catalog, "v4.map.colPaths")} side={(
@@ -660,6 +746,10 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
           </div>
         </Section>
       ) : null}
+
+      {paidBandCalls === null || props.plansHref === undefined ? null : (
+        <V4PaidPlanBand calls={paidBandCalls} plansHref={props.plansHref} catalog={catalog} locale={locale} />
+      )}
 
       <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} />
 

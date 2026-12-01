@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { z } from "zod";
 import { THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, type DebateRole, type ProviderCallAdmission } from "@debateai/kernel";
-import { assertFramedPrompt, buildFramedPatchPrompt } from "./prompt-frame.js";
+import { assertFramedPrompt, buildFramedPatchPrompt, sharedFirstChatMessages } from "./prompt-frame.js";
 import { PATCH_KEY_NOT_REQUESTED, mergePatchReply, planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
 import { scanPromptTripwires } from "./prompt-tripwire.js";
 import {
@@ -19,7 +19,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { previewModelRowForEndpoint, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
 import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-count.js";
@@ -210,6 +210,13 @@ export interface ProviderCallRequest {
    * the cache (anthropic-messages.ts). Ignored on every other wire. Never sent, never recorded. Absent: today's form.
    */
   readonly sharedFirstFieldCount?: number;
+  /**
+   * The one material field that several calls of a debate carry as the same bytes, under the same fence (an arguing call's
+   * `sources`): on every wire it goes first, before the instruction, so a call with another instruction or another position
+   * reads it from the vendor's cache (anthropic-messages.ts; `sharedFirstChatMessages` on the other wires). Never recorded:
+   * the packet as built is. Absent: today's form.
+   */
+  readonly sharedFirstFieldName?: string;
   /**
    * W3-0: the window count (`estimateWindowTokens`) every sent form of this call stays below (reader 1's Haiku line,
    * 100,000). The first packet over it is refused before anything is sent or recorded (PROVIDER_SENT_INPUT_OVER_LIMIT);
@@ -819,10 +826,14 @@ export function parseProviderDiscoveryTargets(
       ...(native ? { adapterKind: ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND } : {})
     }));
   }
-  if (targetsByRef.size !== configuredByRef.size) {
+  // A register ref added later to a provider that already had refs (PREVIEW_LATER_PROVIDER_REFS) may have no target yet:
+  // the server then does not serve that model, and a settings version that seats it waits for its address.
+  const expected = [...configuredByRef.keys()].filter((providerRef) =>
+    targetsByRef.has(providerRef) || !PREVIEW_LATER_PROVIDER_REFS.includes(providerRef));
+  if (targetsByRef.size !== expected.length) {
     throw new TypeError("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
   }
-  return Object.freeze([...configuredByRef.keys()].map((providerRef) => {
+  return Object.freeze(expected.map((providerRef) => {
     const target = targetsByRef.get(providerRef);
     if (target === undefined) throw new TypeError("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
     return target;
@@ -2232,7 +2243,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
      */
     if (this.#anthropic) {
       anthropicMessagesRequestBody({ model: this.#options.model, maxTokens: 1, thinkingLevel: thinking.sent, messages: attemptPacket.messages, cacheFirstUserTurn: markMaterial,
-        ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }) });
+        ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+        ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
     }
     /** W10/2: how many attempts of THIS call were cut off at the bound. */
     let lengthFailures = 0;
@@ -2290,7 +2302,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       const count = this.#options.countInputTokens;
       if (count === undefined || estimate < ANTHROPIC_TOKEN_COUNT.fromEstimate) return true;
       // Bytes are an estimate; near the line the vendor's own count decides. A failed count (null) leaves the estimate's answer.
-      const real = await count({ packet: sent, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }) });
+      const real = await count({ packet: sent, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+        ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
       return real === null || real < request.sentInputTokensBelow;
     };
     /**
@@ -2421,7 +2434,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             thinkingLevel: attemptThinking.sent,
             messages: sentPacket.messages,
             cacheFirstUserTurn: markMaterial,
-            ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount })
+            ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+        ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName })
           });
         } catch (error) {
           // Only a later attempt can get here (the first packet was checked before the loop).
@@ -2437,7 +2451,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         [previewOutputTokensMember(this.#options.endpoint, this.#options.model)]: attemptTokenCeiling,
         ...attemptThinking.wire,
         ...previewSamplingMembers(this.#options.endpoint, this.#options.model),
-        messages: sentPacket.messages,
+        messages: request.sharedFirstFieldName === undefined ? sentPacket.messages
+          : sharedFirstChatMessages(sentPacket.messages, request.sharedFirstFieldName, ANTHROPIC_DOSSIER_FIRST_SYSTEM),
         ...(responseFormat===undefined?{}:{response_format:responseFormat})
       });
       /**
@@ -3254,7 +3269,7 @@ export class AnthropicMessagesProviderGateway implements ProviderGateway {
 
 // V-11 addendum layers 1-3: THE one frame every hand-off is built with, and the
 // door that refuses a packet built any other way. See ./prompt-frame.ts.
-export { CONTENT_RULE_ID, CONTENT_RULE_TEXT, CONTENT_RULE_HEADING } from "./content-rule.js";
+export { CONTENT_RULE_ID, CONTENT_RULE_TEXT, CONTENT_RULE_HEADING, CONTENT_RULE_V1_HEADING, CONTENT_RULE_V1_ID, CONTENT_RULE_V1_TEXT, CONTENT_RULE_V2_HEADING, CONTENT_RULE_V2_ID, CONTENT_RULE_V2_RULE_4, CONTENT_RULE_V2_TEXT } from "./content-rule.js";
 
 export {
   FRAMED_MATERIAL_FORMAT,
@@ -3278,6 +3293,9 @@ export {
   schemaFailureLimits,
   schemaFailureLocator,
   splitCacheablePrefix,
+  splitFramedMaterialField,
+  sharedFenceRandomBytes,
+  sharedFirstChatMessages,
   type FramedMaterialField,
   type FramedPatchLocator,
   type FramedPrompt,

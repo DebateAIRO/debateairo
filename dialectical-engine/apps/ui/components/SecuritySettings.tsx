@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
-import { ContractHttpError, type AuthMethodsResponse, type AuthProvidersResponse, type ContractClient, type MfaRecoveryPendingResponse, type RecoveryEmailSettings, type SocialLinksResponse, type StepUpAuthorizationRequest } from '@debateai/contract';
+import { ContractHttpError, PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS, type AuthMethodsResponse, type AuthProvidersResponse, type ContractClient, type MfaRecoveryPendingResponse, type RecoveryEmailSettings, type SocialLinksResponse, type StepUpAuthorizationRequest } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { ownedPhoneCompletionDraft, acknowledgePhoneDraftUpdate } from '@/lib/phoneCompletionDraft';
@@ -24,6 +24,13 @@ import { useMfaRecoveryCatalog } from './MfaRecoveryCatalog';
 import { OkTag, Sec, SettingsNav, SettingsPage, StDialog, StTile, bareWords, type SettingsNavLabels } from './settings/SettingsFrame';
 import { I } from './ui/kit';
 const providerName = (id: string) => id === 'google' ? 'Google' : id === 'apple' ? 'Apple' : id === 'facebook' ? 'Facebook' : 'X';
+/**
+ * A passkey still waiting before it confirms account changes: one added after a sign-in with an emailed code, until its
+ * date or until someone says "It was me". The site sends no date once it is trusted.
+ */
+function waiting(method: AuthMethodsResponse['methods'][number] | undefined): method is AuthMethodsResponse['methods'][number] & { trusted_from: string } {
+    return method?.type === 'passkey' && typeof method.trusted_from === 'string' && Date.parse(method.trusted_from) > Date.now();
+}
 /** The list at the side: its words and whether it offers "Update your card" (read on the server, lib/settingsNav.ts). */
 export type SecurityNav = Readonly<{ labels: SettingsNavLabels; card: boolean }>;
 export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, client = contractClient, resume: provided, nav }: {
@@ -134,6 +141,18 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         recoveryReturn.current = false;
         if (focusIsLost()) (recoveryCancelledLine.current ?? pageTitle.current)?.focus();
     });
+    // Opened from the notice about a new passkey (/settings/security#passkey-<id>): once the passkeys are read, that row's
+    // line is brought into view and takes focus, so its "It was me" and "Remove it" follow.
+    const linkedRow = useRef(false);
+    useEffect(() => {
+        if (linkedRow.current || !methods) return;
+        const hash = window.location.hash.slice(1);
+        if (!hash.startsWith('passkey-')) return;
+        linkedRow.current = true;
+        const line = document.getElementById(hash);
+        line?.scrollIntoView?.({ block: 'center' });
+        line?.focus();
+    }, [methods]);
     // The account's email names a new passkey in the browser's password manager. Without it the passkey is still
     // made, and named right after instead.
     const [accountEmail, setAccountEmail] = useState<string | undefined>(undefined);
@@ -192,6 +211,26 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         openerList.current = list?.querySelector<HTMLElement>('h2.h-sec') ?? null;
         cancel(); setNotice(null); setError(null); setSelected(authorization); setRemoveRecovery(remove);
     }
+    /**
+     * "Create a passkey". In the first minutes after a full sign-in the site lets this session add a passkey without
+     * confirming again (the permission the sign-in page's offer uses), so the dialog goes straight to the set-up. Later,
+     * or when the site says no, the dialog asks the person to confirm it is them, as it always did.
+     */
+    async function createPasskey() {
+        choose({ action: 'ADD_PASSKEY' });
+        const epoch = generation.current;
+        flight.current = true; setBusy(true);
+        try {
+            const session = (await client.listSessions()).sessions.find(value => value.current);
+            if (!session || !active.current || epoch !== generation.current) return;
+            if (Date.now() - Date.parse(session.last_mfa_at) >= PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS * 1000) return;
+            const answer = await client.passkeyGrantAfterSignIn();
+            if (active.current && epoch === generation.current && matchingSecurityGrant(answer, { action: 'ADD_PASSKEY' }))
+                setEnrollment({ token: answer.step_up_grant.token, expiresAt: answer.step_up_grant.expires_at });
+        } catch {
+            // The dialog's own "confirm it is you" is already there, as outside those minutes.
+        } finally { if (active.current && epoch === generation.current) { flight.current = false; setBusy(false); } }
+    }
     /** Closes the card and gives focus back to the button that opened it (the page title when it is gone). */
     function dismiss() { cancel(); returnFocus.current = true; }
     // The step-up grant (or the set-up's own limit) ran out and the action was cancelled: say so, put focus on the
@@ -205,6 +244,28 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         setError(t(authCatalog, key));
         setRetry(action ? { authorization: action, remove, email: typed } : null);
         setExpiredAt(Date.now());
+    }
+    /**
+     * A new passkey's "It was me" and "Remove it" when this session may do them at once (`new_passkey_actions` says
+     * "now"), and "Never sign me in with an emailed code", which needs only the session. The page then reads the account
+     * again, so it shows what is true now.
+     */
+    async function decideNow(work: () => Promise<unknown>, done: string) {
+        if (flight.current || !active.current) return;
+        const focused = document.activeElement;
+        opener.current = focused instanceof HTMLElement ? focused : null;
+        openerList.current = focused instanceof HTMLElement ? focused.closest('section.st-sec')?.querySelector<HTMLElement>('h2.h-sec') ?? null : null;
+        const epoch = ++generation.current;
+        flight.current = true; setBusy(true); setError(null); setNotice(null);
+        try {
+            await work();
+            if (!active.current || epoch !== generation.current) return;
+            setNotice(done);
+            returnFocus.current = true;
+            await refresh();
+        } catch {
+            if (active.current && epoch === generation.current) { returnFocus.current = true; setError(t(catalog, 'settings.email.actionFailed')); }
+        } finally { if (active.current && epoch === generation.current) { flight.current = false; setBusy(false); } }
     }
     function enrollmentFinished() {
         cancel();
@@ -230,7 +291,16 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
                 setEnrollment({ token, expiresAt: result.step_up_grant.expires_at });
                 return;
             }
-            if (authorization.action === 'REMOVE_AUTH_METHOD') await client.removeAuthMethod(authorization.target_factor_id, token);
+            let done: string | null = null;
+            if (authorization.action === 'REMOVE_AUTH_METHOD') {
+                // A passkey still waiting is removed the way that also signs out whoever it let in.
+                if (waiting(methods?.methods.find(value => value.factor_id === authorization.target_factor_id))) {
+                    await client.removeNewPasskey(authorization.target_factor_id, token);
+                    done = t(catalog, 'settings.security.newPasskeyRemoved');
+                } else await client.removeAuthMethod(authorization.target_factor_id, token);
+            }
+            else if (authorization.action === 'TRUST_PASSKEY') { await client.trustNewPasskey(authorization.target_factor_id, token); done = t(catalog, 'settings.security.newPasskeyTrusted'); }
+            else if (authorization.action === 'ENABLE_EMAIL_CODES') { await client.switchOnEmailCodes(token); done = t(catalog, 'settings.security.emailCodes.switchedOn'); }
             else if (authorization.action === 'REGENERATE_RECOVERY_CODES') {
                 const value = await client.regenerateRecoveryCodes(token);
                 if (active.current && epoch === generation.current) setCodes(value.codes);
@@ -242,7 +312,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
                 const value = await client.beginSocialLink(authorization.target_provider, token);
                 if (active.current && epoch === generation.current) window.location.assign(value.authorization_url);
             }
-            if (active.current && epoch === generation.current) { setSelected(null); setEmail(''); returnFocus.current = true; await refresh(); }
+            if (active.current && epoch === generation.current) { setSelected(null); setEmail(''); if (done) setNotice(done); returnFocus.current = true; await refresh(); }
         } catch (failure) {
             if (active.current && epoch === generation.current) {
                 setSelected(null); setEmail(''); returnFocus.current = true;
@@ -267,15 +337,44 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
             case 'ADD_PASSKEY': return t(authCatalog, 'auth.passkey.create');
             case 'ADD_TOTP': return t(authCatalog, 'auth.enroll.useAuthenticator');
             case 'REGENERATE_RECOVERY_CODES': return t(catalog, 'settings.security.regenerate');
+            case 'TRUST_PASSKEY': return t(authCatalog, 'auth.newPasskey.itWasMe');
+            case 'ENABLE_EMAIL_CODES': return t(catalog, 'settings.security.emailCodes.switchOn');
             case 'CHANGE_RECOVERY_EMAIL': return removeRecovery ? t(catalog, 'settings.security.removeNamed', { method: recoveryAddress }) : t(catalog, 'settings.email.change');
             default: return t(authCatalog, 'auth.security.title');
         }
     }
     const need = methods ? lockoutNeed(methods) : 'none';
+    const emailCodes = methods?.email_codes;
+    // Switching emailed codes off would leave one passkey as the only way in: no authenticator app, no recovery code left.
+    const onePasskeyLeft = !!methods && methods.recovery_codes_remaining === 0 && !methods.methods.some(value => value.type === 'totp')
+        && methods.methods.filter(value => value.type === 'passkey').length === 1;
+    const newPasskeyActions = methods?.new_passkey_actions ?? { trust: 'not_available', remove: 'not_available' } as const;
+    const longDate = (iso: string) => formatDate(locale, iso, { dateStyle: 'long' });
+    /*
+     * Under a passkey that is still waiting: when it was added and from when it confirms account changes, then "It was me"
+     * and "Remove it" as this session may do them: at once ("now"), after confirming it is you ("after_confirmation"), or
+     * not from here, which one line explains. The line carries the row's id, the address the notice on other pages links to.
+     */
+    function newPasskeyRow(method: AuthMethodsResponse['methods'][number] & { trusted_from: string }) {
+        const until = longDate(method.trusted_from);
+        const lineId = `passkey-${method.factor_id}`;
+        const trusted = t(catalog, 'settings.security.newPasskeyTrusted'), removed = t(catalog, 'settings.security.newPasskeyRemoved');
+        const elsewhere = newPasskeyActions.trust === 'not_available' || newPasskeyActions.remove === 'not_available';
+        return <>
+            <p className="sm t2" id={lineId} tabIndex={-1} data-new-passkey>{t(catalog, 'settings.security.newPasskey', { added: longDate(method.created_at), date: until })}</p>
+            {elsewhere ? <p className="sm t2" data-new-passkey-elsewhere>{t(catalog, 'settings.security.newPasskeyElsewhere', { date: until })}</p> : null}
+            {newPasskeyActions.trust !== 'not_available' || newPasskeyActions.remove !== 'not_available' ? <div className="row g8">
+                {newPasskeyActions.trust === 'not_available' ? null : <button type="button" className={off('btn out sm', busy)} disabled={busy} aria-describedby={lineId} data-trust-passkey
+                    onClick={() => newPasskeyActions.trust === 'now' ? void decideNow(() => client.trustNewPasskey(method.factor_id), trusted) : choose({ action: 'TRUST_PASSKEY', target_factor_id: method.factor_id })}>{t(authCatalog, 'auth.newPasskey.itWasMe')}</button>}
+                {newPasskeyActions.remove === 'not_available' ? null : <button type="button" className={off('btn out sm', busy || !method.removable)} disabled={busy || !method.removable} aria-describedby={lineId} data-remove-new-passkey
+                    onClick={() => newPasskeyActions.remove === 'now' ? void decideNow(() => client.removeNewPasskey(method.factor_id), removed) : choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(authCatalog, 'auth.newPasskey.removeIt')}</button>}
+            </div> : null}
+        </>;
+    }
     // The section the page is about carries the crest and the two lights, unless the alert above it or a dialog has them.
     const lit = !pendingRecovery && !selected;
     const labels: SettingsNavLabels = nav?.labels ?? { label: t(catalog, 'settings.operator.title'), settings: t(catalog, 'settings.operator.title'), security: t(catalog, 'settings.security.title'), card: t(catalog, 'settings.nav.card'), notices: t(catalog, 'settings.notices.title') };
-    const secs: ReadonlyArray<readonly [string, string]> = [['phone', t(authCatalog, 'auth.phone.label')], ['protect', t(authCatalog, 'auth.enroll.securityTitle')], ['recovery', t(authCatalog, 'auth.recovery.emailTitle')], ['backup', t(mfaCatalog, 'backup.title')], ['ways', t(catalog, 'settings.security.waysTitle')], ['sessions', t(catalog, 'settings.sessions.title')]];
+    const secs: ReadonlyArray<readonly [string, string]> = [['phone', t(authCatalog, 'auth.phone.label')], ['protect', t(authCatalog, 'auth.enroll.securityTitle')], ...(emailCodes ? [['emailcodes', t(catalog, 'settings.security.emailCodes.title')] as const] : []), ['recovery', t(authCatalog, 'auth.recovery.emailTitle')], ['backup', t(mfaCatalog, 'backup.title')], ['ways', t(catalog, 'settings.security.waysTitle')], ['sessions', t(catalog, 'settings.sessions.title')]];
     // "Recovery codes: {count}": the count is set bold, as the design shows it.
     const [codesBefore = '', codesAfter = ''] = t(catalog, 'settings.security.codesRemaining', { count: '\u0000' }).split('\u0000');
     const off = (base: string, disabled: boolean) => disabled ? `${base} off` : base;
@@ -303,15 +402,19 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         <PhoneProfileCard catalog={catalog} authCatalog={authCatalog} client={client} resume={phoneResume} onUpdated={phoneUpdated}/>
         {returnToQuestion ? <div className="row"><a className="btn" href="/new">{t(authCatalog, 'auth.continue')}</a></div> : null}
         <Sec id="protect" title={t(authCatalog, 'auth.enroll.securityTitle')} icon="shield" kind={need !== 'none' ? 'ask' : 'tell'} cls={lit ? 'crest lit' : undefined} headingFocusable>
-            {need !== 'none' ? <div className="note ask" data-lockout-reminder><I.warn /><div><p className="t2">{need === 'codes' ? t(catalog, 'settings.security.lockoutReminderPasskey') : t(catalog, 'settings.security.lockoutReminder')}</p></div></div> : null}
+            {need !== 'none' ? <div className="note ask" data-lockout-reminder><I.warn /><div><p className="t2">{need !== 'codes' ? t(catalog, 'settings.security.lockoutReminder') : emailCodes === 'on' ? t(catalog, 'settings.security.lockoutReminderPasskeyEmail') : t(catalog, 'settings.security.lockoutReminderPasskey')}</p></div></div> : null}
             <div className="stack g12">
                 {methods && methods.methods.length > 0 ? <ul className="rows">{methods.methods.map(method => <li key={method.factor_id}><div className="st-meth st-row">
                     <StTile icon={method.type === 'passkey' ? 'key' : 'phone'} size="sm"/>
-                    <div className="stack g4 grow"><p className="b">{method.label ?? t(authCatalog, method.type === 'passkey' ? 'auth.passkey.use' : 'auth.login.useAuthenticatorCode')}</p>{!method.removable ? <p className="sm t2">{t(catalog, 'settings.security.lastMethod')}</p> : null}</div>
-                    <button type="button" className={off('btn out sm', busy || !method.removable)} data-remove-factor aria-label={removeMethodLabel(method)} disabled={busy || !method.removable} onClick={() => choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(catalog, 'settings.security.remove')}</button>
+                    <div className="stack g4 grow"><p className="b">{method.label ?? t(authCatalog, method.type === 'passkey' ? 'auth.passkey.use' : 'auth.login.useAuthenticatorCode')}</p>
+                        {/* Where a passkey lives, when the site knows: a synced one also signs in on the person's other devices. */}
+                        {method.type === 'passkey' && typeof method.synced === 'boolean' ? <p className="sm t2" data-passkey-where>{method.synced ? t(catalog, 'settings.security.passkeySynced') : t(catalog, 'settings.security.passkeyThisDevice')}</p> : null}
+                        {!method.removable ? <p className="sm t2">{t(catalog, 'settings.security.lastMethod')}</p> : null}
+                        {waiting(method) ? newPasskeyRow(method) : null}</div>
+                    {waiting(method) ? null : <button type="button" className={off('btn out sm', busy || !method.removable)} data-remove-factor aria-label={removeMethodLabel(method)} disabled={busy || !method.removable} onClick={() => choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(catalog, 'settings.security.remove')}</button>}
                 </div></li>)}</ul> : null}
                 <div className="row g12">
-                    <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ADD_PASSKEY' })}>{t(authCatalog, 'auth.passkey.create')}</button>
+                    <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => void createPasskey()}>{t(authCatalog, 'auth.passkey.create')}</button>
                     <button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ADD_TOTP' })}>{t(authCatalog, 'auth.enroll.useAuthenticator')}</button>
                 </div>
             </div>
@@ -321,6 +424,17 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
             </div>
             {codes ? <EphemeralCodes catalog={authCatalog} codes={codes} variant="settings"/> : null}
         </Sec>
+        {emailCodes ? <Sec id="emailcodes" title={t(catalog, 'settings.security.emailCodes.title')} icon="mail" headingFocusable>
+            {emailCodes === 'on' ? <div className="stack g12" data-email-codes="on">
+                <p className="t2 read">{t(catalog, 'settings.security.emailCodes.on')}</p>
+                {onePasskeyLeft ? <div className="note ask"><I.warn /><div><p className="t2" id="email-codes-lockout">{t(catalog, 'settings.security.emailCodes.lockout')}</p></div></div> : null}
+                <div className="row"><button type="button" className={off('btn out', busy)} disabled={busy} aria-describedby={onePasskeyLeft ? 'email-codes-lockout' : undefined} onClick={() => void decideNow(() => client.switchOffEmailCodes(), t(catalog, 'settings.security.emailCodes.switchedOff'))}>{t(catalog, 'settings.security.emailCodes.switchOff')}</button></div>
+            </div> : emailCodes === 'off' ? <div className="stack g12" data-email-codes="off">
+                <p className="t2 read">{t(catalog, 'settings.security.emailCodes.off')}</p>
+                <p className="sm t2">{t(catalog, 'settings.security.emailCodes.switchOnNote')}</p>
+                <div className="row"><button type="button" className={off('btn out', busy)} disabled={busy} onClick={() => choose({ action: 'ENABLE_EMAIL_CODES' })}>{t(catalog, 'settings.security.emailCodes.switchOn')}</button></div>
+            </div> : <p className="sm t2" data-email-codes="not_offered">{t(catalog, 'settings.security.emailCodes.notOffered')}</p>}
+        </Sec> : null}
         <Sec id="recovery" title={t(authCatalog, 'auth.recovery.emailTitle')} icon="mail" tag={recovery?.state === 'verified' ? <OkTag>{bareWords(t(catalog, 'settings.email.verified'))}</OkTag> : null} headingFocusable>
             <div className="row between">{recovery?.email ? <p className="b">{recovery.email}</p> : <span />}<div className="row g8">
                 <button type="button" className={off('btn out sm', busy)} disabled={busy} onClick={() => choose({ action: 'CHANGE_RECOVERY_EMAIL' })}>{t(catalog, 'settings.email.change')}</button>

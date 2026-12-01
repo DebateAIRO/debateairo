@@ -35,7 +35,8 @@ On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs'
 | `start-step.ts` | V4 start step (Task 80): the step before Start (the lists stream, the merge, combine and fit), the clarifying questions, the room's start step and room scenes, what `POST /v1/asks` refuses for the step, and the counters. See "The step before Start" below. |
 | `saved-questions.ts` | V4 start step (Task 80b): the questions not started yet (the five saved-question routes), the `#pickup` scene, the removal at Start, and the counters. See "Questions not started yet" below. |
 | `branches.ts` | V4 start step (Task 81): a new question as a path debate (one path per path sent at Start, or the AIs' own), its paths filling in one by one, the carry-on line, the scenes `#slowfill`, `#pathfailed`, `#carryon` and `#reportwaits`. See "One path per path sent at Start" below. |
-| `public-votes.ts` | Upvotes on public debates (design 2026-11-26): the list of public debates with each row's `vote_count`, the three vote routes for the mock's person, other people's made-up counts, and the counters. See "Public debates" below. |
+| `public-votes.ts` | Upvotes on public debates (design 2026-11-26): the list of public debates with each row's `vote_count` and "how sure" mix (`trust_counts`, owner 30 Nov 2026), the count the public read adds to a page (`voteCountOf`), the three vote routes for the mock's person, other people's made-up counts, and the counters. See "Public debates" below. |
+| `staff-seed.ts` | The Team page's reads (`/admin/team`): the Owner's enrollment, the security-key check, the members, the audit, the team's limit, the quotas, who may buy and the requests to get back into an account. Reads only: every change is refused. See "The Team page" below. |
 | `check.ts` | Self-check. It reads every endpoint through the website's own code: the `/api` proxy, the typed client, and the V4 map builder. |
 
 The unit test `tests/unit/v4-mock-api.test.ts` checks the seed and the draft shapes without starting anything. `tests/unit/v4-mock-quaderno.test.ts` checks the Quaderno pricing against the acceptance fake of Quaderno. `tests/unit/v4-mock-start-step.test.ts` checks the step before Start, its routes run on a stand-in request. `tests/unit/v4-mock-saved-questions.test.ts` checks the questions not started yet the same way, and through the website's contract client. `tests/unit/v4-mock-public-votes.test.ts` checks the list of public debates and the three vote routes the same way, and through the website's contract client.
@@ -212,6 +213,8 @@ Set these when starting the mock, or change them live by opening `http://127.0.0
 | `MOCK_PUBLIC_DIG_SHARE` / `publicdigshare=` | `OFF` (default), `ON` | Draft (public-d3 A, public-f11): `ON` makes a room read with no dig parent carry a quick dig's share (`dig_share_percent`, 20%) instead of a new question's, so a public page's dig box shows "Dig here · up to 20%" and its period line ("of today · you can still finish your report"). The real API cannot say a dig's share on someone else's public debate yet (server need). While it is `ON`, the ask page shows no share of its own (one estimate per read). |
 | `MOCK_ROOM_SCENE` / `roomscene=` | `NONE` (default), `SITEUPDATED`, `PLANFAILS`, `PLANFAILSALL` | V4 start step (Task 80): the room reads' scene, see "The step before Start". `SITEUPDATED` (`#siteupdated`, owner answer Q8): 30 s after the first room read, the room names settings version 21, whose paid How wide is 3 or 5. `PLANFAILS` (`#planfails`, read-f3): the first two room reads fail (503) and later ones answer. `PLANFAILSALL` (`#planfailsall`): every room read fails. Setting it again starts it afresh. |
 | `MOCK_SAVED` / `saved=` | `NONE` (default), `PICKUP` | V4 start step (Task 80b): the questions not started yet, see "Questions not started yet". `PICKUP` (`#pickup`) seeds the scene's two made-up questions (again, as they were, beside any others); `NONE` keeps none (every kept question goes). |
+| `newpasskey=` | `NONE` (default), `NOW`, `CONFIRM`, `ELSEWHERE` | A new passkey "added from another device" for every session, and what its "It was me" and "Remove it" do: see "Signing in on a second device, emailed codes and a new passkey". |
+| `emailcodes=` | `ON` (default), `OFF`, `NOT_OFFERED` | The account's emailed sign-in codes (the same section). |
 | `session=` | `IN` (default), `OUT` | A stranger (`OUT`): see "Public debates" ("A stranger", and "A sign-in that ended during a wait"). |
 | `subscription=RESET` | | Puts the Plus subscription back inside its 14 days after a withdrawal, so the withdrawal can be clicked again. |
 | `failed=` | `RESET` | V4 start step, Task 57g: puts the failed questions 4444 and 4500…45 back as seeded (failed, `continuable`), so "Continue where it stopped" can be clicked again. Task 57i: the seven failed digs of `f0000000-…` too (2 and 3 `continuable`), so their "Try this dig again" can be clicked again. Task 57j: and the question an update set aside, 4600…46 (`continuable`). Task 57m: and the question that keeps failing, 4700…47 (`keeps_failing`). |
@@ -282,7 +285,7 @@ Quaderno adds a country's tax only where the account has a tax registration ther
 | `POST /v1/runs/:id/continue` | Draft route (W2-7): Continue on the month-paused debate. |
 | `GET /v1/runs/:id/progress` | Draft route (owner review 3 Nov, dig-d1 B): a dig's steps and the findings that passed their checks, `{run_ref, steps, now, findings: [{finding_id, text, trust, passed_at}]}`. Only with `live=ON`, only for a dig, never for one that failed; otherwise 404, as today's API (which has no such route). With a web search: Finding sources, Reading, Checking, Writing what changed; on Free or after a failed search: Arguing for and against, Checking, Writing what changed (and never "Sure" on Free). |
 | `GET /v1/runs/:id/events` | A live event stream. For a finished or failed run it replays three events and closes. For an open run it stays open with a keep-alive every 15 s, and a new debate's stream sends "finished" when it settles (a dig after 25 s, a new question 6 s after its last path). |
-| `GET /v1/public/debates?limit=&offset=` | One row per seeded public page that is public now (not hidden under review), newest first, each with `vote_count`. |
+| `GET /v1/public/debates?limit=&offset=` | One row per seeded public page that is public now (not hidden under review), newest first, each with `vote_count` and, for a page that published its tree, `trust_counts`: its "how sure" mix, counted by the contract's one public rule (`publicTrustCounts`), the rule the page itself counts with. |
 | `PUT`/`DELETE /v1/public/debates/:id/vote` | 200 `{voted, vote_count}`, safe to repeat. 404 `DEBATE_NOT_FOUND` for an unknown or hidden page (a vote can still be taken back from a hidden page), 400 for a PUT body other than nothing or `{}`. 401 with `session=OUT`. |
 | `GET /v1/account/public-debate-votes?refs=` | `{voted: [...]}`: which of 1 to 100 comma-separated references the mock's person upvotes; 400 otherwise. 401 with `session=OUT`. |
 | `GET /v1/geo/availability`, `/v1/public/ai-providers`, `/v1/deployment` | Simple valid replies. |
@@ -368,15 +371,15 @@ These differ from the step before Start's `#slowpaths`, `#failpaths` and `#fewpa
 
 ## Public debates (decisions 13, 16 and 22)
 
-Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`. The public page is drawn on the server, so it needs nothing but the mock.
+Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`, which adds the page's `vote_count` at each read (owner, 30 Nov 2026), as the API does. The public page is drawn on the server, so it needs nothing but the mock.
 
 | Page | What you see |
 |---|---|
 | `/public/debate/f1000000-0000-4000-8000-000000000001` | A changed main answer (the first answer one click away), one contribution by "Quiet Heron" on a path, the dig's own path under it, one report. |
 | `/public/debate/f1000000-0000-4000-8000-000000000002` | The author's name went ("a contributor"), no dig on it: "Write a report" is refused (the first author has left). |
-| `/public/debate/f4000000-0000-4000-8000-000000000001` | A plain page with one path: should cities build more bike lanes? |
-| `/public/debate/f4000000-0000-4000-8000-000000000002` | A plain page with one path: should schools stop giving homework? |
-| `/public/debate/f4000000-0000-4000-8000-000000000003` | A plain page with one path: should offices move to a four-day week? |
+| `/public/debate/f4000000-0000-4000-8000-000000000001` | A plain page: should cities build more bike lanes? Its small published tree is mostly sure; a second path did not hold. |
+| `/public/debate/f4000000-0000-4000-8000-000000000002` | A plain page with one path: should schools stop giving homework? Its small published tree is mixed, with one point no second AI checked. |
+| `/public/debate/f4000000-0000-4000-8000-000000000003` | A plain page with one path: should offices move to a four-day week? Its small published tree is mostly sure for the case named. |
 
 - **Dig here** (a path, or the dig's own path): `POST /v1/asks` with `public_parent`, sent only after the site's Undo window (owner screen review, public-f11). The person stays on the page; a card under the path says the dig is running (public-d2 A). The dig's own page says "checking", and about 10 seconds after the run finishes either it changes the public page (the dig's answer then carries its new text as `contribution.rewrite`, so the card shows before and after, new words underlined), or, with `#refuse` in the view, it stays private, or, with `#confirm` in the view, it goes on the page and changes nothing ("Confirmed: the answer holds."). The card reads it again when you come back to the tab.
 - **The path's own suggestions as chips** (public-d2 A, DRAFT field `dig_suggestions`): `/__mock/draft/v1/public/debates/f1000000-0000-4000-8000-000000000001` carries two for "Free fares for everyone" (one dug near on 28 Oct, which opens that dig's result) and one for "Better service first". The contract's public read is strict and does not name the field yet, so the website does not receive it and its dig box shows no chips.
@@ -394,11 +397,57 @@ Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`. The
 
 **The Free notice**: `/__mock/set?plan=FREE`, then open `/v4` or `/new`: the notice shows before each Start press, and an ask that showed it sends `free_public_notice` (`/__mock/state` counts them as `free_notices`). Any paid plan shows no notice.
 
+## The Team page
+
+`/admin/team` reads the Owner's team from `staff-seed.ts`: the enrollment, the members and the audit of the render tests' Owner scenario (`tests/render/fixtures/staff-team-ui.json`), and the Owner's own groups. Every change the page asks for is refused (403); the page is there to be looked at.
+
+Verifying the security key needs a key in the browser. A browser without one fails the check, so stand in a pretend key in the page before pressing "Verify security key for team access" (in the browser's console):
+
+```js
+const b = () => new Uint8Array([0x68]).buffer;
+navigator.credentials.get = async () => ({ type: "public-key", id: "aA", rawId: b(), response: { clientDataJSON: b(), authenticatorData: b(), signature: b(), userHandle: null }, getClientExtensionResults: () => ({}) });
+```
+
+The check then sets the team cookies, and the groups read. The public-review group reads only when the page opens with the team cookie already held: open the page again once to see it.
+
+## Signing in on a second device, emailed codes and a new passkey (`passkey-after-sign-in.ts`)
+
+The mock's account is a passkey-only account with a password, signing in on a device without its passkey. Open `http://127.0.0.1:3011/api/__mock/sign-out` once (the login page shows its form only to a browser without the session cookies), then `/login` and type any email and password. The two-step screen then offers "Log in with a passkey", a recovery code, and last "Email me a code" (while emailed codes are on):
+
+- **A recovery code**: type anything.
+- **Email me a code**: nothing is mailed. Any six digits sign in, except `000000`, which is the wrong code (to see the refusal; the fifth wrong try ends the code and answers 429, "too many tries"). "Send a new code" waits 60 seconds, and after the third code of one sign-in it is gone. A code and its sign-in end 10 minutes after the code was sent; to see "This sign-in has ended", wait them out (the step turns into it by itself). Asking for a code before its minute answers 429 ("We can't send another code right now").
+
+The browser then gets the session cookies (and a `session=OUT` setting ends). If this browser can make a passkey with its own face, fingerprint or PIN check, the page offers "Add a passkey on this device"; after an emailed code the offer also says a passkey added now confirms account changes after 7 days.
+
+For 10 minutes after that sign-in (or after `/api/__mock/sign-in`), `POST /v1/auth/passkeys/after-sign-in` gives a permission to add a passkey; later it answers 401 `AUTH_CREDENTIALS_INVALID`, as the real one does. The passkey options name the site `localhost`, so a real browser on `127.0.0.1` refuses to make one (the page then says it could not add a passkey). To see the success line, stand in a pretend passkey in the page first (in the browser's console); to confirm with a passkey later, stand in `navigator.credentials.get` the same way (see "The Team page"):
+
+```js
+const b = () => new Uint8Array([0x68]).buffer;
+navigator.credentials.create = async () => ({ type: "public-key", id: "aA", rawId: b(), authenticatorAttachment: "platform", response: { clientDataJSON: b(), attestationObject: b() }, getClientExtensionResults: () => ({}) });
+```
+
+A passkey added in a session that signed in with an emailed code is **new**: `trusted_from` 7 days ahead, so the line after adding it gives that date, and Settings → Security shows it with "New passkey, added on …". The mock tells sessions apart by their session cookie: a session that did not add it is told of it (`GET /v1/account/new-passkeys`), so **another browser** signed in with `/api/__mock/sign-in` shows the notice under the top bar. The session that signed in with the emailed code may not answer for it ("It was me" and "Remove it" are `not_available` there), every other session may at once.
+
+**Seeing the notice in one browser**: `/api/__mock/set?newpasskey=NOW` seeds a passkey "added yesterday from another device", for every session, until it is answered:
+
+| `newpasskey=` | The notice and Settings → Security |
+|---|---|
+| `NONE` (default) | Nothing seeded; pages stay clean. |
+| `NOW` | "It was me" and "Remove it" act at once. After "Remove it", the follow-up offers "Never sign me in with an emailed code" while emailed codes are on. |
+| `CONFIRM` | Both lead to the passkey's row in Settings → Security, where confirming it is you comes first (any password and six digits but `000000`). |
+| `ELSEWHERE` | Neither can be done from here: the notice links to Settings → Security, which says where it can be done. |
+
+Answering the seeded passkey sets the switch back to `NONE`. `/api/__mock/set?emailcodes=` sets the account's emailed codes: `ON` (default), `OFF` (Settings offers "Allow emailed codes again", which confirms with any password and six digits first), `NOT_OFFERED` (as a team account: Settings says they are not available, and the sign-in offers no emailed code). Settings' own switch changes it too. `/__mock/state` shows both.
+
+**Confirming it is you** is mocked for these pages: any password and six digits but `000000` (`POST /v1/auth/step-up`), a passkey (with the stand-in above), and for the everyday actions only an emailed code (any six digits but `000000`). "Export your data" in Settings is mocked far enough to click through with an emailed code (it then says the export is being prepared; nothing is sent). A passkey confirmation of a serious action (changing the email, removing a sign-in method, "It was me", switching emailed codes on) from the session that signed in with an emailed code and added a new passkey is refused with 409 `PASSKEY_NOT_YET_TRUSTED`, so "This passkey is new, so it can confirm this from …" shows; the mock cannot tell which passkey the browser used.
+
+`GET /v1/account/auth-methods` reads one passkey kept in a password manager, one on a single device, each passkey added since the mock started and the seeded new one; `GET /v1/auth/sessions` reads the one current session, whose `last_mfa_at` is the last sign-in. Settings → Security's other reads (sign-in providers, linked accounts, recovery email, a waiting recovery) are still not mocked, so the page also shows that some security details could not be read.
+
 ## Not mocked (the website may call these)
 
 - **Billing pages**: charge status, card details and card change, checkout, quote, upgrade, downgrade, cancel (`/pricing` buying, `/checkout`, `/settings/card`, `/cancel`). The subscription, invoices and the withdrawal in Settings are mocked.
-- **Account and security settings**: sessions list, sign-in methods, social links, email change, recovery email, phone, data export, account erasure (`/settings`, `/settings/security`, `/export`).
-- **Signing in and up for real**: login, register, password reset, MFA, social sign-in, age check (`/login`, `/sign-up`, `/recover`, …). The mock just says "signed in"; use `/api/__mock/sign-in` for the cookie.
+- **Account and security settings**: social links, email change, recovery email, phone, the data export's download, account erasure (`/settings`, `/settings/security`, `/export`). The sessions list, the sign-in methods, emailed codes, new passkeys, confirming it is you and asking for the data export are mocked (see "Signing in on a second device, emailed codes and a new passkey").
+- **Signing in and up for real**: register, password reset, passkey sign-in, social sign-in, age check (`/sign-up`, `/recover`, …). Signing in with email, password and a recovery code or an emailed code is mocked (see "Signing in on a second device, emailed codes and a new passkey"); otherwise use `/api/__mock/sign-in` for the cookie.
 - **Publishing**: publish, deleting a private debate. The public debate page itself is mocked (see "Public debates").
 - **The classic page's extra actions**: investigations (`POST /v1/answers/:id/investigations/:gap`) and unlinking memory.
 - **The support assistant** (`/v1/support/*`), the evaluator dev menu (`/v1/dev/evaluator`, shown only when `NEXT_PUBLIC_EVALUATOR_DEV_MENU_ENABLED` is on), and the staff pages (`/v1/admin/*`).

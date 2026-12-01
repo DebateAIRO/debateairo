@@ -1,7 +1,7 @@
 {
   "eyebrow": "Authenticator recovery",
   "request.title": "Lost your authenticator?",
-  "request.description": "This is for accounts that sign in with a password and an authenticator app. Use your current password and a confirmed email address to set up a replacement authenticator.",
+  "request.description": "This is for accounts that log in with a password and an authenticator app. Use your current password and a confirmed email address to set up a replacement authenticator.",
   "email": "Account email address",
   "email.hint": "Enter your account’s main email address, even if you want the link sent to your backup address.",
   "destination": "Send the link to",
@@ -44,7 +44,7 @@
   "waiting.title": "For your safety, this finishes in 24 hours.",
   "waiting.description": "If this wasn't you, use the cancel link we emailed to all your addresses.",
   "waiting.when": "You can finish from",
-  "waiting.hint": "Until then, your current authenticator, recovery codes and signed-in sessions keep working. When the 24 hours are over, we'll email you a link to finish. You will need your current password.",
+  "waiting.hint": "Until then, your current authenticator, recovery codes and logged-in sessions keep working. When the 24 hours are over, we'll email you a link to finish. You will need your current password.",
   "finishCheck.title": "Checking your link.",
   "finishCheck.description": "This takes a moment.",
   "finishCheck.retry": "Try again",

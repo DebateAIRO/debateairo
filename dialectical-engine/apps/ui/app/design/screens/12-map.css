@@ -100,7 +100,7 @@
    close as a point is checked and fill when it is. Nothing here loops. */
 .mp-run .mp-paths.rise > :nth-child(2){animation-delay:.09s}.mp-run .mp-paths.rise > :nth-child(3){animation-delay:.18s}.mp-run .mp-paths.rise > :nth-child(4){animation-delay:.27s}
 .mp-step{animation:mp-step .45s var(--ease) .4s backwards}
-.mp-pts{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:6px 8px;border:0;border-radius:999px;background:var(--raised);transition:transform .4s var(--spring)}
+.mp-pts{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:6px;border:0;border-radius:999px;background:var(--raised);transition:transform .4s var(--spring)}
 .mp-pts:active{transform:scale(.94);transition-duration:.1s}
 .mp-pts i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);transition:transform .45s var(--spring),background-color .3s var(--ease);animation:mp-dot .5s var(--spring) .5s backwards}
 .mp-pts i:nth-child(2){animation-delay:.58s;transition-delay:.04s}.mp-pts i:nth-child(3){animation-delay:.66s;transition-delay:.08s}.mp-pts i:nth-child(4){animation-delay:.74s;transition-delay:.12s}
@@ -163,7 +163,9 @@
 /* a real checkbox kept for the behaviour, visually hidden, drawn by .chkBox (k.chk) */
 .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
 .chk:has(> input:disabled){cursor:not-allowed}
-.chk:has(> input:disabled) .chkBox{opacity:.45}
+/* a greyed box keeps the kit's switched-off look (base.css, the whole tick at .55), its edge in the muted ink so it is still seen on
+   the panel's tint; faded a second time it was almost invisible */
+.chk:has(> input:disabled) .chkBox{border-color:var(--muted);background:transparent}
 /* the four shades (V4TrustBar): a word with no point keeps its slot in the markup and takes no room; a bar with no
    checked point yet is an empty outline */
 .mix > .m4BarSlot{display:none}
@@ -210,8 +212,15 @@ li.mp-reason{padding:2px}
    check answers its place is held, empty */
 .mp-headEnd{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
 .mp-headEnd:empty{display:none}
-.mp-headEnd > *{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
+.mp-headEnd > *{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0;max-width:100%}
 .mp-head.mp-headStrip{align-items:start}
+/* on a computer the strip "Write my report" opened in the head row hangs under the row's end, over the page, so the row keeps
+   its height and nothing under it moves; on a phone (one column) it stays in the row */
+@media (min-width:760px){
+  .mp-head.mp-headStrip{align-items:end}
+  .mp-headEnd{position:relative}
+  .mp-headEnd .m4RepStrip-top{position:absolute;top:8px;right:0;z-index:6;max-width:calc(100vw - var(--gut) * 2)}
+}
 .mp-reportLabel{display:inline-grid}
 .mp-reportLabel > span,.mp-reportLabel::before,.mp-reportLabel::after{grid-area:1/1}
 .mp-reportLabel::before{content:attr(data-size-write);visibility:hidden}
@@ -223,6 +232,11 @@ li.mp-reason{padding:2px}
 /* a greyed button keeps its focus and its press (the press shows again why it waits) */
 .btn.off.mp-offKeep{pointer-events:auto;cursor:not-allowed}
 .mp-runQ{max-width:30ch}
+/* MapRunning before any path exists: the head and the map are the page column's own rows (one wrapper holds them for the
+   page's hooks), at the column's gap */
+.mp-runFirst{display:flex;flex-direction:column;gap:inherit;min-width:0}
+/* on a phone the map's column has no pinned bar under it here (the design's .mp-main ends at the bar), so it keeps its own room */
+@media (max-width:759px){.mp-runFirst{padding-bottom:40px}}
 .mp-back{display:inline-flex;align-items:center;gap:6px;align-self:flex-start}
 .mp-back svg{width:14px;height:14px}
 .mp-trail{align-items:center}
@@ -374,10 +388,7 @@ button.mp-pOpenB:focus-visible{outline-offset:4px}
 /* the room a pick box and its word take in a map card's last line, so the words never run under them (.mp-cbRoom) */
 .mp-pRoom{display:inline-flex;align-items:center;gap:12px;visibility:hidden}
 
-/* the dig block's own lines: the clock while a dig is about to start, a greyed button that still answers a press */
-.mp-pStarting{align-items:flex-start}
-.mp-pStarting > .tile{margin-top:-4px}
-.mp-pStartingLine{flex:1;min-width:0}
+/* the dig block's greyed button that still answers a press (the clock while a dig is about to start is .mp-sStarting) */
 .btn.mp-pOff{opacity:.42;cursor:not-allowed}
 .btn.mp-pOff:hover{transform:none;box-shadow:none}
 .btn.mp-pOff:active{transform:none}
@@ -566,3 +577,54 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 }
 
 /* ---------- end of waits, states and notes ---------- */
+
+/* The V4 layout's root (.v4Root, app/v4/layout.tsx) sits between the shell's column and the map's stage: it passes the
+   column on, so .mp-stage fills to the footer and a page that says one thing (.mp-one.mp-mid) is centred, as 12-map.js draws it. */
+.v4Root:has(> .mp-stage){display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* MapRunning: the stage holds the threads while the AIs look into it (.mp-stage.flowHost in 12-map.js). The canvas is laid
+   under the page's column (V4DebateClient RunThreads), sized to the stage, so the stage needs no overflow clip. */
+.mp-stage:has(> canvas.mp-runFlow){position:relative}
+.mp-stage > canvas.mp-runFlow{position:absolute;inset:0;z-index:0;width:100%;height:100%;display:block;pointer-events:none}
+.mp-stage:has(> canvas.mp-runFlow) > :is(.mp-main,.mp-one){position:relative;z-index:1}
+
+/* The public answer card (components/v4/V4PublicPage.tsx, V4PublicAnswerFirst) also stands inside narrow hosts: the staff
+   publication review's panel (60-staff.js StaffReviews) and the owner's review. Its two columns, the sides and the open
+   questions collapse by the page's width only (18-public-help.css), so in a ~470px panel the headline set in a narrow
+   column beside an empty one. The card is its own query container and, narrow, takes the design's phone layout
+   (18-public-help.css at max-width:759px): one column, the phone's padding, the sides and open questions stacked. */
+.tray[data-public-answer]{container-type:inline-size}
+@container (max-width:640px){
+  .tray[data-public-answer] .pd-ans{grid-template-columns:minmax(0,1fr);padding:22px 18px 24px;gap:22px}
+  .tray[data-public-answer] .pd-ansR{padding-top:0}
+  .tray[data-public-answer] .pd-ansH{line-height:1.12}
+  .tray[data-public-answer] .pd-sides,.tray[data-public-answer] .pd-open{grid-template-columns:minmax(0,1fr)}
+}
+
+/* A path's or a dig's AI calls: the home page strip's language, one mark per call, grouped by what the
+   calls were for. Every kind is drawn in ink, so nothing here reads as a trust shade; a call made again is a faded mark. */
+.m4Calls{display:flex;flex-direction:column;gap:12px;min-width:0}
+.m4Calls-cap{margin:0;font-size:.875rem;line-height:1.45;color:var(--muted)}
+.m4Calls-strip{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:14px 12px;align-items:stretch}
+/* Each group's marks fill the space above its bar, so every bar of a row sits on one line whatever its name's length. */
+.m4Calls-kind{flex-basis:0;min-width:104px;display:grid;grid-template-rows:1fr auto auto;gap:6px}
+.m4Calls-marks{display:flex;flex-wrap:wrap;gap:3px;align-content:flex-end}
+.m4Calls-m{display:inline-block;flex:none;width:8px;height:8px;border-radius:2px;background:var(--ink)}
+.m4Calls-m.again{background:var(--muted);opacity:.45}
+.m4Calls-bar{height:4px;border-radius:2px;background:var(--ink)}
+.m4Calls-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+/* One line, so every bar of a row stays level; the whole name is also in the group's screen-reader words. */
+.m4Calls-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8125rem;line-height:1.3;color:var(--text-2)}
+.m4Calls-n{font-size:1rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ink)}
+.m4Calls-again{display:flex;align-items:center;gap:8px;margin:0;font-size:.8125rem;line-height:1.4;color:var(--muted)}
+.pd-calls > .foldB > div > .m4Calls{padding-block:10px 6px}
+@media (max-width: 520px){
+  .m4Calls-kind{flex:0 0 calc(50% - 6px) !important;min-width:0}
+}
+/* what went into an answer: one quiet line of counts under it. Inside a dark answer card it takes the card's second ink;
+   on the public page it is drawn up under the answer it belongs to; on the report it keeps clear of the headline. */
+.m4Totals{margin:0;text-wrap:balance}
+.slab .m4Totals,.rp-cov .m4Totals{color:var(--slab-2)}
+.rp-totals{margin-top:14px}
+.pd-wrap > .pd-totals{margin-top:-28px;padding-inline:8px}
+@media (max-width:759px){.pd-wrap > .pd-totals{margin-top:-22px;padding-inline:4px}}

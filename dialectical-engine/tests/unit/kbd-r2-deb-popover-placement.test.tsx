@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeChallengePopover } from "../../apps/ui/components/ChallengePopover.js";
+import { hangChallengePopover, hungChallengeWidth, placeChallengePopover } from "../../apps/ui/components/ChallengePopover.js";
 
 /*
  * Keyboard audit round 2 (2026-11-12), DEB2-14: the Challenge popover is a fixed card centred on
@@ -37,5 +37,44 @@ describe("placeChallengePopover", () => {
     const below = placeChallengePopover({ x: 640, top: 150, bottom: 500 }, card, viewport);
     expect(below.below).toBe(true);
     expect(below.top + card.height).toBeLessThanOrEqual(viewport.height);
+  });
+});
+
+/*
+ * The redesign (15-classic.js ClassicChallenge): opened from a point's own Challenge button, the card hangs from the point's
+ * card, its left edge on the card's and 8px under it, as wide as the card up to 420px. The audit's rule still holds: the
+ * whole card stays inside the viewport, and it goes above the point's card only when there is no room below.
+ */
+describe("hangChallengePopover", () => {
+  const point = { left: 300, width: 384 };
+  const hung = { width: 384, height: 260 };
+
+  it("hangs under the point's card, left edges together, 8px below it", () => {
+    expect(hangChallengePopover({ top: 272, bottom: 400 }, point, hung, viewport)).toEqual({ left: 300, top: 408, below: true });
+  });
+
+  it("goes above the point's card when there is no room below", () => {
+    expect(hangChallengePopover({ top: 492, bottom: 620 }, point, hung, viewport)).toEqual({ left: 300, top: 492, below: false });
+  });
+
+  it("keeps the whole card inside the left and right edges", () => {
+    expect(hangChallengePopover({ top: 392, bottom: 520 }, { left: -20, width: 384 }, hung, viewport).left).toBe(8);
+    expect(hangChallengePopover({ top: 392, bottom: 520 }, { left: 1100, width: 384 }, hung, viewport).left).toBe(1280 - 384 - 8);
+  });
+
+  it("when neither side fits, goes where there is more room, kept inside the viewport", () => {
+    const tall = { width: 384, height: 500 };
+    const below = hangChallengePopover({ top: 150, bottom: 260 }, point, tall, viewport);
+    expect(below.below).toBe(true);
+    expect(below.top + tall.height).toBeLessThanOrEqual(viewport.height);
+    const above = hangChallengePopover({ top: 450, bottom: 560 }, point, tall, viewport);
+    expect(above.below).toBe(false);
+    expect(above.top - tall.height).toBeGreaterThanOrEqual(0);
+  });
+
+  it("is as wide as the point's card, at most 420px, and never wider than the viewport", () => {
+    expect(hungChallengeWidth({ width: 384 }, 1280)).toBe(384);
+    expect(hungChallengeWidth({ width: 900 }, 1280)).toBe(420);
+    expect(hungChallengeWidth({ width: 900 }, 300)).toBe(284);
   });
 });

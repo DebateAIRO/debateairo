@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Oznámenie o ochrane osobných údajov",
   "consent.policy.close": "Zavrieť",
   "consent.policy.questions": "Otázky:",
-  "consent.policy.gateHint": "Ak chcete pokračovať, posuňte sa na koniec zásad.",
-  "consent.policy.gateOpened": "Dostali ste sa na koniec. Teraz môžete pokračovať.",
   "consent.policy.acknowledge": "Prečítal(-a) som si ich",
   "consent.preferences.factCount": "21 položiek, každá nevyhnutná na fungovanie služby.",
   "consent.preferences.factNothing": "Nič z toho nie je voliteľné a nič sa nezdieľa s nikým iným.",

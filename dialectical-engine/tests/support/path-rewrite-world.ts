@@ -153,7 +153,7 @@ export type Team = Readonly<{ haiku: Vendor; glm: Vendor; deepseek: Vendor; qwen
 export function team(scripts: Partial<Record<"haiku" | "glm" | "deepseek" | "qwen", Script>> = {}): Team {
   const haiku = vendor("haiku", "claude-haiku-5-5", "Anthropic", scripts.haiku ?? writesFitting);
   const glm = vendor("glm", "zai-org/GLM-5.3-Flash", "Z.AI", scripts.glm ?? writesFitting);
-  const deepseek = vendor("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek", scripts.deepseek ?? writesFitting);
+  const deepseek = vendor("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek", scripts.deepseek ?? writesFitting);
   const qwen = vendor("qwen", "Qwen/Qwen3.8-Flash", "Alibaba", scripts.qwen ?? writesFitting);
   return Object.freeze({ haiku, glm, deepseek, qwen, all: Object.freeze([haiku, glm, deepseek, qwen]) });
 }
@@ -279,6 +279,9 @@ export function settingsOver(input: Readonly<{
     checkerRoleRef: "ref-glm",
     wait: { pollMs: 1, maxWaitMs: 60_000, sleep: () => new Promise<void>((resolve) => setImmediate(resolve)) },
     log: (event: string, detail: Record<string, unknown>) => { input.logged?.push({ event, detail }); },
+    // A failure on our side is final at once here (past its give-up time), as these worlds' tests were written; a test of the
+    // 24 hours a failure is kept for a later try sets its own `giveUpMs`.
+    giveUpMs: 0,
     ...input.extra
   });
 }

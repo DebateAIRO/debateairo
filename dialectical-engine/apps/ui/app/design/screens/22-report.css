@@ -174,7 +174,7 @@
   .main.wide{width:auto;padding:0}
   .side{display:block}
   .rise > *,.mix > span,.state.run i{animation:none}
-  .tray{padding:0;border:0;background:none}
+  .tray{--in:initial;padding:0;border:0;background:none}
   .slab{--slab:transparent;--slab-ink:var(--ink);--slab-2:var(--text-2);--slab-3:var(--muted);--slab-line:var(--line-strong);padding:0 0 8px}
   .panel,.card,.rp-loomCard{box-shadow:none;break-inside:avoid}
   .card,.card:hover,.card:focus-within{transform:none;border-color:var(--line-strong);box-shadow:none;background-image:none}
@@ -251,7 +251,9 @@
 .rp-printBrand,.rp-printOnly{display:none}
 @media (max-width:999px){
   .rp-shareNote{grid-column:1 / -1;order:4}
-  .rp-shareNote:empty{margin-top:0}
+  /* empty, the line takes no room and opens no row of the aside's grid (so no row gap): the steps sit where ReportPhone
+     draws them. It stays in the page as the live line it is, and takes its row again once it says something. */
+  .rp-shareNote:empty{position:absolute;margin-top:0}
 }
 @media (max-width:759px){
   .rp-writeGo{align-items:stretch;max-width:none;width:100%}
@@ -260,7 +262,7 @@
 @media print{
   /* paper shows the document alone: no top bar, no footer (the line or the full one), no cookie bar or dialog, no skip link,
      help button or new-version note */
-  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.supportWidget){display:none!important}
+  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.newPasskeyNotice,.supportWidget){display:none!important}
   .v4Root:has(.rp-doc){background:none;min-height:0}
   .rp-printBrand{display:block;margin-bottom:12px;font-family:var(--f-head);font-weight:600;font-size:10pt;color:var(--ink)}
   .rp-printOnly{display:inline}

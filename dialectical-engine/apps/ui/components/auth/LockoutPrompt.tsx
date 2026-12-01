@@ -47,6 +47,10 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame 
 }) {
     const [check, setCheck] = useState<'pending' | 'needed' | 'skipped'>('pending');
     const [need, setNeed] = useState<LockoutNeed>('none');
+    // Whether the account's passkey is kept in a password manager that copies it to the person's other devices.
+    const [synced, setSynced] = useState(false);
+    // Whether another device can sign in with the password and a code we email, so the reason names that way too.
+    const [emailCodes, setEmailCodes] = useState(false);
     const [choice, setChoice] = useState<StepUpAuthorizationRequest | null>(null);
     const [codes, setCodes] = useState<string[] | null>(null);
     const [grant, setGrant] = useState<{ token: string; expiresAt: string } | null>(null);
@@ -82,7 +86,7 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame 
             if (!active) return;
             const needed = lockoutNeed(value);
             if (needed === 'none') skip();
-            else { active = false; clearTimeout(timer); setNeed(needed); setCheck('needed'); }
+            else { active = false; clearTimeout(timer); setNeed(needed); setSynced(value.methods.some(method => method.type === 'passkey' && method.synced === true)); setEmailCodes(value.email_codes === 'on'); setCheck('needed'); }
         }, () => { if (active) skip(); });
         return () => { active = false; clearTimeout(timer); };
     }, [client]);
@@ -144,10 +148,12 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame 
     const setup = choice && grant && !complete && (choice.action === 'ADD_PASSKEY' || choice.action === 'ADD_TOTP') ? choice.action : null;
     const savedHint = `${id}-saved-hint`;
     /* The head the design gives the step: "Don't get locked out" with its reason and a key, or, where the codes are the one
-       way back, "Save your recovery codes" with a document; once the codes show they say it themselves, so no lede. */
+       way back, "Save your recovery codes" with a document; once the codes show they say it themselves, so no lede. Its
+       reason says where the passkey lives: kept in a password manager that syncs it, or on this device only, which is
+       also said when the site does not say (the reason that asks hardest for the codes to be saved). */
     const head: LockoutHead = setup ? { title: stepLabel, icon: setup === 'ADD_PASSKEY' ? 'key' : 'phone' }
         : codes !== null && (codesShown || complete) ? { title: t(catalog, 'auth.lockout.passkeyTitle'), icon: 'doc' }
-        : mustSave ? { title: t(catalog, title), lede: t(catalog, 'auth.lockout.passkeyWhy'), icon: 'doc' }
+        : mustSave ? { title: t(catalog, title), lede: t(catalog, synced ? 'auth.lockout.passkeyWhySynced' : emailCodes ? 'auth.lockout.passkeyWhyEmailCode' : 'auth.lockout.passkeyWhy'), icon: 'doc' }
         : { title: t(catalog, title), lede: t(catalog, 'auth.lockout.why'), icon: 'key' };
     const body = <>
         {error ? <AuthAlert>{error}</AuthAlert> : null}

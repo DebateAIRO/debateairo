@@ -78,7 +78,7 @@ export function materialOf(request: GateRequest): ReturnType<typeof readFramedMa
   return readFramedMaterial(wirePacket(stubChatBody(request.provider, request.body)));
 }
 
-/** Each path's web planner (web.plan-dig.v3) planning two searches, for and against, named by its own path title. */
+/** Each path's web planner (web.plan-dig.v4) planning two searches, for and against, named by its own path title. */
 export function plannedSearchFor(request: GateRequest, chat: string): GateOverride | null {
   if (request.kind !== "WEB_DIG_PLAN") return null;
   const frame = readFramedMaterial(wirePacket(chat));
@@ -138,6 +138,10 @@ export type PathsDebateOptions = Readonly<{
    * storyteller differs from run to run).
    */
   pin?: RotatedRoles;
+  /** Grouped panel scoring: the run's settings version's panelScoringPolicy mode; absent, PER_ARGUMENT (one call per argument). */
+  panelScoring?: "PER_ARGUMENT" | "PER_PATH";
+  /** The register's callConcurrencyPolicy row; absent, the owner's start values; null, no row (one call at a time). */
+  callConcurrency?: typeof OWNER_CALL_CONCURRENCY | null;
 }>;
 
 /** A made-up Anthropic gate `/remaining` with room for one final-writer call (the FINAL_WRITER tier offered). */
@@ -200,7 +204,8 @@ async function composedPathsRunner(harness: PathsHarness, debate: AdmittedRun, o
     ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat));
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
   const composed = await harness.previewRunner(gates, "resend", {
-    callConcurrency: OWNER_CALL_CONCURRENCY,
+    ...(options.callConcurrency === null ? {} : { callConcurrency: options.callConcurrency ?? OWNER_CALL_CONCURRENCY }),
+    ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
     debateShape: { mapContractHash: mapPromptContractHash() },
     engine: { engineContractHash: engineContractHash() },
     ...(web === null ? {} : { webSearch: web.settings }),

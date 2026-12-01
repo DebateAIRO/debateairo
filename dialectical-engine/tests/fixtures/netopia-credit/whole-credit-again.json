@@ -1,0 +1,13 @@
+{
+  "format": "debateai.netopia-credit-capture.v1",
+  "kind": "whole-credit-again",
+  "environment": "sandbox",
+  "recordedOn": "2026-11-29",
+  "request": {
+    "method": "POST",
+    "path": "/operation/credit",
+    "bodyText": "{\"ntpID\":\"3177709\",\"amount\":10}"
+  },
+  "httpStatus": 400,
+  "bodyText": "{\"code\":\"400\",\"message\":\"general error. Please try again latter. \"}"
+}

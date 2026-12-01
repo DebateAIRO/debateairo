@@ -67,9 +67,9 @@ describe("the Register lists the payment provider after the AI providers", () =>
     expect(row, "no fact of the row is left open").not.toContain("[");
     expect(en["legal.providers.locationNetopia"]).toBe("The European Union only. NETOPIA has told us in writing that it keeps the data in data centres in the EU, one of them in Romania, and stores none outside the EU");
     expect(en["legal.providers.retentionNetopia"]).toBe("5 years from the date of each payment, then deleted automatically; longer only while an investigation, a court case or an authority's request is under way. NETOPIA does not store your full card details: it passes them to its bank, to Visa or Mastercard and to the bank that issued your card, and keeps only the first 6 and last 4 digits and the cardholder's name");
-    expect(en["legal.providers.purpose.payments"]).toBe("Your name, email address, phone number and billing address, a customer code that stays the same, our reference for the order, the amount, the currency and a short description, with each card payment and when you check a new card, and at a renewal the IP address you last paid from yourself — to take card payments and check new cards");
-    expect(en["legal.providers.notApplicable"]).toBe("Not applicable — not an AI provider");
-    expect(en["legal.providers.euBasis"]).toBe("None needed — a company in the European Union (Romania)");
+    expect(en["legal.providers.purpose.payments"]).toBe("Your name, email address, phone number and billing address, a customer code that stays the same, our reference for the order, the amount, the currency and a short description, with each card payment and when you check a new card, and at a renewal the IP address you last paid from yourself: to take card payments and check new cards");
+    expect(en["legal.providers.notApplicable"]).toBe("Not applicable: not an AI provider");
+    expect(en["legal.providers.euBasis"]).toBe("None needed: a company in the European Union (Romania)");
     expect(en["legal.providers.intro"]).toContain("They never receive your email address, your account, your IP address or your payment details.");
     expect(en["legal.providers.intro"]).toContain("The last entry is not an AI provider: it is our payment provider, NETOPIA Payments, which takes card payments and checks new cards. It does receive your name, your email address, your phone number, your billing address and, at a renewal, an IP address, and its entry says what it receives and why.");
   });

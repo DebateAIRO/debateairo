@@ -1,0 +1,13 @@
+{
+  "format": "debateai.netopia-credit-capture.v1",
+  "kind": "whole-status-before",
+  "environment": "sandbox",
+  "recordedOn": "2026-11-29",
+  "request": {
+    "method": "POST",
+    "path": "/operation/status",
+    "bodyText": "{\"posID\":\"XXXX-XXXX-XXXX-XXXX-XXXX\",\"ntpID\":\"3177709\",\"orderID\":\"t-0aa58268d72d46db5d15d873e63466\"}"
+  },
+  "httpStatus": 200,
+  "bodyText": "{\"bnpl\":{\"oney\":{},\"paypo\":{}},\"card\":{\"clickpay\":{}},\"config\":{\"language\":\"en\",\"notifyUrl\":\"https://example.test/api/v1/billing/netopia/sandbox-proof-not-a-route\",\"redirectUrl\":\"https://example.test/?orderId=t-0aa58268d72d46db5d15d873e63466\"},\"customerAction\":{\"qrCode\":{}},\"error\":{\"code\":\"00\",\"message\":\"Approved\"},\"merchant\":{\"merchantName\":\"Example Merchant\",\"posID\":0,\"posName\":\"Example\",\"posType\":0,\"posUrl\":\"https://example.test\",\"qrType\":1,\"showCancel\":false},\"order\":{\"amount\":10,\"billing\":{\"city\":\"Bucuresti\",\"country\":642,\"countryName\":\"Romania\",\"details\":\"Strada Exemplu 1\",\"email\":\"sandbox-payer@example.com\",\"firstName\":\"Sandbox\",\"lastName\":\"Payer\",\"phone\":\"+40700000001\",\"postalCode\":\"010011\",\"state\":\"Bucuresti\"},\"currency\":\"RON\",\"dateTime\":\"2026-11-29T14:26:31\",\"description\":\"Sandbox refund proof\",\"installments\":{\"selected\":0},\"ntpID\":\"3177709\",\"orderID\":\"t-0aa58268d72d46db5d15d873e63466\",\"posSignature\":\"XXXX-XXXX-XXXX-XXXX-XXXX\",\"shipping\":{\"country\":0}},\"payment\":{\"allowedMethods\":[\"card\",\"sms\",\"bitcoin\"],\"amount\":10,\"binding\":{\"expireMonth\":0,\"expireYear\":0},\"currency\":\"RON\",\"instrument\":{\"country\":0},\"ntpID\":\"3177709\",\"operationDate\":\"2026-11-29T16:26:32\",\"options\":{\"bonus\":0,\"installments\":1},\"rrn\":\"000000000000\",\"status\":3}}"
+}

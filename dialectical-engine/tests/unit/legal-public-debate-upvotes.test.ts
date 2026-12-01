@@ -38,22 +38,28 @@ const AT = {
 describe("upvotes on public debates, in the Privacy Policy and the Terms of Service", () => {
   it("English says it in the approved words, at the approved places", () => {
     const collect = rows("PRIVACY", "en", 2);
-    expect(collect).toHaveLength(19);
-    expect([AT.collect - 1, AT.collect + 1].map((index) => cells(collect[index]!)[0])).toEqual(["**Support**", "**Reports you make**"]);
+    // Privacy 1.5: the reports by email row follows the upvotes row, in section 2 and in section 7.
+    expect(collect).toHaveLength(20);
+    expect([AT.collect - 1, AT.collect + 1].map((index) => cells(collect[index]!)[0])).toEqual(["**Support**", "**Reports by email**"]);
+    // Privacy 1.6: the row on emailing the report follows the upvotes row in section 4; section 7 gains two rows on
+    // signing in, after "Session records".
     const purpose = rows("PRIVACY", "en", 4);
-    expect(purpose).toHaveLength(18);
+    expect(purpose).toHaveLength(19);
     expect(purpose[AT.purpose - 1]!.startsWith("| Making a debate public")).toBe(true);
-    expect(purpose[AT.purpose + 1]!.startsWith("| Checking the synthesis of each finished debate")).toBe(true);
+    expect(purpose[AT.purpose + 1]!.startsWith("| Emailing you your report as a PDF when you ask for it |")).toBe(true);
+    expect(purpose[AT.purpose + 2]!.startsWith("| Checking the synthesis of each finished debate")).toBe(true);
     const retain = rows("PRIVACY", "en", 7);
-    expect(retain).toHaveLength(34);
+    expect(retain).toHaveLength(37);
     expect([AT.retain - 1, AT.retain + 1].map((index) => cells(retain[index]!)[0]))
-      .toEqual(["A debate our check deletes (section 6)", "A report you make with the Report button"]);
-    expect(rows("PRIVACY", "en", 10)[0]!.endsWith(ENGLISH.access)).toBe(true);
+      .toEqual(["A debate our check deletes (section 6)", "Reports by email"]);
+    // A newer sentence may follow it in the Access row; the upvotes sentence stays, once.
+    expect(rows("PRIVACY", "en", 10)[0]!.split(ENGLISH.access.replace(/ \|$/u, ""))).toHaveLength(2);
     expect(paragraphs("PRIVACY", "en", 14).at(-1)!.split(ENGLISH.policySummary)).toHaveLength(2);
     const publishing = paragraphs("TERMS", "en", 9);
     expect(publishing[AT.terms - 1]!.startsWith("**Reports by anyone.**")).toBe(true);
     expect(publishing[AT.terms + 1]!.startsWith("**After the author leaves.**")).toBe(true);
-    expect(paragraphs("TERMS", "en", 14).at(-1)!.startsWith(ENGLISH.termsSummary)).toBe(true);
+    // A newer summary may come before it; the upvotes summary stays, once, right before 1.1's.
+    expect(paragraphs("TERMS", "en", 14).at(-1)!.split(ENGLISH.termsSummary)).toHaveLength(2);
   });
 
   it.each(CODES.map((code) => [code]))("%s: the same rows and the same paragraph at the same places, named the same way", (code) => {

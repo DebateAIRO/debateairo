@@ -191,12 +191,12 @@ async function busyPoolFailure(operation: (pool: ReturnType<typeof createPool>) 
 
 describe("role rotation tells the preview's estimate whether the debate is rotated", () => {
   const GLM = "zai-org/GLM-5.3-Flash";
-  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
   const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
     deployment: "v3-preview", free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK],
     requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture"
   }))!;
-  const PREVIEW_PANEL = Object.freeze([member("preview:fixture-a", "Z.AI", GLM), member("preview:deepseek-v4-1-flash", "DeepSeek", DEEPSEEK)]);
+  const PREVIEW_PANEL = Object.freeze([member("preview:fixture-a", "Z.AI", GLM), member("preview:deepseek-v4-1-flash-1017", "DeepSeek", DEEPSEEK)]);
   const onPreview = (rotation: boolean): RunCreationSettings => ({
     ...settings({ rotation, panel: PREVIEW_PANEL }), previewProviderTestConfig: PREVIEW
   });

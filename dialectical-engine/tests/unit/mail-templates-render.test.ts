@@ -37,8 +37,14 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   chargeDate: "2026-10-29T10:00:00.000Z",
   requested: "2026-10-08T10:00:00.000Z",
   happened: "2026-11-05T09:30:00.000Z",
+  // 0200: an emailed sign-in code (six digits, a leading zero kept).
+  code: "012345",
   // 0157: the statement of reasons links the item and the full statement in the account.
   itemUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
+  reportUrl: "https://dezbatere.ro/v4/debate/11111111-1111-4111-8111-111111111111/report",
+  publicUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
+  pdfLanguage: "false",
+  pdfTooLarge: "false",
   statementUrl: "https://dezbatere.ro/settings/notices#22222222-2222-4222-8222-222222222222",
   // Its flags all "true" here, each sentence of a chain shown in turn by the variant ("false") and the cases below.
   sourceReport: "true",
@@ -843,6 +849,19 @@ describe("P17 renderMail", () => {
       + ` refund. Then run the command under it as root on the server: ${PREVIEW_THEN_CONFIRM}`);
     expect(reminder.text).toContain(`  ${HOST_REFUND_DONE}`);
     expect(MAIL_TEMPLATES.O2_REFUND_DUE.params.doneCommand).toBe("block");
+  });
+
+  it("O2_REFUND_DUE opens by saying why the refund comes to the owner: the site could not send it, or no refund call is in use", () => {
+    const handedAfterTries = renderMail("O2_REFUND_DUE", "en", { ...paramsFor("O2_REFUND_DUE"), reasonCode: "PAYMENT_CREDENTIALS_REFUSED" });
+    expect(handedAfterTries.text.split("\n\n")[1]).toBe("A refund is owed, and the site could not send it to NETOPIA by itself: its tries"
+      + " ended without reaching NETOPIA (code PAYMENT_CREDENTIALS_REFUSED), and no more tries are made. Please make this"
+      + " refund yourself in NETOPIA's admin.");
+    expect(handedAfterTries.text).not.toContain("no refund call");
+    const { reasonCode: _reasonCode, ...withoutReason } = paramsFor("O2_REFUND_DUE") as Record<string, string>;
+    const noRefundCall = renderMail("O2_REFUND_DUE", "en", withoutReason);
+    expect(noRefundCall.text.split("\n\n")[1]).toBe("A refund is owed, and this site has no refund call to NETOPIA in use, so please make"
+      + " this refund yourself in NETOPIA's admin.");
+    expect(MAIL_TEMPLATES.O2_REFUND_DUE.optional).toEqual({ refundDeadline: "date", reasonCode: "text" });
   });
 
   // F8's rule (ruling PR-56): a bare `pnpm billing:…` fails in a root shell (no settings); an owner sentence names a

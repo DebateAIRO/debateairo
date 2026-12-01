@@ -211,7 +211,7 @@ export function PublicReviewPanel({ client, catalog = staffEnglish }: Readonly<{
 
   /* A report is a thing one of the two opens: the row is alive and its one button, "Open in the review tool", is stretched
      over it. Closing a report is a decision, so it sits under the row and stays still. */
-  const reportsTray = <Tray id="reports" icon="chat" kind={queue.length > 0 ? "ask" : ""} title={t(catalog, "staff.publicReports.title")} hint={t(catalog, "staff.publicReports.hint")} attrs={{ "data-report-queue": "" }}>
+  const reportsTray = <Tray id="reports" icon="chat" kind={queue.length > 0 ? "ask" : ""} count={queue.filter((report) => report.dismissed_at === null).length} title={t(catalog, "staff.publicReports.title")} hint={t(catalog, "staff.publicReports.hint")} attrs={{ "data-report-queue": "" }}>
     {queue.length === 0 ? <None>{t(catalog, "staff.publicReports.empty")}</None> : <div className="panel"><ul className="rows sf-live">
       {queue.map((report) => <li className="pr-rep" key={report.flag_id} data-report={report.state}>
         <div className="rowLink sf-rowS">
@@ -237,7 +237,7 @@ export function PublicReviewPanel({ client, catalog = staffEnglish }: Readonly<{
   </Tray>;
 
   /* The link, and the hidden debates: a hidden debate opens under the list; the row that is open keeps its tint. */
-  const debatesTray = <Tray id="debates" icon="eye" kind={list.hidden.length > 0 ? "ask" : ""} title={t(catalog, "staff.publicReview.title")} hint={t(catalog, "staff.publicReview.hint")}>
+  const debatesTray = <Tray id="debates" icon="eye" kind={list.hidden.length > 0 ? "ask" : ""} count={list.hidden.length} title={t(catalog, "staff.publicReview.title")} hint={t(catalog, "staff.publicReview.hint")}>
     <div className="panel stack g16">
       <form className="sf-inline" onSubmit={open}>
         <Field id="public-review-link" name="link" autoComplete="off" label={t(catalog, "staff.publicReview.link")}/>

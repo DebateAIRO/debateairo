@@ -32,6 +32,15 @@ tests/integration/sensitive-data-consent-database.test.ts
 tests/integration/session-database.test.ts
 tests/integration/consumer-auth-database.test.ts
 tests/integration/consumer-security-database.test.ts
+# 0199: a passkey added right after a sign-in: the grant without a second check inside the 10 minutes, spent by the real enrollment,
+# its notice, its refusals, and whether each passkey syncs.
+tests/integration/passkey-after-sign-in-0199.test.ts
+# 0200: sign in with an emailed code: the refusals, the right code's session marked EMAIL_CODE and its notices, the five tries, the
+# three limits, the sign-in's moving end, the Settings switch and its confirmation, and what signed each session in.
+tests/integration/emailed-sign-in-code-0200.test.ts
+# 0201: a new passkey waits: added after an emailed-code sign-in it confirms only the everyday actions for 7 days, refused for each
+# serious action with its own code and date; the honest paths trusted at once; "It was me", "Remove it", the emailed confirmation code.
+tests/integration/new-passkey-wait-0201.test.ts
 tests/integration/p2-auth-risk-database.test.ts
 tests/integration/p2-passkey-storage.test.ts
 tests/integration/social-auth-journey.test.ts
@@ -91,6 +100,9 @@ tests/integration/auth-dev-lineage.test.ts
 tests/integration/auth-dev-migration.test.ts
 tests/integration/preview-auth-preservation.test.ts
 tests/integration/preview-auth-dev-fallback.test.ts
+# The native operator over a live version that seats a model this code no longer seats: the migrations' step and the
+# release's verify pass, while a plan or a publish that would seat it refuses (plans written by the real release tool).
+tests/integration/preview-native-operator-replaced-model.test.ts
 # The V4 account memory (0131): account-owned rows, removed with the account, read by the export behind its lease.
 tests/integration/v4-account-memory-database.test.ts
 # The Perplexity plan's stores (0132, 0133): a debate's encrypted web evidence and the investigations with the one reserve.
@@ -159,3 +171,11 @@ tests/integration/public-debate-upvotes-0194.test.ts
 tests/integration/public-debate-upvotes-repository.test.ts
 # An upvote end to end (0194): the API's own routes on the product's logins: cast, counted for every reader, taken back, kept under a hold, swept when its debate is gone, and braked per account.
 tests/integration/public-vote-flow.test.ts
+# Where each report on a public debate stands (0195): only the debate's owner (or a digger on it) learns each version's state, on the request login inside their own request, and the owner's investigation read through the real API shows a public report being written, written, failed or kept off the page.
+tests/integration/public-report-states-0195.test.ts
+# A dig's last step gets another try (0196): the one-turn rule over the attempt, two tables no login reads, the restated guard reading no setting, who may call each door, and what the doors refuse; the attempts on real digs are public-tree-flow.test.ts's.
+tests/integration/dig-step-attempts-0196.test.ts
+# A private dig's rewrite gets another try (0197): the live shapes kept for a later try and finished by another attempt, the rules, the Team page's list and the erasure.
+tests/integration/private-dig-rewrite-attempts-0197.test.ts
+# The report by email (0198): a ticked press keeps one wish per version on the real route; the API's mail sweep mails it once when it is written (the real PDF made by the website's report code in a worker thread), never for a version not written; a failed send waits and is given up; who may call what; the wishes leave with their closings.
+tests/integration/report-mail-wish-0198.test.ts

@@ -129,8 +129,8 @@ describe("T9-C1 route split & chrome", () => {
   });
 
   it("composes the landing sections in contract order", async () => {
-    // PROPERTY: the landing's structural sections stay in Chrome → Hero → Method → Pricing → Closing document order,
-    // the plans (Pricing) only while billing is on (build/landing, 2026-11-27). The sample exchange is not shown: it
+    // PROPERTY: the landing's structural sections stay in Chrome → Hero → Method → Twice → Pricing → Closing document
+    // order; the question asked twice (Twice) and the plans (Pricing) only while billing is on. The sample exchange is not shown: it
     // showed an older kind of debate, with scores and model codes.
     const order = async (): Promise<(string | null)[]> => [...(await renderRoute(null)).querySelectorAll("[data-landing-section]")]
       .map((section) => section.getAttribute("data-landing-section"));
@@ -140,7 +140,48 @@ describe("T9-C1 route split & chrome", () => {
       currency: "USD",
       plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
     });
-    expect(await order()).toEqual(["chrome", "hero", "method", "pricing", "closing"]);
+    expect(await order()).toEqual(["chrome", "hero", "method", "twice", "pricing", "closing"]);
+  });
+
+  it("sets one question on Free beside the same question on a paid plan, each with what it took and one point", async () => {
+    routeMocks.getBillingPlans.mockResolvedValueOnce({
+      currency: "USD",
+      plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
+    });
+    const section = (await renderRoute(null)).querySelector('[data-landing-section="twice"]')!;
+    // It says what the two debates are: practice debates on a test question, not a customer's.
+    expect(section.querySelector(".twNote")?.textContent).toContain("practice debates on one of our own test questions");
+    const free = section.querySelector('[data-twice="free"]')!;
+    const paid = section.querySelector('[data-twice="paid"]')!;
+    // What each took, in words, with one mark per AI call.
+    expect(free.querySelector(".twTotals")?.textContent).toBe("3 AIs · 38 AI calls · not checked on the web · 3 minutes");
+    expect(free.querySelectorAll(".twMarks i")).toHaveLength(38);
+    expect(paid.querySelector(".twTotals")?.textContent).toBe("4 AIs · 172 AI calls · 10 web searches · 8 pages read · 11 minutes");
+    expect(paid.querySelectorAll(".twMarks i")).toHaveLength(172);
+    expect(paid.querySelector(".twMarks")?.getAttribute("aria-label")).toBe("172 marks, one for each AI call");
+    // Free's point rests on what the AIs know; the paid one's on a page, quoted and linked.
+    expect(free.querySelector(".twBasis")?.textContent).toBe("From the AIs' own knowledge · checked by a second AI");
+    expect(free.querySelector("blockquote")).toBeNull();
+    const source = paid.querySelector<HTMLAnchorElement>(".twBasis a")!;
+    expect(source.getAttribute("href")).toBe("https://www.nationalacademies.org/read/27928/chapter/9");
+    expect(source.textContent).toBe("nationalacademies.org");
+    expect(source.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(paid.querySelector("blockquote")?.getAttribute("cite")).toBe(source.getAttribute("href"));
+    // The quote is the page's own words, in the page's language.
+    expect(paid.querySelector("blockquote")?.getAttribute("lang")).toBe("en");
+    expect(paid.querySelector("blockquote")?.textContent).toContain("to collect $7 million in fares");
+    expect(paid.querySelector(".twBasis")?.textContent).toContain("A second AI agreed, and the point rests on a page we looked up.");
+    // Every sentence the AIs wrote is marked as theirs: the answer, how sure, and the point, on both cards.
+    expect(section.querySelectorAll('[data-ai-generated="true"]')).toHaveLength(6);
+    // Each card leads on: Free to sign-up, the paid one to the plans on this page.
+    expect(free.querySelector("a.btn2")?.getAttribute("href")).toBe("/sign-up");
+    expect(paid.querySelector("a.go")?.getAttribute("href")).toBe("#pricing");
+    // Counts only: no score, no model code, no amount.
+    expect(section.textContent).not.toMatch(/claude|gpt|deepseek|glm|mimo|BASE |FINAL |€|USD|RON/iu);
+    // The only money on it is inside the quoted page's own words.
+    const outsideQuote = section.cloneNode(true) as Element;
+    outsideQuote.querySelector("blockquote")?.remove();
+    expect(outsideQuote.textContent).not.toContain("$");
   });
 
   it("keeps the route branch immediate and the landing a server component", () => {
@@ -148,12 +189,10 @@ describe("T9-C1 route split & chrome", () => {
     // library work, AuthGate stays off `/`, and LandingPage remains server-rendered.
     const pageSource = readFileSync(resolve(process.cwd(), "apps/ui/app/page.tsx"), "utf8");
     const cookieReadIndex = pageSource.indexOf("const token = readSessionCookie(cookieStore);");
-    // b300ee91 (feat(support): add guarded SupportAgent experience) mounted the
-    // support dock on the anonymous landing route, so the branch returns a
-    // fragment rather than the bare landing. The PROPERTY above is untouched by
-    // that — the branch is still the first thing after the cookie read and still
-    // ahead of any library work — so the shape admits exactly that fragment and
-    // nothing looser: an arbitrary body here would let real work sneak in front
+    // The redesign's round two (30 Nov 2026, 95-help-widget.js): the design draws no help widget on the signed-out
+    // landing, so the branch returns the bare landing again (b300ee91 had mounted the support dock beside it). The
+    // PROPERTY above holds: the branch is the first thing after the cookie read and ahead of any library work, and the
+    // shape admits exactly the landing and nothing looser: an arbitrary body here would let real work sneak in front
     // of the landing and the ordering assertions below would stop meaning it.
     // Paid plans (P18, spec 2026-09-29 §2.10): the branch awaits the landing's own reads and nothing else, so no
     // library work can slip in front of the landing. P21: the plans read answers the price line AND the footer's billing
@@ -163,7 +202,7 @@ describe("T9-C1 route split & chrome", () => {
     // The landing of 2026-11-27 (build/landing) also reads, beside it: the public list for the five most upvoted
     // debates, and the map's (v4) and the plans' (billing) words its hero and plans print.
     const landingBranch =
-      /if\s*\(\s*token\s*===\s*null\s*\)\s*\{\s*const\s*\[\s*plans\s*,\s*top\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\]\s*=\s*await\s+Promise\.all\(\s*\[\s*landingPlans\(\s*locale\s*,\s*await\s+headers\(\)\s*,\s*await\s+searchParams\s*\)\s*,\s*landingTop\(\s*await\s+headers\(\)\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"v4"\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"billing"\s*\)\s*\]\s*\)\s*;\s*return\s*<>\s*<LandingPage\s+catalog=\{landingCatalog\(\s*catalog\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\)\}\s+locale=\{locale\}\s+lowestPaidPrice=\{plans\.lowestPaidPrice\}\s+tax=\{plans\.tax\}\s+footerBilling=\{plans\.footer\}\s+testModeNote=\{plans\.testModeNote\}\s+plans=\{plans\.cards\}\s+top=\{top\}\s*\/>\s*<SupportWidget\s*\/>\s*<\/>\s*;\s*\}/.exec(
+      /if\s*\(\s*token\s*===\s*null\s*\)\s*\{\s*const\s*\[\s*plans\s*,\s*top\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\]\s*=\s*await\s+Promise\.all\(\s*\[\s*landingPlans\(\s*locale\s*,\s*await\s+headers\(\)\s*,\s*await\s+searchParams\s*\)\s*,\s*landingTop\(\s*await\s+headers\(\)\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"v4"\s*\)\s*,\s*loadNamespace\(\s*locale\s*,\s*"billing"\s*\)\s*\]\s*\)\s*;\s*return\s*<LandingPage\s+catalog=\{landingCatalog\(\s*catalog\s*,\s*v4Catalog\s*,\s*billingCatalog\s*\)\}\s+locale=\{locale\}\s+lowestPaidPrice=\{plans\.lowestPaidPrice\}\s+tax=\{plans\.tax\}\s+footerBilling=\{plans\.footer\}\s+testModeNote=\{plans\.testModeNote\}\s+plans=\{plans\.cards\}\s+top=\{top\}\s*\/>\s*;\s*\}/.exec(
         pageSource
       );
     const landingReturnIndex = landingBranch?.index ?? -1;
@@ -382,18 +421,17 @@ describe("T9-C4 landing content", () => {
     const method = document.querySelector('[data-landing-section="method"]');
     const steps = [...(method?.querySelectorAll("ol.mSteps > li") ?? [])];
     // The four steps are the V4 ask page's own four steps, in its words. The report step says what the
-    // product does: the report is read on the site and can be downloaded as a PDF (it is not sent by e-mail).
+    // product does: the report is read on the site, can be downloaded as a PDF, and is emailed when the person asks for that.
     const expectedSteps = [
       ["Your question", "Ask in your own words."],
       ["What we'll look into", "Pick the paths to look into, or let the AIs choose."],
       ["The map", "Each point carries a word for how sure it is, such as Sure or Still argued."],
-      ["Your report", "Read it on the site, or download it as a PDF."]
+      ["Your report", "Read it on the site, download it as a PDF, or have it emailed to you."]
     ] as const;
 
     expect(method).not.toBeNull();
     expect(steps.map((step) => [step.querySelector("h3")?.textContent, step.querySelector("p")?.textContent]))
       .toEqual(expectedSteps);
-    expect(method?.textContent).not.toMatch(/e-?mail/iu);
   });
 
   it("shows one example of an answer in the hero, labelled as an example, with the map's trust words", async () => {
@@ -551,7 +589,7 @@ describe("T9-C4 landing content", () => {
 
   it("shows every plan's price, tax included, with the split under it, in the plans after the method (Terms §12)", async () => {
     // PROPERTY: a visitor sees the prices on the landing itself (build/landing, Plans): the paid plan's three sizes
-    // on the dark slab and Free under it, each paid price first as the total with the visitor's country's tax in it,
+    // on the slab and Free under it, each paid price first as the total with the visitor's country's tax in it,
     // then under it, smaller, our price and that tax apart, in the plans between the method and the closing.
     routeMocks.getBillingPlans.mockClear();
     routeMocks.client.mockClear();

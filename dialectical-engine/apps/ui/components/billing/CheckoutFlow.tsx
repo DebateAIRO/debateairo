@@ -438,7 +438,8 @@ export function CheckoutFlow({
               }
             },
             <>
-              <option value="" disabled>{t(catalog, "billing.checkout.county")}</option>
+              {/* The design (45-plans.js Checkout) draws a county not yet chosen as an empty box: the label above names it. */}
+              <option value="" disabled></option>
               {ROMANIA_COUNTIES.map((county) => <option key={county} value={county}>{county}</option>)}
             </>
           )) : selectField("checkout-region", t(catalog, "billing.checkout.region"), fieldError("region"), (
@@ -462,7 +463,8 @@ export function CheckoutFlow({
             cityField={selectField("checkout-city", t(catalog, "billing.checkout.city"), fieldError("city"), bucharest ? select(
               { id: "checkout-city", value: city, onChange: (event) => { edited(); setCity(event.target.value); }, autoComplete: "address-level2", required: true, ...described("city") },
               <>
-                <option value="">{t(catalog, "billing.checkout.city")}</option>
+                {/* And a sector not yet chosen the same way. */}
+                <option value=""></option>
                 {BUCHAREST_SECTORS.map((sector) => <option key={sector} value={sector}>{sector}</option>)}
               </>
             ) : (

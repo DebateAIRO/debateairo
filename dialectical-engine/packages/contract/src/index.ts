@@ -23,6 +23,9 @@ import { ANSWER_BRANCH_LIMITS, AnswerBranchesSchema, PublicBranchesSchema } from
 // V4 start step, Task 57a: the run read's progress of each path and the carry-on part.
 export * from "./run-paths.js";
 import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
+// How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
+export * from "./run-calls.js";
+import { PublicRunCallsSchema, RunCallsSchema } from "./run-calls.js";
 // V4 start step, Task 39c: a question not started yet, as the account keeps it (saved questions spec 2026-11-04).
 export * from "./saved-questions.js";
 import { SavedQuestionIdSchema } from "./saved-questions.js";
@@ -46,12 +49,12 @@ import {
   DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema, DigLinkModeSchema
 } from "./account-memory.js";
 export * from "./account-memory.js";
-import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
+import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema } from "./web.js";
+  OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema } from "./web.js";
 export * from "./web.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
@@ -510,7 +513,8 @@ function roomReserveIssues(answer: Readonly<{ room: string; scope: string | null
  */
 function roomMoneyIssues(answer: Readonly<{ room: string; scope: string | null; new_starts?: string | undefined;
   start_share_percent?: number | undefined; dig_share_percent?: number | undefined; start_step?: unknown;
-  dig_share_by_paths?: readonly number[] | undefined }>, context: z.RefinementCtx): void {
+  dig_share_by_paths?: readonly number[] | undefined; start_typical_share?: unknown; dig_typical_share?: unknown;
+  dig_typical_share_by_paths?: readonly unknown[] | undefined }>, context: z.RefinementCtx): void {
   if (answer.new_starts !== undefined && (answer.room !== "FULL" || !PERSON_SCOPES.has(answer.scope ?? ""))) {
     context.addIssue({ code: "custom", message: "new starts wait only for the reset of a full person window" });
   }
@@ -526,6 +530,14 @@ function roomMoneyIssues(answer: Readonly<{ room: string; scope: string | null; 
   if (answer.dig_share_by_paths !== undefined && answer.dig_share_percent === undefined) {
     context.addIssue({ code: "custom", message: "the share per path count comes with a dig's read and its share" });
   }
+  // The typical share is a new question's or a dig's, as the read's own share is: never both, never a new question's beside a
+  // dig's share, never a dig's beside a new question's share or start step.
+  const startTypical = answer.start_typical_share !== undefined;
+  const digTypical = answer.dig_typical_share !== undefined || answer.dig_typical_share_by_paths !== undefined;
+  if ((startTypical && (digTypical || answer.dig_share_percent !== undefined))
+    || (digTypical && (answer.start_share_percent !== undefined || answer.start_step !== undefined))) {
+    context.addIssue({ code: "custom", message: "a typical share is a new question's or a dig's, as the read's own share is" });
+  }
 }
 
 /**
@@ -534,6 +546,8 @@ function roomMoneyIssues(answer: Readonly<{ room: string; scope: string | null; 
  * whole percent (Task 38's rule), so a combine that takes one path away always shows.
  */
 const DigShareByPathsSchema = z.array(z.number().int().min(0).max(100)).min(1).max(7);
+/** The typical share (TypicalShareSchema, ./web.ts) for each number of paths, entry i - 1 for i paths (1 to 7). */
+const TypicalShareByPathsSchema = z.array(TypicalShareSchema).min(1).max(7);
 
 /**
  * V4 start step, Task 14 (spec 2026-11-03 §2.6): How wide's choices (1 to 3 path counts, whole numbers 1 to 7, rising)
@@ -556,10 +570,15 @@ export const StartStepWidthsSchema = z.object({
 export const StartStepRoomSchema = z.object({
   lists: z.enum(["ON", "OFF"]),
   widths: StartStepWidthsSchema,
-  share_by_paths: z.array(z.number().int().min(0).max(100)).optional()
+  share_by_paths: z.array(z.number().int().min(0).max(100)).optional(),
+  // The typical share of a debate of 1, 2, … paths (TypicalShareSchema), one entry per path count up to the widest.
+  typical_share_by_paths: TypicalShareByPathsSchema.optional()
 }).strict().superRefine((room, context) => {
   if (room.share_by_paths !== undefined && room.share_by_paths.length !== Math.max(...room.widths.options)) {
     context.addIssue({ code: "custom", path: ["share_by_paths"], message: "one share per path count, up to the widest" });
+  }
+  if (room.typical_share_by_paths !== undefined && room.typical_share_by_paths.length !== Math.max(...room.widths.options)) {
+    context.addIssue({ code: "custom", path: ["typical_share_by_paths"], message: "one typical share per path count, up to the widest" });
   }
 });
 export type StartStepRoom = z.infer<typeof StartStepRoomSchema>;
@@ -598,7 +617,12 @@ const CustomerAskRoomResponseSchema = z.object({
   // V4 start step, Task 14: the step before Start, present only when its switch is on for the read's plan.
   start_step: StartStepRoomSchema.optional(),
   // V4 start step, Task 79b: a path debate's dig's share for each number of paths (DigShareByPathsSchema), beside its own share.
-  dig_share_by_paths: DigShareByPathsSchema.optional()
+  dig_share_by_paths: DigShareByPathsSchema.optional(),
+  // The typical share (TypicalShareSchema, ./web.ts) of a new question's own class or of a dig's, beside the read's own share.
+  start_typical_share: TypicalShareSchema.optional(),
+  dig_typical_share: TypicalShareSchema.optional(),
+  // A path debate's dig's typical share for each number of paths, beside `dig_share_by_paths`.
+  dig_typical_share_by_paths: TypicalShareByPathsSchema.optional()
 }).strict().superRefine((answer, context) => {
   roomReserveIssues(answer, context);
   roomMoneyIssues(answer, context);
@@ -708,8 +732,9 @@ export type BillingPlansQuery = z.infer<typeof BillingPlansQuerySchema>;
 
 /**
  * Where the list's prices are for, and whether they could be priced there. PRICED: `tax` and every `total_price` are
- * that place's. COUNTRY_NEEDED: no country is known (no country chosen, and the connection's is unknown or a Tor
- * exit). POSTAL_CODE_NEEDED / POSTAL_CODE_INVALID: a US or Canadian price needs a postal code that fits the country.
+ * that place's. With no country chosen, no account country and no known connection country (unknown or a Tor exit), a
+ * server with a default country prices that one; COUNTRY_NEEDED: no country is known and the server has no default.
+ * POSTAL_CODE_NEEDED / POSTAL_CODE_INVALID: a US or Canadian price needs a postal code that fits the country.
  * TAX_UNAVAILABLE: the tax service has not answered for that place. Only PRICED shows a price.
  */
 export const BillingPlansPlaceSchema = z.object({
@@ -1068,10 +1093,16 @@ export const RunProjectionSchema = z.object({
   // V4 start step, Task 57m (owner 8 Nov: "We should stop after 2 continues that fail"), last: true when this FAILED debate would be
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
-  keeps_failing: z.literal(true).optional()
+  keeps_failing: z.literal(true).optional(),
+  // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
+  // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
+  quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional()
 }).strict().superRefine((run, context) => {
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
+  }
+  if (run.quota_share_basis_points !== undefined && run.state !== "SETTLED") {
+    context.addIssue({ code: "custom", path: ["quota_share_basis_points"], message: "only a finished debate says its share of the month" });
   }
   if (run.quota_used !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["quota_used"], message: "only a failed debate says whether any quota was used" });
@@ -1226,7 +1257,13 @@ export const StepUpAuthorizationRequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["LINK_PROVIDER", "UNLINK_PROVIDER"]), target_provider: z.enum(["google", "apple", "facebook", "x"]) }).strict(),
   z.object({ action: z.literal("CHANGE_EMAIL") }).strict(),
   z.object({ action: z.enum(["READ_PHONE_PROFILE", "CHANGE_PHONE_PROFILE", "CHANGE_RECOVERY_EMAIL", "ADD_PASSKEY", "ADD_TOTP", "REGENERATE_RECOVERY_CODES", "EXPORT_DATA"]) }).strict(),
-  z.object({ action: z.literal("WITHDRAW_SUBSCRIPTION") }).strict()
+  z.object({ action: z.literal("WITHDRAW_SUBSCRIPTION") }).strict(),
+  // Switching emailed sign-in codes back on: a passkey, or password and authenticator code (POST /v1/auth/passkeys/step-up/*
+  // or POST /v1/auth/step-up). A provider confirmation is refused for it.
+  z.object({ action: z.literal("ENABLE_EMAIL_CODES") }).strict(),
+  // "It was me" for one new passkey (POST /v1/account/new-passkeys/trust): a trusted passkey, or password and authenticator
+  // code. A provider confirmation is refused for it, and so is the new passkey itself.
+  z.object({ action: z.literal("TRUST_PASSKEY"), target_factor_id: z.uuid() }).strict()
 ]);
 export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
   z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.literal("REMOVE_AUTH_METHOD"), target_factor_id:z.uuid(), expires_at:z.iso.datetime() }).strict(),
@@ -1251,7 +1288,13 @@ export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     action: z.literal("WITHDRAW_SUBSCRIPTION"),
     expires_at: z.iso.datetime()
-  }).strict()
+  }).strict(),
+  z.object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    action: z.literal("ENABLE_EMAIL_CODES"),
+    expires_at: z.iso.datetime()
+  }).strict(),
+  z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.literal("TRUST_PASSKEY"), target_factor_id:z.uuid(), expires_at:z.iso.datetime() }).strict()
 ]);
 // Design note 2026-10-09 item 3: a used recovery code is never refilled; the strict shape refuses a replacement code.
 export const StepUpResponseSchema = z.object({
@@ -1261,6 +1304,7 @@ export const StepUpResponseSchema = z.object({
 }).strict();
 
 export type StepUpAuthorizationRequest = z.infer<typeof StepUpAuthorizationRequestSchema>;
+export type StepUpGrantResponse = z.infer<typeof StepUpGrantResponseSchema>;
 export type StepUpResponse = z.infer<typeof StepUpResponseSchema>;
 export const DATA_EXPORT_LOCALES = [
   "ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it",
@@ -1291,7 +1335,48 @@ export type SocialStepUpStatusResponse = z.infer<typeof SocialStepUpStatusRespon
 export type CompleteSocialStepUpRequest = z.infer<typeof CompleteSocialStepUpRequestSchema>;
 export const BeginPasskeyStepUpRequestSchema = z.object({ authorization:StepUpAuthorizationRequestSchema }).strict();
 export const CompletePasskeyStepUpRequestSchema = z.object({ challenge_handle:z.string().regex(/^[A-Za-z0-9_-]{43}$/),credential:ConsumerAuthenticationCredentialSchema }).strict();
-export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider"])).max(3),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4) }).strict();
+/**
+ * GET /v1/account/auth-methods. `synced` says where a passkey lives: true when it is kept in a password manager that
+ * copies it to the person's other devices (the authenticator reported it backed up), false when it lives on this one
+ * device only, and null for an authenticator app. Optional so an answer from a server that does not send it still parses.
+ */
+/**
+ * Whether the account may sign in with an emailed code: "on", "off" (switched off in Settings), or "not_offered" (no
+ * password, no verified sign-in address, or an account that is or was staff). Switching off needs only the session;
+ * switching on needs a fresh ENABLE_EMAIL_CODES confirmation.
+ */
+export const EmailCodesStateSchema = z.enum(["on", "off", "not_offered"]);
+export type EmailCodesState = z.infer<typeof EmailCodesStateSchema>;
+/**
+ * A new passkey (database step 0201): one added through the window after a sign-in (POST /v1/auth/passkeys/after-sign-in)
+ * by a session whose sign-in was weak (an emailed code, or a passkey that was itself still new). It signs in and confirms
+ * the everyday actions at once, and everything else only once it is NEW_PASSKEY_WAIT_SECONDS old, unless someone says "It
+ * was me" sooner. A passkey added any other way is trusted at once.
+ */
+export const NEW_PASSKEY_WAIT_SECONDS = 604800 as const;
+/** How long after a strong sign-in (not a later confirmation) its session may say "It was me" with no further check. */
+export const NEW_PASSKEY_VOUCH_WINDOW_SECONDS = 600 as const;
+/**
+ * The everyday actions: the only ones a new passkey or an emailed code confirms. Every other action is serious and needs a
+ * trusted passkey, password and authenticator code, or (where it is offered) a provider confirmation.
+ */
+export const EVERYDAY_CONFIRMATION_ACTIONS = Object.freeze(["PUBLISH", "DELETE_PRIVATE_DEBATE", "EXPORT_DATA"] as const);
+/**
+ * What this session may do about a new passkey (0201): "now" with no further check, "after_confirmation" with a fresh
+ * TRUST_PASSKEY grant (for "It was me") or REMOVE_AUTH_METHOD grant (for "Remove it"), or "not_available" from here.
+ */
+export const NewPasskeyActionSchema = z.enum(["now", "after_confirmation", "not_available"]);
+export type NewPasskeyAction = z.infer<typeof NewPasskeyActionSchema>;
+export const NewPasskeyActionsSchema = z.object({ trust: NewPasskeyActionSchema, remove: NewPasskeyActionSchema }).strict();
+export type NewPasskeyActions = z.infer<typeof NewPasskeyActionsSchema>;
+/**
+ * `email_codes` (0200): optional, so an answer from a server that does not send it still parses. 0201, each optional too:
+ * a passkey's `trusted_from` is when it starts confirming serious actions while it is new, and null once trusted (always
+ * null for an authenticator app); `email_code` among `available_step_up_methods` while emailed codes are on, for the
+ * EVERYDAY_CONFIRMATION_ACTIONS only (POST /v1/auth/step-up/email-code/*); `new_passkey_actions`, what this session may do
+ * about a new passkey.
+ */
+export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional(),trusted_from:z.iso.datetime().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider","email_code"])).max(4),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4),email_codes:EmailCodesStateSchema.optional(),new_passkey_actions:NewPasskeyActionsSchema.optional() }).strict();
 export type AuthMethodsResponse = z.infer<typeof AuthMethodsResponseSchema>;
 export const RemoveAuthMethodRequestSchema = z.object({factor_id:z.uuid(),step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
 export const RegenerateRecoveryCodesRequestSchema = z.object({step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
@@ -1301,7 +1386,80 @@ export const MfaRecoveryPendingResponseSchema = z.object({pending:z.object({not_
 export type MfaRecoveryPendingResponse = z.infer<typeof MfaRecoveryPendingResponseSchema>;
 export const MfaRecoveryPendingCancelRequestSchema = z.object({}).strict();
 export const MfaRecoveryPendingCancelledSchema = z.object({status:z.literal("cancelled")}).strict();
-export const consumerSecurityContractSchemas=Object.freeze({StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
+/**
+ * How long after a completed sign-in the session may add a passkey on this device without a second check: the
+ * database's own window (migrations/0199_passkey_after_sign_in.sql), measured from the session's last full sign-in
+ * proof (`last_mfa_at` of GET /v1/auth/sessions). A page offers "Add a passkey on this device" only inside it.
+ */
+export const PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS = 600 as const;
+/**
+ * POST /v1/auth/passkeys/after-sign-in: an empty body. The answer is a StepUpResponse whose `step_up_grant` is a
+ * single-use ADD_PASSKEY grant for `beginPasskeyEnrollment({ step_up_grant })`; `csrf_token` is the one the request
+ * carried, since the session is not rotated. Every refusal, the window having passed included, is AUTH_CREDENTIALS_INVALID.
+ */
+export const PasskeyAfterSignInRequestSchema = z.object({}).strict();
+/** POST /v1/account/email-codes/off: an empty body; the signed-in session and its CSRF token are enough. Any code not yet used stops working. */
+export const EmailCodesOffRequestSchema = z.object({}).strict();
+/** POST /v1/account/email-codes/on: the single-use ENABLE_EMAIL_CODES grant of a fresh passkey, or password and authenticator code, confirmation. */
+export const EmailCodesOnRequestSchema = z.object({ step_up_grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
+/** The answer of both: the state after. */
+export const EmailCodesResponseSchema = z.object({ email_codes: EmailCodesStateSchema }).strict();
+export type EmailCodesResponse = z.infer<typeof EmailCodesResponseSchema>;
+/**
+ * GET /v1/account/new-passkeys, light enough for every page: the account's new passkeys that this session did not add (a
+ * notice "a new passkey was added" with "It was me" and "Remove it"), and what this session may do about them. `actions`
+ * reads the account's own rows; GET /v1/account/auth-methods answers the same with the deployment's password and provider
+ * rules applied.
+ */
+export const NewPasskeysResponseSchema = z.object({
+  passkeys: z.array(z.object({ factor_id: z.uuid(), label: z.string().nullable(), created_at: z.iso.datetime(), trusted_from: z.iso.datetime(), synced: z.boolean() }).strict()).max(64),
+  actions: NewPasskeyActionsSchema
+}).strict();
+export type NewPasskeysResponse = z.infer<typeof NewPasskeysResponseSchema>;
+/**
+ * POST /v1/account/new-passkeys/trust ("It was me") and …/remove ("Remove it"): one new passkey, and a step_up_grant when
+ * `new_passkey_actions` says "after_confirmation" (TRUST_PASSKEY for trust, REMOVE_AUTH_METHOD for remove, both for this
+ * factor). 204 when done. Refusals: 401 AUTH_CREDENTIALS_INVALID (not a new passkey of the account, no grant where one is
+ * needed, a weak session), 409 MFA_ENROLLMENT_STATE_INVALID (removing it would leave the account no way in).
+ */
+export const NewPasskeyDecisionRequestSchema = z.object({ factor_id: z.uuid(), step_up_grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() }).strict();
+export type NewPasskeyDecisionRequest = z.infer<typeof NewPasskeyDecisionRequestSchema>;
+/**
+ * 409 on a passkey confirmation (POST /v1/auth/passkeys/step-up/options or …/complete, POST
+ * /v1/account/social/step-up/complete) for a serious action: the passkey is new and confirms it only from `trusted_from`
+ * (at …/options: every passkey of the account is new, and `trusted_from` is the soonest). A wrong passkey is still 401
+ * AUTH_CREDENTIALS_INVALID.
+ */
+export const PASSKEY_NOT_YET_TRUSTED = "PASSKEY_NOT_YET_TRUSTED" as const;
+export const PasskeyNotYetTrustedSchema = z.object({ error: z.literal(PASSKEY_NOT_YET_TRUSTED), message: z.literal(PASSKEY_NOT_YET_TRUSTED), trusted_from: z.iso.datetime() }).strict();
+export type PasskeyNotYetTrusted = z.infer<typeof PasskeyNotYetTrustedSchema>;
+/** What an emailed confirmation code may confirm: the everyday actions, with the same target their grants carry. */
+export const EmailConfirmAuthorizationSchema = z.discriminatedUnion("action", [
+  z.object({ action: RunTargetedGrantActionSchema, target_run_id: z.uuid() }).strict(),
+  z.object({ action: z.literal("EXPORT_DATA") }).strict()
+]);
+export type EmailConfirmAuthorization = z.infer<typeof EmailConfirmAuthorizationSchema>;
+/**
+ * POST /v1/auth/step-up/email-code/send: a signed-in session asks for a code to the account's sign-in address to confirm one
+ * everyday action. Offered only while `email_code` is among `available_step_up_methods`. A new code ends the session's code
+ * before. Refusals: 401 AUTH_CREDENTIALS_INVALID (codes off or not offered, an action that is not everyday), 429
+ * MFA_RATE_LIMITED (60 seconds between codes, EMAIL_SIGN_IN_CODES_PER_DAY codes per account in 24 hours).
+ */
+export const EmailConfirmCodeSendRequestSchema = z.object({ authorization: EmailConfirmAuthorizationSchema }).strict();
+export type EmailConfirmCodeSendRequest = z.infer<typeof EmailConfirmCodeSendRequestSchema>;
+/** `expires_at`: when the code ends. `resend_after`: from when another may be asked for, or null when the day's are spent. */
+export const EmailConfirmCodeSentResponseSchema = z.object({
+  status: z.literal("code_sent"), expires_at: z.iso.datetime(), resend_after: z.iso.datetime().nullable()
+}).strict();
+export type EmailConfirmCodeSentResponse = z.infer<typeof EmailConfirmCodeSentResponseSchema>;
+/**
+ * POST /v1/auth/step-up/email-code/complete: the six digits. Answered as POST /v1/auth/passkeys/after-sign-in is: a
+ * StepUpResponse whose grant is for the action the code was asked for; `csrf_token` is the one the request carried, since
+ * the session is not rotated. A wrong code is 401 AUTH_CREDENTIALS_INVALID; 429 MFA_RATE_LIMITED once its 5 tries are used.
+ */
+export const EmailConfirmCodeCompleteRequestSchema = z.object({ code: z.string().regex(/^\d{6}$/u) }).strict();
+export type EmailConfirmCodeCompleteRequest = z.infer<typeof EmailConfirmCodeCompleteRequestSchema>;
+export const consumerSecurityContractSchemas=Object.freeze({NewPasskeysResponseSchema,NewPasskeyDecisionRequestSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSendRequestSchema,EmailConfirmCodeSentResponseSchema,EmailConfirmCodeCompleteRequestSchema,EmailCodesOffRequestSchema,EmailCodesOnRequestSchema,EmailCodesResponseSchema,PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
 
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
@@ -1465,7 +1623,11 @@ export const PublicDebateSummarySchema = z.object({
   floor_verdict: VerdictStateSchema.optional(),
   // Upvotes (spec 2026-11-26): how many accounts upvote this debate now. A number only, never who.
   // Optional: an API from before the upvotes sends none (additive only), and the row then shows no vote box.
-  vote_count: z.number().int().nonnegative().optional()
+  vote_count: z.number().int().nonnegative().optional(),
+  // The row's "how sure" mix (design frame LibraryPublic; owner, 30 Nov 2026): how many published points carry each trust word
+  // and how many were not checked, counted by the page's own rule (web.ts publicTrustCounts), so the row and its page agree.
+  // Counts only, never a point, a score or a model. Absent for a debate published without its tree, and from an earlier API.
+  trust_counts: PublicTrustCountsSchema.optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
@@ -1830,7 +1992,14 @@ export const PublicDebateSchema = z.object({
   // V4 start step, Task 75d (owner's second-round answers): the reading level the debate was asked at, copied at publish time from
   // the run (as `language` is), so the public page shows it at that level and a dig made there is kept at it. Last and optional:
   // every snapshot published before it parses, and a page reads one without it as Plain words.
-  reading_level: ReadingLevelSchema.optional()
+  reading_level: ReadingLevelSchema.optional(),
+  // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
+  // published before it parses, and a page shows no calls line for one without it.
+  calls: PublicRunCallsSchema.optional(),
+  // Upvotes on the page itself (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): how many accounts
+  // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
+  // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
+  vote_count: z.number().int().nonnegative().optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2097,6 +2266,14 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/onboarding/complete",
     "POST /v1/auth/passkeys/step-up/options",
     "POST /v1/auth/passkeys/step-up/complete",
+    "POST /v1/auth/passkeys/after-sign-in",
+    "POST /v1/account/email-codes/off",
+    "POST /v1/account/email-codes/on",
+    "GET /v1/account/new-passkeys",
+    "POST /v1/account/new-passkeys/trust",
+    "POST /v1/account/new-passkeys/remove",
+    "POST /v1/auth/step-up/email-code/send",
+    "POST /v1/auth/step-up/email-code/complete",
     "GET /v1/account/auth-methods",
     "POST /v1/account/auth-methods/remove",
     "POST /v1/account/recovery-codes/regenerate",
@@ -2112,6 +2289,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/passkeys/login/options",
     "POST /v1/auth/passkeys/login/complete",
     "POST /v1/auth/login",
+    "POST /v1/auth/login/email-code/send",
+    "POST /v1/auth/login/email-code/complete",
     "POST /v1/auth/logout",
     "GET /v1/auth/sessions",
     "DELETE /v1/auth/sessions/{id}",
@@ -2209,6 +2388,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/last-visit",
     "GET /v1/runs/{id}/dig-links",
     "POST /v1/runs/{id}/dig-links",
+    // How many AI calls the debate's paths made, and what for (./run-calls.ts).
+    "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
@@ -2252,7 +2433,7 @@ export const contractInventory = Object.freeze({
     LegalStatusResponseSchema, LegalAcceptRequestSchema, GeoAvailabilityResponseSchema, PublicAiProvidersResponseSchema,
     SensitiveDataConsentRequestSchema, SensitiveDataConsentStatusSchema,
     RunTargetedGrantActionSchema,
-    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
+    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, NewPasskeysResponseSchema, NewPasskeyDecisionRequestSchema, PasskeyNotYetTrustedSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, EmailConfirmCodeCompleteRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
     DataExportRequestSchema, DataExportStatusSchema, DataExportDownloadRequestSchema,
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
@@ -2272,6 +2453,7 @@ export const contractInventory = Object.freeze({
     AnswerStorySchema, AnswerDisclosureSchema, DebateMapViewSchema, BillingPlansResponseSchema,
     ReadingLevelStateSchema, ReadingLevelSaveRequestSchema, LastVisitSchema, LastVisitRecordRequestSchema, LastVisitRecordedSchema,
     DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema,
+    RunCallsSchema, PublicRunCallsSchema,
     // Plan 2026-10-30 W1-6: the web, dig-suggestion and investigation shapes (./web.ts); no route yet.
     WebSourceSchema, WebOtherPageSchema, WebPathSchema, AnswerWebSchema, DigSuggestionSchema, AskParentSchema,
     DebateInvestigationSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, InvestigationCloseRequestSchema,

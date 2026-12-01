@@ -53,7 +53,7 @@ const alerts = (events: readonly OutboundMailGateEvent[]) => events.flatMap((eve
 describe("the outbound mail gate", () => {
   it("classes every purpose: the reserve covers resets, recovery, security notices, billing and alerts to staff", () => {
     const security: MailPurpose[] = ["billing", "email-change-notice", "account-erasure-notice", "consumer-recovery", "consumer-security-notice", "password-reset", "email-recovery", "owner-notice", "team-notice", "moderation-notice"];
-    const standard: MailPurpose[] = ["verification", "recovery-email-confirmation", "email-change-confirmation", "email-change-unavailable", "data-export"];
+    const standard: MailPurpose[] = ["verification", "recovery-email-confirmation", "email-change-confirmation", "email-change-unavailable", "data-export", "report-mail"];
     for (const purpose of security) expect(mailPurposeClass(purpose)).toBe("security");
     for (const purpose of standard) expect(mailPurposeClass(purpose)).toBe("standard");
     expect(mailPurposeClass("owner-limit-alert")).toBe("unmetered");

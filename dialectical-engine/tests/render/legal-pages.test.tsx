@@ -393,8 +393,8 @@ describe("the terms versions page lists only versions that exist", () => {
   const minor = (version: string): number => Number(version.split(".")[1]);
 
   // Version 1.0 is the first published text: the pre-launch drafts were never offered to the public and are not kept.
-  // Version 1.1 replaced it, and version 1.2 replaced 1.1, so the page lists 1.2, in force, and 1.1 and 1.0, each
-  // linked to its archived text.
+  // Version 1.1 replaced it, version 1.2 replaced 1.1, version 1.3 replaced 1.2 and version 1.4 replaced 1.3, so the
+  // page lists 1.4, in force, and 1.3, 1.2, 1.1 and 1.0, each linked to its archived text.
   it("names the current version, linked to its text, and the version it replaced, linked to its archived text", () => {
     expect(TERMS_OF_SERVICE.eyebrow).toContain(`v${TERMS_VERSIONS[0]?.version}`);
     const view = render(<LegalVersionsBody legalCatalog={legalEnglish} />);
@@ -403,9 +403,9 @@ describe("the terms versions page lists only versions that exist", () => {
     expect(rows).toHaveLength(TERMS_VERSIONS.length);
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("/terms");
     expect(rows[0]?.querySelector(".tag.tell")?.textContent).toBe(legalEnglish["legal.versions.current"]);
-    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.2", "1.1", "1.0"]);
+    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.4", "1.3", "1.2", "1.1", "1.0"]);
     // Each earlier version's row links to its archived English text.
-    for (const [index, version] of [[1, "1.1"], [2, "1.0"]] as const) {
+    for (const [index, version] of [[1, "1.3"], [2, "1.2"], [3, "1.1"], [4, "1.0"]] as const) {
       const older = rows[index]?.querySelector("a")?.getAttribute("href") ?? "";
       expect(rows[index]?.querySelector(".tag.tell")).toBeNull();
       expect(rows[index]?.textContent).toContain(legalEnglish["legal.archive.meta"]);
@@ -472,8 +472,8 @@ describe("the cookie policy describes the cookies the product really sets", () =
     // one the code runs. The stored value carries no person id (conversation.ts), so the row names the two events in
     // this tab that clear it: a sign-in (LoginFlow, once completeLogin succeeds) and a sign-out (SessionControls).
     expect(english["legal.cookies.supportConversation.purpose"]).toMatch(/erased when someone signs in or signs out in this tab/);
-    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/function finish\(result: AuthenticationResponse\) \{[\s\S]*?clearStoredSupportConversation\(\);/);
-    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/await client\.completeLogin\(continuation\.challenge_token, value\.trim\(\)\);[\s\S]*?finish\(result\);/);
+    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/function finish\(result: AuthenticationResponse, proof: SignInProof\) \{[\s\S]*?clearStoredSupportConversation\(\);/);
+    expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/await client\.completeLogin\(continuation\.challenge_token, value\.trim\(\)\);[\s\S]*?finish\(result, \{ kind: 'code'/);
     // REV-S01 p2 SD-N2: a completeLogin that throws after the server set the cookie is a sign-in too; only a 4xx refusal
     // keeps the transcript (behaviour: auth-flow-integration.test.tsx, "erases the help transcript whenever …").
     expect(source("apps/ui/components/LoginFlow.tsx")).toMatch(/const credentialRefused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;\s*if \(!credentialRefused\) clearStoredSupportConversation\(\);/);
@@ -595,11 +595,13 @@ describe("the model providers page lists the companies the API's targets reach (
   });
 
   it("renders one register entry per provider, the support chat's model last", () => {
-    // No answer from the API: every reviewed company (Anthropic, DeepInfra, Amazon and NanoGPT), not the hosted cloud rows. No
-    // row for a partner of DeepInfra: no model DeepInfra forwards to one is seated (tests/unit/partner-served-line-up.test.ts).
+    // No answer from the API: every reviewed company that serves one of the site's models to us (Anthropic, DeepInfra and
+    // NanoGPT), not the hosted cloud rows. Amazon is left out: it refuses OpenAI's models for our account, so no text goes
+    // to it (COMPANIES_NOT_SERVING_US in pages.ts). No row for a partner of DeepInfra: no model DeepInfra forwards to one
+    // is seated (tests/unit/partner-served-line-up.test.ts).
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
     const headings = texts(view.querySelectorAll(".lg-prov h2"));
-    expect(headings).toEqual(["Anthropic", "DeepInfra", "Amazon (OpenAI models)", "NanoGPT (OpenAI models)", "Perplexity", "Support chat model"]);
+    expect(headings).toEqual(["Anthropic", "DeepInfra", "NanoGPT (OpenAI models)", "Perplexity", "Support chat model"]);
     expect(PROVIDER_REGISTER.at(-1)?.key).toBe("support");
   });
 
@@ -615,7 +617,7 @@ describe("the model providers page lists the companies the API's targets reach (
     expect(cells).toEqual({
       "Company": "Anthropic Ireland, Limited",
       "Home country": "Ireland",
-      "What it receives, and why": "What you type in the support chat — to answer you",
+      "What it receives, and why": "What you type in the support chat: to answer you",
       "Where it processes": legalEnglish["legal.providers.locationAnthropic"],
       "How long it keeps data": legalEnglish["legal.providers.retentionAnthropic"],
       "Zero data retention": "No",
@@ -656,23 +658,25 @@ describe("the model providers page lists the companies the API's targets reach (
     }
   });
 
-  // Privacy 3.12 (V4 start step): two jobs before a debate starts join the eight.
-  it("names the eleven jobs a provider can be given, and brackets every job nobody has confirmed", () => {
+  // Privacy 3.12 (V4 start step): two jobs before a debate starts join the eight. Privacy 1.6: reading the web pages a
+  // search found makes twelve.
+  it("names the twelve jobs a provider can be given, and brackets every job nobody has confirmed", () => {
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={WITH_UNCHECKED} />);
     const jobs = new Set(texts(view.querySelectorAll(".lg-prov td li")));
     expect([...jobs].sort()).toEqual(
       [
-        "Debate text — to write the arguments",
-        "Debate text — to judge and check the arguments",
-        "The finished debate — to write the verdict story",
-        "Search questions the models write from the debate — to find evidence on the web",
-        "The synthesis of a finished debate — to check it for four categories",
-        "A debate's public text before it goes public, and what is added to a public debate — to check it against our rule on content",
-        "A question before a debate starts — to check whether the debate may start",
+        "Debate text: to write the arguments",
+        "Debate text: to judge and check the arguments",
+        "The finished debate: to write the verdict story",
+        "Search questions the models write from the debate: to find evidence on the web",
+        "The text of the web pages a search found, with the question and the answer being examined: to read them for evidence",
+        "The synthesis of a finished debate: to check it for four categories",
+        "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content",
+        "A question before a debate starts: to check whether the debate may start",
         REPORT_CHECK_LINE,
         "Before a debate starts: suggesting clarifying questions",
         "Before a debate starts: suggesting what to look into",
-        "What you type in the support chat — to answer you"
+        "What you type in the support chat: to answer you"
       ].sort()
     );
     WITH_UNCHECKED.forEach((entry, index) => {
@@ -774,7 +778,7 @@ describe("the US consumer health data page", () => {
 describe("the footers (15a full, 15b one line)", () => {
   // The redesign (build/app/kit.js footLine, fullFoot): both footers reach the seven legal pages through one "Legal" link to
   // /legal, the first of them, whose own menu lists all seven ("lists the seven pages" above).
-  it("the one-line footer carries the legal pages' link, cookie preferences, the report link and ANPC's SAL badge", () => {
+  it("the one-line footer carries the Contact and legal pages' links, cookie preferences, the report link and ANPC's SAL badge", () => {
     const requests: Array<HTMLElement | null> = [];
     const unsubscribe = subscribeToPreferenceRequests((opener) => requests.push(opener));
     try {
@@ -783,7 +787,7 @@ describe("the footers (15a full, 15b one line)", () => {
       expect(footer).not.toBeNull();
       const links = [...(footer?.querySelectorAll("a") ?? [])];
       expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
-        .toEqual([LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
+        .toEqual(["/contact", LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
       expect(LEGAL_PAGES[0]!.href).toBe("/legal");
       // While the site is in Beta: one "Report a problem" link, before cookie preferences.
       expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
@@ -794,50 +798,57 @@ describe("the footers (15a full, 15b one line)", () => {
       expect(requests).toEqual([button]);
       expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
       expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe(chromeEnglish["chrome.legalPages"]);
+      expect(footer?.querySelector("a[href='/contact']")?.textContent).toBe(chromeEnglish["chrome.footer.contact"]);
     } finally {
       unsubscribe();
     }
   });
 
-  it("the full footer adds the company block and product links, and no language or theme switch", () => {
+  it("the full footer holds its product links, with no wordmark, no closing line and no language or theme switch", () => {
     sessionStorage.setItem("debateai.support.offered.v1", "true");
     const view = render(<SiteFooter variant="full" />);
     const footer = view.querySelector("footer.siteFooterFull");
-    expect(footer?.textContent).toContain("privacy@dezbatere.ro");
-    expect(footer?.querySelector("a[href='mailto:privacy@dezbatere.ro']")).not.toBeNull();
     const hrefs = [...(footer?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));
-    expect(hrefs).toEqual(expect.arrayContaining(["/", "/help", "/legal"]));
-    // The design's PRODUCT column (kit.fullFoot): Help, Pricing (while billing is on), Report a problem; no Settings.
+    expect(hrefs).toEqual(expect.arrayContaining(["/help", "/contact", "/legal"]));
+    // Owner, 29 Nov 2026: the wordmark left the footer (the top bar carries the name); its home link went with it.
+    expect(hrefs).not.toContain("/");
+    expect(footer?.querySelector(".fWord")).toBeNull();
+    expect(footer?.textContent).not.toContain("Dialectical Engine");
+    // The design's PRODUCT column (kit.fullFoot): Help, Contact, Pricing (while billing is on), Report a problem; no Settings.
     expect(hrefs).not.toContain("/settings");
     const product = [...(footer?.querySelector(".fNav > .fList")?.children ?? [])].map((item) => item.textContent);
-    expect(product).toEqual([chromeEnglish["chrome.help"], chromeEnglish["chrome.beta.report"]]);
+    expect(product).toEqual([chromeEnglish["chrome.help"], chromeEnglish["chrome.footer.contact"], chromeEnglish["chrome.beta.report"]]);
+    // Owner, 29 Nov 2026: the landing page's closing line left the footer too, and its catalogue line with it.
+    expect(footer?.querySelector(".fBrand, .fSay")).toBeNull();
+    expect(footer?.textContent).not.toContain("Good questions deserve more than one answer.");
+    expect(chromeEnglish).not.toHaveProperty(["chrome.footer.say"]);
     // Owner, 28 Nov 2026: the language and the theme are the sticky top bar's at every width; no footer holds them.
     expect(footer?.querySelector(".languageSwitcher")).toBeNull();
     expect(footer?.querySelector("[data-mode-toggle]")).toBeNull();
   });
 
-  it("the full footer's company block states the seller's facts from COMPANY, as /legal does, and no other town", () => {
+  // Owner, 29 Nov 2026: the company's facts left the footer for /contact (contact-page.test.tsx), which both footers list.
+  it("the full footer holds no company block: the seller's facts are on /contact, and no other town", () => {
     const view = render(<SiteFooter variant="full" />);
-    const company = view.querySelector("footer.siteFooterFull address.fCo");
-    const text = company?.textContent ?? "";
-    expect(text).toContain(COMPANY.legalName);
-    expect(text).toContain(`Registered office: ${COMPANY.registeredOffice}`);
-    // The design's pair of codes: two parts of the catalogue's one line, side by side (kit.fullFoot .fPair).
-    expect(texts(company?.querySelector(".fPair")?.children ?? [])).toEqual([`CUI ${COMPANY.cui}`, `Trade Register no. ${COMPANY.tradeRegisterNo}`]);
-    expect(COMPANY.cui).toBe("45935221");
-    expect(COMPANY.tradeRegisterNo).toBe("J2022000426271");
-    expect(company?.querySelector('a[href="tel:+40748793490"]')?.textContent).toBe(COMPANY.phone);
-    expect(company?.querySelector('a[href="mailto:support@dezbatere.ro"]')?.textContent).toBe(COMPANY.emails.general);
-    expect(company?.querySelector('a[href="mailto:privacy@dezbatere.ro"]')?.textContent).toBe(COMPANY.emails.privacy);
+    const footer = view.querySelector("footer.siteFooterFull");
+    const text = footer?.textContent ?? "";
+    expect(footer?.querySelector("address, .fCo, a[href^='tel:'], a[href^='mailto:privacy']")).toBeNull();
+    for (const fact of [COMPANY.registeredOffice, COMPANY.cui, COMPANY.tradeRegisterNo, COMPANY.phone, COMPANY.emails.privacy]) {
+      expect(text, fact).not.toContain(fact);
+    }
+    // The copyright line still names the seller.
+    expect(text).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
     expect(text).not.toMatch(/Bucharest|București/u);
-    // The town line is gone from every catalogue: nothing draws it any more.
+    // The footer's own lines for the facts are gone from every catalogue, as the town line was before them.
     for (const locale of readdirSync(resolve("apps/ui/messages"))) {
       const chrome = JSON.parse(source(`apps/ui/messages/${locale}/chrome.json`)) as Record<string, string>;
-      expect(chrome["chrome.footer.location"], locale).toBeUndefined();
+      for (const key of ["chrome.footer.location", "chrome.footer.office", "chrome.footer.codes", "chrome.footer.phone", "chrome.footer.email", "chrome.footer.say"]) {
+        expect(chrome[key], `${locale} ${key}`).toBeUndefined();
+      }
     }
   });
 
-  it("on a phone the full footer shows everything: the company's facts, the PRODUCT and LEGAL columns, as 44px targets", () => {
+  it("keeps the footer very small, and on a phone shows everything: the badge, then the PRODUCT and LEGAL links as 44px targets", () => {
     const css = source("apps/ui/app/design/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
     // Every phone block (the design's 759px), each from its opening brace to the matching close.
     const phoneBlocks: string[] = [];
@@ -851,17 +862,20 @@ describe("the footers (15a full, 15b one line)", () => {
     }
     expect(phoneBlocks.length).toBeGreaterThan(0);
     for (const block of phoneBlocks) {
-      // Nothing of the footer's company block or columns is hidden there.
+      // Nothing of the footer's band or links is hidden there.
       for (const rule of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (/display:\s*none/.test(rule[2]!)) expect(rule[1], rule[1]).not.toMatch(/\.(?:foot|fTop|fBrand|fCo|fNav|fList|fTrust|fGroup|footLine|footMeta)\b/);
+        if (/display:\s*none/.test(rule[2]!)) expect(rule[1], rule[1]).not.toMatch(/\.(?:foot|fTop|fNav|fList|fTrust|fGroup|footLine|footMeta)\b/);
       }
     }
     const phone = phoneBlocks.join("\n");
-    // Two columns side by side; each link a 44px target: 11px above and below a 1.5 line of 16px text (46px).
-    expect(phone).toMatch(/\.fNav\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);/);
-    expect(phone).toMatch(/\.fList a,\.fLink\{display:inline-block;padding:11px 0\}/);
-    expect(css).toMatch(/\.foot\{[^}]*line-height:1\.5/);
-    expect(11 * 2 + 16 * 1.5).toBeGreaterThanOrEqual(44);
+    // Owner, 29 Nov 2026, "the footer should be very small": a short band (24px above, 20px below), the links 13px (set on
+    // the list, so the cookie button follows them), the copyright line 12px.
+    expect(css).toMatch(/\n\.foot\{[^}]*padding:24px 0 20px;/);
+    expect(css).toMatch(/\n\.fList\{[^}]*font-size:\.8125rem;line-height:1\.5\}/);
+    expect(css).toMatch(/\n\.footLine\{[^}]*font-size:\.75rem\}/);
+    // A phone stacks the badge over the links; each link stays a 44px target however small its words.
+    expect(phone).toMatch(/\.fTop\{flex-direction:column;/);
+    expect(phone).toMatch(/\.fList a,\.fLink\{display:inline-flex;align-items:center;min-height:44px\}/);
   });
 
   it("names the /legal link for what the page holds, and labels the privacy policy as the GDPR text, in English and Romanian", () => {
@@ -872,8 +886,6 @@ describe("the footers (15a full, 15b one line)", () => {
     expect(ro["chrome.legal.notice"]).toContain("contact");
     expect(chromeEnglish["chrome.legal.privacy"]).toBe("Privacy policy (GDPR)");
     expect(ro["chrome.legal.privacy"]).toBe("Politica de confidențialitate (GDPR)");
-    expect(ro["chrome.footer.office"]).toBe("Sediul social: {office}");
-    expect(ro["chrome.footer.codes"]).toBe("CUI {cui} · Nr. Reg. Com. {register}");
   });
 
   it("the layout renders the one-line footer on every page and CSS hides it under a full footer", () => {

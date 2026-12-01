@@ -11,8 +11,11 @@ import { Fold } from "@/components/ui/live";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
+import { V4RunTotals } from "@/components/v4/V4Totals";
+import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
+import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { isNotFound } from "@/lib/api";
@@ -21,6 +24,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { pathTrustWord } from "@/lib/report/pathTrust";
 import { STORY_POLLING, unreadableStory } from "@/lib/v3/useAnswerStory";
 import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
+import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { firstReportLeftOf, mayBeWaitedFor, reportWaitLineOf, waitingDigQuestionOf } from "@/lib/v4/reportWriting";
 import {
   ownViewLineKey, ownViewOf, versionPathGroups, versionPathWord, type OwnView, type ReportPathGroup, type VersionPath
@@ -615,6 +619,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     }
   }, [digLinks]);
   const digs: readonly ReportDig[] = digLinks.map((link) => ({ link, view: views.get(link.childRunId) }));
+  // The report shows the totals as they stand: read again when it opens, and when a dig it reads changes state (its digs are
+  // read again while the report waits for them), so a dig that settles while the report is open is counted (lib/v4/runCalls.ts).
+  useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: true });
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);
@@ -1258,8 +1265,8 @@ function ReportPath({ path, level, catalog, locale, language, mapHref, debateNot
               {point.trust === null
                 ? <span className="tag line">{t(catalog, "v4.trust.unchecked")}</span>
                 : <Word word={point.trust} catalog={catalog} />}
-              <p className="sm" {...ai}>{point.text}</p>
-              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} />
+              <p className="sm" {...ai}><CitedText text={point.text} targets={pointSourceTargets(`rp-${point.id}`, point.sources)} /></p>
+              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} anchorScope={`rp-${point.id}`} />
             </li>
           ))}
         </ul>
@@ -1379,6 +1386,9 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const [chosen, setChosen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<PressNote | null>(null);
+  // The report by email: the box beside "Write my report", unticked when the page opens; `emailed` once the server kept the wish.
+  const [emailReport, setEmailReport] = useState(false);
+  const [emailed, setEmailed] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
   // report-f16: after a press, focus moves to the status line (once the page has drawn what the press led to).
   const [focusAsked, setFocusAsked] = useState(0);
@@ -1404,8 +1414,10 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const readNow = investigation.state.kind === "READ" ? investigation.state.read : null;
   const firstReportLeft = firstReportLeftOf(readNow);
   const refusedWait = note?.waits === true;
-  const room = useReportRoom((isPublic && firstReportLeft === false) || refusedWait, free);
-  const sure = reportWaitLine({ room, isPublic, firstReportLeft, locale });
+  // The server says so too: the read carries the public page's reports.
+  const publicNow = isPublic || readNow?.public_debate === true;
+  const room = useReportRoom((publicNow && firstReportLeft === false) || refusedWait, free);
+  const sure = reportWaitLine({ room, isPublic: publicNow, firstReportLeft, locale });
   const waitLine = sure === null ? null : t(catalog, sure.key, sure.values);
   // After a refusal the server has said this report is not the debate's first, on a public debate; until the room is read again, the
   // site's plain reset line.
@@ -1428,8 +1440,13 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
     // Review F1: the press is noted as the report is asked for (after any dig in its Undo window), so a version that closed
     // with it says when writing started.
     if (kind === "write") investigation.notePress();
-    const result = kind === "write" ? await writeReport(runId) : await reopenInvestigation(runId);
+    const written = kind === "write" ? await writeReport(runId, undefined, { emailReport }) : null;
+    const result = written ?? await reopenInvestigation(runId);
     if (!alive.current) return;
+    if (written !== null) {
+      setEmailed(written.kind === "WRITING" && written.emailed);
+      setEmailReport(false);
+    }
     if (result.kind === "WAITS_FOR_RESET") {
       // Task 56c: refused before anything started (the room changed since it was read): the note says when the report can start, with
       // no Try again; the room and the versions are read again, so the line names the reset and the button waits from now on.
@@ -1474,8 +1491,19 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   // refused press's note, which says the same); a press shows the line again and sends nothing.
   const waiting = waitLine !== null;
   const lineShown = waiting || refusedWait;
+  // The report by email: a real check box (hidden, with the design's drawn box) before the button, kept focusable and unchanged
+  // while a press is on its way, as the button is. Not shown while the report waits for the reset (nothing can be asked then).
+  const emailBox = (
+    <label className={cx("chk", emailReport && "on", "rp-emailMe rp-noPrint")} data-report-email="">
+      <input type="checkbox" className="sr" checked={emailReport} aria-disabled={busy ? "true" : undefined}
+        onChange={(event) => { if (!busy) setEmailReport(event.target.checked); }} />
+      <span className="chkBox" aria-hidden="true"><I.tick /></span>
+      <span className="sm t2">{t(catalog, "v4.reportStrip.emailMe")}</span>
+    </label>
+  );
   const writeButton = (label: string, size: "lg" | "" = "") => (
     <>
+      {waiting ? null : emailBox}
       <button type="button" className={cx("btn", size, waiting && "off rp-waits")} data-report-write=""
         aria-disabled={waiting || busy ? "true" : undefined} aria-busy={busy ? "true" : undefined}
         aria-describedby={lineShown ? REPORT_WAITS_LINE : undefined}
@@ -1554,13 +1582,16 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const shown = read.versions.find((version) => version.report_version === shownNumber) ?? null;
   // The status line: the shown version's when it is not written, else a newer version being written or failed.
   const statusVersion = shown !== null && !finishedVersion(shown) ? shown : newest !== null && !finishedVersion(newest) ? newest : null;
-  // "Write my report" while the investigation is open (a debate in none too), and again after a version that failed.
-  const canWrite = read.state === "OPEN" || newest?.state === "FAILED";
-  const canKeepDigging = read.state === "CLOSED" && finishedVersion(newest);
+  // "Write my report" while the investigation is open (a debate in none too), and again after a version that failed. A public debate
+  // never closes: under its written report "Update my report" asks for a new one on purpose (the map only leads here once one stands).
+  const publicDebate = read.public_debate === true;
+  const updates = publicDebate && newest !== null && finishedVersion(newest);
+  const canWrite = read.state === "OPEN" || newest?.state === "FAILED" || updates;
+  const canKeepDigging = !publicDebate && read.state === "CLOSED" && finishedVersion(newest);
   // Browser check (4 Nov): a failed newer version's line says "You can write it again", so "Write it again" sits with
   // that line, not under the whole earlier version shown below it.
   const actionsWithFailure = statusVersion?.state === "FAILED";
-  const writeLabel = t(catalog, newest?.state === "FAILED" ? "v4.investigation.writeAgain" : "v4.rail.writeReport");
+  const writeLabel = t(catalog, newest?.state === "FAILED" ? "v4.investigation.writeAgain" : updates ? "v4.rewrite.updateReport" : "v4.rail.writeReport");
 
   if (read.versions.length === 0) {
     // No report yet (what a first visit sees after a first answer): the cover says so, with Write my report.
@@ -1630,7 +1661,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
     <div className="rp-status" ref={statusRef} tabIndex={-1} data-report-status="">
       {statusVersion !== null ? (
         <VersionStatus version={statusVersion} investigation={investigation} runningDig={runningDig} locale={locale} language={language}
-          catalog={catalog} question={finished === null ? question : null}
+          catalog={catalog} question={finished === null ? question : null} emailed={emailed}
           actions={actionsWithFailure ? <>{publicLine}{writeButton(writeLabel)}</> : null} />
       ) : null}
       {noteLine}
@@ -1643,12 +1674,15 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
       <div className="rp-keepT">
         <Tile icon="map" kind="pair" />
         <div className="stack g8">
+          {/* 22-report.js Report: the panel says what digging on does beside its tile, while digging can go on. */}
           {canKeepDigging ? (
             <p className="sm t2">
               {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}
               <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
             </p>
           ) : null}
+          {/* A public debate's "Update my report": one plain line on what the press does. */}
+          {canWrite && updates ? <p className="sm t2" data-report-update-what="">{t(catalog, "v4.report.updateWhat")}</p> : null}
           {canWrite ? publicLine : null}
         </div>
       </div>
@@ -1673,6 +1707,10 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
             question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog}
+            // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
+            totals={finished.report_version === current
+              ? <V4RunTotals runId={runId} ready catalog={catalog} locale={locale} className="rp-totals" />
+              : null}
             after={(
               <>
                 {pdfRefused && current !== null
@@ -1698,7 +1736,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
  * "taking longer" part with Check again after 15 minutes (report-f8), and "You can leave this page. It keeps going.". With no
  * finished version under it, the card stands in the tray with the question (the page's title) and the threads.
  */
-function VersionStatus({ version, investigation, runningDig, locale, language, catalog, question, actions }: Readonly<{
+function VersionStatus({ version, investigation, runningDig, locale, language, catalog, question, actions, emailed }: Readonly<{
   version: Exclude<InvestigationReportVersion, FinishedReportVersion>;
   investigation: Investigation;
   runningDig: string | null;
@@ -1709,6 +1747,8 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
   question: ReactNode | null;
   /** "Write it again" (with the public line) beside a failed version's line. */
   actions: ReactNode;
+  /** The report by email: this visit's press asked for it and the server kept the wish. */
+  emailed: boolean;
 }>) {
   if (version.state === "FAILED") {
     const failedCard = (
@@ -1754,6 +1794,7 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
             </p>
           )}
           {keepsGoing(wait) ? <p className="t2" data-wait-leave="">{t(catalog, "v4.wait.leave")}</p> : null}
+          {emailed ? <p className="sm t2" data-report-emailed="">{t(catalog, "v4.reportWait.emailed")}</p> : null}
           {line === null && investigation.slow ? (
             // report-f8: never "we're still writing it", which the page cannot know.
             <div className="stack g8" role="status" data-report-slow="">
@@ -1950,9 +1991,11 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
-function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after }: Readonly<{
+function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, totals = null }: Readonly<{
   version: FinishedReportVersion;
   isCurrent: boolean;
+  /** What went into the answer, the debate and its digs counted together (V4RunTotals); on screen and on paper alike. */
+  totals?: ReactNode;
   webNote: V4WebNote | null | undefined;
   question: ReactNode;
   mapHref: string;
@@ -1983,6 +2026,7 @@ function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale,
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
                 : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
+              {totals}
             </div>
             {footed ? (
               <div className="rp-covFoot">

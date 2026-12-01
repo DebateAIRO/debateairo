@@ -22,7 +22,10 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "MODERATION_STATEMENT_CONTRIBUTION_DECIDED", "MODERATION_STATEMENT_REPORT_DECIDED",
   "MODERATION_STATEMENT_CONTRIBUTION_KEPT_OFF", "MODERATION_STATEMENT_REPORT_KEPT_OFF", "MODERATION_STATEMENT_CONTRIBUTION_BACK", "MODERATION_STATEMENT_REPORT_BACK",
   "PUBLIC_FLAG_ANSWER_RECEIPT", "PUBLIC_FLAG_ANSWER_AUTO_HIDDEN", "PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND", "PUBLIC_FLAG_ANSWER_NO_BREACH", "PUBLIC_FLAG_ANSWER_ACTED",
-  "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED"
+  "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED",
+  "REPORT_READY",
+  "SIGN_IN_CODE",
+  "CONFIRM_CODE"
 ] as const);
 
 export type MailTemplateId = (typeof MAIL_TEMPLATE_IDS)[number];
@@ -47,12 +50,14 @@ export type MailParamTest = "present" | "true" | "nonzero";
  * What a sentence may depend on: an attachment the message REALLY carries (A26(b)). The sender derives the facts
  * from the attachments it was handed (`mailAttachmentFactsOf`); a resolver that found nothing adds none.
  */
-export const MAIL_ATTACHMENT_FACTS = Object.freeze(["TERMS_TEXT", "INVOICE_PDF"] as const);
+export const MAIL_ATTACHMENT_FACTS = Object.freeze(["TERMS_TEXT", "INVOICE_PDF", "REPORT_PDF"] as const);
 export type MailAttachmentFact = (typeof MAIL_ATTACHMENT_FACTS)[number];
 
 /** The file names apps/api/src/mail-attachments.ts gives the two text attachments; the facts are read from them. */
 export const TERMS_ATTACHMENT_FILENAME = "terms-of-service.txt";
 export const WITHDRAWAL_FORM_ATTACHMENT_FILENAME = "withdrawal-form.txt";
+/** A report's PDF is named as its download is, `debate-<slug>-<yyyy-mm-dd>.pdf` (apps/ui/lib/report/reportFilename.ts). */
+const REPORT_PDF_FILENAME = /^debate-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.pdf$/;
 
 export function mailAttachmentFactsOf(
   attachments: ReadonlyArray<Readonly<{ filename: string; contentType: string }>>
@@ -63,6 +68,7 @@ export function mailAttachmentFactsOf(
       facts.add("TERMS_TEXT");
     }
     if (attachment.contentType === "application/pdf") facts.add("INVOICE_PDF");
+    if (attachment.contentType === "application/pdf" && REPORT_PDF_FILENAME.test(attachment.filename)) facts.add("REPORT_PDF");
   }
   return facts;
 }
@@ -82,7 +88,7 @@ export type MailParamCondition = Readonly<{
 export type MailParagraph =
   | string
   | Readonly<{ block: string }>
-  | Readonly<{ ifAttached: MailAttachmentFact; attached: string; missing: string }>
+  | Readonly<{ ifAttached: MailAttachmentFact; attached: string; missing: string | MailParamCondition }>
   | MailParamCondition;
 
 export type MailTemplateDefinition = Readonly<{
@@ -378,16 +384,18 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { ownerRef: "text", reasonCode: "text", withdrawalDate: "date", refundDeadline: "date" }
   }),
-  // N14 (spec §2.12.2, ruling C-3): while NETOPIA's refund call is unconfirmed, RefundDesk hands each NETOPIA refund to
-  // the owner at once: our charge id, NETOPIA's payment number, the exact amount and currency, whether it is the whole
+  // N14 (spec §2.12.2, ruling C-3): a NETOPIA refund RefundDesk hands to the owner: one the site could not send to
+  // NETOPIA itself after every try (`reasonCode`, the last failure's code), or any refund of a port with no refund
+  // call. It carries our charge id, NETOPIA's payment number, the exact amount and currency, whether it is the whole
   // payment, the reason, a withdrawal's legal deadline, and the exact command that records it. Never a customer's name,
   // email or card. F6a (final review ops-3, ops-4): the steps say to look at the payment in NETOPIA's admin first, and the
-  // command is README §14.8's host form (systemd-run as the API's user), longer than a text param's 200 characters, so it
-  // is a block: a paragraph of its own, copied whole.
+  // command is the host's own form (`hostCommand`), longer than a text param's 200 characters, so it is a block: a
+  // paragraph of its own, copied whole.
   O2_REFUND_DUE: define({
     catalogue: "owner", subject: "owner.O2_REFUND_DUE.subject",
     paragraphs: [
-      "owner.O2_REFUND_DUE.intro", "owner.O2.charge", "owner.O2_REFUND_DUE.payment", "owner.O2_REFUND_DUE.amount",
+      { ifParam: "reasonCode", test: "present", then: "owner.O2_REFUND_DUE.introNotSent", otherwise: "owner.O2_REFUND_DUE.intro" },
+      "owner.O2.charge", "owner.O2_REFUND_DUE.payment", "owner.O2_REFUND_DUE.amount",
       { ifParam: "whole", test: "true", then: "owner.O2_REFUND_DUE.whole", otherwise: "owner.O2_REFUND_DUE.part" },
       "owner.O2.refundReason",
       { ifParam: "refundDeadline", test: "present", then: "owner.O2_REFUND_DUE.deadline", otherwise: null },
@@ -400,7 +408,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       chargeRef: "text", paymentRef: "text", refundAmount: "amount", currency: "text", refundReason: "text", whole: "flag",
       doneCommand: "block"
     },
-    optional: { refundDeadline: "date" }
+    optional: { refundDeadline: "date", reasonCode: "text" }
   }),
   // N14 (spec §2.12.2 item 3): the daily list of the open owner refunds, each with its exact command (`refundList`,
   // preformatted English lines built by RefundDesk). Our ids only.
@@ -436,6 +444,38 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     catalogue: "owner", subject: "owner.O4.subject",
     paragraphs: ["owner.O4.intro", "owner.O2.charge", "owner.O4.received", "owner.O2.reason", "owner.O4.next", "owner.O4.listed"],
     params: { chargeRef: "text", receivedAt: "text", reasonCode: "text" }
+  }),
+  // The report by email (0198): the person asked for it when they pressed "Write it". The PDF when the message carries it, else
+  // one sentence that says why only the link is there; the report page's link, and the public page's on a public debate; and the
+  // site's own words that an AI wrote it and it may be inaccurate. No words of the debate are in the mail's text.
+  REPORT_READY: define({
+    catalogue: "mail", subject: "mail.reportReady.subject",
+    paragraphs: [
+      "mail.reportReady.ready",
+      { ifAttached: "REPORT_PDF", attached: "mail.reportReady.attached",
+        missing: when("pdfLanguage", "mail.reportReady.noPdfLanguage", when("pdfTooLarge", "mail.reportReady.noPdfSize", "mail.reportReady.noPdf")) },
+      "mail.reportReady.linkLead",
+      Object.freeze({ ifParam: "publicUrl", test: "present", then: "mail.reportReady.publicLead", otherwise: null }),
+      "mail.reportReady.aiWritten",
+      "mail.reportReady.notAdvice",
+      "mail.reportReady.why"
+    ],
+    params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" },
+    optional: { publicUrl: "url" }
+  }),
+  // Sign in with an emailed code (0200): the six digits, to the account's sign-in address only. The code is never in the
+  // subject. No date: the mail names the 10 minutes, and the person's time zone is not known here.
+  SIGN_IN_CODE: define({
+    catalogue: "mail", subject: "mail.signInCode.subject",
+    paragraphs: ["mail.signInCode.intro", "mail.signInCode.code", "mail.signInCode.validity", "mail.signInCode.notYou", "mail.signInCode.stop"],
+    params: { code: "text" }
+  }),
+  // An emailed code that confirms an everyday action (0201): the six digits, to the sign-in address only, never in the
+  // subject. It says "confirm what you are doing", never "sign in": the person is already signed in.
+  CONFIRM_CODE: define({
+    catalogue: "mail", subject: "mail.confirmCode.subject",
+    paragraphs: ["mail.confirmCode.intro", "mail.confirmCode.code", "mail.confirmCode.validity", "mail.confirmCode.notYou"],
+    params: { code: "text" }
   }),
   DATA_EXPORT: define({
     catalogue: "mail", subject: "mail.export.subject",

@@ -1,11 +1,13 @@
 import {
+  type PublicDigCalls,
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP,
-  type ContractClient, type DigSuggestion, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StoryFate
+  type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digQuestion } from "./askText.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
+import { sourceTargets } from "./sourceCodes.js";
 import { ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
 import { TRUST_WORDS, type DigMode, type DigTarget, type TrustCounts, type V4Path } from "./types.js";
 import type { AskRoom } from "../billing/room.js";
@@ -36,17 +38,31 @@ export type PublicPathView = {
   /** The newest contribution's own text about the path; null while none changed it. */
   summary: string | null;
   points: readonly string[];
+  /** On a dig's own path, the checked extracts its points cite, each under the code the points write ("S1-22"); this dig's alone. Empty elsewhere. */
+  sources: readonly PublicDigSource[];
   /** Newest first. */
   additions: PublicAddition[];
   digs: PublicDigView[];
 };
 
+/**
+ * The scope of a dig path's Sources list: its dig and its path, so the same code in another dig (each starts again at S1-1), or on another path
+ * of this dig, names another item.
+ */
+export const digSourceScope = (path: Pick<PublicPathView, "digRef" | "ref">): string => `${path.digRef ?? "page"}-${path.ref}`;
+
+/** Each code a dig path's list holds, to its item's id: the codes in its points that link to the list. */
+export function digSourceTargets(path: Pick<PublicPathView, "digRef" | "ref" | "sources">): ReadonlyMap<string, string> {
+  return sourceTargets(digSourceScope(path), path.sources.map((source) => source.extract_id));
+}
+
 /** An allowed dig on a path, with its own paths. */
-export type PublicDigView = { ref: string | null; paths: PublicPathView[] };
+/** A dig on the page: its reference, its own paths, and its own AI calls as the page's newest copy of it counted them (null: none kept). */
+export type PublicDigView = { ref: string | null; paths: PublicPathView[]; calls: PublicDigCalls | null };
 
 function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null): PublicPathView {
   return { ref: path.position_ref, digRef, canDig: digRef !== null, line: path.line, fate: path.fate, title: null, ownWords: [], summary: null, points: path.points,
-    additions: [], digs: [] };
+    sources: path.sources ?? [], additions: [], digs: [] };
 }
 
 /** Task 63: a chosen path's title and the person's own words in it; none for a story path that is no chosen path. */
@@ -62,7 +78,7 @@ function branchWordsOf(debate: PublicDebate, ref: string): Pick<PublicPathView, 
 export function publicPathViews(debate: PublicDebate): readonly PublicPathView[] {
   const paths: PublicPathView[] = (debate.story_short?.paths ?? []).map((path) => ({
     ref: path.position_ref, digRef: null, canDig: true, line: path.line, fate: path.fate, ...branchWordsOf(debate, path.position_ref), summary: null, points: [],
-    additions: [], digs: []
+    sources: [], additions: [], digs: []
   }));
   const digs: PublicDigView[] = [];
   const pathOf = (ref: string): PublicPathView | null => paths.find((path) => path.ref === ref)
@@ -73,7 +89,7 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     if (path === null) continue;
     if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
       const ref = contribution.update_ref ?? null;
-      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref)) };
+      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref)), calls: contribution.calls ?? null };
       digs.push(dig);
       path.digs.push(dig);
     }

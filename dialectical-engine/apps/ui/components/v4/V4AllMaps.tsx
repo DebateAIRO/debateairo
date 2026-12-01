@@ -261,7 +261,9 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
     // journey-f19: the quota share shows only on the ask, choosing and map pages; My questions is none of them (data-no-quota).
     <div ref={main} className="main mq-page" id="page-content" tabIndex={-1} data-no-quota="" data-rl-page="">
       <div className="pageHead"><h1 className="h-page">{t(catalog, "v4.maps.title")}</h1></div>
-      {notStarted.length > 0 ? <div className="split mq-split">{list}{tray}</div> : list}
+      {/* 20-lists-report.js MyQuestions: the list keeps its column beside the tray's, also with no question waiting there; only
+          a page with nothing at all (MyQuestionsEmpty) is one column. */}
+      {notStarted.length > 0 || maps.length > 0 ? <div className="split mq-split">{list}{tray}</div> : list}
       {/* Design Document v2 (18b): any Delete's shared Undo note (as on the ask page), after the block. */}
       <V4SavedDeleteNotes waiting={waiting} catalog={catalog} onUndo={undoDelete} onHold={holdDelete} />
     </div>

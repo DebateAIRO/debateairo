@@ -34,7 +34,7 @@ const WarnIcon = I.warn;
 const GlobeIcon = I.globe;
 
 /** The words the library's cards share with the V4 pages (v4 catalogue), handed to the lists. */
-const LIST_CARD_KEYS: ReadonlySet<string> = new Set(["v4.phone.openMap", "v4.publicMark.seePage", "v4.wait.leave"]);
+const LIST_CARD_KEYS: ReadonlySet<string> = new Set(["v4.phone.openMap", "v4.publicMark.seePage", "v4.wait.leave", "v4.panel.confidence"]);
 
 export const dynamic = "force-dynamic";
 
@@ -124,10 +124,14 @@ async function landingTop(headerStore: Headers): Promise<ReturnType<typeof topDe
   }
 }
 
-/** The landing's words: home and chrome, the map's own words (v4) its hero shows, and the plans section's (billing). */
+/**
+ * The landing's words: home and chrome, the map's own words (v4) its hero shows and the question asked twice borrows
+ * ("How sure:", a point's two basis lines), and the plans section's and that question's own (billing).
+ */
 const LANDING_KEYS: readonly string[] = [
   "v4.trust.", "v4.map.col", "v4.map.openKind.", "v4.map.starHint", "v4.map.legendStar", "v4.ground.open", "v4.paths.",
-  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "billing.pricing."
+  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "v4.panel.confidence", "v4.web.ownKnowledge", "v4.web.sureBasis",
+  "billing.pricing.", "billing.twice."
 ];
 const landingCatalog = (catalog: MessageCatalog, ...more: MessageCatalog[]): MessageCatalog => Object.freeze({
   ...Object.assign({}, ...more.map((words) => pickMessages(words, (key) => LANDING_KEYS.some((prefix) => key.startsWith(prefix))))),
@@ -154,15 +158,16 @@ export default async function HomePage({
     loadNamespace(locale, "public")
   ]);
   const catalog = Object.freeze({ ...homeCatalog, ...chromeCatalog });
+  // Signed out: the landing alone. The design draws no help widget there (95-help-widget.js: only over the product's pages).
   if (token === null) {
     const [plans, top, v4Catalog, billingCatalog] = await Promise.all([
       landingPlans(locale, await headers(), await searchParams), landingTop(await headers()),
       loadNamespace(locale, "v4"), loadNamespace(locale, "billing")
     ]);
-    return <><LandingPage
+    return <LandingPage
       catalog={landingCatalog(catalog, v4Catalog, billingCatalog)} locale={locale} lowestPaidPrice={plans.lowestPaidPrice} tax={plans.tax}
       footerBilling={plans.footer} testModeNote={plans.testModeNote} plans={plans.cards} top={top}
-    /><SupportWidget /></>;
+    />;
   }
   const requestedTab = (await searchParams).tab;
   const tab: "yours" | "public" =
@@ -255,7 +260,8 @@ export default async function HomePage({
   // on one side, the box that takes the question on the other, then the two tabs and the list as living cards. The few words
   // the cards share with the V4 pages ("Open the map", "See its page", "You can leave this page. It keeps going.") are read
   // from that catalogue, so they are the same words everywhere.
-  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key));
+  // The public rows' "How sure" sentence (owner, 30 Nov 2026) is the page's own: its label and the v4.sure.* sentences.
+  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure."));
 
   const home = (
     <div className="main lb-page">

@@ -43,7 +43,7 @@ function staffClient() {
     return Response.json({ operation_id: targetId, outcome: "COMPLETED", recorded_at: "2026-10-03T00:00:00.000Z" });
   }) as typeof fetch });
 }
-beforeEach(() => { caps = ["TEAM_READ", "TEAM_GRANT"]; expiresAt = "2099-01-01T00:00:00.000Z"; refuseRefresh = false; history.replaceState(null, "", "/admin/team"); });
+beforeEach(() => { caps = ["TEAM_READ", "TEAM_GRANT"]; expiresAt = "2099-01-01T00:00:00.000Z"; refuseRefresh = false; history.replaceState(null, "", "/admin/team?tab=members"); });
 const member = () => document.querySelector<HTMLElement>("[data-staff-member]")!;
 async function unlocked() {
   await mountPage(<StaffAccessPanel client={staffClient()} />);
@@ -52,6 +52,8 @@ async function unlocked() {
 
 describe("SET-12 the team access panel (guard)", () => {
   it("Verify security key: focus waits on the access card, whose heading now says verified", async () => {
+    // The page opened on its first tab, Your access (the others open the members' tab).
+    history.replaceState(null, "", "/admin/team");
     await unlocked();
     const summary = document.querySelector<HTMLElement>("section#sf-access");
     expect(summary?.querySelector("h2")?.textContent).toBe(S["staff.verified"]);
@@ -139,9 +141,10 @@ describe("SET-13 the team limit panel", () => {
     return { client, amount };
   }
 
-  it("asking puts focus on the confirm's Confirm (the form is switched off while it waits)", async () => {
+  it("asking puts focus on the confirm's Confirm (the form stays available while it waits, design 60-staff.js)", async () => {
     const { amount } = await asked();
-    expect(amount.matches(":disabled")).toBe(true);
+    // Nothing is written until the security key confirms, so the form stays on; asking again replaces the waiting change.
+    expect(amount.matches(":disabled")).toBe(false);
     expectFocusOn(button(S["staff.teamLimit.confirm"]!));
   });
 

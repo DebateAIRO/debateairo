@@ -25,9 +25,13 @@ import { PostgresSocialIdentityRepository } from '@debateai/db';
 import {ConsumerRecoveryService} from "./consumer-recovery.js";
 import {OnboardingEvidenceService} from "./onboarding-evidence.js";
 import {ConsumerSecurityNoticeReconciler} from "./consumer-security-notices.js";
-import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository} from "@debateai/db";
+import { EmailSignInMailWorker } from "./email-sign-in-mail.js";
+import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository,PostgresEmailSignInRepository,PostgresEmailSignInMailRepository} from "@debateai/db";
 import { PostgresModerationStatementRepository, PostgresPublicFlagMailRepository } from "@debateai/db";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "./moderation-statements.js";
+import { ReportMailReconciler } from "./report-mail.js";
+import { readPageCounts } from "./public-page-counts.js";
+import { reportPdfMaker } from "./report-pdf.js";
 import {readConsumerRecoveryPolicy} from "@debateai/register";
 import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
@@ -93,12 +97,13 @@ import {
   readCustodyAuthorizationHeader
 } from "@debateai/crypto";
 import type { PreparedPublicationCipher } from "@debateai/crypto";
-import { PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
+import { PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
-import { crossAccount, crossAccountPool, setCrossAccountTarget } from "@debateai/db";
+import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
 import { PostgresPublicDebateUpvoteRepository } from "@debateai/db";
 import { PostgresPublicDebateUpvoteSweepRepository } from "@debateai/db";
+import { PostgresReportMailSweepRepository, PostgresReportMailWishRepository } from "@debateai/db";
 // FIX-S01-p1b (COR-B1): the boot attestations' routes, from the module itself (packages/db/src/index.ts is hash-pinned
 // by tools/orphan-audit; the module's state is process-global, so this instance routes the same pools).
 import { assertAccountContextLogins, attestEveryRoute, onOwnConnections } from "../../../packages/db/src/account-context.js";
@@ -175,7 +180,7 @@ import { CountryGate, countryPolicyInForce } from "./country-gate.js";
 import { composeGeoLookup } from "./italy-approval.js";
 import { AskRoom, everyWholeMinute } from "./ask-room.js";
 import type { AskBilling } from "./ask-billing.js";
-import { PersonUsageReader } from "./billing/usage.js";
+import { PersonUsageReader, runQuotaShareOf } from "./billing/usage.js";
 import type { BillingRouteOptions } from "./billing/index.js";
 import { consoleBillingAudit } from "./billing/audit.js";
 import { NetopiaNoticeIntake } from "./billing/netopia-intake.js";
@@ -876,6 +881,9 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
     line: new RunWaitRepository(pool),
     estimator,
     estimatorFor: async (version) => (await admissionCache.admissionSettingsFor(version)).estimator!,
+    // The typical shares a room read shows (they decide nothing): the site version's, or the question's version's.
+    typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .typicalEstimator ?? null,
     personAllowance,
     entitlements,
     billingPlans,
@@ -1169,6 +1177,10 @@ const legal = new RepositoryLegalAcceptanceApplication({
   recordsKey,
   owedWithoutRecord: environment.DEPLOYMENT_MODE === "hosted"
 });
+// Sign in with an emailed code (0200): the database's steps on the authorization pool, and the wake-up of its mail worker,
+// which is built below with the account mail sender; until then a wake-up does nothing and the timer sends.
+const emailSignInRepository = new PostgresEmailSignInRepository(authorizationPool, auditContextHasher);
+let wakeEmailSignInMail: () => void = () => undefined;
 const sessions = await boot.run("session-service", () => SessionService.create({
   repository: new PostgresSessionRepository(authorizationPool, auditContextHasher),
   ...(environment.STAFF_ACCESS.policyVersion === 2 ? {staffPrerequisites: new PostgresStaffPrerequisiteProducer(pool, auditContextHasher)} : {}),
@@ -1186,6 +1198,9 @@ const sessions = await boot.run("session-service", () => SessionService.create({
   mfaPolicy,
   sessionPolicy,
   socialProviderBindings:async()=>(await socialProviders.available()).map(p=>p.configuration),
+  emailCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
+  // An emailed code that confirms an everyday action (0201): the same repository, and the same mail worker.
+  emailConfirmCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
   blindIndexKey
 }));
 const socialAuth = new SocialAuthService(socialRepository,socialProviders,sessions.consumerProducer(),{registration,security:new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),authPolicy,blindIndexKey});
@@ -1193,6 +1208,17 @@ const consumerAccountMail=new SendmailConsumerAccountSender({executable:environm
 const consumerRecovery=new ConsumerRecoveryService(new PostgresConsumerRecoveryRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,users:dekStore,argon2:argon2Pool,mfaPolicy,authPolicy,policy:consumerRecoveryPolicy,blindIndexKey,mail:consumerAccountMail,onMailFailure:()=>console.error('[CONSUMER_RECOVERY_MAIL_FAILED]')});
 const onboardingEvidence=new OnboardingEvidenceService(new PostgresOnboardingEvidenceRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),recordsKey);
 const consumerSecurityNotices=new ConsumerSecurityNoticeReconciler(new PostgresConsumerSecurityNoticeRepository(authorizationPool),dekStore,consumerAccountMail);
+// Outside a request the authorization pool reaches its system login, the cross-account marker the worker's functions are granted to.
+const emailSignInMail=new EmailSignInMailWorker({repository:new PostgresEmailSignInMailRepository(authorizationPool),users:dekStore,
+  codeSender:new TemplatedMailSender({executable:environment.MAIL_SENDMAIL_PATH,from:environment.MAIL_FROM,timeoutMs:authPolicy.channel.transportTimeoutMs,gate:outboundMailGate}),
+  noticeSender:consumerAccountMail,
+  leaseMs:Math.min(60000,Math.max(1000,authPolicy.channel.transportTimeoutMs+authPolicy.channel.mailDispatchPreTransportWorkBudgetMs)),
+  reportDiagnostic:code=>console.error(`[${code}]`)});
+const triggerEmailSignInMail=createSingleFlightErasureReconciler(()=>emailSignInMail.reconcile(50),()=>console.error("[EMAIL_SIGN_IN_MAIL_PENDING]"));
+// A code asked for in a request goes out at once, from the release that answered it. The worker runs as background work, outside
+// the request's scope, so its statements reach the system login its functions are granted to, as on the timer.
+wakeEmailSignInMail=()=>{outsideRequestScope(()=>triggerEmailSignInMail());};
+let emailSignInMailTimer:ReturnType<typeof setInterval>|undefined;
 const passwordResetRepository=passwordResetPolicy?new PostgresPasswordResetRepository(pool,auditContextHasher,environment.REGISTER_VERSION):undefined;
 // COR-B1, V-12: the request path runs on the T1 login, the notification worker on the target: both are attested.
 if(passwordResetRepository)await boot.run("password-reset-role",()=>attestEveryRoute(()=>passwordResetRepository.assertRole()));
@@ -1282,7 +1308,9 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   } },
   ...(staffAlerts.funding === undefined ? {} : { funding: staffAlerts.funding }),
   ...(previewBuyerStaff === undefined ? {} : { previewBuyers: previewBuyerStaff }),
-  ...(recoveryPermitStaff === undefined ? {} : { recoveryPermits: recoveryPermitStaff })
+  ...(recoveryPermitStaff === undefined ? {} : { recoveryPermits: recoveryPermitStaff }),
+  // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).
+  failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) }
 };
 // Self-service profile/recovery capabilities use the existing authorization
 // role and account DEK custody, beside purpose-bound TOTP grant rotation.
@@ -2199,6 +2227,8 @@ const api = buildApi({
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool)
   },
+  // The report by email (0198): a ticked press keeps its wish on the request login, inside the person's own request.
+  reportMailWishes: new PostgresReportMailWishRepository(pool),
   // W4-4: "Add to researched" through 0132's and 0133's definers on the same runtime pool; adding counts as activity for the 30 days (owner F12).
   webResearched: {
     record: (ownerRef, runId, pageId) => new PostgresWebResearchedRepository(pool).record(ownerRef, runId, pageId),
@@ -2272,6 +2302,9 @@ const api = buildApi({
   // V4 start step, Task 57f (the owner's 7 Nov answers): the same Continue on the person's own FAILED debate, through 0165's read and re-open on
   // this pool (the API's role); hosted, only while the person's pool (the ask room's) and the site's day have room for the rest. The wake and the
   // hand-over are the two above.
+  // A finished debate's or dig's share of the owner's month: its counted charges over the monthly quota of the plan it ran on.
+  ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
+    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
@@ -2317,7 +2350,7 @@ const api = buildApi({
   onboardingEvidence,
   mfa,
   sessions,
-  consumerSecurity:new ConsumerSecurityService(new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,argon2:argon2Pool,mfaPolicy,authPolicy}),
+  consumerSecurity:new ConsumerSecurityService(new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,argon2:argon2Pool,mfaPolicy,authPolicy,emailCodes:emailSignInRepository}),
   consumerWebAuthn: new ConsumerWebAuthnService(new PostgresConsumerAuthRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL}),
   ...(staffAccess === undefined ? {} : { staffAccess }),
   staffPolicyVersion: environment.STAFF_ACCESS.policyVersion,
@@ -2397,6 +2430,25 @@ const api = buildApi({
 // only said, content-free), every whole minute while this release is current (below, beside the ask waker); stopped on close.
 const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error("[CARRY_ON_TICK_PENDING]"));
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
+// The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
+// (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
+// PDF is made by the website's report code in a worker thread (./report-pdf.ts); a failed send waits and is tried again.
+const reportMail = new ReportMailReconciler({
+  repository: new PostgresReportMailSweepRepository(pool),
+  users: dekStore,
+  channel: new TemplatedMailSender({
+    executable: environment.MAIL_SENDMAIL_PATH,
+    from: environment.MAIL_FROM,
+    timeoutMs: authPolicy.channel.transportTimeoutMs,
+    gate: outboundMailGate
+  }),
+  readReport: (ownerRef, runId) => api.readReportForMail(ownerRef, runId),
+  makePdf: reportPdfMaker(),
+  appUrl: environment.PUBLIC_APP_URL
+});
+const reportMailTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => { await reportMail.reconcile(); },
+  () => console.error("[REPORT_MAIL_PENDING]")), 60_000);
+api.addHook("onClose", async () => clearInterval(reportMailTimer));
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.
@@ -2435,6 +2487,7 @@ api.addHook("onClose",async () => askWaker?.stop());
 api.addHook("onClose",async () => carryOnLoop?.stop());
 api.addHook("onClose",async () => staffAlerts?.close());
 api.addHook("onClose",async()=>{
+ if(emailSignInMailTimer)clearInterval(emailSignInMailTimer);
  if(passwordResetTimer)clearInterval(passwordResetTimer);
  if(emailRecoveryTimer)clearInterval(emailRecoveryTimer);
  await passwordResetNotices?.close();
@@ -2562,7 +2615,12 @@ if (publications !== undefined) {
   const freePublicationCursor = freeSweepCursor();
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
-      withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use) });
+      withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
+      // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
+      pageCounts: async ({ publicationRef, digRunId }) => {
+        const publication = await publications.readPublicationRun(publicationRef);
+        return publication === null ? null : readPageCounts(pool, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
+      } });
     await sweepFreePublications({ contributions: publicContributions, cursor: freePublicationCursor, publishOne: async (waiting) => {
       const owner = await publicPage.readFreeOwner(waiting.run_id);
       if (owner === null) return "NOT_WAITING";
@@ -2589,6 +2647,8 @@ if (publications !== undefined) {
     log: (event, detail) => { console.error(JSON.stringify({ event, ...detail })); } }).catch(() => undefined); }, PUBLIC_REVIEW_PURGE_EVERY_MS);
 }
 if(triggerPasswordResetReconciliation)passwordResetTimer=gatedInterval(releaseWatcher,triggerPasswordResetReconciliation,30_000);
+// The backstop of the emailed sign-in code's mails: every 10 seconds, so a missed wake-up costs a person seconds, not minutes.
+emailSignInMailTimer=gatedInterval(releaseWatcher,triggerEmailSignInMail,10_000);
 if(triggerEmailRecoveryReconciliation)emailRecoveryTimer=gatedInterval(releaseWatcher,triggerEmailRecoveryReconciliation,30_000);
 // Side-by-side spec §4 (plan C7): the post-listen one-shots, in their order, run each time this release BECOMES current
 // (at once when it already is, as on a single-release host; at the switch for a staged release; again after a database

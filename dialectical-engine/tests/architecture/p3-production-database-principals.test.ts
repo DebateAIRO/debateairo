@@ -1848,7 +1848,7 @@ describe("P3-01 production database-principal manifest", () => {
   ]
 },
 // 0194: how many accounts upvoted each public debate. The cross-account marker's: the API reads it on its system login inside
-// the public list's own frame, X10.
+// X10's frames, the public list's and (owner, 30 Nov 2026) the public page's own count.
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0194_public_debate_upvotes.sql",
@@ -1866,6 +1866,77 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0194_public_debate_upvotes.sql",
   "grants": ["EXECUTE ON FUNCTION identity.delete_gone_public_debate_upvotes(integer)"]
+},
+// 0195: where each report on a public debate stands, for its owner's own pages. The API's billing role's alone, as 0189's
+// identity.read_free_debate_refused_by_check: the investigation read asks it on the request login, inside the owner's own request.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0195_public_report_states.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid)"]
+},
+// 0198: the report by email. The press keeps the wish on the request login, inside the person's own request; the mail sweep
+// claims, reads and settles on the API's system login (the cross-account marker); the export worker reads the account's wishes.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0198_report_mail_wish.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.wish_report_mail(uuid,uuid,uuid,integer,text)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0198_report_mail_wish.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.claim_report_mail_wishes(integer)", "EXECUTE ON FUNCTION identity.read_report_mail_wish(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.complete_report_mail_wish(uuid,uuid,text)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0198_report_mail_wish.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid)"]
+},
+// 0199: a passkey added right after a sign-in. The grant without a second check and the sign-in methods with whether each
+// passkey syncs, both on the API's authorization login inside the person's own request, as 0100's step-up and reader.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0199_passkey_after_sign_in.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.grant_passkey_after_sign_in(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v2(jsonb)"]
+},
+// 0200: sign in with an emailed code. The sign-in steps after a password, the switch, the confirmation that switches codes back on
+// and the sign-in completions that write what signed each session in, on the API's authorization login.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0200_emailed_sign_in_code.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_secure_login_identity_v2(bytea)", "EXECUTE ON FUNCTION identity.create_login_challenge_v2(uuid,uuid,text,uuid,uuid,text,text,timestamp with time zone,timestamp with time zone,jsonb)", "EXECUTE ON FUNCTION identity.read_email_code_challenge(jsonb)", "EXECUTE ON FUNCTION identity.request_email_sign_in_code(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_email_code_login(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.switch_off_email_codes(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.switch_on_email_codes(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.begin_email_codes_step_up(jsonb)", "EXECUTE ON FUNCTION identity.complete_email_codes_step_up(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.rotate_email_codes_step_up(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v3(jsonb)", "EXECUTE ON FUNCTION identity.complete_totp_login_v2(uuid,uuid,text,uuid,uuid,text,text,bigint,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb)", "EXECUTE ON FUNCTION identity.complete_recovery_login_v2(uuid,uuid,text,uuid,uuid,text,text,uuid,text,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb)", "EXECUTE ON FUNCTION identity.complete_social_login_v2(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_secure_totp_enrollment_v2(jsonb,jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_recovery_enrollment_v2(jsonb,jsonb,jsonb)"]
+},
+// 0200: the passkey sign-in wrapper (as 0098's completion), and the mail worker and its sweeper on the cross-account marker.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0200_emailed_sign_in_code.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.complete_consumer_passkey_login_v2(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.claim_email_sign_in_mail(integer)", "EXECUTE ON FUNCTION identity.finish_email_sign_in_mail(uuid,uuid,boolean,integer,integer)", "EXECUTE ON FUNCTION identity.prune_email_sign_in(integer)"]
+},
+// 0200: the switch and the sign-in steps in the account's export.
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0200_emailed_sign_in_code.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_email_sign_in(uuid,uuid)"]
+},
+// 0201: a new passkey waits. The grant after a sign-in, the enrollment, the passkey and provider confirmations, the sign-in
+// methods, a method's removal, "It was me", "Remove it", the notice's reader and the emailed confirmation code, on the API's
+// authorization login.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0201_new_passkey_wait.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.grant_passkey_after_sign_in_v2(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.begin_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_consumer_passkey_enrollment_v3(jsonb,jsonb,jsonb)", "EXECUTE ON FUNCTION identity.begin_consumer_security_step_up_v2(jsonb)", "EXECUTE ON FUNCTION identity.complete_consumer_security_step_up_v2(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.rotate_passkey_trust_step_up(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_social_step_up_v2(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v4(jsonb)", "EXECUTE ON FUNCTION identity.read_new_passkeys(jsonb)", "EXECUTE ON FUNCTION identity.trust_new_passkey(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.remove_new_passkey(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.remove_consumer_auth_method_v2(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_email_confirm_code(jsonb)", "EXECUTE ON FUNCTION identity.request_email_confirm_code(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_email_confirm_code(jsonb,jsonb)"]
+},
+// 0201: the mail worker and its sweeper over both queues, on the cross-account marker.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0201_new_passkey_wait.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.claim_email_sign_in_mail_v2(integer)", "EXECUTE ON FUNCTION identity.finish_email_sign_in_mail_v2(uuid,uuid,boolean,integer,integer)", "EXECUTE ON FUNCTION identity.prune_email_sign_in_v2(integer)"]
+},
+// 0201: the passkeys born new in the account's export.
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0201_new_passkey_wait.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_new_passkeys(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -2492,6 +2563,145 @@ it("discloses exactly 0193's grant: the sign-in return that connects Google by i
   expect(actual).toEqual(declared);
   // One function, the authorization role's alone (as the function it supersedes): no runtime, no billing role, no table grant.
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.finish_social_callback_v3(jsonb,jsonb) TO debateai_authorization_runtime;"]);
+});
+
+it("discloses exactly 0195's grant: where each report on a public debate stands, to the API's billing role alone", async () => {
+  const SOURCE = "migrations/0195_public_report_states.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0194: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // One function, the billing role's alone: no runtime, no marker, no export worker, no erasure login, no table grant.
+  expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
+});
+
+it("discloses exactly 0199's grants: the grant after a sign-in and the sign-in methods' reader, to the API's authorization login alone", async () => {
+  const SOURCE = "migrations/0199_passkey_after_sign_in.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0198: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Two grants, both to the authorization login; no table grant, nothing to the runtime role, the marker or the erasure login.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.grant_passkey_after_sign_in(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v2(jsonb) TO debateai_authorization_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+});
+
+it("discloses exactly 0201's grants: the new passkey's steps to the API's authorization login, the mail worker to the marker, the export reader to the export worker", async () => {
+  const SOURCE = "migrations/0201_new_passkey_wait.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // Every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Function grants only: no table grant, nothing to the runtime role or the erasure login.
+  expect(declared).toHaveLength(19);
+  expect(declared.filter(statement => statement.endsWith(" TO debateai_authorization_runtime;"))).toHaveLength(15);
+  expect(declared.filter(statement => statement.endsWith(" TO debateai_rls_all_accounts;"))).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.claim_email_sign_in_mail_v2(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.finish_email_sign_in_mail_v2(uuid,uuid,boolean,integer,integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.prune_email_sign_in_v2(integer) TO debateai_rls_all_accounts;"
+  ]);
+  expect(declared.filter(statement => statement.endsWith(" TO debateai_data_export_worker;"))).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_new_passkeys(uuid,uuid) TO debateai_data_export_worker;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(19);
+  expect(sql).not.toMatch(/^GRANT (?!EXECUTE ON FUNCTION )/mu);
+});
+
+it("discloses exactly 0200's grants: the emailed code's sign-in, switch and confirmation to the API's authorization login, the worker to the marker, the export reader to the export worker", async () => {
+  const SOURCE = "migrations/0200_emailed_sign_in_code.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // Every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Function grants only: no table grant, nothing to the runtime role or the erasure login.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.begin_email_codes_step_up(jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.claim_email_sign_in_mail(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_consumer_passkey_login_v2(jsonb,jsonb) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_email_code_login(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_email_codes_step_up(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_recovery_enrollment_v2(jsonb,jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_recovery_login_v2(uuid,uuid,text,uuid,uuid,text,text,uuid,text,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_secure_totp_enrollment_v2(jsonb,jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_social_login_v2(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_totp_login_v2(uuid,uuid,text,uuid,uuid,text,text,bigint,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.create_login_challenge_v2(uuid,uuid,text,uuid,uuid,text,text,timestamp with time zone,timestamp with time zone,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.finish_email_sign_in_mail(uuid,uuid,boolean,integer,integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.prune_email_sign_in(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v3(jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_email_sign_in(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_email_code_challenge(jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_secure_login_identity_v2(bytea) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.request_email_sign_in_code(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.rotate_email_codes_step_up(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.switch_off_email_codes(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.switch_on_email_codes(jsonb,jsonb) TO debateai_authorization_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(22);
+  expect(sql).not.toMatch(/^GRANT (?!EXECUTE ON FUNCTION )/mu);
+});
+
+it("discloses exactly 0198's grants: the wish to the API's billing role, the mail sweep to the cross-account marker, the export reader to the export worker", async () => {
+  const SOURCE = "migrations/0198_report_mail_wish.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0194: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Five grants, no table grant, nothing to the runtime role or the erasure login, and the version's state is nobody's to call.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.claim_report_mail_wishes(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.complete_report_mail_wish(uuid,uuid,text) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_report_mail_wish(uuid,uuid) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.wish_report_mail(uuid,uuid,uuid,integer,text) TO debateai_billing_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(5);
+  expect(sql).not.toMatch(/GRANT[^;]*report_mail_wish_state/u);
 });
 
 it("discloses exactly 0194's grants: the vote, its withdrawal and the own-votes read to the API's billing role, the count and the sweep to the cross-account marker, the export reader to the export worker", async () => {

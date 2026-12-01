@@ -18,6 +18,11 @@ export interface ConsumerWebAuthnBrowser {
         signal?: AbortSignal;
     }): Promise<ConsumerAuthenticationCredential>;
     supportsConditional(): Promise<boolean>;
+    /**
+     * Whether this device can make a passkey of its own, checked with its face, fingerprint or PIN. Optional so a
+     * stand-in browser without it simply answers "no": the page then offers nothing that needs it.
+     */
+    supportsPlatformPasskey?(): Promise<boolean>;
     cancel(): void;
 }
 /** Each owner gets a cancellable adapter; raw browser output is bounded by the shared contracts. */
@@ -41,6 +46,14 @@ export function createConsumerWebAuthnBrowser(): ConsumerWebAuthnBrowser {
         async supportsConditional() {
             try {
                 return typeof PublicKeyCredential !== 'undefined' && typeof PublicKeyCredential.isConditionalMediationAvailable === 'function' && await PublicKeyCredential.isConditionalMediationAvailable();
+            }
+            catch {
+                return false;
+            }
+        },
+        async supportsPlatformPasskey() {
+            try {
+                return typeof PublicKeyCredential !== 'undefined' && typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function' && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
             }
             catch {
                 return false;

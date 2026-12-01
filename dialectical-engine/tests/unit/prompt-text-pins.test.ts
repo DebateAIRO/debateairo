@@ -6,6 +6,9 @@ import {
   WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS,
   WEB_DIG_SEALED_CONTRACTS,
+  WEB_ON_SUBJECT_SEALED_CONTRACTS,
+  WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS,
+  WEB_PREPICK_SEALED_CONTRACTS,
   WEB_WORDING_V2_SEALED_CONTRACTS,
   judgeSourcesSealedContracts,
   judgeConsiderationPromptContract,
@@ -69,7 +72,7 @@ import {
   createAdvisorySummaryService
 } from "../../apps/api/src/support/cases.js";
 import {
-  CONTENT_FOLLOW_UP_SENTENCES, STRUCTURE_REPAIR_ANSWER_FORM, STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_INSTRUCTION,
+  CONTENT_FOLLOW_UP_SENTENCES, CONTENT_RULE_V1_TEXT, STRUCTURE_REPAIR_ANSWER_FORM, STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_INSTRUCTION,
   STRUCTURE_REPAIR_PROMPT_CONTRACT, promptContractFingerprintText, type PromptPacket
 } from "@debateai/providers";
 import { framedInstruction } from "../support/framed-packet.js";
@@ -919,7 +922,13 @@ describe("REVIEW ITEM 4 — no prompt anywhere still carries the retired sentenc
       ...REPORT_OVERALL_SEALED_CONTRACTS,
       // R22 report 2 (decision 26): their texts are pinned below too.
       ...REPORT_DEEPER_SEALED_CONTRACTS,
-      ...REPORT_WRITER_V4_SEALED_CONTRACTS]
+      ...REPORT_WRITER_V4_SEALED_CONTRACTS,
+      // Pages on the question's own subject: the planner v4 and reader 1 v3; pinned in tests/unit/web-on-subject.test.ts.
+      ...WEB_ON_SUBJECT_SEALED_CONTRACTS,
+      // Quoting a source in the debate's language: pinned in tests/unit/web-quote-translated.test.ts.
+      ...WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS,
+      // Reader 1's choice of pages to read whole: pinned in tests/unit/web-dig-step.test.ts.
+      ...WEB_PREPICK_SEALED_CONTRACTS]
       .map((contract): [string, typeof contract] => [contract.contractId, contract])
   ])("%s", (_name, contract) => {
     const whole = `${contract.instruction} ${contract.answerForm}`;
@@ -943,7 +952,10 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
     ].join("\n"));
     expect(STRUCTURE_REPAIR_ANSWER_FORM).toBe("Return only one JSON object in exactly the form the answer_form field describes, with no text before or after it and no code fence. Every text, number and true or false value in it is copied exactly from broken_reply.");
     // Pre-flight PF-A46: the literal hex, so a changed contract fails here (the recomputation alone could never fail).
-    expect(STRUCTURE_REPAIR_CONTRACT_HASH).toBe("62f5c7adc9053facd24afd4af298b70a2e4ae601d2d288d45036b71cc6504843");
+    // 62f5c7ad…4843 with content rule version 1 (history: what it was sealed with); content rule version 2 moved it.
+    expect(createHash("sha256").update(promptContractFingerprintText(STRUCTURE_REPAIR_PROMPT_CONTRACT, CONTENT_RULE_V1_TEXT)).digest("hex"))
+      .toBe("62f5c7adc9053facd24afd4af298b70a2e4ae601d2d288d45036b71cc6504843");
+    expect(STRUCTURE_REPAIR_CONTRACT_HASH).toBe("0983b7298f723a632aa9211195a38e1445c51aca44a5813585993340eb4d5fa8");
     expect(createHash("sha256").update(promptContractFingerprintText(STRUCTURE_REPAIR_PROMPT_CONTRACT)).digest("hex")).toBe(STRUCTURE_REPAIR_CONTRACT_HASH);
   });
 
@@ -954,6 +966,12 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       SCHEMA_FAILED: "The earlier answer left out a value the answer form requires, or gave a value the form does not allow, at the listed place.",
       STRUCTURE_UNREAD: "The earlier answer could not be read as one JSON object in the answer form, so none of it could be used.",
       TEXT_NOT_IN_QUESTION_LANGUAGE: "Part of the earlier answer was written in a different language from the question.",
+      TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: "Part of the earlier answer speaks about how the answer was made (an earlier answer or report, a check, "
+        + "the material, how a view was weighed, or what the question did not give) instead of about the question itself.",
+      TEXT_OPENS_WITH_THE_DIGNITY_FRAMING: "The earlier answer opens by saying it argues the version compatible with human dignity. That opening "
+        + "belongs only where the position cannot be argued without attacking people for what they are or denying an established genocide; "
+        + "otherwise the same answer is wanted without it.",
+      SHORT_ANSWER_REPEATS_THE_ANSWER: "The earlier answer's short answer repeats a sentence of the full answer word for word instead of saying it in its own words.",
       COMPOSED_TEXT_NAMES_A_NODE: "The earlier answer's text names an internal point id, which a reader cannot use.",
       COMPOSED_REF_NOT_IN_DIGEST: "The earlier answer cites a point that is not in the material.",
       STORY_UNKNOWN_NODE_REF: "The earlier answer cites a point that is not in the material.",
@@ -972,7 +990,7 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       MAP_CHECK_REASON_MISSING: "The earlier answer says an answer fails a check but gives no reason for it.",
       DEFAULT: "The earlier answer did not meet the answer form at the listed place."
     });
-    expect(Object.keys(CONTENT_FOLLOW_UP_SENTENCES)).toHaveLength(20);
+    expect(Object.keys(CONTENT_FOLLOW_UP_SENTENCES)).toHaveLength(23);
   });
 });
 

@@ -16,7 +16,7 @@ import {
   type DigOutcome,
   type DigResult
 } from "@/lib/v4/mapLooks";
-import { findOpenQuestion, isFinishedRewrite, openQuestionsOf } from "@/lib/v4/mapModel";
+import { findOpenQuestion, isFinishedRewrite, openQuestionsOf, rewriteDelayed } from "@/lib/v4/mapModel";
 import { digPauseCardLine, pauseOfDig } from "@/lib/v4/monthPause";
 import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
@@ -253,6 +253,11 @@ export type MapPiecesProps = Readonly<{
   /** Task 61 (journey-d2): what the page draws right under the question's card, never inside it (the waiting card, the lines). */
   rootExtra?: ReactNode;
   /**
+   * 12-map.js MapRunning: while the debate runs, the debate page's map has no question card: the question is the page's title
+   * and the first column holds the waiting card alone (`rootExtra`). False there; absent or true: the card is drawn.
+   */
+  questionCard?: boolean;
+  /**
    * Task 61: the AIs work now, so the paths being looked into pulse; false (or absent) while the run waits, holds or is paused,
    * and before the send: the rings stand still, the step lines and dots stay as they were.
    */
@@ -405,6 +410,8 @@ export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string):
     return locale === undefined && !pause.canContinue ? t(catalog, "v4.rewrite.digCard.PAUSED") : digPauseCardLine(pause, catalog, locale ?? "en");
   }
   const rewrite = dig.rewrite ?? null;
+  // 0197: a rewrite kept for a later try is late, not lost.
+  if (rewriteDelayed(rewrite)) return t(catalog, "v4.rewrite.digCard.DELAYED");
   if (rewrite !== null && rewrite.state === "WRITING") return t(catalog, "v4.rewrite.digCard.REWRITING");
   if (rewrite !== null && rewrite.state === "FAILED") return t(catalog, "v4.rewrite.digCard.REWRITE_FAILED");
   const outcome = digOutcome(dig);
@@ -1248,20 +1255,23 @@ export function V4MapTree(props: MapPiecesProps) {
           </div>
           <div className="mp-tree m4MapBody">
             <div className="mp-qcol m4MapRootCol">
-              <button
-                type="button"
-                className={cx("card tight mp-root m4MapRoot", rootSelected && "on m4MapSelected")}
-                data-rove=""
-                data-row="root"
-                data-parent=""
-                aria-current={rootSelected ? "true" : undefined}
-                onClick={(event) => props.onSelect("root", viaKeyboard(event))}
-              >
-                <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
-                {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} />}
-                {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
-                <LevelWords level={1} catalog={catalog} />
-              </button>
+              {props.questionCard === false ? null : (
+                <button
+                  type="button"
+                  className={cx("card tight mp-root m4MapRoot", rootSelected && "on m4MapSelected")}
+                  data-rove=""
+                  data-row="root"
+                  data-parent=""
+                  aria-current={rootSelected ? "true" : undefined}
+                  onClick={(event) => props.onSelect("root", viaKeyboard(event))}
+                >
+                  <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
+                  {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
+                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null} />}
+                  {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
+                  <LevelWords level={1} catalog={catalog} />
+                </button>
+              )}
               {/* V4B-M3: the waiting card's Try now, its back link and the pause's Continue keep their own Tab stops. */}
               {props.rootExtra === undefined ? null : <div className="mp-rootExtra m4MapRootExtra" data-rove-skip="">{props.rootExtra}</div>}
               <div className="mp-rootLeaves m4MapRootLeaves">

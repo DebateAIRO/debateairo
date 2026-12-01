@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Gizlilik bildirimi",
   "consent.policy.close": "Kapat",
   "consent.policy.questions": "Sorular:",
-  "consent.policy.gateHint": "Devam etmek için politikanın sonuna kadar kaydırın.",
-  "consent.policy.gateOpened": "Sona ulaştınız. Artık devam edebilirsiniz.",
   "consent.policy.acknowledge": "Okudum",
   "consent.preferences.factCount": "21 öğe; her biri hizmetin çalışması için gerekli.",
   "consent.preferences.factNothing": "Burada isteğe bağlı hiçbir şey yok ve hiçbir şey başkalarıyla paylaşılmıyor.",

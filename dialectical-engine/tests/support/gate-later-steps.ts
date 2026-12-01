@@ -16,7 +16,7 @@ import type { StubLanguage } from "./preview-gate-stubs.js";
 
 export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITER" | "PATH_REWRITE_CHECKER" | "REPORT_ANSWER" | "REPORT_ANSWER_CHECK"
   | "REPORT_STORY" | "REPORT_STORY_CHECK" | "CONTRIBUTION_CHECK" | "PUBLIC_REPORT_CHECK" | "ASK_CLARIFY" | "WEB_PLAN" | "WEB_DIG_PLAN" | "WEB_READ_ALL"
-  | "WEB_PICK" | "WEB_READ_TOP" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
+  | "WEB_PICK" | "WEB_READ_TOP" | "WEB_PREPICK" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
   | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK";
 
@@ -33,14 +33,22 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // V4 start step, Tasks 50b and 50c (sealed 17 Nov): the three that say how a stated goal fares. Their forms are the versions before
   // them, so the same defaults answer them.
   "report.answer.v5": "REPORT_ANSWER", "report.answer.later.v5": "REPORT_ANSWER", "report.answer-check.v4": "REPORT_ANSWER_CHECK",
+  // The plain-words drafts: the writers that speak about the question only, with the purpose ending, the check that says so, the
+  // story whose short answer is its own words, and the rewrite that says the person's view as theirs. Their forms are the versions
+  // before them, so the same defaults answer them.
+  "report.answer.v6": "REPORT_ANSWER", "report.answer.follow-ups.v6": "REPORT_ANSWER", "report.answer.later.v6": "REPORT_ANSWER",
+  "report.answer.later.follow-ups.v6": "REPORT_ANSWER", "report.answer-check.v5": "REPORT_ANSWER_CHECK",
+  "report.story.v2": "REPORT_STORY", "report.story-check.v2": "REPORT_STORY_CHECK",
+  "path-rewrite.writer.v3": "PATH_REWRITE_WRITER", "path-rewrite.checker.v3": "PATH_REWRITE_CHECKER",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   "ask.clarify.v1": "ASK_CLARIFY",
   "question.start-check.v2": "QUESTION_CHECK",
   "web.plan.v1": "WEB_PLAN", "web.plan.v2": "WEB_PLAN",
-  "web.plan-dig.v1": "WEB_DIG_PLAN", "web.plan-dig.v2": "WEB_DIG_PLAN", "web.plan-dig.v3": "WEB_DIG_PLAN",
-  "web.read-all.v1": "WEB_READ_ALL", "web.read-all.v2": "WEB_READ_ALL",
+  "web.plan-dig.v1": "WEB_DIG_PLAN", "web.plan-dig.v2": "WEB_DIG_PLAN", "web.plan-dig.v3": "WEB_DIG_PLAN", "web.plan-dig.v4": "WEB_DIG_PLAN",
+  "web.read-all.v1": "WEB_READ_ALL", "web.read-all.v2": "WEB_READ_ALL", "web.read-all.v3": "WEB_READ_ALL",
   "web.pick.v1": "WEB_PICK", "web.pick.v2": "WEB_PICK",
   "web.read-top.v1": "WEB_READ_TOP", "web.read-top.v2": "WEB_READ_TOP",
+  "web.prepick.v1": "WEB_PREPICK",
   // V4 start step (Task 22): the step before Start's list writers, merge, late merge, combine and fit.
   "start.list.v1": "START_LIST", "start.merge.v1": "START_MERGE", "start.merge-late.v1": "START_MERGE_LATE", "start.combine.v1": "START_COMBINE",
   "start.fit.v1": "START_FIT",
@@ -48,12 +56,16 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // (the stand-in coverage's stale-row check proves it), so this row, not the debate map's script, answers it.
   "map.gap-paths.v1": "PATH_GAP", "path.outcome.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.v1": "PATH_OUTCOME_CHECKER",
   "story.paths.v5": "STORY_PATHS", "story.paths-check.v5": "STORY_PATHS_CHECK",
+  // Version 6 (the plain-words drafts): v5's forms, so the same defaults answer them.
+  "story.paths.v6": "STORY_PATHS", "story.paths-check.v6": "STORY_PATHS_CHECK",
   // V4 start step (Task 76d): the clarifying call's version 2 (never sealed by itself: version 3 holds its words). Version 1's reply is version 2's too
   // (its sentences, place mark and care question are optional), so the same default answers it.
   "ask.clarify.v2": "ASK_CLARIFY",
   // Design Document v2 (16b): version 3, version 2 and the sentence that says the question back (sealed 17 Nov: the version the API
   // asks with). A reply without the sentence is whole (code then sends the questions alone), so the same default answers it.
-  "ask.clarify.v3": "ASK_CLARIFY"
+  "ask.clarify.v3": "ASK_CLARIFY",
+  // Version 4 (a draft): version 3's form, with the form of address in its words, so the same default answers it.
+  "ask.clarify.v4": "ASK_CLARIFY"
 });
 
 const LATER_PROSE = Object.freeze({
@@ -165,6 +177,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       : { country: null, needs_search: false, reason: prose.noSearch, pace: null, searches: [] });
     case "WEB_READ_ALL": return JSON.stringify({ pages: list<{ page_id: string }>("pages").map((page) => ({ page_id: page.page_id, grade: 2, adds: prose.adds,
       ...(frame.contractId === "web.read-all.v1" ? {} : { note: prose.note }), extracts: [] })) });
+    // Reader 1's choice of pages to read whole: the first ones it may read, in search order.
+    case "WEB_PREPICK": return JSON.stringify({ read: list<{ page_id: string }>("pages").map((page) => page.page_id).slice(0, Number(text("top_count") ?? "5")) });
     case "WEB_PICK": return JSON.stringify({ top: list<{ page_id: string }>("pages").map((page) => page.page_id).slice(0, Number(text("top_count") ?? "3")) });
     case "WEB_READ_TOP": return JSON.stringify({ pages: list<{ page_id: string }>("pages").map((page) => ({ page_id: page.page_id, grade: 3, extracts: [] })),
       worth_looking_into: [] });

@@ -24,9 +24,10 @@ import {
 } from "@debateai/providers";
 import type { MainAnswerUpdateRead, MainAnswerUpdateRecord } from "@debateai/db";
 import {
-  REPORT_ANSWER_CHECK_V3_PROMPT_CONTRACT, REPORT_ANSWER_CHECK_V4_PROMPT_CONTRACT, REPORT_ANSWER_LATER_V4_PROMPT_CONTRACT,
-  REPORT_ANSWER_LATER_V5_PROMPT_CONTRACT, REPORT_ANSWER_V4_PROMPT_CONTRACT, REPORT_ANSWER_V5_PROMPT_CONTRACT, REPORT_GOAL_SEALED_CONTRACTS,
-  writeOverallAnswer, type ReportAnswerDraft
+  REPORT_ANSWER_CHECK_V3_PROMPT_CONTRACT, REPORT_ANSWER_CHECK_V4_PROMPT_CONTRACT, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT,
+  REPORT_ANSWER_LATER_V4_PROMPT_CONTRACT, REPORT_ANSWER_LATER_V5_PROMPT_CONTRACT, REPORT_ANSWER_LATER_V6_PROMPT_CONTRACT,
+  REPORT_ANSWER_V4_PROMPT_CONTRACT, REPORT_ANSWER_V5_PROMPT_CONTRACT, REPORT_ANSWER_V6_PROMPT_CONTRACT, REPORT_CHECKER_GOAL_AND_PURPOSE_CRITERION,
+  REPORT_GOAL_SEALED_CONTRACTS, REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE, writeOverallAnswer, type ReportAnswerDraft
 } from "@debateai/story";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { closeInvestigation, type InvestigationCloseSettings } from "../../apps/runner/src/investigation-close.js";
@@ -103,7 +104,7 @@ const sentOf = async (request: ProviderCallRequest, packet: PromptPacket): Promi
   request.vendorPacketOf === undefined ? packet : request.vendorPacketOf(packet);
 function resultOf(request: ProviderCallRequest, content: string): ProviderCallResult {
   const seat = request.providerRef === HAIKU.providerRef ? HAIKU : request.providerRef === "ref-deepseek"
-    ? { model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek" } : GLM;
+    ? { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" } : GLM;
   return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: `ledger:${request.callSiteKey}`, content, provider: "openai-compatible-http",
     model: seat.model, maker: seat.maker, modelVersion: "test" };
 }
@@ -239,15 +240,17 @@ describe("pathsMainAnswerCallSiteOf: the first debate's own answer keys", () => 
 });
 
 describe("runPathsMainAnswer", () => {
-  it("Haiku writes report.answer.v4 and GLM checks report.answer-check.v3, byte for byte, on the served lane", async () => {
+  it("Haiku writes report.answer.v6 (one debate: no follow-up debates' line) and GLM checks report.answer-check.v5, on the served lane", async () => {
     const { gateway, requests } = team();
     const { written } = await runPathsMainAnswer(inputOf({ gateway }));
     expect(callsOf(requests)).toEqual([
-      ["COMPOSER:SYNTHESIZER:INITIAL:1", HAIKU.providerRef, "report.answer.v4"],
-      ["POST_COMPOSE_R9:EVALUATOR:1", GLM.providerRef, "report.answer-check.v3"]]);
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", HAIKU.providerRef, "report.answer.v6"],
+      ["POST_COMPOSE_R9:EVALUATOR:1", GLM.providerRef, "report.answer-check.v5"]]);
     expect(requests.map((request) => [request.role, request.lane])).toEqual([["SYNTHESIZER", "served"], ["EVALUATOR", "served"]]);
-    expect(requests[0]!.packet.messages[0]!.content.startsWith(REPORT_ANSWER_V4_PROMPT_CONTRACT.instruction)).toBe(true);
-    expect(requests[1]!.packet.messages[0]!.content.startsWith(REPORT_ANSWER_CHECK_V3_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(requests[0]!.packet.messages[0]!.content.startsWith(REPORT_ANSWER_V6_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(requests[1]!.packet.messages[0]!.content.startsWith(REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT.instruction)).toBe(true);
+    // The first debate has no follow-up debate, so the writer is never told to say what they changed.
+    expect(requests[0]!.packet.messages[0]!.content).not.toContain("Say what the follow-up debates changed");
     expect(written.outcome).toMatchObject({ outcome: "READY", body: ANSWER });
     // The writer reads the path run's dossier, its length line the receipt's.
     const fields = new Map(frameOf(requests[0]!.packet).fields.map((entry) => [entry.name, entry.content] as const));
@@ -379,37 +382,34 @@ describe("Task 50b: the person's stated goal", () => {
     }
   });
 
-  it("a run whose person stated a goal: Haiku writes report.answer.v5 and GLM checks report.answer-check.v4, over the very same material", async () => {
+  it("a run whose person stated a goal: Haiku writes report.answer.v6 and GLM checks report.answer-check.v5, the same bytes as without one", async () => {
     const plain = team();
     await runPathsMainAnswer(inputOf({ gateway: plain.gateway }));
     const { gateway, requests } = team();
     const { written, segments } = await runPathsMainAnswer(inputOf({ gateway, goalStated: true }));
     expect(callsOf(requests)).toEqual([
-      ["COMPOSER:SYNTHESIZER:INITIAL:1", HAIKU.providerRef, "report.answer.v5"],
-      ["POST_COMPOSE_R9:EVALUATOR:1", GLM.providerRef, "report.answer-check.v4"]]);
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", HAIKU.providerRef, "report.answer.v6"],
+      ["POST_COMPOSE_R9:EVALUATOR:1", GLM.providerRef, "report.answer-check.v5"]]);
     expect(requests.map((request) => [request.role, request.lane])).toEqual([["SYNTHESIZER", "served"], ["EVALUATOR", "served"]]);
-    expect(instructionOf(requests[0]!).startsWith(REPORT_ANSWER_V5_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(instructionOf(requests[0]!).startsWith(REPORT_ANSWER_V6_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instructionOf(requests[0]!)).toContain(GOAL_WRITER_SENTENCE);
-    expect(instructionOf(requests[1]!).startsWith(REPORT_ANSWER_CHECK_V4_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(instructionOf(requests[1]!).startsWith(REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instructionOf(requests[1]!)).toContain(GOAL_CHECKER_SENTENCE);
     expect(written.outcome).toMatchObject({ outcome: "READY", body: ANSWER });
     expect(segments.map((segment) => segment.segmentId)).toEqual(["s1", "s2"]);
-    // Only the instruction changes: the writer and the checker read the same dossier, field for field.
+    // The goal and purpose lines speak only when the question says so, so a stated goal changes nothing sent.
     const fieldsOf = (request: ProviderCallRequest) => frameOf(request.packet).fields.map((entry) => [entry.name, entry.content]);
     expect(fieldsOf(requests[0]!)).toEqual(fieldsOf(plain.requests[0]!));
     expect(fieldsOf(requests[1]!)).toEqual(fieldsOf(plain.requests[1]!));
+    expect(callsOf(plain.requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.v6", "report.answer-check.v5"]);
   });
 
-  it("a run without one asks the sealed report.answer.v4 and report.answer-check.v3, today's bytes, with no goal sentence", async () => {
+  it("a run without one asks the same report.answer.v6 and report.answer-check.v5, with the goal and purpose lines", async () => {
     const { gateway, requests } = team();
     await runPathsMainAnswer(inputOf({ gateway, goalStated: false }));
-    expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.v4", "report.answer-check.v3"]);
-    expect(instructionOf(requests[0]!).startsWith(REPORT_ANSWER_V4_PROMPT_CONTRACT.instruction)).toBe(true);
-    expect(instructionOf(requests[1]!).startsWith(REPORT_ANSWER_CHECK_V3_PROMPT_CONTRACT.instruction)).toBe(true);
-    for (const request of requests) {
-      expect(instructionOf(request)).not.toContain(GOAL_WRITER_SENTENCE);
-      expect(instructionOf(request)).not.toContain(GOAL_CHECKER_SENTENCE);
-    }
+    expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.v6", "report.answer-check.v5"]);
+    expect(instructionOf(requests[0]!)).toContain(REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE);
+    expect(instructionOf(requests[1]!)).toContain(REPORT_CHECKER_GOAL_AND_PURPOSE_CRITERION);
   });
 
   it("the run knows a goal was stated from the purpose lines' mark alone, never from the words", () => {
@@ -433,7 +433,7 @@ describe("Task 50b: the person's stated goal", () => {
   });
 
   // Task 50c lifts Task 50b's refusal of a later version with a stated goal: it now asks the later draft.
-  it("Task 50c: a later version with a stated goal asks report.answer.later.v5 and report.answer-check.v4, over the very same material", async () => {
+  it("a later version asks report.answer.later.v6 and report.answer-check.v5, goal or not, over the very same material", async () => {
     const earlier = Object.freeze({ version: 1, segments: Object.freeze(["Build the second pier for the summer months."]) });
     const material = dossierOf({ ...pathsInput(), earlier }).material;
     const write = async (goalStated: boolean) => {
@@ -446,20 +446,15 @@ describe("Task 50b: the person's stated goal", () => {
     };
     const goal = await write(true);
     expect(goal.written.outcome).toMatchObject({ outcome: "READY", body: ANSWER });
-    expect(callsOf(goal.requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.later.v5", "report.answer-check.v4"]);
-    expect(instructionOf(goal.requests[0]!).startsWith(REPORT_ANSWER_LATER_V5_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(callsOf(goal.requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.later.v6", "report.answer-check.v5"]);
+    expect(instructionOf(goal.requests[0]!).startsWith(REPORT_ANSWER_LATER_V6_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instructionOf(goal.requests[0]!)).toContain(GOAL_WRITER_SENTENCE);
-    expect(instructionOf(goal.requests[1]!).startsWith(REPORT_ANSWER_CHECK_V4_PROMPT_CONTRACT.instruction)).toBe(true);
+    expect(instructionOf(goal.requests[1]!).startsWith(REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instructionOf(goal.requests[1]!)).toContain(GOAL_CHECKER_SENTENCE);
-    // Without a goal: today's later writer and check, with no goal sentence.
     const plain = await write(false);
-    expect(callsOf(plain.requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.later.v4", "report.answer-check.v3"]);
-    expect(instructionOf(plain.requests[0]!).startsWith(REPORT_ANSWER_LATER_V4_PROMPT_CONTRACT.instruction)).toBe(true);
-    for (const request of plain.requests) {
-      expect(instructionOf(request)).not.toContain(GOAL_WRITER_SENTENCE);
-      expect(instructionOf(request)).not.toContain(GOAL_CHECKER_SENTENCE);
-    }
-    // Only the instruction changes: the same material, the earlier answer included, field for field.
+    expect(callsOf(plain.requests).map(([, , contractId]) => contractId)).toEqual(["report.answer.later.v6", "report.answer-check.v5"]);
+    expect(instructionOf(plain.requests[0]!).startsWith(REPORT_ANSWER_LATER_V6_PROMPT_CONTRACT.instruction)).toBe(true);
+    // The same material, the earlier answer included, field for field.
     const fieldsOf = (request: ProviderCallRequest) => frameOf(request.packet).fields.map((entry) => [entry.name, entry.content]);
     expect(fieldsOf(goal.requests[0]!)).toEqual(fieldsOf(plain.requests[0]!));
     expect(fieldsOf(goal.requests[1]!)).toEqual(fieldsOf(plain.requests[1]!));
@@ -593,12 +588,12 @@ describe("seven full paths in \"中\"", () => {
 
   // Review of Task 50b (plan Review Focus 5): the goal versions' longer instructions ride the same largest material, so their bodies,
   // round 2's included, stay at or under the line too.
-  it("with a stated goal (report.answer.v5, report.answer-check.v4), every body sent, round 2's included, stays at or under 195,904 bytes", async () => {
+  it("with a stated goal (report.answer.v6, report.answer-check.v5), every body sent, round 2's included, stays at or under 195,904 bytes", async () => {
     let checked = 0;
     const { gateway, requests, sent } = team(() => BIG_ANSWER, () => { checked += 1; return checked === 1 ? BIG_OBJECTION : SATISFIED; });
     const { written } = await runPathsMainAnswer(inputOf({ gateway, question: CJK_QUESTION, paths: SEVEN, goalStated: true }));
     expect(callsOf(requests).map(([, , contractId]) => contractId))
-      .toEqual(["report.answer.v5", "report.answer-check.v4", "report.answer.v5", "report.answer-check.v4"]);
+      .toEqual(["report.answer.v6", "report.answer-check.v5", "report.answer.v6", "report.answer-check.v5"]);
     expect(written.outcome.outcome).toBe("READY");
     expect(sent.length).toBeGreaterThanOrEqual(4);
     for (const one of sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
@@ -614,8 +609,8 @@ describe("seven full paths in \"中\"", () => {
     const update = updateTreeOf(gateway, SEVEN_INPUT, true);
     expect(await advanceTree(update.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
     expect(callsOf(requests).map(([key, , contractId]) => [key, contractId])).toEqual([
-      ["ANSWER_UPDATE:ANSWER:1", "report.answer.later.v5"], ["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v4"],
-      ["ANSWER_UPDATE:ANSWER:2", "report.answer.later.v5"], ["ANSWER_UPDATE:ANSWER_CHECK:2", "report.answer-check.v4"]]);
+      ["ANSWER_UPDATE:ANSWER:1", "report.answer.later.v6"], ["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"],
+      ["ANSWER_UPDATE:ANSWER:2", "report.answer.later.v6"], ["ANSWER_UPDATE:ANSWER_CHECK:2", "report.answer-check.v5"]]);
     expect(update.recorded.map((record) => [record.outcome, record.rounds])).toEqual([["READY", 2]]);
     const writer = new Map(frameOf(requests[0]!.packet).fields.map((entry) => [entry.name, entry.content] as const));
     expect(JSON.parse(writer.get("earlier_report")!)).toMatchObject({ version: 1 });
@@ -638,13 +633,13 @@ describe("seven full paths in \"中\"", () => {
         const contractId = frameOf(request.packet).contractId;
         const at = (checks.get(contractId) ?? 0) + 1;
         checks.set(contractId, at);
-        const story = contractId === "report.story-check.v1";
+        const story = contractId === "report.story-check.v2";
         return at % 2 === 1 ? (story ? BIG_STORY_OBJECTION : BIG_OBJECTION) : (story ? SATISFIED_STORY : SATISFIED);
       });
     for (const version of [1, 2]) expect(await closeInvestigation(reportSettingsOf(gateway, store, true), closingOf(version))).toBe("RECORDED");
-    const step = (writer: string) => [writer, "report.answer-check.v4", writer, "report.answer-check.v4",
-      "report.story.v1", "report.story-check.v1", "report.story.v1", "report.story-check.v1"];
-    expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual([...step("report.answer.v5"), ...step("report.answer.later.v5")]);
+    const step = (writer: string) => [writer, "report.answer-check.v5", writer, "report.answer-check.v5",
+      "report.story.v2", "report.story-check.v2", "report.story.v2", "report.story-check.v2"];
+    expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual([...step("report.answer.v6"), ...step("report.answer.later.v6")]);
     expect(store.records.map((record) => [record.reportVersion, record.outcome, record.storyOutcome, record.answerRounds, record.storyRounds]))
       .toEqual([[1, "READY", "READY", 2, 2], [2, "READY", "READY", 2, 2]]);
     // Review of Task 50c: each version's goal writer read the largest material the line allows (the dossier cut down the ladder to fit).
@@ -685,7 +680,7 @@ describe("seven full paths in \"中\"", () => {
 /* ----------------------------------------------------------------- the backup checker */
 
 describe("a path run's main answer whose checker cannot be reached", () => {
-  const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek" });
+  const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" });
   const unreachable: Answer = (request) => {
     if (request.providerRef === GLM.providerRef) throw new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead");
     return SATISFIED;

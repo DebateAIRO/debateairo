@@ -406,6 +406,14 @@ export class BillingJobQueries {
     return result.rowCount !== null && result.rowCount > 0;
   }
 
+  /** Whether a job of (kind, ref) is still to run: neither done nor dead. */
+  async jobWaiting(kind: OutboxKind, ref: string): Promise<boolean> {
+    const result = await this.pool.query(
+      "SELECT 1 FROM billing.outbox WHERE kind=$1 AND ref=$2 AND done_at IS NULL AND dead_at IS NULL LIMIT 1", [kind, ref]
+    );
+    return result.rowCount !== null && result.rowCount > 0;
+  }
+
   /**
    * Spec 2026-10-05 §2.7.3 step 4 (SR-10): a fresh message or status read brings the live job of (kind, ref) forward
    * to `now` through A19's UPDATE grant on `not_before`, so a VERIFY_PAYMENT waiting on its not-final schedule runs at

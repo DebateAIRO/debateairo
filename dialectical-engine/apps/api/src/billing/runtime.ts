@@ -28,6 +28,7 @@ import { NetopiaNoticeIntake } from "./netopia-intake.js";
 import type { NoticeSpool } from "./notice-spool.js";
 import type { AccountCountryPort } from "./account-country.js";
 import { catalogueOrderText } from "./order-text-catalogue.js";
+import { PRICING_DEFAULT_COUNTRY } from "./place.js";
 import { BillingOutboxWorker } from "./outbox.js";
 import { OwnerJobs } from "./owner-jobs.js";
 import { QuoteService } from "./quote.js";
@@ -153,7 +154,7 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
   // P2-I4 (D5 5h): a refund of a charge paid in another payment system ends DEAD before any call.
   const refunds = new RefundDesk({
     repository, jobs, policy: deps.policy, audit: deps.audit, clock: deps.clock,
-    // N14 (spec §2.12): NETOPIA refunds go to the owner (the port has no `refund` until N-10).
+    // N14 (spec §2.12.3): the port's `refund` (NETOPIA's credit call) sends each refund; the owner's hand is the fallback.
     netopia: { payments: deps.connectors.payments, paymentEnvironment: deps.connectors.paymentEnvironment, jobs }
   });
   outbox.register("PAYMENT_REFUND", refunds.handle);
@@ -313,6 +314,8 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
   const routes: BillingRouteOptions = Object.freeze({
     plans: deps.plans, geo: deps.geo, legal: deps.legal, clock: deps.clock,
     ...(deps.accountCountry === undefined ? {} : { accountCountry: deps.accountCountry }),
+    // A visitor no source places still sees a price on load: the seller's own country's.
+    defaultCountry: PRICING_DEFAULT_COUNTRY,
     // The plans list names the payment system (sandbox or live), so the pages' test-mode note follows the server.
     paymentEnvironment: deps.connectors.paymentEnvironment,
     // Terms §12: the plans list shows each country's price with its tax, from the tax engine the quote asks.

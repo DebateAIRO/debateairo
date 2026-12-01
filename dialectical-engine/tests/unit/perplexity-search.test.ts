@@ -500,8 +500,8 @@ describe("through the guarded fetch: the exact search URL, to the search gate's 
 });
 
 describe("the preview configuration names the search gate's socket (perplexity_budget_socket)", () => {
-  const ROSTERS = { free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"] };
+  const ROSTERS = { free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"] };
 
   it("is an optional socket key of every form that names sockets, in the same folder, never another gate's socket", () => {
     expect(PREVIEW_GATE_SOCKET_KEYS).toEqual({ anthropic: "anthropic_budget_socket", bedrock: "bedrock_budget_socket", nanogpt: "nanogpt_budget_socket",

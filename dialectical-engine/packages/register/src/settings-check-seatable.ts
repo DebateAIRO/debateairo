@@ -3,11 +3,12 @@ import {
   PREVIEW_UNREVIEWED_REF_PREFIX,
   previewCallBound,
   previewModelRow,
-  previewModelSeatable,
+  previewModelUnseatableReason,
   previewProviderSocket,
   previewSeatableModels,
   type PreviewGateSettings,
-  type PreviewModelRow
+  type PreviewModelRow,
+  type PreviewUnseatableReason
 } from "@debateai/providers";
 import { readSynthesisRoleControls } from "./algorithm-policy.js";
 import type { SealedPreviewLineUp } from "./preview-line-up-policy.js";
@@ -115,22 +116,46 @@ export function settingsGateUnreviewedCodes(input: Readonly<{
   return Object.freeze([...codes].sort());
 }
 
-/**
- * Condition 6, the code copy: SETTINGS_GATE_PARTNER_SERVED:<model> for every seatable model that is a reviewed row its
- * provider does not run itself (previewModelSeatable: the row's `partnerServed` mark). The legal texts name no company
- * such a model's text would go to, so a version that seats one, a list of AIs or an answer seat alike, is not activated
- * on this code. It concerns versions sealed by an older code (going back to one, or checking one again): the publish kit
- * of this code refuses to seal such a version. A version that seats one is still READ and run as before, so debates
- * admitted on it finish. A model that is no reviewed row is SETTINGS_GATE_UNREVIEWED's (above). Sorted, unique.
- */
-export function settingsGatePartnerServedCodes(input: Readonly<{ seatable: readonly string[] }>): readonly string[] {
+/** `<code>:<model>` for every seatable reviewed model whose row's mark is `reason` (previewModelUnseatableReason). */
+function settingsGateUnseatableCodes(seatable: readonly string[], reason: PreviewUnseatableReason, code: string): readonly string[] {
   const codes = new Set<string>();
-  for (const entry of input.seatable) {
-    if (unreviewedSeatRef(entry) === null && previewModelRow(entry) !== undefined && !previewModelSeatable(entry)) {
-      codes.add(`SETTINGS_GATE_PARTNER_SERVED:${entry}`);
-    }
+  for (const entry of seatable) {
+    if (unreviewedSeatRef(entry) === null && previewModelUnseatableReason(entry) === reason) codes.add(`${code}:${entry}`);
   }
   return Object.freeze([...codes].sort());
+}
+
+/**
+ * Condition 6, the code copy: SETTINGS_GATE_PARTNER_SERVED:<model> for every seatable model that is a reviewed row its
+ * provider does not run itself (the row's `partnerServed` mark). The legal texts name no company such a model's text
+ * would go to, so a version that seats one, a list of AIs or an answer seat alike, is not activated on this code. It
+ * concerns versions sealed by an older code (going back to one, or checking one again): the publish kit of this code
+ * refuses to seal such a version. A version that seats one is still READ and run as before, so debates admitted on it
+ * finish. A model that is no reviewed row is SETTINGS_GATE_UNREVIEWED's (above). Sorted, unique.
+ */
+export function settingsGatePartnerServedCodes(input: Readonly<{ seatable: readonly string[] }>): readonly string[] {
+  return settingsGateUnseatableCodes(input.seatable, "partner_served", "SETTINGS_GATE_PARTNER_SERVED");
+}
+
+/**
+ * Condition 6, the code copy: SETTINGS_GATE_NOT_SERVED_TO_US:<model> for every seatable model that is a reviewed row its
+ * provider does not serve to our account (the row's `notServedToUs` mark: Amazon's GPT-6 Luna). The legal texts and the
+ * Provider Register do not name that provider for the model, so a version that seats one, a list of AIs or an answer
+ * seat alike, is not activated on this code; as for a partner-served model, a version that seats one is still READ and
+ * run, so debates admitted on it finish. Sorted, unique.
+ */
+export function settingsGateNotServedToUsCodes(input: Readonly<{ seatable: readonly string[] }>): readonly string[] {
+  return settingsGateUnseatableCodes(input.seatable, "not_served_to_us", "SETTINGS_GATE_NOT_SERVED_TO_US");
+}
+
+/**
+ * Condition 6, the code copy: SETTINGS_GATE_REPLACED:<model> for every seatable model that is a reviewed row a newer row
+ * replaces (the row's `replaced` mark: DeepSeek-V4.1-Flash, replaced by its "-1017" build). A version that seats one, a
+ * list of AIs or an answer seat alike, is not activated on this code; a version that seats one is still READ and run, so
+ * debates admitted on it finish. Sorted, unique.
+ */
+export function settingsGateReplacedCodes(input: Readonly<{ seatable: readonly string[] }>): readonly string[] {
+  return settingsGateUnseatableCodes(input.seatable, "replaced", "SETTINGS_GATE_REPLACED");
 }
 
 /**

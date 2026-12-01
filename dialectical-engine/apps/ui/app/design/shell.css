@@ -5,6 +5,7 @@
 /* a page that draws its own chrome (the landing page, the sign-in shell, a bare page) */
 .appShell:has([data-own-chrome]) > .topbar,
 .appShell:has([data-own-chrome]) > .footl{display:none}
+.appShell:has([data-own-chrome]) > .newPasskeyNotice{display:none}
 /* a page with the full footer (legal pages, plans) has no one-line footer under it */
 .appShell:has(.foot) > .footl{display:none}
 /* a page whose design shows no quota ring */
@@ -34,7 +35,7 @@
 .av:hover{transform:translateY(-1px)}
 .av:active{transform:scale(.94)}
 .accountMenuPanel{position:fixed;z-index:60;display:flex;flex-direction:column}
-.accountMenuPanel svg{width:16px;height:16px;color:var(--text-2)}
+.accountMenuPanel svg{width:16px;height:16px}
 .accountMenuPanel .hr{margin:6px 4px}
 .accountMenuPanel .err{padding:6px 12px}
 .pop [role="menuitem"]:focus-visible{outline-offset:-2px;border-radius:10px}
@@ -88,7 +89,6 @@
 .anpcSm img{display:block;height:22px;width:auto}
 .footl .lang{height:30px;padding:0 10px}
 .footl .anpcSm:hover{text-decoration:none}
-.fCo address,.fCo{font-style:normal}
 /* The Help button is fixed in the window's bottom right corner (95-help-widget.css .sw-dock: 24px in, 16px on a phone, a
    56px pill: the mark and the word). At the foot of the page both footers end in that corner (ANPC's badge), so while
    the button shows they keep the corner clear: the last line stops short of it, and on a phone, where the line wraps,
@@ -110,7 +110,7 @@
 @keyframes menuDrop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 .pop.menuPop{transform-origin:top right;animation:menuDrop .25s var(--ease) backwards}
 [dir="rtl"] .pop.menuPop{transform-origin:top left}
-.menuWho{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.menuWho{display:flex;align-items:center;gap:10px;margin-bottom:4px;padding:10px 12px;border-radius:var(--in,10px);background:color-mix(in srgb,var(--raised) 70%,transparent)}
 .menuPop :is(a,button){transition:background-color .2s var(--ease)}
 .menuPop :is(a,button) svg{transition:transform .4s var(--spring)}
 .menuPop :is(a,button):is(:hover,:focus-visible){background:var(--raised)}
@@ -127,6 +127,8 @@
 .toast.toastShown{position:fixed;left:50%;bottom:24px;z-index:70;transform:translateX(-50%);animation:rise .35s var(--ease) backwards}
 .newVersionNote{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0;grid-template-columns:20px minmax(0,1fr) auto;align-items:center}
 .newVersionNote > .t2{color:var(--ink)}
+/* the notice about a new passkey, under the bar as the new-version line is */
+.newPasskeyNotice{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0}
 @media (prefers-reduced-motion:reduce){.toast.toastShown{animation:none}}
 
 /* Owner, 28 Nov 2026: the language and the theme are in the top bar at every width (the footers no longer hold them).

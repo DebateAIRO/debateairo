@@ -88,6 +88,10 @@ describe("the ask's start shape", () => {
     expect(askStartShapeOf({ options: [3], default: 3 }, "free", null)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
     expect(startRunBuiltPaths(PAID, "plus")).toBe(5);
     expect(startRunBuiltPaths(PAID, "free")).toBe(3);
+    // A dig that sends no paths builds one, on every plan; its verified paths (picks) keep their count.
+    expect(askStartShapeOf(PAID, "plus", null, true)).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
+    expect(askStartShapeOf({ options: [3], default: 3 }, "free", null, true)).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
+    expect(askStartShapeOf(PAID, "plus", { source: "DIG_PICKS", paths: ["b1", "b2"] }, true)).toEqual({ paths: 2, pathsSource: "DIG_PICKS" });
   });
 
   it("verified paths keep their count and their source; no widths, no start", () => {

@@ -4,9 +4,9 @@ import { ContractHttpError, createRecoveryPermitClient, type ContractClient, typ
 import { API_BASE, contractClient, createRecoveryFetch } from '@/lib/api';
 import { signInEmailShape } from '@/lib/authFormValidation';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
-import { formatDateAndTime, t, type MessageCatalog } from '@/lib/i18n/translate';
+import { formatDate, formatDateAndTime, t, type MessageCatalog } from '@/lib/i18n/translate';
 import type { LocaleCode } from '@/lib/i18n/locales';
-import { AuthScreen, AuthAlert, Check, RouteRow, Statement, WaitDate, Ways, aroundPlaceholder, emphasise, firstSentence, sentences } from './AuthParts';
+import { AuthScreen, AuthAlert, Check, DateThenTime, RouteRow, Statement, WaitDate, Ways, aroundPlaceholder, emphasise, firstSentence, sentences } from './AuthParts';
 import { Facts, I, Note, type IconName } from '@/components/ui/kit';
 import { OnboardingEvidence } from './OnboardingEvidence';
 import { SecurityEnrollment } from './SecurityEnrollment';
@@ -49,6 +49,17 @@ const HEADINGS: Readonly<Record<Phase, readonly [string, string]>> = {
 };
 const FIELD_ID: Readonly<Record<Field, string>> = { email: 'recover-help-email', password: 'recover-help-password' };
 const ERROR_ID = 'recover-help-error';
+
+/** Each part cut again where `phrase` starts a sentence inside it (the text before it ends with a stop), else as it was. */
+export function splitBefore(parts: readonly string[], phrase: string): string[] {
+    if (!phrase) return [...parts];
+    return parts.flatMap(part => {
+        const at = part.indexOf(phrase);
+        if (at <= 0) return [part];
+        const before = part.slice(0, at);
+        return /[.!?。．！？]\s+$/u.test(before) ? [before, part.slice(at)] : [part];
+    });
+}
 
 /**
  * Help for a locked-out account with no saved recovery code: the Owner's permit. Every link arrives in the URL fragment,
@@ -214,7 +225,10 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
     const head = headIcon === undefined ? null : { title: text(title), lede: phase === 'start' ? startLede : text(description), icon: headIcon };
     const [whenBefore, whenAfter] = aroundPlaceholder(text('auth.recoveryHelp.finishWait.when'), 'date');
     const whenStop = /^\s*[.。．]\s*/u.exec(whenAfter);
-    const requestedFacts = sentences(text('auth.recoveryHelp.requested.next'), locale);
+    // RecoverHelpRequested draws three facts. A sentence that starts with a number ("72 hours later you get…") is not
+    // one the sentence rules break before, so where the emphasised phrase starts a sentence inside a part, the part is
+    // cut there too: after the stop that ends the sentence before it.
+    const requestedFacts = splitBefore(sentences(text('auth.recoveryHelp.requested.next'), locale), text('auth.recoveryHelp.requested.laterEmphasis'));
     const REQUESTED_ICONS: readonly IconName[] = ['mail', 'clock', 'lock'];
 
     return <AuthScreen lang={undefined} say={text('auth.recoveryHelp.eyebrow')} head={head} focusTitle={moved}>
@@ -248,7 +262,7 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
         {phase === 'finishCheck' ? <Statement icon="refresh" kind="pair" run={busy} title={text(title)} text={text(description)} acts={retry}/> : null}
         {/* Approved, the 72-hour wait (RecoverHelpWait): the date the link works from, set large on the blue tint. */}
         {phase === 'finishWait' ? <Statement icon="clock" title={text(title)} text={text(description)}
-            more={notBefore ? <WaitDate role="status" before={whenBefore} date={<>{formatDateAndTime(locale, notBefore)}{whenStop ? <span className="sr">{whenStop[0].trim()}</span> : null}</>} after={whenStop ? whenAfter.slice(whenStop[0].length) : whenAfter.trim()}/> : null}
+            more={notBefore ? <WaitDate role="status" before={whenBefore} date={<><DateThenTime text={formatDateAndTime(locale, notBefore)} time={formatDate(locale, notBefore, { timeStyle: 'short', hourCycle: 'h23' })}/>{whenStop ? <span className="sr">{whenStop[0].trim()}</span> : null}</>} after={whenStop ? whenAfter.slice(whenStop[0].length) : whenAfter.trim()}/> : null}
             acts={backButton}/> : null}
         {phase === 'finishReady' ? passwordForm(finish, text('auth.continue')) : null}
         {phase === 'evidence' && proof ? <OnboardingEvidence catalog={catalog} locale={locale} client={accountClient} authority={{ kind: 'recovery', token: proof.recovery_capability }} onReady={() => setPhase('enroll')}/> : null}

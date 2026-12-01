@@ -44,20 +44,23 @@ async function expectedContractHashes(): Promise<Record<string, string>> {
   return {
     // Debate shape (Phase 2b Task 4): V1's e7f7e4b0…1365 plus six contracts (aac53407…2612, history since LG-C2);
     // length guidance (LG-C2 Task 11): V2 plus the 18 length variants.
-    judgeContractHash: "810d611a72cbf486d7027ca444e2181541a60c4843c42ebaed549eb4577bf1ee",
+    // Content rule version 2 (the rule every fingerprint folds) moved all three: 810d611a…f1ee is history.
+    judgeContractHash: "f8e966470ce67683982138e1d70e3ea0ff4114ff0abbb430d22655d1749050a9",
     // serve.synthesizer.v4 (2026-10-15, owner-approved plain-words wording) + its
     // answer-length variant length.v2; v1's d96e7cc9…c866, v2's 340e11a6…8b70,
     // v3's 4b141d3a…f90f and v3 + length.v1's 9a46af29…5662 (debate shape,
     // 2026-10-13) are history. Since the V4 reading level and the language-neutral
     // length sentence (owner N6 and 17 Oct #5, 2026-10-29): v4 + length.v3 +
     // reader.v1 + length.reader.v1; v4 + length.v2's 879d2c5d…4a47 is history.
-    composerContractHash: "6fb174d4d75ad1d39bf8246f741a7ab0ee60fc2b6d117aa228de83cfca29324d",
+    // Content rule version 2: 6fb174d4…324d is history.
+    composerContractHash: "eb2d7499e4c679864ca7e7ca36281aed7dad134e97e13484db94b600443480b2",
     // F-SEALEDROWS-A · V RULING 2026-09-04: the conformance slot fingerprints
     // the EVALUATOR prompt alone; its answer form is still the 2026-09-04 text.
     // serve.evaluator.v2 + its length variant length.v1 (LG-C Task 13); v2 alone, 660ec7cb…e22f (2026-10-12), and v1's
     // f205421c…9dcc are history. Since the V4 reading level (owner N6, 2026-10-29): + reader.v1 + length.reader.v1;
     // v2 + length.v1's 108f1b29…22f6 is history.
-    conformanceContractHash: "02e01cbfebf1eeb96e61eb9a56cdbccb7ca1f8fae32186ef7a8c72ab9834c2bd",
+    // Content rule version 2: 02e01cbf…c2bd is history.
+    conformanceContractHash: "785861cf6da2b33f160664767f4a202399f0162f7bcaba3f2e6fa39a543ba105",
     propagationContractHash: sha256(propagation),
     serveContractHash: sha256(serve)
   };

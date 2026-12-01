@@ -10,7 +10,8 @@
  */
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  previewModelRow, previewModelRowForRef, previewModelSeatable, previewRostersHonourMakerRule, PREVIEW_MODEL_ROWS
+  previewModelRow, previewModelRowForRef, previewModelUnseatableReason, previewRostersHonourMakerRule, PREVIEW_MODEL_ROWS,
+  type PreviewUnseatableReason
 } from "./preview-models.js";
 import {
   PREVIEW_GATE_SOCKET_KEYS, PREVIEW_STRUCTURE_REPAIR_MODEL, readPreviewEnvironmentSource, validatePreviewProviderTestConfig,
@@ -72,24 +73,42 @@ export function parsePreviewLineUp(value: unknown): PreviewLineUp {
 }
 
 /**
- * The seating rule a NEW settings version must also meet: no roster names a partner-served model (previewModelSeatable).
- * The row builder (previewLineUpPolicyRow) and the publish kit's carried line-up row ask it; the readers of a sealed
- * version never do, so a debate admitted on an older version that seats such a model still runs to its end. The thinking
- * table is not asked: an entry for a model no roster names seats nothing. Throws TypeError
- * `PREVIEW_LINE_UP_POLICY_INVALID:<roster>:partner_served`, the free list first.
+ * The seating rule a NEW settings version must also meet: no roster names a reviewed model a new version may not seat
+ * (previewModelSeatable: a partner-served one, or one its provider does not serve to our account). The row builder
+ * (previewLineUpPolicyRow) and the publish kit's carried line-up row ask it; the readers of a sealed version never do,
+ * so a debate admitted on an older version that seats such a model still runs to its end. The thinking table is not
+ * asked: an entry for a model no roster names seats nothing. Throws TypeError
+ * `PREVIEW_LINE_UP_POLICY_INVALID:<roster>:<reason>`, the free list first, the reason that of the roster's first such
+ * model (previewModelUnseatableReason: `partner_served`, `not_served_to_us` or `replaced`).
  */
 export function assertPreviewLineUpSeatable(lineUp: Pick<PreviewLineUp, "free_model_ids" | "premium_model_ids">): void {
   for (const member of ["free_model_ids", "premium_model_ids"] as const) {
-    if (lineUp[member].some(id => previewModelRow(id) !== undefined && !previewModelSeatable(id))) invalid(`${member}:partner_served`);
+    const reason = lineUp[member].map(id => previewModelUnseatableReason(id)).find(found => found !== null);
+    if (reason !== undefined && reason !== null) invalid(`${member}:${reason}`);
   }
 }
 
-/** The answer seat refs among `refs` whose reviewed model is partner-served (previewModelSeatable), each once, in order. */
-export function previewPartnerServedSeatRefs(refs: readonly string[]): readonly string[] {
+/** The answer seat refs among `refs` whose reviewed model carries `reason`'s mark, each once, in order. */
+function seatRefsUnseatableFor(refs: readonly string[], reason: PreviewUnseatableReason): readonly string[] {
   return Object.freeze([...new Set(refs.filter(ref => {
     const reviewed = previewModelRowForRef(ref);
-    return reviewed !== undefined && !previewModelSeatable(reviewed.model);
+    return reviewed !== undefined && previewModelUnseatableReason(reviewed.model) === reason;
   }))]);
+}
+/** The answer seat refs among `refs` whose reviewed model is partner-served (`partnerServed`), each once, in order. */
+export function previewPartnerServedSeatRefs(refs: readonly string[]): readonly string[] {
+  return seatRefsUnseatableFor(refs, "partner_served");
+}
+/**
+ * The answer seat refs among `refs` whose reviewed model its provider does not serve to our account (`notServedToUs`),
+ * each once, in order: a new version may not seat them either, under words that are true for them.
+ */
+export function previewNotServedToUsSeatRefs(refs: readonly string[]): readonly string[] {
+  return seatRefsUnseatableFor(refs, "not_served_to_us");
+}
+/** The answer seat refs among `refs` whose reviewed model a newer row replaces (`replaced`), each once, in order. */
+export function previewReplacedSeatRefs(refs: readonly string[]): readonly string[] {
+  return seatRefsUnseatableFor(refs, "replaced");
 }
 
 /**

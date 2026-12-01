@@ -24,7 +24,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preview_budget_authority_fixture import (  # noqa: E402
-    DEEPSEEK, HELPER_SOURCE, file_sha, HOST, KEY, MIMO, MODEL, PEER, QWEN, RESERVED, ROWS, SAMPLING, SCOPE, SOURCE, Gate, body, envelope,
+    DEEPSEEK, DEEPSEEK_OLDER, HELPER_SOURCE, file_sha, HOST, KEY, MIMO, MODEL, PEER, QWEN, RESERVED, ROWS, SAMPLING, SCOPE, SOURCE, Gate, body, envelope,
     go_document,
     load_bridge, provider_response, reservation_of)
 
@@ -124,7 +124,7 @@ class ReviewedTableTests(GateTest):
         self.assertEqual((DEEPINFRA.per_call_cap_usd, DEEPINFRA.max_request_bytes), (Decimal('0.25'), 256 * 1024))
         self.assertEqual({row.output_bound for row in DEEPINFRA.rows.values()}, {32768})
         self.assertLessEqual(DEEPINFRA.per_call_cap_usd, bridge.MAX_PROFILE_CALL_CAP_USD)
-        expected = {MODEL: Decimal('0.0560128'), DEEPSEEK: Decimal('0.0724992'), MIMO: Decimal('0.14211072'),
+        expected = {MODEL: Decimal('0.0560128'), DEEPSEEK_OLDER: Decimal('0.0724992'), DEEPSEEK: Decimal('0.0724992'), MIMO: Decimal('0.14211072'),
                     QWEN: Decimal('0.042371072')}
         for name, profile in bridge.helper.PROFILES.items():
             for model, row in profile.rows.items():
@@ -1359,7 +1359,7 @@ class QwenRowTests(GateTest):
     """Owner swap 2026-10-10: Qwen3.8-Flash on DeepInfra, appended after MiMo."""
 
     def test_the_qwen_row_is_appended_after_mimo_with_its_contract_values(self):
-        self.assertEqual(list(DEEPINFRA.rows), [MODEL, DEEPSEEK, MIMO, QWEN])
+        self.assertEqual(list(DEEPINFRA.rows), [MODEL, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN])
         row = DEEPINFRA.rows[QWEN]
         self.assertEqual((row.maker, row.input_usd_per_m, row.output_usd_per_m, row.output_bound, row.efforts, row.json_object),
                          ('Alibaba', Decimal('0.113'), Decimal('0.382'), 32768, (None, 'low', 'medium', 'none'), False))
@@ -1388,7 +1388,7 @@ class ThinkingLevelMenus(GateTest):
 
     def test_menus_are_the_reviewed_ones(self):
         self.assertEqual({model: row.efforts for model, row in DEEPINFRA.rows.items()}, {
-            MODEL: ('high', 'low'), DEEPSEEK: ('high', 'low', 'none'), MIMO: (None, 'none'), QWEN: (None, 'low', 'medium', 'none')})
+            MODEL: ('high', 'low'), DEEPSEEK_OLDER: ('high', 'low', 'none'), DEEPSEEK: ('high', 'low', 'none'), MIMO: (None, 'none'), QWEN: (None, 'low', 'medium', 'none')})
         self.assertEqual(DEEPINFRA.effort_words, (None, 'none', 'low', 'medium', 'high'))
 
     def test_every_menu_level_is_accepted_and_nothing_else(self):
@@ -2742,7 +2742,7 @@ class SamplingTests(GateTest):
         self.assertEqual(DEEPINFRA.rows[MIMO].sampling, self.MIMO_SAMPLING)
         self.assertEqual(dict(DEEPINFRA.rows[MIMO].sampling), SAMPLING[MIMO])
         self.assertEqual({model: row.sampling for model, row in DEEPINFRA.rows.items() if model not in (MIMO, QWEN)},
-                         {MODEL: None, DEEPSEEK: None})
+                         {MODEL: None, DEEPSEEK_OLDER: None, DEEPSEEK: None})
         self.assertEqual(set(SAMPLING), {MIMO, QWEN})
         for name, profile in bridge.helper.PROFILES.items():
             if name != 'deepinfra':

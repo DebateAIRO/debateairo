@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Integritetsmeddelande",
   "consent.policy.close": "Stäng",
   "consent.policy.questions": "Frågor:",
-  "consent.policy.gateHint": "Rulla till slutet av policyn för att fortsätta.",
-  "consent.policy.gateOpened": "Du har nått slutet. Nu kan du fortsätta.",
   "consent.policy.acknowledge": "Jag har läst den",
   "consent.preferences.factCount": "21 poster, var och en nödvändig för att tjänsten ska fungera.",
   "consent.preferences.factNothing": "Inget här är valfritt, och inget delas med någon annan.",

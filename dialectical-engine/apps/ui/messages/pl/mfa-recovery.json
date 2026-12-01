@@ -1,7 +1,7 @@
 {
   "eyebrow": "Odzyskiwanie aplikacji uwierzytelniającej",
   "request.title": "Zgubiłeś(-aś) aplikację uwierzytelniającą?",
-  "request.description": "Użyj obecnego hasła i potwierdzonego adresu e-mail, aby skonfigurować nową aplikację uwierzytelniającą.",
+  "request.description": "Dotyczy kont, na które loguje się hasłem i aplikacją uwierzytelniającą. Użyj obecnego hasła i potwierdzonego adresu e-mail, aby skonfigurować nową aplikację uwierzytelniającą.",
   "email": "Adres e-mail konta",
   "email.hint": "Wpisz główny adres e-mail swojego konta, nawet jeśli chcesz, żeby link został wysłany na pomocniczy adres e-mail.",
   "destination": "Wyślij link na",

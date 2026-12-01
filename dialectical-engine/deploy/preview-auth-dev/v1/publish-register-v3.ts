@@ -51,7 +51,8 @@ import {
   billingPolicyFromValue, earlierBillingPolicyFromValue, billingPlansFromValue, billingPlansAreMadeUp, assertBillingReady, BILLING_POLICY_ROW_KEY, BILLING_PLANS_ROW_KEY,
   abuseLimitsFromValue, ABUSE_LIMITS_ROW_KEY,
   BILLING_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, COUNTRY_POLICY_ROW_KEY, readStoryPolicy,
-  callConcurrencyPolicyFromValue, CALL_CONCURRENCY_POLICY_ROW_KEY,
+  callConcurrencyPolicyFromValue, CALL_CONCURRENCY_POLICY_ROW_KEY, PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue,
+  type PanelScoringMode,
   COST_ESTIMATE_START_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW, costEstimateStartPolicyFromValue,
   DEBATE_SHAPE_POLICY_ROW_KEY, parseDebateShapePolicy, MAP_CONTRACT_HASH_ROW_KEY, parseMapContractHash, debateShapeInForce,
   QUESTION_LANGUAGE_POLICY_ROW_KEY, parseQuestionLanguagePolicy,
@@ -160,9 +161,9 @@ const withSuffix = (sourceRef:string,suffix:string) => {
  * disabled; R1d); `lineUp` is v2's tenth (default null: no row; addition D23) and `answerSeats` v2's eleventh (default null:
  * today's seats; the hosted story rows follow the same seats).
  */
-export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
   const choice=previewHostedBillingChoice(hosted);
-  const local=await buildPreviewSourceRowsV2(bootstrap,runtime,checker,roleRotation,callConcurrency,debateShape,questionLanguage,lengthGuidance,engineVersion,lineUp,answerSeats);
+  const local=await buildPreviewSourceRowsV2(bootstrap,runtime,checker,roleRotation,callConcurrency,debateShape,questionLanguage,lengthGuidance,engineVersion,lineUp,answerSeats,panelScoring);
   const byKey=new Map(local.map(row=>[row.rowKey,row]));
   // The hosted builder's story rows: every one but the money row must be v2's, so the hosted build differs by that row alone.
   // Addition D23: built with the same seats v2 sealed (v2 already checked them), story seats chosen on their own applied alike.
@@ -351,11 +352,14 @@ export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly Reg
   const carried=base.filter(row=>optional.includes(row.rowKey)&&!sourceMap.has(row.rowKey));
   for(const row of carried){
     if(row.rowKey===CALL_CONCURRENCY_POLICY_ROW_KEY)callConcurrencyPolicyFromValue(JSON.parse(row.valueJsonText));
+    if(row.rowKey===PANEL_SCORING_POLICY_ROW_KEY)panelScoringPolicyFromValue(JSON.parse(row.valueJsonText));
     if(row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY)parseDebateShapePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===QUESTION_LANGUAGE_POLICY_ROW_KEY)parseQuestionLanguagePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===LENGTH_GUIDANCE_POLICY_ROW_KEY)parseLengthGuidancePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===ENGINE_VERSION_POLICY_ROW_KEY)parseEngineVersionPolicy(JSON.parse(row.valueJsonText));
-    // A carried line-up is sealed again into the new version, so it must also seat no partner-served model.
+    // A carried line-up is sealed again into the new version, so it must also seat no model that may not be seated: one a
+    // partner serves, one its provider does not serve to this site's account, or one a newer row replaces. Only the
+    // operator's plan and publish compose a version; its verify and apply-and-plan never re-check an older base this way.
     if(row.rowKey===PREVIEW_LINE_UP_POLICY_ROW_KEY)assertPreviewLineUpSeatable(previewLineUpPolicyFromValue(JSON.parse(row.valueJsonText)));
   }
   // The sealed map prompts' hash: a required source key (v2's builder makes it), parsed by the register's own reader.

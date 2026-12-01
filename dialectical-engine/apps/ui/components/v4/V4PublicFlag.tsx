@@ -6,7 +6,7 @@ import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { I, Tile } from "@/components/ui/kit";
+import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 
 /**
@@ -17,7 +17,10 @@ import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
  * page's one read (public-f13).
  * public-f4 (owner review, 3 Nov): the link sits in the page's top bar and at the foot of each question, where the form already knows which question is
  * meant (`where`). The redesign (18-public-help.js, 28 Nov): the form is the design's dialog over the page, its own good-faith sentence on the orange
- * tint; the thank-you and the check's answer stay in the quiet line by the link (public-f5).
+ * tint. Round two (30 Nov, PublicDebateReportSent; the design now wins over public-f5): once sent, the dialog stays open and says so inside it, the
+ * design's "Thank you." over its line: first that it is sent and the answer will show here, then the check's answer in its place. Focus moves onto
+ * that statement (a status, so the answer is read out when it comes). Closed before the answer came, the answer lands in the quiet line by the link
+ * instead, as before; a send that failed goes back to the form, the words kept, with the failure said in it.
  * ACCESS-12 (the wave-2 checks, 4 Nov): the form is a real dialog, through the site's one dialog helper (components/dialogSurface.ts: the shared modal
  * semantics): named "Report a problem", focus goes into it and Tab and Shift+Tab stay inside it, the page behind is hidden from screen readers and covered,
  * so a tap or click beside it closes it (on a phone the sheet's page cannot be reached), and Escape, Cancel or that tap give focus back to the link.
@@ -75,6 +78,14 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   const [tooShort, setTooShort] = useState<Readonly<{ where: boolean; claim: boolean; goodFaith: boolean }>>({ where: false, claim: false, goodFaith: false });
   const [sending, setSending] = useState(false);
   const [line, setLine] = useState<string | null>(null);
+  /** What the open dialog says once the report is sent: WAIT until the check answers, then the answer (null: the form). */
+  const [sent, setSent] = useState<"WAIT" | PublicFlagAnswer["state"] | null>(null);
+  /** The last send failed while the dialog was open: the form says so, with the words kept. */
+  const [failed, setFailed] = useState(false);
+  const openRef = useRef(false);
+  openRef.current = open;
+  const sentBox = useRef<HTMLDivElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const whereField = useRef<HTMLInputElement>(null);
   const claimField = useRef<HTMLTextAreaElement>(null);
@@ -85,6 +96,10 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   function close() {
     setOpen(false);
     setTooShort({ where: false, claim: false, goodFaith: false });
+    setFailed(false);
+    // An answer already said in the dialog is done with: the next press opens a fresh form. A check still running keeps
+    // its statement, so reopening shows it, and its answer lands in the quiet line if the dialog is shut when it comes.
+    setSent((now) => (now === "WAIT" ? now : null));
     toggle.current?.focus();
   }
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -107,22 +122,38 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
       (short.where ? whereField.current : short.claim ? claimField.current : goodFaithField.current)?.focus();
       return;
     }
-    setLine(t(catalog, "v4.public.flag.thanks"));
-    close();
+    setFailed(false);
+    setLine(null);
+    setSent("WAIT");
     setSending(true);
     try {
       const answer = await send(publicRef, body.data);
-      setLine(t(catalog, `v4.public.flag.${answer.state}`));
       setWhere((whereShown ?? "").slice(0, 300));
       setClaim("");
       setGoodFaith(false);
+      if (openRef.current) {
+        setSent(answer.state);
+      } else {
+        setSent(null);
+        setLine(t(catalog, `v4.public.flag.${answer.state}`));
+      }
     } catch {
       // The words stay in the form, so trying again needs no retyping.
-      setLine(t(catalog, "v4.public.flag.failed"));
+      setSent(null);
+      if (openRef.current) setFailed(true);
+      else setLine(t(catalog, "v4.public.flag.failed"));
     } finally {
       setSending(false);
     }
   }
+  // The form gives way to the statement: focus goes onto it, inside the dialog, so it is read; a failed send gives the
+  // form back, and focus goes to Send for another try.
+  useEffect(() => {
+    if (sent === "WAIT") sentBox.current?.focus();
+  }, [sent]);
+  useEffect(() => {
+    if (failed) sendButton.current?.focus();
+  }, [failed]);
   const signIn = `/login?next=${encodeURIComponent(`/public/debate/${encodeURIComponent(publicRef)}`)}`;
   const whereHint = `${ids}-where-more`;
   const claimHint = `${ids}-claim-more`;
@@ -140,9 +171,20 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
       </button>
       <span className="sm t2 pd-flagLine" role="status" data-public-flag-line>{line ?? ""}</span>
       {!open ? null : (
-        <FlagDialog id={`${ids}-panel`} label={t(catalog, "v4.public.report")} closeLabel={t(catalog, "v4.dig.close")} asks={signedIn === true}
-          onClose={close} toggle={toggle} initialFocus={signedIn === true ? whereField : null}>
-          {signedIn === false ? (
+        <FlagDialog id={`${ids}-panel`} label={t(catalog, "v4.public.report")} closeLabel={t(catalog, "v4.dig.close")} asks={signedIn === true && sent === null}
+          onClose={close} toggle={toggle} initialFocus={signedIn === true ? (sent === null ? whereField : sentBox) : null}>
+          {sent !== null ? (
+            // The design's sent statement (PublicDebateReportSent): the done mark (its ring turns while the check runs),
+            // "Thank you." and its line. A refusal has no thank-you: its one sentence is the whole of what it says (D5).
+            <div ref={sentBox} className="pd-sent" role="status" tabIndex={-1} data-public-flag-sent={sent}>
+              {sent === "NOT_FOUND" ? <Spot icon="info" kind="tell" /> : <Spot icon="tick" kind="done" run={sent === "WAIT"} />}
+              <div>
+                {sent === "NOT_FOUND" ? null : <p className="h-sec">{t(catalog, "v4.public.flag.sentTitle")}</p>}
+                <p className="t2">{t(catalog, sent === "WAIT" ? "v4.public.flag.sentWait" : sent === "NOT_FOUND" ? "v4.public.flag.NOT_FOUND"
+                  : sent === "HIDDEN" ? "v4.public.flag.HIDDEN.text" : "v4.public.flag.WITH_A_PERSON.text")}</p>
+              </div>
+            </div>
+          ) : signedIn === false ? (
             <div className="stack g16" data-public-flag-signed-out>
               <p className="t2">{t(catalog, "v4.public.flag.signedOut")}</p>
               <div className="row g8"><Link className="btn" href={signIn}>{t(catalog, "v4.public.flag.signIn")}</Link></div>
@@ -182,8 +224,9 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
                 </label>
               </div>
               {tooShort.goodFaith ? more(goodFaithHint, "v4.public.flag.goodFaithMore") : null}
+              {failed ? <div className="note bad" role="alert" data-public-flag-failed=""><I.warn /><div><p className="t2">{t(catalog, "v4.public.flag.failed")}</p></div></div> : null}
               <div className="row g8">
-                <button className="btn" type="submit" disabled={sending}>{t(catalog, "v4.public.flag.send")}</button>
+                <button ref={sendButton} className="btn" type="submit" disabled={sending}>{t(catalog, "v4.public.flag.send")}</button>
                 <button className="btn out" type="button" onClick={close}>{t(catalog, "v4.public.flag.cancel")}</button>
               </div>
             </form>

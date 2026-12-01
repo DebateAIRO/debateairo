@@ -294,9 +294,8 @@ describe("the served map of a path debate", () => {
     }
   });
 
-  it("the main answer says how sure it is, from what the AIs found", () => {
-    const root = dom(<V4MainAnswer mainAnswer={null} mainTrust="SURE_FOR_CASE" catalog={catalog} locale="en" />);
-    expect(root.textContent).toBe("How sure the answer is, from what the AIs found: Sure, for the case named");
+  it("with no version to show, the main answer adds no second trust line (the answer card says how sure, once)", () => {
+    expect(dom(<V4MainAnswer mainAnswer={null} mainTrust="SURE_FOR_CASE" catalog={catalog} locale="en" />).textContent).toBe("");
     expect(dom(<V4MainAnswer mainAnswer={null} catalog={catalog} locale="en" />).textContent).toBe("");
   });
 });

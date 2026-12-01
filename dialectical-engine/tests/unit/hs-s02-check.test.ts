@@ -35,6 +35,7 @@ const paths = [
   ...["quote", "title", "site", "link", "explanation.text"].map(p => [`answer.nodes[].sources[].${p}`, "ARGUMENTS"]),
   // Decision 13: a contribution's path text, judged with the arguments.
   ...["line", "summary", "what_changed[]", "dig_paths[].line", "dig_paths[].points[]"].map(p => [`contributions[].${p}`, "ARGUMENTS"]),
+  ...["quote", "title", "site", "link", "explanation.text"].map(p => [`contributions[].dig_paths[].sources[].${p}`, "ARGUMENTS"]),
   ...["sources[].site", "sources[].title", "sources[].quote", "sources[].line", "sources[].link", "paths[].line", "paths[].summary", "paths[].points[].text",
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
     // V4 start step, Task 55b: a path debate's own path's words and their verdict in a report version.
@@ -129,12 +130,15 @@ describe("R2", () => {
   // paths add 9 string leaves — 8 checked, branches.paths[].path_id excluded by its _id name: 101 → 110, 45 → 46, 56 → 64.
   // V4 start step, Task 55b: a report version's first-level path keeps its path id and the person's own words with their verdict: 3 string
   // leaves — own.own_words[] and own.view.reason checked, path_id excluded by its _id name: 110 → 113, 46 → 47, 64 → 66.
-  it("covers the schema with 66 checked paths and 47 excluded strings", async () => {
+  // A public dig's path lists the sources its points cite, in a first debate's point's source shape: 7 string leaves — quote, title, site,
+  // link and explanation.text checked, extract_id and published_on excluded: 113 → 120, 47 → 49, 66 → 71.
+  // Each path's AI calls (counts only) add 1 string leaf, calls.paths[].path_id, excluded by its _id name: 120 → 121, 49 → 50.
+  it("covers the schema with 71 checked paths and 50 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
-    expect(leaves).toHaveLength(113);
-    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(47);
+    expect(leaves).toHaveLength(121);
+    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(50);
     for (const leaf of walk(PublicDebateSchema)) {
       const checked = m.CHECKED_TEXT_PATHS.some(p => p.path === leaf.path);
       expect(Number(checked) + Number(m.isExcludedTextPath(leaf.path, leaf.type)), leaf.path).toBe(1);
@@ -147,9 +151,10 @@ describe("R2", () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     const leaves = m.extractCheckedText(snapshot(true));
     const expected = paths.flatMap(([path, kind]) => tuples(path, 2).map(t => ({ kind, text: markerOf(path, t) })));
-    // 66 paths: 8 without an array, 29 with one array (2 members each), 23 with two nested arrays (4 members), 6 with three (8 members).
-    // Task 55b added reports[].paths[].own.view.reason (two arrays) and reports[].paths[].own.own_words[] (three).
-    expect(expected).toHaveLength(8 + 29 * 2 + 23 * 4 + 6 * 8);
+    // 71 paths: 8 without an array, 29 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
+    // Task 55b added reports[].paths[].own.view.reason (two arrays) and reports[].paths[].own.own_words[] (three); a dig path's sources
+    // added five with three (contributions[].dig_paths[].sources[]).
+    expect(expected).toHaveLength(8 + 29 * 2 + 23 * 4 + 11 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
     // FIX-HS2-t: one part kind per call — five kinds, five calls, one field each.

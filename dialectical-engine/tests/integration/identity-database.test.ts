@@ -67,7 +67,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "consumer_security_challenge", "consumer_security_notice", "consumer_totp_enrollment",
       "data_export",
       // 0131 V4 account memory: the reading level, debate visits and dig links.
-      "debate_last_visit", "dig_link",
+      "debate_last_visit",
+      // 0196 a dig's last step getting another try: each later attempt, and when a climb's attempt ended.
+      "dig_attempt", "dig_attempt_end",
+      "dig_link",
       // 0135 a dig's picks: the set and each pick.
       "dig_pick", "dig_pick_set",
       // 0171 (the security review, F2): a dig's own row, written with its run, so it is known as a dig whatever becomes of its parent.
@@ -75,6 +78,11 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0153: the runner's mark that a dig has ended.
       "dig_tree_settled",
       "email_change_request", "email_change_send_window",
+      // 0200 sign in with an emailed code: the permission to switch codes back on, the switch, each code (a keyed hash) and its mails.
+      "email_code_grant", "email_code_setting",
+      // 0201: each emailed code that confirms an everyday action (a keyed hash), with its mail.
+      "email_confirm_code",
+      "email_sign_in_code", "email_sign_in_mail",
       // 0137 public debates: a free ask, a public dig's contribution, the debate's updates, the report's writer and charges.
       "free_public_ask",
       // 0133 investigations: a debate and its digs, their closings and the one reserve.
@@ -97,6 +105,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0170 the daily outbound mail limit.
       "outbound_mail_daily_count", "outbound_mail_suppression",
       "page_reading_level",
+      // 0201 a new passkey waits: each passkey born new, the grants and enrollments that make one so, the permission to trust one early.
+      "passkey_trust_grant", "passkey_wait", "passkey_wait_grant",
       "password_recovery_control", "password_recovery_feed", "password_recovery_notice",
       "password_recovery_retry_lock", "password_recovery_source_window", "password_recovery_staged_code",
       "password_reset_control", "password_reset_notice", "password_reset_notice_binding", "password_reset_retry_lock", "password_reset_source_window",
@@ -135,7 +145,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_review_correction", "public_review_detached", "public_review_event", "public_review_purged", "public_review_read", "public_update_ref",
       "publication_event_binding", "recovery_code", "recovery_email_request",
       // 0188 the Owner's permit for a locked-out account: the asks, and the sealed mails of each.
-      "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region", "restore_fence", "run_execution_binding",
+      "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region",
+      // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
+      "report_mail_wish",
+      "restore_fence", "run_execution_binding",
       // 0143 the hand-over of a paused debate: which release and settings version it moved from and to.
       "run_handover",
       // 0134 the month pause of a running debate.
@@ -145,7 +158,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "runtime_audit_attempt",
       // 0162 saved questions: a person's questions not started yet, each part sealed under the question's own key.
       "saved_question",
-      "sensitive_data_consent", "session", "social_enrollment", "social_flow", "social_identity", "staff_webauthn_metadata", "step_up_grant", "synthesis_check_erasure_binding",
+      "sensitive_data_consent", "session",
+      // 0200: which second step signed each session in.
+      "session_sign_in_step",
+      "social_enrollment", "social_flow", "social_identity", "staff_webauthn_metadata", "step_up_grant", "synthesis_check_erasure_binding",
       "totp_login_lockout", "unfinished_signup_key_cleanup", "user",
       "verification_delivery_reservation", "verification_token_credential",
       // 0132 web evidence store: a debate's searches, pages, transient page texts, readings, extracts, packs, picks, choices.

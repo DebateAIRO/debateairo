@@ -26,6 +26,7 @@ export {
   ACCOUNT_CREDENTIAL_SETTING,
   crossAccount,
   crossAccountPool,
+  outsideRequestScope,
   requestScopeActive,
   runInRequestScope,
   setCrossAccountTarget,
@@ -3357,6 +3358,7 @@ export * from "./consumer-recovery.js";
 export * from "./onboarding-evidence.js";
 
 export {PostgresConsumerSecurityNoticeRepository,type ConsumerSecurityNotice,type ConsumerSecurityNoticeClaim} from "./consumer-security-mail.js";
+export { PostgresEmailSignInRepository, PostgresEmailSignInMailRepository, type EmailCodeChallenge, type EmailCodeRequestResult, type EmailCodeLoginResult, type EmailCodeState, type EmailCodeSessionMaterial, type EmailSignInMailClaim, type EmailConfirmAuthorization, type EmailConfirmRequestResult, type EmailConfirmResult } from "./email-sign-in-code.js";
 // 0157: the statements of reasons repository.
 export * from "./moderation-statement.js";
 export * from './social-identity.js';

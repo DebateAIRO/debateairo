@@ -16,7 +16,10 @@ import { ResetSentence } from "@/components/billing/ResetSentence";
 const RESET_TIME_MARK = "\u0000";
 import { LibraryVote } from "@/components/LibraryVote";
 import { upvoteMessageCatalog } from "@/lib/upvoteWords";
-import { Beam, CardGo, Spot, State } from "@/components/ui/kit";
+import { Beam, CardGo, Mix, Spot, State } from "@/components/ui/kit";
+import { howSureSentence } from "@/components/v4/V4TrustBar";
+import { publicCountsOf } from "@/lib/v4/trust";
+import { TRUST_WORDS } from "@/lib/v4/types";
 
 /* The published verdict, in the reader's locale (it used to be the enum title-cased in English). */
 // OWNER WORDING — approve before R2b's upload (Q1 ships live, engine 1 included). Q1 option 1: CONTESTED's word becomes the locale's
@@ -167,8 +170,9 @@ export function DebatesBuffer({
 /*
  * Public summaries carry only model IDs already disclosed by the published nodes. Legacy answer-only publications keep the
  * same typed absence. The redesign (LibraryPublic): a public debate is a card with the upvote box at its start (the approved
- * shape, drawn in ink), the question, the quiet line (by whom, when, how many models, how sure, which models), the verdict
- * and "See its page". The list stays in the server's order.
+ * shape, drawn in ink), the question, the quiet line (by whom, when, how many models, how sure, which models), the "how sure"
+ * mix with its sentence for a screen reader (owner, 30 Nov 2026), the verdict and "See its page". The list stays in the
+ * server's order.
  */
 export function PublicDebatesBuffer({
   debates,
@@ -185,7 +189,7 @@ export function PublicDebatesBuffer({
   locale: string;
   /** The reader's `compose` catalogue: model family names. */
   composeCatalog?: MessageCatalog;
-  /** The v4 words the cards share with the V4 pages ("See its page"). */
+  /** The v4 words the cards share with the V4 pages ("See its page", and the "How sure" sentence said with a row's mix). */
   cardWords?: MessageCatalog;
   /** The home page's reader, for the vote boxes; absent everywhere else, and then no row has a box. */
   votes?: Readonly<{ signedIn: boolean; voted: ReadonlySet<string>; signInHref: string }>;
@@ -208,6 +212,10 @@ export function PublicDebatesBuffer({
         const count = debate.vote_count;
         const boxed = votes !== undefined && upvoteWords !== null && count !== undefined;
         const claimId = boxed ? `lib-claim-${debate.public_ref}` : undefined;
+        // The "how sure" mix (LibraryPublic; owner, 30 Nov 2026): the shares the API counted by the page's own rule, drawn only
+        // when a second AI checked at least one point, as the page draws its bar; said in the page's own words for a screen reader.
+        const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
+        const drawn = mix !== null && TRUST_WORDS.some((word) => mix.counts[word] > 0) ? mix : null;
         const words = (
           <div className="grow">
             <div className="lb-title">
@@ -222,6 +230,14 @@ export function PublicDebatesBuffer({
                 models.length > 0 ? { key: "names", text: modelNames(models, composeCatalog) } : null
               ]} />
             </div>
+            {drawn === null ? null : (
+              <>
+                <Mix sure={drawn.counts.SURE} cased={drawn.counts.SURE_FOR_CASE} argued={drawn.counts.STILL_ARGUED} fell={drawn.counts.DIDNT_HOLD} />
+                <span className="sr" data-library-sure="">
+                  {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked)}`}
+                </span>
+              </>
+            )}
             <div className="lb-end">
               <span className={label === null ? "tag line" : "tag"} data-state={label === null ? "generating" : VERDICT_PILL_STATES[label]}
                 data-ai-generated={label !== null ? "true" : undefined} data-library-verdict="">{verdict}</span>

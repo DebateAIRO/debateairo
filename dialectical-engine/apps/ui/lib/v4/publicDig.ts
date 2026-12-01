@@ -6,6 +6,7 @@ import {
 import { contractClient } from "../api.js";
 import type { AskRoom } from "../billing/room.js";
 import type { DigUndoEntry } from "./digUndo.js";
+import { digUpToPercent } from "./money.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
 
 /*
@@ -45,8 +46,7 @@ export function waitingPublicDig(entries: readonly DigUndoEntry[], publicRef: st
  * question 34 of 5 Nov, for every reader of a public page).
  */
 export function publicDigShare(room: AskRoom | null): number | null {
-  const percent = room?.dig_share_percent;
-  return percent === undefined || percent <= 0 ? null : percent;
+  return digUpToPercent(room);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -128,17 +128,21 @@ export type PublicDigProgress =
   | Readonly<{ kind: "KEPT_BY_REVIEW" }>
   /** 0157 (gap 5): off the page while a review checks the debate; nothing was found in the dig. */
   | Readonly<{ kind: "OFF_FOR_REVIEW" }>
+  /** The dig is done, and finishing it failed on our side: the runner tries again, so it is read again until its result is there. */
+  | Readonly<{ kind: "DELAYED" }>
+  /** The dig is done, and it could finally not be finished because of a problem on our side: the page is unchanged. */
+  | Readonly<{ kind: "NOT_FINISHED" }>
   | Readonly<{ kind: "FAILED" }>;
 
 /** Whether the card is settled (nothing more to read). */
 export function progressSettled(progress: PublicDigProgress | null): boolean {
-  return progress !== null && progress.kind !== "RUNNING" && progress.kind !== "CHECKING";
+  return progress !== null && progress.kind !== "RUNNING" && progress.kind !== "CHECKING" && progress.kind !== "DELAYED";
 }
 
 /** Which of the card's two stops are reached: "Dig done", then "Checked". */
 export function stopsReached(progress: PublicDigProgress | null): Readonly<{ dug: boolean; checked: boolean }> {
   if (progress === null || progress.kind === "RUNNING" || progress.kind === "FAILED") return { dug: false, checked: false };
-  if (progress.kind === "CHECKING") return { dug: true, checked: false };
+  if (progress.kind === "CHECKING" || progress.kind === "DELAYED" || progress.kind === "NOT_FINISHED") return { dug: true, checked: false };
   return { dug: true, checked: true };
 }
 
@@ -169,6 +173,10 @@ export function progressOfAnswer(answer: Answer, before: string): PublicDigProgr
       return { kind: "KEPT_BY_REVIEW" };
     case "OFF_THE_PAGE_FOR_REVIEW":
       return { kind: "OFF_FOR_REVIEW" };
+    case "DELAYED":
+      return { kind: "DELAYED" };
+    case "NOT_FINISHED":
+      return { kind: "NOT_FINISHED" };
     case "ON_THE_PAGE": {
       const rewrite = contribution.rewrite ?? null;
       // On the page, its new text not given yet: said as on the page, without a "before and after".

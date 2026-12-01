@@ -1,7 +1,7 @@
 {
   "eyebrow": "Recuperação da aplicação de autenticação",
   "request.title": "Perdeu a sua aplicação de autenticação?",
-  "request.description": "Use a sua palavra-passe atual e um e-mail verificado para configurar uma nova aplicação de autenticação.",
+  "request.description": "Isto destina-se a contas que iniciam sessão com palavra-passe e aplicação de autenticação. Use a sua palavra-passe atual e um e-mail verificado para configurar uma nova aplicação de autenticação.",
   "email": "E-mail da conta",
   "email.hint": "Introduza o e-mail principal da sua conta, mesmo que queira que a ligação seja enviada para o seu endereço de recuperação.",
   "destination": "Enviar a ligação para",

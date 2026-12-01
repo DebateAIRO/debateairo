@@ -1,11 +1,12 @@
 import { inflateSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, InvestigationReportVersionSchema, type Answer, type InvestigationReports, type Session } from "@debateai/contract";
+import { ContractHttpError, InvestigationReportVersionSchema, type Answer, type InvestigationReports, type RunTotals, type Session } from "@debateai/contract";
 import { GET, HEAD } from "../../apps/ui/app/v4/debate/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
 import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } from "../../apps/ui/lib/report/investigationReportModel.js";
-import { loadReportCatalogs, REPORT_UNPRINTABLE_LOCALES, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
+import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
+import { loadReportCatalogs, REPORT_UNPRINTABLE_LOCALES, withTotalsWords, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { renderInvestigationReportPdf } from "../../apps/ui/lib/report/renderReport.js";
 import {
   handleInvestigationReportHeadRequest, handleInvestigationReportRequest, type InvestigationReportReader, type InvestigationReportRequestInput
@@ -77,6 +78,17 @@ function infoString(raw: string, name: "Keywords"): string | null {
 const embedded = (pdf: Buffer): string[] => [...new Set(Array.from(pdf.toString("latin1").matchAll(/\/BaseFont \/(?:[A-Z]{6}\+)?([A-Za-z0-9-]+)/gu), (match) => match[1]!))];
 
 const catalogsOf = (locale: string): Promise<ReportCatalogs> => loadReportCatalogs({ questionTag: locale, interfaceLocale: "en", load: loadNamespace });
+
+/** Every text the document prints, in order: each Words' text and each plain string, read from the element tree without drawing it. */
+function documentTexts(node: unknown): string[] {
+  if (typeof node === "string") return [node];
+  if (Array.isArray(node)) return node.flatMap(documentTexts);
+  if (node === null || typeof node !== "object" || !("props" in node)) return [];
+  const props = (node as { props: Record<string, unknown> }).props;
+  return [...(typeof props.text === "string" ? [props.text] : []), ...documentTexts(props.children)];
+}
+const TOTALS: RunTotals = { ais: 5, calls: 198, searches: 16, pages: 47, digs: 3 };
+const TOTALS_LINE = "5 AIs, each from a different company · 198 AI calls · 16 web searches · 47 pages read · including its 3 digs";
 
 describe("the report's PDF, in every script the report prints", () => {
   it.each(SCRIPTS)("$locale: real pages in its own face, no empty box, the source's address a real link", async ({ locale, face, question, answer, path, note }) => {
@@ -184,6 +196,52 @@ describe("what the report's PDF prints", () => {
     expect(pdf.toString("latin1")).not.toContain("/URI (");
   }, 120_000);
 
+  it("prints the totals of the debate and its digs right under the short answer, in the page's words, and nothing without them", async () => {
+    const worded = await withTotalsWords(english, loadNamespace);
+    const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: worded, totals: TOTALS });
+    expect(model.totals).toBe(TOTALS_LINE);
+    const texts = documentTexts(InvestigationReportDocument({ model }));
+    expect(texts.indexOf(TOTALS_LINE)).toBe(texts.indexOf(words.path) + 1);
+    // No totals, or no words to say them in: no line, and nothing in its place.
+    for (const without of [
+      buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: worded }),
+      buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: worded, totals: null }),
+      buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: english, totals: TOTALS })
+    ]) {
+      expect(without.totals).toBeNull();
+      const printed = documentTexts(InvestigationReportDocument({ model: without }));
+      expect(printed.indexOf(words.answer)).toBe(printed.indexOf(words.path) + 1);
+    }
+    // A debate that sent no search says so in place of the two web counts.
+    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: worded, totals: { ...TOTALS, searches: 0, pages: 0, digs: 0 } }).totals)
+      .toBe("5 AIs, each from a different company · 198 AI calls · not checked on the web");
+  });
+
+  it("says the totals in the report's language: Romanian and German in their own words, a language with no own words in English", async () => {
+    const romanian = await withTotalsWords(await catalogsOf("ro"), loadNamespace);
+    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: romanian, totals: TOTALS }).totals)
+      .toBe("5 modele IA, fiecare de la altă companie · 198 de apeluri către modelele IA · 16 căutări pe web · 47 de pagini citite · inclusiv cele 3 aprofundări ale sale");
+    const german = await withTotalsWords(await catalogsOf("de"), loadNamespace);
+    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: german, totals: TOTALS }).totals)
+      .toBe("5 KI-Modelle, jedes von einem anderen Unternehmen · 198 KI-Aufrufe · 16 Websuchen · 47 gelesene Seiten · einschließlich ihrer 3 Vertiefungen");
+    // Every catalogue language has its own words since the texts of 1 December 2026; one without them reads the English.
+    const withoutOwn = async (locale: Parameters<typeof loadNamespace>[0], namespace: Parameters<typeof loadNamespace>[1]) => {
+      const catalog = await loadNamespace(locale, namespace);
+      return locale === "en" ? catalog : Object.fromEntries(Object.entries(catalog).filter(([key]) => !key.startsWith("v4.totals.")));
+    };
+    const bare = await withTotalsWords(await catalogsOf("de"), withoutOwn);
+    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: bare, totals: TOTALS }).totals).toBe(TOTALS_LINE);
+    // Words that cannot be loaded leave the catalogues as they were: the PDF is made without the line.
+    const unloaded = await withTotalsWords(english, async () => { throw new Error("NO_WORDS"); });
+    expect(unloaded).toBe(english);
+  });
+
+  it("draws a real PDF with the totals line", async () => {
+    const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words), catalogs: await withTotalsWords(english, loadNamespace), totals: TOTALS });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
   it("holds nothing the version does not: no score, no number but its version and date", () => {
     const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: english });
     const strings: string[] = [];
@@ -286,6 +344,40 @@ describe("GET and HEAD /v4/debate/{id}/report/pdf", () => {
     const free = reader({ readRunAnswer: async (id: string) => ({ ...answerOf(id, "Should the city build a pier?"), web: { paths: [{ search: { status: "NOT_ON_PLAN" } }] } }) as unknown as Answer });
     await handleInvestigationReportRequest(input({ client: () => free, render }));
     expect(madeWith).toEqual([false, true]);
+  });
+
+  it("reads the totals of the first debate and its digs with the owner's session when the PDF is made, and hands them to it with their words", async () => {
+    const asked: string[] = [];
+    let made: { totals?: RunTotals | null; catalogs: ReportCatalogs } | null = null;
+    const client = () => reader({ readRunCalls: async (id: string) => { asked.push(id); return { run_ref: id, paths: [], whole: [], totals: TOTALS }; } });
+    const response = await handleInvestigationReportRequest(input({ id: DIG, client, render: async (input) => { made = input; return Buffer.from("%PDF-"); } }));
+    expect(response.status).toBe(200);
+    expect(asked).toEqual([ROOT]);
+    expect(made!.totals).toEqual(TOTALS);
+    expect(made!.catalogs.totalsCatalog?.["v4.totals.noWeb"]).toBe("not checked on the web");
+    // HEAD never makes the PDF, so it never counts.
+    asked.length = 0;
+    expect((await handleInvestigationReportHeadRequest(input({ client }))).status).toBe(200);
+    expect(asked).toEqual([]);
+  });
+
+  it("makes the PDF without the line when the totals cannot be read, or the reader has none to give", async () => {
+    const made: Array<{ totals?: RunTotals | null; catalogs: ReportCatalogs }> = [];
+    const render = async (input: { totals?: RunTotals | null; catalogs: ReportCatalogs }) => { made.push(input); return Buffer.from("%PDF-"); };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const failing = await handleInvestigationReportRequest(input({ render,
+        client: () => reader({ readRunCalls: async () => { throw new ContractHttpError("SERVER_FAILURE", 500, "secret detail"); } }) }));
+      expect(failing.status).toBe(200);
+      expect(JSON.stringify(logged.mock.calls)).toBe(JSON.stringify([["[INVESTIGATION_REPORT_TOTALS_UNREAD]"]]));
+    } finally {
+      logged.mockRestore();
+    }
+    const older = await handleInvestigationReportRequest(input({ render,
+      client: () => reader({ readRunCalls: async (id: string) => ({ run_ref: id, paths: [], whole: [] }) }) }));
+    expect(older.status).toBe(200);
+    expect((await handleInvestigationReportRequest(input({ render }))).status).toBe(200);
+    expect(made.map((one) => [one.totals, one.catalogs.totalsCatalog])).toEqual([[null, undefined], [null, undefined], [null, undefined]]);
   });
 
   it("refuses without a session (401), with no finished version (404), and for another account's debate (404), in plain words", async () => {

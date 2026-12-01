@@ -80,7 +80,7 @@ describe('publish kit v3: the hosted source', () => {
     const f = await fixture();
     const policy = { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50, deepinfra: 150 } };
     const rows = [...await buildPreviewSourceRowsV3(f.bootstrap, runtime, ON, { checker: 'deepseek', deepseekEnabledOnGate: true }, 'off', policy)] as Row[];
-    expect(value(rows, 'storyCheckerRoleRef').providerRef).toBe('preview:deepseek-v4-1-flash');
+    expect(value(rows, 'storyCheckerRoleRef').providerRef).toBe('preview:deepseek-v4-1-flash-1017');
     expect(value(rows, 'answerRoleRotationPolicy').enabled).toBe(false);
     expect(value(rows, 'callConcurrencyPolicy')).toMatchObject(policy);
   });
@@ -417,8 +417,11 @@ describe('the native operator chooses the kit by the plan', () => {
     expect(body).toContain("const hosted=Object.hasOwn(plan,'hostedBilling');");
     expect(body).toContain("tsImport(hosted?'./publish-register-v3.ts':'./publish-register-v2.ts',import.meta.url)");
     expect(body.split('publisher.buildPreviewSourceRowsV3(')).toHaveLength(2);
-    expect(body.split('publisher.buildPreviewSourceRowsV3(')[1]).toMatch(/^await register\.loadBootstrapRegister\(\),observation,plan\.hostedBilling,plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null\)/);
-    expect(body).toContain('const snapshot=hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);');
+    expect(body.split('publisher.buildPreviewSourceRowsV3(')[1]).toMatch(/^await register\.loadBootstrapRegister\(\),observation,plan\.hostedBilling,plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null\)/);
+    expect(body).toContain('return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);');
+    // Only plan and publish compose: apply-and-plan has returned before, and verify skips it.
+    expect(body.split('composeNextVersion(')).toHaveLength(3);
+    expect(body).toContain("const snapshot=plan.operation==='verify'?null:await composeNextVersion({plan,source,base,hosted,runtimeObservedAt,register,publisher});");
   });
   it('publishes with kit v3 only after the pending-forward-step check, like kit v2', () => {
     const preCheck = body.indexOf("if(plan.operation==='publish')await verify.refusePendingForwardSteps(pool);");
@@ -485,11 +488,11 @@ describe('publish kit v3: the optional engineVersionPolicy row and the engine se
  * list of AIs (given or carried from the base) or in an answer seat (tests/unit/partner-served-line-up.test.ts).
  */
 describe('publish kit v3: the optional previewLineUpPolicy row and the answer seats (side-by-side §13 addition D23)', () => {
-  const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', QWEN = 'Qwen/Qwen3.8-Flash', HAIKU = 'claude-haiku-5-5';
-  const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
+  const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', QWEN = 'Qwen/Qwen3.8-Flash', HAIKU = 'claude-haiku-5-5';
+  const OWNER_LIVE_TABLE = JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) as Record<string, unknown>;
   const LIVE = { free_model_ids: [GLM, DEEPSEEK_MODEL], premium_model_ids: [GLM, DEEPSEEK_MODEL, MIMO, HAIKU], thinking_levels: OWNER_LIVE_TABLE };
   const WITH_QWEN = { ...LIVE, premium_model_ids: [GLM, DEEPSEEK_MODEL, MIMO, QWEN, HAIKU] };
-  const HAIKU_REF = 'preview:claude-haiku-5-5', GLM_B = 'preview:fixture-b', DEEPSEEK_REF = 'preview:deepseek-v4-1-flash';
+  const HAIKU_REF = 'preview:claude-haiku-5-5', GLM_B = 'preview:fixture-b', DEEPSEEK_REF = 'preview:deepseek-v4-1-flash-1017';
   const v3 = async (lineUp?: unknown, answerSeats?: unknown, checker?: unknown) =>
     [...await (buildPreviewSourceRowsV3 as (...args: unknown[]) => Promise<readonly Row[]>)(await loadBootstrapRegister(), runtime, ON,
       checker, undefined, null, null, null, null, null, lineUp, answerSeats)] as Row[];
@@ -543,6 +546,27 @@ describe('publish kit v3: the optional previewLineUpPolicy row and the answer se
     const replaced = compose(await v3(LIVE), older, '13');
     expect(lineUpRow([...replaced.rows] as Row[])).toEqual(lineUpRow(base));
     expect(replaced.changedKeys).toContain(PREVIEW_LINE_UP_POLICY_ROW_KEY);
+  });
+
+  it('a base sealed before DeepSeek\'s older build was marked replaced: composing from it without a line-up refuses on the carried line-up alone', async () => {
+    const f = await fixture();
+    const OLDER = 'deepseek-ai/DeepSeek-V4.1-Flash', OLDER_REF = 'preview:deepseek-v4-1-flash';
+    // The live line-up and the DeepSeek checker, then the newer build put back to the older one, as the code before sealed it.
+    const base = ([...compose(await v3(LIVE, undefined, { checker: 'deepseek', deepseekEnabledOnGate: true }), f.v12).rows] as Row[]).map(row =>
+      row.rowKey === PREVIEW_LINE_UP_POLICY_ROW_KEY ? { ...row, valueJsonText: row.valueJsonText.replaceAll(`"${DEEPSEEK_MODEL}"`, `"${OLDER}"`) }
+        : ['evaluatorRoleRef', 'storyCheckerRoleRef'].includes(row.rowKey) ? { ...row, valueJsonText: canonical({ ...JSON.parse(row.valueJsonText), providerRef: OLDER_REF }) } : row);
+    expect(seats(base)).toEqual(['preview:fixture-a', OLDER_REF, 'preview:fixture-a', OLDER_REF]);
+    // The source a plan without lineUp and checkerChoice builds (a verify or apply-and-plan plan, as the release tool writes
+    // them): the line-up row is carried from the base and checked again, and that is the refusal.
+    const bare = await v3();
+    expect(refusal(() => compose(bare, base, '13'))).toContain('PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced');
+    // The checker seats never refuse there: without a choice the source seals GLM's checker in place of the base's ref (a
+    // changed row in the delta), so the older ref is never carried; given the line-up, the same source composes.
+    const withLineUp = compose(await v3(LIVE), base, '13');
+    expect(seats([...withLineUp.rows] as Row[])).toEqual(['preview:fixture-a', GLM_B, 'preview:fixture-a', GLM_B]);
+    expect(withLineUp.changedKeys).toEqual(expect.arrayContaining([PREVIEW_LINE_UP_POLICY_ROW_KEY, 'evaluatorRoleRef', 'storyCheckerRoleRef']));
+    // A plan that names the older ref as a seat refuses on its own rule.
+    await expect(v3(LIVE, { writer: HAIKU_REF, checker: OLDER_REF })).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-replaced');
   });
 
   it('refuses Qwen in an answer seat, on its own or as a story seat', async () => {
@@ -664,7 +688,7 @@ describe('publish kit v3: composing from the active settings version', () => {
     const current = body.indexOf("else if(plan.operation==='plan'||plan.operation==='publish')await publisher.assertBaseIsCurrent(pool,base.registerVersion,plan.publicationId);");
     expect(active).toBeGreaterThan(-1);
     expect(current).toBeGreaterThan(active);
-    expect(current).toBeLessThan(body.indexOf("if(plan.operation==='plan'||plan.operation==='apply-and-plan')return metadata;"));
+    expect(current).toBeLessThan(body.indexOf("if(plan.operation==='plan')return snapshotProposal({runtimeObservedAt,source,plan,snapshot});"));
   });
 });
 

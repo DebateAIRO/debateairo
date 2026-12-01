@@ -1,7 +1,7 @@
 {
   "eyebrow": "Återställning av autentiseringsappen",
   "request.title": "Har du tappat bort din autentiseringsapp?",
-  "request.description": "Använd ditt nuvarande lösenord och en bekräftad e-postadress för att ställa in en ny autentiseringsapp.",
+  "request.description": "Det här gäller konton som loggar in med lösenord och autentiseringsapp. Använd ditt nuvarande lösenord och en bekräftad e-postadress för att ställa in en ny autentiseringsapp.",
   "email": "Kontots e-postadress",
   "email.hint": "Ange kontots huvudsakliga e-postadress, även om du vill att länken ska skickas till din återställningsadress.",
   "destination": "Skicka länken till",

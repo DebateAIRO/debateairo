@@ -13,8 +13,6 @@
   "consent.preferences.privacyNotice": "Privacy notice",
   "consent.policy.close": "Close",
   "consent.policy.questions": "Questions:",
-  "consent.policy.gateHint": "Scroll to the end of the policy to continue.",
-  "consent.policy.gateOpened": "You have reached the end. You can now continue.",
   "consent.policy.acknowledge": "I have read it",
   "consent.preferences.factCount": "21 items, each needed for the service to work.",
   "consent.preferences.factNothing": "Nothing here is optional, and nothing is shared with anyone else.",

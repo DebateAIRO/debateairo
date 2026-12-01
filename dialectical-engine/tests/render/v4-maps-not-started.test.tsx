@@ -179,6 +179,12 @@ describe("'Not started yet' on My questions (Design Document v2, 18b)", () => {
     net.list = [];
     await mount();
     expect(notStarted()).toBeNull();
+    // 20-lists-report.js MyQuestions: the list keeps the design's column beside the tray's, which stays empty.
+    expect(mapCards().length).toBeGreaterThan(0);
+    const split = page().querySelector(".split.mq-split")!;
+    expect(split).not.toBeNull();
+    expect(split.children).toHaveLength(1);
+    expect(split.children[0]!.querySelector(".mq-card")).not.toBeNull();
     await act(async () => root?.unmount());
     host?.remove();
     net.list = [B, C];

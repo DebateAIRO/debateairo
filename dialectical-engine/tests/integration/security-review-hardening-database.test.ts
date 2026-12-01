@@ -2180,6 +2180,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // identity.request_owner_matches before anything else, as 0192's read does.
     "identity.cast_public_debate_upvote(uuid,uuid)", "identity.withdraw_public_debate_upvote(uuid,uuid)",
     "identity.read_own_public_debate_upvotes(uuid,uuid[])",
+    // 0198: a ticked press keeps the person's wish to get the report by email; it asks identity.request_owner_matches first.
+    "identity.wish_report_mail(uuid,uuid,uuid,integer,text)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
@@ -2188,7 +2190,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
-    "identity.read_public_path_line(uuid)", "identity.read_public_report_spent_by_funding(uuid,timestamp with time zone,timestamp with time zone,boolean)",
+    "identity.read_public_path_line(uuid)",
+    // 0195: where each report on a public debate stands, for its owner or a digger on it, asked as 0189's read is asked.
+    "identity.read_public_report_states(uuid,uuid)",
+    "identity.read_public_report_spent_by_funding(uuid,timestamp with time zone,timestamp with time zone,boolean)",
     "identity.read_run_is_dig(uuid,uuid)", "identity.read_run_pause(uuid,uuid)", "identity.read_run_purpose_lines(uuid,uuid)",
     "identity.read_run_purpose_lines_of_run(uuid)", "identity.read_sensitive_data_consent(uuid)", "identity.read_web_evidence(uuid)",
     "identity.read_web_plan(uuid)", "identity.read_web_shown_quotes(uuid)", "identity.record_data_export_download(uuid,uuid,jsonb)",
@@ -2214,6 +2219,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_audit_page_v2(jsonb,text,integer,timestamp with time zone,uuid)", "staff.read_preview_buyers(jsonb,text)",
     // 0188: the Owner's list of asks to get back into an account, behind a staff privilege token.
     "staff.read_recovery_permits(jsonb,text)",
+    // 0196: the Owner's list of a public dig's failed last steps and another try of one, behind a staff privilege token; and a dig's own
+    // attempts for its digger's line, which asks identity.request_owner_matches.
+    "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
+    "identity.read_dig_attempts(uuid)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",
@@ -2281,6 +2290,28 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "serve.prepare_publication_key_provision(uuid,uuid,uuid,uuid,uuid,text)", "staff.authorize_alert_operation(uuid,text,uuid)",
     "staff.configure_internal_allowance(jsonb,uuid,jsonb,jsonb,jsonb)", "staff.disable(jsonb,uuid,jsonb,uuid,text,uuid,jsonb,jsonb)",
     "staff.grant_team_limit_partner(jsonb,uuid,jsonb,uuid,uuid,jsonb,jsonb)", "staff.invite(jsonb,uuid,jsonb,uuid,text[],uuid,jsonb,text,jsonb,jsonb)",
+    // 0200, sign in with an emailed code. Gated as the sign-in and security functions beside them are: the login challenge's token
+    // and the browser's binding it is handed (the code's steps, the readers that offer email_code, the sign-in's first row and the
+    // wrappers of the sign-in completions), or the session's current token (the switch, its confirmation and the methods' reader).
+    "identity.begin_email_codes_step_up(jsonb)", "identity.complete_email_code_login(jsonb,jsonb)", "identity.complete_email_codes_step_up(jsonb,jsonb)",
+    "identity.complete_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb)", "identity.complete_recovery_enrollment_v2(jsonb,jsonb,jsonb)",
+    "identity.complete_recovery_login_v2(uuid,uuid,text,uuid,uuid,text,text,uuid,text,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb)",
+    "identity.complete_secure_totp_enrollment_v2(jsonb,jsonb,jsonb)", "identity.complete_social_login_v2(jsonb,jsonb)",
+    "identity.complete_totp_login_v2(uuid,uuid,text,uuid,uuid,text,text,bigint,uuid,text,text,jsonb,timestamp with time zone,timestamp with time zone,timestamp with time zone,jsonb)",
+    "identity.create_login_challenge_v2(uuid,uuid,text,uuid,uuid,text,text,timestamp with time zone,timestamp with time zone,jsonb)",
+    "identity.read_consumer_auth_methods_v3(jsonb)", "identity.read_email_code_challenge(jsonb)", "identity.read_secure_login_identity_v2(bytea)",
+    "identity.request_email_sign_in_code(jsonb,jsonb)", "identity.rotate_email_codes_step_up(jsonb,jsonb)",
+    "identity.switch_off_email_codes(jsonb,jsonb)", "identity.switch_on_email_codes(jsonb,jsonb)",
+    // 0201, a new passkey waits. Gated as the security functions beside them are, by the session's current token they are
+    // handed (and, for the enrollment, the challenge's handle and the browser's binding): the grant after a sign-in, the
+    // enrollment, the passkey and provider confirmations, the sign-in methods, a method's removal, "It was me", "Remove it",
+    // the notice's reader (no lock, the same token check) and the emailed confirmation code.
+    "identity.begin_consumer_passkey_enrollment_v2(jsonb,jsonb,jsonb)", "identity.begin_consumer_security_step_up_v2(jsonb)",
+    "identity.complete_consumer_passkey_enrollment_v3(jsonb,jsonb,jsonb)", "identity.complete_consumer_security_step_up_v2(jsonb,jsonb)",
+    "identity.complete_email_confirm_code(jsonb,jsonb)", "identity.complete_social_step_up_v2(jsonb,jsonb)", "identity.grant_passkey_after_sign_in_v2(jsonb,jsonb)",
+    "identity.read_consumer_auth_methods_v4(jsonb)", "identity.read_email_confirm_code(jsonb)", "identity.read_new_passkeys(jsonb)",
+    "identity.remove_consumer_auth_method_v2(jsonb,jsonb)", "identity.remove_new_passkey(jsonb,jsonb)", "identity.request_email_confirm_code(jsonb,jsonb)",
+    "identity.rotate_passkey_trust_step_up(jsonb,jsonb)", "identity.trust_new_passkey(jsonb,jsonb)",
     // 0186: the one door of the preview's approved buyers, gated by the Owner's hardware-key proof it is handed.
     "staff.preview_buyer_act(jsonb,uuid,jsonb,jsonb,jsonb)",
     // 0188: the one door of the Owner's permit for a locked-out account, gated by the Owner's hardware-key proof it is handed.
@@ -2302,6 +2333,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0193's return beside 0178's, gated as it is (the flow's state, cookie, claim and provider configuration); the account it may connect is
     // found from the address the provider's verified proof names, never from an owner or account the caller hands it.
     "identity.finish_social_callback_v3(jsonb,jsonb)",
+    // 0199's two beside 0100's step-up and reader, gated as they are (the session's current token): the ADD_PASSKEY grant while the
+    // sign-in is at most 10 minutes old, and the sign-in methods with whether each passkey syncs.
+    "identity.grant_passkey_after_sign_in(jsonb,jsonb)", "identity.read_consumer_auth_methods_v2(jsonb)",
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [

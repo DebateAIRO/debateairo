@@ -45,6 +45,7 @@ import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
+import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import {
   routeStartStep, setStartRoomScene, setStartStepLogging, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
@@ -53,7 +54,12 @@ import {
   MOCK_SAVED_SWITCH, removeSavedQuestionAtStart, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
-import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging } from "./public-votes.js";
+import { routeStaff } from "./staff-seed.js";
+import {
+  EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
+  sessionOf, setEmailCodes, setNewPasskeyScene
+} from "./passkey-after-sign-in.js";
+import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
   mockReportRefusal, mockRunPathsPart, type MockPathRun
@@ -754,9 +760,14 @@ function runProjection(run: MockRun, now = Date.now()) {
     // V4 start step, Task 57g (the contract's RunProjectionSchema.continuable, last; Task 57e's `reusable`): Continue would continue it.
     ...(state === "FAILED" && run.continuable === true ? { continuable: true } : {}),
     // V4 start step, Task 57m (the contract's RunProjectionSchema.keeps_failing, last): two continues of it failed again.
-    ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {})
+    ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {}),
+    // The contract's RunProjectionSchema.quota_share_basis_points, last: a finished run's share of its owner's month (made-up figures).
+    ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {})
   };
 }
+
+/** A few finished runs with their own made-up share; every other finished run shows 3.2%. */
+const MOCK_RUN_SHARE_BASIS_POINTS: Readonly<Record<string, number>> = Object.freeze({});
 
 /**
  * Draft (owner's screen review 3 Nov, map-f9; web-draft.ts DraftQuestionShareSchema): what this question has used of its
@@ -870,15 +881,39 @@ function withShareScope(body: any, draftView: boolean) {
   return draftView || C.AskRoomResponseSchema.safeParse(full).success ? full : body;
 }
 
+/**
+ * The typical share the mock sends beside each share (the contract's TypicalShareSchema), made-up figures in tenths of a
+ * percent per path: of the month and, on a paid plan, of today. A thorough dig takes more.
+ */
+const TYPICAL_PERMILLE_PER_PATH = Object.freeze({ month: 3, monthHigh: 5, day: 14, dayHigh: 22 });
+
+function mockTypicalShare(plan_id: string | null, paths: number, scale = 1) {
+  const of = (perPath: number): number => Math.min(1000, Math.max(1, Math.round(perPath * paths * scale)));
+  return {
+    month_permille: of(TYPICAL_PERMILLE_PER_PATH.month),
+    month_high_permille: of(TYPICAL_PERMILLE_PER_PATH.monthHigh),
+    ...(plan_id === "FREE" ? {} : { day_permille: of(TYPICAL_PERMILLE_PER_PATH.day), day_high_permille: of(TYPICAL_PERMILLE_PER_PATH.dayHigh) })
+  };
+}
+
+/** The start step with its typical share per path count (one per count up to the widest), at the read's depth. */
+function withTypicalShares(step: ReturnType<typeof startStepRoomPart>, plan_id: string | null, depth: number) {
+  return { ...step, typical_share_by_paths: Array.from({ length: Math.max(...step.widths.options) }, (_, index) => mockTypicalShare(plan_id, index + 1, depth)) };
+}
+
 function roomRead(
   mode: RoomMode, now = Date.now(), plan_id: PlanMode = planMode, reserveKept = anyInvestigationOpen(),
   digMode: "quick" | "thorough" | null = null, depth = 1
 ) {
   // Draft words: the person's one reserve is KEPT while an investigation is open; BLOCKED is a FULL day until its reset.
   const reserve = mode === "BLOCKED" ? { reserve: "BLOCKED" as const } : reserveKept ? { reserve: "KEPT" as const } : {};
-  // W2-7 (money rule): a read for a new question carries its estimate too, as a share of today.
-  const share = digMode !== null ? { dig_share_percent: DIG_SHARE_PERCENT[digMode] }
-    : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick } : { start_share_percent: START_SHARE_PERCENT };
+  // W2-7 (money rule): a read for a new question carries its estimate too, as a share of today. Beside each share, its typical
+  // share (a dig's of one path; a new question's of the start step's default width).
+  const share = digMode !== null
+    ? { dig_share_percent: DIG_SHARE_PERCENT[digMode], dig_typical_share: mockTypicalShare(plan_id, 1, digMode === "thorough" ? 2 : 1) }
+    : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick, dig_typical_share: mockTypicalShare(plan_id, 1) }
+      : { start_share_percent: START_SHARE_PERCENT,
+        start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default, depth) };
   const plan = {
     plan_id,
     // shape_settings is left out on purpose: the contract allows only `true` or absent, and absent means "off".
@@ -890,7 +925,7 @@ function roomRead(
     ...share,
     // V4 start step, Task 80: the step before Start (How wide and each path count's share at this depth), on a new question's read
     // only; a dig's read carries its own share instead (the contract allows one estimate per read).
-    ...("start_share_percent" in share ? { start_step: startStepRoomPart(plan_id, depth, now) } : {})
+    ...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth) } : {})
   };
   // One builder per room word (a table: the source law wants a default and an exhaustive fall-through in any switch).
   const rooms: Readonly<Record<RoomMode, () => Record<string, unknown>>> = {
@@ -1205,6 +1240,20 @@ function startupCheck(): number {
   check("GET /v1/session", C.SessionSchema, SESSION);
   check("GET /v1/account/email", C.AccountEmailSchema, ACCOUNT_EMAIL);
   check("GET /v1/auth/age-confirmation", C.AgeConfirmationStatusSchema, { status: "confirmed" });
+  const passkeyAfterSignIn = passkeyAfterSignInSamples();
+  check("POST /v1/auth/login (first step)", C.LoginContinuationResponseSchema, passkeyAfterSignIn.continuation);
+  check("POST /v1/auth/passkeys/after-sign-in", C.StepUpResponseSchema, passkeyAfterSignIn.grant);
+  check("POST /v1/auth/passkeys/enrollment/options", C.PasskeyRegistrationOptionsResponseSchema, passkeyAfterSignIn.options);
+  check("GET /v1/account/auth-methods", C.AuthMethodsResponseSchema, passkeyAfterSignIn.methods);
+  check("GET /v1/auth/sessions", C.SessionListSchema, passkeyAfterSignIn.sessions);
+  check("POST /v1/auth/login/email-code/send", C.EmailSignInCodeSentResponseSchema, passkeyAfterSignIn.codeSent);
+  check("GET /v1/account/new-passkeys", C.NewPasskeysResponseSchema, passkeyAfterSignIn.newPasskeys);
+  check("POST /v1/account/email-codes/off", C.EmailCodesResponseSchema, passkeyAfterSignIn.emailCodes);
+  check("POST /v1/auth/passkeys/step-up/options", C.PasskeyAuthenticationOptionsResponseSchema, passkeyAfterSignIn.authenticationOptions);
+  check("POST /v1/auth/step-up (TRUST_PASSKEY)", C.StepUpResponseSchema, passkeyAfterSignIn.confirmGrant);
+  check("POST /v1/auth/step-up/email-code/send", C.EmailConfirmCodeSentResponseSchema, passkeyAfterSignIn.codeSent);
+  check("409 PASSKEY_NOT_YET_TRUSTED", C.PasskeyNotYetTrustedSchema, passkeyAfterSignIn.notYetTrusted);
+  check("GET /v1/account/export", C.DataExportStatusSchema, passkeyAfterSignIn.exportStatus);
   check("GET /v1/account/sensitive-data-consent", C.SensitiveDataConsentStatusSchema, { status: "given" });
   check("GET /v1/account/legal-status", C.LegalStatusResponseSchema, { must_accept: [] });
   check("GET /v1/account/moderation-statements", C.ModerationStatementsSchema, MODERATION_STATEMENTS);
@@ -1750,6 +1799,7 @@ function mockState() {
     public_dig_share: publicDigShareMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
+    ...passkeyScenes(),
     free_notices: freeNotices,
     // V4 start step, Task 80: the calls before Start so far (a replayed reading counts none), what they add to the usage read,
     // the room scene and the settings version the room names now.
@@ -1874,6 +1924,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (publicDigShareSetting !== null) {
           publicDigShareMode = choice("publicdigshare", publicDigShareSetting, PUBLIC_DIG_SHARE_MODES, publicDigShareMode);
         }
+        // A new passkey "added from another device" for every session, and the account's emailed codes (passkey-after-sign-in.ts).
+        const newPasskeySetting = url.searchParams.get("newpasskey");
+        if (newPasskeySetting !== null) setNewPasskeyScene(choice("newpasskey", newPasskeySetting, NEW_PASSKEY_SCENES, "NONE"));
+        const emailCodesSetting = url.searchParams.get("emailcodes");
+        if (emailCodesSetting !== null) setEmailCodes(choice("emailcodes", emailCodesSetting, EMAIL_CODES_STATES, "ON"));
         const sessionSetting = url.searchParams.get("session");
         if (sessionSetting !== null) sessionOut = choice("session", sessionSetting, ["IN", "OUT"] as const, sessionOut ? "OUT" : "IN") === "OUT";
         if (pause !== null) {
@@ -1884,17 +1939,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed or session; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
     if (parts[1] === "sign-in" && isGet) {
+      markSignedIn();
       return sendJson(req, res, 200, { signed_in: true, next: "/v4" }, undefined, { "set-cookie": sessionCookies() });
     }
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -1949,6 +2005,16 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
   }
+  // Signing in on a second device, the emailed codes, adding a passkey there and a new passkey's wait
+  // (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`. Sessions are told apart by their session cookie.
+  {
+    const route = `${method} ${path}`;
+    const body = passkeyRouteReadsBody(route) ? await readJsonBody(req).catch(() => null) : null;
+    const send = (status: number, value: unknown, schema?: string, headers?: Record<string, string | string[]>) => status === 204
+      ? sendEmpty(req, res, 204, headers)
+      : sendJson(req, res, status, value, schema === undefined ? undefined : C[schema], headers);
+    if (routePasskeyAfterSignIn(route, body, send, () => { sessionOut = false; return { cookies: sessionCookies(), session: SESSION }; }, sessionOf(req.headers.cookie))) return;
+  }
   if (path === "/v1/auth/logout" && method === "POST") return sendEmpty(req, res, 204, { "set-cookie": clearedSessionCookies() });
   if (path === "/v1/geo/availability" && isGet) {
     return sendJson(req, res, 200, { signup: true, pay: true, service: true }, C.GeoAvailabilityResponseSchema);
@@ -1963,6 +2029,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (limit === null || limit < 1 || limit > 100 || offset === null) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     return sendJson(req, res, 200, publicList([...publicDebates.values()].map(mockReviewed), isPublicNow, limit, offset), C.PublicDebateListSchema);
   }
+  // The Team page's own reads (staff-seed.ts): the Owner's enrollment, the key check, the members, the audit and the Owner's groups.
+  if (parts[0] === "v1" && routeStaff(req, parts.slice(1), method, (status, body, schema, headers) => sendJson(req, res, status, body, schema === undefined ? undefined : C[schema], headers))) return;
   // Decision 33: the private team panel's reads and steps. The passkey is the mock's usual pretend one.
   if (parts[1] === "admin" && parts[2] === "public-review") {
     if (parts.length === 3 && isGet) {
@@ -2014,9 +2082,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (debate === undefined) return sendJson(req, res, 404, { error: "DEBATE_NOT_FOUND", message: "DEBATE_NOT_FOUND" });
     // Decision 33: hidden under review, the plain line. The mock's own switch below hides, corrects and puts back.
     if (mockReview.get(parts[3]!)?.hidden === true) return sendJson(req, res, 410, { error: "DEBATE_UNDER_REVIEW" });
+    // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
+    const page = { ...mockReviewed(debate), vote_count: voteCountOf(parts[3]!) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
-    if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...mockReviewed(debate), dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
-    return sendJson(req, res, 200, mockReviewed(debate), C.PublicDebateSchema);
+    if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
+    return sendJson(req, res, 200, page, C.PublicDebateSchema);
   }
   if (parts[1] === "public" && parts[2] === "debates" && parts.length === 5 && parts[4] === "report" && method === "POST") {
     const debate = publicDebates.get(parts[3]!);
@@ -2262,6 +2332,31 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (sub === "progress") return sendProgress(req, res, run);
     if (sub === "last-visit") return sendJson(req, res, 200, lastVisits.get(run.runRef) ?? { seen_at: null, items: null }, C.LastVisitSchema);
     if (sub === "dig-links") return sendJson(req, res, 200, digLinksOf(run.runRef), C.DigLinksSchema);
+    // Each path's AI calls (calls-seed.ts): a debate's paths, or a dig's one; nothing yet before it settles. The totals count
+    // the run and every settled dig below it, as the API does.
+    if (sub === "calls") {
+      const callsOf = (one: typeof run): ReturnType<typeof mockRunCalls> | null => {
+        const settled = stateOf(one) === "SETTLED" && one.answer !== undefined ? answerNow(one) : null;
+        if (settled === null) return null;
+        const dig = settled.dig !== undefined && settled.dig !== null;
+        const pathIds: string[] = settled.branches?.paths.map((path: { path_id: string }) => path.path_id) ?? (dig ? ["b1"] : []);
+        return mockRunCalls(one.runRef, pathIds, dig);
+      };
+      const own = callsOf(run);
+      if (own === null) return sendJson(req, res, 200, { run_ref: run.runRef, paths: [], whole: [] }, C.RunCallsSchema);
+      const below: ReturnType<typeof mockRunCalls>[] = [];
+      const visit = (parent: string, depth: number): void => {
+        if (depth > 10) return;
+        for (const link of digLinks.filter((record) => record.parent_run_id === parent)) {
+          const child = runs.get(link.child_run_id);
+          const counted = child === undefined ? null : callsOf(child);
+          if (counted !== null) below.push(counted);
+          visit(link.child_run_id, depth + 1);
+        }
+      };
+      visit(run.runRef, 0);
+      return sendJson(req, res, 200, { ...own, totals: mockRunTotals([own, ...below]) }, C.RunCallsSchema);
+    }
     if (sub === "investigation") {
       // Draft route (W1-6 / W3-2): the investigation this run belongs to.
       const investigation = investigationOf(run.runRef);

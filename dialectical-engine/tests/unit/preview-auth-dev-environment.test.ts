@@ -94,8 +94,8 @@ describe('the release key in the narrowed environment',()=>{
 });
 
 const LEGACY_FLAG='["zai-org/GLM-5.3-Flash"]';
-const MULTI_FLAG='{"free":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash"],"premium":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]}';
-const GLM='zai-org/GLM-5.3-Flash',DEEPSEEK='deepseek-ai/DeepSeek-V4.1-Flash',MIMO='XiaomiMiMo/MiMo-V2.6-Pro',QWEN='Qwen/Qwen3.8-Flash',HAIKU='claude-haiku-5-5';
+const MULTI_FLAG='{"free":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017"],"premium":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","Qwen/Qwen3.8-Flash"]}';
+const GLM='zai-org/GLM-5.3-Flash',DEEPSEEK='deepseek-ai/DeepSeek-V4.1-Flash-1017',MIMO='XiaomiMiMo/MiMo-V2.6-Pro',QWEN='Qwen/Qwen3.8-Flash',HAIKU='claude-haiku-5-5';
 // The owner's first debate: all five AIs on Free and on Premium (DeepInfra's four, then Anthropic's Haiku).
 const ALL_FIVE=[GLM,DEEPSEEK,MIMO,QWEN,HAIKU];
 const ALL_FLAG=JSON.stringify({free:ALL_FIVE,premium:ALL_FIVE});
@@ -107,7 +107,7 @@ describe('the website\'s model list: one reviewed value per stage of the switch-
   expect(env.PREVIEW_FREE_MODEL_IDS_JSON).toBe(LEGACY_FLAG);
   for(const value of [LEGACY_FLAG,MULTI_FLAG,ALL_FLAG])expect(env.isReviewedModelRosterFlag(value)).toBe(true);
   for(const value of [JSON.stringify({free:ALL_FIVE.slice(0,4),premium:ALL_FIVE.slice(0,4)}),JSON.stringify({free:[...ALL_FIVE].reverse(),premium:ALL_FIVE})])expect(env.isReviewedModelRosterFlag(value)).toBe(false);
-  for(const value of [undefined,'',' '+LEGACY_FLAG,'["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash"]',MULTI_FLAG.replace(',"Qwen/Qwen3.8-Flash"',''),MULTI_FLAG.replace(',"XiaomiMiMo/MiMo-V2.6-Pro"',''),JSON.stringify(JSON.parse(MULTI_FLAG),null,1)])expect(env.isReviewedModelRosterFlag(value)).toBe(false);
+  for(const value of [undefined,'',' '+LEGACY_FLAG,'["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017"]',MULTI_FLAG.replace(',"Qwen/Qwen3.8-Flash"',''),MULTI_FLAG.replace(',"XiaomiMiMo/MiMo-V2.6-Pro"',''),JSON.stringify(JSON.parse(MULTI_FLAG),null,1)])expect(env.isReviewedModelRosterFlag(value)).toBe(false);
  });
  const ui=(flag:string)=>({NODE_ENV:'production',PUBLIC_APP_URL:'https://v3-preview.dezbatere.ro',PORT:'3100',DIALECTICAL_UI_HOST:'127.0.0.1',DIALECTICAL_API_BASE:'http://127.0.0.1:3101',NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON:flag,RELEASE_KEY:fixtureReleaseKey('12')});
  it('ui.env must name the list the website was built with',()=>{
@@ -115,7 +115,7 @@ describe('the website\'s model list: one reviewed value per stage of the switch-
   expect(()=>env.narrowEnvironment('ui',ui(LEGACY_FLAG),{builtModelRosterFlag:MULTI_FLAG},native,approved)).toThrow('PREVIEW_ENVIRONMENT_REFUSED');
   expect(()=>env.narrowEnvironment('ui',ui(MULTI_FLAG),{builtModelRosterFlag:LEGACY_FLAG},native,approved)).toThrow('PREVIEW_ENVIRONMENT_REFUSED');
   expect(()=>env.narrowEnvironment('ui',ui(LEGACY_FLAG),{},native,approved)).toThrow('PREVIEW_ENVIRONMENT_REFUSED');
-  const other='["deepseek-ai/DeepSeek-V4.1-Flash"]';
+  const other='["deepseek-ai/DeepSeek-V4.1-Flash-1017"]';
   expect(()=>env.narrowEnvironment('ui',ui(other),{builtModelRosterFlag:other},native,approved)).toThrow('PREVIEW_ENVIRONMENT_REFUSED');
  });
  it.each([

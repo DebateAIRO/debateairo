@@ -2,9 +2,10 @@
 
 ## In plain words
 
-This is one more spending gate, beside the DeepInfra, Anthropic, Perplexity and Amazon Bedrock ones. It is a second
-road to OpenAI's GPT-6 Luna: NanoGPT (nano-gpt.com) sells access to many AI models through one account, Luna among
-them. It is the same program as the other gates (same code, same rules), started with NanoGPT's settings. It is the
+This is one more spending gate, beside the DeepInfra, Anthropic, Perplexity and Amazon Bedrock ones. It is the road
+to OpenAI's GPT-6 Luna: NanoGPT (nano-gpt.com) sells access to many AI models through one account, Luna among them.
+Amazon refuses OpenAI's models for the site's AWS account, so the Amazon gate stays installed but unused: a line-up
+seats Luna through NanoGPT only, and the app refuses to seat Amazon's Luna (README-bedrock.md, "Not in use now"). It is the same program as the other gates (same code, same rules), started with NanoGPT's settings. It is the
 only program on the server that holds the NanoGPT key.
 
 How a call works: the website (API) and the runner ask the gate for each Luna call through a local socket file. The
@@ -72,12 +73,13 @@ One reviewed model:
   accepts, the model name its answer carries (`openai/gpt-6-luna`, the same as the row), every count it reports, how a
   saved and a re-read question are reported, NanoGPT's own cost for each answer, and two refusals. The tests use those
   answers. The probe (install step 8) still shows the same things on the server, through the gate.
-- **The key goes in right before the first probe, never at the upload.** An ask checks only the models its line-up
-  seats, so while no line-up seats Luna through NanoGPT no ask reaches this gate, key or no key, and the first real
-  NanoGPT call is the owner's probe (step 8). It must come with the halt watcher on, so that a halt e-mails the owner. So
-  step 4 waits for its own day ("Switch it on"): after the notice's time to object when the notice is owed, and after the
-  halt watcher and the address timer run, right before the probe. Each call also takes credit, so the credit (install
-  step 0) waits for that day too.
+- **The key goes in right before the first probe, never inside an upload.** Once the key is in, Luna reads the web
+  pages of every debate that searches the web ("Switch it on", "Luna reads web pages before it debates"), so the first
+  real NanoGPT call should be the owner's probe (step 8), made while no debate runs, with the halt watcher on so that a
+  halt e-mails the owner. So step 4 waits for "Switch it on": after what the Privacy Policy in force asks before a new
+  recipient receives anything, and after the halt watcher and the address timer run, right before the probe. Never from
+  an upload's SB3 to its switch; on the upload day itself it may follow once SB13b passed. Each call also takes credit,
+  so the credit (install step 0) waits for that sitting too.
 - **No credit halts, and says so.** HTTP 402 means the account's credit is too low for the call. NanoGPT charges
   nothing for it, but nothing passes until the owner adds credit. The gate halts with the reason `provider_no_credit`,
   and the halt e-mail says in plain words to add credit at NanoGPT first, then re-open the gate ("Add credit"). The
@@ -422,17 +424,28 @@ NanoGPT is switched on for users.
 
 ## Switch it on
 
-Its own day (the release guide's NanoGPT section): any day after the upload, never during one. Do the steps in this
-order. Luna joins the debates through NanoGPT only at the last step (6), and only after all of these: the step-8 probe
-has passed twice (each field shows its "Good" value), **and** the Privacy Policy and the Terms on the site name NanoGPT
-(the AI providers page lists it by itself, as soon as the server's settings name its address), **and**, when any account
-outside the team exists by then, the Privacy Policy section 14 notice has gone out (by e-mail and in the product, naming
-NanoGPT and what it will receive) and its time to object has passed. An account outside the team is an account of
-anyone other than the owner and the team. The owner's own test sign-ups do not count; a friend's or NETOPIA's tester's
-do. When unsure, ask.
+When (the release guide's NanoGPT section): any day after the upload, the upload day included once SB13b passed;
+never from an upload's SB3 to its switch. Do the steps in this order. Luna joins the debates through NanoGPT only at the
+last step (6), and only after all of these: the step-8 probe has passed twice (each field shows its "Good" value),
+**and** the Privacy Policy and the Terms on the live site name NanoGPT (the AI providers page lists it by itself, as soon
+as the server's settings name its address), **and** what the Privacy Policy in force asks before a new recipient
+receives anything is done: its section on changes says whether a notice by e-mail and in the product goes out first,
+and how long people then have to object. Where it asks for one, an account outside the team is an account of anyone
+other than the owner and the team. The owner's own test sign-ups do not count; a friend's or NETOPIA's tester's do.
+When unsure, ask.
 
-**1. The notice, when it is owed.** When any account outside the team exists, the notice goes out first, and every step
-below waits until its time to object has passed. When no such account exists, go on to step 2.
+**Luna reads web pages before it debates.** Luna is also one of the two AIs that re-read a debate's best web pages
+(with DeepSeek; GLM reads when Luna cannot). It is taken from the server's list of model addresses, not from the
+line-up, so it starts reading pages, with the question and the path's answer, as soon as this gate answers its calls:
+from step 3 (the key) on, not from step 6. So everything the paragraph above asks for (the live texts naming
+NanoGPT, and the notice and its time to object where the Privacy Policy in force asks for them) is done before step 3,
+and step 3 runs while no debate is running: if a probe fails, stop the gate ("Emergency off") before any debate starts.
+Until the gate answers, GLM reads in Luna's place: a call that reaches a gate with no key is refused before anything is
+set aside, and the gate does not halt.
+
+**1. The notice, when it is owed.** When the Privacy Policy in force asks for a notice before a new recipient receives
+anything, and any account outside the team exists, the notice goes out first, and every step below waits until its time
+to object has passed. Otherwise go on to step 2.
 
 **2. The gate running, start at boot, and the two watchers.** This needs no key. First set `R`, as install step 1
 does, but from the newest upload's names file (fill in `rNN`, that upload's number). Type both blocks in one root shell,
@@ -497,7 +510,9 @@ activation (step 6).
   (`preview:gpt-6-luna-nanogpt`).
 
 **6. The line-up, by a settings activation** (no upload, no restart): a new line-up file with `openai/gpt-6-luna`
-added to `free_model_ids` and `premium_model_ids` (the owner's choice), then the plan, the publish, the check, the
+added to `free_model_ids` and `premium_model_ids` (the owner's choice). This is the only Luna a line-up may seat: the
+app refuses Amazon's (`us.openai.gpt-6-luna`; the refusal is `PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_served_to_us`),
+so never add that one. Then the plan, the publish, the check, the
 owner's fresh yes and the activation (`deploy/preview-release/v1/README.md`, "The line-up, the thinking levels and the
 answer seats", part "A model that is not switched on at its gate yet": step 1 there is this gate's work above, step 2
 is the activation). The activation refuses while this gate does not switch Luna on, and while any gate runs other gate

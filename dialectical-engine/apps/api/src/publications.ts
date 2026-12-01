@@ -6,6 +6,7 @@ import {
   ReadingLevelSchema,
   StoryLanguageTagSchema,
   publicBranchesOf,
+  publicTrustCounts,
   type Answer,
   type AnswerFloor,
   type DebateMapView,
@@ -16,10 +17,13 @@ import {
   type PublicMakerLineage,
   type PublicNode,
   type PublicStoryShort,
+  type PublicTrustCounts,
   type PublicationRefusalStatement,
   type ReadingLevel,
   type PurposeLines
 } from "@debateai/contract";
+import { PublicRunCallsSchema, type PublicRunCalls } from "@debateai/contract";
+import { readRunCallRows, readRunTotals, runCallsOf } from "@debateai/serve";
 import {
   hashToken,
   PublicationCipher,
@@ -340,6 +344,42 @@ export async function readPublishableMapView(
   }
 }
 
+/**
+ * Each path's AI calls for the public snapshot, and the totals of the debate and the digs made on it so far (readRunTotals):
+ * counts only, read under the owner's own check (runCallsOf, packages/serve). The snapshot is written once, so its totals
+ * stay as they were when the owner published. A debate with no path's calls, or a read that fails, publishes none, with one
+ * content-free journal line for a failure; totals that cannot be read are left out the same way, the paths' calls kept.
+ */
+async function readPublishableCalls(
+  repository: PostgresPublicationRepository,
+  input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+): Promise<PublicRunCalls | null> {
+  try {
+    const read = await repository.readOwnRun(input.runId, input.owner.userId, input.owner.ownerRef, async (executor) => ({
+      rows: await readRunCallRows(executor, input.runId),
+      totals: await readRunTotals(executor, input.runId).catch((error: unknown) => {
+        console.error(JSON.stringify(Object.freeze({
+          event: "api.publication.totals_not_published",
+          requestId: input.source.requestId,
+          diagnostic: storyReadDiagnostic(error)
+        })));
+        return null;
+      })
+    }));
+    if (read === null) return null;
+    const { rows, totals } = read;
+    const calls = runCallsOf({ runRef: input.runId, tries: rows.tries, pathOfNode: (nodeId) => rows.rootPlaceOf.get(nodeId) ?? null });
+    return calls.paths.length === 0 ? null : PublicRunCallsSchema.parse({ paths: calls.paths, ...(totals === null ? {} : { totals }) });
+  } catch (error) {
+    console.error(JSON.stringify(Object.freeze({
+      event: "api.publication.calls_not_published",
+      requestId: input.source.requestId,
+      diagnostic: storyReadDiagnostic(error)
+    })));
+    return null;
+  }
+}
+
 export type PublicDebateBody = Omit<PublicDebate, "public_ref" | "author_pseudonym" | "published_at">;
 
 /** The same owner-scoped body is used for a published copy and a staff review snapshot. */
@@ -355,6 +395,7 @@ export async function buildPublicDebateBody(input: Readonly<{
   const floor = await readPublishableFloor(input.readers.repository, input);
   const mapView = await readPublishableMapView(input.readers.mapViews, input);
   const readingLevel = await readPublishableReadingLevel(input.readers.repository, input);
+  const calls = input.answer.branches === undefined ? null : await readPublishableCalls(input.readers.repository, input);
   return PublicDebateSchema.omit({ public_ref: true, author_pseudonym: true, published_at: true }).parse({
     question: input.answer.question_line,
     answer: {
@@ -380,7 +421,9 @@ export async function buildPublicDebateBody(input: Readonly<{
     // node id (publicBranchesOf). An R22 answer has no paths, so its snapshot keeps its bytes.
     ...(input.answer.branches === undefined ? {} : { branches: publicBranchesOf(input.answer.branches) }),
     // V4 start step, Task 75d: the level the debate was asked at, last; none for a debate asked without one.
-    ...(readingLevel === null ? {} : { reading_level: readingLevel })
+    ...(readingLevel === null ? {} : { reading_level: readingLevel }),
+    // Each path's AI calls (contract run-calls.ts), counts only, on a path debate; last, and none when they cannot be read.
+    ...(calls === null ? {} : { calls })
   });
 }
 
@@ -496,6 +539,12 @@ export interface PublicationApplication {
     contentLease?: PublicationContentLease;
   }>): Promise<PublicationPublishResult | null>;
   readPublicDebate(publicationRef: string): Promise<PublicDebate | null>;
+  /**
+   * The public page's upvote count (owner, 30 Nov 2026: the count on the page's byline): how many accounts upvote this public
+   * debate now, read apart from the page itself, so a count that cannot be read never takes the page down. Null when it
+   * cannot be read or the debate is not public now; the route then sends the page without a count. Absent: no count is sent.
+   */
+  readVoteCount?(publicationRef: string): Promise<number | null>;
   /** Decision 33: is this a public debate hidden under review? Only the plain line follows. */
   isUnderReview?(publicationRef: string): Promise<boolean>;
   list(limit: number, offset: number): Promise<Readonly<{
@@ -508,6 +557,7 @@ export interface PublicationApplication {
       verdict: PublicDebate["answer"]["verdict"];
       confidence_band: string | null;
       vote_count?: number;
+      trust_counts?: PublicTrustCounts;
     }>[];
     total: number;
   }>>;
@@ -660,6 +710,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
         prepared.close();
       }
     });
+  }
+
+  /**
+   * The debate a publication's snapshot names and when its snapshot was written; null when it is not public now. The page's sweep
+   * reads it, outside any request, for the counts each page copy keeps (./public-page-counts.ts). No content is opened.
+   */
+  async readPublicationRun(publicationRef: string): Promise<Readonly<{ runId: string; publishedAt: Date }> | null> {
+    const snapshot = await this.repository.readPublic(publicationRef);
+    return snapshot === null ? null : Object.freeze({ runId: snapshot.runId, publishedAt: snapshot.createdAt });
   }
 
   /** The first snapshot with what contributions and reports added since. A failure to read them serves the snapshot alone. */
@@ -1020,6 +1079,22 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
+   * The public page's upvote count (owner, 30 Nov 2026), read on its own after the page: the repository's count read in the X10
+   * frame (packages/db/src/publication.ts readPublicUpvoteCount), never part of readPublic's statement, so a count that cannot be
+   * read never takes the page down. Null while public reads are held, when the debate is not public now, and when the read fails
+   * (one content-free journal line: the id and the error's code or class name).
+   */
+  async readVoteCount(publicationRef: string): Promise<number | null> {
+    if (this.publicReadsHeld()) return null;
+    try {
+      return await this.repository.readPublicUpvoteCount(publicationRef);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "api.publication.vote_count_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+      return null;
+    }
+  }
+
+  /**
    * The snapshot run's release key, or null when none is wired, there is no such run, or the read fails (P5).
    * Row-level security (X10, merge of security fixes run 3): the run is the author's, another account than the public
    * reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router runs
@@ -1042,6 +1117,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       confidence_band: string | null;
       floor_verdict?: AnswerFloor["verdict_state"];
       vote_count?: number;
+      trust_counts?: PublicTrustCounts;
     }>[];
     total: number;
   }>> {
@@ -1055,6 +1131,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         throw error;
       });
       if (debate === null) continue;
+      // The row's "how sure" mix (owner, 30 Nov 2026), counted from the page just read by the contract's one public rule, the
+      // rule the page itself counts with, so the row and its page agree. None for a debate published without its tree.
+      const trust = publicTrustCounts(debate);
       items.push(Object.freeze({
         public_ref: debate.public_ref,
         author_pseudonym: debate.author_pseudonym,
@@ -1068,7 +1147,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         // Upvotes (0194): the count read with the page, in the same cross-account frame. `?.` on purpose: a page from a repository that carries no counts reads as 0.
         vote_count: page.upvotes?.[publicationRef] ?? 0,
         // Task M6: the floor's label only (spec §14.4.4), for the library row.
-        ...(debate.floor === undefined ? {} : { floor_verdict: debate.floor.verdict_state })
+        ...(debate.floor === undefined ? {} : { floor_verdict: debate.floor.verdict_state }),
+        ...(trust === null ? {} : { trust_counts: Object.freeze(trust) })
       }));
     }
     return Object.freeze({ items: Object.freeze(items), total: page.total });

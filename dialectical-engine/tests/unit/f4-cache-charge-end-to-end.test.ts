@@ -223,9 +223,11 @@ describe("F4 · hosted without the preview's gate: the vendor bills the same, so
     expect(written.map((entry) => entry.chargeMicros)).toEqual([6_620, 8_900]);
   });
 
-  it("a target that is not a reviewed row keeps its declared price, on or off the preview", () => {
+  it("a target that is not a reviewed Anthropic row gets no price steps, on or off the preview", () => {
     for (const previewOn of [true, false]) {
-      expect(previewTargetChargePrice(previewOn, { baseUrl: "https://api.deepinfra.com/v1/openai", model: "zai-org/GLM-5.3-Flash" }, DECLARED)).toBe(DECLARED);
+      // DeepInfra's reviewed row: its declared prices, and where its replies state their cost (vendor-figure-charge.test.ts).
+      expect(previewTargetChargePrice(previewOn, { baseUrl: "https://api.deepinfra.com/v1/openai", model: "zai-org/GLM-5.3-Flash" }, DECLARED))
+        .toEqual({ ...DECLARED, reportedCostMember: "estimated_cost" });
       expect(previewTargetChargePrice(previewOn, { baseUrl: "https://relay.example.test/v1", model: MODEL }, DECLARED)).toBe(DECLARED);
     }
     expect(previewTargetChargePrice(false, { baseUrl: BASE_URL, model: MODEL }, null)).toBeNull();

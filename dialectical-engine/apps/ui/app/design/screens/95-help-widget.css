@@ -5,7 +5,7 @@
    reply is really being written. On the canvas a press opens the panel; here SupportWidget's data-widget-state does. */
 
 /* ---------- the dock: fixed in the window's corner, the panel over the button ---------- */
-.sw-dock{position:absolute;right:24px;bottom:24px;z-index:45;display:flex;flex-direction:column;align-items:flex-end;gap:14px;pointer-events:none}
+.sw-dock{position:absolute;right:24px;bottom:24px;z-index:35;display:flex;flex-direction:column;align-items:flex-end;gap:14px;pointer-events:none}
 .supportWidget.sw-dock{position:fixed}
 .sw-dock > *{pointer-events:auto}
 
@@ -29,7 +29,7 @@
 @keyframes sw-ping{from{transform:scale(1);opacity:.7}to{transform:scale(2.8);opacity:0}}
 
 /* ---------- the button in the corner: an object that floats, lit by the two threads, leaning to the hand ---------- */
-.sw-launch{--mx:50%;--my:50%;--px:0;--py:0;position:relative;display:inline-flex;align-items:center;height:56px;padding:0 22px 0 8px;border:1px solid var(--line-strong);border-radius:999px;background-color:var(--surface);background-image:radial-gradient(120% 150% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 62%),radial-gradient(120% 150% at 100% 100%,color-mix(in srgb,var(--con) var(--glow-b),transparent),transparent 62%);color:var(--ink);font:inherit;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:var(--depth),var(--shadow),-12px 14px 30px -20px color-mix(in srgb,var(--pro) 80%,transparent),12px 14px 30px -20px color-mix(in srgb,var(--con) 80%,transparent);transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease),padding .4s var(--ease),--sw-arc .5s var(--ease)}
+.sw-launch{--mx:50%;--my:50%;--px:0;--py:0;position:relative;display:inline-flex;align-items:center;height:56px;padding:0 22px 0 7px;border:1px solid var(--line-strong);border-radius:999px;background-color:var(--surface);background-image:radial-gradient(120% 150% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 62%),radial-gradient(120% 150% at 100% 100%,color-mix(in srgb,var(--con) var(--glow-b),transparent),transparent 62%);color:var(--ink);font:inherit;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:var(--depth),var(--shadow),-12px 14px 30px -20px color-mix(in srgb,var(--pro) 80%,transparent),12px 14px 30px -20px color-mix(in srgb,var(--con) 80%,transparent);transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease),padding .4s var(--ease),--sw-arc .5s var(--ease)}
 /* under the hand the two threads close into one ring, the button lifts and leans, a light follows the pointer */
 .sw-launch:is(:hover,:focus-visible,.is-hot){--sw-arc:50%;transform:perspective(700px) translateY(-3px) rotateX(calc(var(--py) * -6deg)) rotateY(calc(var(--px) * 6deg));border-color:color-mix(in srgb,var(--ink) 38%,var(--line-strong));background-image:radial-gradient(110px circle at var(--mx) var(--my),color-mix(in srgb,var(--ink) 7%,transparent),transparent 72%),radial-gradient(120% 150% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 62%),radial-gradient(120% 150% at 100% 100%,color-mix(in srgb,var(--con) var(--glow-b),transparent),transparent 62%);box-shadow:var(--depth),var(--shadow-lift),-16px 20px 36px -18px color-mix(in srgb,var(--pro) 95%,transparent),16px 20px 36px -18px color-mix(in srgb,var(--con) 95%,transparent)}
 .sw-launch:is(:hover,:focus-visible,.is-hot) .sw-core{transform:scale(1.08)}
@@ -38,7 +38,7 @@
 .sw-launch:focus-visible{border-radius:999px}
 .sw-word{display:inline-block;max-width:160px;margin-left:12px;overflow:hidden;transition:max-width .4s var(--ease),margin .4s var(--ease),opacity .2s var(--ease)}
 /* open: the button draws in to its mark, and the mark turns into the close mark */
-.supportWidget[data-widget-state="expanded"] .sw-launch{padding:0 8px}
+.supportWidget[data-widget-state="expanded"] .sw-launch{padding:0 7px}
 .supportWidget[data-widget-state="expanded"] .sw-word{max-width:0;margin-left:0;opacity:0}
 .supportWidget[data-widget-state="expanded"] .sw-launch .sw-chat{opacity:0;transform:rotate(90deg) scale(.4)}
 .supportWidget[data-widget-state="expanded"] .sw-launch .sw-shut{opacity:1;transform:none}
@@ -46,8 +46,9 @@
 /* ---------- the panel: it springs out of the mark's corner; the crest's two threads run in and meet ---------- */
 .sw-panel{position:relative;display:flex;flex-direction:column;width:408px;max-width:calc(100vw - 32px);border:1px solid var(--line-strong);border-radius:24px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow),-18px 26px 60px -40px color-mix(in srgb,var(--pro) 75%,transparent),18px 26px 60px -40px color-mix(in srgb,var(--con) 75%,transparent);transform-origin:calc(100% - 28px) calc(100% + 42px)}
 .sw-panel[hidden]{display:none}
-/* a long conversation scrolls inside the panel, which stays within seventy percent of the window */
-.supportWidget .sw-panel{max-height:min(70vh,calc(100vh - 112px))}
+/* the panel's own size (95-help-widget.js .sw-panel max-height:710px); a long conversation scrolls inside it. A window
+   shorter than the design's keeps the whole panel on screen: the head and its close button never go above the top. */
+.supportWidget .sw-panel{max-height:min(710px,calc(100vh - 112px))}
 .supportWidget[data-widget-state="expanded"] .sw-panel{animation:sw-in .55s var(--spring) both}
 .supportWidget[data-widget-state="closing"] .sw-panel{animation:sw-out .18s var(--ease) both}
 @keyframes sw-in{from{opacity:0;transform:translateY(12px) scale(.9)}to{opacity:1;transform:none}}
@@ -92,7 +93,7 @@
 .sw-ai > .note.bad{overflow-wrap:anywhere}
 /* the composer: one field with its send button inside, set into the panel's foot */
 .sw-foot{flex:none;display:flex;flex-direction:column;gap:12px;padding:14px;border-top:1px solid var(--line);border-radius:0 0 23px 23px}
-.sw-send{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 16px;border:1px solid var(--line-strong);border-radius:24px;background:var(--bg);box-shadow:inset 0 2px 5px -3px rgba(0,0,0,.35);transition:border-color .2s var(--ease),box-shadow .2s var(--ease)}
+.sw-send{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 16px;border:1px solid var(--line-strong);border-radius:calc(19px + 5px + 1px);background:var(--bg);box-shadow:inset 0 2px 5px -3px rgba(0,0,0,.35);transition:border-color .2s var(--ease),box-shadow .2s var(--ease)}
 /* the field's focus is drawn on its rounded line, as an outline like every field's (it survives forced colours) */
 .sw-send:focus-within{border-color:var(--pro);outline:2px solid var(--pro);outline-offset:1px;box-shadow:0 0 0 4px color-mix(in srgb,var(--pro) 18%,transparent)}
 .sw-input{flex:1 1 0;min-width:0;height:36px;padding:0;border:0;background:none;color:var(--ink);font:inherit;line-height:1.4}
@@ -110,19 +111,22 @@
 .sw-addr{padding:12px 14px;font-size:.875rem;line-height:1.45;animation:rise .45s var(--ease) both}
 
 /* ---------- a phone: the mark alone in the corner; the panel is as wide as the screen allows ---------- */
-@media (max-width:759px){.supportWidget.sw-dock{right:16px;bottom:16px}}
+@media (max-width:759px){.supportWidget.sw-dock{right:12px;bottom:16px}}
 @media (max-width:759px){
-  .supportWidget.sw-dock{left:16px}
-  .sw-dock .sw-launch{padding:0 8px}
+  .supportWidget.sw-dock{left:12px}
+  .sw-dock .sw-launch{padding:0 7px}
   .sw-dock .sw-word{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0)}
   .sw-panel{width:100%;max-width:none}
+  .supportWidget .sw-panel{max-height:min(672px,calc(100vh - 112px))}
+  .appShell:has(> .consentBar) .supportWidget.sw-dock .sw-panel{max-height:min(672px,calc(100vh - 112px - var(--consent-bar-room,0px)))}
   .sw-head{gap:12px;padding:14px 8px 14px 14px}
   .sw-src .cardGo{display:none}
 }
 /* the map on a phone keeps a bar of its own at the window's foot (V4BottomStack, its height in --v4-stack-room): the
-   widget sits above it. Under the cookie notice that bar is not fixed, and the notice's own rule lifts the widget. */
+   widget sits above it, with the design's lifted size (.sw-dock.up .sw-panel max-height:638px). Under the cookie notice
+   that bar is not fixed, and the notice's own rule lifts the widget. */
 .appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget{bottom:calc(16px + var(--v4-stack-room,0px))}
-.appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget .sw-panel{max-height:min(70vh,calc(100vh - 112px - var(--v4-stack-room,0px)))}
+.appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget .sw-panel{max-height:min(638px,calc(100vh - 112px - var(--v4-stack-room,0px)))}
 @media print{.supportWidget{display:none!important}}
 @media (prefers-reduced-motion: reduce){
   .sw-orb::before,.sw-dot::after{animation:none}

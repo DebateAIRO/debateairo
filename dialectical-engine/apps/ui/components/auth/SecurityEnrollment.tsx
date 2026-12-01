@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { I } from '@/components/ui/kit';
 import { Choice } from './AuthParts';
 import { Fold } from '@/components/ui/live';
-import type { AuthenticationResponse, ContractClient, TotpEnrollmentResponse } from '@debateai/contract';
+import type { AuthenticationResponse, ConsumerRegistrationCredential, ContractClient, PasskeyRegistrationOptionsResponse, RecoveryEnrollmentOptionsResponse, TotpEnrollmentResponse } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
@@ -31,7 +31,45 @@ export type EnrollmentAuthority = {
     availableMethods: readonly ('passkey' | 'totp')[];
     totpUnavailableReason?: 'PASSWORD_UNAVAILABLE' | null;
 };
-export type EnrollmentClient = Pick<ContractClient, 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
+/** The set-up key as the design shows it (30-auth.js ProtectAuthenticator: "JBSW Y3DP EHPK 3PXP"): in groups of four, so it is read and typed in parts. Copy takes the key itself. */
+export function keyInFours(secret: string): string {
+    return (secret.match(/.{1,4}/gu) ?? [secret]).join(' ');
+}
+/**
+ * Making a passkey, written once for every page that makes one: the site's options for it, the browser's prompt, the
+ * new passkey sent back, then the account's email given to the browser as its name when the page did not know it.
+ * `current` is asked after each wait, so a step that was left or started again stops there and answers null; `sending`
+ * is called just before the passkey is sent, from which point the step can no longer be taken back. A closed browser
+ * prompt and every refusal are thrown to the caller.
+ */
+export async function makePasskey({ begin, complete, browser, client, accountLabel, current, sending }: {
+    begin: () => Promise<PasskeyRegistrationOptionsResponse | RecoveryEnrollmentOptionsResponse>;
+    complete: (challengeHandle: string, credential: ConsumerRegistrationCredential) => Promise<TotpEnrollmentResponse>;
+    browser: ConsumerWebAuthnBrowser;
+    client: Partial<Pick<ContractClient, 'readAccountEmail'>>;
+    accountLabel?: string;
+    current: () => boolean;
+    sending: () => void;
+}): Promise<TotpEnrollmentResponse | null> {
+    const options = await begin();
+    if (!current())
+        return null;
+    if (!('options' in options))
+        throw new Error('PASSKEY_OPTIONS_INVALID');
+    const credential = await browser.register(options.options, undefined, accountLabel);
+    if (!current())
+        return null;
+    sending();
+    const result = await complete(options.challenge_handle, credential);
+    // A sign-up or recovery page may not know the account's email before the passkey is made (or knows it
+    // only as typed); once the session exists, the browser is given the account's own email as the passkey's
+    // name. A signed-in page that passed the email has nothing to fix.
+    const naming = result.status === 'authenticated' || !accountLabel ? namePasskeysForAccount(client, options.options.user?.id) : null;
+    if (naming)
+        await naming;
+    return result;
+}
+export type EnrollmentClient = Pick<ContractClient,'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
 export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel, variant = 'page', after }: {
     authority: EnrollmentAuthority;
     client?: EnrollmentClient;
@@ -135,6 +173,15 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
             setCompleting(false);
         };
     }, [authority.token, browser]);
+    // Settings' dialog for an authenticator app (its only method): the person chose the app before the identity check,
+    // so the dialog opens on the QR code itself (design SecurityAuthenticator) rather than asking for the same choice
+    // again. A passkey still waits for its button, since the browser needs that press to make one. Beginning again with
+    // the same grant is allowed (Start again does it), so a repeated effect only replaces the set-up.
+    const straightToTotp = variant === 'dialog' && authority.kind === 'grant' && allowed.length === 1 && allowed[0] === 'totp';
+    useEffect(() => {
+        if (straightToTotp)
+            void beginTotp();
+    }, [authority.token, straightToTotp]);
     useEffect(() => {
         const expiresAt = authority.kind === 'recovery' ? authority.expiresAt : totp?.expiresAt;
         if (!expiresAt)
@@ -169,24 +216,18 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         const owner = sequence.current;
         try {
             const input = authority.kind === 'grant' ? { step_up_grant: authority.token } : { enrollment_token: authority.token };
-            const options = authority.kind === 'recovery' ? await client.beginRecoveryEnrollment({ recovery_capability: authority.token, method: 'passkey' }) : await client.beginPasskeyEnrollment(input);
-            if (owner !== sequence.current)
-                return;
-            if (!('options' in options))
-                throw new Error('PASSKEY_OPTIONS_INVALID');
-            const credential = await browser.register(options.options, undefined, accountLabel);
-            if (owner !== sequence.current)
-                return;
-            dispatched.current = true;
-            setCompleting(true);
-            const result = authority.kind === 'recovery' ? await client.completeRecoveryEnrollment({ recovery_capability: authority.token, challenge_handle: options.challenge_handle, credential }) : await client.completePasskeyEnrollment({ challenge_handle: options.challenge_handle, credential });
-            // A sign-up or recovery page may not know the account's email before the passkey is made (or knows it
-            // only as typed); once the session exists, the browser is given the account's own email as the passkey's
-            // name. A signed-in page that passed the email has nothing to fix.
-            const naming = result.status === 'authenticated' || !accountLabel ? namePasskeysForAccount(client, options.options.user?.id) : null;
-            if (naming)
-                await naming;
-            if (owner === sequence.current)
+            const recovery = authority.kind === 'recovery';
+            const result = await makePasskey({
+                begin: () => recovery ? client.beginRecoveryEnrollment({ recovery_capability: authority.token, method: 'passkey' }) : client.beginPasskeyEnrollment(input),
+                complete: (challenge_handle, credential) => recovery ? client.completeRecoveryEnrollment({ recovery_capability: authority.token, challenge_handle, credential }) : client.completePasskeyEnrollment({ challenge_handle, credential }),
+                browser, client, accountLabel,
+                current: () => owner === sequence.current,
+                sending: () => {
+                    dispatched.current = true;
+                    setCompleting(true);
+                }
+            });
+            if (result && owner === sequence.current)
                 finish(result);
         }
         catch (failure) {
@@ -283,7 +324,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
                 restarted.current = true;
                 void beginTotp();
             }}>{t(catalog, "auth.enroll.startAgain")}</button> : null;
-    const keyBox = totp ? <div className={dialog ? 'st-key' : 'au-key'}><span className={dialog ? 'st-keyT' : 'au-keyT'}>{totp.secret}</span><button type="button" className="btn out sm" onClick={() => void navigator.clipboard.writeText(totp.secret)}>{t(catalog, "auth.enroll.copySetupKey")}</button></div> : null;
+    const keyBox = totp ? <div className={dialog ? 'st-key' : 'au-key'}><span className={dialog ? 'st-keyT' : 'au-keyT'}>{dialog ? totp.secret : keyInFours(totp.secret)}</span><button type="button" className="btn out sm" onClick={() => void navigator.clipboard.writeText(totp.secret)}>{t(catalog, "auth.enroll.copySetupKey")}</button></div> : null;
     const codeComplete = readSixDigitCode(code).complete;
     const codeForm = totp ? <form className={dialog ? 'stack' : 'stack g16'} method="post" action="/enroll-mfa" noValidate onSubmit={e => {
                 e.preventDefault();

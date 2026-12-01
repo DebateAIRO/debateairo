@@ -18,7 +18,9 @@ import {
 } from "@debateai/providers";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -77,7 +79,7 @@ describe("(2) time: the gate, not the app, decides when a call has taken too lon
 });
 
 describe("(3) the storyteller's allowance is a reviewed per-row field, smaller on the slower rows", () => {
-  const expected: Readonly<Record<string, number>> = { [GLM]: 16_384, [DEEPSEEK]: 131_072, [MIMO]: 16_384, [QWEN]: 16_384, [HAIKU]: 128_000,
+  const expected: Readonly<Record<string, number>> = { [GLM]: 16_384, [DEEPSEEK_OLDER]: 131_072, [DEEPSEEK]: 131_072, [MIMO]: 16_384, [QWEN]: 16_384, [HAIKU]: 128_000,
     // GPT-6 Luna keeps the slow rows' allowance on both its connections until its speed there is measured.
     "us.openai.gpt-6-luna": 16_384, "openai/gpt-6-luna": 16_384 };
 

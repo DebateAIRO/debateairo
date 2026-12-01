@@ -79,15 +79,20 @@ function runRead(runId: string): RunProjection {
 }
 
 describe("V4B-F5: the run's \"Your question\" crumb takes the panel away", () => {
-  it("focus goes to the question's card on the map, never to the page", async () => {
+  // 12-map.js MapRunning: during the run the map has no question card (the question is the page's title), so focus goes back
+  // to the card the person opened, the map's one tab stop.
+  it("focus goes to the map's card it came from, never to the page", async () => {
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);
     await mountMap(1600, runId);
-    await press(page().querySelector<HTMLElement>("[data-path-card='b1'] .m4PathCardMain")!);
+    const opened = page().querySelector<HTMLElement>("[data-path-card='b1'] .m4PathCardMain")!;
+    await press(opened);
     expect(document.activeElement).toBe(heading());
     await press(buttonNamed(CATALOG["v4.panel.crumbRoot"]!, panel()));
     expect(page().querySelector(".m4DebPanelCol")).toBeNull();
-    expect(document.activeElement).toBe(page().querySelector(".m4DebMapCol .m4MapRoot"));
+    expect(page().querySelector(".m4DebMapCol .m4MapRoot")).toBeNull();
+    expect(document.activeElement).toBe(page().querySelector("[data-path-card='b1'] .m4PathCardMain"));
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
 

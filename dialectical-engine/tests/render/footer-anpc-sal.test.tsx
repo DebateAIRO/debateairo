@@ -36,24 +36,26 @@ const expectBadge = (root: Element, size: "full" | "line"): void => {
 };
 
 describe("ANPC's SAL badge in the site footer (design 15a full, 15b one line, 15c phone)", () => {
-  it("the full footer shows it in every billing state, under a CONSUMER PROTECTION head", () => {
+  it("the full footer shows it in every billing state, under a CONSUMER PROTECTION head that is read out, not drawn", () => {
     const off: SiteFooterBilling = { billingOn: false, marks: ALL_MARKS, netopiaLogo: null };
     const on: SiteFooterBilling = { billingOn: true, marks: ALL_MARKS, netopiaLogo: null };
     for (const root of [full(), full(null), full(off), full(on)]) {
       expectBadge(root, "full");
-      // kit.fullFoot: the trust row's last group, its head first and the badge after it.
+      // kit.fullFoot: the trust group's last part, its head first and the badge after it. Owner, 29 Nov 2026 ("the
+      // footer should be very small"): the head is for a screen reader only.
       const row = root.querySelector(".fTrust > .fGroup:last-child")!;
-      expect(row.querySelector(".fLbl")?.textContent).toBe(chromeEnglish["chrome.footer.consumerProtection"]);
+      expect(row.querySelector(".fLbl.sr")?.textContent).toBe(chromeEnglish["chrome.footer.consumerProtection"]);
       expect(row.lastElementChild?.matches("a.anpc")).toBe(true);
     }
     expect(chromeEnglish["chrome.footer.consumerProtection"]).toBe("Consumer protection");
   });
 
-  it("the full footer's trust row sits after the link columns and before the copyright line, the card marks before it (kit.fullFoot)", () => {
+  it("the full footer is one band: the card marks and the badge on the left of the links, the copyright line under them (kit.fullFoot)", () => {
     for (const netopiaLogo of [null, "https://mny.ro/np-black-0.svg?id=123456"]) {
       const root = full({ billingOn: true, marks: ALL_MARKS, netopiaLogo });
-      expect([...root.querySelector(".footIn")!.children].map((child) => child.className)).toEqual(["fTop", "fTrust", "footLine"]);
-      expect([...root.querySelectorAll(".fTrust > .fGroup > .fLbl")].map((head) => head.textContent))
+      expect([...root.querySelector(".footIn")!.children].map((child) => child.className)).toEqual(["fTop", "footLine"]);
+      expect([...root.querySelector(".fTop")!.children].map((child) => child.className)).toEqual(["fTrust", "fNav"]);
+      expect([...root.querySelectorAll(".fTrust > .fGroup > .fLbl.sr")].map((head) => head.textContent))
         .toEqual([chromeEnglish["chrome.footer.paymentMarks"], chromeEnglish["chrome.footer.consumerProtection"]]);
     }
   });

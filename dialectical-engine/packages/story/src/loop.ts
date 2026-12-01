@@ -31,9 +31,11 @@ import type { StoryCheckerVerdict } from "./validate.js";
  * THE BACKUP CHECKER (`backupChecker`, optional). When the checker's own call cannot be completed — one of the backup writer's
  * four signals, or its call site already spent by an earlier copy of the run (`storyCheckerBackupSignalOf`) — the loop asks the
  * wrapper for one model of another company than the draft's writer's and the failed checker's. That model runs the same check of
- * the same draft, once, and every later round of this loop is checked by it too, never by the checker that failed. A checker
- * that answered (an objection included), a money stop, a stopped run or anything unknown asks for no backup. If no company is
- * left, or the backup's own call fails, the loop stops exactly as it does today. Without the dependency, nothing changes.
+ * the same draft, and every later round of this loop is checked by it too, never by the checker that failed. When that backup's
+ * own call cannot be completed either (again one of those signals), the loop asks the wrapper again, naming every checker that
+ * failed in this loop (`failedRefs`), so each remaining model of another company is asked in turn, never one that already failed.
+ * A checker that answered (an objection included), a money stop, a stopped run or anything unknown asks for no backup. When no
+ * company is left, the loop stops exactly as it does today, with the last failure. Without the dependency, nothing changes.
  */
 
 export const STORY_LOOP_FAILURE_CODES = Object.freeze({
@@ -93,9 +95,10 @@ export interface StoryLoopDependencies<B = StoryBody> {
   /**
    * The backup checker for a draft written by `writerRef` (its record's provider ref), after the checker's call ended with
    * `signal`: one model of another company and its check of the same draft at the backup checker's call site; null when no
-   * company is left. Absent: no backup checker, the loop as it always was.
+   * company is left. `failedRefs`: the backup checkers whose own calls already failed in this loop (absent when none did), which
+   * the wrapper must not name again. Absent: no backup checker, the loop as it always was.
    */
-  readonly backupChecker?: (input: Readonly<{ round: number; writerRef: string; signal: StoryCheckerBackupSignal }>) => StoryLoopBackupChecker<B> | null;
+  readonly backupChecker?: (input: Readonly<{ round: number; writerRef: string; signal: StoryCheckerBackupSignal; failedRefs?: readonly string[] }>) => StoryLoopBackupChecker<B> | null;
 }
 
 /** A backup checker as the loop calls it: its provider ref, and its check, the same as the planned checker's. */
@@ -255,6 +258,8 @@ export async function runStoryLoop<B = StoryBody>(
   type TakenBackup = Readonly<{ checker: StoryLoopBackupChecker<B>; signal: StoryCheckerBackupSignal }>;
   /** The backup checker this loop has turned to, and why: once set, it checks every later round of this loop. */
   let backup: TakenBackup | null = null;
+  /** The backup checkers whose own calls failed in this loop: never asked again. */
+  const failedRefs: string[] = [];
   /** One check, its result read inside the guarded region, so a malformed result is a named failure, never a TypeError. */
   const checkOnce = async (check: StoryLoopDependencies<B>["checkStory"], round: number, candidate: B)
     : Promise<StoryCallRecord & { readonly verdict: StoryLoopVerdict }> => {
@@ -262,19 +267,23 @@ export async function runStoryLoop<B = StoryBody>(
     if (!isCheckedStory(checked)) throw dependencyResultInvalid("checkStory");
     return checked;
   };
-  /** The backup checker after the planned checker's call failed with `error`, or null: no signal, no dependency, or no company left. */
+  /**
+   * The next backup checker after a checker's call failed with `error`, or null: no signal, no dependency, or no company left. A
+   * pick that names a checker that already failed here is no backup either, so the asking always ends.
+   */
   const backupAfter = (error: unknown, round: number, writer: StoryCallRecord): TakenBackup | null => {
     const signal = storyCheckerBackupSignalOf(error);
     if (signal === null || deps.backupChecker === undefined) return null;
     let checker: StoryLoopBackupChecker<B> | null;
     try {
-      checker = deps.backupChecker({ round, writerRef: writer.lineage.provider_ref, signal });
+      checker = deps.backupChecker({ round, writerRef: writer.lineage.provider_ref, signal,
+        ...(failedRefs.length === 0 ? {} : { failedRefs: Object.freeze([...failedRefs]) }) });
     } catch {
       // A defect in the wrapper's pick costs no more than having no backup: the loop never throws for a dependency.
       return null;
     }
     return checker === null || typeof checker?.providerRef !== "string" || typeof checker.check !== "function"
-      ? null : Object.freeze({ checker, signal });
+      || failedRefs.includes(checker.providerRef) ? null : Object.freeze({ checker, signal });
   };
 
   for (let round = firstRound; round <= lastRound; round += 1) {
@@ -291,21 +300,19 @@ export async function runStoryLoop<B = StoryBody>(
       return stopped(storyFailureCode(error, "WRITE"), storyFailureCause(error));
     }
 
-    let checked: StoryCallRecord & { readonly verdict: StoryLoopVerdict };
-    try {
-      checked = await checkOnce(backup === null ? deps.checkStory : backup.checker.check, round, body);
-    } catch (error) {
-      const taken: TakenBackup | null = backup === null ? backupAfter(error, round, writer) : null;
-      if (taken === null) {
-        rounds.push(Object.freeze({ round, writer, checker: null, satisfied: false, objection: null }));
-        return stopped(storyFailureCode(error, "CHECK"), storyFailureCause(error));
-      }
-      backup = taken;
+    let checked: StoryCallRecord & { readonly verdict: StoryLoopVerdict } | null = null;
+    // The checker of this round, then each backup in turn while a call cannot be completed and another company is left.
+    while (checked === null) {
       try {
-        checked = await checkOnce(taken.checker.check, round, body);
-      } catch (backupError) {
-        rounds.push(Object.freeze({ round, writer, checker: null, satisfied: false, objection: null }));
-        return stopped(storyFailureCode(backupError, "CHECK"), storyFailureCause(backupError));
+        checked = await checkOnce(backup === null ? deps.checkStory : backup.checker.check, round, body);
+      } catch (error) {
+        if (backup !== null) failedRefs.push(backup.checker.providerRef);
+        const taken: TakenBackup | null = backupAfter(error, round, writer);
+        if (taken === null) {
+          rounds.push(Object.freeze({ round, writer, checker: null, satisfied: false, objection: null }));
+          return stopped(storyFailureCode(error, "CHECK"), storyFailureCause(error));
+        }
+        backup = taken;
       }
     }
     const checker = storyCallRecord(checked);

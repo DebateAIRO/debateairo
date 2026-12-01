@@ -554,8 +554,8 @@ describe("the contract", () => {
   });
 
   it("`continuable` (renamed from 57e's `reusable`) rides a FAILED run only, last and optional", () => {
-    // Task 57m: `keeps_failing` follows it, last.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-3)).toEqual(["quota_used", "continuable", "keeps_failing"]);
+    // Task 57m: `keeps_failing` follows it; a finished run's share of the month comes last.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-4)).toEqual(["quota_used", "continuable", "keeps_failing", "quota_share_basis_points"]);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true }).success).toBe(true);
     expect(RunProjectionSchema.safeParse(FAILED).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: false }).success).toBe(false);

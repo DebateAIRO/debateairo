@@ -122,14 +122,21 @@ describe("a \"+ N more to explore\" item (wait-d1)", () => {
   });
 });
 
-describe("the main answer's trust word (Task 61's line, placed by the page)", () => {
-  it("the answer card says how sure the answer is, from what the AIs found", async () => {
+describe("the main answer's trust word (Task 61's word, said once and the same everywhere on the screen)", () => {
+  it("the answer card says it once over its bar; the question's panel and its card on the map say the same word, never the count", async () => {
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);
     await mountMap(1600, runId);
-    const line = CATALOG["v4.paths.mainTrust"]!.replace("{word}", CATALOG["v4.trust.SURE"]!);
-    expect(flat(page().querySelector(".m4AnswerCard"))).toContain(line);
-    expect(page().querySelectorAll(".m4MainAnswerTrust")).toHaveLength(1);
+    const said = `${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.SURE.all"]}`;
+    expect(flat(page().querySelector(".m4AnswerCard .m4BarCounts"))).toBe(said);
+    expect(page().querySelectorAll(".m4MainAnswerTrust")).toHaveLength(0);
+    expect(flat(page().querySelector(".m4AnswerCard"))).not.toContain(CATALOG["v4.paths.mainTrust"]!.replace("{word}", CATALOG["v4.trust.SURE"]!));
+    const panelBars = [...panel().querySelectorAll(".m4PanelBar .m4BarCounts")];
+    expect(panelBars.length).toBeGreaterThan(0);
+    for (const bar of panelBars) expect(flat(bar)).toBe(said);
+    const rootBar = page().querySelector(".m4MapRoot .m4BarTrack")!;
+    expect(rootBar.getAttribute("aria-label")).toContain(CATALOG["v4.sure.SURE.all"]!);
+    expect(rootBar.getAttribute("aria-label")).not.toContain("Mostly");
   });
 });
 

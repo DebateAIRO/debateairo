@@ -23,6 +23,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { OwnerPossessionPanel } from "../../apps/ui/components/OwnerPossessionPanel.js";
+import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { EvaluatorDevMenu } from "../../apps/ui/components/EvaluatorDevMenu.js";
 
 let root: Root | null = null;
@@ -77,6 +78,9 @@ describe("DEB2-10: owner possession", () => {
     expect(document.activeElement).toBe(possess);
     const receipts = document.querySelector("[data-owner-receipts]")!;
     expect(receipts.textContent).toContain("receipt-aA");
+    // The expiry reads as a date and time, as the design draws it, never as the raw ISO value.
+    expect(receipts.textContent).toContain(formatDate("en", "2099-01-01T00:00:00.000Z", { dateStyle: "medium", timeStyle: "short" }));
+    expect(receipts.textContent).not.toContain("2099-01-01T");
     expect(possess.compareDocumentPosition(receipts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

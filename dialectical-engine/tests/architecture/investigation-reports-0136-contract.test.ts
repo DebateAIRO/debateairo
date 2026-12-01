@@ -242,8 +242,9 @@ describe("0136: the final report over an investigation", () => {
     const exporter = read("packages/db/src/data-export.ts");
     expect(exporter.indexOf(`"${EXPORT_READER}",`)).toBeGreaterThan(exporter.indexOf('"identity.read_data_export_dig_picks(uuid,uuid)",'));
     // V4 start step, Task 39e: 0162's export reader is the twenty-fifth worker function (after 0157's moderation reader).
-    // Public debate upvotes: 0194's export reader is the twenty-sixth.
-    expect(exporter).toContain("worker.worker_count !== 26");
+    // Public debate upvotes: 0194's export reader is the twenty-sixth; 0196's dig attempts reader the twenty-seventh; 0198's report by email reader
+    // the twenty-eighth; 0200's switch and sign-in steps reader the twenty-ninth; 0201's passkeys born new the thirtieth.
+    expect(exporter).toContain("worker.worker_count !== 30");
     expect(read("packages/db/src/investigation-reports.ts")).toContain(`export const READ_DATA_EXPORT_INVESTIGATION_REPORTS = "${EXPORT_READER}" as const;`);
   });
 

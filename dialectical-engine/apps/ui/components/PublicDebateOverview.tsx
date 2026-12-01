@@ -22,6 +22,7 @@ export function PublicDebateOverview({
   storyLocale,
   locale = storyLocale,
   lane,
+  plansHref,
   onDetails,
   onRead
 }: {
@@ -41,6 +42,8 @@ export function PublicDebateOverview({
   locale?: string;
   /** Decision 13: on the live public page, what a signed-in person can press. Absent (a publication review): the page's text alone. */
   lane?: V4PublicLaneConfig;
+  /** The plans page's address while paid plans are sold (the live public page only): see V4PublicAnswerFirst. */
+  plansHref?: string;
   /** A publication review's "Details" (no lane only; public-f1: a stranger's page has no Details drawer). */
   onDetails: () => void;
   /** A publication review's "Read" on each side's strongest point (no lane only). */
@@ -55,6 +58,7 @@ export function PublicDebateOverview({
       storyLocale={storyLocale}
       locale={locale}
       actions={lane !== undefined}
+      {...(plansHref === undefined ? {} : { plansHref })}
       {...(lane === undefined ? { reviewDoors: { onDetails, onRead } } : {})}
     />
   );

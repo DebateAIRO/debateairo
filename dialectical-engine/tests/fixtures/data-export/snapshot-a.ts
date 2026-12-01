@@ -44,9 +44,13 @@ export const snapshotA: ExportSnapshot = {
     // V4 start step, Task 39e: the questions not started yet.
     questions_not_started: [],
     // 0194: the public debates the person upvoted.
-    debates_you_upvoted: [] },
+    debates_you_upvoted: [],
+    // 0196: the later attempts of the person's digs.
+    dig_attempts: [],
+    // 0198: the reports the person asked to get by email.
+    reports_by_email: [] },
   security: { mfa_factors: [], passkeys: [], recovery_codes: { unused_count: 4, generated_at: "2024-01-02T00:00:00.000Z" },
-    sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [] },
+    sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [] },
   consents: { legal_acceptances: [], sensitive_data_consents: [] },
   debates: { debates: [readable(1, "2026-10-08T09:00:00.000Z", "SUPPORTED"),
     readable(2, "2026-10-09T09:00:00.000Z", "CONTESTED"),

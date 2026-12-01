@@ -161,7 +161,7 @@ describe("practice redaction", () => {
     expect(out).toContain("[REDACTED:long-run]");
   });
   it("leaves prose, model ids, short identifiers and JSON alone", () => {
-    const prose = JSON.stringify({ steelman: { summary: "Free buses raise ridership.", fidelity: 0.7 }, model: "deepseek-ai/DeepSeek-V4.1-Flash",
+    const prose = JSON.stringify({ steelman: { summary: "Free buses raise ridership.", fidelity: 0.7 }, model: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
       ref: "preview:qwen-3-8-flash", text: "Ar trebui un oraș de mărime medie să facă gratuite liniile?" });
     expect(redactKeyShapes(prose)).toBe(prose);
   });
@@ -334,8 +334,8 @@ describe("practice gate brake", () => {
   });
   it("records the model and the vendor's token counts, never a body", async () => {
     const observer = new PracticeGateObserver({ now: () => 0 });
-    await observer.wrap("deepinfra", scriptedPort(["OK"]).port).execute(execution("deepseek-ai/DeepSeek-V4.1-Flash"));
-    expect(observer.events).toEqual([expect.objectContaining({ model: "deepseek-ai/DeepSeek-V4.1-Flash", outcome: "VENDOR_OK",
+    await observer.wrap("deepinfra", scriptedPort(["OK"]).port).execute(execution("deepseek-ai/DeepSeek-V4.1-Flash-1017"));
+    expect(observer.events).toEqual([expect.objectContaining({ model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", outcome: "VENDOR_OK",
       inputTokens: 10, outputTokens: 4 })]);
     expect(JSON.stringify(observer.events)).not.toContain("messages");
     expect(vendorUsage("anthropic", JSON.stringify({ usage: { input_tokens: 3, output_tokens: 2 } })))
@@ -370,8 +370,8 @@ describe("practice start refusals", () => {
     expect(() => parseGateStatus("anthropic", "{}")).toThrow("PRACTICE_GATE_STATUS_INVALID");
     expect(() => parseGateStatus("anthropic", JSON.stringify({ state: "active" }))).toThrow("PRACTICE_GATE_STATUS_INVALID");
   });
-  const config = JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"],
+  const config = JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+    premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"],
     requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
     anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock", scope_id: "preview-practice-unit" });
   const lines = [`PREVIEW_PROVIDER_TEST_CONFIG_JSON=${config}`, "PROVIDER_DISCOVERY_TARGETS_JSON=[]", "REGISTER_VERSION=11",
@@ -472,7 +472,7 @@ describe("practice start refusals", () => {
 // or from `--line-up`.
 describe("practice line-up (addition D14-D16, D23)", () => {
   const GLM = "zai-org/GLM-5.3-Flash";
-  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
   const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
   const QWEN = "Qwen/Qwen3.8-Flash";
   const HAIKU = "claude-haiku-5-5";
@@ -709,7 +709,7 @@ describe("practice register export", () => {
 });
 
 describe("practice formats: a busy model sits out, the others go on, in turns", () => {
-  const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
+  const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
   const GLM = FIVE[0]!;
   const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: FIVE.slice(0, 2),
     premium_model_ids: FIVE, requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
@@ -741,7 +741,7 @@ describe("practice formats: a busy model sits out, the others go on, in turns", 
 
   it("takes the models in turns, the Anthropic model between the DeepInfra ones", () => {
     expect(practiceTurnOrder(targets).map((target) => target.model))
-      .toEqual(["zai-org/GLM-5.3-Flash", "claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"]);
+      .toEqual(["zai-org/GLM-5.3-Flash", "claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"]);
   });
 
   it("GLM refused as busy every time: its first job UNBILLED_REFUSED, the rest SKIPPED_MODEL_BUSY; the other four keep going; no gate stop", async () => {
@@ -842,8 +842,8 @@ describe("practice gate: a call the gate booked at its maximum (slow answer, own
     });
     await new Promise<void>((done) => server.listen(socket, done));
     try {
-      const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-        premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"],
+      const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+        premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"],
         requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", scope_id: "preview-practice-unit" }))!;
       const observer = new PracticeGateObserver({ now: () => 0 });
       const watched = observer.wrap("deepinfra", createPreviewBudgetRpcPort(config, socket));
@@ -882,8 +882,8 @@ describe("practice gate brake: PROVIDER_ERROR_UNBILLED and calls at once", () =>
     });
     await new Promise<void>((done) => server.listen(socket, done));
     try {
-      const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"],
-        premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"],
+      const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+        premium_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"],
         requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
         anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock", scope_id: "preview-practice-unit" }))!;
       const observer = new PracticeGateObserver({ now: () => 0 });
@@ -1250,7 +1250,7 @@ describe("practice formats: a busy model waits out its cool-off and retries the 
 });
 
 describe("practice formats: busy retries end to end (unit, fake waits)", () => {
-  const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
+  const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
   const GLM = FIVE[0]!;
   const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: FIVE.slice(0, 2),
     premium_model_ids: FIVE, requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",
@@ -1520,7 +1520,7 @@ describe("practice debate: --call-concurrency and the parallel stats", () => {
 });
 
 describe("practice formats --levels: the same jobs at several thinking levels (spec 2026-10-12 §4.8)", () => {
-  const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
+  const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
   const GLM = FIVE[0]!;
   const config = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: FIVE.slice(0, 2),
     premium_model_ids: FIVE, requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock",

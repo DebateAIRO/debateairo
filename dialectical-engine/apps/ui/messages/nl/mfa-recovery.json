@@ -1,7 +1,7 @@
 {
   "eyebrow": "Herstel van de authenticator-app",
   "request.title": "Authenticator-app kwijt?",
-  "request.description": "Vul uw huidige wachtwoord en een geverifieerd e-mailadres in om een nieuwe authenticator-app in te stellen.",
+  "request.description": "Dit is voor accounts die zich aanmelden met een wachtwoord en een authenticator-app. Gebruik uw huidige wachtwoord en een geverifieerd e-mailadres om een nieuwe authenticator-app in te stellen.",
   "email": "E-mailadres van het account",
   "email.hint": "Vul het hoofd-e-mailadres van uw account in, ook als u de link naar uw hersteladres wilt laten sturen.",
   "destination": "Stuur de link naar",

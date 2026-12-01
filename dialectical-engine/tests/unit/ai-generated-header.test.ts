@@ -30,7 +30,7 @@ describe("the AI-generated mark", () => {
   it("leaves out the routes that carry no AI-generated content", () => {
     for (const route of [
       "GET /v1/answers/{id}/disclosure", "GET /v1/answers/{id}/inspection", "GET /v1/answers/{id}/ledger-digest",
-      "GET /v1/runs/{id}/dig-links", "GET /v1/runs/{id}/last-visit", "GET /v1/runs/{id}/visibility",
+      "GET /v1/runs/{id}/dig-links", "GET /v1/runs/{id}/calls", "GET /v1/runs/{id}/last-visit", "GET /v1/runs/{id}/visibility",
       "POST /v1/asks", "GET /v1/asks/room", "GET /v1/support/status", "GET /v1/public/ai-providers", "GET /v1/session"
     ]) {
       expect(AI_GENERATED_ROUTES.has(route), route).toBe(false);

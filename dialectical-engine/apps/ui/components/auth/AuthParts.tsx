@@ -60,6 +60,7 @@ export function AuthScreen({ head, lang, say, focusTitle = false, children }: Re
         </section>
         <div className="authFoot">
           <span>{`© ${new Date().getFullYear()} ${COMPANY.legalName}`}</span>
+          <a href="/contact">{t(catalog, "chrome.footer.contact")}</a>
           <a href="/legal">{t(catalog, "chrome.legalPages")}</a>
           <ReportProblemLink />
         </div>
@@ -186,6 +187,19 @@ export function Ways({ back, note, children }: Readonly<{ back?: ReactNode; note
       {routes ? <div className="au-routes">{children}</div> : null}
     </div>
   );
+}
+
+/**
+ * A date with its time as the wait boxes set them (30-auth.js when: "30 November 2026," and "14:20" each unbroken), so a
+ * line that cannot hold both breaks between them, never inside the date. `time` is the time as `text` ends with it;
+ * when it is not there, or nothing parts it from the date, the text stays as it is.
+ */
+export function DateThenTime({ text, time }: Readonly<{ text: string; time: string }>): JSX.Element {
+  const at = time ? text.lastIndexOf(time) : -1;
+  const date = at > 0 ? text.slice(0, at).trimEnd() : "";
+  const gap = at > 0 ? text.slice(date.length, at) : "";
+  if (!date || !gap) return <>{text}</>;
+  return <><span className="nowrap">{date}</span>{gap}<span className="nowrap">{text.slice(at)}</span></>;
 }
 
 /** The date a wait ends, set large on the blue tint (30-auth.js when): the one thing a person takes away from the screen. */

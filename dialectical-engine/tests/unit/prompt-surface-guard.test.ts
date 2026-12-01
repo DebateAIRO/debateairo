@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, readPromptFrame } from "@debateai/providers";
-import { ASK_CLARIFY_INSTRUCTION, Judge, askComparingJudge, framedAskClarify, framedPublicContributionCheck, framedPublicReportCheck } from "@debateai/judgement";
+import {
+  ASK_CLARIFY_INSTRUCTION, Judge, PanelPathJudge, askComparingJudge, framedAskClarify, framedPublicContributionCheck, framedPublicReportCheck
+} from "@debateai/judgement";
 import { buildSynthesisRolePrompt } from "@debateai/runner";
 import { LENGTH_GUIDANCE_START, argumentLanguageDirective } from "@debateai/kernel";
 import {
@@ -172,6 +174,22 @@ const BUILDERS = [
     }
   },
   {
+    // Grouped panel scoring (drafts): one model's call over several arguments of one path. Each argument is a statement
+    // under a code-made id; the authors (and the path's own id, a routing value) never reach the model.
+    name: "PanelPathJudge.assessPath",
+    framing: FOREIGN_TEXT_FRAMING,
+    material: [QUESTION_LINE, STATEMENT, TARGET_STATEMENT],
+    render: async (_judge: Judge, gateway: ProviderGateway): Promise<void> => {
+      await expect(new PanelPathJudge(gateway).assessPath({
+        runId: SUBJECT.runId, subjectItemId: SUBJECT.subjectItemId, callSiteKey: SUBJECT.callSiteKey, questionLine: QUESTION_LINE,
+        argumentLanguageName: ARGUMENT_LANGUAGE_NAME, pathRef: "PATHREF-SENTINEL-7f3a", providerRef: SUBJECT.providerRef,
+        contractHash: SUBJECT.contractHash, bound: BOUND,
+        nodes: [{ key: `${WITHHELD.authorMaker}:one`, statement: STATEMENT }, { key: `${WITHHELD.authorMaker}:two`, statement: TARGET_STATEMENT }],
+        length: { words: 60, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }
+      })).rejects.toBeDefined();
+    }
+  },
+  {
     name: "askComparingJudge",
     framing: null,
     material: [QUESTION_LINE, STATEMENT, TARGET_STATEMENT],
@@ -287,7 +305,7 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
       citedExtract: JSON.stringify({ id: "S1-1", quote: "A quoted line.", title: "A page", site: "example.org", date: null, note: "It counts riders." }),
       length: { words: 60, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord } })).rejects.toBeDefined();
     const contents = captures.flatMap((capture) => capture.packet.messages.map((message) => message.content));
-    expect(contents.join("\n")).toContain("judge.panel.length.sources.v1");
+    expect(contents.join("\n")).toContain("judge.panel.length.sources.v2");
     expect(contents.some((content) => content.includes("A quoted line."))).toBe(true);
     expect(Object.entries(WITHHELD).filter(([, sentinel]) => contents.some((content) => content.includes(sentinel)))).toEqual([]);
     expect(contents.join("\n")).not.toMatch(/different maker|another maker/u);
@@ -307,7 +325,7 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
       length: { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord } })).rejects.toBeDefined();
     expect(captures.map((capture) => capture.stage)).toEqual(["initial", "repair"]);
     const contents = captures.flatMap((capture) => capture.packet.messages.map((message) => message.content));
-    expect(contents.join("\n")).toMatch(/judge\.path-root\.(unknown|resolved)\.v1/u);
+    expect(contents.join("\n")).toMatch(/judge\.path-root\.(unknown|resolved)\.v2/u);
     for (const text of [QUESTION_LINE, STATEMENT, TARGET_STATEMENT, OWN_WORDS, "Whole-system costs", "What about winter storms?"]) {
       expect(contents.some((content) => content.includes(text)), text).toBe(true);
     }

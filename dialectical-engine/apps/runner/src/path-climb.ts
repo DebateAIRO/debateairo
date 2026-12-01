@@ -1,5 +1,5 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import type { StoryFate } from "@debateai/contract";
+import type { PublicDigSource, StoryFate } from "@debateai/contract";
 import type {
   MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
@@ -23,6 +23,7 @@ import {
   type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
+import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 /**
  * THE TREE KEEPS THE LATEST VIEW (plan 2026-10-31-r22-owner-changes decisions 2 and 3; the owner: "the tree contains at all times the
@@ -48,9 +49,28 @@ import { replayingGateway, type ReplayBook } from "./run-replay.js";
  * the rows already there, free, and continues at the first one missing. An interrupted level sends the same prompts (the material is built
  * by code from the same rows) and each call already answered is replayed from the record, free (`replayBookOf`); a call never answered is
  * bought once. `sweepTreeUpdates` is what runs it again. It never rejects; logs codes and ids only.
+ *
+ * NOTHING FINAL WHILE IT CAN STILL SUCCEED. The person paid for the dig, so a level or a main-answer version that fails for a
+ * reason on our side (its stored input not read yet, every checker or writer unusable or unreachable, a crash) is not stored
+ * as FAILED: no row is written, the level's turn stays taken, and the dig is DELAYED (`PATH_CLIMB_DELAYED`,
+ * `MAIN_ANSWER_DELAYED`). The sweeps try it again from where it stopped, each try after a growing wait (`delayedDigs`), and
+ * each try is a fresh call allowance under its own subject (`trySubjectOf`) that replays every call an earlier try got
+ * answered, free: a written draft is checked again by another AI, never written again. A call bought again is charged to the
+ * dig, as every call of its last step is, on the same never-walled seams (the owner's rule: the person pays for the AIs that
+ * worked on their dig; what was paid and answered is never bought twice). Only after `DIG_RESULT_RETRY.giveUpMs` since the
+ * level's turn was taken is the failure stored as final, logged `DIG_RESULT_NEEDS_A_PERSON`. A failure no later try can get
+ * past (the material too large, the stored input holding no path) is final at once and logged the same way; a money stop is
+ * the person's own wall and final at once, as before.
+ *
+ * ANOTHER ATTEMPT (0196). A final failure is not the end: a public dig's last step has up to three numbered attempts, opened by
+ * the release sweep or the Owner (public-contribution.ts). Attempt n's level takes a turn of its own at the end of the path's line
+ * (`levelTurnOf`, `pathUpdateIdOf(dig, step, n)`), its main-answer version a trigger of its own (`mainAnswerTriggerOf`), and its
+ * writer and checker are the Owner's choice when given (`rolesOf`). Levels already written are walked, free, as on any resume.
  */
 
 export type PathClimbText = Readonly<{ line: string; summary: string | null; fate: StoryFate }>;
+
+export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 /** How much of a text's words must differ for a rewrite to count as a real change (a rewording of a word or two does not). */
 const PATH_TEXT_CHANGE_SHARE = 0.2;
@@ -95,8 +115,14 @@ export function pathReallyChanged(before: PathClimbText, after: Readonly<{ line:
 }
 
 /** A level's id: the same on every run of the same climb, so a second copy takes the same turn. */
-export function pathUpdateIdOf(digRunId: string, climbStep: number): string {
-  return uuidOf(`debateai.path-update.v1:${digRunId.toLowerCase()}:${String(climbStep)}`);
+export function pathUpdateIdOf(digRunId: string, climbStep: number, attempt = 1): string {
+  // 0196: attempt 1 keeps the id every turn had; a later attempt's turn has an id of its own.
+  return uuidOf(attempt === 1 ? `debateai.path-update.v1:${digRunId.toLowerCase()}:${String(climbStep)}`
+    : `debateai.path-update.v1:${digRunId.toLowerCase()}:${String(climbStep)}:attempt-${String(attempt)}`);
+}
+/** 0196: the trigger a later attempt's main-answer version names: attempt 1 the cause itself, a later one its own id, so a FAILED version is history. */
+export function mainAnswerTriggerOf(causeId: string, attempt: number): string {
+  return attempt === 1 ? causeId : uuidOf(`debateai.main-answer-attempt.v1:${causeId.toLowerCase()}:${String(attempt)}`);
 }
 /** One version per trigger: the same on every run. */
 export function mainAnswerUpdateIdOf(rootRunId: string, triggerKind: MainAnswerTriggerKind, triggerId: string): string {
@@ -106,6 +132,29 @@ function uuidOf(seed: string): string {
   const hex = createHash("sha256").update(seed, "utf8").digest("hex");
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** 0196: the most attempts a dig's last step has (0196's identity.path_update_turn_attempt_check), and their numbers, the first one first. */
+export const DIG_STEP_ATTEMPTS = Object.freeze({ most: 3 });
+const attemptNumbers = (upTo: number): readonly number[] => Array.from({ length: Math.max(1, Math.min(upTo, DIG_STEP_ATTEMPTS.most)) }, (_, at) => at + 1);
+
+/** 0196: a dig's current attempt at its last step, and the roles the Owner chose for it (null: today's order). */
+export type DigStepAttempt = Readonly<{ attempt: number; writerRef: string | null; checkerRef: string | null }>;
+const FIRST_ATTEMPT: DigStepAttempt = Object.freeze({ attempt: 1, writerRef: null, checkerRef: null });
+async function attemptOf(settings: TreeUpdateSettings, digRunId: string): Promise<DigStepAttempt> {
+  return settings.ports.attemptOf === undefined ? FIRST_ATTEMPT : settings.ports.attemptOf(digRunId);
+}
+/**
+ * 0196: the writer and checker of this attempt: the Owner's choice when it resolves among the configured members and the checker is of
+ * another company than the writer; otherwise the configured ones.
+ */
+function rolesOf(settings: TreeUpdateSettings, attempt: DigStepAttempt): Readonly<{ writerRoleRef: string; checkerRoleRef: string }> {
+  const writerRoleRef = attempt.writerRef !== null && settings.roles.resolveProvider?.(attempt.writerRef) != null ? attempt.writerRef : settings.writerRoleRef;
+  const checkerRoleRef = attempt.checkerRef !== null && settings.roles.resolveProvider?.(attempt.checkerRef) != null ? attempt.checkerRef : settings.checkerRoleRef;
+  const makerOf = (ref: string) => settings.roles.backupMakers?.find((member) => member.providerRef === ref)?.maker ?? null;
+  const [writerMaker, checkerMaker] = [makerOf(writerRoleRef), makerOf(checkerRoleRef)];
+  if (writerMaker !== null && writerMaker === checkerMaker) return { writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef };
+  return { writerRoleRef, checkerRoleRef };
 }
 
 /** What a level is written from: the debate below, as the follow-up of the path above. */
@@ -139,13 +188,26 @@ export type TreeUpdatePorts = Readonly<{
   payerOf: (digRunId: string) => Promise<string | null>;
   /** What this dig has been charged for answer updates (spend source ANSWER_UPDATE). */
   answerSpentMicros: (digRunId: string) => Promise<number>;
-  replayBookOf?: (runId: string, subjectItemId: string) => Promise<ReplayBook>;
+  /** The recorded calls of a run under one subject, or under every subject given (a step's earlier tries). */
+  replayBookOf?: (runId: string, subjectItemId: string | readonly string[]) => Promise<ReplayBook>;
+  /** The subjects the run already has model calls under for the step whose own subject is `base`: that one and its tries. Absent: none read. */
+  trySubjectsOf?: (runId: string, base: string) => Promise<readonly string[]>;
+  /**
+   * 0196: the dig's current attempt (1 when it has had no later one) and, for an attempt the Owner opened, the writer and checker chosen.
+   * Absent (a private dig): attempt 1, the roles as configured.
+   */
+  attemptOf?: (digRunId: string) => Promise<DigStepAttempt>;
   /**
    * V4 start step, Task 55e: `runId` as a first-level path of its first debate (a private dig under that debate's main question, both
    * path debates, each of the dig's paths with its answer so far), `pathRef` the dig's own path that changed (null: the dig's first).
    * Null for anything else. Absent (the public tree's ports): none, as before.
    */
   addedPathOf?: (runId: string, pathRef: string | null) => Promise<AddedPath | null>;
+  /**
+   * A public dig's own paths' sources, by position ref: the dig's checked extracts its points cite (public-dig-sources.ts), sealed beside its
+   * points so the page lists them. Absent (the private tree's ports): none listed.
+   */
+  digSourcesOf?: (digRunId: string, digPaths: readonly PathRewriteDigPath[]) => Promise<ReadonlyMap<string, readonly PublicDigSource[]>>;
 }>;
 
 export type TreeUpdateSettings = Readonly<{
@@ -173,6 +235,11 @@ export type TreeUpdateSettings = Readonly<{
    */
   afterLevel?: (level: Readonly<{ digRunId: string; parentRunId: string; positionRef: string; updateId: string; outcome: "CHANGED" | "STOPPED" | "LEFT" }>,
     written: ClimbLevelWritten | null) => Promise<void> | void;
+  /** The tries of delayed digs in this process, shared with the sweeps that gate on it. Absent: every sweep pass tries again. */
+  delays?: DelayedDigs;
+  /** How long after a level's turn was taken a failure on our side becomes final (default `DIG_RESULT_RETRY.giveUpMs`). */
+  giveUpMs?: number;
+  now?: () => Date;
 }>;
 
 /** A level's rewrite as `afterLevel` reads it: the path's new text and its points, the climb's own subject, writer and calls. */
@@ -348,11 +415,12 @@ export async function climbFrom(settings: TreeUpdateSettings, start: ClimbStart,
       log("PATH_CLIMB_UNDER_THE_QUESTION", { runId: start.digRunId, step });
       return "STOPPED";
     }
+    const written: { updateId: string | null } = { updateId: null };
     const level = await writeLevel(settings, { digRunId: start.digRunId, dig, step, below: debate, parentRunId: next.parent_run_id,
-      positionRef: next.position_ref, cause, lease }, log);
+      positionRef: next.position_ref, cause, lease }, log, written);
     if (level === "LEFT") return "LEFT";
     if (level === "STOPPED") return "STOPPED";
-    cause = Object.freeze({ kind: "PATH_UPDATE" as const, id: pathUpdateIdOf(start.digRunId, step) });
+    cause = Object.freeze({ kind: "PATH_UPDATE" as const, id: written.updateId ?? pathUpdateIdOf(start.digRunId, step) });
     debate = next.parent_run_id;
     positionRef = next.position_ref;
   }
@@ -375,13 +443,30 @@ export async function writePublicDigLevel(settings: TreeUpdateSettings, input: R
     positionRef: input.dig.positionRef, cause: null, lease: input.lease ?? BARE_STEP }, safeLog(settings));
 }
 
+/**
+ * 0196: which turn this level is: the dig's newest turn at this step, unless it ended FAILED under an earlier attempt than the current
+ * one, when the current attempt takes a turn of its own (at the end of the line). No turn yet: the current attempt's.
+ */
+async function levelTurnOf(settings: TreeUpdateSettings, level: Level, current: number): Promise<Readonly<{ updateId: string; attempt: number }>> {
+  const ids = attemptNumbers(DIG_STEP_ATTEMPTS.most).map((attempt) => Object.freeze({ attempt, updateId: pathUpdateIdOf(level.digRunId, level.step, attempt) }));
+  if (current === 1) return ids[0]!;
+  const mine = ((await settings.ports.tree.readLine(level.parentRunId)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.entry_id !== null
+    && ids.some((id) => id.updateId === entry.entry_id!.toLowerCase()));
+  const newest = mine.at(-1);
+  const newestId = newest === undefined ? undefined : ids.find((id) => id.updateId === newest.entry_id!.toLowerCase());
+  if (newest === undefined || newestId === undefined) return ids[current - 1] ?? ids[0]!;
+  return newest.state === "FAILED" && newestId.attempt < current ? ids[current - 1]! : newestId;
+}
+
 /** One level: its turn, the wait for the front, its row. CHANGED: go on; STOPPED: it came out unchanged or failed; LEFT: the sweep's. */
-async function writeLevel(settings: TreeUpdateSettings, level: Level, log: Log): Promise<"CHANGED" | "STOPPED" | "LEFT"> {
+async function writeLevel(settings: TreeUpdateSettings, level: Level, log: Log, written?: { updateId: string | null }): Promise<"CHANGED" | "STOPPED" | "LEFT"> {
   const ports = settings.ports;
-  const updateId = pathUpdateIdOf(level.digRunId, level.step);
+  const current = await attemptOf(settings, level.digRunId);
+  const { updateId, attempt } = await levelTurnOf(settings, level, current.attempt);
+  if (written !== undefined) written.updateId = updateId;
   const taken = await ports.tree.takeTurn({ updateId, runId: level.digRunId, parentRunId: level.parentRunId, positionRef: level.positionRef,
     kind: level.cause === null ? "PUBLIC_DIG" : "CLIMB", climbStep: level.step, causeKind: level.cause === null ? "DIG_SETTLED" : level.cause.kind satisfies PathUpdateCauseKind,
-    causeId: level.cause?.id ?? null });
+    causeId: level.cause?.id ?? null, ...(attempt === 1 ? {} : { attempt }) });
   if (taken !== "TAKEN" && taken !== "ALREADY") {
     log("PATH_CLIMB_TURN_REFUSED", { runId: level.digRunId, step: level.step, outcome: taken });
     return "STOPPED";
@@ -392,13 +477,21 @@ async function writeLevel(settings: TreeUpdateSettings, level: Level, log: Log):
     if (turn.state === "DONE") return levelOutcome(ports, level, updateId, log);
     const base: PathLineBase | null = turn.base_kind === null || turn.base_id === null ? null : Object.freeze({ kind: turn.base_kind, id: turn.base_id });
     const wrote: { level: ClimbLevelWritten | null } = { level: null };
-    const record = await composeLevel(settings, level, updateId, base, log, (written) => { wrote.level = written; });
+    const composed = await composeLevel(settings, level, updateId, base, log, (levelWritten) => { wrote.level = levelWritten; }, current, attempt);
+    if ("delayed" in composed) {
+      // Nothing stored: the turn stays taken, the dig is delayed, and a sweep tries it again from here after its wait.
+      const wait = settings.delays?.failed(level.digRunId, nowOf(settings)) ?? null;
+      log("PATH_CLIMB_DELAYED", { runId: level.digRunId, step: level.step, failureCode: composed.delayed, retryInMs: wait });
+      return "LEFT";
+    }
+    const record = composed;
     // Task 57p: the level notes the version the dig's calls were charged under.
     const stored = await ports.tree.record({ ...record, settingsVersion: settings.settingsVersionOf?.(level.digRunId) ?? null });
     log("PATH_CLIMB_STORED", { runId: level.digRunId, step: level.step, outcome: record.outcome, changed: record.changed,
       failureCode: record.failureCode, stored });
     if (stored === "BASE_MOVED" || stored === "WAIT_TURN") continue;
     if (stored === "RECORDED" || stored === "ALREADY") {
+      settings.delays?.cleared(level.digRunId);
       const outcome = stored === "RECORDED" ? (record.changed === true ? "CHANGED" as const : "STOPPED" as const) : await levelOutcome(ports, level, updateId, log);
       await settings.afterLevel?.(Object.freeze({ digRunId: level.digRunId, parentRunId: level.parentRunId, positionRef: level.positionRef, updateId, outcome }),
         stored === "RECORDED" && outcome === "CHANGED" ? wrote.level : null);
@@ -440,6 +533,39 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
   }
 }
 
+const nowOf = (settings: TreeUpdateSettings): number => (settings.now ?? (() => new Date()))().getTime();
+
+/** A level or a version kept for a later try: nothing is stored, and `delayed` says why. */
+type Delayed = Readonly<{ delayed: string }>;
+
+/**
+ * Whether a failure is kept for a later try (DELAY) or stored as final (FINAL): only one of ours that a later try may get past, and
+ * only until `giveUpMs` has passed since `since` (ms). A final failure of ours is logged as needing a person; a money stop is not.
+ */
+function delayOrFinal(settings: TreeUpdateSettings, failureCode: string, since: number, log: Log, detail: Record<string, unknown>): "DELAY" | "FINAL" {
+  return failureIsDelayed(failureCode, since, nowOf(settings), settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs, log, detail) ? "DELAY" : "FINAL";
+}
+
+/** When the dig's turn at this level was taken (ms): the clock that makes a failure on our side final. Now when it cannot be read. */
+async function turnTakenAt(settings: TreeUpdateSettings, level: Level, updateId: string): Promise<number> {
+  const entry = ((await settings.ports.tree.readLine(level.parentRunId).catch(() => null)) ?? []).find((candidate) => candidate.source === "PATH_UPDATE"
+    && candidate.entry_id?.toLowerCase() === updateId.toLowerCase());
+  const taken = entry === undefined ? Number.NaN : Date.parse(entry.taken_at);
+  return Number.isFinite(taken) ? taken : settings.delays?.since(level.digRunId) ?? nowOf(settings);
+}
+
+/** This try's subject for a step, and the book of every call its earlier tries got answered. */
+async function tryOf(ports: TreeUpdatePorts, runId: string, base: string, lease: StepLease, before: readonly string[] = []): Promise<Readonly<{ subject: string; book: ReplayBook | null }>> {
+  const earlier = ports.trySubjectsOf === undefined ? [] : await lease(() => ports.trySubjectsOf!(runId, base));
+  const subject = trySubjectOf(base, earlier);
+  // 0196: an earlier attempt's calls of the same step (its own subjects) are in the book too, so a draft it wrote and nobody could
+  // check is checked again, never written again, while the line's text it was written on is the same.
+  const previous = ports.trySubjectsOf === undefined ? [] : (await Promise.all(before.map((other) => lease(() => ports.trySubjectsOf!(runId, other))))).flat();
+  const read = [...previous, ...earlier];
+  const book = ports.replayBookOf === undefined ? null : await lease(() => ports.replayBookOf!(runId, read.length === 0 ? base : read));
+  return Object.freeze({ subject, book });
+}
+
 function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
   const rounds = written?.rounds ?? [];
   const last = rounds.at(-1);
@@ -455,33 +581,46 @@ function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: St
 
 export const pathClimbSubjectOf = (updateId: string): string => `path-climb:${updateId}`;
 
-/** The level's row: always one, FAILED when its material cannot be read or every writer failed. */
+/**
+ * The level's row, or a delay: FAILED when its material cannot be read or every writer failed, unless the failure is ours and may
+ * pass on a later try, which keeps the level for the sweep (nothing stored) until its give-up.
+ */
 async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId: string, base: PathLineBase | null, log: Log,
-  onWritten: (written: ClimbLevelWritten) => void): Promise<PathUpdateRecord> {
+  onWritten: (written: ClimbLevelWritten) => void, attempt: DigStepAttempt = FIRST_ATTEMPT, levelAttempt = 1): Promise<PathUpdateRecord | Delayed> {
   const ports = settings.ports;
   const runId = level.digRunId;
+  const since = await turnTakenAt(settings, level, updateId);
+  const keptOr = (record: PathUpdateRecord): PathUpdateRecord | Delayed =>
+    record.failureCode !== null && delayOrFinal(settings, record.failureCode, since, log, { runId, step: level.step }) === "DELAY"
+      ? Object.freeze({ delayed: record.failureCode }) : record;
   let parent: PathRewriteParentPath;
   try {
     parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
       baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
   } catch (error) {
     log("PATH_CLIMB_PARENT_UNREAD", { runId, step: level.step, code: codeOf(error) });
-    return failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null);
+    return keptOr(failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null));
   }
-  const failed = (code: string, written: PathRewriteWritten | null = null) => failedLevel(updateId, base, parent.fate, code, written);
+  const failed = (code: string, written: PathRewriteWritten | null = null) => keptOr(failedLevel(updateId, base, parent.fate, code, written));
   try {
     const child = await ports.childOf(level.below);
-    if (child === null || child.digPaths.length === 0) return failed("PATH_REWRITE_INPUT_UNREAD");
+    // Not stored yet (the dig's own step still saving it, or a stopped runner): a later try reads it. Stored with no path: nothing to write from, for good.
+    if (child === null) return failed("PATH_REWRITE_INPUT_UNREAD");
+    if (child.digPaths.length === 0) {
+      log("PATH_CLIMB_INPUT_EMPTY", { runId, step: level.step });
+      return failed("PATH_REWRITE_INPUT_EMPTY");
+    }
     const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths: child.digPaths }, settings.tokenCount, log);
     if (built.kind === "TOO_LARGE") {
       log("PATH_CLIMB_MATERIAL_TOO_LARGE", { runId, step: level.step, bodyBytes: built.bodyBytes });
       return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
     }
-    const writer = settings.roles.resolveProvider?.(settings.writerRoleRef) ?? null;
-    const checker = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
+    const roleRefs = rolesOf(settings, attempt);
+    const writer = settings.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
+    const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
     if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
-    const subject = pathClimbSubjectOf(updateId);
-    const book = ports.replayBookOf === undefined ? null : await level.lease(() => ports.replayBookOf!(runId, subject));
+    const earlierAttempts = attemptNumbers(levelAttempt - 1).filter((other) => other < levelAttempt).map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
+    const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
       return level.lease(() => gateway.call(request));
@@ -503,10 +642,12 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
     const body = outcome.body;
-    // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read.
+    // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
+    // them the sources they cite, so each code in their words names a listed page.
     const content: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
       : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs),
-        public_points: Object.freeze(child.digPaths.map((path) => Object.freeze({ position_ref: path.positionRef, points: Object.freeze(path.points) }))) });
+        public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
+          (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
     const sealed = await ports.sealUpdate(runId, updateId, content);
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
@@ -524,6 +665,30 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     log("PATH_CLIMB_COMPOSE_FAILED", { runId, step: level.step, code: codeOf(error) });
     return failed("PATH_REWRITE_UNEXPECTED_ERROR");
   }
+}
+
+/**
+ * The sources a public dig's own paths cite. A read that fails costs the dig nothing but the list: its rewrite is written and paid for, so it is
+ * stored without one (the page then shows the points as before) and the failure is logged.
+ */
+export async function publicSourcesOf(ports: Pick<TreeUpdatePorts, "digSourcesOf">, lease: StepLease, digRunId: string, digPaths: readonly PathRewriteDigPath[],
+  log: Log): Promise<ReadonlyMap<string, readonly PublicDigSource[]> | null> {
+  if (ports.digSourcesOf === undefined) return null;
+  try {
+    return await lease(() => ports.digSourcesOf!(digRunId, digPaths));
+  } catch (error) {
+    log("PATH_CLIMB_DIG_SOURCES_UNREAD", { code: codeOf(error) });
+    return null;
+  }
+}
+
+/** A public dig's paths as its row seals them for the page: each path's points, and the sources they cite when there are any. */
+export function publicPointsOf(digPaths: readonly PathRewriteDigPath[], sources: ReadonlyMap<string, readonly PublicDigSource[]> | null):
+  NonNullable<PathRewriteContent["public_points"]> {
+  return Object.freeze(digPaths.map((path) => {
+    const listed = sources?.get(path.positionRef) ?? [];
+    return Object.freeze({ position_ref: path.positionRef, points: Object.freeze(path.points), ...(listed.length === 0 ? {} : { sources: listed }) });
+  }));
 }
 
 /* ----------------------------------------------------------------- the main answer */
@@ -553,7 +718,11 @@ async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpda
     const log = safeLog(settings);
     const ports = settings.ports;
     const trigger = update.cause.kind satisfies MainAnswerTriggerKind;
-    const updateId = mainAnswerUpdateIdOf(update.rootRunId, trigger, update.cause.id);
+    // 0196: each attempt's version names its own trigger; any finished one of them is the dig's, and a FAILED one is history.
+    const current = await attemptOf(settings, update.digRunId);
+    const triggers = attemptNumbers(current.attempt).map((attempt) => mainAnswerTriggerOf(update.cause.id, attempt));
+    const triggerId = triggers.at(-1)!;
+    const updateId = mainAnswerUpdateIdOf(update.rootRunId, trigger, triggerId);
     // A rebuild on a newer version is written once more; a third version arriving meanwhile is left to the sweep.
     for (let tries = 0; tries < 3; tries += 1) {
       const versions = await ports.tree.readMainAnswers(update.rootRunId);
@@ -561,9 +730,19 @@ async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpda
         log("MAIN_ANSWER_NOT_LIVE", { runId: update.digRunId });
         return "STOPPED";
       }
-      if (versions.some((row) => row.trigger_kind === trigger && row.trigger_id.toLowerCase() === update.cause.id.toLowerCase())) return "ANSWER_UPDATED";
+      const mine = versions.filter((row) => row.trigger_kind === trigger && triggers.includes(row.trigger_id.toLowerCase()));
+      if (mine.some((row) => finishedState(row.outcome) || row.trigger_id.toLowerCase() === triggerId.toLowerCase())) return "ANSWER_UPDATED";
       const newest = versions.filter((row) => finishedState(row.outcome)).at(-1) ?? null;
-      const record = await composeAnswer(settings, update, updateId, newest, log);
+      const before = triggers.slice(0, -1).map((earlier) => mainAnswerSubjectOf(mainAnswerUpdateIdOf(update.rootRunId, trigger, earlier)));
+      const composed = await composeAnswer(settings, update, updateId, newest, log, current, triggerId, before);
+      if ("delayed" in composed) {
+        // Nothing stored: the climb is left, so its sweep writes this version later, from what is already paid for.
+        const wait = settings.delays?.failed(update.digRunId, nowOf(settings)) ?? null;
+        log("MAIN_ANSWER_DELAYED", { runId: update.digRunId, failureCode: composed.delayed, retryInMs: wait });
+        return "LEFT";
+      }
+      const record = composed;
+      if (record.failureCode === null) settings.delays?.cleared(update.digRunId);
       // Task 57p: the version notes the settings its calls were charged under: the dig's, never the root's.
       const stored = await ports.tree.recordMainAnswer({ ...record, settingsVersion: settings.settingsVersionOf?.(update.digRunId) ?? null });
       log("MAIN_ANSWER_STORED", { runId: update.digRunId, outcome: record.outcome, failureCode: record.failureCode, stored: stored.outcome, version: stored.answerSeq });
@@ -574,15 +753,27 @@ async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpda
   });
 }
 
-async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate, updateId: string, newest: MainAnswerUpdateRead | null, log: Log) {
+/** When what triggered this version was written (ms): the clock that makes its failure on our side final. Now when it cannot be read. */
+async function answerCauseAt(settings: TreeUpdateSettings, update: AnswerUpdate): Promise<number> {
+  const entry = ((await settings.ports.tree.readLine(update.rootRunId).catch(() => null)) ?? [])
+    .find((candidate) => candidate.entry_id?.toLowerCase() === update.cause.id.toLowerCase());
+  const at = entry === undefined ? Number.NaN : Date.parse(entry.recorded_at ?? entry.taken_at);
+  return Number.isFinite(at) ? at : settings.delays?.since(update.digRunId) ?? nowOf(settings);
+}
+
+async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate, updateId: string, newest: MainAnswerUpdateRead | null, log: Log,
+  attempt: DigStepAttempt = FIRST_ATTEMPT, triggerId: string = update.cause.id, before: readonly string[] = []) {
   const ports = settings.ports;
   const runId = update.digRunId;
   const root = update.rootRunId;
   const payer = await ports.payerOf(runId).catch(() => null);
   const base = { updateId, rootRunId: root, basedOnUpdateId: newest?.update_id ?? null, triggerKind: update.cause.kind satisfies MainAnswerTriggerKind,
-    triggerId: update.cause.id, triggerRunId: runId, paidByOwnerRef: payer };
-  const failed = async (failureCode: string, rounds: number, artifactRefs: readonly string[]) => Object.freeze({ ...base, outcome: "FAILED" as const, failureCode,
-    writerLineage: null, checkerLineage: null, rounds, artifactRefs, spentMicros: await spentOf(ports, runId), content: null });
+    triggerId, triggerRunId: runId, paidByOwnerRef: payer };
+  const since = await answerCauseAt(settings, update);
+  const failed = async (failureCode: string, rounds: number, artifactRefs: readonly string[]) =>
+    delayOrFinal(settings, failureCode, since, log, { runId, rootRunId: root }) === "DELAY" ? Object.freeze({ delayed: failureCode }) as Delayed
+      : Object.freeze({ ...base, outcome: "FAILED" as const, failureCode,
+        writerLineage: null, checkerLineage: null, rounds, artifactRefs, spentMicros: await spentOf(ports, runId), content: null });
   try {
     const earlierSegments = newest === null ? null : await ports.openMainAnswer(root, newest);
     const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
@@ -593,11 +784,11 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       log("MAIN_ANSWER_DOSSIER_TOO_LARGE", { runId, bodyBytes: dossier.bodyBytes });
       return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
     }
-    const writer = settings.roles.resolveProvider?.(settings.writerRoleRef) ?? null;
-    const checker = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
+    const roleRefs = rolesOf(settings, attempt);
+    const writer = settings.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
+    const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
     if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
-    const subject = mainAnswerSubjectOf(updateId);
-    const book = ports.replayBookOf === undefined ? null : await update.lease(() => ports.replayBookOf!(runId, subject));
+    const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
       return update.lease(() => gateway.call(request));
@@ -650,6 +841,8 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
  * question of a path debate whose paths' answers so far stood still with no main-answer version of its own yet, so an update a runner left
  * undone (it stopped after the dig's story, or its update was left) is written here.
  * Beside each climb it walks, it also writes the dig's own suggestions a stopped runner left unwritten (`owed`).
+ * A dig whose climb or main answer is delayed (a failure on our side, kept for a later try) is listed again while its calls stand still,
+ * and is tried once its wait in `delays` has passed; a try within the give-up that fails again leaves it listed, never finished.
  */
 export type TreeSweepSettings = Readonly<{
   tree: TreeUpdateSettings;
@@ -695,6 +888,8 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
   for (const digRunId of listed) {
     const key = digRunId.toLowerCase();
     if (finished.has(key)) continue;
+    // A delayed dig waits its turn: each try after a failed one comes after a growing wait.
+    if (settings.tree.delays?.due(digRunId, now) === false) { skipped += 1; continue; }
     const release = settings.tree.inFlight === undefined ? () => undefined : settings.tree.inFlight.begin(digRunId);
     if (release === null) { skipped += 1; continue; }
     try {

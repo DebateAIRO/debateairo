@@ -11,6 +11,7 @@ import {
 import { SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT } from "@debateai/serve";
 import { buildSynthesisRolePrompt, classifyComposedContent, classifyEvaluatorContent } from "../../apps/runner/src/index.js";
 import { synthesisRequestFixture } from "../support/synthesisRequestFixture.js";
+import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 /** The judge hash after P2b (P2L Task 0 Step 3 printed it): P2L must not move it. */
 const JUDGE_HASH_AFTER_P2B = "aac534075f292189027590dcbde6256a9684f085814ad2ab2bb4cb4be9c22612";
@@ -57,12 +58,13 @@ const judgeInput = (lock: object) => ({ runId: null, subjectItemId: "s", callSit
 describe("judge-side and answer calls in the locked language (question-language spec 2026-10-13, L6)", () => {
   it("no sealed judge fingerprint moves", () => {
     // P2b's text is frozen as V2 and keeps its seal; the current text is V2 + LG-C2's 18 length variants.
-    expect(createHash("sha256").update(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V2).digest("hex")).toBe(JUDGE_HASH_AFTER_P2B);
-    expect(createHash("sha256").update(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT).digest("hex")).toBe(JUDGE_HASH_AFTER_LG_C2);
+    // Each read with content rule version 1, the rule the frame sent when it was sealed (version 2 moved every seal, not the lock).
+    expect(createHash("sha256").update(beforeContentRuleV2(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V2)).digest("hex")).toBe(JUDGE_HASH_AFTER_P2B);
+    expect(createHash("sha256").update(beforeContentRuleV2(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT)).digest("hex")).toBe(JUDGE_HASH_AFTER_LG_C2);
     // The composer's fingerprint after P2b (9a46af29…), and since answer writer v4 + length.v2 (owner-approved
     // wording, 2026-10-15) 879d2c5d…, and since the V4 reading level + length.v3 (owner N6 and 17 Oct #5, 2026-10-29)
     // 6fb174d4…: the named sentence is added at call time, never sealed.
-    expect(createHash("sha256").update(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT).digest("hex").slice(0, 8)).toBe("6fb174d4");
+    expect(createHash("sha256").update(beforeContentRuleV2(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT)).digest("hex").slice(0, 8)).toBe("6fb174d4");
   });
 
   it("a judge leg without a lock is today's packet; with one it carries the sentence and the field, last", () => {

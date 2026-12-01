@@ -283,8 +283,8 @@ describe("chrome", () => {
   it("suppresses the TopBar in the real anonymous landing document", async () => {
     // PROPERTY: the real anonymous `/` branch emits the landing markers (which ones: the landing's own tests,
     // t9-landing.test.tsx) and suppresses the real global TopBar with display:none.
-    // The landing's sections (build/landing): its own top bar, the hero, the method, the plans only while billing is on,
-    // and the closing; all of them inside the block that draws its own chrome.
+    // The landing's sections (build/landing): its own top bar, the hero, the method, the question asked twice and the plans
+    // only while billing is on, and the closing; all of them inside the block that draws its own chrome.
     const sections = (document: Document): string[] =>
       [...document.querySelectorAll<HTMLElement>("[data-own-chrome] [data-landing-section]")].map((section) => section.dataset.landingSection!);
     const rendered = await renderRoute(null);
@@ -295,10 +295,11 @@ describe("chrome", () => {
     expect(topBar, "real anonymous TopBar").not.toBeNull();
     expect(rendered.defaultView!.getComputedStyle(topBar!).display).toBe("none");
 
-    // A plans read that fails other than with a 404 leaves billing on: the plans section shows, and the bar still steps back.
+    // A plans read that fails other than with a 404 leaves billing on: the question asked twice and the plans section show,
+    // and the bar still steps back.
     routeMocks.billingPlans = "unreachable";
     const billed = await renderRoute(null);
-    expect(sections(billed)).toEqual(["chrome", "hero", "method", "pricing", "closing"]);
+    expect(sections(billed)).toEqual(["chrome", "hero", "method", "twice", "pricing", "closing"]);
     expect(billed.defaultView!.getComputedStyle(billed.querySelector<HTMLElement>("header.topbar")!).display).toBe("none");
   });
 

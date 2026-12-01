@@ -15,9 +15,11 @@ import {
   readEngineVersion,
   readMapContractHash,
   readModelScorecard,
+  readPanelScoringPolicy,
   readPreviewLineUpPolicy,
   readStoryPolicyFromRegister,
   type CallConcurrencyPolicyState,
+  type PanelScoringPolicyState,
   type CostEnvelopeBand,
   type CostEnvelopePolicy,
   type DeploymentMode,
@@ -327,6 +329,8 @@ export type RunnerVersionSettings = Readonly<{
   debateShape: DebateShapeRunnerSettings | null;
   engine: EngineRunnerSettings | null;
   callLaneLimits: Readonly<{ perDebate: number; perModelPerDebate: number }>;
+  /** How the panel scores a path debate's arguments, from the version's panelScoringPolicy row (absent: PER_ARGUMENT). */
+  panelScoring: "PER_ARGUMENT" | "PER_PATH";
   /**
    * Side-by-side spec §13 runner point 4 (S6), hosted only (null in local mode): the version's money envelope (its
    * per-run ceilings over the site's day and band, `composeDebateCostEnvelope`) and its guard over the site's one store,
@@ -347,6 +351,7 @@ export type RunnerVersionReaders = Readonly<{
   readEngineVersion: () => Promise<string>;
   readCostEnvelopePolicy: (pool: Pool, version: number) => Promise<CostEnvelopePolicy>;
   readCallConcurrencyPolicy: (pool: Pool, version: number) => Promise<CallConcurrencyPolicyState>;
+  readPanelScoringPolicy: (pool: Pool, version: number) => Promise<PanelScoringPolicyState>;
 }>;
 
 const RUNNER_VERSION_READERS: RunnerVersionReaders = Object.freeze({
@@ -358,7 +363,8 @@ const RUNNER_VERSION_READERS: RunnerVersionReaders = Object.freeze({
   readModelScorecard,
   readEngineVersion: () => readEngineVersion(),
   readCostEnvelopePolicy,
-  readCallConcurrencyPolicy
+  readCallConcurrencyPolicy,
+  readPanelScoringPolicy
 });
 
 /**
@@ -421,7 +427,7 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
   }>): Promise<RunnerVersionSettings> {
   const {
     readDevelopmentRunnerPolicy, readStoryPolicyFromRegister, readPreviewLineUpPolicy, readDebateShapeRunnerSettings,
-    readEngineRunnerSettings, readModelScorecard, readEngineVersion, readCostEnvelopePolicy, readCallConcurrencyPolicy
+    readEngineRunnerSettings, readModelScorecard, readEngineVersion, readCostEnvelopePolicy, readCallConcurrencyPolicy, readPanelScoringPolicy
   } = { ...RUNNER_VERSION_READERS, ...options?.readers };
   const log = options?.log ?? ((line: Readonly<Record<string, unknown>>) => { console.warn(JSON.stringify(line)); });
   // Addition D16: previewRunnerPolicy only tests whether this runner is the preview's, which the site's gate part says
@@ -531,6 +537,8 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
   // Parallel AI calls (spec 2026-10-12 §3.1; side-by-side spec §13): the debate's own lane limits, from its version's
   // callConcurrencyPolicy row (absent: one call at a time). The runner-wide limit (perModelPerRunner) is a site member.
   const callLaneLimits = debateCallLaneLimits(await readCallConcurrencyPolicy(pool, version));
+  // Grouped panel scoring: the version's own choice (a row that does not parse refuses the version, PANEL_SCORING_POLICY_INVALID).
+  const panelScoring = (await readPanelScoringPolicy(pool, version)).mode;
   /**
    * V-28 / B9 / Task M7 (side-by-side spec §13 runner point 4): THIS VERSION'S MONEY GUARD, hosted only. One store, one
    * in-flight counter and one shared wall for every version (the site's); this version's per-run ceilings and its story
@@ -550,11 +558,13 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
           policy: costEnvelopeGuardPolicy(debateEnvelope, storyPolicy, closingReserves?.ceilingMicros),
           ...(money.sharedWall === undefined ? {} : { sharedWall: money.sharedWall }),
           ...(money.fundingAdmission === undefined ? {} : { fundingAdmission: money.fundingAdmission }),
-          inFlight: money.inFlight
+          inFlight: money.inFlight,
+          // A call whose vendor stated no usable cost is charged at its list price; the line says which and why.
+          reportListFallback: (note) => log({ ...note, kind: "DEBATEAI_MONEY", event: "CHARGE_LIST_FALLBACK" })
         })
       });
   const loaded: RunnerVersionSettings = Object.freeze({
-    registerVersion: version, policy, storyPolicy, previewConfig, debateShape, engine, callLaneLimits, costEnvelope
+    registerVersion: version, policy, storyPolicy, previewConfig, debateShape, engine, callLaneLimits, panelScoring, costEnvelope
   });
   // Side-by-side spec §13 (S6): last, the claim-time gates every debate of this version would meet, so a version that
   // fails one is refused here (UNSUPPORTED; the site version's refusal refuses the boot) with the gate's own code.

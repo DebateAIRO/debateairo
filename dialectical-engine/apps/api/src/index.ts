@@ -15,7 +15,7 @@ import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPause
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, type FailedRunContinueOptions } from "./run-continue.js";
 import {
-  readInvestigationReports, reopenInvestigation, writeInvestigationReport, type InvestigationReportPorts
+  readInvestigationReports, reopenInvestigation, withPublicReports, writeInvestigationReport, type InvestigationReportPorts
 } from "./investigation-report.js";
 import type { PasswordResetApplication } from "./password-reset.js";
 import { settingsVersionPassed, type ReleaseLifecycleState, type ReleaseState, type ReleaseWatcher } from "./release-state.js";
@@ -36,14 +36,16 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
-import { runInRequestScope, setRequestCredential } from "@debateai/db";
+import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf } from "./public-tree.js";
+import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
-import { resolveSourceMailLocale } from "./mail-locale.js";
+import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
+import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
 import { AsyncResource } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -109,7 +111,7 @@ import {
   AccountPhoneProfileSchema, PhoneProfileRevealRequestSchema, PhoneProfileRevealSchema, PhoneProfileUpdateRequestSchema,
   RecoveryEmailSettingsSchema, RecoveryEmailRequestSchema, RecoveryEmailRemoveRequestSchema,
   StepUpAuthorizationRequestSchema,
-  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
+  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema, EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
   type Answer,
   type AnswerIndex,
   type ArgumentLanguage,
@@ -156,6 +158,7 @@ import {
   LastVisitRecordRequestSchema,
   LastVisitRecordedSchema,
   DigLinksSchema,
+  RunCallsSchema, type RunCalls,
   DigLinkRecordRequestSchema,
   DigLinkRecordedSchema,
   ACCOUNT_MEMORY_LIMITS,
@@ -175,6 +178,7 @@ import {
   InvestigationReportAcceptedSchema,
   InvestigationReportsSchema,
   InvestigationReportWritingSchema,
+  webRanOnFree,
   INVESTIGATION_REPORT_WRITING,
   RunContinueRefusedSchema,
   RUN_PAUSED_UNTIL_RESET,
@@ -341,6 +345,7 @@ import {
   accessOfWaitingRun,
   nextWholeMinute,
   runSettingsClassOfAsk,
+  typicalShareBody,
   type AskRoom,
   type AskRoomAnswer,
   type AskRoomPort,
@@ -1550,6 +1555,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/auth/passkeys/login/options", auth: "public", origin: "trusted", resource: "identity", action: "passkey-login-options" },
   { route: "POST /v1/auth/passkeys/login/complete", auth: "public", origin: "trusted", resource: "identity", action: "passkey-login-complete" },
   { route: "POST /v1/auth/login", auth: "public", origin: "trusted", resource: "identity", action: "login" },
+  // Sign in with an emailed code (0200): the second step after the password, held to the exact Origin like login.
+  { route: "POST /v1/auth/login/email-code/send", auth: "public", origin: "trusted", resource: "identity", action: "login" },
+  { route: "POST /v1/auth/login/email-code/complete", auth: "public", origin: "trusted", resource: "identity", action: "login" },
   { route: "POST /v1/auth/logout", auth: "user", resource: "session-self", action: "logout" },
   { route: "GET /v1/auth/sessions", auth: "user", resource: "session-owner", action: "list" },
   { route: "DELETE /v1/auth/sessions/{id}", auth: "user", resource: "session-owner", action: "revoke" },
@@ -1562,7 +1570,19 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/account/mfa-recovery/cancel", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/passkeys/step-up/options", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/passkeys/step-up/complete", auth:"user",resource:"session-self",action:"consumer-security" },
+  // A passkey added right after a sign-in (0199): the ADD_PASSKEY grant without a second check, inside the sign-in's window.
+  { route: "POST /v1/auth/passkeys/after-sign-in", auth:"user",resource:"session-self",action:"consumer-security" },
+  // Settings → Security, emailed sign-in codes (0200): off with the session alone, on with an ENABLE_EMAIL_CODES grant.
+  { route: "POST /v1/account/email-codes/off", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/email-codes/on", auth:"user",resource:"session-self",action:"consumer-security" },
+  // A new passkey (0201): the notice's light read on any page, "It was me" and "Remove it".
+  { route: "GET /v1/account/new-passkeys", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/new-passkeys/trust", auth:"user",resource:"session-self",action:"consumer-security" },
+  { route: "POST /v1/account/new-passkeys/remove", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/step-up", auth: "user", resource: "session-self", action: "step-up" },
+  // An emailed code that confirms one everyday action (0201), beside the other confirmations.
+  { route: "POST /v1/auth/step-up/email-code/send", auth: "user", resource: "session-self", action: "step-up" },
+  { route: "POST /v1/auth/step-up/email-code/complete", auth: "user", resource: "session-self", action: "step-up" },
   { route: "GET /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "read-age-confirmation" },
   { route: "POST /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "confirm-age" },
   // Sensitive-data consent (V, 2026-09-29): the one-time agreement before the first debate.
@@ -1660,6 +1680,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/last-visit", auth: "user", resource: "run-owner", action: "record-last-visit" },
   { route: "GET /v1/runs/{id}/dig-links", auth: "user", resource: "run-owner", action: "read-dig-links" },
   { route: "POST /v1/runs/{id}/dig-links", auth: "user", resource: "run-owner", action: "record-dig-link" },
+  // How many AI calls the debate's paths made, and what for: counts only, the owner's own debate.
+  { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
@@ -1849,6 +1871,8 @@ declare module "fastify" {
   // every whole minute while this release is current. Without ApiOptions.carryOn it answers zeros.
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
+    /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
+    readReportForMail(ownerRef: string, runId: string): Promise<ReportForMail | null>;
   }
 }
 
@@ -1908,6 +1932,8 @@ export interface AskApplication {
    * after that debate's owner-gated read; null when it cannot be said (a legacy asker's debate). Absent: the run read says nothing of it.
    */
   readRunQuotaUsed?(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null>;
+  /** How many AI calls the reader's own debate made, and what for (counts only); null for another's. Absent: the route answers not found. */
+  readRunCalls?(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null>;
   /**
    * Task 57c (owner, 5 Nov: a failed question gives back its path-list charge): at Start, the person's charges before Start of one try
    * (Task 57d: the reading's random id its check carries, signing.ts's startTryRefOfCheck) not yet given to a debate, given to their new
@@ -2138,6 +2164,11 @@ export interface ApiOptions {
   readonly digSuggestionText?: DigSuggestionTextReader;
   /** W3-2: whether a person's month has room again after a month pause (the ask room's `monthHasRoom`). */
   readonly monthRoom?: MonthRoomReader;
+  /**
+   * A finished debate's or dig's share of its owner's month, in basis points (./billing/usage.ts runQuotaShareBasisPoints), or null when it
+   * is not their subscription run or took nothing. Absent: no run read carries a share.
+   */
+  readonly runQuotaShare?: (ownerRef: string, runId: string) => Promise<number | null>;
   /** R22 W3-8: after Continue, the paused debate's work item is handed to its runner again (./month-pause.ts). */
   readonly continuedRunWake?: ContinuedRunWake;
   /** Decision 12 (./month-pause.ts): where Continue hands a debate of another release; absent: Continue resumes it where it is. */
@@ -2153,6 +2184,8 @@ export interface ApiOptions {
    * routes answer the closed 404, as Continue does without `digModel`.
    */
   readonly investigationReports?: InvestigationReportPorts;
+  /** The report by email (0198): where a ticked press keeps its wish. Absent: a tick is accepted and nothing is kept or mailed. */
+  readonly reportMailWishes?: Pick<PostgresReportMailWishRepository, "wish">;
   /** W4-4: "Add to researched" (./web-researched.ts): 0132's writer and 0133's clock. Absent: the route answers the closed 404. */
   readonly webResearched?: Readonly<{
     record(ownerRef: string, runId: string, pageId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED" | "NOT_OTHER_PAGE">;
@@ -2716,6 +2749,8 @@ const COUNTRY_SERVICE_UNAVAILABLE = "COUNTRY_SERVICE_UNAVAILABLE";
 /** Every POST that can end in a new session. Cancel links ("this wasn't me") stay open everywhere. */
 const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
   "/v1/auth/login",
+  "/v1/auth/login/email-code/send",
+  "/v1/auth/login/email-code/complete",
   "/v1/auth/passkeys/login/options",
   "/v1/auth/passkeys/login/complete",
   "/v1/auth/social/:provider/begin",
@@ -3309,6 +3344,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     reply.status(404).send({ error: "NOT_FOUND", message: "NOT_FOUND" }));
   api.setErrorHandler((error, request, reply) => {
     if (error instanceof SocialAuthError) return reply.status(error.statusCode).send({error:error.code,message:error.code});
+    // A new passkey (0201) proven for a serious action, or a confirmation begun when every passkey is new: told apart from a
+    // wrong passkey, with the time from which it confirms.
+    if (error instanceof PasskeyNotYetTrustedError && !reply.sent && !reply.raw.headersSent) {
+      return reply.status(409).send(PasskeyNotYetTrustedSchema.parse({ error: PASSKEY_NOT_YET_TRUSTED, message: PASSKEY_NOT_YET_TRUSTED, trusted_from: error.trustedFrom.toISOString() }));
+    }
     if (error instanceof TurnstileGateError) {
       return reply.status(error.statusCode).send({ error: error.code, message: error.code });
     }
@@ -3512,6 +3552,35 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header('set-cookie',[sessionCookie(result.sessionToken,SESSION_IDLE_MAX_AGE_SECONDS),csrfCookie(result.response.csrf_token,SESSION_IDLE_MAX_AGE_SECONDS)]);
       return reply.send(result.response);
     });
+    api.post('/v1/account/email-codes/off',credentialRoutePolicy('POST /v1/account/email-codes/off'),async(request,reply)=>{
+      if(security.switchOffEmailCodes===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.switchOffEmailCodes(request.body,request.authenticatedSession!,sourceFor(request)));
+    });
+    api.post('/v1/account/email-codes/on',credentialRoutePolicy('POST /v1/account/email-codes/on'),async(request,reply)=>{
+      if(security.switchOnEmailCodes===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.switchOnEmailCodes(request.body,request.authenticatedSession!,sourceFor(request)));
+    });
+    // A new passkey (0201): the light read for a notice on any page, "It was me" and "Remove it".
+    api.get('/v1/account/new-passkeys',routePolicy('GET /v1/account/new-passkeys'),async(request,reply)=>{
+      if(!admitOrRefuse(reply,'publicReads','GET /v1/account/new-passkeys',clientIpNetworkScope(sourceFor(request).ip)))return reply;
+      if(security.newPasskeys===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(await security.newPasskeys(request.authenticatedSession!));
+    });
+    api.post('/v1/account/new-passkeys/trust',credentialRoutePolicy('POST /v1/account/new-passkeys/trust'),async(request,reply)=>{
+      if(security.trustNewPasskey===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      await security.trustNewPasskey(request.body,request.authenticatedSession!,sourceFor(request));return reply.status(204).send();
+    });
+    api.post('/v1/account/new-passkeys/remove',credentialRoutePolicy('POST /v1/account/new-passkeys/remove'),async(request,reply)=>{
+      if(security.removeNewPasskey===undefined)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      await security.removeNewPasskey(request.body,request.authenticatedSession!,sourceFor(request));return reply.status(204).send();
+    });
+    // No rotation: the session keeps its token, so the answer carries back the CSRF token the request was checked with.
+    api.post('/v1/auth/passkeys/after-sign-in',credentialRoutePolicy('POST /v1/auth/passkeys/after-sign-in'),async(request,reply)=>{
+      const grant=await security.grantPasskeyAfterSignIn(request.body,request.authenticatedSession!,sourceFor(request));
+      const csrf=request.cookieRefresh?.csrfToken;
+      if(csrf===undefined||csrf===null)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(StepUpResponseSchema.parse({status:'step_up_complete',csrf_token:csrf,step_up_grant:grant}));
+    });
   }
   if(options.consumerWebAuthn!==undefined){
     const consumer=options.consumerWebAuthn;
@@ -3556,6 +3625,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         password: typeof body.password === "string" ? body.password : ""
       }, sourceFor(request), proof);
       return reply.status(202).send(LoginContinuationResponseSchema.parse({ status: result.status, challenge_token: result.challengeToken, available_methods:result.availableMethods??["totp"] }));
+    });
+    // Sign in with an emailed code (0200): the code to the sign-in address, then the six digits. Every refusal is the
+    // login's AUTH_CREDENTIALS_INVALID, and a limit (the database's or the sign-in budget) MFA_RATE_LIMITED.
+    api.post("/v1/auth/login/email-code/send", credentialRoutePolicy("POST /v1/auth/login/email-code/send"), async (request, reply) => {
+      const body = parseRequest(EmailSignInCodeSendRequestSchema, request.body);
+      if (options.sessions!.sendEmailCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const sent = await options.sessions!.sendEmailCode({ challengeToken: body.challenge_token }, sourceFor(request));
+      return reply.send(EmailSignInCodeSentResponseSchema.parse({ status: "code_sent", expires_at: sent.expiresAt.toISOString(),
+        resend_after: sent.resendAfter === null ? null : sent.resendAfter.toISOString() }));
+    });
+    api.post("/v1/auth/login/email-code/complete", credentialRoutePolicy("POST /v1/auth/login/email-code/complete"), async (request, reply) => {
+      const body = parseRequest(EmailSignInCodeCompleteRequestSchema, request.body);
+      if (options.sessions!.completeEmailCodeLogin === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      return completeAuthenticatedResponse(reply, await options.sessions!.completeEmailCodeLogin({ challengeToken: body.challenge_token, code: body.code }, sourceFor(request)));
     });
     api.post("/v1/auth/logout", credentialRoutePolicy("POST /v1/auth/logout"), async (request, reply) => {
       const authenticated = request.authenticatedSession;
@@ -3678,6 +3761,27 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           : {step_up_grant:{...authorization,token:rotated.grantToken,expires_at:rotated.grantExpiresAt.toISOString()}})
 
       });
+    });
+    // An emailed code that confirms one everyday action (0201): a signed-in session asks for it, then types it. The session
+    // is not rotated, so the answer carries back the CSRF token the request was checked with.
+    api.post("/v1/auth/step-up/email-code/send", credentialRoutePolicy("POST /v1/auth/step-up/email-code/send"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
+      if (options.sessions!.sendEmailConfirmCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const body = parseRequest(EmailConfirmCodeSendRequestSchema, request.body);
+      const sent = await options.sessions!.sendEmailConfirmCode({ session: authenticated, authorization: body.authorization }, sourceFor(request));
+      return reply.send(EmailConfirmCodeSentResponseSchema.parse({ status: "code_sent", expires_at: sent.expiresAt.toISOString(), resend_after: sent.resendAfter === null ? null : sent.resendAfter.toISOString() }));
+    });
+    api.post("/v1/auth/step-up/email-code/complete", credentialRoutePolicy("POST /v1/auth/step-up/email-code/complete"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
+      if (options.sessions!.completeEmailConfirmCode === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      const body = parseRequest(EmailConfirmCodeCompleteRequestSchema, request.body);
+      const done = await options.sessions!.completeEmailConfirmCode({ session: authenticated, code: body.code }, sourceFor(request));
+      const csrf = request.cookieRefresh?.csrfToken;
+      if (csrf === undefined || csrf === null) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+      return reply.send(StepUpResponseSchema.parse({ status: "step_up_complete", csrf_token: csrf,
+        step_up_grant: { ...done.authorization, token: done.grantToken, expires_at: done.grantExpiresAt.toISOString() } }));
     });
   }
   api.delete("/v1/account",credentialRoutePolicy("DELETE /v1/account"),async (request,reply)=>{
@@ -3876,6 +3980,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (reports === undefined || options.ownClosings === undefined || !(await reports.owns(ownerRef, runId))) return false;
     const own = await ownClosingsOf({ ownerRef, runId, publicationRef }, { reports: reports.reports, ownClosings: options.ownClosings });
     return own !== null && ownFirstClosingLeft(own);
+  };
+  // Decision 13: the public debate a run's report belongs to: the debate itself once it is public, or the public debate an allowed dig
+  // of it was dug on (a dig on a public debate lives on the publication, never in an investigation of its own). `rootRunId`: the public
+  // debate's own run, which decides whether a press is its owner's first report; null when it cannot be read (the press is then not the
+  // owner's first). Null for a private debate, and for a dig not allowed onto the page (kept private, or still checked).
+  const publicReportTreeOf = async (runId: string): Promise<Readonly<{ publicationRef: string; rootRunId: string | null }> | null> => {
+    const tree = await options.publicTree?.tree.readTreeOfRun(runId);
+    if (tree === null || tree === undefined) return null;
+    if (tree.dig_update_id === null) return Object.freeze({ publicationRef: tree.publication_ref, rootRunId: runId });
+    const root = await options.publicFlags?.repository.readTarget(tree.publication_ref) ?? null;
+    return Object.freeze({ publicationRef: tree.publication_ref, rootRunId: root });
   };
   // Task 56b: the same rule on the public page, where the presser names the publication: its debate is 0151's read of the run the
   // publication is of (the flag route's `readTarget`); without that read the press is a stranger's, as today.
@@ -4280,7 +4395,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
       }
       const debate = await options.publications.readPublicDebate(publicationRef.data);
-      if (debate !== null) return reply.send(PublicDebateSchema.parse(debate));
+      if (debate !== null) {
+        // The page's upvote count (owner, 30 Nov 2026), read after the page and apart from it, here and not in readPublicDebate,
+        // which the public list calls once per row. A count that cannot be read is left out, never a failed page.
+        const publications = options.publications;
+        const counted = await Promise.resolve().then(() => publications.readVoteCount?.(publicationRef.data) ?? null)
+          .catch(() => null);
+        const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
+        return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
+      }
       // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line.
       if (await options.publications.isUnderReview?.(publicationRef.data).catch(() => false)) {
         return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
@@ -5284,11 +5407,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       ...(startWidths === null ? {} : { start_step: {
         lists: options.startStep?.route === "PREVIEW" ? "ON" as const : "OFF" as const,
         widths: { options: [...startWidths.options], default: startWidths.default },
-        ...(answer.startShareByPaths === undefined ? {} : { share_by_paths: [...answer.startShareByPaths] })
+        ...(answer.startShareByPaths === undefined ? {} : { share_by_paths: [...answer.startShareByPaths] }),
+        ...(answer.startTypicalShareByPaths === undefined ? {} : { typical_share_by_paths: answer.startTypicalShareByPaths.map(typicalShareBody) })
       } }),
       // V4 start step, Task 79b (owner answer Q19): a path debate's dig's share for each number of paths, when the room gave it (a dig's
       // read where the start step runs, under the money rule). Absent: today's body, byte for byte.
-      ...(answer.digShareByPaths === undefined ? {} : { dig_share_by_paths: [...answer.digShareByPaths] })
+      ...(answer.digShareByPaths === undefined ? {} : { dig_share_by_paths: [...answer.digShareByPaths] }),
+      // The typical shares, when the room gave them (what similar finished runs usually take, and rarely go past). Absent: the page
+      // shows today's line.
+      ...(answer.startTypicalShare === undefined ? {} : { start_typical_share: typicalShareBody(answer.startTypicalShare) }),
+      ...(answer.digTypicalShare === undefined ? {} : { dig_typical_share: typicalShareBody(answer.digTypicalShare) }),
+      ...(answer.digTypicalShareByPaths === undefined ? {} : { dig_typical_share_by_paths: answer.digTypicalShareByPaths.map(typicalShareBody) })
     }));
   });
 
@@ -5651,6 +5780,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // W3-2 (the money rule): a debate paused at the month wall says until when, and whether Continue is offered.
     const ownerRef = request.authenticatedSession?.ownerRef;
+    if (run.state === "SETTLED") {
+      // A finished debate or dig tells its owner what share of their month it took; nothing where the server cannot say.
+      const share = ownerRef === undefined || options.runQuotaShare === undefined ? null
+        : await options.runQuotaShare(ownerRef, runId).catch(() => null);
+      return reply.send(share === null ? run : RunProjectionSchema.parse({ ...run, quota_share_basis_points: share }));
+    }
     if (options.digModel === undefined || ownerRef === undefined
       || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(run);
     const pause = await options.digModel.readPause(ownerRef, runId);
@@ -5696,8 +5831,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
     if (contribution === undefined) return reply.send(answer);
     const rewrite = await ownDigRewriteOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
+    // A late or unfinished rewrite or check says so (the runner keeps a failure on our side for a later try).
+    const standing = contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
     return reply.send({ ...answer, contribution: { public_ref: contribution.publication_ref, rewrite,
-      state: contributionStateOf(contribution) } });
+      state: contributionStateOf(contribution, standing) } });
   });
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
@@ -5884,6 +6021,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const links = await memory.readDigLinks(target.ownerRef, target.runId);
     return links === null ? reply.status(404).send({ error: "RUN_NOT_FOUND" }) : reply.send(DigLinksSchema.parse(links));
   });
+  // How many AI calls the debate's paths made, and what for (packages/serve run-calls.ts): after the owner's own read of the
+  // run, so another account's debate, a malformed id and one the check removed all read as the one not found.
+  api.get<{ Params: { id: string } }>("/v1/runs/:id/calls", routePolicy("GET /v1/runs/{id}/calls"), async (request, reply) => {
+    const runId = ResourceIdSchema.safeParse(request.params.id);
+    const readCalls = options.application.readRunCalls?.bind(options.application);
+    if (!runId.success || readCalls === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const run = await readOwnerRun(options, runId.data, request.session, ownershipFor(request));
+    if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const calls = await readCalls(runId.data, ownershipFor(request));
+    return calls === null ? reply.status(404).send({ error: "RUN_NOT_FOUND" }) : reply.send(RunCallsSchema.parse(calls));
+  });
   api.post<{ Params: { id: string } }>("/v1/runs/:id/dig-links", credentialRoutePolicy("POST /v1/runs/{id}/dig-links"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
@@ -5951,22 +6099,88 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.get<{ Params: { id: string } }>("/v1/runs/:id/investigation", routePolicy("GET /v1/runs/{id}/investigation"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    const read = await readInvestigationReports(target, options.investigationReports);
-    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const privateRead = await readInvestigationReports(target, options.investigationReports);
+    if (privateRead === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Decision 13: on a public debate (or an allowed dig on one) "Write my report" writes the public report, so the read carries where
+    // each public report stands (0195) with the content of those the page shows. A page hidden under review, or a debate whose report
+    // states are not the person's to know, reads as the private read alone.
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+    const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(target.ownerRef, publicTree.publicationRef);
+    const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || states === null || debate === null ? privateRead
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
     // Task 56b: whether the person's next press would be the debate's first report (the owner's read only; absent without the counts).
     if (options.ownClosings === undefined) return reply.send(read);
-    const own = await ownClosingsOf({ ...target, publicationRef: await publicRootOf(target.runId) },
+    if (publicTree !== null) {
+      // The press's own rule (writeReportAsOwner): only the public debate's owner has a first report, counted on that debate.
+      const left = publicTree.rootRunId !== null && await ownFirstReportLeft(target.ownerRef, publicTree.rootRunId, publicTree.publicationRef);
+      return reply.send(InvestigationReportsSchema.parse({ ...read, first_closing_left: left }));
+    }
+    const own = await ownClosingsOf({ ...target, publicationRef: null },
       { reports: options.investigationReports.reports, ownClosings: options.ownClosings });
     return reply.send(own === null ? read : InvestigationReportsSchema.parse({ ...read, first_closing_left: ownFirstClosingLeft(own) }));
   });
   api.post<{ Params: { id: string } }>("/v1/runs/:id/report", credentialRoutePolicy("POST /v1/runs/{id}/report"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.investigationReports === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-    if (!InvestigationCloseRequestSchema.safeParse(request.body ?? {}).success) {
+    const body = InvestigationCloseRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
     // V4 start step, Task 56: the press itself is the person's own report step (writeReportAsOwner, below, shared with the carry-on).
-    return sendAnswer(reply, await writeReportAsOwner(askAskerOf(request), target.runId));
+    const answer = await writeReportAsOwner(askAskerOf(request), target.runId);
+    // The report by email: a ticked press keeps the wish with the version it started or joined. A wish that cannot be kept never
+    // undoes the press; the answer then simply does not say the report will be emailed.
+    if (answer.kind !== "WRITING" || body.data.email_report !== true || options.reportMailWishes === undefined) return sendAnswer(reply, answer);
+    const kept = await keepReportMailWish(target, answer.reportVersion, sourceFor(request).mailLocale);
+    return kept ? reply.status(202).send(InvestigationReportAcceptedSchema.parse({ ...answer.body, email_report: true })) : sendAnswer(reply, answer);
+  });
+  /** The wish behind a ticked press: the public report on a public debate (as the press wrote it), else the private closing. */
+  const keepReportMailWish = async (target: Readonly<{ ownerRef: string; runId: string }>, reportVersion: number, mailLocale: string): Promise<boolean> => {
+    try {
+      const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+      return await options.reportMailWishes!.wish({ ownerRef: target.ownerRef, runId: target.runId, publicationRef: publicTree?.publicationRef ?? null,
+        reportVersion, mailLocale: catalogLocaleOf(mailLocale) });
+    } catch {
+      console.error("[REPORT_MAIL_WISH_FAILED]");
+      return false;
+    }
+  };
+  /**
+   * The report by email: what the mail sweep needs to make the same PDF the owner's download makes, read as the owner's own
+   * GET /v1/runs/{id}/investigation reads it (the public reports with it on a public debate) and as the PDF route reads the first
+   * question: its own words, whether it ran on Free and its language tag, and the totals of the debate and its digs. Null when
+   * there is no finished current version now (the debate is no longer the owner's, or its report is not readable): the mail is
+   * then dropped.
+   */
+  api.decorate("readReportForMail", async (ownerRef: string, runId: string): Promise<ReportForMail | null> => {
+    const reports = options.investigationReports;
+    if (reports === undefined) return null;
+    const target = Object.freeze({ ownerRef, runId });
+    const privateRead = await readInvestigationReports(target, reports);
+    if (privateRead === null) return null;
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(runId);
+    const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(ownerRef, publicTree.publicationRef);
+    const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    const read = publicTree === null || states === null || debate === null ? privateRead
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
+    const version = read.versions.find((entry) => entry.report_version === read.current && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION"));
+    if (version === undefined || !("answer" in version)) return null;
+    const ownership = Object.freeze({ ownerRef, legacyAskerId: null });
+    const session = Object.freeze({ asker_id: `owner:${ownerRef}`, session_id: randomUUID(), caller_scope: "ASKER" as const,
+      ownership_provenance: "server_session" as const, provisional_identity_model: false as const });
+    const rootAnswer = await options.application.readRunAnswer(read.root_run_id, session, ownership);
+    const rootRun = rootAnswer === null ? null : await options.application.readRun(read.root_run_id, session, ownership);
+    if (rootAnswer === null || rootRun === null) return null;
+    // The totals of the first debate and all its digs, as the owner's own read counts them (GET /v1/runs/{id}/calls), counted
+    // now, so the mailed PDF made right after carries them as they stand. A read that fails mails the PDF without the line.
+    const totals = options.application.readRunCalls === undefined ? null
+      : await options.application.readRunCalls(read.root_run_id, ownership).then((calls) => calls?.totals ?? null, () => {
+        console.error("[REPORT_MAIL_TOTALS_UNREAD]");
+        return null;
+      });
+    return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
+      questionTag: rootRun.argument_language?.tag ?? null, version, totals });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision
@@ -5983,16 +6197,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (asker.owner === null || reports === undefined) return refused(404, { error: "RUN_NOT_FOUND" });
     const target = Object.freeze({ runId, ownerRef: asker.owner.ownerRef });
     const request: AskerOfRequest = Object.freeze({ session: asker.session, authenticatedSession: asker.owner });
-    // Decision 13: a public debate never closes: its author's press is the same public report as anyone's, on the public copy.
-    const publicTree = await options.publicTree?.tree.readTreeOfRun(target.runId);
-    if (publicTree !== null && publicTree !== undefined && publicTree.dig_update_id === null && options.publicTree !== undefined) {
+    // Decision 13: a public debate never closes: its author's press is the same public report as anyone's, on the public copy. So is a
+    // press from the map of an allowed dig on it: the dig lives on the publication, and its report is the public debate's.
+    const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
+    if (publicTree !== null && options.publicTree !== undefined) {
       const room = await roomOfPerson(request, target.ownerRef);
       // Task 56b (owner answer Q20 B): the debate's first report uses the kept reserve (charged as today, to the person, on the public
       // report's seam); a further one, after the person's own or a visitor's, waits for the reset like a dig.
-      if (room.waitsForReset && !(await ownFirstReportLeft(target.ownerRef, target.runId, publicTree.publication_ref))) {
+      if (room.waitsForReset && !(publicTree.rootRunId !== null && await ownFirstReportLeft(target.ownerRef, publicTree.rootRunId, publicTree.publicationRef))) {
         return refused(409, PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }));
       }
-      const press = await pressPublicReport({ ownerRef: target.ownerRef, publicationRef: publicTree.publication_ref, reportId: randomUUID(), free: room.planId === "FREE", now: new Date(),
+      const press = await pressPublicReport({ ownerRef: target.ownerRef, publicationRef: publicTree.publicationRef, reportId: randomUUID(), free: room.planId === "FREE", now: new Date(),
         pool: options.publicTree.pool, tree: options.publicTree.tree, readPublicDebate: options.publicTree.readPublicDebate });
       switch (press.kind) {
         case "WRITING": return writing(press.reportVersion, 0);
@@ -8454,6 +8669,11 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   /** V4 start step, Task 57c (0165): the person's own debate only (its latest owner); a legacy asker's: none. */
+  /** How many AI calls the person's own debate made, and what for (packages/serve run-calls.ts). */
+  readRunCalls(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null> {
+    return this.#serve.readRunCallsProjection(runId, ownership);
+  }
+
   async readRunQuotaUsed(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null> {
     return ownership.ownerRef === null ? null : readRunQuotaUsed(this.pool, { ownerRef: ownership.ownerRef, runId });
   }
@@ -8859,11 +9079,39 @@ function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig
     engine, depth: Number(ask.depth_params.depth), parent: ask.parent });
 }
 
-/** Decision 13's line for the digger, true in each case (0157, gap 5): a review that kept it private or holds it off the page says so; its check is not blamed. */
-export function contributionStateOf(contribution: PublicContributionRead): import("@debateai/contract").AnswerContribution["state"] {
+/**
+ * How long a dig's own rewrite and check may take before its line says it is delayed: longer than either takes when nothing fails, and the runner's sweeps take a
+ * contribution that stood still this long.
+ */
+export const CONTRIBUTION_DELAYED_AFTER_MS = 20 * 60_000;
+/** 0196: the most attempts a dig's last step has, and how far back the runner's release sweep opens another (public-contribution.ts DIG_ATTEMPTS). */
+const DIG_ATTEMPTS_MOST = 3;
+const DIG_ATTEMPTS_LOOK_BACK_MS = 14 * 24 * 60 * 60_000;
+
+/**
+ * Decision 13's line for the digger, true in each case (0157, gap 5): a review that kept it private or holds it off the page says so; its check is not blamed.
+ * `own` (the dig's own turn on the path, public-tree.ts `ownDigStandingOf`): a contribution still unsettled whose rewrite or check stood still past
+ * CONTRIBUTION_DELAYED_AFTER_MS is DELAYED (the runner keeps it for a later try); one that ended UNAVAILABLE (no rewrite stored, or no check could run, for
+ * good) is NOT_FINISHED, never "did not pass the check". Absent: read as before.
+ */
+export function contributionStateOf(contribution: PublicContributionRead, own?: Readonly<{ state: "NONE" | "WRITING" | "READY" | "FAILED"; since: string | null;
+  failureCode?: string | null; attempts?: number; attemptOpen?: boolean }>, now: Date = new Date()): import("@debateai/contract").AnswerContribution["state"] {
   if (contribution.removed_after_review === true) return "REMOVED_AFTER_REVIEW";
   if (contribution.kept_private_after_review === true) return "KEPT_PRIVATE_BY_REVIEW";
-  if (contribution.outcome === null) return "CHECKING";
+  if (contribution.outcome === null) {
+    // 0196: a later attempt runs: what failed before is being done again.
+    if (own?.attemptOpen === true) return "DELAYED";
+    const since = own?.since === null || own?.since === undefined ? Number.NaN : Date.parse(own.since);
+    return (own?.state === "WRITING" || own?.state === "READY") && Number.isFinite(since) && now.getTime() - since >= CONTRIBUTION_DELAYED_AFTER_MS ? "DELAYED" : "CHECKING";
+  }
+  // UNAVAILABLE: no check could run, for good (a refusal is REFUSED): ours, never "did not pass the check". 0196: while another attempt may
+  // still come (an attempt left, in the 14 days the release sweep looks back, a failure a later attempt can get past) it is DELAYED.
+  if (contribution.outcome === "UNAVAILABLE" && own !== undefined) {
+    const checkedAt = contribution.checked_at === null ? Number.NaN : Date.parse(contribution.checked_at);
+    const another = own.state !== "NONE" && (own.attempts ?? DIG_ATTEMPTS_MOST) < DIG_ATTEMPTS_MOST && Number.isFinite(checkedAt) && now.getTime() - checkedAt < DIG_ATTEMPTS_LOOK_BACK_MS
+      && !/(?:_ENVELOPE_EXHAUSTED|_MATERIAL_TOO_LARGE|_DOSSIER_TOO_LARGE|_INPUT_EMPTY)$/u.test(own.failureCode ?? "");
+    return another ? "DELAYED" : "NOT_FINISHED";
+  }
   if (contribution.outcome !== "ALLOWED") return "KEPT_PRIVATE";
   return contribution.off_for_review === true ? "OFF_THE_PAGE_FOR_REVIEW" : "ON_THE_PAGE";
 }

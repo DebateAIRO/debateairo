@@ -165,3 +165,12 @@ c6c932f6e02dcf6392683c92acb732f776f9303e:dialectical-engine/apps/ui/messages/lt/
 # the support adapter checks and a 16-character tail, far shorter than a real key of that kind, and it opens nothing.
 # Classified by reading it, as .gitleaks.toml describes.
 48053cf6d9fac5194cdfdff635a19200681284c9:dialectical-engine/tests/unit/content-checks-composition.test.ts:generic-api-key:27
+# 2026-12-01 — the upload guide's tests for a newer build of a seated model: generic-api-key matched the test's names line,
+# which holds a made-up release key (a release's name: "r", the register version, twelve made-up hex digits) that the guide's steps
+# read from the names file. It is a label, not a credential, and opens nothing. Classified by reading it, as
+# .gitleaks.toml describes.
+4807adf18881d24728b4967c242e27dda3c824b7:dialectical-engine/tests/unit/preview-release-guide.test.ts:generic-api-key:3179
+# The same made-up release key, on another line of the same test file.
+4807adf18881d24728b4967c242e27dda3c824b7:dialectical-engine/tests/unit/preview-release-guide.test.ts:generic-api-key:3308
+# The line above this note, as first written, quoted that made-up release key and matched the same rule.
+ae2c1ca462cefc2942621966c1015f361347c07f:.gitleaksignore:generic-api-key:168

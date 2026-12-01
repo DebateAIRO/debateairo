@@ -29,7 +29,7 @@ import { previewAnswerSeatRefs } from "../../deploy/preview-auth-dev/v1/publish-
 import { assertSettingsGatesServe, seatableGateModelsReader, type SettingsOperatorClient } from "../../tools/settings-version/settings-operator.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
@@ -40,6 +40,14 @@ const QWEN_REF = "preview:qwen-3-8-flash";
  * the legal texts naming it, first; adding one takes it out of every new line-up.
  */
 const PARTNER_SERVED_MODELS = Object.freeze([QWEN]);
+/**
+ * The models whose provider does not serve them to our account (`notServedToUs`): Amazon's GPT-6 Luna. They are not
+ * seatable either, under a code of their own (tests/unit/preview-bedrock-gate.test.ts); taking one off this list needs the
+ * legal texts and the Register to name its provider for it again first.
+ */
+const NOT_SERVED_TO_US_MODELS = Object.freeze(["us.openai.gpt-6-luna"]);
+/** The models a newer row of their provider replaces (`replaced`): DeepSeek's older build. */
+const REPLACED_MODELS = Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash"]);
 /** The line-up the live site runs once Qwen is out: GLM and DeepSeek on Free; GLM, DeepSeek, MiMo and Haiku on Premium. */
 const WITHOUT_QWEN = Object.freeze({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, MIMO, HAIKU], thinking_levels: null });
 /** The line-up the site ran before: the same with Qwen on Premium. */
@@ -52,9 +60,12 @@ const GATE = Object.freeze({ deployment: "v3-preview", requested_thinking_level:
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock" });
 
 describe("the partner-served mark on the preview rows", () => {
-  it("marks exactly the pinned partner-served models; every other reviewed row may be seated", () => {
+  it("marks exactly the pinned partner-served models; every reviewed row with neither mark may be seated", () => {
     expect(PREVIEW_MODEL_ROWS.filter((row) => row.partnerServed === true).map((row) => row.model)).toEqual(PARTNER_SERVED_MODELS);
-    for (const row of PREVIEW_MODEL_ROWS) expect(previewModelSeatable(row.model), row.model).toBe(!PARTNER_SERVED_MODELS.includes(row.model));
+    expect(PREVIEW_MODEL_ROWS.filter((row) => row.notServedToUs === true).map((row) => row.model)).toEqual(NOT_SERVED_TO_US_MODELS);
+    expect(PREVIEW_MODEL_ROWS.filter((row) => row.replaced === true).map((row) => row.model)).toEqual(REPLACED_MODELS);
+    const unseatable = [...PARTNER_SERVED_MODELS, ...NOT_SERVED_TO_US_MODELS, ...REPLACED_MODELS];
+    for (const row of PREVIEW_MODEL_ROWS) expect(previewModelSeatable(row.model), row.model).toBe(!unseatable.includes(row.model));
     expect(previewModelSeatable("vendor/Unknown-1")).toBe(false);
     expect(previewModelSeatable(undefined)).toBe(false);
   });
@@ -82,7 +93,7 @@ describe("the Provider Register follows the mark", () => {
   it("lists under DeepInfra exactly the DeepInfra models a new version may seat", () => {
     const seatableDeepInfra = PREVIEW_MODEL_ROWS.filter((row) => row.provider === "deepinfra" && previewModelSeatable(row.model)).map((row) => row.model);
     expect(PREVIEW_DEEPINFRA_MODELS.map(([id]) => id)).toEqual(seatableDeepInfra);
-    expect(DEEPINFRA_PROVIDER.models).toBe("GLM-5.3-Flash (Z.AI), DeepSeek-V4.1-Flash (DeepSeek), MiMo-V2.6-Pro (Xiaomi)");
+    expect(DEEPINFRA_PROVIDER.models).toBe("GLM-5.3-Flash (Z.AI), DeepSeek-V4.1-Flash-1017 (DeepSeek), MiMo-V2.6-Pro (Xiaomi)");
     expect(providerRegister(["deepinfra"]).map((entry) => entry.key)).toEqual(["deepinfra", "perplexity", "support"]);
   });
 
@@ -137,14 +148,14 @@ describe("sealing a new version refuses a partner-served model", () => {
   });
 
   it("the publish kit refuses Qwen as an answer seat, and keeps every other reviewed seat", () => {
-    expect(previewPartnerServedSeatRefs(["preview:fixture-a", QWEN_REF, "preview:deepseek-v4-1-flash", QWEN_REF])).toEqual([QWEN_REF]);
+    expect(previewPartnerServedSeatRefs(["preview:fixture-a", QWEN_REF, "preview:deepseek-v4-1-flash-1017", QWEN_REF])).toEqual([QWEN_REF]);
     for (const seats of [{ writer: QWEN_REF, checker: "preview:fixture-b" }, { writer: "preview:fixture-a", checker: QWEN_REF },
       { writer: "preview:fixture-a", checker: "preview:fixture-b", storyteller: QWEN_REF }]) {
       expect(() => previewAnswerSeatRefs(seats), JSON.stringify(seats)).toThrow("PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-partner-served");
     }
-    expect(previewAnswerSeatRefs({ writer: "preview:claude-haiku-5-5", checker: "preview:deepseek-v4-1-flash" })).toEqual({
-      synthesizerRoleRef: "preview:claude-haiku-5-5", evaluatorRoleRef: "preview:deepseek-v4-1-flash",
-      storytellerRoleRef: "preview:claude-haiku-5-5", storyCheckerRoleRef: "preview:deepseek-v4-1-flash" });
+    expect(previewAnswerSeatRefs({ writer: "preview:claude-haiku-5-5", checker: "preview:deepseek-v4-1-flash-1017" })).toEqual({
+      synthesizerRoleRef: "preview:claude-haiku-5-5", evaluatorRoleRef: "preview:deepseek-v4-1-flash-1017",
+      storytellerRoleRef: "preview:claude-haiku-5-5", storyCheckerRoleRef: "preview:deepseek-v4-1-flash-1017" });
   });
   // The kits' refusal of a CARRIED line-up row that seats Qwen (the upload's SB3 and the practice's next version) is
   // pinned with a whole register in tests/unit/preview-register-publish-v3.test.ts.
@@ -167,7 +178,7 @@ describe("reading a sealed version that seats Qwen still works, so debates admit
 describe("check-version's condition 6 names a version that seats a partner-served model", () => {
   const seatable = (lineUp: typeof WITH_QWEN, seatRefs: readonly string[]) =>
     previewSeatableModels({ lineUp: parsePreviewLineUp(lineUp), seatRefs, declaredModels: [GLM, DEEPSEEK, MIMO, QWEN, HAIKU] });
-  const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash"];
+  const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"];
 
   it("in a list of AIs", () => {
     expect(settingsGatePartnerServedCodes({ seatable: seatable(WITH_QWEN, SEATS) })).toEqual([`SETTINGS_GATE_PARTNER_SERVED:${QWEN}`]);
@@ -197,7 +208,7 @@ describe("the line-up activated on the live server: no Qwen in the lists, its th
   const LIVE = parsePreviewLineUp({ free_model_ids: [GLM, DEEPSEEK, HAIKU], premium_model_ids: [GLM, DEEPSEEK, HAIKU, MIMO],
     thinking_levels: { [GLM]: { level: "high" }, [DEEPSEEK]: { level: "none" }, [QWEN]: { level: "medium" },
       [MIMO]: { level: "default", steps: { pros_cons: "none", cross_exchange: "none" } }, [HAIKU]: { level: "medium" } } });
-  const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:fixture-a", "preview:deepseek-v4-1-flash"];
+  const SEATS = ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017", "preview:fixture-a", "preview:deepseek-v4-1-flash-1017"];
   const DECLARED = [GLM, DEEPSEEK, MIMO, QWEN, HAIKU];
 
   it("the kits seal it and carry it: an entry in the table seats nothing", () => {
@@ -223,5 +234,44 @@ describe("the line-up activated on the live server: no Qwen in the lists, its th
     // The same check refuses Qwen in a list once the gate no longer serves it.
     await expect(check(parsePreviewLineUp({ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, QWEN] })))
       .rejects.toMatchObject({ code: "SETTINGS_GATE_LIVE_CHECK_FAILED" });
+  });
+});
+
+describe("DeepSeek's older build is replaced: kept for what was admitted with it, never seated anew", () => {
+  const OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
+  const NEWER = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+  it("the older row stays reviewed and readable; only the newer one may be seated", async () => {
+    const providers = await import("@debateai/providers");
+    expect(providers.previewModelRow(OLDER)?.maker).toBe("DeepSeek");
+    expect(providers.previewModelUnseatableReason(OLDER)).toBe("replaced");
+    expect(providers.previewModelSeatable(OLDER)).toBe(false);
+    expect(providers.previewModelSeatable(NEWER)).toBe(true);
+    expect(() => providers.assertPreviewLineUpSeatable({ free_model_ids: ["zai-org/GLM-5.3-Flash", OLDER], premium_model_ids: [NEWER] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced");
+    expect(providers.previewReplacedSeatRefs(["preview:deepseek-v4-1-flash", "preview:deepseek-v4-1-flash-1017"])).toEqual(["preview:deepseek-v4-1-flash"]);
+    expect(() => previewAnswerSeatRefs({ writer: "preview:claude-haiku-5-5", checker: "preview:deepseek-v4-1-flash" }))
+      .toThrow("answer-seat-replaced");
+    expect(previewAnswerSeatRefs({ writer: "preview:claude-haiku-5-5", checker: "preview:deepseek-v4-1-flash-1017" }).evaluatorRoleRef)
+      .toBe("preview:deepseek-v4-1-flash-1017");
+    const register = await import("@debateai/register");
+    expect(register.settingsGateReplacedCodes({ seatable: [NEWER, OLDER, "zai-org/GLM-5.3-Flash"] })).toEqual([`SETTINGS_GATE_REPLACED:${OLDER}`]);
+  });
+  it("a list of refs written before the newer build's ref is still a reviewed set; one with it out of order is not", async () => {
+    const { PREVIEW_REVIEWED_PROVIDER_REFS: all, previewRefsAreReviewedSet } = await import("@debateai/providers");
+    const before = all.filter((ref) => ref !== "preview:deepseek-v4-1-flash-1017");
+    expect(previewRefsAreReviewedSet(all)).toBe(true);
+    expect(previewRefsAreReviewedSet(before)).toBe(true);
+    expect(previewRefsAreReviewedSet([...before.slice(0, 2), ...before.slice(3)])).toBe(false);
+    expect(previewRefsAreReviewedSet([...before, "preview:deepseek-v4-1-flash-1017"])).toBe(false);
+  });
+  it("a server whose addresses lack the newer build's ref still starts on a register that names it; no other ref may be missing", async () => {
+    const { PREVIEW_REVIEWED_PROVIDER_REFS: all, previewModelRowForRef, previewTargetJsonRow, parseProviderDiscoveryTargets } = await import("@debateai/providers");
+    const configured = all.map((providerRef) => ({ providerRef, maker: previewModelRowForRef(providerRef)!.maker, adapterKind: previewModelRowForRef(providerRef)!.adapterKind }));
+    const rows = (refs: readonly string[]) => JSON.stringify(refs.map((ref) => previewTargetJsonRow(ref)));
+    const before = all.filter((ref) => ref !== "preview:deepseek-v4-1-flash-1017");
+    expect(parseProviderDiscoveryTargets(rows(before), configured).map((target) => target.providerRef)).toEqual(before);
+    expect(parseProviderDiscoveryTargets(rows(all), configured).map((target) => target.providerRef)).toEqual(all);
+    expect(() => parseProviderDiscoveryTargets(rows(all.filter((ref) => ref !== "preview:deepseek-v4-1-flash")), configured))
+      .toThrow("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
   });
 });

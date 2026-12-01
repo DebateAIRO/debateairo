@@ -33,7 +33,7 @@ GO = '/etc/debateai-v3-preview/provider-deepinfra-go-v3.json'
 SOCKET = '/run/debateai-v3-preview/deepinfra-budget-v3.sock'
 V2_PRIVATE = '/var/lib/debateai-v3-preview/provider-team-authority-v2'
 DROPIN = '/etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'
-GLM, DEEPSEEK, MIMO = 'zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'XiaomiMiMo/MiMo-V2.6-Pro'
+GLM, DEEPSEEK, MIMO = 'zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'XiaomiMiMo/MiMo-V2.6-Pro'
 QWEN = 'Qwen/Qwen3.8-Flash'
 
 
@@ -307,7 +307,7 @@ class UnitFileTests(unittest.TestCase):
                  "The website's list, last", "Only then the owner's first debate, with all five AIs"]
         positions = [session.index(step) for step in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn('enabled_models:["%s","%s","%s","%s"]' % (GLM, DEEPSEEK, MIMO, QWEN), readme)
+        self.assertIn('enabled_models:["%s","%s","%s","%s","%s"]' % (GLM, 'deepseek-ai/DeepSeek-V4.1-Flash', DEEPSEEK, MIMO, QWEN), readme)
 
     def test_the_readme_probe_runs_inside_the_fence_the_probe_checks(self):
         gate = load(GATE, 'gate_for_v3_probe_fence_test')  # Import only: no helper runs, no phase starts.

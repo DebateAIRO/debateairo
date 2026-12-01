@@ -21,6 +21,7 @@ import {
   EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT, EVALUATOR_SOURCES_ANSWER_FORM, EVALUATOR_SOURCES_SEALED_CONTRACTS
 } from "../../apps/runner/src/answer-checker-sources.js";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
+import { beforeContentRuleV2, packetBeforeContentRuleV2 } from "../support/contentRuleHistory.js";
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 /** The composer and conformance seals as the reading level left them (tests/unit/answer-writer-v3-register-12.test.ts). */
@@ -99,7 +100,7 @@ describe("a debate with no packs sends today's checker packet, byte for byte", (
     // The request exactly as the pin was printed: no extract anywhere, the candidate "Yes.".
     const today = buildEvaluatorRequest({ controls, round: 1, digest: digestOf(false), codeLabel, candidateStatement: "Yes." });
     const packet = (told: typeof length | null, level: "plain" | null) =>
-      sha256(JSON.stringify(buildSynthesisRolePrompt(today, "English", fixed, told ?? undefined, null, level).packet));
+      sha256(JSON.stringify(packetBeforeContentRuleV2(buildSynthesisRolePrompt(today, "English", fixed, told ?? undefined, null, level).packet)));
     expect({ bare: packet(null, null), lengthed: packet(length, null), reader: packet(length, "plain") }).toEqual(TODAY);
     expect(readPromptFrame(buildSynthesisRolePrompt(checkerRequest(false), "English", undefined, length).packet).contractId)
       .toBe("serve.evaluator.length.v1");
@@ -116,9 +117,11 @@ describe("the seals", () => {
     expect(sealed.slice(after, after + 2)).toEqual([...EVALUATOR_SOURCES_SEALED_CONTRACTS]);
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(after - 1, after + 2)).toEqual(["web.plan-dig.v1", "serve.evaluator.length.sources.v1",
       "serve.evaluator.length.reader.sources.v1"]);
-    expect(sha256(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT)).toBe(COMPOSER_SEAL);
-    expect(sha256(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT)).toBe(CONFORMANCE_SEAL);
-    expect(codePromptContractHashes()).toMatchObject({ composer: COMPOSER_SEAL, conformance: CONFORMANCE_SEAL });
+    // Read with content rule version 1 (the seals as they were sealed), they have not moved; the rule's version 2 alone moved them.
+    expect(sha256(beforeContentRuleV2(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT))).toBe(COMPOSER_SEAL);
+    expect(sha256(beforeContentRuleV2(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT))).toBe(CONFORMANCE_SEAL);
+    expect(codePromptContractHashes()).toMatchObject({ composer: sha256(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT),
+      conformance: sha256(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT) });
     for (const contract of EVALUATOR_SOURCES_SEALED_CONTRACTS) {
       expect(EVALUATOR_CONTRACTS_FINGERPRINT_TEXT).not.toContain(promptContractFingerprintText(contract));
       expect(SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT).not.toContain(contract.contractId);

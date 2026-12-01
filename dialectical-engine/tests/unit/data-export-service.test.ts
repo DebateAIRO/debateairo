@@ -31,8 +31,12 @@ function snapshotA(claim: ExportClaim, now: Date): ExportSnapshot {
       // V4 start step, Task 39e: the questions not started yet.
       questions_not_started: [],
       // 0194: the public debates the person upvoted.
-      debates_you_upvoted: [] },
-    security: { mfa_factors: [], passkeys: [], recovery_codes: null, sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [] },
+      debates_you_upvoted: [],
+      // 0196: the later attempts of the person's digs.
+      dig_attempts: [],
+      // 0198: the reports the person asked to get by email.
+      reports_by_email: [] },
+    security: { mfa_factors: [], passkeys: [], recovery_codes: null, sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [] },
     consents: { legal_acceptances: [], sensitive_data_consents: [] },
     debates: { debates: [], web_sources: [] },
     billing: { customers: [], customer_xmoney: [], customer_profile_events: [], quotes: [], subscription_events: [], entitlement_events: [], run_charge_scopes: [], charges: [], internal_grants: [], withdrawal_owner_settlements: [], charge_events: [], quote_uses: [], invoice_intents: [], invoices: [], location_evidence: [] },

@@ -117,7 +117,7 @@ describe("R22 decision 26: the one ask", () => {
     expect(await closeInvestigation(settingsOver({ store, vendors, dossier: deepDebate() }), closingOf())).toBe("RECORDED");
     const calls = writerCalls(vendors);
     expect(calls.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1", "INVESTIGATION_REPORT:ANSWER_ASKED:1"]);
-    expect(contractOf(calls[0]!.packet)).toBe("report.answer.v4");
+    expect(contractOf(calls[0]!.packet)).toBe("report.answer.follow-ups.v6");
     expect(fieldsOf(calls[0]!.packet).has("asked_paths")).toBe(false);
     const asked = JSON.parse(fieldsOf(calls[1]!.packet).get("asked_paths")!) as Array<Record<string, unknown>>;
     expect(asked).toEqual([{ ref: "G5.D1", line: "Line at level 5.", fate: "HELD_UP", what_changed: ["What level 5 changed."],
@@ -127,7 +127,7 @@ describe("R22 decision 26: the one ask", () => {
     for (const request of [vendors.glm.requests[0]!, vendors.glm.requests[1]!, vendors.haiku.requests.at(-1)!]) {
       expect(fieldsOf(request.packet).get("asked_paths")).toBe(fieldsOf(calls[1]!.packet).get("asked_paths"));
     }
-    expect(contractOf(vendors.glm.requests[0]!.packet)).toBe("report.answer-check.v3");
+    expect(contractOf(vendors.glm.requests[0]!.packet)).toBe("report.answer-check.v5");
     expect(store.records[0]!.artifactRefs).toContain("artifact-claude-haiku-5-5-1");
     expect(store.records[0]!.answerRounds).toBe(1);
   });

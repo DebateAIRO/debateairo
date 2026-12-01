@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { ContractHttpError } from "@debateai/contract";
 import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import { MADE_BY_NEWER_RELEASE } from "@/lib/v3/releaseWatch";
+import { lineFooterBilling } from "@/lib/billing/footerBilling";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { CouldNotLoadRetry } from "./CouldNotLoad";
 import { MadeByNewerRelease } from "./MadeByNewerRelease";
@@ -79,6 +80,8 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
   const storyLocale = questionLocale(debate.language, locale);
   // The short story's fixed words are read in that language, whatever the interface's.
   const storyCatalog = storyLocale === locale ? publicCatalog : await loadNamespace(storyLocale, "public");
+  // The same remembered plans read as the footer's: while paid plans are sold, a debate that looked nothing up links to them.
+  const { billingOn } = await lineFooterBilling();
   return (
     <PublicDebatePageClient
       debate={debate}
@@ -91,6 +94,7 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
       v4Catalog={v4Catalog}
       newDebateCatalog={newDebateCatalog}
       crisisCountryHint={readCrisisCountryHint(await headers())}
+      {...(billingOn ? { plansHref: "/pricing" } : {})}
     />
   );
 }

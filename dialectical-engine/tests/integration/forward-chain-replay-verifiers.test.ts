@@ -18,7 +18,8 @@ beforeAll(async () => {
   db = await startTestDatabase(); await migrate(db.pool);
   // Every probe test below builds on the real chain plus a first probe step that changes and checks nothing.
   plan = await loadMigrationPlan();
-  first = probe(plan.forwardChain.at(-1)!, "0199_replay_probe.sql");
+  // The probes are numbered 09xx so they sort after every real step, whichever step is the chain head.
+  first = probe(plan.forwardChain.at(-1)!, "0901_replay_probe.sql");
 }, 300_000);
 const NETOPIA = "0111_billing_netopia.sql";
 /** Part C's step, chained after the auth DB batch (spec 2026-10-05 §2.16.6); it keeps 0111's verifier in force too. */
@@ -126,7 +127,7 @@ it("re-runs every applied step's own verifier on replay, not only the last step'
 it("refuses, before COMMIT, a step applied in this same run whose SQL breaks an earlier step's rules", async () => {
   // The grant comes only from the new step's own SQL, so the post-apply re-check (not the pre-apply replay) refuses it.
   expect(await runtimeMayPublish()).toBe(false);
-  const breaking = probe(first, "0200_breaking_probe.sql", `GRANT EXECUTE ON FUNCTION ${READINESS_PUBLISH} TO debateai_runtime`);
+  const breaking = probe(first, "0902_breaking_probe.sql", `GRANT EXECUTE ON FUNCTION ${READINESS_PUBLISH} TO debateai_runtime`);
   await expect(run(chainOf(first, breaking))).rejects.toThrow("MIGRATION_FORWARD_AUTH_DB_BATCH_RUNTIME_DRIFT debateai_runtime");
   // Rolled back: no ledger row, no receipt, no grant.
   expect(await ledger()).not.toContain(breaking.name);
@@ -136,9 +137,9 @@ it("refuses, before COMMIT, a step applied in this same run whose SQL breaks an 
 
 it("keeps replaying an earlier step's own verifier after a later step is appended (a NETOPIA-style preceding step)", async () => {
   // probeA plays a preceding step with its own rule (a marker table must exist); probeB is appended after it.
-  const probeA = probe(first, "0201_preceding_probe.sql", "CREATE TABLE public.replay_probe_marker(x int)",
+  const probeA = probe(first, "0903_preceding_probe.sql", "CREATE TABLE public.replay_probe_marker(x int)",
     "DO $$BEGIN IF to_regclass('public.replay_probe_marker') IS NULL THEN RAISE EXCEPTION 'REPLAY_PROBE_A_DRIFT';END IF;END$$");
-  const probeB = probe(probeA, "0202_following_probe.sql");
+  const probeB = probe(probeA, "0904_following_probe.sql");
   await run(chainOf(first, probeA, probeB));
   expect(await ledger()).toEqual(expect.arrayContaining([probeA.name, probeB.name]));
   await run(chainOf(first, probeA, probeB));

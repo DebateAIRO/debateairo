@@ -52,6 +52,7 @@ import {
   parseRegisterVersionText, buildConfiguredProviderSetSealedRow, buildConfiguredProviderSetDeploymentRow,
   PASSWORD_RESET_POLICY_REGISTER_ROW, BACKUP_EMAIL_POLICY_REGISTER_ROW, MFA_RECOVERY_POLICY_REGISTER_ROW,
   answerRoleRotationPolicyRow, callConcurrencyPolicyRow, callConcurrencyPolicyFromValue, CALL_CONCURRENCY_POLICY_ROW_KEY,
+  PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue, panelScoringPolicyRow, type PanelScoringMode,
   DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, type DebateShapePolicy,
   QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyRow, parseQuestionLanguagePolicy, type QuestionLanguagePolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, parseLengthGuidancePolicy, type LengthGuidancePolicy,
@@ -64,7 +65,7 @@ import { buildDevelopmentDeploymentRegisterPublicationRows } from '../../../apps
 import { resolveEngineRunnerSettings } from '../../../apps/runner/src/engine-boot.js';
 import { engineContractHash } from '../../../apps/runner/src/engine-contracts.js';
 import { assertQuestionLanguagePolicyBootable } from '../../../apps/api/src/question-language/boot.js';
-import { assertPreviewLineUpSeatable, parseProviderDiscoveryTargets, parsePreviewLineUp, previewPartnerServedSeatRefs, type PreviewLineUp } from '@debateai/providers';
+import { assertPreviewLineUpSeatable, parseProviderDiscoveryTargets, parsePreviewLineUp, previewNotServedToUsSeatRefs, previewPartnerServedSeatRefs, previewReplacedSeatRefs, type PreviewLineUp } from '@debateai/providers';
 import { PREVIEW_GLM_PROVIDER_REFS, assertPreviewProviderTargets } from '../../../packages/providers/src/preview-test.js';
 import { PREVIEW_MODEL_ROWS, PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRowForRef, previewRefsAreReviewedSet, previewTargetJsonRow } from '../../../packages/providers/src/preview-models.js';
 import { staffAccessPolicyFromValue } from '../../../packages/register/src/staff-access-policy.js';
@@ -107,14 +108,14 @@ export const PREVIEW_SOURCE_ROW_KEYS_V2 = Object.freeze([
  * never in PREVIEW_SOURCE_ROW_KEYS_V2's exact closure. A base row with such a key that the source leaves out is
  * carried from the base unchanged (R19: a plan that does not name the value keeps the current one); it is never dropped.
  */
-export const PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 = Object.freeze([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY] as const);
+export const PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 = Object.freeze([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, PANEL_SCORING_POLICY_ROW_KEY] as const);
 
 /** The answer writer: GLM (fixture-a), always. Story roles follow the writer and checker (story-policy.ts). */
 export const PREVIEW_SYNTHESIZER_ROLE_REF = 'preview:fixture-a' as const;
 /** The default checker: GLM's second ref (fixture-b), the value the sealed two-GLM version holds. */
 export const PREVIEW_EVALUATOR_ROLE_REF = 'preview:fixture-b' as const;
 /** The checker after the explicit `checker: 'deepseek'` choice: DeepSeek, a different maker from the writer. */
-export const PREVIEW_DEEPSEEK_CHECKER_ROLE_REF = 'preview:deepseek-v4-1-flash' as const;
+export const PREVIEW_DEEPSEEK_CHECKER_ROLE_REF = 'preview:deepseek-v4-1-flash-1017' as const;
 /**
  * Which model checks the answer. Omitted means `{checker:'glm'}`. `{checker:'deepseek'}` must also say
  * `deepseekEnabledOnGate: true` (exactly): the operator's statement that the gate's GO switches DeepSeek on.
@@ -149,8 +150,10 @@ const ANSWER_SEAT_KEYS = Object.freeze(['checker','storyChecker','storyteller','
  * answer-seats-writer-is-checker (Ruling R27b) and a storyteller seated as its own story checker as
  * answer-seats-storyteller-is-story-checker (Ruling R28: the effective seats, `storyteller ?? writer` against
  * `storyChecker ?? checker`), each before any row is built. A reviewed ref whose model its provider forwards to a company
- * the legal texts do not name refuses as answer-seat-partner-served (previewPartnerServedSeatRefs): a debate admitted
- * on an older version that seats it still finishes, but no new version seats it.
+ * the legal texts do not name refuses as answer-seat-partner-served (previewPartnerServedSeatRefs), and a reviewed ref whose
+ * provider does not serve its model to this site's account as answer-seat-not-served-to-us (previewNotServedToUsSeatRefs), and one
+ * whose model a newer row replaces as answer-seat-replaced (previewReplacedSeatRefs):
+ * a debate admitted on an older version that seats it still finishes, but no new version seats it.
  */
 export function previewAnswerSeatRefs(seats:unknown, checker?:unknown):PreviewAnswerSeatRefs {
   if(seats===undefined||seats===null){
@@ -163,6 +166,8 @@ export function previewAnswerSeatRefs(seats:unknown, checker?:unknown):PreviewAn
     ||keys.some(key=>typeof value[key]!=='string'))fail('answer-seats-choice');
   if(keys.some(key=>!(PREVIEW_REVIEWED_PROVIDER_REFS as readonly string[]).includes(value[key] as string)))fail('answer-seat-unreviewed');
   if(previewPartnerServedSeatRefs(keys.map(key=>value[key] as string)).length>0)fail('answer-seat-partner-served');
+  if(previewNotServedToUsSeatRefs(keys.map(key=>value[key] as string)).length>0)fail('answer-seat-not-served-to-us');
+  if(previewReplacedSeatRefs(keys.map(key=>value[key] as string)).length>0)fail('answer-seat-replaced');
   // Ruling R27b (SA9 fix round 1): one AI must not check its own answer.
   if(value.writer===value.checker)fail('answer-seats-writer-is-checker');
   const synthesizerRoleRef=value.writer as string,evaluatorRoleRef=value.checker as string;
@@ -229,15 +234,19 @@ const sourceKeysReviewed = (keys:readonly string[]) => {
  * values with enabled false, so the row stays and a runner still finishes the engine-2 debates admitted before; engine redesign
  * R1d), checked by the register's own parser (ENGINE_VERSION_POLICY_INVALID); `lineUp` the operator's optional preview line-up
  * (default null: no row, the env's line-up; addition D12, D23), checked by the providers' line-up parser; `answerSeats` the
- * operator's optional four seats (default null: today's refs; with a checker choice it refuses, previewAnswerSeatRefs).
+ * operator's optional four seats (default null: today's refs; with a checker choice it refuses, previewAnswerSeatRefs);
+ * `panelScoring` the operator's optional panelScoringPolicy mode (default null: the base's row kept, or none: one panel call per
+ * argument and model; 'PER_PATH' scores a path debate's round in one call per grading model; 'PER_ARGUMENT' is the way back).
  * The line-up and the seats are checked first, then the rest; all before anything else is built (each policy by the register's own parser, CALL_CONCURRENCY_POLICY_INVALID,
  * DEBATE_SHAPE_POLICY_INVALID, QUESTION_LANGUAGE_POLICY_INVALID or LENGTH_GUIDANCE_POLICY_INVALID).
  */
-export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
   // Addition D23: the plan's line-up and seats, before anything else (each refusal its own parser's or rule's).
   const lineUpRows=previewLineUpRows(lineUp);
   const seats=previewAnswerSeatRefs(answerSeats,checker);
   const rotationEnabled=previewRoleRotationEnabled(roleRotation);
+  // Grouped panel scoring: only when the operator named a mode (the row's own builder refuses any other word).
+  const panelScoringRows=panelScoring===null?[]:[panelScoringPolicyRow(panelScoring,'grouped panel scoring: the owner switched it on after the comparison on two path debates')];
   const concurrencyRows=callConcurrency===null?[]:[callConcurrencyPolicyRow(callConcurrency,'docs/superpowers/specs/2026-10-12-parallel-calls-design.md; owner 2026-10-12')];
   // Debate shape (P2b Task 6): 'off' = the START VALUES with enabled false (this function never sees the base), so the
   // row stays present, disabled (the preview's rollback): the API asks today's shape, the runner still finishes the
@@ -273,6 +282,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
     answerRoleRotationPolicyRow(rotationEnabled,'docs/superpowers/specs/2026-10-11-role-rotation-design.md; owner 2026-10-10'),
     // Parallel calls (spec 2026-10-12 §3.1): only when the operator supplied a policy.
     ...concurrencyRows,
+    // Grouped panel scoring: only when the operator named a mode.
+    ...panelScoringRows,
     // Debate shape (spec 2026-10-12 §3.1): only when the operator supplied a policy.
     ...shapeRows,
     // Question language (spec 2026-10-13): only when the operator supplied a policy.
@@ -389,11 +400,14 @@ export function composePreviewSnapshotV2(input:Readonly<{sourceRows:readonly Reg
   const carried=base.filter(row=>optional.includes(row.rowKey)&&!sourceMap.has(row.rowKey));
   for(const row of carried){
     if(row.rowKey===CALL_CONCURRENCY_POLICY_ROW_KEY)callConcurrencyPolicyFromValue(JSON.parse(row.valueJsonText));
+    if(row.rowKey===PANEL_SCORING_POLICY_ROW_KEY)panelScoringPolicyFromValue(JSON.parse(row.valueJsonText));
     if(row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY)parseDebateShapePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===QUESTION_LANGUAGE_POLICY_ROW_KEY)parseQuestionLanguagePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===LENGTH_GUIDANCE_POLICY_ROW_KEY)parseLengthGuidancePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===ENGINE_VERSION_POLICY_ROW_KEY)parseEngineVersionPolicy(JSON.parse(row.valueJsonText));
-    // A carried line-up is sealed again into the new version, so it must also seat no partner-served model.
+    // A carried line-up is sealed again into the new version, so it must also seat no model that may not be seated: one a
+    // partner serves, one its provider does not serve to this site's account, or one a newer row replaces. Only the
+    // operator's plan and publish compose a version; its verify and apply-and-plan never re-check an older base this way.
     if(row.rowKey===PREVIEW_LINE_UP_POLICY_ROW_KEY)assertPreviewLineUpSeatable(previewLineUpPolicyFromValue(JSON.parse(row.valueJsonText)));
   }
   // Any other base row the source no longer builds is never dropped silently.

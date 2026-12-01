@@ -27,6 +27,12 @@ const ENV_ROOT = '/etc/debateai-v3-preview/auth-dev-v1';
 const OPERATOR = 'dialectical-engine/deploy/preview-auth-dev/v1/';
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+// The package rules as they stood while the owner's early use of 2026-11-01 ran. The live files have since raised the
+// glob floor past the approved 14.0.2, which the allowance rightly refuses on any day it still applies.
+const earlyUsePolicy = () => {
+  const then = resolve(import.meta.dirname, '../fixtures/early-use-2026-11-01');
+  return { workspace: readFileSync(join(then, 'pnpm-workspace.excerpt.txt'), 'utf8'), lock: readFileSync(join(then, 'pnpm-lock.excerpt.txt'), 'utf8') };
+};
 
 /** A throwaway copy of the server's artifact folder, owned by the test user instead of root. */
 function server(patch: Record<string, string> = {}) {
@@ -292,8 +298,7 @@ describe('ui-build and verify', () => {
   it("carries the owner's early-use exemption from the root's own package rules while a version is young, and refuses a tampered rule before building", async () => {
     const s = server();
     const source = s.write(join(s.art, 'candidate-ui-source.json'), sourceManifest('ui'));
-    const engine = resolve(import.meta.dirname, '../..');
-    const policy = { workspace: readFileSync(join(engine, 'pnpm-workspace.yaml'), 'utf8'), lock: readFileSync(join(engine, 'pnpm-lock.yaml'), 'utf8') };
+    const policy = earlyUsePolicy();
     const read: string[] = [], seen: any[] = [];
     const build = (out: string, now: string, readPackagePolicy = async (root: string) => { read.push(root); return policy; }) =>
       run(['ui-build', '--source', source.path, '--release-key', NEW_KEY, '--out', join(s.art, out)], s.layout, {
@@ -322,8 +327,7 @@ describe('ui-build and verify', () => {
   it('ui-build uses uiBuildEnvironment', async () => {
     const s = server();
     const source = s.write(join(s.art, 'candidate-ui-source.json'), sourceManifest('ui'));
-    const engine = resolve(import.meta.dirname, '../..');
-    const policy = { workspace: readFileSync(join(engine, 'pnpm-workspace.yaml'), 'utf8'), lock: readFileSync(join(engine, 'pnpm-lock.yaml'), 'utf8') };
+    const policy = earlyUsePolicy();
     const readPackagePolicy = async () => policy, now = Date.parse('2026-11-02T12:00:00.000Z');
     let seen: any;
     await run(['ui-build', '--source', source.path, '--release-key', NEW_KEY, '--out', join(s.art, 'candidate-ui-build.json')], s.layout, {
@@ -898,6 +902,35 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     expect(existsSync(out)).toBe(false);
   });
 
+  // Grouped panel scoring: the upload's plan names per-path (or per-argument, the way back); publish carries it; without the flag the
+  // base's panelScoringPolicy row is kept, or there is none.
+  it('plan --panel-scoring per-path: the plan carries PER_PATH, publish carries it on; per-argument is the way back; absent, no field', async () => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-panel-per-path.json');
+    const plan = read(await run(t.nativePlan('plan', ['--panel-scoring', 'per-path']).with(-1, out), t.s.layout));
+    expect(plan).toEqual({ ...t.plan, panelScoring: 'PER_PATH' });
+    expect(operator.validateNativePlan(plan)).toEqual(plan);
+    const proposal = t.writeProposal(t.proposalOf());
+    const publish = read(await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps));
+    expect(publish.panelScoring).toBe('PER_PATH');
+    expect(operator.validateNativePlan(publish)).toEqual(publish);
+    const back = read(await run(t.nativePlan('plan', ['--panel-scoring', 'per-argument']).with(-1, join(t.s.art, 'native-plan-panel-back.json')), t.s.layout));
+    expect(back).toEqual({ ...t.plan, panelScoring: 'PER_ARGUMENT' });
+    for (const bad of ['per_path', 'per-path', 'on', true, null]) expect(() => operator.validateNativePlan({ ...t.plan, panelScoring: bad })).toThrow();
+    for (const operation of ['verify', 'apply-and-plan']) expect(() => operator.validateNativePlan({ ...t.plan, operation, panelScoring: 'PER_PATH' })).toThrow();
+  });
+
+  it.each([
+    ['an unknown value', 'plan', ['--panel-scoring', 'grouped']],
+    ['upper case', 'plan', ['--panel-scoring', 'PER-PATH']],
+    ['a switch on verify', 'verify', ['--panel-scoring', 'per-path']]
+  ])('refuses the panel scoring switch with %s and writes nothing', async (_name, operation, extra) => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-panel-refused.json');
+    await expect(run(t.nativePlan(operation, extra).with(-1, out), t.s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED' });
+    expect(existsSync(out)).toBe(false);
+  });
+
   it('the native plan check accepts the role rotation choice only as \'off\', and only on plan and publish', async () => {
     const t = await staged();
     expect(operator.validateNativePlan({ ...t.plan, roleRotation: 'off' })).toBeTruthy();
@@ -1102,9 +1135,9 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
    * names a root-owned JSON file holding the plan member `check-thinking-levels --print-line-up` prints, or the bare line-up;
    * `--answer-seats` is one JSON object. Both on `plan` only; publish carries the plan's values unchanged.
    */
-  const LINE_UP = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash'],
-    premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'XiaomiMiMo/MiMo-V2.6-Pro', 'Qwen/Qwen3.8-Flash', 'claude-haiku-5-5'],
-    thinking_levels: JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) };
+  const LINE_UP = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'],
+    premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'XiaomiMiMo/MiMo-V2.6-Pro', 'Qwen/Qwen3.8-Flash', 'claude-haiku-5-5'],
+    thinking_levels: JSON.parse(`{"zai-org/GLM-5.3-Flash":{"level":"high"},"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"none"},"Qwen/Qwen3.8-Flash":{"level":"medium"},"XiaomiMiMo/MiMo-V2.6-Pro":{"level":"default","steps":{"pros_cons":"none","cross_exchange":"none"}},"claude-haiku-5-5":{"level":"medium","steps":{"judge_panel":"high","reviewer":"high","answer_checker":"high","story_checker":"high","answer_writer":"high","story_writer":"high","slip_fix":"medium"}}}`) };
   const SEATS = { writer: 'preview:claude-haiku-5-5', checker: 'preview:fixture-b' };
 
   it('plan --line-up <file> and --answer-seats: the plan carries both, publish carries them on, and none is the default', async () => {
@@ -1124,6 +1157,25 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     expect(read(await run(t.nativePlan('plan', ['--line-up', bare.path]).with(-1, join(t.s.art, 'native-plan-bare.json')), t.s.layout))).toEqual({ ...t.plan, lineUp: LINE_UP });
     expect(Object.hasOwn(t.plan, 'lineUp')).toBe(false);
     expect(Object.hasOwn(t.plan, 'answerSeats')).toBe(false);
+  });
+
+  it('the verify plan after a publish with a line-up and the DeepSeek checker carries neither, nor does apply-and-plan: neither composes a version', async () => {
+    const t = await staged();
+    const member = t.s.write(join(t.s.art, 'line-up-member.json'), `${JSON.stringify({ lineUp: LINE_UP })}\n`);
+    const out = join(t.s.art, 'native-plan-line-up.json');
+    read(await run(t.nativePlan('plan', ['--line-up', member.path, '--checker', 'deepseek', '--deepseek-enabled-on-gate', 'yes']).with(-1, out), t.s.layout));
+    const proposal = t.writeProposal(t.proposalOf());
+    const publishPlan = await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps);
+    expect(read(publishPlan)).toMatchObject({ lineUp: LINE_UP, checkerChoice: { checker: 'deepseek', deepseekEnabledOnGate: true } });
+    const published = t.s.write(join(t.s.art, 'native-publish.json'), `${JSON.stringify(attestation({ publication: t.newPublication }))}\n`);
+    const verify = read(await run(t.nativePlan('verify', ['--publication', published.path], publishPlan.path), t.s.layout));
+    // The native operator composes only for plan and publish (native-operator.mjs runNativeOperation), so a verify plan
+    // whose base seats a model this code no longer seats still proves its publication at every start.
+    for (const key of ['lineUp', 'checkerChoice', 'answerSeats']) expect(Object.hasOwn(verify, key), key).toBe(false);
+    expect(verify.approval.publication).toEqual(t.newPublication);
+    const applied = read(await run(t.nativePlan('apply-and-plan', [], publishPlan.path).with(-1, join(t.s.art, 'native-plan-apply.json')), t.s.layout));
+    for (const key of ['lineUp', 'checkerChoice', 'answerSeats']) expect(Object.hasOwn(applied, key), key).toBe(false);
+    for (const plan of [verify, applied]) expect(() => operator.validateNativePlan({ ...plan, lineUp: LINE_UP })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
   });
 
   it.each([
@@ -1161,7 +1213,7 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     // Ruling R27b: one AI must not check its own answer.
     ['the writer as its own checker', ['--answer-seats', JSON.stringify({ writer: SEATS.writer, checker: SEATS.writer })]],
     // Ruling R28 (final fix wave F3): nor the storyteller its own story (storyteller ?? writer vs storyChecker ?? checker).
-    ['the storyteller as its own story checker', ['--answer-seats', JSON.stringify({ ...SEATS, storyteller: 'preview:deepseek-v4-1-flash', storyChecker: 'preview:deepseek-v4-1-flash' })]],
+    ['the storyteller as its own story checker', ['--answer-seats', JSON.stringify({ ...SEATS, storyteller: 'preview:deepseek-v4-1-flash-1017', storyChecker: 'preview:deepseek-v4-1-flash-1017' })]],
     ['a storyteller seated on the checker', ['--answer-seats', JSON.stringify({ ...SEATS, storyteller: SEATS.checker })]],
     // One way to set the checker.
     ['beside --checker', ['--answer-seats', JSON.stringify(SEATS), '--checker', 'glm']],

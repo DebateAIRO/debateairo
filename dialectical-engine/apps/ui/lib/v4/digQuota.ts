@@ -1,6 +1,7 @@
+import type { TypicalShare } from "@debateai/contract";
 import type { AskRoom } from "../billing/room.js";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
-import { limitLine, limitWindowOf, resetText, sharePeriodOf, type LimitWindow } from "./money.js";
+import { digTypicalShare, limitLine, limitWindowOf, resetText, sharePeriodOf, typicalWholePercent, type LimitWindow } from "./money.js";
 import type { DigTarget } from "./types.js";
 
 /*
@@ -114,6 +115,81 @@ export function shareChangeText(before: number, after: number): string | null {
   return change > 0 ? `+${change}%` : `−${-change}%`;
 }
 
+/**
+ * A dig's quote follows the number of paths it argues. Where the room read gives the dig's share for each path count
+ * (`dig_share_by_paths`, entry i - 1 for i paths), every dig button reads its own count's entry: the person's picks as the
+ * page shaped them (`draftPaths`, for the draft's own target), any other dig one path per pick that is not an open question,
+ * a dig that names no pick one path (lib/v4/suggestions.ts digPathsOfTarget). Without that read (no share per count, an R22
+ * debate) or while new digs wait for a reset, the quota's own words stand.
+ */
+export function quotaByPaths(input: Readonly<{
+  quota: V4DigQuota;
+  room: AskRoom | null;
+  pathsOf: (target: DigTarget) => number;
+  catalog: MessageCatalog;
+  locale: string;
+}>): V4DigQuota {
+  const byPaths = input.room?.dig_share_by_paths;
+  if (byPaths === undefined || byPaths.length === 0 || input.quota.waitLine !== null) return input.quota;
+  // The typical share of the same count, when the read carries one per count; else the quota's own.
+  const typicalByPaths = input.room !== null && !("funding" in input.room) ? input.room.dig_typical_share_by_paths : undefined;
+  const percentOf = (target: DigTarget): number | null => {
+    const paths = input.pathsOf(target);
+    const percent = byPaths[Math.min(byPaths.length, Math.max(1, Math.trunc(paths))) - 1];
+    if (percent === undefined || percent <= 0) return null;
+    // A button's "up to 6%" is the figure the runs rarely go past, so it agrees with the typical line beside it.
+    const typicalHigh = typicalByPaths === undefined || typicalByPaths.length === 0 ? null
+      : typicalWholePercent(digTypicalShare(input.room, paths), true);
+    return typicalHigh ?? percent;
+  };
+  const { quota, catalog, locale } = input;
+  const typical = typicalByPaths === undefined || typicalByPaths.length === 0 ? quota.typical
+    : (target: DigTarget): TypicalShare | null => (percentOf(target) === null ? null : digTypicalShare(input.room, input.pathsOf(target)));
+  return Object.freeze({
+    ...quota,
+    ...(typical === undefined ? {} : { typical }),
+    share: (target: DigTarget) => percentOf(target) ?? quota.share(target),
+    label: (target: DigTarget, tray?: boolean) => {
+      const percent = percentOf(target);
+      return percent === null ? quota.label(target, tray)
+        : digButtonLabel({ target, share: percent, wait: null, catalog, locale, tray: tray === true });
+    },
+    periodLine: quota.periodLine ?? digPeriodLine(input.room, catalog)
+  });
+}
+
+/** A label's own words swapped for `words` ("Dig into your picks · up to 6%" → "Dig here · up to 6%"); the rest kept. */
+export function labelWithWords(label: string, from: string, words: string): string {
+  return label.startsWith(from) ? `${words}${label.slice(from.length)}` : label;
+}
+
+/**
+ * A place's own dig button keeps "Dig here" when what it digs is that place with angles ticked for it (`placeDig`: a point's
+ * angles, lib/v4/suggestions.ts isPointDigTarget), never "Dig into your picks": the person pressed the place's button, and
+ * picked nothing of their own. Its share is the one the reads give it, else the point's own (below).
+ */
+export function withPlaceWords(quota: V4DigQuota, placeDig: (target: DigTarget) => boolean, catalog: MessageCatalog,
+  locale: string): V4DigQuota {
+  // Without a share per path count in the room read (the server leaves it out where the start step does not run, or under team
+  // funding), a point's dig with angles ticked is a dig of picks the page's reads do not price: it keeps the share of the point
+  // alone, the one its button showed before an angle was ticked.
+  const fallback = (target: DigTarget): number | null => {
+    if (quota.waitLine !== null || !placeDig(target) || target.kind !== "picks") return null;
+    const first = target.picks[0];
+    return first?.kind === "OPEN" ? quota.share(Object.freeze({ kind: "open" as const, questions: Object.freeze([first.question]) })) : null;
+  };
+  const share = (target: DigTarget): number | null => quota.share(target) ?? fallback(target);
+  return Object.freeze({
+    ...quota,
+    share,
+    label: (target: DigTarget, tray?: boolean) => {
+      const own = quota.share(target) === null ? fallback(target) : null;
+      const label = own === null ? quota.label(target, tray) : digButtonLabel({ target, share: own, wait: null, catalog, locale, tray: tray === true });
+      return placeDig(target) ? labelWithWords(label, digWords(target, catalog, locale, tray === true), t(catalog, "v4.panel.dig")) : label;
+    }
+  });
+}
+
 /** What the page lends the panel and the tray for the dig buttons' quota words (V4Panel's optional `digQuota`). */
 export type V4DigQuota = Readonly<{
   /** The button's whole label for a dig of this target (`tray`: the tray's own words for several picks). */
@@ -124,4 +200,9 @@ export type V4DigQuota = Readonly<{
   periodLine: string | null;
   /** New digs wait for a reset: the visible line saying why and from when; null while digs can start. */
   waitLine: string | null;
+  /**
+   * The typical share of a dig of this target, when the server sent one (`typicalShareLine` says it); absent or null: the share
+   * line keeps today's words.
+   */
+  typical?: (target: DigTarget) => TypicalShare | null;
 }>;

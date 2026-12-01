@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
@@ -14,8 +14,10 @@ import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public
 vi.mock("next/link", () => ({ default: ({ href, children, className }: { href: string; children: unknown; className?: string }) => <a href={href} className={className}>{children as never}</a> }));
 /**
  * Decision 35, the button: signed out it offers sign-in and the address; signed in, a bound report and one line back. Owner screen review (3 Nov):
- * the label is "Report a problem" (r2-14); the form closes at once with a thank-you and the answer replaces it later in the same quiet line (public-f5);
- * a box left too short asks for a little more; focus goes into the form and back to the link; the line for a refusal gives the addresses and the routes, and is true whatever stopped the report (the DSA notices, D5).
+ * the label is "Report a problem" (r2-14); a box left too short asks for a little more; focus goes into the form and back to the link; the line for a
+ * refusal gives the addresses and the routes, and is true whatever stopped the report (the DSA notices, D5). Round two of the redesign (30 Nov,
+ * PublicDebateReportSent; the design wins over public-f5): once sent, the dialog stays open and says so inside it, "Thank you." over its line, and the
+ * check's answer takes that line's place; closed before the answer came, the answer lands in the quiet line by the link.
  */
 const V4 = JSON.parse(readFileSync(resolve(process.cwd(), "apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const REF = "11111111-1111-4111-8111-111111111111";
@@ -23,6 +25,9 @@ let root: Root | undefined, host: HTMLDivElement | undefined;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); });
 const toggle = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>("[data-public-report]")!;
 const line = (): string => host!.querySelector("[data-public-flag-line]")!.textContent ?? "";
+/** What the open dialog says once the report is sent: its title and its line, read as one. */
+const sentBox = (): HTMLElement | null => host!.querySelector<HTMLElement>("[data-public-flag-sent]");
+const said = (): string => [...(sentBox()?.querySelectorAll("p") ?? [])].map((one) => one.textContent).join(" ");
 async function mount(signedIn: boolean, send = vi.fn(async () => ({ state: "NOT_FOUND" as const }))) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -66,7 +71,9 @@ describe("Report a problem on a public page", () => {
     const send = await mount(true, vi.fn(async () => ({ state })) as never);
     await fill("The first path", "It names a private person's home.");
     expect(send).toHaveBeenCalledWith(REF, { where: "The first path", claim: "It names a private person's home.", good_faith: true });
-    expect(line()).toBe(words);
+    expect(said()).toBe(words);
+    expect(sentBox()!.getAttribute("role")).toBe("status");
+    expect(line(), "said once, in the dialog").toBe("");
   });
   it("the good-faith box is required (DSA Art 16(2)(d)): left empty, a line under it asks for it, focus goes to it, and nothing is sent", async () => {
     const send = await mount(true);
@@ -87,17 +94,46 @@ describe("Report a problem on a public page", () => {
     expect(host!.querySelector("form")).toBeNull();
     expect(document.activeElement).toBe(toggle());
   });
-  it("Send closes the form at once with a thank-you by the link; the check's answer replaces it when it comes", async () => {
+  it("Send keeps the dialog open: the form gives way to the thank-you, focus is on it, and the check's answer takes its line's place", async () => {
     let answer: (value: { state: "WITH_A_PERSON" }) => void = () => undefined;
     const send = vi.fn(() => new Promise<{ state: "WITH_A_PERSON" }>((settle) => { answer = settle; }));
     await mount(true, send as never);
     await fill("The second path", "It names a private person's home.");
     expect(send).toHaveBeenCalledTimes(1);
-    expect(host!.querySelector("form")).toBeNull();
-    expect(line()).toBe(V4["v4.public.flag.thanks"]);
-    expect(document.activeElement).toBe(toggle());
+    const dialog = host!.querySelector(".pd-flag")!;
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.querySelector("form")).toBeNull();
+    // The design (PublicDebateReportSent): no orange mark once it is sent, the done mark and "Thank you." over its line.
+    expect(dialog.querySelector(".pd-flagH .tile")).toBeNull();
+    expect(sentBox()!.closest(".pd-flag")).toBe(dialog);
+    expect(sentBox()!.querySelector(".spot")).not.toBeNull();
+    expect(sentBox()!.querySelector(".h-sec")!.textContent).toBe(V4["v4.public.flag.sentTitle"]);
+    expect(said()).toBe(`${V4["v4.public.flag.sentTitle"]} ${V4["v4.public.flag.sentWait"]}`);
+    expect(document.activeElement, "focus is on the statement, inside the dialog").toBe(sentBox());
+    expect(line()).toBe("");
     await act(async () => { answer({ state: "WITH_A_PERSON" }); });
-    expect(line()).toBe(V4["v4.public.flag.WITH_A_PERSON"]);
+    expect(said()).toBe("Thank you. A person will read this.");
+    expect(said()).toBe(V4["v4.public.flag.WITH_A_PERSON"]);
+    expect(line()).toBe("");
+    // Closing gives focus back to the link; the next press opens a fresh form.
+    await act(async () => { host!.querySelector<HTMLButtonElement>(`.pd-flagH button[aria-label="${V4["v4.dig.close"]}"]`)!.click(); });
+    expect(host!.querySelector(".pd-flag")).toBeNull();
+    expect(document.activeElement).toBe(toggle());
+    await act(async () => { toggle().click(); });
+    expect(sentBox()).toBeNull();
+    expect(host!.querySelector<HTMLTextAreaElement>("textarea[name=claim]")!.value).toBe("");
+  });
+  it("closed before the check answers, the answer lands in the quiet line by the link", async () => {
+    let answer: (value: { state: "HIDDEN" }) => void = () => undefined;
+    const send = vi.fn(() => new Promise<{ state: "HIDDEN" }>((settle) => { answer = settle; }));
+    await mount(true, send as never);
+    await fill("The second path", "It names a private person's home.");
+    await act(async () => { host!.querySelector<HTMLButtonElement>(`.pd-flagH button[aria-label="${V4["v4.dig.close"]}"]`)!.click(); });
+    expect(document.activeElement).toBe(toggle());
+    expect(line()).toBe("");
+    await act(async () => { answer({ state: "HIDDEN" }); });
+    expect(line()).toBe(V4["v4.public.flag.HIDDEN"]);
+    expect(host!.querySelector(".pd-flag")).toBeNull();
   });
   it("spaces only, or a claim too short: a short line under that box asks for more, and nothing is sent", async () => {
     const send = await mount(true);
@@ -112,12 +148,14 @@ describe("Report a problem on a public page", () => {
     expect(host!.querySelector("textarea[name=claim]")!.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(host!.querySelector("textarea[name=claim]"));
   });
-  it("a failed send says so, with the address, and keeps the words for another try", async () => {
+  it("a failed send says so in the dialog, with the address, and keeps the words for another try", async () => {
     await mount(true, vi.fn(async () => { throw new Error("down"); }) as never);
     await fill("Here", "A long enough claim.");
-    expect(line()).toContain("support@dezbatere.ro");
-    await act(async () => { toggle().click(); });
+    const failed = host!.querySelector("[data-public-flag-failed]")!;
+    expect(failed.getAttribute("role")).toBe("alert");
+    expect(failed.textContent).toContain("support@dezbatere.ro");
     expect(host!.querySelector<HTMLTextAreaElement>("textarea[name=claim]")!.value).toBe("A long enough claim.");
+    expect(document.activeElement, "focus on Send, for another try").toBe(host!.querySelector("form button[type=submit]"));
   });
   it("on the page, the one session read of the page decides: the flag reads no session of its own (public-f13)", async () => {
     const own = vi.fn(async () => undefined);
@@ -161,9 +199,24 @@ describe("Report a problem: the reporter's line is true in each case (DSA Art 16
       state: await pressPublicFlag({ ownerRef: "33333333-3333-4333-8333-333333333333", publicationRef: publicRef, flagId: "44444444-4444-4444-8444-444444444444", ...body }, given) }));
     await mount(true, send as never);
     await fill("The question", "It names a private person in its words.");
-    expect(line()).toBe(words);
-    expect(line()).not.toMatch(/limit|report again/iu);
-    if (words === shared) expect(line()).not.toMatch(/a person will read this|didn't find/iu);
+    expect(said()).toBe(words);
+    expect(said()).not.toMatch(/limit|report again/iu);
+    if (words === shared) expect(said()).not.toMatch(/thank you|a person will read this|didn't find/iu);
+  });
+});
+
+describe("Report a problem: the sent dialog's two parts are the reviewed sentence, in every language", () => {
+  const root = resolve(process.cwd(), "apps/ui/messages");
+  const languages = readdirSync(root).filter((name) => statSync(resolve(root, name)).isDirectory());
+  it.each(languages)("%s", (language) => {
+    const words = JSON.parse(readFileSync(resolve(root, language, "v4.json"), "utf8")) as Record<string, string>;
+    for (const state of ["WITH_A_PERSON", "HIDDEN"] as const) {
+      const whole = words[`v4.public.flag.${state}`]!;
+      const title = words["v4.public.flag.sentTitle"]!, text = words[`v4.public.flag.${state}.text`]!;
+      expect(whole.startsWith(title), `${state}: starts with the title`).toBe(true);
+      expect(whole.slice(title.length).trim(), `${state}: the rest is its line`).toBe(text);
+    }
+    expect(words["v4.public.flag.sentWait"]!.length).toBeGreaterThan(0);
   });
 });
 
@@ -184,7 +237,9 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     await act(async () => { set(host!.querySelector<HTMLTextAreaElement>("textarea[name=claim]")!, "It names a private person's home."); goodFaith().click(); });
     await act(async () => { host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(send).toHaveBeenCalledWith(REF, { where: "Better service first", claim: "It names a private person's home.", good_faith: true });
-    // After sending, the next report on this path starts from the path's name again.
+    // After sending (the dialog says so, and is closed), the next report on this path starts from the path's name again.
+    expect(said()).toBe(V4["v4.public.flag.WITH_A_PERSON"]);
+    await act(async () => { toggle().click(); });
     await act(async () => { toggle().click(); });
     expect(host.querySelector<HTMLInputElement>("input[name=where]")!.value).toBe("Better service first");
   });

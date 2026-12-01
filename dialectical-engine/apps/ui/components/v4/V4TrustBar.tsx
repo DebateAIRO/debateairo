@@ -1,5 +1,5 @@
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { howSureKeys } from "@/lib/v4/mapLooks";
+import { answerSureKey, howSureKeys } from "@/lib/v4/mapLooks";
 import { TRUST_WORDS, type TrustCounts, type TrustWord } from "@/lib/v4/types";
 
 /*
@@ -42,12 +42,18 @@ export function V4TrustBar(props: Readonly<{
   showCounts?: boolean;
   /** Task 61: a chosen path's one trust word, said with the bar ("How sure: Sure"); absent or null: none. */
   word?: TrustWord | null;
+  /**
+   * The answer's own trust word (a path debate's main trust): when given, the bar's sentence is that word, not the count of the
+   * points, so the answer card never says "Mostly sure" over an answer that is still argued.
+   */
+  answerWord?: TrustWord | null;
 }>) {
   const { counts, catalog } = props;
   const unchecked = props.unchecked ?? 0;
   const size = props.size ?? "small";
   const total = TRUST_WORDS.reduce((sum, word) => sum + counts[word], 0);
-  const sentence = howSureSentence(counts, catalog, unchecked);
+  const answerWord = props.answerWord ?? null;
+  const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked) : t(catalog, answerSureKey(answerWord));
   const word = props.word ?? null;
   const said = t(catalog, "v4.bar.label", { counts: sentence });
   const label = word === null ? said : `${said} ${t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}`;

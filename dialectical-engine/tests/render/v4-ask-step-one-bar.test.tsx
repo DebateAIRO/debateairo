@@ -198,6 +198,21 @@ describe("on a phone: the same row in the page as on a computer (no pinned bar)"
     expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
   });
 
+  it("the share line says the typical figure when the room read carries one: of the month and today, Free's of the month alone", async () => {
+    const lines = (): string[] => [...host!.querySelectorAll("p")].map((line) => line.textContent ?? "");
+    ask.room = { ...ask.room, start_typical_share: { month_permille: 6, month_high_permille: 9, day_permille: 54, day_high_permille: 81 } };
+    await mount();
+    expect(lines()).toContain("Usually about 0.6% of this month (5.4% of today), rarely more than 0.9%.");
+    expect(lines()).not.toContain("This question uses about 9% of today.");
+    await act(async () => root?.unmount());
+    host?.remove();
+    ask.planIsFree = true;
+    ask.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "FREE", start_share_percent: 30,
+      start_typical_share: { month_permille: 120, month_high_permille: 168 } };
+    await mount();
+    expect(lines()).toContain("Usually about 12% of this month, rarely more than 17%.");
+  });
+
   it("after a declined consent, its line and 'Show it again' sit right under the row", async () => {
     ask.ensureConsent.mockImplementation(async () => false);
     await mount();

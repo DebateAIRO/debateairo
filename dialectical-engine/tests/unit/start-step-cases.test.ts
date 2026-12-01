@@ -184,7 +184,7 @@ describe("the shared cases", () => {
   });
 
   it("the lean Free line-up is GLM, DeepSeek, Qwen and Haiku", () => {
-    expect(LEAN_FREE_MODEL_IDS).toEqual(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"]);
+    expect(LEAN_FREE_MODEL_IDS).toEqual(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"]);
     expect(Object.isFrozen(LEAN_FREE_MODEL_IDS)).toBe(true);
   });
 });

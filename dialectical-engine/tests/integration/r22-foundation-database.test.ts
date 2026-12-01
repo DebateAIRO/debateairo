@@ -514,7 +514,7 @@ describe("0139: the deletion keeps the quote and the notes", () => {
     expect(await count("identity.web_passage_wipe")).toBe(0);
   });
 
-  it("a dig holds its passages until its own rewrite is written; a failed debate holds nothing", async () => {
+  it("a dig holds its passages until its own rewrite is written, and a rewrite that failed with an attempt left keeps them for it; a failed debate holds nothing", async () => {
     const ana = await account();
     const [root, dig, failed] = [await run(ana), await run(ana), await run(ana)];
     await database.pool.query("SELECT outcome FROM identity.join_investigation_nested($1,$2,$3,'{}'::text[],'quick')", [ana.ownerRef, root, dig]);
@@ -525,7 +525,8 @@ describe("0139: the deletion keeps the quote and the notes", () => {
     await runner.query("SELECT * FROM identity.take_path_rewrite_turn($1,$2,'pos-1')", [dig, root]);
     await new PostgresTreeUpdateRunnerRepository(runner).recordRewriteInLine(null, { rewriteId: randomUUID(), digRunId: dig, parentAnswerVersion: 1, basedOnRewriteId: null,
       outcome: "FAILED", failureCode: "FIXTURE_FAILED", fateBefore: "HELD_UP", fateAfter: null, verdict: null, writerLineage: null, checkerLineage: null, rounds: 0, artifactRefs: [], content: null, settingsVersion: 4 });
-    expect((await repo.wipe(dig, "NOTHING_RUNS")).outcome).toBe("WIPED");
+    // 0197: a private dig's rewrite that failed within 14 days, with an attempt left, keeps the passages its later try reads.
+    expect((await repo.wipe(dig, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
     await work(failed, "FAILED");
     expect((await repo.wipe(failed, "NOTHING_RUNS")).outcome).toBe("WIPED");
   });

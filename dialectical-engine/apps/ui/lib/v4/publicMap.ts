@@ -1,9 +1,9 @@
-import type { PublicDebate } from "@debateai/contract";
+import { cutQuoteAtWordEdge, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { restarMap } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
-import { countTrust, pointsOfNodes } from "./trust.js";
+import { countTrust, emptyCounts, pointsOfNodes, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 
 /*
@@ -23,7 +23,7 @@ import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 /**
  * The public snapshot carries no web part, so whether its debate ran on Free cannot be read here. "Sure" rests on the
  * server's own checked flag (`looked_up_checked`), which a Free debate never has (Free never searches), so the rule
- * gives a Free debate no "Sure" either way.
+ * gives a Free debate no "Sure" either way. The contract's public rule (publicTrustCounts) counts every public debate so too.
  */
 const PUBLIC_RAN_ON_FREE = false;
 
@@ -81,7 +81,8 @@ export type PublicMap = Readonly<{
 export function publicMapOf(debate: PublicDebate): PublicMap {
   const story = debate.story_short;
   const pageViews = publicPathViews(debate);
-  const fell = new Set(pageViews.filter((view) => view.fate === "FELL").map((view) => view.ref));
+  // The positions whose path fell, as the contract's public rule reads them (the public list's row counts its mix with the same set).
+  const fell = publicFellPositions(debate);
   const byId = debate.answer.tree_included === true
     ? pointsOfNodes(debate.answer.nodes ?? [], { free: PUBLIC_RAN_ON_FREE, fell })
     : new Map<string, V4Point>();
@@ -97,6 +98,12 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const points = pathPoints(storyPath.node_refs, byId);
     const { counts, unchecked } = countTrust(points);
     const fate = view?.fate ?? storyPath.fate;
+    // Once a contribution rewrote the path, its line is the new one while the snapshot's word (the branch's, or the position point's) still
+    // speaks of the old line. A contribution carries only its fate, and only "fell" has a trust word of its own, so the card then shows
+    // "Didn't hold" or no word, never the word from before.
+    const rewritten = (view?.additions.length ?? 0) > 0;
+    const snapshotTrust = rewritten ? null
+      : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null;
     return {
       id,
       fate,
@@ -108,8 +115,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       positionRef: storyPath.position_ref,
       // r2-20 A: a path's one word is its position's, or on a path debate its path's own (Task 63, no published tree needed); a path that fell
       // (also after a contribution) did not hold.
-      trust: fate === "FELL" ? "DIDNT_HOLD"
-        : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null
+      trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust
     };
   });
   const allPoints = [...byId.values()];
@@ -120,7 +126,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const { counts: allCounts, unchecked: allUnchecked } = countTrust(allPoints);
     paths.push({ id: "all", fate: null, line: first, points: allPoints, counts: allCounts, unchecked: allUnchecked, open: stillArguedUnder(allPoints, "all") });
   }
-  const { counts, unchecked } = countTrust(allPoints);
+  // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).
+  const served = publicTrustCounts(debate);
+  const { counts, unchecked } = served === null ? { counts: emptyCounts(), unchecked: 0 } : publicCountsOf(served);
   const turn = turningPointOf(debate);
   // The own map's DATA-6: a still-argued point no path cites still counts as open, under the question itself.
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
@@ -150,10 +158,25 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     webNote: null,
     digLevel: null,
     changedSince: null,
-    dig: null
+    dig: null,
+    // A path debate's own trust word for its answer (the weakest-path rule), as the owner's map reads it; null on any other debate.
+    mainTrust: debate.branches?.main_trust ?? null
   };
   // The questions under the question itself cannot be dug from a public page: they are left out of the star's choice.
   return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views };
+}
+
+/** How long a pointer to a point may be, in characters, cut mark included. */
+export const POINT_POINTER_MAX_CHARS = 160;
+
+/**
+ * A short pointer to a point whose whole text the page already shows elsewhere: its first sentence, cut at a word edge when that
+ * sentence is still long. "Where to dig from here" lists a still-argued point this way, since "What we found" holds it whole.
+ */
+export function pointPointer(text: string): string {
+  const clean = text.replace(/\s+/gu, " ").trim();
+  const first = /^.+?[.!?…。！？](?=\s|$)/u.exec(clean)?.[0] ?? clean;
+  return cutQuoteAtWordEdge(first, POINT_POINTER_MAX_CHARS);
 }
 
 /** True when the published tree gave this page any checked point: only then is there a bar and a trust word to show. */
@@ -176,4 +199,26 @@ export function publicSidesOf(debate: PublicDebate, catalog: MessageCatalog): Re
     return argument === null || text.length === 0 ? null : { line: text, nodeId: argument.nodeId };
   };
   return { forSide: side(presentation.strongestPro), againstSide: side(presentation.strongestCon) };
+}
+
+/**
+ * What a path's "How sure" says on the public page, by one rule wherever it shows (the closed card, the opened card):
+ *  - "word": the path's own trust word (its branch's or its position's, or "Didn't hold" for a path that fell); the count over its
+ *    points never speaks for it then, since a majority of agreed points can read "Mostly sure" over a path that is still argued;
+ *  - "fate": a path a contribution rewrote has no word that speaks of its new line, and its points are the old line's: what the
+ *    dig came to, in the story's fate words ("Partly held"), and no bar sentence;
+ *  - "counts": a path with neither, whose published points are checked: the sentence over its points, as before;
+ *  - null: nothing to say.
+ */
+export type PathSure =
+  | Readonly<{ kind: "word"; word: NonNullable<V4Path["trust"]> }>
+  | Readonly<{ kind: "fate"; fate: StoryFate }>
+  | Readonly<{ kind: "counts" }>
+  | null;
+
+export function pathSureOf(path: V4Path, view: PublicPathView | undefined): PathSure {
+  const word = path.trust ?? null;
+  if (word !== null) return { kind: "word", word };
+  if (view !== undefined && view.additions.length > 0) return { kind: "fate", fate: view.fate };
+  return path.points.some((point) => point.trust !== null) ? { kind: "counts" } : null;
 }

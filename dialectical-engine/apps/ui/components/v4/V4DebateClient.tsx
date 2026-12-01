@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
   canDigFromLevel,
   type Answer,
@@ -12,6 +12,7 @@ import {
   type RunProjection
 } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
+import { startThreads } from "@/components/ui/threads.mjs";
 import { TAB_PREFIX_ATTRIBUTE } from "@/components/DocumentTitle";
 import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
 import { RoomNotice } from "@/components/billing/RoomNotice";
@@ -44,6 +45,7 @@ import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { V4AnswerCard, type V4ReportAnswer } from "@/components/v4/V4AnswerCard";
+import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
 import { useMapView } from "@/components/v4/useMapView";
@@ -82,8 +84,9 @@ import {
 import { researchedWaiting } from "@/lib/v4/web";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
-import { borrowLines, digShareLine, limitLine, limitLineWhileReportWaits, type MoneyLine } from "@/lib/v4/money";
-import { digButtonLabel, type V4DigQuota } from "@/lib/v4/digQuota";
+import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, type MoneyLine } from "@/lib/v4/money";
+import { quotaByPaths, withPlaceWords, type V4DigQuota } from "@/lib/v4/digQuota";
+import { usePointAngles, type V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { useBorrowed } from "@/lib/v4/useBorrowed";
 import { useDigQuota } from "@/lib/v4/useDigQuota";
 import { useQuotaMoments } from "@/lib/v4/useQuotaMoments";
@@ -92,11 +95,13 @@ import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { stateWordText, waitStateOfRun } from "@/lib/v4/stateWords";
 import {
   addPick,
+  digPathsOfTarget,
   digSuggestionsWithMore,
   draftTarget,
   editPick,
   EMPTY_DRAFT,
   isEdited,
+  isPointDigTarget,
   mainQuestionTarget,
   morePick,
   openPick,
@@ -125,6 +130,7 @@ import { useV4Ask } from "@/lib/v4/useV4Ask";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
+import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
@@ -162,6 +168,8 @@ const STORY_READ_FAILURE_LIMIT = 4;
 const DIG_POLL_MS = 15_000;
 /** W4-6: while a path is being rewritten (or a finished rewrite is not on the map yet), the answer is read this often. */
 const REWRITE_POLL_MS = 15_000;
+/** A dig on a public debate whose result is delayed on our side: read again every minute until it is there. */
+const DELAYED_CONTRIBUTION_POLL_MS = 60_000;
 /** W4-4: how often the answer is read while an added page is being read (the runner's sweep looks every 15 s). */
 const RESEARCHED_POLL_MS = 5_000;
 /** TIME-8/FIT-3: a dig read as done before its story was written is asked again, at most this many times. */
@@ -323,7 +331,8 @@ function linkKeyOf(links: readonly DigLink[]): string {
  * root or a dig). W3-4: an open question that already has a dig, and a path that has one (or any path of a dig's own
  * map), offer "Dig here too"; at the deepest level nothing is offered.
  */
-function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, choice: V4DigChoice): PhoneTarget | null {
+function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, choice: V4DigChoice,
+  pointAngles: V4PointAngleChoice): PhoneTarget | null {
   if (!choice.canDig) return null;
   const picks = draftTarget(choice.draft, map.paths);
   if (picks !== null) return { target: picks, again: false };
@@ -333,7 +342,8 @@ function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, 
   }
   if (selection.startsWith("open:")) {
     const question = uniqueOpenQuestions(map).find((candidate) => `open:${candidate.id}` === selection);
-    return question === undefined ? null : { target: { kind: "open", questions: [question] }, again: digFor(question, digs) !== null };
+    // A point digs with the angles ticked in its panel (none: the point alone).
+    return question === undefined ? null : { target: pointAngles.of(question).target, again: digFor(question, digs) !== null };
   }
   return null;
 }
@@ -582,6 +592,28 @@ function V4Debate({
       window.clearTimeout(timer);
     };
   }, [servedRunId, carryShown]);
+
+  // A finished debate or dig tells its owner what share of their month it took (the run read's `quota_share_basis_points`,
+  // carried for the owner alone). Asked once the answer is served, and again while the run is still settling its last charges.
+  const [runShare, setRunShare] = useState<Readonly<{ runId: string; basisPoints: number | null }> | null>(null);
+  useEffect(() => {
+    if (servedRunId === null) return;
+    let active = true;
+    let timer: number | undefined;
+    let reads = 0;
+    const read = async (): Promise<void> => {
+      reads += 1;
+      const share = await readRunShare(servedRunId);
+      if (!active) return;
+      setRunShare({ runId: servedRunId, basisPoints: share.basisPoints });
+      if (!share.final && reads < RUN_SHARE_READS_MAX) timer = window.setTimeout(() => void read(), RUN_SHARE_RETRY_MS);
+    };
+    void read();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [servedRunId]);
 
   // ── Task 62 (map-f4): a path that fills in between two run reads is said once, politely, per path per visit ──────────
   // (the main answer's arrival is its own ready moment, not this line).
@@ -834,11 +866,11 @@ function V4Debate({
   // V4 start step, Task 79b (owner answer Q19 of 4 Nov, "a dig's share follows a combine"; journey-f8): on a path debate a dig of
   // picks looks into one path per pick (the server's rule for a dig that sends no paths; Task 79: the dig plan's paths), so the
   // picks' share is the room read's own for that many paths (`digShareLine(room, paths)`): a change of the count moves it at once,
-  // without another read, and its grey change shows for SHARE_DELTA_SHOW_MS (V4ShareChange). A whole path, one open question and a
-  // wait for a reset keep their own words; an R22 debate's dig, or a read with no share per path count, keeps today's single share.
+  // without another read, and its grey change shows for SHARE_DELTA_SHOW_MS (V4ShareChange). A wait for a reset keeps its own words;
+  // an R22 debate's dig, or a read with no share per path count, keeps today's single share.
   // Independent review (Task 79b): an open question picked stays a place in the dig's question, never a path (spec 2026-11-03 §4.4;
   // the ask sends it in `places`, not in `picks`, so the server makes no path of it), so it is not counted; a dig of open questions
-  // alone sends no picks and is today's dig, with today's single share.
+  // alone, or of a whole path, sends no picks and argues one path, so its share is the one-path entry.
   // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (components/v4/V4DigPaths.tsx
   // useDigPaths: the picks that are not open questions, as the person combined and split them), which travels with the draft.
   // Coordinator ruling (7 Nov, the wave-16 review of Task 79): where the start step runs, the server argues EVERY dig of picks as paths,
@@ -849,22 +881,18 @@ function V4Debate({
     freePlan: ask.planTier === "free", planTier: ask.planTier, readingLevel, draft, draftRef, commitDraft, holding: picksUndo.offered
   });
   const digPaths = digPathPlan.pathCount;
+  // A dig's quote follows the paths it argues, on every button (quotaByPaths): the draft's picks as the dig plan shaped them,
+  // a point's ticked angles one path each, and a dig that names no pick one path (the server's rule for such a dig).
+  const draftPickKeys = useMemo(() => draft.picks.map((pick) => pick.key).join("\n"), [draft.picks]);
   const digQuota = useMemo((): Readonly<{ quota: V4DigQuota; room: typeof digRoomRead }> => {
-    const line = digPaths === undefined || digRoomRead?.dig_share_by_paths === undefined ? null : digShareLine(digRoomRead, digPaths);
-    const percent = typeof line?.values.percent === "number" ? line.values.percent : null;
-    if (percent === null) return { quota: readQuota, room: digRoomRead };
-    const share = (target: DigTarget): number | null => (target.kind === "picks" && readQuota.share(target) !== null ? percent : readQuota.share(target));
-    return {
-      room: digRoomRead,
-      quota: Object.freeze({
-        ...readQuota,
-        share,
-        label: (target: DigTarget, tray?: boolean) => (target.kind === "picks" && readQuota.share(target) !== null
-          ? digButtonLabel({ target, share: percent, wait: null, catalog, locale, tray: tray === true })
-          : readQuota.label(target, tray))
-      })
-    };
-  }, [readQuota, digRoomRead, digPaths, catalog, locale]);
+    const isDraft = (target: DigTarget): boolean => target.kind === "picks" && target.picks.map((pick) => pick.key).join("\n") === draftPickKeys;
+    const pathsOf = (target: DigTarget): number => (digPaths !== undefined && isDraft(target) ? digPaths : digPathsOfTarget(target));
+    const byPaths = quotaByPaths({ quota: readQuota, room: digRoomRead, pathsOf, catalog, locale });
+    // A point's button with its angles ticked keeps "Dig here" (the draft's own picks keep their words).
+    return { room: digRoomRead, quota: withPlaceWords(byPaths, (target) => !isDraft(target) && isPointDigTarget(target), catalog, locale) };
+  }, [readQuota, digRoomRead, digPaths, draftPickKeys, catalog, locale]);
+  // A point's angles, ticked on the page, so the panel's dig button and the phone's pinned bar dig the same thing.
+  const pointAngles = usePointAngles({ map, planTier: ask.planTier, canDig });
   const digQuotaRef = useRef(digQuota);
   useEffect(() => {
     digQuotaRef.current = digQuota;
@@ -926,6 +954,10 @@ function V4Debate({
   // wait-f22 / map-f9: the answer arriving, a dig starting and a dig finishing are quota moments: the figures read again.
   const digsSettled = indexSettled && recordsSettled && links.every((link) => isSettled(statuses.get(link.childRunId)));
   useQuotaMoments({ running: load?.kind === "RUN" && served === null, served: served !== null, digs, settled: digsSettled });
+  // A dig of this map changing state (started, finished, failed), or the digs below it starting or stopping work: this map's
+  // calls and totals are read again (lib/v4/runCalls.ts), so the totals line and each path's count follow without a reload.
+  const callsSettledKey = `${digs.map((dig) => `${dig.link.childRunId}:${dig.state}`).join(",")}|${String(below.below.length)}:${below.busy ? "moving" : "still"}`;
+  useRunCallsFollow(servedRunId, callsSettledKey);
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);
@@ -1083,7 +1115,10 @@ function V4Debate({
   }, [servedRunId, researchedPending]);
 
   // ── A dig on a public debate (decision 13): the answer read again while the AI check on it runs, until it says how the check went ────
-  const contributionChecking = served?.answer.contribution?.state === "CHECKING";
+  // A delayed one (a failure on our side, tried again by the runner) is read again too, less often, until its result is there.
+  const contributionState = served?.answer.contribution?.state;
+  const contributionChecking = contributionState === "CHECKING" || contributionState === "DELAYED";
+  const contributionPollMs = contributionState === "DELAYED" ? DELAYED_CONTRIBUTION_POLL_MS : REWRITE_POLL_MS;
   useEffect(() => {
     if (servedRunId === null || !contributionChecking) return;
     let active = true;
@@ -1092,14 +1127,14 @@ function V4Debate({
       const next = await loadAnswer(servedRunId);
       if (!active) return;
       if (next !== null) setFreshAnswer(next);
-      timer = window.setTimeout(() => void read(), REWRITE_POLL_MS);
+      timer = window.setTimeout(() => void read(), contributionPollMs);
     };
-    timer = window.setTimeout(() => void read(), REWRITE_POLL_MS);
+    timer = window.setTimeout(() => void read(), contributionPollMs);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [servedRunId, contributionChecking]);
+  }, [servedRunId, contributionChecking, contributionPollMs]);
 
   // ── Where a dig sits (W4-6): the debates above it, read once, up to the main question ────────────────────────────
   const servedDig = served?.answer.dig ?? null;
@@ -1193,6 +1228,8 @@ function V4Debate({
   const [focusRequest, setFocusRequest] = useState(0);
   const [scrollRequest, setScrollRequest] = useState(0);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  // 12-map.js MapRunning: the stage the running map's threads fill (RunThreads).
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const panelColRef = useRef<HTMLElement | null>(null);
   // Task 62 (map-f4, "Kept where you were"): the selection lives above both maps and survives the switch from the run map to
   // the served one (the same `path:b<n>` ids). A part that left the map opens the part right above it (the path of the last
@@ -1529,9 +1566,9 @@ function V4Debate({
   });
 
   // ── The map as shown (V4 screen review, 3 Nov): components/v4/useMapView.ts ─────────────────────────────────────
-  // The star moved off what is dug (map-f5), the cards that turn over (dig-d4 B), the answer card's fold (map-d1), the
-  // phone's sideways swipe (map-d3 B) and the report moment (dig-f29).
-  const { shownMap, reveal, shortWindow, answerUnfolded, setAnswerUnfolded, position, swipe, moment: viewMoment } = useMapView({
+  // The star moved off what is dug (map-f5), the cards that turn over (dig-d4 B), the phone's sideways swipe (map-d3 B) and
+  // the report moment (dig-f29).
+  const { shownMap, reveal, position, swipe, moment: viewMoment } = useMapView({
     map, digs, changed, shownSelection, select
   });
   // report-d2: while the report waits, is written or stands, no "good time to write your report" moment.
@@ -1716,19 +1753,44 @@ function V4Debate({
     // the four steps, the question it is about, then the statement card. A page that cannot be shown is centred.
     const status = load === null || load.kind !== "RUN";
     const outline = status && loadProblem !== "NOT_FOUND" && loadProblem !== "UNREACHABLE";
+    // 12-map.js MapRunning, before any path exists: a run that waits or runs (not paused, not failed) is the design's map
+    // before the answer, in its own column: the four steps and the question as the page's title, then the map's first column
+    // under "Your question", which holds the waiting card. A paused run keeps MapPaused's narrow page.
+    const firstRun = load !== null && load.kind === "RUN" && load.run.state !== "FAILED" ? load.run : null;
+    const runningFirst = firstRun !== null && pauseOfRun(firstRun) === null;
+    const runRootAlone = load === null || load.kind !== "RUN" ? null : (
+      // Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place.
+      <V4RunRoot
+        map={null}
+        run={load.run}
+        startedAt={startedAt}
+        reconnecting={loadProblem === "UNREACHABLE"}
+        carryOn={null}
+        free={planTier === "free"}
+        layout={layout === "phone" ? "phone" : layout === "mid" ? "mid" : "desktop"}
+        selected="root"
+        onSelect={select}
+        catalog={catalog}
+        locale={locale}
+        pauseFocusAfter={firstCardHeading}
+      />
+    );
     return (
-      <div className="mp-stage m4DebPage" {...tabPrefix}>
+      <div ref={stageRef} className="mp-stage m4DebPage" {...tabPrefix}>
+        {/* 12-map.js MapRunning: a debate with no paths yet draws the same threads behind its waiting card while the AIs work. */}
+        {load?.kind === "RUN" && runIsRunning(load.run) ? <RunThreads stage={stageRef} /> : null}
         {ready.announcer}
         {heldHeader}
         {/* UI-4: the layout already holds the page's one <main>. */}
         <div
-          className={outline ? "mp-main m4DebCentre" : status ? "mp-one mp-mid m4DebCentre" : "mp-one m4DebCentre"}
+          className={outline || runningFirst ? "mp-main m4DebCentre" : status ? "mp-one mp-mid m4DebCentre" : "mp-one m4DebCentre"}
           id="page-content"
           tabIndex={-1}
           aria-busy={outline ? "true" : undefined}
         >
-          {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four. */}
-          {load?.kind === "RUN" && load.run.state !== "FAILED" ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
+          {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four (a running one draws them in
+              its head, below). */}
+          {firstRun !== null && !runningFirst ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}
@@ -1755,28 +1817,31 @@ function V4Debate({
               catalog={catalog}
               homeCatalog={homeCatalog}
             />
+          ) : runningFirst ? (
+            // 12-map.js MapRunning (runningBody): the head (the steps and the question, quiet under the threads), then the map
+            // with its first column's head and the waiting card in that column. No path column until a path exists.
+            <div className="mp-runFirst m4DebStatus m4DebProgress m4DebFirstCard">
+              <header className="stack g16" data-quiet="1">
+                <V4Steps current="map" shape="line" catalog={catalog} />
+                {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
+                <h1 className="q big mp-runQ m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+              </header>
+              <section className="mp-map mp-run" aria-label={t(catalog, "v4.debate.mapRegion")}>
+                <div className="mp-heads" aria-hidden="true"><span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span></div>
+                <div className="mp-tree">
+                  <div className="mp-qcol">{runRootAlone}</div>
+                </div>
+              </section>
+            </div>
           ) : (
+            // 12-map.js MapPaused: the question under its small label, then the one pause block.
             <section className="stack g24 m4DebStatus m4DebProgress m4DebFirstCard">
               <div className="stack g8">
                 <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
                 <h1 className="q big m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
               </div>
-              {/* Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place. */}
-              <V4RunRoot
-                map={null}
-                run={load.run}
-                startedAt={startedAt}
-                reconnecting={loadProblem === "UNREACHABLE"}
-                carryOn={null}
-                free={planTier === "free"}
-                layout={layout === "phone" ? "phone" : layout === "mid" ? "mid" : "desktop"}
-                selected="root"
-                onSelect={select}
-                catalog={catalog}
-                locale={locale}
-                pauseFocusAfter={firstCardHeading}
-              />
+              {runRootAlone}
             </section>
           )}
         </div>
@@ -1816,7 +1881,7 @@ function V4Debate({
     && (room.room === "CLOSE" || room.room === "FULL" || room.room === "ALREADY_WAITING")
     ? <RoomNotice room={room} catalog={{ ...newDebateCatalog, ...billingCatalog }} locale={locale} />
     : null;
-  const phoneTarget = layout === "phone" && choice !== undefined ? targetOf(view, digs, shownSelection, choice) : null;
+  const phoneTarget = layout === "phone" && choice !== undefined ? targetOf(view, digs, shownSelection, choice, pointAngles) : null;
   // dig-f17 / dig-f29 (the map track): the slim report line follows the page's report moment, the corrected rule.
   const goodTime = moment === "GOOD";
   // journey-d3: the pinned bar's one job. A place whose dig waits has its Undo in the note above the bar instead.
@@ -1909,10 +1974,13 @@ function V4Debate({
       pauseFocusAfter={firstCardHeading}
     />
   ) : null;
-  // map-d1: the answer card folds into its line when another question is open or the window is short. On a phone its
-  // line goes back to "Your question"; elsewhere it unfolds in place.
+  // The design (12-map.js Map, MapDigRunning, MapPhone) keeps the whole answer card above the map, whatever is open beside
+  // it and whatever the window's height. Only a phone away from "Your question", a screen the design does not draw, keeps it
+  // as one line, which goes back to "Your question".
+  const shareLine = runShare !== null && runShare.runId === servedRunId
+    ? runShareLine(runShare.basisPoints, view.dig !== null && view.dig !== undefined, locale) : null;
   const rootShown = shownSelection === "root";
-  const answerFolded = !answerUnfolded && (!rootShown || shortWindow);
+  const answerFolded = layout === "phone" && !rootShown;
   const answerCard = (
     <V4AnswerCard
       map={view}
@@ -1923,13 +1991,15 @@ function V4Debate({
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
       folded={answerFolded}
-      onUnfold={() => (layout === "phone" && !rootShown ? select("root", false) : setAnswerUnfolded(true))}
-      {...(answerUnfolded ? { onFold: () => setAnswerUnfolded(false) } : {})}
+      onUnfold={() => select("root", false)}
       catalog={catalog}
       locale={locale}
     >
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
+      {shareLine === null ? null : <p className="sm mut">{t(catalog, shareLine.key, shareLine.values)}</p>}
+      {/* What went into the answer, its digs counted in, once it stands (the count still grows while it runs). */}
+      <V4RunTotals runId={servedRunId} ready={!runPhase && view.phase !== "RUN"} catalog={catalog} locale={locale} />
     </V4AnswerCard>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
@@ -2020,7 +2090,9 @@ function V4Debate({
   // what the marks mean) with the opened item beside it.
   const headerExtras = header;
   return (
-    <div className={pageClass} {...tabPrefix}>
+    <div ref={stageRef} className={pageClass} {...tabPrefix}>
+      {/* 12-map.js MapRunning: while the AIs look into it, the threads run behind the page and meet at the waiting card. */}
+      {runPhase ? <RunThreads stage={stageRef} /> : null}
       {/* The tab title follows this heading (DocumentTitle): the person's own words, not the added lines. R2TIME-9: it
           sits outside the inert wrapper, so the title stays while the phone map is open. wait-f4: the state word above
           (data-tab-prefix) and the one live region sit outside it too. */}
@@ -2052,9 +2124,10 @@ function V4Debate({
               catalog={catalog}
             />
             {/* map-f9: the question on one line and what this question has used. While the AIs look into it, the question is
-                the page's large title (12-map.js MapRunning). */}
+                the page's large title (12-map.js MapRunning), as it was sent, its answers' sentences in it (r2-8, answer Q17:
+                the words the map's first card held before the design took that card away). */}
             {runPhase
-              ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{ownWords(view.question)}</p>
+              ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{firstCardQuestion(view)}</p>
               // map-f9: on a phone, away from the question's own screen, the pinned bar says the share instead (said once).
               : <V4TopLine question={ownWords(view.question)} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
           </div>
@@ -2162,7 +2235,10 @@ function V4Debate({
                 {/* map-f10: past the map in one step, to the answer of the question open in the panel. */}
                 {/* Task 62: during the wait, with the question open, there is no panel to skip to. */}
                 {panelShown ? <V4SkipToAnswer onSkip={() => headingRef.current?.focus()} catalog={catalog} /> : null}
-                {layout === "mid" ? <V4Outline {...mapPieces} /> : <V4MapTree {...mapPieces} fold={layout === "laptop"} />}
+                {/* 12-map.js MapRunning: while the AIs look into it the question is the page's title, so the tree draws no
+                    question card, only the waiting card in its first column. */}
+                {layout === "mid" ? <V4Outline {...mapPieces} />
+                  : <V4MapTree {...mapPieces} fold={layout === "laptop"} {...(runPhase ? { questionCard: false } : {})} />}
               </section>
             ) : null}
             {panelShown ? (
@@ -2202,6 +2278,7 @@ function V4Debate({
                 roomNotice={roomNotice}
                 money={money}
                 digQuota={shownQuota}
+                pointAngles={pointAngles}
                 digPathLine={trail?.steps.at(-1)?.line ?? null}
                 reportAnswer={reportAnswer}
                 answerOnTop
@@ -2286,6 +2363,28 @@ function V4Debate({
  * read answers, the map the ask page showed: the question as it was sent and each path being looked into (b1..bn, so the run
  * map's cards come where these were), with one quiet "Starting…" under the question; nothing pulses, picks or opens a panel.
  */
+/**
+ * 12-map.js MapRunning (`.mp-stage.flowHost`, data-flow .3): the threads behind the map while the AIs look into it, meeting at
+ * the waiting card (the design's data-flow-focus), dimmed behind the head. A canvas laid under the page's column, not a wrapper,
+ * so nothing of the page is remounted when the answer comes and the threads go (the stage keeps no overflow clip either).
+ */
+function RunThreads({ stage }: Readonly<{ stage: RefObject<HTMLDivElement | null> }>) {
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const host = stage.current, cvs = canvas.current;
+    if (host === null || cvs === null || typeof cvs.getContext !== "function" || cvs.getContext("2d") === null) return undefined;
+    const focus = host.querySelector(".mp-wait") ?? host.querySelector(".m4MapRoot") ?? host;
+    let threads: ReturnType<typeof startThreads> | null = null;
+    try {
+      threads = startThreads({ host, cvs, focus, lands: [], tall: false, dens: 0.3, quiet: [[".mp-head", 22, 0.66], [".m4DebFirstCard > .stack", 22, 0.66]] });
+    } catch {
+      threads = null; // a browser without what the threads need shows the page without them
+    }
+    return () => threads?.destroy();
+  }, [stage]);
+  return <canvas ref={canvas} className="flow mp-runFlow" aria-hidden="true" />;
+}
+
 function HandOffMap({ handOff, catalog, locale }: Readonly<{ handOff: StartHandOff; catalog: MessageCatalog; locale: string }>) {
   const map = useMemo(() => buildV4PendingMap({ questionLine: handOff.questionLine, paths: handOff.paths }), [handOff]);
   return (
@@ -2322,7 +2421,10 @@ function HandOffPage(props: Readonly<{ handOff: StartHandOff; catalog: MessageCa
  * focus, it goes to the question it was under (the first card's heading, or the map's question card), found on the page.
  */
 function firstCardHeading(): HTMLElement | null {
-  const heading = document.querySelector<HTMLElement>(".m4DebFirstCard .m4DebStatusQuestion, .m4DebMapCol .m4MapRoot, .m4Panel-root .m4PanelH2");
+  // 12-map.js MapRunning: while the debate runs the map has no question card, so the map's one tab stop (the card last
+  // pressed, else the first path) takes the place.
+  const heading = document.querySelector<HTMLElement>(".m4DebFirstCard .m4DebStatusQuestion, .m4DebMapCol .m4MapRoot, .m4Panel-root .m4PanelH2")
+    ?? document.querySelector<HTMLElement>(".m4DebMapCol [data-rove][tabindex='0']");
   if (heading !== null && heading.tagName !== "BUTTON" && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
   return heading;
 }

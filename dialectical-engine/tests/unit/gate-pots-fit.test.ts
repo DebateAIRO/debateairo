@@ -185,7 +185,7 @@ describe("one debate against each gate's pot", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 const FREE_ROSTER = Object.freeze([GLM, DEEPSEEK]);
 const PREMIUM_ROSTER = Object.freeze([GLM, DEEPSEEK, HAIKU]);

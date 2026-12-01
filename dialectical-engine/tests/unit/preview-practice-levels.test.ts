@@ -5,7 +5,7 @@ import { parsePracticeLevels, practiceInterleavedRuns, practiceLevelConfig } fro
 import { parsePreviewProviderTestConfig } from "@debateai/providers";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const QWEN = "Qwen/Qwen3.8-Flash";
 
 describe("practice --levels (spec 2026-10-12 §4.8)", () => {

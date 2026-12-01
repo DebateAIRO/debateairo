@@ -19,6 +19,8 @@ export const DEEPSEEK_CHECKER_CHOICE=Object.freeze({checker:'deepseek',deepseekE
  * Like the checker choice, only plan and publish may carry it; the publisher checks it again.
  */
 export const ROLE_ROTATION_OFF='off';
+/** Grouped panel scoring: the two modes a plan may name for the panelScoringPolicy row (none: the base's row kept, or none). */
+export const PANEL_SCORING_CHOICES=Object.freeze(['PER_PATH','PER_ARGUMENT']);
 /**
  * The operator's optional parallel-calls policy (publish-register-v2.ts buildPreviewSourceRowsV2's fifth argument,
  * spec 2026-10-12 §3.1): exactly perDebate 1..64, perModelPerDebate 1..16 and perModelPerRunner, an object of
@@ -151,7 +153,8 @@ export function validateNativePlan(plan) {
  const engined=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'engineVersion');
  const lineUp=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'lineUp');
  const seated=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'answerSeats');
- exactKeys(plan,[...NATIVE_PLAN_KEYS,...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[])]);
+ const scored=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'panelScoring');
+ exactKeys(plan,[...NATIVE_PLAN_KEYS,...(scored?['panelScoring']:[]),...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[])]);
  if(plan.schema!=='preview-auth-dev-native-plan-v1'||!['apply-and-plan','plan','publish','verify'].includes(plan.operation)
   ||!/^\/opt\/debateai-v3-preview\/releases\/auth-dev-candidate-[a-z0-9-]+$/.test(plan.sourceRoot))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  if(chosen){
@@ -188,8 +191,10 @@ export function validateNativePlan(plan) {
   validateAnswerSeatsChoice(plan.answerSeats);
   if(!['plan','publish'].includes(plan.operation)||chosen)refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  }
- // Unlike the choices above, every operation may carry it: once a hosted version is the base, verify and
- // apply-and-plan compose with kit v3 too (kit v2 refuses a base with billing on).
+ // Grouped panel scoring: the mode word the plan's operator named (the row's own builder checks it again).
+ if(scored&&(!PANEL_SCORING_CHOICES.includes(plan.panelScoring)||!['plan','publish'].includes(plan.operation)))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
+ // Unlike the choices above, every operation may carry it: the release tool carries it from --from, so a release's
+ // plans all load kit v3 once a hosted version is the base (only plan and publish compose with it).
  if(hosted)validateHostedBillingChoice(plan.hostedBilling);
  return plan;
 }
@@ -268,23 +273,34 @@ export async function runNativeOperator(argv=process.argv.slice(2)) {
  const migration=await lineage.loadMigrationPlan();
  // NV-54: tsx chose its Map cache when loadTsxApi evaluated it; the peer actor check admits only PATH/LANG/LC_ALL/TZ.
  restoreCacheSwitch();
- return withActiveNativePool({publicPeerModule:'/opt/debateai-v3-preview/operator/recovery106-v1/native-common106.mjs',auth106Names:migration.manifest.cohorts.auth106,peerArguments},async pool=>{
+ return withActiveNativePool({publicPeerModule:'/opt/debateai-v3-preview/operator/recovery106-v1/native-common106.mjs',auth106Names:migration.manifest.cohorts.auth106,peerArguments},
+  pool=>runNativeOperation(pool,{plan,source,hosted,databaseAhead,modules:{db,register,publisher,verify}}));
+}
+/**
+ * The operator's work on the open native pool: one checked plan, with this release's own modules (`db`, `register`, the
+ * publish kit the plan selects as `publisher`, `verify`). runNativeOperator hands it the pool only after every source
+ * and plan check; tests run it on a real database with the same modules.
+ */
+export async function runNativeOperation(pool,{plan,source,hosted,databaseAhead,modules:{db,register,publisher,verify}}) {
   if(plan.operation==='apply-and-plan')await db.migrate(pool);
   const base=await publisher.readSealedSnapshot(pool,plan.selectedBaseRegisterVersion);
   if(base.snapshotSha256!==plan.selectedBaseSnapshotSha256)refuse('PREVIEW_SELECTED_BASE_DRIFT');
+  // Only plan and publish make a new settings version, so only they compose one, and the kit checks it there (a line-up
+  // given or carried from the base that seats a model no new version may seat refuses). apply-and-plan applies the
+  // migrations and verify proves the version this release published, read back from the database (verifyNativeState).
+  // Their plans carry none of a plan's choices (no line-up, no checker; the hosted inputs only), so a composition from their base would be no
+  // version anyone publishes, and it would re-check rows an older code sealed: a base that seats a model this code has
+  // since marked unseatable would stop every start of the release and the migrations' own step.
+  if(plan.operation==='apply-and-plan')return Object.freeze({schema:APPLIED_SCHEMA,sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,
+   operatorManifestSha256:plan.operatorManifestSha256,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256});
   // Kit v3 (side-by-side spec §13, Task S18): plan and publish compose from the ACTIVE settings version (the pointer, else
   // the current release's site version; no release yet = the rule below). Versions sealed above it are allowed.
   // Publish kit v2: plan and publish compose from the CURRENT published version (nothing sealed above the base but this publication's own replay).
   if(hosted&&(plan.operation==='plan'||plan.operation==='publish'))await publisher.assertBaseIsActive(pool,base.registerVersion,plan.publicationId);
   else if(plan.operation==='plan'||plan.operation==='publish')await publisher.assertBaseIsCurrent(pool,base.registerVersion,plan.publicationId);
   const runtimeObservedAt=plan.approval?.runtimeObservedAt??new Date().toISOString();
-  const observation={nodeVersion:process.version,pnpmVersion:source.pnpmVersion,sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,operatorSha256:plan.operatorManifestSha256,observedAt:runtimeObservedAt};
-  const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null)
-   :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null);
-  const composition={sourceRows:rows,baseRows:base.rows,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256};
-  const snapshot=hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);
-  const metadata=snapshotProposal({runtimeObservedAt,source,plan,snapshot});
-  if(plan.operation==='plan'||plan.operation==='apply-and-plan')return metadata;
+  const snapshot=plan.operation==='verify'?null:await composeNextVersion({plan,source,base,hosted,runtimeObservedAt,register,publisher});
+  if(plan.operation==='plan')return snapshotProposal({runtimeObservedAt,source,plan,snapshot});
   if(!plan.approval)refuse('PREVIEW_SNAPSHOT_REVIEW_REQUIRED');
   const {runtimeObservedAt:approvedRuntimeObservedAt,publication,...approval}=plan.approval;
   if(typeof approvedRuntimeObservedAt!=='string')refuse('PREVIEW_RUNTIME_OBSERVATION_REQUIRED');
@@ -293,7 +309,16 @@ export async function runNativeOperator(argv=process.argv.slice(2)) {
   const input={publicationId:plan.publicationId,sourceRef:`preview-auth-dev-v1 ${source.sourceRevision}/${source.sourceTree}; operator sha256:${plan.operatorManifestSha256}`,snapshot,approval};
   const receipt=plan.operation!=='publish'?publication:hosted?await publisher.publishPreviewRegisterV3(pool,input):await publisher.publishPreviewRegisterV2(pool,input);
   return verify.verifyNativeState(pool,{sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,nativeSourceSha256:source.nativeSha256,publication:receipt},{databaseAhead});
- });
+}
+/** What apply-and-plan prints once the migrations are applied: this source, and the plan's base, still the sealed version it names. */
+export const APPLIED_SCHEMA='preview-auth-dev-native-applied-v1';
+/** The next settings version a plan or publish plan makes: its source rows (kit v3 with the hosted inputs, else kit v2) over its base. */
+async function composeNextVersion({plan,source,base,hosted,runtimeObservedAt,register,publisher}) {
+  const observation={nodeVersion:process.version,pnpmVersion:source.pnpmVersion,sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,operatorSha256:plan.operatorManifestSha256,observedAt:runtimeObservedAt};
+  const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null)
+   :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null);
+  const composition={sourceRows:rows,baseRows:base.rows,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256};
+  return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);
 }
 /** The exact refusal verify-native.ts gives a database that lacks a forward step of this source (any number of steps). */
 const PENDING_FORWARD_STEP=/^PREVIEW_NATIVE_VERIFY_PENDING_FORWARD_STEP: not applied yet: \d{4}_[a-z0-9_]+\.sql(?:, \d{4}_[a-z0-9_]+\.sql){0,63}\. Verify never applies a migration; run the native operator with operation apply-and-plan first\.$/;
@@ -306,7 +331,7 @@ const DATABASE_AHEAD=/^PREVIEW_NATIVE_VERIFY_DATABASE_AHEAD: the database has st
 /**
  * Ruling R72 (side-by-side spec §13 addition, SA11 fix round 1): the kit's refusal of the operator's line-up or answer
  * seats, printed as its code so the owner learns why a plan stopped (nothing is sealed when it stops). Whole-message
- * matches only: the providers' and the register's line-up codes (`PREVIEW_LINE_UP_POLICY_INVALID:<member>[:list|unreviewed|duplicate|partner_served]`,
+ * matches only: the providers' and the register's line-up codes (`PREVIEW_LINE_UP_POLICY_INVALID:<member>[:list|unreviewed|duplicate|partner_served|not_served_to_us|replaced]`,
  * `maker_rule`), the thinking parser's code-shaped detail (Ruling R65: `<what>[:<model>[:<step>]]`, each part at most 64
  * characters of the code alphabet) and the kit's `answer-seat…` rules. A thinking detail is owner-typed (a model or step
  * name could be anything, a pasted key or socket path included), so it follows the common rule of the final fix wave S14,
@@ -314,7 +339,7 @@ const DATABASE_AHEAD=/^PREVIEW_NATIVE_VERIFY_DATABASE_AHEAD: the database has st
  * part is 1-64 characters of [A-Za-z0-9_./-] and the detail is not key-shaped (an unbroken run of 24 or more letters or
  * digits, a '//', or a vendor `sk-` prefix); otherwise the line stays opaque.
  */
-const LINE_UP_REFUSAL=/^PREVIEW_LINE_UP_POLICY_INVALID:(?:value|members|maker_rule|kind|thinking_levels|(?:free_model_ids|premium_model_ids)(?::(?:list|unreviewed|duplicate|partner_served))?)$/;
+const LINE_UP_REFUSAL=/^PREVIEW_LINE_UP_POLICY_INVALID:(?:value|members|maker_rule|kind|thinking_levels|(?:free_model_ids|premium_model_ids)(?::(?:list|unreviewed|duplicate|partner_served|not_served_to_us|replaced))?)$/;
 const THINKING_REFUSAL=/^PREVIEW_THINKING_LEVELS_INVALID:(?:table|(?:model|entry|steps|level|step)(?::[A-Za-z0-9_./-]{1,64}){0,2})$/;
 const SEAT_REFUSAL=/^PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat[a-z-]{0,48}$/;
 /** Final fix wave S14: the common key-shaped rule (24+ letters/digits in one run, a '//', a vendor `sk-` prefix). */

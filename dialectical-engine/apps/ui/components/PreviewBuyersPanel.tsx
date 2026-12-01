@@ -102,7 +102,9 @@ export function PreviewBuyersPanel({ client, catalog = staffEnglish, locale = "e
   };
   useEffect(() => {
     if (pending === null) return;
-    if (focusIsLost() || document.activeElement?.matches(":disabled")) confirmButton.current?.focus();
+    // A confirmation opens only when the person has just asked for one, and the rest of the panel stays available
+    // (design 60-staff.js), so Confirm takes the focus each time one opens.
+    confirmButton.current?.focus();
   }, [pending]);
   useEffect(() => {
     if (!backToAsker.current || pending !== null || busy) return;
@@ -118,7 +120,7 @@ export function PreviewBuyersPanel({ client, catalog = staffEnglish, locale = "e
 
   async function askAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || pending !== null) return;
+    if (busy) return;
     const from = focusedNow();
     const address = (addressField.current?.value ?? "").trim();
     setMessage(null);
@@ -146,7 +148,7 @@ export function PreviewBuyersPanel({ client, catalog = staffEnglish, locale = "e
     }
   }
   function askRemove(buyer: PreviewBuyer) {
-    if (busy || pending !== null) return;
+    if (busy) return;
     asker.current = focusedNow();
     setMessage(null);
     setPending({ kind: "remove", buyer });
@@ -188,7 +190,10 @@ export function PreviewBuyersPanel({ client, catalog = staffEnglish, locale = "e
   const pendingLine = (change: Pending) => change.kind === "add"
     ? t(catalog, real ? `${K}.confirmAddReal` : `${K}.confirmAdd`, { address: change.masked })
     : t(catalog, `${K}.confirmRemove`, { address: shown(change.buyer.masked_address) });
-  const locked = busy || pending !== null;
+  // Design 60-staff.js (StaffTeam, StaffTeamDebate): the other controls stay available while a confirmation waits; a
+  // new action replaces the waiting one (nothing is written until the security key confirms). Only a request in flight
+  // locks the panel.
+  const locked = busy;
   const count = page.team_count + page.buyers.length;
 
   const confirmBox = (change: Pending) => <AskBox attrs={{ "data-preview-buyers-confirm": change.kind }} line={pendingLine(change)} keyLine={t(catalog, `${K}.key`)}

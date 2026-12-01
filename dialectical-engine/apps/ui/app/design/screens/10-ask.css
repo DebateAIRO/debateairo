@@ -6,7 +6,7 @@
 .ak-title{margin-top:18px;max-width:14ch}
 /* the question box is what this screen is about: it carries the crest and the two lights (.crest .lit in app.css) */
 .ak-box{border:1px solid var(--line-strong);border-radius:20px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
-.ak-ta{display:block;width:100%;min-height:132px;padding:22px 24px 8px;border:0;border-radius:20px 20px 0 0;background:transparent;resize:none}
+.ak-ta{display:block;width:100%;min-height:132px;padding:22px 24px 8px;border:0;border-radius:calc(20px - 1px) calc(20px - 1px) 0 0;background:transparent;resize:none}
 .ak-ta::placeholder{color:var(--muted);opacity:1;font-weight:400}
 .ak-ta:focus-visible{outline:2px solid var(--pro);outline-offset:-2px;border-radius:20px}
 .ak-boxFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px 14px 24px}

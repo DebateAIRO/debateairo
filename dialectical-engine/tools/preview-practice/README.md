@@ -113,7 +113,7 @@ What changes in the steps:
 |---|---|
 | S-0 | unchanged |
 | S-1 | unchanged: the same read-only export; the newest version is the kit-v3 one the preview runs |
-| S-2 | unchanged commands; `cut -d= -f1` shows `DEBATEAI_DEPLOYMENT_MODE` among the keys and the file says `hosted` (check with `grep -c '^DEBATEAI_DEPLOYMENT_MODE=hosted$' /root/practice/settings.env`, which must print 1). It copies the shared settings files, not the running release's own (S-2 says what can differ) |
+| S-2 | unchanged commands; `cut -d= -f1` shows `DEBATEAI_DEPLOYMENT_MODE` among the keys and the file says `hosted` (check with `grep -c '^DEBATEAI_DEPLOYMENT_MODE=hosted$' /root/practice/settings.env`, which must print 1). It copies the shared settings files, and the search socket from the running release's own `runner-<label>.env` (S-2 says why) |
 | S-3, S-5, S-7 | unchanged |
 | S-3b | also part of every release practice on the hosted preview (the release guide's SB2): SB2 builds its billing value on the Mac from S-3b's `hosted-billing.json` |
 | S-4 | unchanged (the relay knows nothing of the mode) |
@@ -145,6 +145,14 @@ own code (`buildPreviewSourceRowsV3`, `composePreviewSnapshotV3`):
   `--register-call-concurrency '<JSON>'`: the plan's `--checker`/`--deepseek-enabled-on-gate`, `--role-rotation` and
   `--call-concurrency`, same values. The practice's own `--call-concurrency A/B/...` is something else: it sets this
   practice's calls at once and is never written to a register.
+- `--register-panel-scoring per-path|per-argument`: the plan's `--panel-scoring`, same values. It writes the
+  `panelScoringPolicy` row into the next version, so the practised debate scores its panel the way the release will
+  (absent: the base version's row is carried). A debate's report then holds `panelScoring` (the mode its settings
+  version names, whether it argued paths, its answered grouped `PANEL:path:...` and single panel calls), and a path
+  debate whose version names `PER_PATH` but answered no grouped call FAILs with `PANEL_NOT_GROUPED`. A grouped reply is
+  re-checked on its shape (an `assessments` list); an entry the runner could not use is asked again alone, under its
+  own `PANEL:` key, and checked like any other. Grouped replies are not split into per-grader voices in
+  `structure.engineGraph`, so `rescore` sees only the single panel calls of such a debate.
 - `--shape-policy FILE` with `--register-next --hosted-billing '<JSON>'`: the debate-shape row goes into kit v3's next
   version, as the plan's `--debate-shape '<the same policy as JSON>'` puts it there; give the plan the same policy. The
   new debate shape and the question language then run in hosted mode exactly as in local mode (the runner reads the
@@ -500,6 +508,49 @@ is the words of its answer, its case and its supporting points. Counts and codes
 before any rule that asks the judges in both orders; nothing here changes how a debate is judged, and `rescore` never
 runs it.
 
+### Grouped panel scoring against today's (panel-compare mode)
+
+Today each argument of a debate is scored by each other AI in its own panel call. The grouped way asks each AI ONE call per
+path, scoring every argument of that path it scores, each on its own (the draft prompts `judge.panel.path.*`,
+`packages/judgement/src/panel-path-prompts.ts`: each argument assessed as if it were the only one shown, the order shuffled
+per AI from the run, the AI and the path, never an author's name; an argument the grouped reply does not score usably is
+asked again with today's single prompt). `panel-compare` measures the difference on saved debates before anyone switches it
+on. It reads `transcript.json` files (debate mode with `--transcript`); `--run <run id>` keeps only that run's. The
+transcript is only read: nothing a debate stored changes, and no database is opened.
+
+For every path and every AI that scored arguments of it, it sends the grouped call once (with the very question, statements,
+cited passages and length target the single calls had), then the recorded single prompt for each argument the grouped
+reply left out or got wrong. `report.md` gives: how many argument-and-AI pairs were compared (by the grouped call, by the
+fallback, or not at all); the mean absolute difference of the engine's honest grade, in all and per AI; per path and AI the
+rank correlation of the arguments and how many pairs change order; how many arguments' grade (the median over their AIs)
+crosses `--threshold` (default 0.35, the hidden-point threshold's start value); how many paths' strongest argument changes;
+and the calls, tries and tokens each way. `report.json` holds every row, `panel-compare.jsonl` the same rows as they come.
+The grades use the debate's own engine scoring when its transcript carries one, else `engine-policy-start.json`'s.
+
+A path debate to compare comes from S-6's start-step Plus debate with `--transcript` added (its `--out` folder then holds
+`transcript.json`). Then, after S-3 again (fresh gate status, copied down as in S-6), on the Mac:
+
+```bash
+scp "$PREVIEW_SSH:/home/ubuntu/practice/*-status.json" "$P/"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts panel-compare --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --line-up "$P/line-up.json" --transcripts "$P/start-month" --out "$P/panel-compare"
+echo "exit: $?"
+```
+
+Add `--run <run id>` to compare one debate of several. Add `--control` to also ask today's single call once more for every
+argument and AI: the AI's own noise, the yardstick to read the grouped call's difference against (it doubles the single
+calls' spend). The report also gives the grouped call's shift by the place an argument was shown in (first, middle, last)
+and how often the critic's basis reads REAL_ATTACK each way (a single call is shown no attack). It spends real money: per
+path, one call per AI that scored there, plus one single call per argument a grouped reply did not score. `--dry` answers from a script and spends nothing (a
+scripted grouped call leaves out its last argument, so the fallback runs too; its grades say nothing about the AIs):
+
+```bash
+node_modules/.bin/tsx tools/preview-practice/practice.ts panel-compare --dry --transcripts "$P/start-month" --out "$P/panel-compare-dry"
+```
+
+Exit 0 when every pair was compared, 10 when some pair was not scored or some call was left out (the codes say why:
+a cross-reply, a reply that was a patch, a prompt that no longer matches its fingerprint, a model not in the line-up), 30
+when nothing could be compared or the run stopped early.
+
 ### Tokens and words per AI and step (every debate, length guidance LG-B)
 
 `report.json` carries `tokensByModelAndStep` and `lengthByModelAndStep`, and `report.md` shows them as two tables, one
@@ -723,7 +774,7 @@ set.
 line-up debate first:
 
 1. Write the planned line-up to a file. Either the bare three members, for example
-   `{"free_model_ids":["zai-org/GLM-5.3-Flash","claude-haiku-5-5"],"premium_model_ids":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash","XiaomiMiMo/MiMo-V2.6-Pro","claude-haiku-5-5"],"thinking_levels":{"deepseek-ai/DeepSeek-V4.1-Flash":{"level":"low"}}}`,
+   `{"free_model_ids":["zai-org/GLM-5.3-Flash","claude-haiku-5-5"],"premium_model_ids":["zai-org/GLM-5.3-Flash","deepseek-ai/DeepSeek-V4.1-Flash-1017","XiaomiMiMo/MiMo-V2.6-Pro","claude-haiku-5-5"],"thinking_levels":{"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"level":"low"}}}`,
    or what `check-thinking-levels.ts --print-line-up` prints (`{"lineUp":{…}}`). It is the same file the release tool's
    `native-plan --line-up` takes, so the line-up you try is the line-up you then publish.
 2. Run S-6's debate command plus `--line-up FILE`. The row goes into the practice's own throwaway database only, in the
@@ -1028,7 +1079,7 @@ newest = export['versions'][-1]['register_version']
 rows = {row['row_key']: row['value_json'] for row in export['rows'] if row['register_version'] == newest}
 ref = json.loads(rows['evaluatorRoleRef']) if 'evaluatorRoleRef' in rows else None
 ref = ref.get('providerRef') if isinstance(ref, dict) else None
-checker = {'preview:deepseek-v4-1-flash': 'deepseek', 'preview:fixture-b': 'glm'}.get(ref, 'other')
+checker = {'preview:deepseek-v4-1-flash': 'deepseek', 'preview:deepseek-v4-1-flash-1017': 'deepseek', 'preview:fixture-b': 'glm'}.get(ref, 'other')
 print('newest version: %s; answer checker: %s; line-up row: %s' % (newest, checker, 'yes' if 'previewLineUpPolicy' in rows else 'no'))
 PY
 ```
@@ -1067,7 +1118,10 @@ release has read since the transition to one set of files per release (each rele
 `runner-<label>.env` and `api-<label>.env`). The release tools carry the other copied keys from one release's files
 to the next unchanged, so only the two values S-2 rewrites (the register version and the line-up lists) and the
 configuration line's search socket can differ: the shared file may not name `perplexity_budget_socket` even where the
-running release's files do. S-6's Plus start-step run needs that socket in the copy (see there).
+running release's files do. So the last step below takes that socket from the running release's own
+`runner-<label>.env` (the release the release table calls CURRENT) and writes it into the practice's copy of the
+configuration line; S-6's Plus start-step run needs it there (see there). It prints no value: only whether the running
+release names a search gate. Where it names none, the copy is left without one too.
 
 ```sh
 grep -E '^(PREVIEW_PROVIDER_TEST_CONFIG_JSON|PROVIDER_DISCOVERY_TARGETS_JSON|REGISTER_VERSION|DEBATEAI_DEPLOYMENT_MODE|NODE_ENV|CLAIM_MS|CLAIM_MARGIN_MS|MAX_RECOMPOSE|JUDGEMENT_NUMBER_KIND|JUDGEMENT_PRODUCER|PROPAGATION_NUMBER_KIND|PROPAGATION_PRODUCER|PROVIDER_PROBE_TIMEOUT_MS|PROVIDER_REF|VLLM_BASE_URL|VLLM_MODEL|VLLM_MAKER)=' /etc/debateai-v3-preview/auth-dev-v1/runner.env > /root/practice/settings.env
@@ -1105,6 +1159,47 @@ os.replace(sys.argv[2] + '.new', sys.argv[2])
 PY
 cut -d= -f1 /root/practice/settings.env
 sed -n 's/^REGISTER_VERSION=//p' /root/practice/settings.env
+```
+
+Then the search socket, from the running release's own file:
+
+```sh
+L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1
+LABEL=$(/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node "$L/release-check.mjs" status 2>/dev/null | jq -r '[.releases[] | select(.state == "CURRENT") | .label] | if length == 1 then .[0] else "" end')
+[ -n "$LABEL" ] && [ -r "/etc/debateai-v3-preview/auth-dev-v1/runner-$LABEL.env" ] || echo "S-2 refused: no one current release with a readable runner-<label>.env (nothing written): ask"
+[ -n "$LABEL" ] && /usr/bin/python3 -I - "/etc/debateai-v3-preview/auth-dev-v1/runner-$LABEL.env" /root/practice/settings.env <<'PY'
+# S-2 search socket: the running release's perplexity_budget_socket into the practice's configuration line (prints no value)
+import json, os, sys
+KEY, LINE = 'perplexity_budget_socket', 'PREVIEW_PROVIDER_TEST_CONFIG_JSON='
+try:
+    release = [line for line in open(sys.argv[1], encoding='utf-8').read().split('\n') if line.startswith(LINE)]
+    lines = open(sys.argv[2], encoding='utf-8').read().split('\n')
+    if len(release) != 1 or sum(line.startswith(LINE) for line in lines) != 1:
+        raise ValueError
+    source = json.loads(release[0][len(LINE):])
+    if not isinstance(source, dict) or not (KEY not in source or isinstance(source[KEY], str)):
+        raise ValueError
+    out = []
+    for line in lines:
+        if line.startswith(LINE):
+            config = json.loads(line[len(LINE):])
+            if not isinstance(config, dict):
+                raise ValueError
+            if KEY in source:
+                config[KEY] = source[KEY]
+            else:
+                config.pop(KEY, None)
+            line = LINE + json.dumps(config, separators=(',', ':'))
+        out.append(line)
+except Exception:
+    print('S-2 refused: the running release\'s file or the settings copy does not read as expected (nothing written)', file=sys.stderr)
+    sys.exit(1)
+fd = os.open(sys.argv[2] + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w', encoding='utf-8') as new:
+    new.write('\n'.join(out))
+os.replace(sys.argv[2] + '.new', sys.argv[2])
+print('search gate: ' + ('named' if KEY in source else 'none in the running release'))
+PY
 ```
 
 ### S-3, server, root: each gate's status (repeat right before EACH practice run)
@@ -1344,8 +1439,9 @@ web, so these two need no search gate), then one Plus Quick question at 5 paths,
 for a Plus run (V4 Task 91f): its web step reads the plan as Plus (`free` reads as Free), where the practice's ask, with
 billing kept off, pins none. It needs the relay's third socket (S-4, S-5) and the search gate's status (S-3). Run it
 only when the practice's own settings name the search gate: `grep -c perplexity_budget_socket "$P/settings.env"` must
-print 1. S-2 copies that line from the shared `runner.env` (see S-2), which can lack the socket even where the running
-release's files name it; then skip this run (it would refuse before anything is spent) and tell the owner:
+print 1. S-2's last step takes the socket from the running release's own `runner-<label>.env` (it printed `search gate:
+named`); when it printed `none in the running release`, the site itself searches through no gate, and this run would
+refuse before anything is spent (`PRACTICE_SEARCH_GATE_REQUIRED`):
 
 ```sh
 scp "$PREVIEW_SSH:/home/ubuntu/practice/*-status.json" "$P/"
@@ -1482,7 +1578,7 @@ Step A (spec 2026-10-12 §6, a few small calls): does each level really work? On
 `D` and `P` as in S-5, fresh status files from S-3:
 
 ```sh
-PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --lanes PANEL --samples 1 --levels "zai-org/GLM-5.3-Flash=high,low;deepseek-ai/DeepSeek-V4.1-Flash=high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,none;claude-haiku-5-5=high,medium,low" --out "$P/levels-step-a"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --lanes PANEL --samples 1 --levels "zai-org/GLM-5.3-Flash=high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,none;claude-haiku-5-5=high,medium,low" --out "$P/levels-step-a"
 echo "exit: $?"
 ```
 
@@ -1499,7 +1595,7 @@ English and the Romanian practice question, each twice), today's level run twice
 Take out of the `--levels` value any level Step A showed refused or ignored, then (fresh status files from S-3 again):
 
 ```sh
-PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;deepseek-ai/DeepSeek-V4.1-Flash=high,high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;claude-haiku-5-5=high,high,medium,low" --out "$P/levels-step-b"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;claude-haiku-5-5=high,high,medium,low" --out "$P/levels-step-b"
 echo "exit: $?"
 ```
 
@@ -1565,7 +1661,7 @@ upload right after the proof. Same `D` and `P` as in S-5.
    wait at the DeepInfra gate's one final-writer slot (up to 60 seconds) and be refused. One call at a time avoids
    that:
 
-       PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --models claude-haiku-5-5,deepseek-ai/DeepSeek-V4.1-Flash,XiaomiMiMo/MiMo-V2.6-Pro --lanes SYNTHESIZER,EVALUATOR,STORYTELLER,STORY_CHECKER --samples 1 --sequential --out "$P/lg-b-formats"
+       PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --models claude-haiku-5-5,deepseek-ai/DeepSeek-V4.1-Flash-1017,XiaomiMiMo/MiMo-V2.6-Pro --lanes SYNTHESIZER,EVALUATOR,STORYTELLER,STORY_CHECKER --samples 1 --sequential --out "$P/lg-b-formats"
 
 4. The storyteller A/B (B-1 measured before the server's table changes): MiMo with thinking on and off,
    Haiku at high and medium, two samples each, each run sending only its own level (S-6b). Then the side-by-side page
@@ -1762,7 +1858,7 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
 
 ## Files
 
-- `practice.ts`: the command (the seven modes: formats, debate, openings, language, report, rescore and judge-order; the
+- `practice.ts`: the command (the eight modes: formats, debate, openings, language, report, rescore, judge-order and panel-compare; the
   start checks; the report).
 - `practice-runner-composition.ts`, `practice-ask-composition.ts`: the runner and the ask path exactly as the two
   `main.ts` files compose them on the preview, in local or hosted mode (hosted: the money wiring, with billing kept off
@@ -1778,6 +1874,7 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
 - `practice-judges.ts`: the report's comparing judges block (`judgeVotes`, `labels`, `judgesSeconds`,
   `conditionalWinner`, R2).
 - `practice-judge-order.ts`: the judges' order practice (D3).
+- `practice-panel-compare.ts`: grouped panel scoring against today's (`panel-compare`). Test: `tests/unit/practice-panel-compare.test.ts`.
 - `practice-shape.ts`: the debate-shape flags (`--shape-policy`, `--depth-mode`, `--scrutiny`, `--answer-length`), what
   the shape run did (the report's `shape` block, the transcript's `structure.map`).
 - `practice-language.ts`: the question language: mode `language` (the ten cases, the lock as the site works it

@@ -18,7 +18,9 @@ import { gateHostedRoster } from "../../apps/runner/src/hosted-provider-set.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
-const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** DeepSeek's older build: a reviewed row no new version may seat (`replaced`). */
+const DEEPSEEK_OLDER = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 /** The window every other row declares; Qwen declares its own. */
@@ -69,7 +71,7 @@ function recordingFetch() {
 }
 
 describe("the reviewed rows equal the shared parity file (contract A §1, §3)", () => {
-  it("has exactly the four rows, in order, field for field", () => {
+  it("has exactly the five rows, in order, field for field", () => {
     expect(PREVIEW_MODEL_ROWS.map(row => ({ model: row.model, maker: row.maker, input_usd_per_m: row.inputUsdPerM,
       output_usd_per_m: row.outputUsdPerM, output_bound: row.outputBound, efforts: row.efforts, json_object: row.jsonObject,
       sampling: row.sampling ?? null })))
@@ -80,11 +82,11 @@ describe("the reviewed rows equal the shared parity file (contract A §1, §3)",
   });
   it("prices are whole nano-USD per token (USD per million x 1000)", () => {
     expect(PREVIEW_MODEL_ROWS.map(row => [row.inputNanoUsdPerToken, row.outputNanoUsdPerToken]))
-      .toEqual([[150n, 500n], [200n, 600n], [430n, 870n], [113n, 382n]]);
+      .toEqual([[150n, 500n], [200n, 600n], [200n, 600n], [430n, 870n], [113n, 382n]]);
     expect(PREVIEW_MODEL_ROWS.map(row => [row.inputNanoUsdPerToken, row.outputNanoUsdPerToken]))
       .toEqual(fixtureRows.map(row => [BigInt(row.input_nano_usd_per_token), BigInt(row.output_nano_usd_per_token)]));
     expect(PREVIEW_MODEL_ROWS.map(row => [row.inputPriceMicrosPerMillion, row.outputPriceMicrosPerMillion]))
-      .toEqual([[150_000, 500_000], [200_000, 600_000], [430_000, 870_000], [113_000, 382_000]]);
+      .toEqual([[150_000, 500_000], [200_000, 600_000], [200_000, 600_000], [430_000, 870_000], [113_000, 382_000]]);
   });
   it("the worst-case reservation (256 KiB body) equals the file and stays under the $0.25 per-call cap", () => {
     for (const fixture of fixtureRows) {
@@ -92,7 +94,7 @@ describe("the reviewed rows equal the shared parity file (contract A §1, §3)",
       expect(previewNanoUsdText(reserved)).toBe(fixture.worst_case_reservation_usd);
       expect(reserved < 250_000_000n).toBe(true);
     }
-    expect(fixtureRows.map(row => row.worst_case_reservation_usd)).toEqual(["0.056012800", "0.072499200", "0.142110720", "0.042371072"]);
+    expect(fixtureRows.map(row => row.worst_case_reservation_usd)).toEqual(["0.056012800", "0.072499200", "0.072499200", "0.142110720", "0.042371072"]);
   });
   it("owner ruling 2026-10-10: every row's answer cap is 32,768 tokens and every request body is capped at 256 KiB", () => {
 
@@ -103,7 +105,7 @@ describe("the reviewed rows equal the shared parity file (contract A §1, §3)",
       expect(previewTargetGatewayControls(parse(MULTI), row).maxOutputTokens).toBe(32_768);
       expect(previewProbeControls(row).tokenCeiling).toBe(8192);
     }
-    expect(fixtureRows.map(row => row.output_bound)).toEqual([32_768, 32_768, 32_768, 32_768]);
+    expect(fixtureRows.map(row => row.output_bound)).toEqual([32_768, 32_768, 32_768, 32_768, 32_768]);
   });
 });
 
@@ -168,15 +170,15 @@ describe("each declared target is checked against its reviewed row", () => {
   };
   it.each([
     ["DeepSeek at GLM's price", 2, { input_price_micros_per_million: 150_000 }],
-    ["MiMo with a thinking switch", 3, { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }],
+    ["MiMo with a thinking switch", 4, { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }],
     ["DeepSeek without its thinking switch", 2, { thinking_parameter: undefined, thinking_levels: undefined }],
     ["DeepSeek on the GLM ref's model", 2, { model: GLM }],
     ["a credential header", 1, { authorization_header: "Bearer synthetic" }],
-    ["another window", 3, { context_window_tokens: 131_072 }],
+    ["another window", 4, { context_window_tokens: 131_072 }],
     ["another base URL", 2, { base_url: "https://api.deepinfra.com/v1" }],
-    ["Qwen with a thinking switch", 4, { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }],
-    ["Qwen at the shared window instead of its own", 4, SHARED_WINDOW],
-    ["Qwen at its cached-input price", 4, { input_price_micros_per_million: 14_000 }]
+    ["Qwen with a thinking switch", 5, { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }],
+    ["Qwen at the shared window instead of its own", 5, SHARED_WINDOW],
+    ["Qwen at its cached-input price", 5, { input_price_micros_per_million: 14_000 }]
   ])("refuses %s", (_name, index, change) => {
     expect(() => assertPreviewProviderTargets(parse(MULTI), mutate(index, change))).toThrow();
   });
@@ -305,7 +307,7 @@ describe("discovery probes use each row's own controls", () => {
     expect(() => previewProbeControls({ model: "other/model" })).toThrow();
   });
   it("a MiMo probe passes the guarded fetch without a thinking level; a ceiling above its bound is refused before fetch", async () => {
-    const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS)[3]!;
+    const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS)[4]!;
     const bodies: string[] = [];
     const fetcher = createPreviewGuardedFetch({ execute: async input => { bodies.push(input.requestBody);
       return { status: 200, body: JSON.stringify({ model: MIMO, choices: [{ message: { content: "OK" } }] }) }; } });
@@ -381,6 +383,7 @@ describe("reviewed thinking-level menus (spec 2026-10-12 §4.1)", () => {
   it("each row carries its menu, first entry = default = today's request", () => {
     expect(Object.fromEntries(PREVIEW_MODEL_ROWS_ALL.map(row => [row.model, [row.efforts, row.defaultEffort]]))).toEqual({
       [GLM]: [["high", "low"], "high"],
+      [DEEPSEEK_OLDER]: [["high", "low", "none"], "high"],
       [DEEPSEEK]: [["high", "low", "none"], "high"],
       [MIMO]: [["default", "none"], "default"],
       [QWEN]: [["default", "low", "medium", "none"], "default"],
@@ -425,12 +428,12 @@ describe("Qwen3.8-Flash (owner swap 2026-10-10): no effort, no JSON, bound 32768
       inputNanoUsdPerToken: 113n, outputNanoUsdPerToken: 382n, outputBound: 32_768,
       efforts: ["default", "low", "medium", "none"], defaultEffort: "default", jsonObject: false, contextWindowTokens: 1_000_000,
       sampling: QWEN_SAMPLING });
-    expect(PREVIEW_REVIEWED_PROVIDER_REFS).toEqual(["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash", "preview:mimo-v2-6-pro", "preview:qwen-3-8-flash",
-      "preview:claude-haiku-5-5", "preview:gpt-6-luna", "preview:gpt-6-luna-nanogpt"]); // PR B: Anthropic's ref after DeepInfra's; then Amazon Bedrock's, then NanoGPT's.
+    expect(PREVIEW_REVIEWED_PROVIDER_REFS).toEqual(["preview:fixture-a", "preview:fixture-b", "preview:deepseek-v4-1-flash", "preview:deepseek-v4-1-flash-1017", "preview:mimo-v2-6-pro",
+      "preview:qwen-3-8-flash", "preview:claude-haiku-5-5", "preview:gpt-6-luna", "preview:gpt-6-luna-nanogpt"]); // PR B: Anthropic's ref after DeepInfra's; then Amazon Bedrock's, then NanoGPT's.
     expect(previewTargetJsonRow("preview:qwen-3-8-flash")).toEqual({ provider_ref: "preview:qwen-3-8-flash",
       base_url: "https://api.deepinfra.com/v1/openai", model: QWEN, input_price_micros_per_million: 113_000,
       output_price_micros_per_million: 382_000, context_window_tokens: 1_000_000 });
-    expect(providerTargetGatewayControls(targets(PREVIEW_REVIEWED_PROVIDER_REFS)[4]!)).toEqual({ contextWindowTokens: 1_000_000 });
+    expect(providerTargetGatewayControls(targets(PREVIEW_REVIEWED_PROVIDER_REFS)[5]!)).toEqual({ contextWindowTokens: 1_000_000 });
   });
   it("the guarded fetch refuses reasoning_effort, response_format and a bound above the row's own maximum, before any reservation", async () => {
     const { executions, post } = recordingFetch();
@@ -461,7 +464,7 @@ describe("Qwen3.8-Flash (owner swap 2026-10-10): no effort, no JSON, bound 32768
     expect(executions).toHaveLength(2);
   });
   it("the gateway clamps every attempt's answer size to 32768, length retries included, and never sends a level or JSON (only its sampling)", async () => {
-    const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS)[4]!;
+    const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS)[5]!;
     const executions: PreviewBudgetExecution[] = [];
     const replies = ["length", "length", "stop"];
     const fetchImplementation = createPreviewGuardedFetch({ execute: async input => {
@@ -518,10 +521,10 @@ const samplingBodies = JSON.parse(readFileSync(new URL("./fixtures/deepinfra-sam
 describe("reviewed sampling: a row's own sampling settings, exactly, and none on any other row", () => {
   it("only MiMo and Qwen carry sampling, and their values are the reviewed ones", () => {
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.deepinfra.map(row => [row.model, row.sampling ?? null]))
-      .toEqual([[GLM, null], [DEEPSEEK, null], [MIMO, MIMO_SAMPLING], [QWEN, QWEN_SAMPLING]]);
+      .toEqual([[GLM, null], [DEEPSEEK_OLDER, null], [DEEPSEEK, null], [MIMO, MIMO_SAMPLING], [QWEN, QWEN_SAMPLING]]);
     expect(Object.keys(previewModelRow(MIMO)!.sampling!)).toEqual(["temperature", "top_p"]);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.deepinfra.map(row => [row.model, row.jsonObject]))
-      .toEqual([[GLM, true], [DEEPSEEK, false], [MIMO, false], [QWEN, false]]);
+      .toEqual([[GLM, true], [DEEPSEEK_OLDER, false], [DEEPSEEK, false], [MIMO, false], [QWEN, false]]);
     expect(Object.isFrozen(previewModelRow(MIMO)!.sampling)).toBe(true);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.anthropic.every(row => row.sampling === undefined)).toBe(true);
     expect(Object.isFrozen(previewModelRow(QWEN)!.sampling)).toBe(true);
@@ -607,7 +610,7 @@ describe("reviewed sampling: a row's own sampling settings, exactly, and none on
   it("Qwen's and MiMo's health probes carry their own sampling and pass the guarded fetch", async () => {
     const all = targets(PREVIEW_REVIEWED_PROVIDER_REFS);
     const bodies: string[] = [];
-    for (const [target, model] of [[all[4]!, QWEN], [all[3]!, MIMO]] as const) {
+    for (const [target, model] of [[all[5]!, QWEN], [all[4]!, MIMO]] as const) {
       const fetcher = createPreviewGuardedFetch({ execute: async input => { bodies.push(input.requestBody);
         return { status: 200, body: JSON.stringify({ model, choices: [{ message: { content: "OK" } }] }) }; } });
       const observed = await observeProviderTarget({ target, timeoutMs: 5_000, clock: () => new Date(), fetchImplementation: fetcher,

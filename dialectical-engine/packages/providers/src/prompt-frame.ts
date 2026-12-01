@@ -1,7 +1,7 @@
-import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import { TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError } from "@debateai/kernel";
+import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
+import { TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
-import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT } from "./content-rule.js";
+import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT, CONTENT_RULE_V1_HEADING } from "./content-rule.js";
 import { contentFollowUpSentence, isContentFollowUpSentence } from "./content-follow-up.js";
 import type { ReplyFailureClass } from "./reply-fixer.js";
 
@@ -364,16 +364,73 @@ export function splitFramedMaterialBlock(block: string, count: number): Readonly
 }
 
 /**
+ * A rendered material block as two blocks under the same fence: the one field called `name`, and every other field in
+ * the block's own order. For a field that several calls carry as the same bytes although it is not their first (an
+ * arguing call's `sources`). Null when `block` is not a block, holds no such field, holds it twice, or holds nothing else.
+ */
+export function splitFramedMaterialField(block: string, name: string): Readonly<{ shared: string; rest: string }> | null {
+  const firstLine = block.indexOf("\n");
+  const lastLine = block.lastIndexOf("\n");
+  if (firstLine < 0 || lastLine <= firstLine) return null;
+  const fence = block.slice(0, firstLine);
+  if (block.slice(lastLine + 1) !== fence) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(block.slice(firstLine + 1, lastLine));
+  } catch {
+    return null;
+  }
+  const fields = typeof parsed === "object" && parsed !== null ? (parsed as { readonly fields?: unknown }).fields : undefined;
+  if (!Array.isArray(fields)) return null;
+  const named = (field: unknown): boolean => typeof field === "object" && field !== null && (field as { readonly name?: unknown }).name === name;
+  const shared = fields.filter(named);
+  if (shared.length !== 1 || fields.length < 2) return null;
+  return Object.freeze({ shared: renderMaterialBlock(fence, shared as FramedMaterialField[]),
+    rest: renderMaterialBlock(fence, fields.filter((field) => !named(field)) as FramedMaterialField[]) });
+}
+
+/**
+ * A fence source for calls that carry one field as the same bytes: the fence is the same on every call (derived from
+ * `seed`), so that field's block is the same text and a vendor's cache can serve it; the canary stays fresh on every
+ * call. `buildFramedPrompt` asks 16 bytes for the fence and 12 for the canary. The seed is never stored.
+ */
+export function sharedFenceRandomBytes(seed: Buffer): (size: number) => Buffer {
+  const fence = createHash("sha256").update("debateai.shared-fence.v1").update(seed).digest().subarray(0, 16);
+  return (size: number) => size === 16 ? Buffer.from(fence) : cryptoRandomBytes(size);
+}
+
+/**
+ * A chat request's messages with the shared field first, for a wire whose cache reads the start of the request: one fixed
+ * system sentence, then one user turn holding the shared field's block, the packet's own system text (the instruction, the
+ * safety frame and the per-call markers, untouched), and the block of the other fields. Later turns follow as they are.
+ * The packet as built is what is recorded and guarded; only the bytes sent are arranged. A packet this cannot be said of
+ * (no system message first, a first user turn that is not one block, no such field) is returned as it is.
+ */
+export function sharedFirstChatMessages(messages: PromptPacket["messages"], sharedField: string, systemSentence: string):
+  PromptPacket["messages"] {
+  const [system, first, ...later] = messages;
+  if (system === undefined || first === undefined || system.role !== "system" || first.role !== "user") return messages;
+  const split = splitFramedMaterialField(first.content, sharedField);
+  if (split === null) return messages;
+  return Object.freeze([
+    Object.freeze({ role: "system" as const, content: systemSentence }),
+    Object.freeze({ role: "user" as const, content: `${split.shared}\n\n${system.content}\n\n${split.rest}` }),
+    ...later
+  ]);
+}
+
+/**
  * THE fingerprint text for a sealed prompt contract (`policy.hashes.*`).
  *
  * It covers the frame VERSION as well as the instruction and the answer form,
  * so a change to the code-owned frame is also a new sealed version and cannot
- * ship silently under an old hash.
+ * ship silently under an old hash. `contentRule` is the rule the frame sends (version 2); a seal made before version 2 was
+ * sent is read with version 1's text (`CONTENT_RULE_V1_TEXT`), the bytes that seal was computed with.
  */
-export function promptContractFingerprintText(contract: PromptContract): string {
+export function promptContractFingerprintText(contract: PromptContract, contentRule: string = CONTENT_RULE_TEXT): string {
   return [
     PROMPT_FRAME_VERSION,
-    CONTENT_RULE_TEXT,
+    contentRule,
     contract.contractId,
     contract.instruction,
     contract.answerForm
@@ -391,7 +448,7 @@ export function promptContractFingerprintText(contract: PromptContract): string 
 export function promptTextHasReservedToken(text: string): boolean {
   return text.includes(FENCE_PREFIX) || text.includes(CANARY_PREFIX)
     || text.includes(CONTRACT_ID_MARKER) || text.includes(SAFETY_FRAME_BANNER)
-    || text.includes(CONTENT_RULE_HEADING) || text.includes(PER_CALL_MARKERS_HEADING);
+    || text.includes(CONTENT_RULE_HEADING) || text.includes(CONTENT_RULE_V1_HEADING) || text.includes(PER_CALL_MARKERS_HEADING);
 }
 
 /**
@@ -578,6 +635,10 @@ function judgeIssueListPath(parseError: string): readonly string[] {
   return first[1]!.split(".");
 }
 
+/** Content codes a full re-ask names by themselves when every issue of a refused reply carries one of them. */
+const WHOLE_REPLY_CONTENT_CODES: ReadonlySet<string> = new Set([TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
+  "SHORT_ANSWER_REPEATS_THE_ANSWER", TEXT_OPENS_WITH_THE_DIGNITY_FRAMING]);
+
 export function schemaFailureLocator(rejected: {
   readonly parseStatus: string;
   readonly parseError: string;
@@ -594,8 +655,10 @@ export function schemaFailureLocator(rejected: {
     limit = issueSizeLimit(first);
     // Reply language (2026-10-12): a reply refused only for its language is re-asked under that code, the engine's
     // constant, so the full re-ask says what to fix as the short follow-up does (`planPatchFollowUp`).
-    if (rejected.parseStatus === "SCHEMA_FAILED" && Array.isArray(issues) && issues.length > 0
-      && issues.every((issue) => issue?.message === TEXT_NOT_IN_QUESTION_LANGUAGE)) code = TEXT_NOT_IN_QUESTION_LANGUAGE;
+    // The writers' process-talk check and the report story's short answer check are re-asked under their own codes the same way.
+    const only = Array.isArray(issues) && issues.length > 0 ? issues[0]?.message : undefined;
+    if (rejected.parseStatus === "SCHEMA_FAILED" && typeof only === "string" && WHOLE_REPLY_CONTENT_CODES.has(only)
+      && issues.every((issue) => issue?.message === only)) code = only;
   } catch {
     segments = judgeIssueListPath(rejected.parseError);
   }

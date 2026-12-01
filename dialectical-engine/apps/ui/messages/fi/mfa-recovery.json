@@ -1,7 +1,7 @@
 {
   "eyebrow": "Todennussovelluksen palautus",
   "request.title": "Oletko kadottanut todennussovelluksesi?",
-  "request.description": "Käytä nykyistä salasanaasi ja vahvistettua sähköpostiosoitettasi uuden todennussovelluksen määrittämiseen.",
+  "request.description": "Tämä on tileille, joille kirjaudutaan salasanalla ja todennussovelluksella. Käytä nykyistä salasanaasi ja vahvistettua sähköpostiosoitettasi uuden todennussovelluksen määrittämiseen.",
   "email": "Tilin sähköpostiosoite",
   "email.hint": "Kirjoita tilisi pääsähköpostiosoite, vaikka haluaisit linkin lähetettävän palautussähköpostiosoitteeseesi.",
   "destination": "Lähetä linkki osoitteeseen",

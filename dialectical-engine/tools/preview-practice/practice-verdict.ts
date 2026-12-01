@@ -238,6 +238,12 @@ export type PracticeVerdictInput = Readonly<{
    * to its questions was not measured there: NOT_PROVEN. Optional: none when absent.
    */
   clarifyNone?: readonly string[];
+  /**
+   * Grouped panel scoring (panelScoringPolicy PER_PATH): the debate's settings version asks for it on a path debate, yet no
+   * grouped panel call (PANEL:path:...) was answered. FAIL: the release would not score the way its register says. Optional:
+   * absent or false when the version asks per argument, or the debate has no paths.
+   */
+  panelNotGrouped?: boolean;
   /** Refusals the gate proved unbilled (vendor busy, model cooling off, not reached) during a practice that went through. */
   unbilledRefusals: number;
   /** Each model's 90th-percentile latency in ms. */
@@ -272,6 +278,7 @@ export function practiceVerdict(input: PracticeVerdictInput): PracticeVerdictRes
   if (input.failedCalls > 0) fail.push(`CALL_FAILED:${String(input.failedCalls)}`);
   if (input.gateHalted) fail.push("GATE_HALTED");
   if (input.gateStopped) fail.push("GATE_STOPPED_BY_PRACTICE");
+  if (input.panelNotGrouped === true) fail.push("PANEL_NOT_GROUPED");
   const busy = [...new Set(input.busyModels ?? [])].sort();
   // Owner ruling 2026-10-12 ("Keep GLM, it sits out"): a busy model that gave at least one accepted answer is a warning.
   const answeredOf = (model: string) => input.busyRuns?.[model]?.answered ?? 0;

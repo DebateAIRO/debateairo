@@ -251,6 +251,20 @@ describe("startOfAsk: the hand-over, the binding and the carry-on box", () => {
       shape: { paths: 5, pathsSource: "RUN_BUILT" }, verified: null, purposeLines: LINES, carryOnToReport: false, parentRunId: null });
   });
 
+  // A dig of a point (or of a whole path) that names no pick sends no paths: it argues ONE path of its own list, never
+  // the default width; a dig with picks, a public dig with picks and a new question keep their counts.
+  it("a dig that names no pick and sends no paths builds one path of its own; a new question keeps the default width", () => {
+    const pointDig = Object.freeze({ parent_run_id: PARENT_RUN_ID, places: ["p:n7"], mode: "quick" }) as unknown as AskRequest["parent"];
+    expect(of({ widths: PAID, plan: "plus", handOver: null, ask: ask({ parent: pointDig }) })).toEqual({
+      shape: { paths: 1, pathsSource: "RUN_BUILT" }, verified: null, purposeLines: null, carryOnToReport: false, parentRunId: PARENT_RUN_ID });
+    expect(of({ widths: FREE, handOver: null, ask: ask({ parent: pointDig }) })).toMatchObject({ shape: { paths: 1, pathsSource: "RUN_BUILT" } });
+    expect(of({ widths: PAID, plan: "plus", handOver: null, ask: ask({
+      public_parent: { public_ref: "88888888-8888-4888-8888-888888888888", places: ["p:n7"], mode: "quick" } as unknown as AskRequest["public_parent"] }) }))
+      .toMatchObject({ shape: { paths: 1, pathsSource: "RUN_BUILT" } });
+    expect(of({ widths: PAID, plan: "plus", handOver: null })).toMatchObject({ shape: { paths: 5, pathsSource: "RUN_BUILT" } });
+    expect(of({ ask: ask({ parent: digParent }), handOver: handOver(VERIFIED_DIG) })).toMatchObject({ shape: { paths: 2, pathsSource: "DIG_PICKS" } });
+  });
+
   it("no widths: no start without paths, STALE with them", () => {
     expect(of({ widths: null, handOver: null })).toBeNull();
     expect(of({ widths: null, handOver: handOver(null, { lock: LOCK }) })).toBeNull();

@@ -14,6 +14,8 @@ import {
   READER_FIELD,
   readerField,
   replyLanguageCheckFor,
+  processTalkIssues,
+  dignityOpeningAskedOnce,
   withQuestionLanguageField,
   type DebateRole,
   type LengthGuide,
@@ -34,7 +36,9 @@ import {
   rememberingAcceptedReply,
   schemaFailureLocator,
   type CallBound,
+  type ContentClassification,
   type FramedPrompt,
+  type ModelReplyFacts,
   type PromptContract,
   type PromptPacket,
   type ProviderDiscoveryTarget,
@@ -64,15 +68,26 @@ import {
   judgeSourcesMaterialFields,
   judgeSourcesPromptContract,
   reviewSourcesPromptContract,
-  PANEL_SOURCES_PROMPT_CONTRACT
+  PANEL_SOURCES_V2_PROMPT_CONTRACT,
+  JUDGE_SOURCES_VERSION_IN_USE
 } from "./web-prompts.js";
 import {
   JUDGE_PATH_ROOT_MATERIAL_FIELDS,
   JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS,
   judgePathRootContractForReader,
-  judgePathRootPromptContract,
-  judgePathRootSourcesPromptContract
+  judgePathRootSourcesV2PromptContract,
+  judgePathRootV2PromptContract
 } from "./path-root-prompts.js";
+import {
+  PANEL_PATH_LENGTH_PROMPT_CONTRACT,
+  PANEL_PATH_PROMPT_CONTRACT,
+  PANEL_PATH_SOURCES_PROMPT_CONTRACT,
+  panelPathNodesText,
+  panelPathOrder,
+  panelPathReplyShapeSchema,
+  readPanelPathReply,
+  type PanelPathNode
+} from "./panel-path-prompts.js";
 import type { Pool, PoolClient } from "pg";
 import {
   CONTENT_CIPHERTEXT_SENTINEL,
@@ -110,6 +125,8 @@ export * from "./prompts.js";
 export * from "./web-prompts.js";
 // V4 start step, Task 46: the path root writer's drafts.
 export * from "./path-root-prompts.js";
+// Grouped panel scoring: one call per scoring model per path (sealed by the engine seal).
+export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";
 export * from "./public-contribution-prompt.js";
 export * from "./public-report-check-prompt.js";
@@ -226,6 +243,8 @@ export const JUDGE_ASSESSMENT_PROSE = Object.freeze([
   "steelman.summary", "critic.summary", "context.ambiguityFlags.*", "fallacy.fatalFlags.*.description"
 ] as const);
 export const NODE_REVIEW_PROSE = Object.freeze(["reasons.*"] as const);
+/** The member of a path's root reply the process-talk check reads: the claim itself. */
+export const PATH_ROOT_CLAIM_PROSE = Object.freeze(["statement"] as const);
 
 /**
  * T5 / S3-1 — the review artifact carries the edge measurements.
@@ -391,6 +410,13 @@ export interface JudgeInput {
    * packs: Free, the web off, an old run): today's rule, any locator keeps it.
    */
   readonly debateExtractIds?: ReadonlySet<string>;
+  /**
+   * The debate's one fence source, on a debate whose arguing legs all read the same `sources` text (a path debate, a dig):
+   * a leg with sources is framed under it, so its sources block is the same bytes on every such call, and is sent first
+   * (`sharedFirstFieldName`), where a vendor's cache can serve it. Absent, or a leg without sources: a fresh fence and
+   * today's request, byte for byte.
+   */
+  readonly sharedSourcesFence?: (size: number) => Buffer;
   readonly providerRef: string;
   readonly contractHash: string;
   readonly bound: CallBound;
@@ -462,7 +488,7 @@ export interface ReviewedEdgeSubject {
 export interface NodeReviewInput extends JudgeSubjectInput {
   /**
    * Web search (plan 2026-10-30 task W4-1; design §7.1 item 6): the extract the reviewed point names, one JSON text, on a
-   * lengthed review only. Present: the sources variant (`judge.review.length.sources.v1`) with `cited_extract` right after
+   * lengthed review only. Present: the sources variant (`judge.review.length.sources.v2`) with `cited_extract` right after
    * the statement. Absent: today's review, byte for byte.
    */
   readonly citedExtract?: string;
@@ -511,7 +537,7 @@ export interface InvestigatedPoint {
 export type PanelAssessmentInput = JudgeSubjectInput & Readonly<{
   /**
    * Decision 10 (R22): the extract the graded point names, as one JSON text, on a lengthed panel call only. Present: the
-   * sources variant (`judge.panel.length.sources.v1`) with `cited_extract` right after the statement.
+   * sources variant (`judge.panel.length.sources.v2`) with `cited_extract` right after the statement.
    */
   citedExtract?: string;
 }>;
@@ -561,7 +587,7 @@ export function judgeLegFrameSpec(
     const sourced = leg.sources !== undefined;
     const table: readonly string[] = sourced ? JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS : JUDGE_PATH_ROOT_MATERIAL_FIELDS;
     return Object.freeze({
-      contract: judgePathRootContractForReader(sourced ? judgePathRootSourcesPromptContract(claim) : judgePathRootPromptContract(claim),
+      contract: judgePathRootContractForReader(sourced ? judgePathRootSourcesV2PromptContract(claim) : judgePathRootV2PromptContract(claim),
         leg.readingLevel),
       materialFields: leg.readingLevel === null ? Object.freeze(table.filter((name) => name !== READER_FIELD)) : table
     });
@@ -573,13 +599,13 @@ export function judgeLegFrameSpec(
     if (!lengthed) throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A leg that reads sources is always told its length");
     if (leg.kind === "assigned-root") {
       if (leg.engine === undefined) throw new TypedDomainError("JUDGE_SOURCES_LEG_INVALID", "Only engine 2's position reads sources");
-      return Object.freeze({ contract: judgeAssignedRootSourcesPromptContract(claim), materialFields: judgeSourcesMaterialFields("assigned-root") });
+      return Object.freeze({ contract: judgeAssignedRootSourcesPromptContract(claim, JUDGE_SOURCES_VERSION_IN_USE), materialFields: judgeSourcesMaterialFields("assigned-root") });
     }
     if (leg.kind !== "cross-root" && leg.consideration !== undefined) {
-      return Object.freeze({ contract: judgeConsiderationSourcesPromptContract(leg.kind, claim),
+      return Object.freeze({ contract: judgeConsiderationSourcesPromptContract(leg.kind, claim, JUDGE_SOURCES_VERSION_IN_USE),
         materialFields: judgeSourcesMaterialFields(leg.kind, true) });
     }
-    return Object.freeze({ contract: judgeSourcesPromptContract(leg.kind, claim), materialFields: judgeSourcesMaterialFields(leg.kind) });
+    return Object.freeze({ contract: judgeSourcesPromptContract(leg.kind, claim, JUDGE_SOURCES_VERSION_IN_USE), materialFields: judgeSourcesMaterialFields(leg.kind) });
   }
   if (leg.kind === "assigned-root" && leg.engine !== undefined) {
     // Engine-2 contracts are always lengthed (engine INTERFACE §0): an untold length is a wiring defect, never sent.
@@ -646,7 +672,7 @@ function judgeLegMaterial(
             ]
           : [{ name: "question_line", content: questionLine }];
   // W4-1: a leg's sources pack rides right before `length` (its variant's table says so); none, today's fields.
-  const sources = "sources" in leg && leg.sources !== undefined ? [{ name: "sources", content: leg.sources }] : [];
+  const sources = "sources" in leg && leg.sources !== undefined ? [{ name: SOURCES_FIELD_NAME, content: leg.sources }] : [];
   // V4 start step, Task 46: a path's root with the person's reading level is told its reader right after `length`
   // (withReaderField's rule: no level, no field).
   const reader = leg.kind === "path-root" && leg.readingLevel !== null ? [readerField(leg.readingLevel)] : [];
@@ -665,6 +691,9 @@ function judgeLegMaterial(
   return Object.freeze(withQuestionLanguageField(all, questionLanguage));
 }
 
+/** The material field an arguing leg's sources ride in. */
+const SOURCES_FIELD_NAME = "sources" as const;
+
 /**
  * THE ONE FRAMING OF A JUDGE LEG: `Judge.judge` sends exactly this, and the
  * boot check (below) prices exactly this. `claim` is the code classifier's
@@ -676,14 +705,26 @@ function framedJudgePrompt(
   argumentLanguageName: string | undefined,
   claim: "unknown" | "resolved",
   questionLanguage: QuestionLanguage | null = null,
-  length: LengthGuide | null = null
+  length: LengthGuide | null = null,
+  sharedFence: ((size: number) => Buffer) | null = null
 ): FramedPrompt {
   const spec = judgeLegFrameSpec(leg, claim, length !== null);
-  return buildFramedPrompt({
+  const input = {
     contract: promptContractInArgumentLanguage(spec.contract, argumentLanguageName, questionLanguage),
     material: judgeLegMaterial(leg, questionLine, spec.materialFields, questionLanguage, length)
-  });
+  };
+  if (sharedFence === null) return buildFramedPrompt(input);
+  try {
+    return buildFramedPrompt({ ...input, randomBytes: sharedFence });
+  } catch (error) {
+    // The one shared fence cannot be re-drawn: if this leg's own text happens to hold it, the leg takes a fresh one.
+    if (error instanceof TypedDomainError && error.code === "PROMPT_FENCE_UNAVAILABLE") return buildFramedPrompt(input);
+    throw error;
+  }
 }
+
+/** Whether a leg carries the `sources` field (the legs a shared fence and the shared-first form apply to). */
+const legReadsSources = (leg: JudgeLeg): boolean => "sources" in leg && leg.sources !== undefined;
 
 /** W4-1: the sources review sends exactly its closed table (REVIEW_SOURCES_MATERIAL_FIELDS); today's review is unchecked, as before. */
 function reviewMaterialChecked<T extends Readonly<{ name: string }>>(fields: readonly T[], declared: readonly string[] | null): readonly T[] {
@@ -965,13 +1006,15 @@ export class Judge {
      */
     const classificationLine = input.questionLine;
     const codeClaim = classifyClaimText(classificationLine);
+    const sharedSources = input.sharedSourcesFence !== undefined && legReadsSources(input.leg);
     const framed = framedJudgePrompt(
       input.leg,
       input.questionLine,
       input.argumentLanguageName,
       codeClaim.claimType === "unknown" ? "unknown" : "resolved",
       input.questionLanguage ?? null,
-      input.length ?? null
+      input.length ?? null,
+      sharedSources ? input.sharedSourcesFence! : null
     );
     const packet = framed.packet;
     // All-steps format robustness (2026-10-12): the tolerant reading, remembered so the accepted reply is read again
@@ -979,8 +1022,20 @@ export class Judge {
     // (2026-10-12): the author legs alone also nest flattened members (NESTED_FIELDS); the re-read below uses the same
     // options, so the accepted content reads as the repaired object.
     const inQuestionLanguage = replyLanguageCheckFor(input.questionLine, input.questionLanguage, JUDGE_ARTIFACT_PROSE);
+    // A path's root claim is the text the person reads first on the map: after its language, it may not tell the person how the
+    // answer was made (packages/kernel process-talk.ts); a slip is asked again through the call's own follow-up.
+    // Every arguing leg: a text that opens with the content rule's dignity framing is asked about once (the second reply is
+    // accepted whatever it says), after the language and, on a path's root, the process-talk check. A call allowed one attempt only
+    // is not asked: asking would end it, and this check may never fail a call.
+    const dignity = input.bound.maxAttempts >= 2 ? dignityOpeningAskedOnce(JUDGE_ARTIFACT_PROSE) : () => [];
+    const check = (value: unknown) => {
+      const language = inQuestionLanguage(value);
+      if (language.length > 0) return language;
+      const process = input.leg.kind === "path-root" ? processTalkIssues(value, PATH_ROOT_CLAIM_PROSE, input.questionLine) : [];
+      return process.length > 0 ? process : dignity(value);
+    };
     const reading = rememberingAcceptedReply((content, reply) =>
-      classifyStructuredArtifact(content, judgeArtifactSchema, reply, JUDGE_ARTIFACT_READING, inQuestionLanguage));
+      classifyStructuredArtifact(content, judgeArtifactSchema, reply, JUDGE_ARTIFACT_READING, check));
     let response;
     try {
       response = await this.provider.call({
@@ -995,6 +1050,7 @@ export class Judge {
         providerRef: input.providerRef,
         packet,
         ...(input.length === undefined ? {} : { guidedWords: input.length.words }),
+        ...(sharedSources ? { sharedFirstFieldName: SOURCES_FIELD_NAME } : {}),
         buildRepairPacket: (rejected) => buildContentRepairPacket(framed, rejected),
         classifyContent: reading.classifyContent
       });
@@ -1063,7 +1119,7 @@ export class Judge {
     }
     const framed = buildFramedPrompt({
       contract: promptContractInArgumentLanguage(
-        cited === undefined ? reviewPromptContract(input.edges.length, input.length !== undefined) : reviewSourcesPromptContract(input.edges.length),
+        cited === undefined ? reviewPromptContract(input.edges.length, input.length !== undefined) : reviewSourcesPromptContract(input.edges.length, JUDGE_SOURCES_VERSION_IN_USE),
         input.argumentLanguageName,
         input.questionLanguage
       ),
@@ -1214,7 +1270,7 @@ export class Judge {
     }
     const framed = buildFramedPrompt({
       contract: promptContractInArgumentLanguage(
-        input.length === undefined ? PANEL_PROMPT_CONTRACT : panelCited === undefined ? PANEL_LENGTH_PROMPT_CONTRACT : PANEL_SOURCES_PROMPT_CONTRACT,
+        input.length === undefined ? PANEL_PROMPT_CONTRACT : panelCited === undefined ? PANEL_LENGTH_PROMPT_CONTRACT : PANEL_SOURCES_V2_PROMPT_CONTRACT,
         input.argumentLanguageName,
         input.questionLanguage
       ),
@@ -1289,6 +1345,122 @@ export class Judge {
       providerLedgerRef: response.ledgerEntryRef,
       parseStrategy: parsed.strategy
     });
+  }
+}
+
+/**
+ * GROUPED PANEL SCORING (sealed by the engine seal; ./panel-path-prompts.ts says the rules): one scoring model's call over several arguments of
+ * one path. What it reads is what the single panel call reads, per argument: the question, the statement and, with sources,
+ * the passage it cites; the length on a lengthed call; the question's language last. No author, no seat, no other score.
+ */
+export type PanelPathCallInput = Readonly<{
+  runId: string;
+  questionLine: string;
+  argumentLanguageName?: string;
+  questionLanguage?: QuestionLanguage;
+  length?: LengthGuide;
+  /**
+   * The `length` field's own words, as a recorded single call carried them (the comparison tool asks the grouped call with
+   * the very target the single calls had); used in place of `length`, never with it.
+   */
+  lengthText?: string;
+  /** The path the arguments are on (seeds the order with the run and the scoring model). */
+  pathRef: string;
+  providerRef: string;
+  nodes: readonly PanelPathNode[];
+}>;
+
+/** The framed grouped call and the order the scoring model reads the arguments in (by the caller's keys). */
+export function framePanelPathCall(input: PanelPathCallInput): Readonly<{ framed: FramedPrompt; order: readonly string[]; contractId: string }> {
+  if (input.nodes.length === 0) throw new TypeError("PANEL_PATH_NODES_EMPTY");
+  const sourced = input.nodes.some((node) => node.citedExtract !== undefined);
+  if (input.length !== undefined && input.lengthText !== undefined) throw new TypeError("PANEL_PATH_LENGTH_TWICE");
+  const lengthField = input.length !== undefined
+    ? lengthGuidanceField(input.length.words, input.length.languageCode, input.length.charactersPerWord)
+    : input.lengthText === undefined ? null : Object.freeze({ name: "length", content: input.lengthText });
+  if (sourced && lengthField === null) {
+    throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A panel call that reads an extract is always told its length");
+  }
+  const contract = lengthField === null ? PANEL_PATH_PROMPT_CONTRACT : sourced ? PANEL_PATH_SOURCES_PROMPT_CONTRACT : PANEL_PATH_LENGTH_PROMPT_CONTRACT;
+  const order = panelPathOrder({ runId: input.runId, providerRef: input.providerRef, pathRef: input.pathRef }, input.nodes.map((node) => node.key));
+  const framed = buildFramedPrompt({
+    contract: promptContractInArgumentLanguage(contract, input.argumentLanguageName, input.questionLanguage),
+    material: withQuestionLanguageField([
+      { name: "question_line", content: input.questionLine },
+      { name: "nodes", content: panelPathNodesText(input.nodes, order) },
+      ...(lengthField === null ? [] : [lengthField])
+    ], input.questionLanguage)
+  });
+  return Object.freeze({ framed, order, contractId: contract.contractId });
+}
+
+/**
+ * The gateway's classifier for a grouped reply: accepted once it reads as one object with an `assessments` list (the tolerant
+ * reading every judge-family step uses). A malformed entry never refuses the whole reply: it is read on its own afterwards and
+ * goes back to today's single call (`readPanelPathAssessments`).
+ */
+export function classifyPanelPathReply(content: string, reply?: ModelReplyFacts): ContentClassification {
+  return classifyStructuredArtifact(content, panelPathReplyShapeSchema, reply, JUDGE_ARTIFACT_READING);
+}
+
+/**
+ * Each argument's assessment out of an accepted grouped reply, read entry by entry with the single panel's own schema and
+ * reading, and its reply-language check: an entry that fails either is missing, as is one given twice or not given.
+ */
+export function readPanelPathAssessments(input: Readonly<{ content: string; reply?: ModelReplyFacts | undefined; order: readonly string[];
+  questionLine: string; questionLanguage?: QuestionLanguage | null }>):
+  Readonly<{ assessed: ReadonlyMap<string, JudgeAssessment>; missing: readonly string[] }> {
+  const shape = parseStructuredArtifact(input.content, panelPathReplyShapeSchema, input.reply, JUDGE_ARTIFACT_READING);
+  if (shape.kind !== "PARSED") return Object.freeze({ assessed: new Map<string, JudgeAssessment>(), missing: Object.freeze([...input.order]) });
+  const inQuestionLanguage = replyLanguageCheckFor(input.questionLine, input.questionLanguage, JUDGE_ASSESSMENT_PROSE);
+  return readPanelPathReply<JudgeAssessment>(shape.value.assessments, input.order, (entry) => {
+    const read = parseStructuredArtifact(JSON.stringify(entry), judgeAssessmentSchema, undefined, JUDGE_ARTIFACT_READING);
+    if (read.kind !== "PARSED" || inQuestionLanguage(read.value).length > 0) return null;
+    return Object.freeze(read.value);
+  });
+}
+
+export interface PanelPathAssessment {
+  /** The grouped reply's stored artifact: every argument it scored shares it. */
+  readonly judgementRef: string;
+  readonly providerLedgerRef: string;
+  readonly order: readonly string[];
+  readonly assessed: ReadonlyMap<string, JudgeAssessment>;
+  readonly missing: readonly string[];
+}
+
+/** The grouped call through a gateway: one call, its reply read entry by entry. Failures are the single panel's own kinds. */
+export class PanelPathJudge {
+  constructor(private readonly provider: ProviderGateway) {}
+
+  async assessPath(input: PanelPathCallInput & Readonly<{ subjectItemId: string; callSiteKey: string; contractHash: string; bound: CallBound }>):
+    Promise<PanelPathAssessment> {
+    const { framed, order } = framePanelPathCall(input);
+    const reading = rememberingAcceptedReply((content, reply) => classifyPanelPathReply(content, reply));
+    let response;
+    try {
+      response = await this.provider.call({
+        runId: input.runId, subjectItemId: input.subjectItemId, callSiteKey: input.callSiteKey, role: "JUDGE", lane: "served",
+        modelRole: "JUDGE", bound: input.bound, contractHash: input.contractHash, providerRef: input.providerRef, packet: framed.packet,
+        // The words guided are per assessment; the bound the caller gives covers all of them.
+        ...(input.length === undefined ? {} : { guidedWords: input.length.words * input.nodes.length }),
+        buildRepairPacket: (rejected) => buildContentRepairPacket(framed, rejected),
+        classifyContent: reading.classifyContent
+      });
+    } catch (error) {
+      if (error instanceof ProviderContentUnacceptedError) {
+        throw new PanelMemberFailure(error.lastParseStatus === "PARSE_FAILED" ? "PARSE_FAILURE" : "SCHEMA_FAILURE", error.lastParseError);
+      }
+      if (error instanceof ProviderCallFailedError) {
+        throw new PanelMemberFailure(error.lastOutcome === "TIMED_OUT" ? "TIMEOUT" : "PROVIDER_ERROR", `${error.code}:${error.lastOutcome}`,
+          { cause: error });
+      }
+      if (isRunLevelSpendStop(error)) throw error;
+      throw new PanelMemberFailure("PROVIDER_ERROR", error instanceof Error ? error.message : String(error), { cause: error });
+    }
+    const read = readPanelPathAssessments({ content: response.content, reply: reading.acceptedAs(response.content).reply, order,
+      questionLine: input.questionLine, questionLanguage: input.questionLanguage ?? null });
+    return Object.freeze({ judgementRef: response.rawArtifactRef, providerLedgerRef: response.ledgerEntryRef, order, ...read });
   }
 }
 

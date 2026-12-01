@@ -460,6 +460,23 @@ export class PostgresPublicationRepository {
    * snapshot, so the public page shows the debate at that level. A level, not private content, read like the language tag above:
    * no content lease. Null for a run that is not theirs or was asked without one; the caller checks the value.
    */
+  /**
+   * For the public snapshot: hands this pool to `read` only when the active user owns the run (the count of its AI calls,
+   * packages/serve run-call-rows.ts); null for another's run.
+   */
+  async readOwnRun<T>(runId: string, userId: string, ownerRef: string, read: (executor: Pick<Pool, "query">) => Promise<T>): Promise<T | null> {
+    const owned = await this.pool.query(`
+      SELECT 1
+      FROM core.run AS run
+      JOIN identity."user" AS identity_user
+        ON identity_user.user_id=$2 AND identity_user.owner_ref=$3
+          AND identity_user.state='active'
+      WHERE run.run_id=$1
+        AND core.run_is_owned_by($1,$3,NULL)
+    `, [runId, userId, ownerRef]);
+    return owned.rows.length === 0 ? null : read(this.pool);
+  }
+
   async readRunReadingLevel(runId: string, userId: string, ownerRef: string): Promise<string | null> {
     const result = await this.pool.query<{ reading_level: string | null }>(`
       SELECT run.depth_params->>'readingLevel' AS reading_level
@@ -713,6 +730,23 @@ export class PostgresPublicationRepository {
         for (const entry of counted.rows[0]?.value ?? []) upvotes[entry.publication_ref] = entry.upvotes;
       }
       return Object.freeze({ refs, total: Number(result.rows[0]?.total ?? 0), upvotes: Object.freeze(upvotes) });
+    });
+  }
+
+  /**
+   * The public page's upvote count (owner, 30 Nov 2026: the count on the page's byline): 0194's count reader for this one
+   * debate, the list's reader above asked for a list of one. Row-level security (X10): the count is the cross-account
+   * marker's alone (every account's votes), so it runs in the X10 frame, on the API's system login, as the list's count does.
+   * Its own statement, never part of readPublic's, so the page is read whether or not its count can be. Null when the debate
+   * is not public now (0194 leaves such a page out); a failed read rejects, and the API then sends the page without a count.
+   */
+  async readPublicUpvoteCount(publicationRef: string): Promise<number | null> {
+    return crossAccount("X10", async () => {
+      const counted = await this.pool.query<{ value: readonly Readonly<{ publication_ref: string; upvotes: number }>[] | null }>(
+        "SELECT identity.read_public_debate_upvote_counts($1::uuid[]) AS value", [[publicationRef]]);
+      // The database writes the reference in its own lower-case form.
+      const entry = (counted.rows[0]?.value ?? []).find((row) => row.publication_ref === publicationRef.toLowerCase());
+      return entry === undefined ? null : entry.upvotes;
     });
   }
 }
