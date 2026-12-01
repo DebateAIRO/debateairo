@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { READING_LEVELS } from "@debateai/kernel";
+import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
@@ -125,6 +125,39 @@ export const WEB_REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
 const WebRefSchema = z.string().regex(WEB_REF_PATTERN);
 /** A path is named by the opening position (root node id) that argued it, as story paths and the map view name it. */
 const PositionRefSchema = z.string().trim().min(1).max(160);
+
+/**
+ * A path a dig added to a public debate from a card under the main question is named after that card: "would change the answer"
+ * ("w"), an objection ("o:<n>", its place in the answer's list) or a path left out before Start ("more-kp<nn>"), behind this prefix.
+ * The name is derived, never random, so the page ties each card to the path dug from it, and one card adds one path. No other
+ * reference of a public page holds a colon (story paths are node ids or b1..b8, a repeated one "<ref>#2"; a dig's own paths are its
+ * own story's), so the prefix alone tells an added path from any other. A left-out path keeps the prefix too, though a private dig
+ * names its added path by the item alone ("more-kp07"): then one test tells all three kinds apart from every other path.
+ */
+export const PUBLIC_ADDED_PATH_PREFIX = "added:";
+/** The three kinds of card a path can be added from, by their places on the map. */
+const PUBLIC_ADDED_PATH_PLACE = new RegExp(`^(?:w|o:(?:0|[1-9][0-9]*)|more-${MENU_PATH_REF_PATTERN.source.replace(/^\^|\$$/gu, "")})$`, "u");
+/** What a page's rows store as a path's reference (printable characters without a quote or a backslash, at most 150). */
+const PUBLIC_STORED_REF = /^[\x21\x23-\x5b\x5d-\x7e]{1,150}$/u;
+
+/** The added path's reference for a card's place; null for a place that is none of the three kinds, or whose name would not fit. */
+export function publicAddedPathRefOf(place: string): string | null {
+  if (!PUBLIC_ADDED_PATH_PLACE.test(place)) return null;
+  const ref = `${PUBLIC_ADDED_PATH_PREFIX}${place}`;
+  return PUBLIC_STORED_REF.test(ref) ? ref : null;
+}
+
+/** The place of the card an added path was dug from; null when the reference names no added path. */
+export function publicAddedPathPlaceOf(ref: string): string | null {
+  if (!ref.startsWith(PUBLIC_ADDED_PATH_PREFIX)) return null;
+  const place = ref.slice(PUBLIC_ADDED_PATH_PREFIX.length);
+  return publicAddedPathRefOf(place) === ref ? place : null;
+}
+
+/** True when the reference names a path added from a card under the main question. */
+export function isPublicAddedPathRef(ref: string): boolean {
+  return publicAddedPathPlaceOf(ref) !== null;
+}
 
 /** How much of a page was read: the whole text, only a preview (Perplexity's short text), or an abstract page. */
 export const WEB_READ_DEPTHS = ["WHOLE", "PREVIEW_ONLY", "ABSTRACT_ONLY"] as const;
@@ -566,22 +599,26 @@ export type PublicTrustSource = Readonly<{
     own_rewrite?: boolean | undefined;
     on_ref?: string | null | undefined;
     dig_paths?: readonly PublicFatedPath[] | undefined;
+    added_path?: boolean | undefined;
   }>)[] | undefined;
 }>;
 
 /**
  * The positions of a public debate's story paths whose newest fate is FELL: each path at its newest text, the contributions read
  * oldest first, a contribution landing on the dig it names (`on_ref`) before the debate's own paths, as the public page lays them
- * out (apps/ui/lib/v4/publicPage.ts publicPathViews). Only the debate's own paths count: a dig's path is not a published point.
+ * out (apps/ui/lib/v4/publicPage.ts publicPathViews). Only the debate's own paths count: a dig's path is not a published point, nor is a
+ * path a dig added from a card under the main question, though it is laid out as the page does, so the digs on it land under it.
  */
 export function publicFellPositions(debate: PublicTrustSource): ReadonlySet<string> {
   type Fated = { ref: string; fate: string };
   const paths: Fated[] = (debate.story_short?.paths ?? []).map((path) => ({ ref: path.position_ref, fate: path.fate }));
+  const added: Fated[] = [];
   const digs: { ref: string | null; paths: Fated[] }[] = [];
   for (const contribution of debate.contributions ?? []) {
     const ref = contribution.position_ref;
+    if (contribution.added_path === true && ![...paths, ...added].some((own) => own.ref === ref)) added.push({ ref, fate: contribution.fate });
     const path = digs.find((dig) => dig.ref === contribution.on_ref)?.paths.find((own) => own.ref === ref)
-      ?? paths.find((own) => own.ref === ref) ?? digs.flatMap((dig) => dig.paths).find((own) => own.ref === ref);
+      ?? paths.find((own) => own.ref === ref) ?? added.find((own) => own.ref === ref) ?? digs.flatMap((dig) => dig.paths).find((own) => own.ref === ref);
     if (path === undefined) continue;
     // A dig's own rewrite opens a dig (its own paths), under which a later contribution may land.
     if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
@@ -1193,6 +1230,9 @@ export const PublicContributionSchema = z.object({
     // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
     sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional(),
+  // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
+  // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
+  added_path: z.literal(true).optional(),
   // The AI calls of the dig this came from (./call-counts.ts), as the newest copy of that dig the page shows counted them: counts only.
   // Last and optional: a page read before it, and a dig whose copies kept no counts, parse without it.
   calls: PublicDigCallsSchema.optional()
