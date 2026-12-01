@@ -3,7 +3,7 @@ vi.mock("@/components/auth/TurnstileChallenge", async()=>{const {useEffect}=awai
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REGION_COUNTRIES, US_STATE_CODES, US_STATES, regionFlag } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES, SERVED_US_STATES, regionFlag } from "@debateai/kernel";
 import { ContractHttpError } from "@debateai/contract";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
@@ -134,13 +134,15 @@ describe("RegionField artboard states", () => {
     expect(search.getAttribute("aria-controls")).toBe("signup-region-list");
     expect(search.getAttribute("aria-label")).toBe("Search countries");
     expect(search.placeholder).toBe("Type a country");
-    // No continents any more: one list, the whole vocabulary, alphabetical.
+    // No continents any more: one list of the countries we serve, alphabetical.
     expect(host.querySelector(".regionContinent")).toBeNull();
     const cells = all<HTMLElement>(".regionCountry");
-    expect(cells).toHaveLength(REGION_COUNTRIES.length);
+    expect(cells).toHaveLength(SERVED_REGION_COUNTRIES.length);
     const names = cells.map((cell) => cell.querySelector(".regionCellName")!.textContent!);
     expect(names).toEqual([...names].sort(new Intl.Collator("en").compare));
     for (const cell of cells) expect(cell.querySelector(".regionCellFlag")?.textContent).toBe(regionFlag(cell.dataset.code!));
+    // Countries we do not serve are not offered.
+    for (const code of ["GB", "CH", "LI", "UA", "RS", "BR", "TW"]) expect(host.querySelector(`.regionCountry[data-code="${code}"]`)).toBeNull();
   });
 
   it("E4 narrows the list as the person types, by name, code, English alias or a word inside the name", async () => {
@@ -151,18 +153,20 @@ describe("RegionField artboard states", () => {
     expect(codes()).toEqual(["RO"]);
     await typeSearch("ROMÂ");
     expect(codes(), "case and accents never matter").toEqual(["RO"]);
+    await typeSearch("usa");
+    expect(codes()[0], "a common English name").toBe("US");
     await typeSearch("uk");
-    expect(codes()[0], "a common English name").toBe("GB");
+    expect(codes(), "a country we do not serve is never found").not.toContain("GB");
     await typeSearch("de");
     expect(codes()[0], "the whole code first").toBe("DE");
-    await typeSearch("arab");
-    expect(codes(), "a word inside the name").toEqual(expect.arrayContaining(["SA", "AE"]));
+    await typeSearch("zeal");
+    expect(codes(), "a word inside the name").toEqual(["NZ"]);
     await typeSearch("zzzz");
     expect(codes()).toEqual([]);
     expect(query(".regionEmpty").textContent).toBe("No country matches that.");
     expect(query<HTMLElement>(".regionList").hidden).toBe(true);
     await typeSearch("");
-    expect(codes()).toHaveLength(REGION_COUNTRIES.length);
+    expect(codes()).toHaveLength(SERVED_REGION_COUNTRIES.length);
     expect(host.querySelector(".regionEmpty")).toBeNull();
   });
 
@@ -193,7 +197,7 @@ describe("RegionField artboard states", () => {
     expect(query<HTMLInputElement>("#signup-region-search").value).toBe("");
     expect(query('.regionCountry[data-code="RO"]').getAttribute("data-picked")).toBe("true");
     expect(query('.regionCountry[data-code="RO"]').getAttribute("aria-selected")).toBe("true");
-    expect(all<HTMLElement>('.regionCountry[data-picked="false"]')).toHaveLength(REGION_COUNTRIES.length - 1);
+    expect(all<HTMLElement>('.regionCountry[data-picked="false"]')).toHaveLength(SERVED_REGION_COUNTRIES.length - 1);
     expect(query("#signup-region-search").getAttribute("aria-activedescendant")).toBe("signup-region-option-RO");
   });
 
@@ -275,13 +279,14 @@ describe("RegionField artboard states", () => {
     expect(document.activeElement).toBe(query("#signup-region-trigger"));
   });
 
-  it("E9 gates the 51 US states, clears after leaving the US and retains on re-pick", async () => {
+  it("E9 gates the served US states (not Tennessee or Mississippi), clears after leaving the US and retains on re-pick", async () => {
     await mountRegion();
     await pick("US");
     expect(query<HTMLLabelElement>('label[for="signup-region-state"]').textContent).toBe("State");
     const select = query<HTMLSelectElement>("#signup-region-state");
-    expect(Array.from(select.options, (option) => option.value)).toEqual(["", ...US_STATE_CODES]);
-    expect(Array.from(select.options, (option) => option.textContent)).toEqual(["Select a state", ...US_STATES.map((state) => state.name)]);
+    expect(Array.from(select.options, (option) => option.value)).toEqual(["", ...SERVED_US_STATES.map((state) => state.code)]);
+    for (const closed of ["TN", "MS"]) expect(Array.from(select.options, (option) => option.value)).not.toContain(closed);
+    expect(Array.from(select.options, (option) => option.textContent)).toEqual(["Select a state", ...SERVED_US_STATES.map((state) => state.name)]);
     expect(select.dataset.state).toBe("bad");
     // 2026-11-28 redesign: the design marks the line with its icon, so the catalogue's ✗ and ✓ are left off the words.
     expect(query('.authValidity[data-state="bad"]').textContent).toBe("Select your state.");
@@ -313,7 +318,7 @@ describe("RegionField artboard states", () => {
     await typeSearch("statele");
     expect(all(".regionCellName").map((row) => row.textContent)).toContain("Statele Unite ale Americii");
     await click('.regionCountry[data-code="US"]');
-    expect(Array.from(query<HTMLSelectElement>("#signup-region-state").options, (option) => option.textContent).slice(1)).toEqual(US_STATES.map((state) => state.name));
+    expect(Array.from(query<HTMLSelectElement>("#signup-region-state").options, (option) => option.textContent).slice(1)).toEqual(SERVED_US_STATES.map((state) => state.name));
   });
 
   it("E11 disables creation until a country and, for the US, a state are picked", async () => {

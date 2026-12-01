@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { US_STATES, regionContinentOf, regionCountryName, regionFlag, type RegionContinent } from "@debateai/kernel";
+import { SERVED_US_STATES, regionContinentOf, regionCountryName, regionFlag, type RegionContinent } from "@debateai/kernel";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { regionSearchEntries, searchRegionCountries } from "@/lib/regionSearch";
 import { I } from "@/components/ui/kit";
@@ -236,7 +236,7 @@ export function RegionField({
           <span className="selWrap">
             <select id={stateId} name="us-state" className="select regionStateSelect" data-state={value.usState === "" ? "bad" : "ok"} value={value.usState} disabled={disabled} onChange={(event) => onChange({ country: "US", usState: event.target.value })}>
               <option value="">{t(catalog, "auth.region.statePlaceholder")}</option>
-              {US_STATES.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}
+              {SERVED_US_STATES.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}
             </select>
             <I.chev />
           </span>

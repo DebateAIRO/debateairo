@@ -1,8 +1,9 @@
-import { REGION_COUNTRIES, regionCountryName } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES, regionCountryName } from "@debateai/kernel";
 
 /**
- * The region picker's search (components/RegionField.tsx): one flat list of the region vocabulary's countries
- * (kernel region.ts, the closed list sign-up and the API accept), filtered as a person types.
+ * The country picker's search (components/RegionField.tsx): one flat list of the countries we serve (kernel
+ * SERVED_REGION_COUNTRIES, held equal to the country policy), filtered as a person types. The full vocabulary stays
+ * what the server parses, so the country gate still refuses the rest.
  *
  * A country matches on its name in the page's language, its English name, a few English names people type that the
  * list spells otherwise ("UK", "USA", "Holland"), and its two-letter code. The order is: the whole code or a whole name
@@ -37,10 +38,10 @@ function collator(locale: string): Intl.Collator {
   }
 }
 
-/** Every country of the vocabulary, alphabetical in the page's language, with the terms a search compares. */
+/** Every country we serve, alphabetical in the page's language, with the terms a search compares. */
 export function regionSearchEntries(locale: string): readonly RegionSearchEntry[] {
   const compare = collator(locale);
-  return REGION_COUNTRIES.map(({ code, englishName }) => {
+  return SERVED_REGION_COUNTRIES.map(({ code, englishName }) => {
     const name = regionCountryName(code, locale);
     const terms = [...new Set([name, englishName, ...(ALIASES[code] ?? [])].map((term) => plainText(term, locale)))];
     return { code, name, terms };

@@ -22,6 +22,24 @@ export const REGION_COUNTRY_CODES: readonly string[] = REGION_COUNTRIES.map((cou
 export const US_STATES: readonly UsState[] = stateNames.split(",").map((name, index) => ({ code: stateCodes.split(" ")[index]!, name }));
 export const US_STATE_CODES: readonly string[] = US_STATES.map((state) => state.code);
 
+/**
+ * The places the selector offers: only those we serve, that is, where the country policy opens sign-up (register
+ * country-policy.ts, `signup: true`): the EU 27, Norway and Iceland; the US, Canada, Australia, New Zealand,
+ * Singapore and Japan; South Korea and Moldova (sign-up only). Inside the US, Tennessee and Mississippi are kept out
+ * by the Terms. A test holds these lists equal to the policy's deployment row, so opening or closing a country there
+ * needs the same change here.
+ *
+ * The full REGION_COUNTRIES and US_STATES above stay the vocabulary a declared region is parsed against, so the
+ * server still refuses an unserved place with the country gate's own answer, and a region stored before a country
+ * closed still reads.
+ */
+const servedCountryCodes = new Set(("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE NO IS"
+  + " US CA AU NZ SG JP KR MD").split(" "));
+const unservedUsStateCodes = new Set(["TN", "MS"]);
+export const SERVED_REGION_COUNTRIES: readonly RegionCountry[] = REGION_COUNTRIES.filter((country) => servedCountryCodes.has(country.code));
+export const SERVED_REGION_COUNTRY_CODES: readonly string[] = SERVED_REGION_COUNTRIES.map((country) => country.code);
+export const SERVED_US_STATES: readonly UsState[] = US_STATES.filter((state) => !unservedUsStateCodes.has(state.code));
+
 const countries = new Set(REGION_COUNTRY_CODES);
 const states = new Set(US_STATE_CODES);
 

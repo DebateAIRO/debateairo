@@ -2,13 +2,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REGION_COUNTRIES } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES } from "@debateai/kernel";
 import { PricingPlaceForm } from "../../apps/ui/components/billing/PricingPlaceForm.js";
 import authEnglish from "../../apps/ui/messages/en/auth.json" with { type: "json" };
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
 
 /**
- * Terms §12: the pricing page's place form is sign-up's own region picker (continents, then the countries we serve),
+ * Terms §12: the pricing page's place form is sign-up's own country picker (one searchable list of the countries we serve),
  * with the postal code asked only while the picked country prices its tax by it (the US and Canada, as at checkout).
  */
 type Place = Readonly<{ country: string | null; postal_code: string | null; status: string }>;
@@ -60,7 +60,7 @@ describe("Terms §12 the pricing page's place picker", () => {
     await click("#pricing-region-trigger");
     // One searchable list of every country we serve, as at sign-up.
     expect(host.querySelector("#pricing-region-search")).not.toBeNull();
-    expect([...host.querySelectorAll(".regionCountry")].length).toBe(REGION_COUNTRIES.length);
+    expect([...host.querySelectorAll(".regionCountry")].length).toBe(SERVED_REGION_COUNTRIES.length);
     await click('.regionCountry[data-code="DE"]');
     expect(query("#pricing-region-value")?.textContent).toBe("Germany");
     expect(sentCountry()).toBe("DE");
@@ -101,6 +101,12 @@ describe("Terms §12 the pricing page's place picker", () => {
     // A connection's country outside the countries we serve: the picker names it, as the cards do.
     await mount({ country: "PR", postal_code: null, status: "PRICED" });
     expect([query("#pricing-region-value")?.textContent, sentCountry(), submit().disabled]).toEqual(["Puerto Rico", "PR", false]);
+    // A priced country we do not serve opens on the full list of those we do, never on an empty one.
+    await mount({ country: "BR", postal_code: null, status: "PRICED" });
+    expect([query("#pricing-region-value")?.textContent, sentCountry()]).toEqual(["Brazil", "BR"]);
+    await click("#pricing-region-trigger");
+    expect([...host.querySelectorAll(".regionCountry")].length).toBe(SERVED_REGION_COUNTRIES.length);
+    expect(host.querySelector('.regionCountry[data-code="BR"]')).toBeNull();
   });
 
   it("sends the country once: with scripts, the picker's field only", async () => {

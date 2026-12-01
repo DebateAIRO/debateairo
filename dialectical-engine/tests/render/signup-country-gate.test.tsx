@@ -128,7 +128,17 @@ describe("sign-up says the country is not open, instead of the form (paid plans 
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(G1);
   });
 
-  it("says the state where you live is closed when the declared US state is Tennessee", async () => {
+  it("does not offer Tennessee or Mississippi, the states the Terms keep out, in the state list", async () => {
+    await mount(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={{ register: vi.fn(), checkAge: vi.fn() }} />);
+    await pickRegion("US");
+    const states = [...document.querySelector<HTMLSelectElement>("#signup-region-state")!.options].map((option) => option.value);
+    expect(states).toContain("TX");
+    for (const closed of ["TN", "MS"]) expect(states).not.toContain(closed);
+  });
+
+  // The selector no longer offers a closed state, but the server still refuses one (a state it closes before the
+  // selector's list follows): the person is then told the state where they live is closed.
+  it("says the state where you live is closed when the server refuses the declared US state", async () => {
     const register = vi.fn().mockRejectedValue(
       new ContractHttpError("FORBIDDEN", 403, "STATE_SIGNUP_UNAVAILABLE", "STATE_SIGNUP_UNAVAILABLE")
     );
@@ -142,7 +152,7 @@ describe("sign-up says the country is not open, instead of the form (paid plans 
         field(name).dispatchEvent(new Event("input", { bubbles: true }));
       });
     }
-    await pickRegion("US", "TN");
+    await pickRegion("US", "TX");
     field("email").value = "person@example.test";
     field("phone").value = "+40712345678";
     field("password").value = "Correct horse 7!";

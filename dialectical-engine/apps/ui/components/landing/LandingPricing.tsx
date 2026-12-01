@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
-import { REGION_COUNTRIES, regionCountryName } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
 import { countryName, debatesText, formatMoney, planName, pricedTax, sizeWorkText, taxInPrice, unpricedReason, type PricedTax } from "@/lib/billing/format";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -133,7 +133,7 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
   });
   const perMonth = perMonthWords(billing);
   // The countries we serve, in the reader's language; the priced country too when it is not among them (a connection's).
-  const listed = REGION_COUNTRIES.map(({ code }) => code);
+  const listed: readonly string[] = SERVED_REGION_COUNTRY_CODES;
   const countries = (place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])
     .map((code) => ({ code, label: regionCountryName(code, locale) }))
     .sort((left, right) => left.label.localeCompare(right.label, locale));

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type JSX } from "react";
 import type { BillingPlansPlace } from "@debateai/contract";
-import { REGION_COUNTRIES, regionCountryName } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
 import { RegionField, type RegionPick } from "@/components/RegionField";
 import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -47,7 +47,7 @@ export function PricingPlaceForm({
   const [pick, setPick] = useState<RegionPick>({ country: place.country, usState: "" });
   const [scripted, setScripted] = useState(false);
   useEffect(() => setScripted(true), []);
-  const listed = REGION_COUNTRIES.map(({ code }) => code);
+  const listed: readonly string[] = SERVED_REGION_COUNTRY_CODES;
   const choices = [...(place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])]
     .map((code) => ({ code, label: regionCountryName(code, locale) }))
     .sort((left, right) => left.label.localeCompare(right.label, locale));

@@ -9,7 +9,7 @@ vi.mock("@/components/auth/TurnstileChallenge", async () => { const { useEffect 
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REGION_COUNTRIES } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES } from "@debateai/kernel";
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from "../../apps/ui/components/RegionField.js";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import english from "../../apps/ui/messages/en/auth.json";
@@ -59,7 +59,7 @@ describe("opening from the keyboard", () => {
     expect(search()).not.toBeNull();
     expect(document.activeElement).toBe(search());
     expect(search()!.value).toBe("r");
-    expect(codes().length).toBeLessThan(REGION_COUNTRIES.length);
+    expect(codes().length).toBeLessThan(SERVED_REGION_COUNTRIES.length);
     expect(codes().length).toBeGreaterThan(0);
   });
 
@@ -72,7 +72,7 @@ describe("opening from the keyboard", () => {
     expect(search()).toBeNull();
     expect(await press(trigger(), "ArrowDown")).toBe(true);
     expect(search()!.value).toBe("");
-    expect(codes()).toHaveLength(REGION_COUNTRIES.length);
+    expect(codes()).toHaveLength(SERVED_REGION_COUNTRIES.length);
   });
 });
 
@@ -165,7 +165,7 @@ describe("inside the sign-up form", () => {
     trigger().focus();
     await press(trigger(), "u");
     await type("united");
-    expect(codes()).toEqual(expect.arrayContaining(["AE", "GB", "US"]));
+    expect(codes(), "of the Uniteds only the States are served").toEqual(["US"]);
     while (activeCode() !== "US") await press(search()!, "ArrowDown");
     await press(search()!, "Enter");
     expect(host.querySelector(".regionName")!.textContent).toBe("United States");
