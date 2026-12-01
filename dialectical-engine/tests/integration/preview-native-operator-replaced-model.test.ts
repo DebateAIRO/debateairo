@@ -115,7 +115,8 @@ describe('an upload whose code marks a seated model replaced, over a live versio
       };
       const nat = (plan: Record<string, unknown>) => operator.runNativeOperation(pool, { plan, source, hosted: Object.hasOwn(plan, 'hostedBilling'), databaseAhead: null,
         modules: { db: { migrate }, register: { loadBootstrapRegister }, publisher: kit, verify } });
-      const newest = async () => (await pool!.query('SELECT max(register_version)::text v FROM register.register_version')).rows[0].v as string;
+      // Every sealed version, in order: what each step may (or may not) have written.
+      const versions = async () => (await pool!.query('SELECT register_version::text v FROM register.register_version ORDER BY register_version')).rows.map(row => row.v as string);
 
       const ledger = async () => (await pool!.query('SELECT count(*)::int n FROM public.debateai_schema_migration')).rows[0].n as number;
       const withChecker = ['--checker', 'deepseek', '--deepseek-enabled-on-gate', 'yes', '--hosted-billing', JSON.stringify(HOSTED)];
@@ -127,7 +128,7 @@ describe('an upload whose code marks a seated model replaced, over a live versio
       expect(await refusalLine(() => nat(carried))).toBe('PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced\n');
       const oldSeat = await rel('plan', 'native-plan-old-seat.json', ['--answer-seats', JSON.stringify({ writer: 'preview:claude-haiku-5-5', checker: OLDER_REF }), '--hosted-billing', JSON.stringify(HOSTED), '--line-up', lineUpPath]);
       expect(await refusalLine(() => nat(oldSeat))).toBe('PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-replaced\n');
-      expect(await newest()).toBe('5');
+      expect(await versions()).toEqual(['4', '5']);
 
       // SB8: apply-and-plan from r38's verify plan (base 4, no line-up, no checker choice): the migrations' step, nothing
       // composed, so the base that seats the older build no longer stops it.
@@ -154,7 +155,7 @@ describe('an upload whose code marks a seated model replaced, over a live versio
       const { lineUp: _lineUp, ...withoutLineUp } = publishPlan;
       expect(operator.validateNativePlan(withoutLineUp)).toEqual(withoutLineUp);
       expect(await refusalLine(() => nat(withoutLineUp))).toBe('PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced\n');
-      expect(await newest()).toBe('5');
+      expect(await versions()).toEqual(['4', '5']);
       const published = await nat(publishPlan) as { publication: { registerVersion: string; snapshotSha256: string } };
       expect(published.publication.registerVersion).toBe('6');
       const v6Rows = (await kit.readSealedSnapshot(pool, '6')).rows as readonly Row[];
@@ -196,7 +197,7 @@ describe('an upload whose code marks a seated model replaced, over a live versio
       expect(((await nat(svVerify)) as { currentContractVerified: boolean }).currentContractVerified).toBe(true);
       // The release's own verify plan still proves its site version.
       expect(((await nat(verifyPlan)) as { currentContractVerified: boolean }).currentContractVerified).toBe(true);
-      expect(await newest()).toBe('7');
+      expect(await versions()).toEqual(['4', '5', '6', '7']);
     } finally {
       await pool?.end().catch(() => {});
       await db.stop();
