@@ -1,7 +1,7 @@
 {
   "eyebrow": "Oporavak aplikacije za autentifikaciju",
   "request.title": "Izgubili ste aplikaciju za autentifikaciju?",
-  "request.description": "Upotrijebite svoju trenutačnu lozinku i potvrđenu adresu e-pošte da biste postavili zamjensku aplikaciju za autentifikaciju.",
+  "request.description": "Ovo je za račune koji se prijavljuju lozinkom i aplikacijom za autentifikaciju. Upotrijebite svoju trenutačnu lozinku i potvrđenu adresu e-pošte da biste postavili zamjensku aplikaciju za autentifikaciju.",
   "email": "Adresa e-pošte računa",
   "email.hint": "Unesite glavnu adresu e-pošte svojeg računa, čak i ako želite da se poveznica pošalje na rezervnu adresu.",
   "destination": "Pošaljite poveznicu na",

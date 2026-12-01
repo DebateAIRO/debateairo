@@ -288,7 +288,7 @@ describe("the NanoGPT target is checked against its row, and older reviewed sets
       entity: "NanoGPT LLC", homeCountryKey: "legal.providers.unitedStates", locationKey: "legal.providers.locationNanoGpt",
       retentionKey: "legal.providers.retentionNanoGpt", zeroRetention: "unconfirmed", training: "unconfirmed",
       basisKey: "legal.providers.basisNanoGpt", contact: "support@nano-gpt.com", checkedOn: "2026-11-28", purposesConfirmed: true,
-      purposes: ["arguments", "judging", "story", "suggestPaths"] });
+      purposes: ["arguments", "judging", "story", "suggestPaths", "readPages"] });
     const english = JSON.parse(readFileSync(new URL("../../apps/ui/messages/en/legal.json", import.meta.url), "utf8")) as Record<string, string>;
     expect(english["legal.providers.locationNanoGpt"]).toBe("NanoGPT is based in the United States. It passes the text to another company that runs the model, and has not told us which company or in which country; we have written to NanoGPT to confirm this. This model cannot be kept inside the European Union");
     expect(english["legal.providers.retentionNanoGpt"]).toBe("NanoGPT says it does not keep prompts or answers. Our key is set so that a request goes only to a route whose provider declares that it keeps none either, or the request fails. NanoGPT calls this best effort, because it cannot inspect that provider");

@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Før en debat starter: forslag til præciserende spørgsmål",
   "legal.providers.purpose.suggestPaths": "Før en debat starter: forslag til, hvad der er værd at undersøge",
   "legal.providers.purpose.search": "Søgespørgsmål, som modellerne formulerer ud fra debatten: til at finde belæg på nettet",
+  "legal.providers.purpose.readPages": "Teksten på de websider, som en søgning har fundet, med spørgsmålet og det svar, der undersøges: til at finde belæg i dem",
   "legal.providers.purpose.payments": "Dit navn, din e-mailadresse, dit telefonnummer og din faktureringsadresse, en kundekode, der forbliver den samme, vores reference for ordren, beløbet, valutaen og en kort beskrivelse, ved hver kortbetaling, og ved en fornyelse den IP-adresse, du sidst selv betalte fra: til at håndtere kortbetalinger, når betalte abonnementer starter",
   "legal.providers.purpose.support": "Det, du skriver i supportsamtalen: til at svare dig",
   "legal.providers.purposesUnconfirmed": "[skal bekræftes: hvilke af disse opgaver den får]",

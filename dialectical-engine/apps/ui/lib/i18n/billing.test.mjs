@@ -422,8 +422,8 @@ const V4_PLAN_LINES = {
   en: ["3 AIs from 3 companies, carefully chosen low-cost models, no web search, fixed settings. Free questions and their debates are public.",
     "5+ AIs from different companies, web search with a link to every page quoted, 3, 5 or 7 paths, and a choice of Quick look or Thorough for each question",
     ["Quick look", "Thorough"]],
-  ro: ["2 participanți la dezbatere, modele cu cost redus alese cu grijă, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
-    "3 participanți la dezbatere, toate setările și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
+  ro: ["3 modele IA de la 3 companii, alese cu grijă dintre cele cu cost redus, fără căutare pe web, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
+    "5+ modele IA de la companii diferite, căutare pe web cu link către fiecare pagină citată, 3, 5 sau 7 căi și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
     ["Privire rapidă", "Analiză amănunțită"]],
 };
 

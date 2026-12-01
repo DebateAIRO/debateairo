@@ -26,13 +26,18 @@ const sentences = (text: string): string[] => text.split("\n").flatMap((line) =>
 /** The opening paragraph of Annex A, before its first part. */
 const annexOpening = (text: string): string => paragraphs(text.slice(text.indexOf("## Annex A ")))[1]!;
 
-/** English, word for word: section 8's paragraph on NanoGPT, the Privacy Policy's shortened. */
+/**
+ * English, word for word: section 8's paragraph on NanoGPT, the Privacy Policy's shortened. Terms 1.4 opens it with "A
+ * model through NanoGPT": it can write and judge a debate and, in debates that search the web, read the pages found.
+ */
 const NANOGPT =
-  "**A debate model through NanoGPT.** One of the AI models that write and judge a debate, a model made by OpenAI, is served through **NanoGPT** (NanoGPT LLC, United States), which is listed in the Provider Register. NanoGPT does not run the model itself: it passes the text to another company that does, and it has not told us which company or in which country. The company may be OpenAI itself. We have written to NanoGPT to ask. NanoGPT says that it does not keep the text and does not train models on it, and we have set our access so that a request goes only to a company that declares it keeps no prompts and no answers, or the request fails. NanoGPT cannot inspect that company, so we treat this as declared, not confirmed, and the same holds for training by that company. NanoGPT never receives your email address, your account identifiers, your session records or your payment details.";
+  "**A model through NanoGPT.** A model made by OpenAI is served through **NanoGPT** (NanoGPT LLC, United States), which is listed in the Provider Register. It can write and judge a debate and, in debates that search the web, read the pages a search found. NanoGPT does not run the model itself: it passes the text to another company that does, and it has not told us which company or in which country. The company may be OpenAI itself. We have written to NanoGPT to ask. NanoGPT says that it does not keep the text and does not train models on it, and we have set our access so that a request goes only to a company that declares it keeps no prompts and no answers, or the request fails. NanoGPT cannot inspect that company, so we treat this as declared, not confirmed, and the same holds for training by that company. NanoGPT never receives your email address, your account identifiers, your session records or your payment details.";
 /** English, word for word: the other approved sentences. */
 const SUMMARY = "The terms of DeepInfra and Anthropic do not allow them to train models on it. One model reaches us through NanoGPT; section 8 says what we have not yet confirmed about it.";
 const TRAINING = "**We do not train on your content.** The terms of DeepInfra and Anthropic do not allow them to use your content to train or improve their models either. We have checked this in the terms each of them publishes for its customers; the Provider Register shows the result for each provider, and when we checked. Web search is different, and so is NanoGPT; the paragraphs on them below say how.";
 const ANNEX = "Where this annex says that our AI providers are bound by a contract that protects your data, NanoGPT is the exception for now: section 8 says what we have asked it for.";
+/** Terms 1.4's summary opens the history paragraph; 1.3's, on NanoGPT, follows it. */
+const NEWEST = "Version 1.4 replaced version 1.3: ";
 const CHANGE = "Version 1.3 replaced version 1.2: section 8 now says that the model made by OpenAI is served through NanoGPT, a company in the United States that passes the text to another company, and what we have and have not confirmed about it. It no longer says that Amazon serves that model. The summary and Annex A were changed to match. Version 1.2 replaced version 1.1: ";
 
 describe("Terms of Service: the model made by OpenAI reaches us through NanoGPT", () => {
@@ -46,13 +51,15 @@ describe("Terms of Service: the model made by OpenAI reaches us through NanoGPT"
     expect(eight, "the training paragraph, in section 8").toContain(TRAINING);
     // The paragraph on NanoGPT stands in section 8 where Amazon's stood: after DeepInfra's and before Perplexity's.
     const leads = eight.map((line) => /^\*\*([^*]+)\*\*/u.exec(line)?.[1]);
-    const at = leads.indexOf("A debate model through NanoGPT.");
+    const at = leads.indexOf("A model through NanoGPT.");
     expect(leads[at - 1]).toBe("Debate models through DeepInfra.");
     expect(leads[at + 1]).toBe("Web search through Perplexity.");
     // Annex A's opening paragraph ends with the exception, before its first part.
     expect(annexOpening(text).endsWith(` ${ANNEX}`), "the last sentence of Annex A's opening paragraph").toBe(true);
-    // Section 14: 1.3's summary opens the history paragraph.
-    expect(paragraphs(sectionBody(text, 14)).at(-1)!.startsWith(CHANGE), "1.3's summary comes first").toBe(true);
+    // Section 14: 1.4's summary opens the history paragraph, and 1.3's follows it.
+    const history = paragraphs(sectionBody(text, 14)).at(-1)!;
+    expect(history.startsWith(NEWEST), "1.4's summary comes first").toBe(true);
+    expect(history.indexOf(CHANGE), "1.3's summary follows 1.4's").toBeGreaterThan(0);
   });
 
   it("English names Amazon only in the change summary that says the Terms no longer name it as serving the model", () => {

@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "ディベートが始まる前：明確化のための質問の提案",
   "legal.providers.purpose.suggestPaths": "ディベートが始まる前：調べるべき点の提案",
   "legal.providers.purpose.search": "モデルがディベートから作成する検索クエリ：ウェブで証拠を探すため",
+  "legal.providers.purpose.readPages": "検索で見つかったウェブページのテキスト、ならびに質問および検討対象の回答：証拠を探すためにそれらを読むため",
   "legal.providers.purpose.payments": "お客様の氏名、メールアドレス、電話番号および請求先住所、変わることのない顧客コード、当社の注文参照番号、金額、通貨および簡単な説明を各カード支払いとともに、また更新時には、お客様が最後にご自身で支払いを行ったときのIPアドレス：有料プランの開始後、カード支払いを処理するため",
   "legal.providers.purpose.support": "サポートチャットで入力された内容：お客様に回答するため",
   "legal.providers.purposesUnconfirmed": "[要確認：上記のうちどの業務を担うか]",

@@ -173,10 +173,10 @@ export function inventoryCopy(legal: MessageCatalog): MessageCatalog {
  * Privacy 3.12 (V4 start step, owner 3 Nov 2026): `clarifyQuestions` and `suggestPaths` are the two calls made when
  * the person presses Next, before a debate starts.
  */
-export type ProviderPurpose = "arguments" | "judging" | "story" | "search" | "synthesisCheck" | "publicationCheck" | "questionCheck" | "reportCheck" | "clarifyQuestions" | "suggestPaths" | "support" | "payments";
+export type ProviderPurpose = "arguments" | "judging" | "story" | "search" | "readPages" | "synthesisCheck" | "publicationCheck" | "questionCheck" | "reportCheck" | "clarifyQuestions" | "suggestPaths" | "support" | "payments";
 
 /** Privacy 3.15: `payments` is the payment provider's one job (NETOPIA_PROVIDER), the only row that is not an AI provider. */
-export const PROVIDER_PURPOSES: readonly ProviderPurpose[] = Object.freeze(["arguments", "judging", "story", "search", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support", "payments"]);
+export const PROVIDER_PURPOSES: readonly ProviderPurpose[] = Object.freeze(["arguments", "judging", "story", "search", "readPages", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support", "payments"]);
 
 /**
  * A yes/no fact from the provider's contract, or "unconfirmed" until someone has read that contract. "notApplicable"
@@ -340,8 +340,9 @@ export const DEEPINFRA_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: PREVIEW_DEEPINFRA_MODELS.map(([, label]) => label).join(", "),
   entity: "Deep Infra Inc.",
   // Privacy 3.12: its models are among the several companies' AIs that write the lists of what to look into when
-  // the person presses Next, before a debate starts.
-  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, "suggestPaths"]),
+  // the person presses Next, before a debate starts. Privacy 1.6: DeepSeek and GLM read the web pages a search found
+  // (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER).
+  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, "suggestPaths", "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationDeepInfra",
   retentionKey: "legal.providers.retentionDeepInfra",
@@ -375,8 +376,9 @@ export const ANTHROPIC_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
   // and of the question check before a debate starts (synthesis-flag S04-R5; PP §5). Privacy 3.12: when the person
   // presses Next it suggests the clarifying questions (ask.clarify) and merges the lists of what to look into (the
   // start step's one Haiku merge). It is also the model of the publication check, which reads a debate's public text
-  // before it goes public and what is added to a public debate (PP §5), and of the Report button's check.
-  purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths"]),
+  // before it goes public and what is added to a public debate (PP §5), and of the Report button's check. Privacy 1.6:
+  // it is the first reader of the web pages a search found (apps/runner/src/web-step.ts, WEB_READER_ONE_MODEL).
+  purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationAnthropic",
   retentionKey: "legal.providers.retentionAnthropic",
@@ -438,8 +440,9 @@ export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: "GPT-6 Luna (OpenAI)",
   entity: "NanoGPT LLC",
   homeCountryKey: "legal.providers.unitedStates",
-  // A line-up model like Amazon's: the same jobs.
-  purposes: AMAZON_BEDROCK_PROVIDER.purposes,
+  // A line-up model like Amazon's: the same jobs. Privacy 1.6: it is also one of the models that read the web pages a
+  // search found (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER), wherever its NanoGPT address is set.
+  purposes: Object.freeze<ProviderPurpose[]>([...AMAZON_BEDROCK_PROVIDER.purposes, "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationNanoGpt",
   retentionKey: "legal.providers.retentionNanoGpt",
@@ -615,10 +618,10 @@ export function providerRegister(companies: readonly string[] | null): readonly 
   // The checks (of a synthesis, of a debate's public text before it goes public, of a question and of a report) always
   // call Claude Haiku 5.5 on Anthropic's API, the model and contract the support chat uses. When the Anthropic row is
   // not shown, the support chat's row names every check, so the Register still names their recipient. The same holds
-  // for the two jobs before a debate starts that run on Claude Haiku 5.5.
+  // for the two jobs before a debate starts that run on Claude Haiku 5.5, and for reading the web pages a search found.
   const support = reviewed.includes(ANTHROPIC_PREVIEW_PROVIDER)
     ? SUPPORT_PROVIDER
-    : Object.freeze({ ...SUPPORT_PROVIDER, purposes: Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support"]) });
+    : Object.freeze({ ...SUPPORT_PROVIDER, purposes: Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages", "support"]) });
   return Object.freeze([...reviewed, ...unchecked, PERPLEXITY_PROVIDER, support]);
 }
 
@@ -644,7 +647,9 @@ export type TermsVersion = Readonly<{
  * terms change, the version they replace gets a row that links to its archived English text, by that text's sha256.
  */
 export const TERMS_VERSIONS: readonly TermsVersion[] = Object.freeze([
-  { version: "1.3", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.4", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.3", noteKey: "legal.archive.meta", current: false,
+    href: "/terms/versions/aeb4e326ca8209167726c67407d50a3fe2e68e3851aa41062bd298dda5ed1aa2" },
   { version: "1.2", noteKey: "legal.archive.meta", current: false,
     href: "/terms/versions/d63614a6fd2fd15bbd86a41054a452139b64459413a89f7f52f0b4787f0ea99a" },
   { version: "1.1", noteKey: "legal.archive.meta", current: false,

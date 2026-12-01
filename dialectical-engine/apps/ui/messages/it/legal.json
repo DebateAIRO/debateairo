@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Prima che un dibattito inizi: suggerire domande di chiarimento",
   "legal.providers.purpose.suggestPaths": "Prima che un dibattito inizi: suggerire che cosa approfondire",
   "legal.providers.purpose.search": "Query di ricerca formulate dai modelli a partire dal dibattito: per trovare prove sul web",
+  "legal.providers.purpose.readPages": "Il testo delle pagine web trovate da una ricerca, con la domanda e la risposta in esame: per leggerle alla ricerca di prove",
   "legal.providers.purpose.payments": "Il tuo nome, indirizzo email, numero di telefono e indirizzo di fatturazione, un codice cliente che resta lo stesso, il nostro riferimento dell'ordine, l'importo, la valuta e una breve descrizione, con ogni pagamento con carta, e a un rinnovo l'indirizzo IP da cui hai pagato tu stesso l'ultima volta: per gestire i pagamenti con carta, dall'avvio dei piani a pagamento",
   "legal.providers.purpose.support": "Ciò che scrivi nella chat di supporto: per risponderti",
   "legal.providers.purposesUnconfirmed": "[da confermare: quali di questi compiti gli vengono affidati]",

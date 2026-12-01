@@ -1,7 +1,7 @@
 {
   "eyebrow": "Pemulihan autentikator",
   "request.title": "Kehilangan aplikasi autentikator?",
-  "request.description": "Gunakan kata sandi Anda saat ini dan email yang sudah diverifikasi untuk menyiapkan aplikasi autentikator pengganti.",
+  "request.description": "Ini untuk akun yang masuk dengan kata sandi dan aplikasi autentikator. Gunakan kata sandi Anda saat ini dan email yang sudah diverifikasi untuk menyiapkan aplikasi autentikator pengganti.",
   "email": "Email akun",
   "email.hint": "Masukkan alamat email utama akun Anda, meskipun Anda ingin tautannya dikirim ke alamat pemulihan.",
   "destination": "Kirim tautan ke",

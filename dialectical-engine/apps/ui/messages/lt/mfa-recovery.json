@@ -1,7 +1,7 @@
 {
   "eyebrow": "Autentifikavimo programėlės atkūrimas",
   "request.title": "Praradote autentifikavimo programėlę?",
-  "request.description": "Naudokite dabartinį slaptažodį ir patvirtintą el. pašto adresą, kad nustatytumėte naują autentifikavimo programėlę.",
+  "request.description": "Tai skirta paskyroms, prie kurių jungiamasi slaptažodžiu ir autentifikavimo programėle. Naudokite dabartinį slaptažodį ir patvirtintą el. pašto adresą, kad nustatytumėte naują autentifikavimo programėlę.",
   "email": "Paskyros el. pašto adresas",
   "email.hint": "Įveskite pagrindinį paskyros el. pašto adresą, net jei norite, kad nuoroda būtų siunčiama į atkūrimo adresą.",
   "destination": "Siųsti nuorodą į",

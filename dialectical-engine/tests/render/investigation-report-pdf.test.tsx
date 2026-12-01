@@ -217,12 +217,20 @@ describe("what the report's PDF prints", () => {
       .toBe("5 AIs, each from a different company · 198 AI calls · not checked on the web");
   });
 
-  it("says the totals in the report's language: Romanian in its own words, a language with no own words in English", async () => {
+  it("says the totals in the report's language: Romanian and German in their own words, a language with no own words in English", async () => {
     const romanian = await withTotalsWords(await catalogsOf("ro"), loadNamespace);
     expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: romanian, totals: TOTALS }).totals)
       .toBe("5 modele IA, fiecare de la altă companie · 198 de apeluri către modelele IA · 16 căutări pe web · 47 de pagini citite · inclusiv cele 3 aprofundări ale sale");
     const german = await withTotalsWords(await catalogsOf("de"), loadNamespace);
-    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: german, totals: TOTALS }).totals).toBe(TOTALS_LINE);
+    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: german, totals: TOTALS }).totals)
+      .toBe("5 KI-Modelle, jedes von einem anderen Unternehmen · 198 KI-Aufrufe · 16 Websuchen · 47 gelesene Seiten · einschließlich ihrer 3 Vertiefungen");
+    // Every catalogue language has its own words since the texts of 1 December 2026; one without them reads the English.
+    const withoutOwn = async (locale: Parameters<typeof loadNamespace>[0], namespace: Parameters<typeof loadNamespace>[1]) => {
+      const catalog = await loadNamespace(locale, namespace);
+      return locale === "en" ? catalog : Object.fromEntries(Object.entries(catalog).filter(([key]) => !key.startsWith("v4.totals.")));
+    };
+    const bare = await withTotalsWords(await catalogsOf("de"), withoutOwn);
+    expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: bare, totals: TOTALS }).totals).toBe(TOTALS_LINE);
     // Words that cannot be loaded leave the catalogues as they were: the PDF is made without the line.
     const unloaded = await withTotalsWords(english, async () => { throw new Error("NO_WORDS"); });
     expect(unloaded).toBe(english);

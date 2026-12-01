@@ -1,7 +1,7 @@
 {
   "eyebrow": "Hitelesítő alkalmazás helyreállítása",
   "request.title": "Elvesztette a hitelesítő alkalmazását?",
-  "request.description": "Adja meg jelenlegi jelszavát és egy megerősített e-mail-címet egy új hitelesítő alkalmazás beállításához.",
+  "request.description": "Ez a jelszóval és hitelesítő alkalmazással bejelentkező fiókoknak szól. Adja meg jelenlegi jelszavát és egy megerősített e-mail-címet egy új hitelesítő alkalmazás beállításához.",
   "email": "A fiók e-mail-címe",
   "email.hint": "Adja meg fiókja fő e-mail-címét akkor is, ha a hivatkozást a tartalék címre szeretné kapni.",
   "destination": "A hivatkozást erre a címre küldje",

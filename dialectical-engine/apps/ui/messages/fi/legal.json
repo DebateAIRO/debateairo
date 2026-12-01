@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Ennen väittelyn alkua: tarkentavien kysymysten ehdottaminen",
   "legal.providers.purpose.suggestPaths": "Ennen väittelyn alkua: ehdotukset siitä, mitä kannattaa selvittää",
   "legal.providers.purpose.search": "Hakukyselyt, jotka mallit kirjoittavat väittelyn pohjalta: näytön hakemiseen verkosta",
+  "legal.providers.purpose.readPages": "Haun löytämien verkkosivujen teksti sekä kysymys ja tarkasteltava vastaus: niiden lukemiseen näytön löytämiseksi",
   "legal.providers.purpose.payments": "Nimesi, sähköpostiosoitteesi, puhelinnumerosi ja laskutusosoitteesi, samana pysyvä asiakaskoodi, oma viitteemme ostokselle, summa, valuutta ja lyhyt kuvaus jokaisen korttimaksun yhteydessä sekä uusimisen yhteydessä IP-osoite, josta viimeksi maksoit itse: korttimaksujen käsittelyyn, kun maksulliset tilaukset alkavat",
   "legal.providers.purpose.support": "Tukikeskusteluun kirjoittamasi teksti: sinulle vastaamiseen",
   "legal.providers.purposesUnconfirmed": "[vahvistetaan: mitkä näistä tehtävistä sille annetaan]",

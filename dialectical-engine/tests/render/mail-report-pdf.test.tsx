@@ -70,12 +70,14 @@ describe("the report by email: the PDF", () => {
     expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals).toBeNull();
   }, 120_000);
 
-  it("reads the words from the release's own files: a language with no words of its own for the line prints them in English", async () => {
+  // Every catalogue language has its own words for the line since the texts of 1 December 2026 (the English fallback for a
+  // language without them is held in tests/render/investigation-report-pdf.test.tsx).
+  it("reads the words from the release's own files: German prints the line in its own words", async () => {
     drawn.inputs.length = 0;
     const made = await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "de", interfaceLocale: "en", now: NOW, totals: TOTALS });
     expect(made.kind).toBe("PDF");
     expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals)
-      .toBe("4 AIs, each from a different company · 120 AI calls · 9 web searches · 21 pages read · including its 2 digs");
+      .toBe("4 KI-Modelle, jedes von einem anderen Unternehmen · 120 KI-Aufrufe · 9 Websuchen · 21 gelesene Seiten · einschließlich ihrer 2 Vertiefungen");
   }, 120_000);
 
   it("still makes the file, without the line, when the words of the totals cannot be loaded", async () => {

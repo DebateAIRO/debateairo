@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Bir tartışma başlamadan önce: açıklayıcı sorular önermek",
   "legal.providers.purpose.suggestPaths": "Bir tartışma başlamadan önce: neyin incelenmeye değer olduğunu önermek",
   "legal.providers.purpose.search": "Modellerin tartışmadan yola çıkarak yazdığı arama sorguları: internette kanıt bulmak için",
+  "legal.providers.purpose.readPages": "Bir aramanın bulduğu web sayfalarının metni, soru ve incelenen yanıtla birlikte: bu sayfaları kanıt için okumak",
   "legal.providers.purpose.payments": "Her kartlı ödemede adınız, e-posta adresiniz, telefon numaranız ve fatura adresiniz, aynı kalan bir müşteri kodu, siparişe ilişkin referansımız, tutar, para birimi ve kısa bir açıklama; bir yenilemede ise en son kendiniz ödeme yaptığınız IP adresi: ücretli planlar başladığında kartlı ödemeleri almak için",
   "legal.providers.purpose.support": "Destek sohbetine yazdıklarınız: size yanıt vermek için",
   "legal.providers.purposesUnconfirmed": "[teyit edilecek: bu görevlerden hangilerinin kendisine verildiği]",

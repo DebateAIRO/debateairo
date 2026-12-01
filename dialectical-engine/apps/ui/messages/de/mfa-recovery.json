@@ -1,7 +1,7 @@
 {
   "eyebrow": "Wiederherstellung der Authenticator-App",
   "request.title": "Authenticator-App verloren?",
-  "request.description": "Geben Sie Ihr aktuelles Passwort und eine bestätigte E-Mail-Adresse ein, um eine neue Authenticator-App einzurichten.",
+  "request.description": "Dies gilt für Konten, die sich mit Passwort und Authenticator-App anmelden. Geben Sie Ihr aktuelles Passwort und eine bestätigte E-Mail-Adresse ein, um eine neue Authenticator-App einzurichten.",
   "email": "E-Mail-Adresse des Kontos",
   "email.hint": "Geben Sie die Haupt-E-Mail-Adresse Ihres Kontos ein, auch wenn der Link an Ihre Wiederherstellungsadresse geschickt werden soll.",
   "destination": "Link senden an",

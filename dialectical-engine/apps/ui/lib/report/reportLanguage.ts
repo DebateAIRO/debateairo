@@ -84,7 +84,7 @@ export async function loadReportCatalogs(input: Readonly<{
 
 /**
  * The catalogues with the words of the totals line added: the page's `v4` words in the report's language over the English ones,
- * as the site shows them (only English and Romanian have their own; every other language reads the English). Words that
+ * as the site shows them (every catalogue language has its own; a language without them reads the English). Words that
  * cannot be loaded leave the catalogues as they were, and the PDF is then made without the line.
  */
 export async function withTotalsWords(catalogs: ReportCatalogs, load: ReportCatalogLoader): Promise<ReportCatalogs> {

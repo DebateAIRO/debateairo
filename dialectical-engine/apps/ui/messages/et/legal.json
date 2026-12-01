@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Enne väitluse algust: täpsustavate küsimuste pakkumine",
   "legal.providers.purpose.suggestPaths": "Enne väitluse algust: soovitused, mida uurida",
   "legal.providers.purpose.search": "Otsingupäringud, mille mudelid väitluse põhjal koostavad: tõendite leidmiseks veebist",
+  "legal.providers.purpose.readPages": "Otsingu leitud veebilehtede tekst koos küsimuse ja uuritava vastusega: nende lugemiseks tõendite leidmiseks",
   "legal.providers.purpose.payments": "Teie nimi, e-posti aadress, telefoninumber ja arveldusaadress, muutumatu kliendikood, meie viide tellimusele, summa, valuuta ja lühikirjeldus iga kaardimaksega ning uuendamisel IP-aadress, millelt te viimati ise maksite: kaardimaksete vastuvõtmiseks, kui tasulised paketid algavad",
   "legal.providers.purpose.support": "Kasutajatoe vestluses sisestatu: teile vastamiseks",
   "legal.providers.purposesUnconfirmed": "[kinnitada: milliseid neist ülesannetest talle antakse]",

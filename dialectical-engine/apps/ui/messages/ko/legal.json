@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "토론이 시작되기 전: 확인 질문 제안",
   "legal.providers.purpose.suggestPaths": "토론이 시작되기 전: 살펴볼 내용 제안",
   "legal.providers.purpose.search": "모델이 토론을 바탕으로 작성한 검색 질의: 웹에서 증거를 찾기 위해",
+  "legal.providers.purpose.readPages": "검색으로 찾은 웹 페이지의 텍스트와 질문 및 검토 중인 답변: 증거를 찾기 위해 이를 읽기 위해",
   "legal.providers.purpose.payments": "귀하의 이름, 이메일 주소, 전화번호 및 청구지 주소, 변경되지 않는 고객 코드, 주문에 대한 당사의 참조 번호, 금액, 통화 및 간단한 설명을 각 카드 결제와 함께, 그리고 갱신 시에는 귀하가 마지막으로 직접 결제한 IP 주소: 유료 요금제가 시작된 후 카드 결제를 처리하기 위해",
   "legal.providers.purpose.support": "귀하가 지원 채팅에 입력한 내용: 귀하에게 답변하기 위해",
   "legal.providers.purposesUnconfirmed": "[확인 필요: 이 중 어떤 작업을 맡는지]",

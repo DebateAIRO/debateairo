@@ -1,7 +1,7 @@
 {
   "eyebrow": "Gendannelse af godkendelsesappen",
   "request.title": "Har du mistet din godkendelsesapp?",
-  "request.description": "Brug din nuværende adgangskode og en bekræftet e-mail til at opsætte en ny godkendelsesapp.",
+  "request.description": "Dette er til konti, der logger ind med adgangskode og godkendelsesapp. Brug din nuværende adgangskode og en bekræftet e-mail til at opsætte en ny godkendelsesapp.",
   "email": "Kontoens e-mailadresse",
   "email.hint": "Indtast kontoens hoved-e-mailadresse, også hvis du vil have linket sendt til din gendannelsesadresse.",
   "destination": "Send linket til",

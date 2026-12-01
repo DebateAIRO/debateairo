@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Pred začetkom razprave: predlogi pojasnjevalnih vprašanj",
   "legal.providers.purpose.suggestPaths": "Pred začetkom razprave: predlogi, kaj je vredno raziskati",
   "legal.providers.purpose.search": "Iskalne poizvedbe, ki jih modeli sestavijo iz razprave: za iskanje dokazov na spletu",
+  "legal.providers.purpose.readPages": "Besedilo spletnih strani, ki jih je našlo iskanje, skupaj z vprašanjem in odgovorom, ki se preverja: za branje teh strani zaradi dokazov",
   "legal.providers.purpose.payments": "Vaše ime, e-poštni naslov, telefonska številka in naslov za obračun, koda stranke, ki ostane enaka, naša oznaka naročila, znesek, valuta in kratek opis ob vsakem plačilu s kartico, ob podaljšanju pa naslov IP, s katerega ste nazadnje plačali sami: za sprejemanje plačil s kartico, ko se plačljivi paketi začnejo",
   "legal.providers.purpose.support": "Kar vnesete v klepet s podporo: da vam odgovori",
   "legal.providers.purposesUnconfirmed": "[treba potrditi: katere od teh nalog opravlja]",

@@ -27,9 +27,12 @@ const sentences = (text: string): string[] => text.split("\n").flatMap((line) =>
 /** The opening paragraph of Annex B, before its first part. */
 const annexOpening = (text: string): string => paragraphs(text.slice(text.indexOf("## Annex B ")))[1]!;
 
-/** English, word for word: section 5's paragraph on NanoGPT. */
+/**
+ * English, word for word: section 5's paragraph on NanoGPT. Privacy 1.6 opens it with "A model through NanoGPT": it can
+ * write and judge a debate and, in debates that search the web, be one of the models that read the pages a search found.
+ */
 const NANOGPT =
-  "**A debate model through NanoGPT.** One of the AI models that write and judge a debate, a model made by OpenAI, is served through NanoGPT, run by NanoGPT LLC in the United States. NanoGPT does not run the model itself: it passes the text to another company that does. NanoGPT has not told us which company that is or in which country it runs the model, and it cannot keep this model inside the European Union. The company may be OpenAI itself. We have written to NanoGPT to ask, and the Register shows what we know. NanoGPT says that it does not keep the text and does not train models on it. We have set our access so that a request goes only to a company that declares it keeps no prompts and no answers, or the request fails. NanoGPT cannot inspect that company, so we treat this as declared, not confirmed, and the same holds for training by that company. Some companies on this path check every request for child sexual abuse material and may keep a request they flag, where the law requires it. Like every AI provider, NanoGPT never receives your email address, your account or session identifiers, your IP address or your payment details. It is listed in the Register, and the transfer rules below apply to it.";
+  "**A model through NanoGPT.** A model made by OpenAI is served through NanoGPT, run by NanoGPT LLC in the United States. It can write and judge a debate. In debates that search the web it can also be one of the models that read the pages a search found: it then receives your question, the answer being examined and the text of those pages. NanoGPT does not run the model itself: it passes the text to another company that does. NanoGPT has not told us which company that is or in which country it runs the model, and it cannot keep this model inside the European Union. The company may be OpenAI itself. We have written to NanoGPT to ask, and the Register shows what we know. NanoGPT says that it does not keep the text and does not train models on it. We have set our access so that a request goes only to a company that declares it keeps no prompts and no answers, or the request fails. NanoGPT cannot inspect that company, so we treat this as declared, not confirmed, and the same holds for training by that company. Some companies on this path check every request for child sexual abuse material and may keep a request they flag, where the law requires it. Like every AI provider, NanoGPT never receives your email address, your account or session identifiers, your IP address or your payment details. It is listed in the Register, and the transfer rules below apply to it.";
 /** English, word for word: the other approved sentences, each with the place it stands in. */
 const SUMMARY = "The terms of DeepInfra and Anthropic do not allow them to train models on what you write. One model reaches us through NanoGPT; section 5 says what we have not yet confirmed about it.";
 const SECTION_4 = "We do not use your content to train models, and the terms of DeepInfra and Anthropic do not allow them to; section 5 says what we have not yet confirmed for NanoGPT, and what the web search provider may do with the search phrases the models write.";
@@ -43,7 +46,7 @@ const CHANGE = "Version 1.5 replaced version 1.4: section 5 now says that the mo
  * as serving the model; the report by email).
  */
 const AMAZON_SENTENCES = [
-  "Amazon Simple Email Service, under our contract with Amazon Web Services EMEA SARL in Luxembourg, sends account emails, including the emails that tell you of a moderation decision or answer a report you made: they say what was done, when, the rule we relied on and how to challenge it, with a link, and the facts and the words stay in your account; where Amazon handles that data in the United States, the transfer relies on the EU standard contractual clauses in Amazon's data-processing terms.",
+  "Amazon Simple Email Service, under our contract with Amazon Web Services EMEA SARL in Luxembourg, sends account emails, including the 6-digit codes for signing in or confirming an action, the notice of a sign-in made with such a code, and the emails that tell you of a moderation decision or answer a report you made: they say what was done, when, the rule we relied on and how to challenge it, with a link, and the facts and the words stay in your account; where Amazon handles that data in the United States, the transfer relies on the EU standard contractual clauses in Amazon's data-processing terms.",
   "When you ask for your report by email, Amazon Simple Email Service also carries the report itself, as a PDF attached to the email, to your account's address.",
   "Cloudflare runs the bot check on its own network, and Amazon may handle account emails in the United States.",
   "It no longer says that Amazon serves that model.",
@@ -63,7 +66,7 @@ describe("Privacy Policy: the model made by OpenAI reaches us through NanoGPT", 
     expect(five.find((line) => line.startsWith("**Training and retention are different things.**"))!.startsWith(TRAINING), "the training paragraph").toBe(true);
     // The paragraph on NanoGPT stands in section 5 where Amazon's stood: after DeepInfra's and before Perplexity's.
     const leads = five.map((line) => /^\*\*([^*]+)\*\*/u.exec(line)?.[1]);
-    const at = leads.indexOf("A debate model through NanoGPT.");
+    const at = leads.indexOf("A model through NanoGPT.");
     expect(leads[at - 1]).toBe("Debate models through DeepInfra.");
     expect(leads[at + 1]).toBe("Web search through Perplexity.");
     // Annex B's opening paragraph ends with the exception, before its first part.
