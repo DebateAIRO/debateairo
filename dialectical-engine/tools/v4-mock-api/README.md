@@ -213,6 +213,8 @@ Set these when starting the mock, or change them live by opening `http://127.0.0
 | `MOCK_PUBLIC_DIG_SHARE` / `publicdigshare=` | `OFF` (default), `ON` | Draft (public-d3 A, public-f11): `ON` makes a room read with no dig parent carry a quick dig's share (`dig_share_percent`, 20%) instead of a new question's, so a public page's dig box shows "Dig here · up to 20%" and its period line ("of today · you can still finish your report"). The real API cannot say a dig's share on someone else's public debate yet (server need). While it is `ON`, the ask page shows no share of its own (one estimate per read). |
 | `MOCK_ROOM_SCENE` / `roomscene=` | `NONE` (default), `SITEUPDATED`, `PLANFAILS`, `PLANFAILSALL` | V4 start step (Task 80): the room reads' scene, see "The step before Start". `SITEUPDATED` (`#siteupdated`, owner answer Q8): 30 s after the first room read, the room names settings version 21, whose paid How wide is 3 or 5. `PLANFAILS` (`#planfails`, read-f3): the first two room reads fail (503) and later ones answer. `PLANFAILSALL` (`#planfailsall`): every room read fails. Setting it again starts it afresh. |
 | `MOCK_SAVED` / `saved=` | `NONE` (default), `PICKUP` | V4 start step (Task 80b): the questions not started yet, see "Questions not started yet". `PICKUP` (`#pickup`) seeds the scene's two made-up questions (again, as they were, beside any others); `NONE` keeps none (every kept question goes). |
+| `newpasskey=` | `NONE` (default), `NOW`, `CONFIRM`, `ELSEWHERE` | A new passkey "added from another device" for every session, and what its "It was me" and "Remove it" do: see "Signing in on a second device, emailed codes and a new passkey". |
+| `emailcodes=` | `ON` (default), `OFF`, `NOT_OFFERED` | The account's emailed sign-in codes (the same section). |
 | `session=` | `IN` (default), `OUT` | A stranger (`OUT`): see "Public debates" ("A stranger", and "A sign-in that ended during a wait"). |
 | `subscription=RESET` | | Puts the Plus subscription back inside its 14 days after a withdrawal, so the withdrawal can be clicked again. |
 | `failed=` | `RESET` | V4 start step, Task 57g: puts the failed questions 4444 and 4500…45 back as seeded (failed, `continuable`), so "Continue where it stopped" can be clicked again. Task 57i: the seven failed digs of `f0000000-…` too (2 and 3 `continuable`), so their "Try this dig again" can be clicked again. Task 57j: and the question an update set aside, 4600…46 (`continuable`). Task 57m: and the question that keeps failing, 4700…47 (`keeps_failing`). |
@@ -408,24 +410,44 @@ navigator.credentials.get = async () => ({ type: "public-key", id: "aA", rawId: 
 
 The check then sets the team cookies, and the groups read. The public-review group reads only when the page opens with the team cookie already held: open the page again once to see it.
 
-## Signing in on a second device (`passkey-after-sign-in.ts`)
+## Signing in on a second device, emailed codes and a new passkey (`passkey-after-sign-in.ts`)
 
-The mock's account signs in as a passkey-only account does on a device without its passkey: open `http://127.0.0.1:3011/api/__mock/sign-out` once (the login page shows its form only to a browser without the session cookies), then `/login`: type any email and password, press "Use a recovery code" and type anything. The browser then gets the session cookies (and a `session=OUT` setting ends). If this browser can make a passkey with its own face, fingerprint or PIN check, the page offers "Add a passkey on this device"; otherwise it goes straight on.
+The mock's account is a passkey-only account with a password, signing in on a device without its passkey. Open `http://127.0.0.1:3011/api/__mock/sign-out` once (the login page shows its form only to a browser without the session cookies), then `/login` and type any email and password. The two-step screen then offers "Log in with a passkey", a recovery code, and last "Email me a code" (while emailed codes are on):
 
-For 10 minutes after that sign-in (or after `/api/__mock/sign-in`), `POST /v1/auth/passkeys/after-sign-in` gives a permission to add a passkey; later it answers 401 `AUTH_CREDENTIALS_INVALID`, as the real one does. The passkey options name the site `localhost`, so a real browser on `127.0.0.1` refuses to make one (the page then says it could not add a passkey). To see the success line, stand in a pretend passkey in the page first (in the browser's console):
+- **A recovery code**: type anything.
+- **Email me a code**: nothing is mailed. Any six digits sign in, except `000000`, which is the wrong code (to see the refusal; the fifth wrong try ends the code and answers 429, "too many tries"). "Send a new code" waits 60 seconds, and after the third code of one sign-in it is gone. A code and its sign-in end 10 minutes after the code was sent; to see "This sign-in has ended", wait them out (the step turns into it by itself). Asking for a code before its minute answers 429 ("We can't send another code right now").
+
+The browser then gets the session cookies (and a `session=OUT` setting ends). If this browser can make a passkey with its own face, fingerprint or PIN check, the page offers "Add a passkey on this device"; after an emailed code the offer also says a passkey added now confirms account changes after 7 days.
+
+For 10 minutes after that sign-in (or after `/api/__mock/sign-in`), `POST /v1/auth/passkeys/after-sign-in` gives a permission to add a passkey; later it answers 401 `AUTH_CREDENTIALS_INVALID`, as the real one does. The passkey options name the site `localhost`, so a real browser on `127.0.0.1` refuses to make one (the page then says it could not add a passkey). To see the success line, stand in a pretend passkey in the page first (in the browser's console); to confirm with a passkey later, stand in `navigator.credentials.get` the same way (see "The Team page"):
 
 ```js
 const b = () => new Uint8Array([0x68]).buffer;
 navigator.credentials.create = async () => ({ type: "public-key", id: "aA", rawId: b(), authenticatorAttachment: "platform", response: { clientDataJSON: b(), attestationObject: b() }, getClientExtensionResults: () => ({}) });
 ```
 
-`GET /v1/account/auth-methods` reads one passkey kept in a password manager, one on a single device, and each passkey added since the mock started; `GET /v1/auth/sessions` reads the one current session, whose `last_mfa_at` is the last sign-in. Settings → Security reads these, but its other reads (sign-in providers, linked accounts, recovery email, a waiting recovery) are still not mocked, so the page also shows that some security details could not be read.
+A passkey added in a session that signed in with an emailed code is **new**: `trusted_from` 7 days ahead, so the line after adding it gives that date, and Settings → Security shows it with "New passkey, added on …". The mock tells sessions apart by their session cookie: a session that did not add it is told of it (`GET /v1/account/new-passkeys`), so **another browser** signed in with `/api/__mock/sign-in` shows the notice under the top bar. The session that signed in with the emailed code may not answer for it ("It was me" and "Remove it" are `not_available` there), every other session may at once.
+
+**Seeing the notice in one browser**: `/api/__mock/set?newpasskey=NOW` seeds a passkey "added yesterday from another device", for every session, until it is answered:
+
+| `newpasskey=` | The notice and Settings → Security |
+|---|---|
+| `NONE` (default) | Nothing seeded; pages stay clean. |
+| `NOW` | "It was me" and "Remove it" act at once. After "Remove it", the follow-up offers "Never sign me in with an emailed code" while emailed codes are on. |
+| `CONFIRM` | Both lead to the passkey's row in Settings → Security, where confirming it is you comes first (any password and six digits but `000000`). |
+| `ELSEWHERE` | Neither can be done from here: the notice links to Settings → Security, which says where it can be done. |
+
+Answering the seeded passkey sets the switch back to `NONE`. `/api/__mock/set?emailcodes=` sets the account's emailed codes: `ON` (default), `OFF` (Settings offers "Allow emailed codes again", which confirms with any password and six digits first), `NOT_OFFERED` (as a team account: Settings says they are not available, and the sign-in offers no emailed code). Settings' own switch changes it too. `/__mock/state` shows both.
+
+**Confirming it is you** is mocked for these pages: any password and six digits but `000000` (`POST /v1/auth/step-up`), a passkey (with the stand-in above), and for the everyday actions only an emailed code (any six digits but `000000`). "Export your data" in Settings is mocked far enough to click through with an emailed code (it then says the export is being prepared; nothing is sent). A passkey confirmation of a serious action (changing the email, removing a sign-in method, "It was me", switching emailed codes on) from the session that signed in with an emailed code and added a new passkey is refused with 409 `PASSKEY_NOT_YET_TRUSTED`, so "This passkey is new, so it can confirm this from …" shows; the mock cannot tell which passkey the browser used.
+
+`GET /v1/account/auth-methods` reads one passkey kept in a password manager, one on a single device, each passkey added since the mock started and the seeded new one; `GET /v1/auth/sessions` reads the one current session, whose `last_mfa_at` is the last sign-in. Settings → Security's other reads (sign-in providers, linked accounts, recovery email, a waiting recovery) are still not mocked, so the page also shows that some security details could not be read.
 
 ## Not mocked (the website may call these)
 
 - **Billing pages**: charge status, card details and card change, checkout, quote, upgrade, downgrade, cancel (`/pricing` buying, `/checkout`, `/settings/card`, `/cancel`). The subscription, invoices and the withdrawal in Settings are mocked.
-- **Account and security settings**: social links, email change, recovery email, phone, data export, account erasure (`/settings`, `/settings/security`, `/export`). The sessions list and the sign-in methods are mocked (see "Signing in on a second device").
-- **Signing in and up for real**: register, password reset, passkey sign-in, social sign-in, age check (`/sign-up`, `/recover`, …). Signing in with email, password and a recovery code is mocked (see "Signing in on a second device"); otherwise use `/api/__mock/sign-in` for the cookie.
+- **Account and security settings**: social links, email change, recovery email, phone, the data export's download, account erasure (`/settings`, `/settings/security`, `/export`). The sessions list, the sign-in methods, emailed codes, new passkeys, confirming it is you and asking for the data export are mocked (see "Signing in on a second device, emailed codes and a new passkey").
+- **Signing in and up for real**: register, password reset, passkey sign-in, social sign-in, age check (`/sign-up`, `/recover`, …). Signing in with email, password and a recovery code or an emailed code is mocked (see "Signing in on a second device, emailed codes and a new passkey"); otherwise use `/api/__mock/sign-in` for the cookie.
 - **Publishing**: publish, deleting a private debate. The public debate page itself is mocked (see "Public debates").
 - **The classic page's extra actions**: investigations (`POST /v1/answers/:id/investigations/:gap`) and unlinking memory.
 - **The support assistant** (`/v1/support/*`), the evaluator dev menu (`/v1/dev/evaluator`, shown only when `NEXT_PUBLIC_EVALUATOR_DEV_MENU_ENABLED` is on), and the staff pages (`/v1/admin/*`).

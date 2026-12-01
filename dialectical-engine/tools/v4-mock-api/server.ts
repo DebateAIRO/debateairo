@@ -55,7 +55,10 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
-import { markSignedIn, passkeyAfterSignInSamples, routePasskeyAfterSignIn } from "./passkey-after-sign-in.js";
+import {
+  EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
+  sessionOf, setEmailCodes, setNewPasskeyScene
+} from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
@@ -1243,6 +1246,14 @@ function startupCheck(): number {
   check("POST /v1/auth/passkeys/enrollment/options", C.PasskeyRegistrationOptionsResponseSchema, passkeyAfterSignIn.options);
   check("GET /v1/account/auth-methods", C.AuthMethodsResponseSchema, passkeyAfterSignIn.methods);
   check("GET /v1/auth/sessions", C.SessionListSchema, passkeyAfterSignIn.sessions);
+  check("POST /v1/auth/login/email-code/send", C.EmailSignInCodeSentResponseSchema, passkeyAfterSignIn.codeSent);
+  check("GET /v1/account/new-passkeys", C.NewPasskeysResponseSchema, passkeyAfterSignIn.newPasskeys);
+  check("POST /v1/account/email-codes/off", C.EmailCodesResponseSchema, passkeyAfterSignIn.emailCodes);
+  check("POST /v1/auth/passkeys/step-up/options", C.PasskeyAuthenticationOptionsResponseSchema, passkeyAfterSignIn.authenticationOptions);
+  check("POST /v1/auth/step-up (TRUST_PASSKEY)", C.StepUpResponseSchema, passkeyAfterSignIn.confirmGrant);
+  check("POST /v1/auth/step-up/email-code/send", C.EmailConfirmCodeSentResponseSchema, passkeyAfterSignIn.codeSent);
+  check("409 PASSKEY_NOT_YET_TRUSTED", C.PasskeyNotYetTrustedSchema, passkeyAfterSignIn.notYetTrusted);
+  check("GET /v1/account/export", C.DataExportStatusSchema, passkeyAfterSignIn.exportStatus);
   check("GET /v1/account/sensitive-data-consent", C.SensitiveDataConsentStatusSchema, { status: "given" });
   check("GET /v1/account/legal-status", C.LegalStatusResponseSchema, { must_accept: [] });
   check("GET /v1/account/moderation-statements", C.ModerationStatementsSchema, MODERATION_STATEMENTS);
@@ -1788,6 +1799,7 @@ function mockState() {
     public_dig_share: publicDigShareMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
+    ...passkeyScenes(),
     free_notices: freeNotices,
     // V4 start step, Task 80: the calls before Start so far (a replayed reading counts none), what they add to the usage read,
     // the room scene and the settings version the room names now.
@@ -1912,6 +1924,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (publicDigShareSetting !== null) {
           publicDigShareMode = choice("publicdigshare", publicDigShareSetting, PUBLIC_DIG_SHARE_MODES, publicDigShareMode);
         }
+        // A new passkey "added from another device" for every session, and the account's emailed codes (passkey-after-sign-in.ts).
+        const newPasskeySetting = url.searchParams.get("newpasskey");
+        if (newPasskeySetting !== null) setNewPasskeyScene(choice("newpasskey", newPasskeySetting, NEW_PASSKEY_SCENES, "NONE"));
+        const emailCodesSetting = url.searchParams.get("emailcodes");
+        if (emailCodesSetting !== null) setEmailCodes(choice("emailcodes", emailCodesSetting, EMAIL_CODES_STATES, "ON"));
         const sessionSetting = url.searchParams.get("session");
         if (sessionSetting !== null) sessionOut = choice("session", sessionSetting, ["IN", "OUT"] as const, sessionOut ? "OUT" : "IN") === "OUT";
         if (pause !== null) {
@@ -1922,7 +1939,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed or session; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -1933,7 +1950,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -1988,12 +2005,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
   }
-  // Signing in on a second device and adding a passkey there (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`.
+  // Signing in on a second device, the emailed codes, adding a passkey there and a new passkey's wait
+  // (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`. Sessions are told apart by their session cookie.
   {
     const route = `${method} ${path}`;
-    const body = route === "POST /v1/auth/login" ? await readJsonBody(req).catch(() => null) : null;
-    const send = (status: number, value: unknown, schema?: string, headers?: Record<string, string | string[]>) => sendJson(req, res, status, value, schema === undefined ? undefined : C[schema], headers);
-    if (routePasskeyAfterSignIn(route, body, send, () => { sessionOut = false; return { cookies: sessionCookies(), session: SESSION }; })) return;
+    const body = passkeyRouteReadsBody(route) ? await readJsonBody(req).catch(() => null) : null;
+    const send = (status: number, value: unknown, schema?: string, headers?: Record<string, string | string[]>) => status === 204
+      ? sendEmpty(req, res, 204, headers)
+      : sendJson(req, res, status, value, schema === undefined ? undefined : C[schema], headers);
+    if (routePasskeyAfterSignIn(route, body, send, () => { sessionOut = false; return { cookies: sessionCookies(), session: SESSION }; }, sessionOf(req.headers.cookie))) return;
   }
   if (path === "/v1/auth/logout" && method === "POST") return sendEmpty(req, res, 204, { "set-cookie": clearedSessionCookies() });
   if (path === "/v1/geo/availability" && isGet) {
