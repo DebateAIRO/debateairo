@@ -1211,8 +1211,8 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.3, new in this release, takes <today>` and `legal day: privacy-policy 1.5, new in this release, takes <today>`. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
     for (const gone of ['still asks both texts to take effect today', 'Ask before the upload day how that is settled', 'as both do today']) expect(runbook, gone).not.toContain(gone);
     // The versions the runbook names for this upload are the ones in the texts.
-    expect(read('apps/ui/legal/en/terms-of-service.md')).toMatch(/Version 1\.3 · Effective /u);
-    expect(read('apps/ui/legal/en/privacy-policy.md')).toMatch(/Version 1\.5 · Effective /u);
+    expect(read('apps/ui/legal/en/terms-of-service.md')).toMatch(/Version 1\.4 · Effective /u);
+    expect(read('apps/ui/legal/en/privacy-policy.md')).toMatch(/Version 1\.6 · Effective /u);
     // The section the runbook points to is there, and the line it greps is in both texts.
     expect(guide).toContain('**The legal texts\' day.** An upload that carries a new version');
     for (const text of ['terms-of-service', 'privacy-policy']) expect(read(`apps/ui/legal/en/${text}.md`), text).toMatch(/Version [0-9.]+ · Effective [0-9]{1,2} [A-Z][a-z]+ 20[0-9]{2}/u);

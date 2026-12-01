@@ -138,7 +138,7 @@ describe("terms of service modal — rendered", () => {
 
     // The version line's parts, joined by commas as the design draws them (no middle dots), in the document's own words.
     expect(dialog().querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
-      `TERMS OF SERVICE, v1.3, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
+      `TERMS OF SERVICE, v1.4, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
     );
     expect(dialog().querySelector(".lm-head h2")!.textContent).toBe("What you agree to");
     expect(dialog().querySelector(".lm-head p.read")!.textContent).toBe(
@@ -160,7 +160,7 @@ describe("terms of service modal — rendered", () => {
 
     const last = dialog().querySelector(".lm-body")!.lastElementChild!;
     expect(last.classList.contains("lm-end")).toBe(true);
-    expect(last.textContent).toBe("END OF TERMS, v1.3");
+    expect(last.textContent).toBe("END OF TERMS, v1.4");
 
     const pdf = [...dialog().querySelectorAll("*")].filter(
       (element) => element.textContent?.trim() === "Download PDF"

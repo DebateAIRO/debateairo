@@ -31,8 +31,9 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
     expect(entry?.zeroRetention).toBe("yes");
     expect(entry?.training).toBe("no");
     expect(entry?.checkedOn).toBe("2026-11-17");
-    // Privacy 3.12: its models also write lists of what to look into before a debate starts.
-    expect(entry?.purposes).toEqual(["arguments", "judging", "story", "suggestPaths"]);
+    // Privacy 3.12: its models also write lists of what to look into before a debate starts. Privacy 1.6: two of them
+    // (DeepSeek and GLM) read the web pages a search found.
+    expect(entry?.purposes).toEqual(["arguments", "judging", "story", "suggestPaths", "readPages"]);
     expect(entry?.purposesConfirmed).toBe(true);
     // The support chat's model stays last, after Perplexity.
     expect(register.map((row) => row.key)).toEqual(["deepinfra", "perplexity", "support"]);

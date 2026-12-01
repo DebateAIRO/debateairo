@@ -89,7 +89,12 @@ describe("data export privacy policy", () => {
     );
     // Privacy 1.5: the export also lists the reports asked for by email and the later tries of a dig's last step.
     expect(access).toContain(
-      "The export also lists each report you asked to get by email, with how that ended, and, for a dig whose last step had to be tried again, each try and how it ended. |",
+      "The export also lists each report you asked to get by email, with how that ended, and, for a dig whose last step had to be tried again, each try and how it ended.",
+    );
+    // Privacy 1.6: the export also holds the emailed sign-in codes' switch, each session's sign-in steps and each passkey
+    // that waited (apps/api/src/data-export/snapshot.ts: email_codes, sign_in_steps, new_passkeys).
+    expect(access).toContain(
+      "It also holds whether sign-in codes by email are switched on, which steps signed each of your sessions in, and each passkey that had to wait before it could confirm account changes. |",
     );
     expect(portability).toContain(
       "Use Export data in Settings: the ZIP holds your data as machine-readable JSON files plus one readable page, sent as an emailed link that works for 24 hours and only while you are signed in.",
@@ -125,12 +130,12 @@ describe("data export privacy policy", () => {
   // V-24/V-70), so the reacceptance floor stays "3.2".
   // Privacy 3.13 and 3.14 (both effective 19 November 2026) 3.15 and 3.16 kept the floor too. Launch renumbered the
   // text 1.0 and set the floor at 1.0, which every pre-launch acceptance clears (owner's decision of 20 November 2026).
-  // Privacy 1.1, 1.2, 1.3, 1.4 and 1.5 kept the floor at 1.0.
-  it("pins the current Privacy version (1.5) and the reacceptance floor (1.0)", () => {
+  // Privacy 1.1, 1.2, 1.3, 1.4, 1.5 and 1.6 kept the floor at 1.0.
+  it("pins the current Privacy version (1.6) and the reacceptance floor (1.0)", () => {
     const manifest = JSON.parse(
       readFileSync(join(root, "packages/legal-manifest/src/manifest.json"), "utf8"),
     ) as { reacceptance: { PRIVACY: string } };
-    expect(PRIVACY_POLICY.version).toBe("1.5");
+    expect(PRIVACY_POLICY.version).toBe("1.6");
     expect(manifest.reacceptance.PRIVACY).toBe("1.0");
   });
 });

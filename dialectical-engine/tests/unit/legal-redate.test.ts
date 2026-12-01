@@ -186,8 +186,9 @@ describe("the plan on the drafts as they are", () => {
     }
     expect(refusal(() => plan(next, { manifest: both, translations: caughtUp(), isReleased: (path) => path.startsWith("apps/ui/legal/archive/fr/") })))
       .toMatch(/^LEGAL_REDATE_REFUSED: the Privacy Policy \d+\.\d+ \(apps\/ui\/legal\/archive\/fr\/[0-9a-f]{64}\.md\) is in the release the site runs/u);
+    // The German Terms' eyebrow gets another day than its version line (the 1st, or the 2nd when it says the 1st).
     const wrong = (code: string, kind: "PRIVACY" | "TERMS") => code === "de" && kind === "TERMS"
-      ? readDraft(code, kind).replace(/^(eyebrow: .*?)\d+\. /mu, (_, head: string) => `${head}1. `) : readDraft(code, kind);
+      ? readDraft(code, kind).replace(/^(eyebrow: .*?)(\d+)\. /mu, (_, head: string, day: string) => `${head}${day === "1" ? "2" : "1"}. `) : readDraft(code, kind);
     expect(refusal(() => plan(dayAfter(currentOf("TERMS").day, 3), { readDraft: wrong, translations: caughtUp(), today: currentOf("TERMS").day })))
       .toMatch(/^LEGAL_REDATE_REFUSED: apps\/ui\/legal\/de\/terms-of-service\.md: its eyebrow does not give /u);
   });

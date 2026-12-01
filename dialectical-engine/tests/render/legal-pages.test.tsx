@@ -393,8 +393,8 @@ describe("the terms versions page lists only versions that exist", () => {
   const minor = (version: string): number => Number(version.split(".")[1]);
 
   // Version 1.0 is the first published text: the pre-launch drafts were never offered to the public and are not kept.
-  // Version 1.1 replaced it, version 1.2 replaced 1.1 and version 1.3 replaced 1.2, so the page lists 1.3, in force,
-  // and 1.2, 1.1 and 1.0, each linked to its archived text.
+  // Version 1.1 replaced it, version 1.2 replaced 1.1, version 1.3 replaced 1.2 and version 1.4 replaced 1.3, so the
+  // page lists 1.4, in force, and 1.3, 1.2, 1.1 and 1.0, each linked to its archived text.
   it("names the current version, linked to its text, and the version it replaced, linked to its archived text", () => {
     expect(TERMS_OF_SERVICE.eyebrow).toContain(`v${TERMS_VERSIONS[0]?.version}`);
     const view = render(<LegalVersionsBody legalCatalog={legalEnglish} />);
@@ -403,9 +403,9 @@ describe("the terms versions page lists only versions that exist", () => {
     expect(rows).toHaveLength(TERMS_VERSIONS.length);
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("/terms");
     expect(rows[0]?.querySelector(".tag.tell")?.textContent).toBe(legalEnglish["legal.versions.current"]);
-    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.3", "1.2", "1.1", "1.0"]);
+    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.4", "1.3", "1.2", "1.1", "1.0"]);
     // Each earlier version's row links to its archived English text.
-    for (const [index, version] of [[1, "1.2"], [2, "1.1"], [3, "1.0"]] as const) {
+    for (const [index, version] of [[1, "1.3"], [2, "1.2"], [3, "1.1"], [4, "1.0"]] as const) {
       const older = rows[index]?.querySelector("a")?.getAttribute("href") ?? "";
       expect(rows[index]?.querySelector(".tag.tell")).toBeNull();
       expect(rows[index]?.textContent).toContain(legalEnglish["legal.archive.meta"]);
@@ -658,8 +658,9 @@ describe("the model providers page lists the companies the API's targets reach (
     }
   });
 
-  // Privacy 3.12 (V4 start step): two jobs before a debate starts join the eight.
-  it("names the eleven jobs a provider can be given, and brackets every job nobody has confirmed", () => {
+  // Privacy 3.12 (V4 start step): two jobs before a debate starts join the eight. Privacy 1.6: reading the web pages a
+  // search found makes twelve.
+  it("names the twelve jobs a provider can be given, and brackets every job nobody has confirmed", () => {
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={WITH_UNCHECKED} />);
     const jobs = new Set(texts(view.querySelectorAll(".lg-prov td li")));
     expect([...jobs].sort()).toEqual(
@@ -668,6 +669,7 @@ describe("the model providers page lists the companies the API's targets reach (
         "Debate text: to judge and check the arguments",
         "The finished debate: to write the verdict story",
         "Search questions the models write from the debate: to find evidence on the web",
+        "The text of the web pages a search found, with the question and the answer being examined: to read them for evidence",
         "The synthesis of a finished debate: to check it for four categories",
         "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content",
         "A question before a debate starts: to check whether the debate may start",
