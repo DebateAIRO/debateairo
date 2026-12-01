@@ -1891,6 +1891,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_data_export_worker",
   "source": "migrations/0198_report_mail_wish.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid)"]
+},
+// 0199: a passkey added right after a sign-in. The grant without a second check and the sign-in methods with whether each
+// passkey syncs, both on the API's authorization login inside the person's own request, as 0100's step-up and reader.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0199_passkey_after_sign_in.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.grant_passkey_after_sign_in(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v2(jsonb)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -2536,6 +2543,28 @@ it("discloses exactly 0195's grant: where each report on a public debate stands,
   // One function, the billing role's alone: no runtime, no marker, no export worker, no erasure login, no table grant.
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_public_report_states(uuid,uuid) TO debateai_billing_runtime;"]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
+});
+
+it("discloses exactly 0199's grants: the grant after a sign-in and the sign-in methods' reader, to the API's authorization login alone", async () => {
+  const SOURCE = "migrations/0199_passkey_after_sign_in.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0198: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Two grants, both to the authorization login; no table grant, nothing to the runtime role, the marker or the erasure login.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.grant_passkey_after_sign_in(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v2(jsonb) TO debateai_authorization_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
 });
 
 it("discloses exactly 0198's grants: the wish to the API's billing role, the mail sweep to the cross-account marker, the export reader to the export worker", async () => {

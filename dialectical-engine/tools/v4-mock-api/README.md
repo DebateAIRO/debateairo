@@ -408,11 +408,24 @@ navigator.credentials.get = async () => ({ type: "public-key", id: "aA", rawId: 
 
 The check then sets the team cookies, and the groups read. The public-review group reads only when the page opens with the team cookie already held: open the page again once to see it.
 
+## Signing in on a second device (`passkey-after-sign-in.ts`)
+
+The mock's account signs in as a passkey-only account does on a device without its passkey: open `http://127.0.0.1:3011/api/__mock/sign-out` once (the login page shows its form only to a browser without the session cookies), then `/login`: type any email and password, press "Use a recovery code" and type anything. The browser then gets the session cookies (and a `session=OUT` setting ends). If this browser can make a passkey with its own face, fingerprint or PIN check, the page offers "Add a passkey on this device"; otherwise it goes straight on.
+
+For 10 minutes after that sign-in (or after `/api/__mock/sign-in`), `POST /v1/auth/passkeys/after-sign-in` gives a permission to add a passkey; later it answers 401 `AUTH_CREDENTIALS_INVALID`, as the real one does. The passkey options name the site `localhost`, so a real browser on `127.0.0.1` refuses to make one (the page then says it could not add a passkey). To see the success line, stand in a pretend passkey in the page first (in the browser's console):
+
+```js
+const b = () => new Uint8Array([0x68]).buffer;
+navigator.credentials.create = async () => ({ type: "public-key", id: "aA", rawId: b(), authenticatorAttachment: "platform", response: { clientDataJSON: b(), attestationObject: b() }, getClientExtensionResults: () => ({}) });
+```
+
+`GET /v1/account/auth-methods` reads one passkey kept in a password manager, one on a single device, and each passkey added since the mock started; `GET /v1/auth/sessions` reads the one current session, whose `last_mfa_at` is the last sign-in. Settings → Security reads these, but its other reads (sign-in providers, linked accounts, recovery email, a waiting recovery) are still not mocked, so the page also shows that some security details could not be read.
+
 ## Not mocked (the website may call these)
 
 - **Billing pages**: charge status, card details and card change, checkout, quote, upgrade, downgrade, cancel (`/pricing` buying, `/checkout`, `/settings/card`, `/cancel`). The subscription, invoices and the withdrawal in Settings are mocked.
-- **Account and security settings**: sessions list, sign-in methods, social links, email change, recovery email, phone, data export, account erasure (`/settings`, `/settings/security`, `/export`).
-- **Signing in and up for real**: login, register, password reset, MFA, social sign-in, age check (`/login`, `/sign-up`, `/recover`, …). The mock just says "signed in"; use `/api/__mock/sign-in` for the cookie.
+- **Account and security settings**: social links, email change, recovery email, phone, data export, account erasure (`/settings`, `/settings/security`, `/export`). The sessions list and the sign-in methods are mocked (see "Signing in on a second device").
+- **Signing in and up for real**: register, password reset, passkey sign-in, social sign-in, age check (`/sign-up`, `/recover`, …). Signing in with email, password and a recovery code is mocked (see "Signing in on a second device"); otherwise use `/api/__mock/sign-in` for the cookie.
 - **Publishing**: publish, deleting a private debate. The public debate page itself is mocked (see "Public debates").
 - **The classic page's extra actions**: investigations (`POST /v1/answers/:id/investigations/:gap`) and unlinking memory.
 - **The support assistant** (`/v1/support/*`), the evaluator dev menu (`/v1/dev/evaluator`, shown only when `NEXT_PUBLIC_EVALUATOR_DEV_MENU_ENABLED` is on), and the staff pages (`/v1/admin/*`).

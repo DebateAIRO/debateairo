@@ -212,6 +212,8 @@
   "settings.export.factEmail": "Vi skickar en nedladdningslänk via e-post.",
   "settings.export.factWindow": "Den fungerar i 24 timmar och bara medan du är inloggad på det här kontot.",
   "settings.security.lastMethod": "Lägg till en annan inloggningsmetod innan du tar bort den här.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "Andra sätt att logga in",
   "settings.transparency.readCriticallyText": "Genererat innehåll kan vara felaktigt eller ofullständigt: behandla det som material att bedöma, inte som fakta. Poäng och utslag bedömer argument; de garanterar inte att något är sant. Kontrollera påståenden och deras källor innan du förlitar dig på dem.",
   "settings.export.download.startingTitle": "Nedladdningen startar.",

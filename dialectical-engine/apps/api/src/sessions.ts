@@ -66,7 +66,7 @@ export interface ConsumerSessionMaterial {
   readonly sessionBindingContext:Readonly<{user_agent_hash:string}>; readonly occurredAt:Date;
   readonly idleExpiresAt:Date; readonly absoluteExpiresAt:Date;
 }
-export type ConsumerCeremonyOperation = 'ENROLLMENT_BEGIN' | 'ENROLLMENT_COMPLETE' | 'LOGIN_BEGIN' | 'LOGIN_COMPLETE' | 'STEP_UP_BEGIN' | 'STEP_UP_COMPLETE' | 'SECURITY_CODES' | 'AUTH_METHOD_REMOVE' | 'RECOVERY_PROVE' | 'RECOVERY_BEGIN' | 'RECOVERY_COMPLETE' | 'ONBOARDING_STATUS' | 'ONBOARDING_COMPLETE' | 'SOCIAL_BEGIN' | 'SOCIAL_CALLBACK' | 'SOCIAL_SIGNUP';
+export type ConsumerCeremonyOperation = 'ENROLLMENT_BEGIN' | 'ENROLLMENT_COMPLETE' | 'LOGIN_BEGIN' | 'LOGIN_COMPLETE' | 'STEP_UP_BEGIN' | 'STEP_UP_COMPLETE' | 'SECURITY_CODES' | 'AUTH_METHOD_REMOVE' | 'PASSKEY_AFTER_SIGN_IN' | 'RECOVERY_PROVE' | 'RECOVERY_BEGIN' | 'RECOVERY_COMPLETE' | 'ONBOARDING_STATUS' | 'ONBOARDING_COMPLETE' | 'SOCIAL_BEGIN' | 'SOCIAL_CALLBACK' | 'SOCIAL_SIGNUP';
 export interface ConsumerCeremonyAdmission {
   readonly retentionKey:string;
   readonly challengeCapacity:number;
@@ -234,7 +234,9 @@ const CEREMONY_RATE_FAMILY: Readonly<Record<ConsumerCeremonyOperation, SessionRa
   ENROLLMENT_BEGIN: "enrollment", ENROLLMENT_COMPLETE: "enrollment",
   ONBOARDING_STATUS: "enrollment", ONBOARDING_COMPLETE: "enrollment",
   STEP_UP_BEGIN: "account-security", STEP_UP_COMPLETE: "account-security",
-  SECURITY_CODES: "account-security", AUTH_METHOD_REMOVE: "account-security"
+  SECURITY_CODES: "account-security", AUTH_METHOD_REMOVE: "account-security",
+  // The ADD_PASSKEY grant right after a sign-in (0199): counted with the confirmations it stands in for.
+  PASSKEY_AFTER_SIGN_IN: "account-security"
 });
 
 /**

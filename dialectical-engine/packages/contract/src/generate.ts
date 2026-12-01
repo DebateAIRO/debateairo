@@ -65,6 +65,7 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "POST /v1/auth/onboarding/complete": {...request(reference("PendingOnboardingCompleteRequestSchema")),responses:{"204":{description:"Current pending evidence recorded; no session or factor reset"}}},
   "POST /v1/auth/passkeys/step-up/options": {...request(reference("BeginPasskeyStepUpRequestSchema")),...response(reference("PasskeyAuthenticationOptionsResponseSchema"))},
   "POST /v1/auth/passkeys/step-up/complete": {...request(reference("CompletePasskeyStepUpRequestSchema")),...response(reference("StepUpResponseSchema"))},
+  "POST /v1/auth/passkeys/after-sign-in": {...request(reference("PasskeyAfterSignInRequestSchema")),...response(reference("StepUpResponseSchema"))},
   "GET /v1/account/auth-methods": response(reference("AuthMethodsResponseSchema")),
   "POST /v1/account/auth-methods/remove": {...request(reference("RemoveAuthMethodRequestSchema")),responses:{"204":{description:"Authentication method removed with a viable sign-in path retained"}}},
   "POST /v1/account/recovery-codes/regenerate": {...request(reference("RegenerateRecoveryCodesRequestSchema")),...response(reference("RecoveryCodesResponseSchema"))},

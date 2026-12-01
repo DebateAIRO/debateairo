@@ -110,7 +110,7 @@ import {
   AccountPhoneProfileSchema, PhoneProfileRevealRequestSchema, PhoneProfileRevealSchema, PhoneProfileUpdateRequestSchema,
   RecoveryEmailSettingsSchema, RecoveryEmailRequestSchema, RecoveryEmailRemoveRequestSchema,
   StepUpAuthorizationRequestSchema,
-  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
+  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
   type Answer,
   type AnswerIndex,
   type ArgumentLanguage,
@@ -1566,6 +1566,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/account/mfa-recovery/cancel", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/passkeys/step-up/options", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/passkeys/step-up/complete", auth:"user",resource:"session-self",action:"consumer-security" },
+  // A passkey added right after a sign-in (0199): the ADD_PASSKEY grant without a second check, inside the sign-in's window.
+  { route: "POST /v1/auth/passkeys/after-sign-in", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/auth/step-up", auth: "user", resource: "session-self", action: "step-up" },
   { route: "GET /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "read-age-confirmation" },
   { route: "POST /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "confirm-age" },
@@ -3528,6 +3530,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const result=await security.completePasskeyStepUp(request.body,request.authenticatedSession!,sourceFor(request));
       reply.header('set-cookie',[sessionCookie(result.sessionToken,SESSION_IDLE_MAX_AGE_SECONDS),csrfCookie(result.response.csrf_token,SESSION_IDLE_MAX_AGE_SECONDS)]);
       return reply.send(result.response);
+    });
+    // No rotation: the session keeps its token, so the answer carries back the CSRF token the request was checked with.
+    api.post('/v1/auth/passkeys/after-sign-in',credentialRoutePolicy('POST /v1/auth/passkeys/after-sign-in'),async(request,reply)=>{
+      const grant=await security.grantPasskeyAfterSignIn(request.body,request.authenticatedSession!,sourceFor(request));
+      const csrf=request.cookieRefresh?.csrfToken;
+      if(csrf===undefined||csrf===null)throw new AuthFlowError('AUTH_CREDENTIALS_INVALID');
+      return reply.send(StepUpResponseSchema.parse({status:'step_up_complete',csrf_token:csrf,step_up_grant:grant}));
     });
   }
   if(options.consumerWebAuthn!==undefined){

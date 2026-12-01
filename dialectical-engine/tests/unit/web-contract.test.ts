@@ -353,7 +353,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Upvotes on public debates: PUT and DELETE /v1/public/debates/{id}/vote, GET /v1/account/public-debate-votes.
     // 0196: the Owner's two of a public dig's failed last step (GET /v1/admin/failed-steps, POST …/{dig}/retry).
     // The count of a debate's AI calls (GET /v1/runs/{id}/calls): 226.
-    expect(contractInventory.routes).toHaveLength(226);
+    // 0199: a passkey added right after a sign-in (POST /v1/auth/passkeys/after-sign-in): 227.
+    expect(contractInventory.routes).toHaveLength(227);
   });
 });
 

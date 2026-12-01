@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { I } from '@/components/ui/kit';
 import { Choice } from './AuthParts';
 import { Fold } from '@/components/ui/live';
-import type { AuthenticationResponse, ContractClient, TotpEnrollmentResponse } from '@debateai/contract';
+import type { AuthenticationResponse, ConsumerRegistrationCredential, ContractClient, PasskeyRegistrationOptionsResponse, RecoveryEnrollmentOptionsResponse, TotpEnrollmentResponse } from '@debateai/contract';
 import { contractClient } from '@/lib/api';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
@@ -35,7 +35,41 @@ export type EnrollmentAuthority = {
 export function keyInFours(secret: string): string {
     return (secret.match(/.{1,4}/gu) ?? [secret]).join(' ');
 }
-export type EnrollmentClient = Pick<ContractClient, 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
+/**
+ * Making a passkey, written once for every page that makes one: the site's options for it, the browser's prompt, the
+ * new passkey sent back, then the account's email given to the browser as its name when the page did not know it.
+ * `current` is asked after each wait, so a step that was left or started again stops there and answers null; `sending`
+ * is called just before the passkey is sent, from which point the step can no longer be taken back. A closed browser
+ * prompt and every refusal are thrown to the caller.
+ */
+export async function makePasskey({ begin, complete, browser, client, accountLabel, current, sending }: {
+    begin: () => Promise<PasskeyRegistrationOptionsResponse | RecoveryEnrollmentOptionsResponse>;
+    complete: (challengeHandle: string, credential: ConsumerRegistrationCredential) => Promise<TotpEnrollmentResponse>;
+    browser: ConsumerWebAuthnBrowser;
+    client: Partial<Pick<ContractClient, 'readAccountEmail'>>;
+    accountLabel?: string;
+    current: () => boolean;
+    sending: () => void;
+}): Promise<TotpEnrollmentResponse | null> {
+    const options = await begin();
+    if (!current())
+        return null;
+    if (!('options' in options))
+        throw new Error('PASSKEY_OPTIONS_INVALID');
+    const credential = await browser.register(options.options, undefined, accountLabel);
+    if (!current())
+        return null;
+    sending();
+    const result = await complete(options.challenge_handle, credential);
+    // A sign-up or recovery page may not know the account's email before the passkey is made (or knows it
+    // only as typed); once the session exists, the browser is given the account's own email as the passkey's
+    // name. A signed-in page that passed the email has nothing to fix.
+    const naming = result.status === 'authenticated' || !accountLabel ? namePasskeysForAccount(client, options.options.user?.id) : null;
+    if (naming)
+        await naming;
+    return result;
+}
+export type EnrollmentClient = Pick<ContractClient,'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
 export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel, variant = 'page', after }: {
     authority: EnrollmentAuthority;
     client?: EnrollmentClient;
@@ -182,24 +216,18 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         const owner = sequence.current;
         try {
             const input = authority.kind === 'grant' ? { step_up_grant: authority.token } : { enrollment_token: authority.token };
-            const options = authority.kind === 'recovery' ? await client.beginRecoveryEnrollment({ recovery_capability: authority.token, method: 'passkey' }) : await client.beginPasskeyEnrollment(input);
-            if (owner !== sequence.current)
-                return;
-            if (!('options' in options))
-                throw new Error('PASSKEY_OPTIONS_INVALID');
-            const credential = await browser.register(options.options, undefined, accountLabel);
-            if (owner !== sequence.current)
-                return;
-            dispatched.current = true;
-            setCompleting(true);
-            const result = authority.kind === 'recovery' ? await client.completeRecoveryEnrollment({ recovery_capability: authority.token, challenge_handle: options.challenge_handle, credential }) : await client.completePasskeyEnrollment({ challenge_handle: options.challenge_handle, credential });
-            // A sign-up or recovery page may not know the account's email before the passkey is made (or knows it
-            // only as typed); once the session exists, the browser is given the account's own email as the passkey's
-            // name. A signed-in page that passed the email has nothing to fix.
-            const naming = result.status === 'authenticated' || !accountLabel ? namePasskeysForAccount(client, options.options.user?.id) : null;
-            if (naming)
-                await naming;
-            if (owner === sequence.current)
+            const recovery = authority.kind === 'recovery';
+            const result = await makePasskey({
+                begin: () => recovery ? client.beginRecoveryEnrollment({ recovery_capability: authority.token, method: 'passkey' }) : client.beginPasskeyEnrollment(input),
+                complete: (challenge_handle, credential) => recovery ? client.completeRecoveryEnrollment({ recovery_capability: authority.token, challenge_handle, credential }) : client.completePasskeyEnrollment({ challenge_handle, credential }),
+                browser, client, accountLabel,
+                current: () => owner === sequence.current,
+                sending: () => {
+                    dispatched.current = true;
+                    setCompleting(true);
+                }
+            });
+            if (result && owner === sequence.current)
                 finish(result);
         }
         catch (failure) {

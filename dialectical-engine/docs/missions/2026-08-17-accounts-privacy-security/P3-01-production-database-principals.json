@@ -3768,6 +3768,14 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_report_mail_wishes(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0199_passkey_after_sign_in.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.grant_passkey_after_sign_in(jsonb,jsonb)",
+        "EXECUTE ON FUNCTION identity.read_consumer_auth_methods_v2(jsonb)"
+      ]
     }
   ],
   "privilegeRevocations": [

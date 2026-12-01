@@ -1292,6 +1292,7 @@ export const StepUpResponseSchema = z.object({
 }).strict();
 
 export type StepUpAuthorizationRequest = z.infer<typeof StepUpAuthorizationRequestSchema>;
+export type StepUpGrantResponse = z.infer<typeof StepUpGrantResponseSchema>;
 export type StepUpResponse = z.infer<typeof StepUpResponseSchema>;
 export const DATA_EXPORT_LOCALES = [
   "ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it",
@@ -1322,7 +1323,12 @@ export type SocialStepUpStatusResponse = z.infer<typeof SocialStepUpStatusRespon
 export type CompleteSocialStepUpRequest = z.infer<typeof CompleteSocialStepUpRequestSchema>;
 export const BeginPasskeyStepUpRequestSchema = z.object({ authorization:StepUpAuthorizationRequestSchema }).strict();
 export const CompletePasskeyStepUpRequestSchema = z.object({ challenge_handle:z.string().regex(/^[A-Za-z0-9_-]{43}$/),credential:ConsumerAuthenticationCredentialSchema }).strict();
-export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider"])).max(3),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4) }).strict();
+/**
+ * GET /v1/account/auth-methods. `synced` says where a passkey lives: true when it is kept in a password manager that
+ * copies it to the person's other devices (the authenticator reported it backed up), false when it lives on this one
+ * device only, and null for an authenticator app. Optional so an answer from a server that does not send it still parses.
+ */
+export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider"])).max(3),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4) }).strict();
 export type AuthMethodsResponse = z.infer<typeof AuthMethodsResponseSchema>;
 export const RemoveAuthMethodRequestSchema = z.object({factor_id:z.uuid(),step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
 export const RegenerateRecoveryCodesRequestSchema = z.object({step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
@@ -1332,7 +1338,19 @@ export const MfaRecoveryPendingResponseSchema = z.object({pending:z.object({not_
 export type MfaRecoveryPendingResponse = z.infer<typeof MfaRecoveryPendingResponseSchema>;
 export const MfaRecoveryPendingCancelRequestSchema = z.object({}).strict();
 export const MfaRecoveryPendingCancelledSchema = z.object({status:z.literal("cancelled")}).strict();
-export const consumerSecurityContractSchemas=Object.freeze({StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
+/**
+ * How long after a completed sign-in the session may add a passkey on this device without a second check: the
+ * database's own window (migrations/0199_passkey_after_sign_in.sql), measured from the session's last full sign-in
+ * proof (`last_mfa_at` of GET /v1/auth/sessions). A page offers "Add a passkey on this device" only inside it.
+ */
+export const PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS = 600 as const;
+/**
+ * POST /v1/auth/passkeys/after-sign-in: an empty body. The answer is a StepUpResponse whose `step_up_grant` is a
+ * single-use ADD_PASSKEY grant for `beginPasskeyEnrollment({ step_up_grant })`; `csrf_token` is the one the request
+ * carried, since the session is not rotated. Every refusal, the window having passed included, is AUTH_CREDENTIALS_INVALID.
+ */
+export const PasskeyAfterSignInRequestSchema = z.object({}).strict();
+export const consumerSecurityContractSchemas=Object.freeze({PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
 
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
@@ -2139,6 +2157,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/onboarding/complete",
     "POST /v1/auth/passkeys/step-up/options",
     "POST /v1/auth/passkeys/step-up/complete",
+    "POST /v1/auth/passkeys/after-sign-in",
     "GET /v1/account/auth-methods",
     "POST /v1/account/auth-methods/remove",
     "POST /v1/account/recovery-codes/regenerate",
@@ -2296,7 +2315,7 @@ export const contractInventory = Object.freeze({
     LegalStatusResponseSchema, LegalAcceptRequestSchema, GeoAvailabilityResponseSchema, PublicAiProvidersResponseSchema,
     SensitiveDataConsentRequestSchema, SensitiveDataConsentStatusSchema,
     RunTargetedGrantActionSchema,
-    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
+    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
     DataExportRequestSchema, DataExportStatusSchema, DataExportDownloadRequestSchema,
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,

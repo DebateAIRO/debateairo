@@ -212,6 +212,8 @@
   "settings.export.factEmail": "We email you a download link.",
   "settings.export.factWindow": "It works for 24 hours, and only while you are logged in to this account.",
   "settings.security.lastMethod": "Add another login method before removing this one.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "Other ways to log in",
   "settings.transparency.readCriticallyText": "Generated content may be inaccurate or incomplete: treat it as material to judge, not as fact. Scores and verdicts evaluate arguments; they are not a guarantee of truth. Check claims and their sources before relying on them.",
   "settings.export.download.startingTitle": "Your download is starting.",

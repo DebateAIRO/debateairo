@@ -211,6 +211,8 @@
   "settings.export.factEmail": "다운로드 링크는 이메일로 보내드립니다.",
   "settings.export.factWindow": "링크는 24시간 동안, 이 계정에 로그인한 상태에서만 사용할 수 있습니다.",
   "settings.security.lastMethod": "이 방법을 삭제하기 전에 다른 로그인 방법을 추가하세요.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "다른 로그인 방법",
   "settings.transparency.readCriticallyText": "생성된 콘텐츠는 부정확하거나 불완전할 수 있으므로 사실이 아니라 판단할 자료로 보세요. 점수와 판정은 논거를 평가할 뿐 진실을 보장하지 않습니다. 주장을 신뢰하기 전에 주장과 출처를 확인하세요.",
   "settings.export.download.startingTitle": "다운로드를 시작합니다.",

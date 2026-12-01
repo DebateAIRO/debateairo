@@ -64,7 +64,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   ...['recovery/prove','recovery/enrollment/options','recovery/enrollment/complete','recovery/enrollment/status','recovery/enrollment/complete-evidence','onboarding/status','onboarding/complete'].map(path=>({route:`POST /v1/auth/${path}`,auth:'public',origin:'trusted',resource:'identity',action:'restricted-onboarding'})),
   ...['options','complete'].map(step=>({route:`POST /v1/auth/passkeys/enrollment/${step}`,auth:'public',origin:'trusted',session:'optional',resource:'identity',action:`passkey-enrollment-${step}`})),
   ...['options','complete'].map(step=>({route:`POST /v1/auth/passkeys/login/${step}`,auth:'public',origin:'trusted',resource:'identity',action:`passkey-login-${step}`})),
-  ...['GET /v1/account/auth-methods','POST /v1/account/auth-methods/remove','POST /v1/account/recovery-codes/regenerate','GET /v1/account/mfa-recovery','POST /v1/account/mfa-recovery/cancel','POST /v1/auth/passkeys/step-up/options','POST /v1/auth/passkeys/step-up/complete'].map(route=>({route,auth:'user',resource:'session-self',action:'consumer-security'})),
+  ...['GET /v1/account/auth-methods','POST /v1/account/auth-methods/remove','POST /v1/account/recovery-codes/regenerate','GET /v1/account/mfa-recovery','POST /v1/account/mfa-recovery/cancel','POST /v1/auth/passkeys/step-up/options','POST /v1/auth/passkeys/step-up/complete','POST /v1/auth/passkeys/after-sign-in'].map(route=>({route,auth:'user',resource:'session-self',action:'consumer-security'})),
   { route: "POST /v1/auth/age-check", auth: "public", origin: "trusted", resource: "identity", action: "age-check" },
   { route: "POST /v1/auth/register", auth: "public", origin: "trusted", resource: "identity", action: "register" },
   { route: "POST /v1/auth/verify-email", auth: "public", origin: "trusted", resource: "identity", action: "verify-email" },
@@ -426,7 +426,8 @@ describe("S7 deny-by-default authorization", () => {
     // Upvotes on public debates add three (PUT and DELETE /v1/public/debates/{id}/vote, GET /v1/account/public-debate-votes): 223.
     // 0196 adds the Owner's two of a public dig's failed last step (GET /v1/admin/failed-steps, POST …/{dig}/retry): 225.
     // The count of a debate's AI calls (GET /v1/runs/{id}/calls): 226.
-    expect(contractInventory.routes).toHaveLength(226);
+    // 0199 adds the passkey added right after a sign-in (POST /v1/auth/passkeys/after-sign-in): 227.
+    expect(contractInventory.routes).toHaveLength(227);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

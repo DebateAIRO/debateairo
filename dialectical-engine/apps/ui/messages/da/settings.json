@@ -212,6 +212,8 @@
   "settings.export.factEmail": "Vi sender dig et downloadlink via e-mail.",
   "settings.export.factWindow": "Det virker i 24 timer, og kun mens du er logget ind på denne konto.",
   "settings.security.lastMethod": "Tilføj en anden loginmetode, før du fjerner denne.",
+  "settings.security.passkeySynced": "Kept in your password manager, so it works on your other devices signed in to it.",
+  "settings.security.passkeyThisDevice": "Lives on one device only.",
   "settings.security.waysTitle": "Andre måder at logge ind på",
   "settings.transparency.readCriticallyText": "Genereret indhold kan være unøjagtigt eller ufuldstændigt: behandl det som materiale, der skal vurderes, ikke som fakta. Bedømmelser og konklusioner vurderer argumenter; de er ingen garanti for sandhed. Kontrollér påstande og deres kilder, før du stoler på dem.",
   "settings.export.download.startingTitle": "Din download starter.",
