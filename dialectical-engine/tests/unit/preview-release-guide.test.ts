@@ -2531,7 +2531,7 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(sanity).toBe(apply + 1);
     expect(lines[sanity + 1]).toMatch(/^put "\$ART\/native-plan-apply-and-plan.json"/);
     const refusal = lines.find(line => line.startsWith('[ "$OUT" = "exit 0" ] ||'))!;
-    for (const word of ['equal = nothing applied (rbD-A, or DR4AGAIN)', '[MIGRATION_LOCK_RETRY]', 'else rbD-B', 'only the proposal refused: ask']) expect(refusal, word).toContain(word);
+    for (const word of ['equal = nothing applied (rbD-A, or DR4AGAIN)', '[MIGRATION_LOCK_RETRY]', 'else rbD-B', 'only the check after them refused: ask']) expect(refusal, word).toContain(word);
   });
 
   it('DR4AGAIN never moves DR4\'s plan file, and goes on only when the ledger is SB1\'s plus the first new steps in order', () => {
@@ -2539,8 +2539,8 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(lines.filter(code).some(line => /mv "\$ART\/native-plan-apply-and-plan\.json"/.test(line))).toBe(false);
     expect(at(lines, 'mv "$ART/native-apply-and-plan.json" "$S/native-apply-and-plan.try-$TS.json"')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
     expect(at(lines, 'cmp -s "$ART/native-plan-apply-and-plan.json" "$NP"')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
-    // All applied and only the proposal refused: DR4 says ask, and so does DR4AGAIN.
-    expect(at(lines, 'every step is applied already, so only the proposal was refused (as DR4 says): ask')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
+    // All applied and only the check after them refused: DR4 says ask, and so does DR4AGAIN.
+    expect(at(lines, 'every step is applied already, so only the check after them refused (as DR4 says): ask')).toBeLessThan(lines.findIndex(line => line.startsWith('OUT=$(nat ')));
     const prefix = [lines.find(line => line.startsWith('K=0; for M in '))!, lines.find(line => line.startsWith('TOPK=$('))!, lines.find(line => line.includes('the first $K of this release\'s migrations in order'))!];
     const dir = mkdtempSync(join(tmpdir(), 'guide-dr4again-'));
     try {

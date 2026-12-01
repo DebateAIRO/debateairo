@@ -2248,7 +2248,8 @@ The witness runs `check` only, never `write`. R19's copy was 18 MB and took 8 se
 ### B3. The migrations
 
 `apply-and-plan` takes `hostedBilling` from `--from`, the live verify plan, and it refuses `--hosted-billing`
-(`ARGUMENTS_REFUSED`). Its own proposal is discarded: B4 publishes A8's plan, which the owner approved.
+(`ARGUMENTS_REFUSED`). It composes no proposal (only `plan` and `publish` compose a settings version): B4 publishes A8's
+plan, which the owner approved.
 
 ```sh
 set -euo pipefail
@@ -3043,8 +3044,8 @@ with one maker only, an AI that is not a reviewed row, or Qwen in either list ("
 The release tool checks only the file's shape; the native operator's run then stops before anything is sealed and
 prints the code (Ruling R72), for example `PREVIEW_THINKING_LEVELS_INVALID:level:XiaomiMiMo/MiMo-V2.6-Pro`,
 `PREVIEW_LINE_UP_POLICY_INVALID:maker_rule`, `PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:unreviewed`,
-`PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:partner_served` or, for the seats,
-`PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seats-writer-is-checker` (or `…: answer-seats-storyteller-is-story-checker`). To see a line-up debate before publishing it, use the
+`PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:partner_served`, `PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced`
+(DeepSeek's older build) or, for the seats, `PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seats-writer-is-checker` (or `…: answer-seats-storyteller-is-story-checker`). To see a line-up debate before publishing it, use the
 practice's trial (tools/preview-practice/README.md, "Trying a new line-up before an activation"). A new word needs a
 reviewed gate change first (new gate code, root's restart of the gate): an upload, not an activation.
 
@@ -4068,6 +4069,16 @@ echo LINEUP1017_DONE
 The answer seats: SB3 reads them from the active version's publish plan (`CP`). A checker chosen as `deepseek`
 (`checkerChoice`) becomes the newer build by itself. Seats named one by one (`answerSeats`) that name
 `preview:deepseek-v4-1-flash` stop SB3 with `answer-seat-replaced`: then ask, before SB3.
+
+**SB8 and SB10 over versions that seat the older build.** The old release's verify plan (SB8's `--from`) is based on
+the version below its site version, and the new release's verify plan (SB10, and every start after it) on the version
+active at SB3; on this upload both seat the older build. Neither plan carries a line-up or a checker choice, and neither
+operation makes a settings version, so the native operator composes nothing for them: `apply-and-plan` applies the
+migrations and prints `preview-auth-dev-native-applied-v1`, `verify` proves the published version and the database. Only
+`plan` and `publish` compose, and they keep refusing the older build. The first build of this code composed for every
+operation: its SB8 applied the migrations and then stopped, and its first proof stopped, both with
+`PREVIEW_NATIVE_OPERATION_REFUSED` (the carried line-up's `PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced`, which
+that build did not print). Such a release can never start; the upload goes on with a build that has this rule.
 
 **The practice (DS1017ROW, on the Mac).** S-2's copy of the settings lists the server's addresses, without the newer
 build. Run DS1017ROW the way LUNAROW runs (save it as `~/ds1017-row.sh`; run `bash ~/ds1017-row.sh <the full path of
@@ -8090,7 +8101,7 @@ rel native-plan --operation apply-and-plan --from "$S/native-plan.before.json" -
 put "$ART/native-plan-apply-and-plan.json" || { echo "DR4_NOT_DONE: put failed (nothing applied)"; exit 1; }
 OUT=$(nat "$ART/native-apply-and-plan.json"); echo "nat: $OUT"
 LEDGER=$(psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration"); echo "ledger $LEDGER"
-[ "$OUT" = "exit 0" ] || { head -c 1200 "$ART/native-apply-and-plan.json"; echo; echo "DR4_NOT_DONE: the native operator refused. Read the ledger line above against SB1's ($LEDGER0): equal = nothing applied (rbD-A, or DR4AGAIN); between = it stopped at the next name in new-migrations.txt (DR4AGAIN only after [MIGRATION_LOCK_RETRY] lines or a lost window, else rbD-B); the old count plus all of new-migrations.txt with its newest name = all applied, only the proposal refused: ask"; exit 1; }
+[ "$OUT" = "exit 0" ] || { head -c 1200 "$ART/native-apply-and-plan.json"; echo; echo "DR4_NOT_DONE: the native operator refused. Read the ledger line above against SB1's ($LEDGER0): equal = nothing applied (rbD-A, or DR4AGAIN); between = it stopped at the next name in new-migrations.txt (DR4AGAIN only after [MIGRATION_LOCK_RETRY] lines or a lost window, else rbD-B); the old count plus all of new-migrations.txt with its newest name = all applied, only the check after them refused: ask"; exit 1; }
 [ "$LEDGER" = "$(( ${LEDGER0%%|*} + $(grep -c . "$S/new-migrations.txt") ))|$(LC_ALL=C sort "$S/new-migrations.txt" | tail -n 1)" ] || { echo "DR4_NOT_DONE: the ledger is not the old one plus exactly this release's migrations"; exit 1; }
 echo DR4_DONE
 ```
@@ -8101,8 +8112,8 @@ tells how far it got (count `|` newest name), against SB1's ledger that the stop
 - **Between: it stopped at the next name of `$S/new-migrations.txt`.** When the log shows `[MIGRATION_LOCK_RETRY]
   <step> try n/5` lines (another session held a lock) or the run was cut off, DR4AGAIN goes on from that step. Any other
   stop there is a step that failed on the live data: rbD-B, and ask (the code is corrected before another attempt).
-- **SB1's count plus every name, the newest last: all were applied, only the proposal was refused.** Ask before
-  anything else.
+- **SB1's count plus every name, the newest last: all were applied, only the check after them refused** (the plan's
+  base read back). Ask before anything else.
 PostgreSQL's own log on this server does not hold the failing statement: the reason is in the step's own log (what the
 operator printed) and in the PostgreSQL unit's journal (`journalctl -u debateai-preview-postgresql --since "-15 min"
 -o cat --no-pager | tail -n 40`). DR4 itself never runs twice: its guards refuse a second run.
@@ -8129,7 +8140,7 @@ K=0; for M in $(LC_ALL=C sort "$S/new-migrations.txt"); do [ "$(psqlq "SELECT co
 TOPK=$( { printf '%s\n' "${LEDGER0#*|}"; LC_ALL=C sort "$S/new-migrations.txt" | awk -v k="$K" 'NR <= k'; } | LC_ALL=C sort | tail -n 1)
 [ "$(psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration")" = "$(( ${LEDGER0%%|*} + K ))|$TOPK" ] || { echo "DR4AGAIN_NOT_DONE: the ledger is not SB1's plus the first $K of this release's migrations in order: ask (rbD-B)"; exit 1; }
 echo "ledger before: SB1's plus the first $K of $(grep -c . "$S/new-migrations.txt") new migrations"
-[ "$K" -lt "$(grep -c . "$S/new-migrations.txt")" ] || { echo "DR4AGAIN_NOT_DONE: every step is applied already, so only the proposal was refused (as DR4 says): ask"; exit 1; }
+[ "$K" -lt "$(grep -c . "$S/new-migrations.txt")" ] || { echo "DR4AGAIN_NOT_DONE: every step is applied already, so only the check after them refused (as DR4 says): ask"; exit 1; }
 [ "$(psqlq "SELECT count(*) FROM pg_stat_activity WHERE datname='debateai' AND state LIKE 'idle in transaction%'")" = 0 ] || { echo "DR4AGAIN_NOT_DONE: a database session is idle in a transaction: close it first; nothing applied"; exit 1; }
 if [ -e "$ART/native-apply-and-plan.json" ]; then mv "$ART/native-apply-and-plan.json" "$S/native-apply-and-plan.try-$TS.json" || { echo "DR4AGAIN_NOT_DONE: DR4's output did not move into S: ask"; exit 1; }; fi
 OUT=$(nat "$ART/native-apply-and-plan.json"); echo "nat: $OUT"

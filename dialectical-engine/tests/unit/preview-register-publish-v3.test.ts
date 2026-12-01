@@ -418,7 +418,10 @@ describe('the native operator chooses the kit by the plan', () => {
     expect(body).toContain("tsImport(hosted?'./publish-register-v3.ts':'./publish-register-v2.ts',import.meta.url)");
     expect(body.split('publisher.buildPreviewSourceRowsV3(')).toHaveLength(2);
     expect(body.split('publisher.buildPreviewSourceRowsV3(')[1]).toMatch(/^await register\.loadBootstrapRegister\(\),observation,plan\.hostedBilling,plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null\)/);
-    expect(body).toContain('const snapshot=hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);');
+    expect(body).toContain('return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);');
+    // Only plan and publish compose: apply-and-plan has returned before, and verify skips it.
+    expect(body.split('composeNextVersion(')).toHaveLength(3);
+    expect(body).toContain("const snapshot=plan.operation==='verify'?null:await composeNextVersion({plan,source,base,hosted,runtimeObservedAt,register,publisher});");
   });
   it('publishes with kit v3 only after the pending-forward-step check, like kit v2', () => {
     const preCheck = body.indexOf("if(plan.operation==='publish')await verify.refusePendingForwardSteps(pool);");
@@ -685,7 +688,7 @@ describe('publish kit v3: composing from the active settings version', () => {
     const current = body.indexOf("else if(plan.operation==='plan'||plan.operation==='publish')await publisher.assertBaseIsCurrent(pool,base.registerVersion,plan.publicationId);");
     expect(active).toBeGreaterThan(-1);
     expect(current).toBeGreaterThan(active);
-    expect(current).toBeLessThan(body.indexOf("if(plan.operation==='plan'||plan.operation==='apply-and-plan')return metadata;"));
+    expect(current).toBeLessThan(body.indexOf("if(plan.operation==='plan')return snapshotProposal({runtimeObservedAt,source,plan,snapshot});"));
   });
 });
 

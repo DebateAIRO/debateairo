@@ -258,6 +258,7 @@ describe('check <label> <version>', () => {
     // A version that seats an AI it may not seat gets a hint that says which kind, and what to do.
     expect(hintFor('SETTINGS_GATE_NOT_SERVED_TO_US:us.openai.gpt-6-luna')).toBe('the version seats an AI its provider does not serve to the site\'s account (Amazon\'s Luna): take it out of the line-up and the answer seats; Luna is seated through NanoGPT');
     expect(hintFor('SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash')).toContain('take that AI out of the line-up and the answer seats');
+    expect(hintFor('SETTINGS_GATE_REPLACED:deepseek-ai/DeepSeek-V4.1-Flash')).toBe('the version seats an AI\'s older build, which a newer build replaces (DeepSeek\'s, now its -1017 build): put the newer build in its place in the line-up and the answer seats');
   });
 
   it('V4 start step, Task 42: keeps a half\'s notes with their hints; the verdict stays PASS, the receipt keeps them, the operator never sees them', async () => {
@@ -522,6 +523,8 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
       // Final fix wave S6: the loaders' line-up and thinking codes the API half reports as they are.
       'PREVIEW_THINKING_LEVELS_INVALID:level:Qwen/Qwen3.8-Flash', 'PREVIEW_LINE_UP_POLICY_INVALID:maker_rule', 'PREVIEW_LINE_UP_ENV_CONFLICT',
       'PREVIEW_SCORECARD_CONFLICT',
+      // Condition 6's seating codes say which kind of AI may not be seated, and what to do (NOT_SERVED_TO_US's is pinned above).
+      'SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash', 'SETTINGS_GATE_REPLACED:deepseek-ai/DeepSeek-V4.1-Flash',
       // V4 start step, Task 42: the pot guard's four codes and the start step that would never run.
       'GATE_POT_BELOW_ONE_DEBATE:anthropic:plus:question:d2:p7:web', 'GATE_POT_SPENT_TODAY:deepinfra', 'GATE_POT_UNREPORTED:anthropic',
       'GATE_POT_UNANSWERED:perplexity', 'START_STEP_UNREACHABLE:plus:SCORECARD']) {

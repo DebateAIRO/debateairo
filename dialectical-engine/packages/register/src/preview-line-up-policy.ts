@@ -142,7 +142,7 @@ function thinkingLevelsAst(table: PreviewThinkingLevels): CanonicalJsonAst {
  * Addition D12, D23: the row a publisher seals (the preview's kit, SA9), in the house row shape the kit's row check
  * accepts (`rowKey`, `valueJsonText`, `sourceRef`). The line-up is checked again (parsePreviewLineUp), so a builder can
  * never seal a value the reader would refuse, and it must seat no model a new version may not seat
- * (assertPreviewLineUpSeatable: `PREVIEW_LINE_UP_POLICY_INVALID:<roster>:partner_served` or `:not_served_to_us`), a rule
+ * (assertPreviewLineUpSeatable: `PREVIEW_LINE_UP_POLICY_INVALID:<roster>:partner_served`, `:not_served_to_us` or `:replaced`), a rule
  * for new versions that the reader does not apply; the text is canonical register JSON, so the key order of the line-up
  * it is handed never changes the sealed bytes.
  */

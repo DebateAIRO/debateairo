@@ -1159,6 +1159,25 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     expect(Object.hasOwn(t.plan, 'answerSeats')).toBe(false);
   });
 
+  it('the verify plan after a publish with a line-up and the DeepSeek checker carries neither, nor does apply-and-plan: neither composes a version', async () => {
+    const t = await staged();
+    const member = t.s.write(join(t.s.art, 'line-up-member.json'), `${JSON.stringify({ lineUp: LINE_UP })}\n`);
+    const out = join(t.s.art, 'native-plan-line-up.json');
+    read(await run(t.nativePlan('plan', ['--line-up', member.path, '--checker', 'deepseek', '--deepseek-enabled-on-gate', 'yes']).with(-1, out), t.s.layout));
+    const proposal = t.writeProposal(t.proposalOf());
+    const publishPlan = await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps);
+    expect(read(publishPlan)).toMatchObject({ lineUp: LINE_UP, checkerChoice: { checker: 'deepseek', deepseekEnabledOnGate: true } });
+    const published = t.s.write(join(t.s.art, 'native-publish.json'), `${JSON.stringify(attestation({ publication: t.newPublication }))}\n`);
+    const verify = read(await run(t.nativePlan('verify', ['--publication', published.path], publishPlan.path), t.s.layout));
+    // The native operator composes only for plan and publish (native-operator.mjs runNativeOperation), so a verify plan
+    // whose base seats a model this code no longer seats still proves its publication at every start.
+    for (const key of ['lineUp', 'checkerChoice', 'answerSeats']) expect(Object.hasOwn(verify, key), key).toBe(false);
+    expect(verify.approval.publication).toEqual(t.newPublication);
+    const applied = read(await run(t.nativePlan('apply-and-plan', [], publishPlan.path).with(-1, join(t.s.art, 'native-plan-apply.json')), t.s.layout));
+    for (const key of ['lineUp', 'checkerChoice', 'answerSeats']) expect(Object.hasOwn(applied, key), key).toBe(false);
+    for (const plan of [verify, applied]) expect(() => operator.validateNativePlan({ ...plan, lineUp: LINE_UP })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
+  });
+
   it.each([
     ['a member with another key beside lineUp', { lineUp: LINE_UP, extra: true }],
     ['a line-up missing its table member', { free_model_ids: LINE_UP.free_model_ids, premium_model_ids: LINE_UP.premium_model_ids }],

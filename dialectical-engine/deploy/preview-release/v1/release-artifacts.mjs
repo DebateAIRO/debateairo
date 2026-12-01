@@ -695,7 +695,7 @@ async function nativePlanCommand(options, { layout, deps }) {
   const panelScoring = operation === 'plan' ? (panelScoringText === undefined ? undefined : panelScoringText === 'per-path' ? 'PER_PATH' : 'PER_ARGUMENT')
     : operation === 'publish' ? from.value.panelScoring : undefined;
   // The hosted inputs: a new plan's own; every other operation carries the --from plan's, so publish recomposes the
-  // approved snapshot and verify and apply-and-plan compose from a hosted base with kit v3.
+  // approved snapshot and verify and apply-and-plan load kit v3 from a hosted base (neither composes a version).
   const hostedBilling = operation === 'plan' ? hostedChoice : from.value.hostedBilling;
   const plan = {
     schema: from.value.schema, operation, sourceRoot: source.value.sourceRoot, sourceRevision: source.value.sourceRevision, sourceTree: source.value.sourceTree,
