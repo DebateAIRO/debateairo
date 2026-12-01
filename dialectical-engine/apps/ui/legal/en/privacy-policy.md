@@ -151,8 +151,8 @@ When you schedule the deletion of your account, the debates you published stay p
 | Declared country of residence and US state | Until the account is deleted after the closure grace period | Deleted with the account |
 | Session records | 14 days after last use, or 90 days after creation, whichever is first | Deleted |
 | Which steps signed a session in | As long as the session record | Deleted with it |
-| Email verification links | 24 hours | Deleted |
 | Codes we email you to sign in or to confirm an action | 24 hours | Deleted |
+| Email verification links | 24 hours | Deleted |
 | An account whose sign-up was not finished: the email address not verified, or the second sign-in step (a passkey or an authenticator app) not set up | 24 hours after the sign-up began, or once the last link we sent expires if that is later (each link is valid for 24 hours) | Deleted, with everything that belongs to the account; its email address and pseudonym can be used again. The acceptance records and the security audit trail keep their entries, as their rows say |
 | Login and recovery risk signals | 90 days, enforced by the database | Purged |
 | Requests for help getting back into your account | While the account exists. A request that was never confirmed with your password: 90 days after it ended | Deleted |
