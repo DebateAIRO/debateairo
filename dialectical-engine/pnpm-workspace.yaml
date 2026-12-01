@@ -47,11 +47,11 @@ minimumReleaseAge: 10080
 auditConfig:
   ignoreGhsas:
     # picomatch <=4.0.7, a slow regular expression on a crafted glob pattern. The patched version,
-    # 4.0.8, was not published on 2026-11-17, so there is no floor to raise yet. picomatch reaches
+    # 4.0.8, was still unpublished on 2026-12-01, so there is no floor to raise yet. picomatch reaches
     # this project only through vitest, the test runner, which matches patterns written in this
     # repository. When 4.0.8 is out and seven days old, add the floor `picomatch@<4.0.8` to the
     # overrides below and delete this entry.
-    # drop after 2026-12-01
+    # drop after 2026-12-15
     - GHSA-fc5q-39xc-vjpf
 
 # F-02 (2026-09-01 security hardening, task B1): dependency floors for the advisories
@@ -103,9 +103,14 @@ overrides:
   # one-time early use explicitly owner-approved 2026-11-01, granted and expired per version by
   # tools/source-map-hotfix.mjs (also path-scurry 3.0.0 and @isaacs/nonrecursive-glob-match 1.0.1, which they need).
   # This file still has no exclusion.
+  # 2026-12-01: GHSA-qxr8-q827-836c (glob >=13.0.5 <=14.0.5, moderate; test tooling only: testcontainers > archiver)
+  # turned pnpm audit red. The glob floor rises to 14.0.6 (published 2026-11-12): cooldown satisfied, no exclusion.
+  # glob 14.0.6 asks for minimatch ^11.0.5, so glob's own copy moves to minimatch 11.0.9 and
+  # @isaacs/nonrecursive-glob-match 1.1.0 (published 2026-11-16 and 2026-11-05, cooldown satisfied);
+  # readdir-glob keeps minimatch 11.0.1 through the floor above.
   'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
   'minimatch@<11.0.1': '11.0.1'
-  'glob@>=9.0.0 <14.0.2': '14.0.2'
+  'glob@>=9.0.0 <14.0.6': '14.0.6'
   'vite@>=8.2.0 <8.2.4': '8.2.4'
   # GHSA-68fv-2mgg-jv7q: exact 1.2.2 security patch; one-time early use explicitly user-approved.
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
