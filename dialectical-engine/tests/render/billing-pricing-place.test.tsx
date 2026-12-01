@@ -30,11 +30,9 @@ async function click(selector: string): Promise<void> {
   expect(target, `missing ${selector}`).not.toBeNull();
   await act(async () => target!.click());
 }
-async function pick(continent: string, code: string): Promise<void> {
+async function pick(code: string): Promise<void> {
   await click("#pricing-region-trigger");
-  // With a country picked, the picker opens on its continent, as at sign-up.
-  if (query(".regionBack") !== null) await click(".regionBack");
-  await click(`.regionContinent[data-continent="${continent}"]`);
+  // The picker opens on one searchable list of every country, as at sign-up.
   await click(`.regionCountry[data-code="${code}"]`);
 }
 const sentCountry = () => query<HTMLInputElement>('input[type="hidden"][name="country"]')?.value ?? null;
@@ -60,18 +58,16 @@ describe("Terms §12 the pricing page's place picker", () => {
     expect(sentCountry()).toBeNull();
     expect(submit().disabled).toBe(true);
     await click("#pricing-region-trigger");
-    // The continents, then the countries we serve, as at sign-up.
-    expect([...host.querySelectorAll(".regionContinent")].length).toBe(7);
-    await click('.regionContinent[data-continent="Europe"]');
-    expect([...host.querySelectorAll(".regionCountry")].length)
-      .toBe(REGION_COUNTRIES.filter((country) => country.continent === "Europe").length);
+    // One searchable list of every country we serve, as at sign-up.
+    expect(host.querySelector("#pricing-region-search")).not.toBeNull();
+    expect([...host.querySelectorAll(".regionCountry")].length).toBe(REGION_COUNTRIES.length);
     await click('.regionCountry[data-code="DE"]');
     expect(query("#pricing-region-value")?.textContent).toBe("Germany");
     expect(sentCountry()).toBe("DE");
     expect(submit().disabled).toBe(false);
     expect(query("#pricing-postal-code")).toBeNull();
     // Sign-up's state select never shows here: the US is priced by its postal code.
-    await pick("North America", "US");
+    await pick("US");
     expect(query("#pricing-region-state")).toBeNull();
     expect(query("#pricing-postal-code")).not.toBeNull();
   });
@@ -81,10 +77,10 @@ describe("Terms §12 the pricing page's place picker", () => {
     expect(sentCountry()).toBe("US");
     const postal = query<HTMLInputElement>("#pricing-postal-code")!;
     expect([postal.name, postal.required]).toEqual(["postal_code", false]);
-    await pick("Europe", "RO");
+    await pick("RO");
     expect(sentCountry()).toBe("RO");
     expect(query("#pricing-postal-code")).toBeNull();
-    await pick("North America", "CA");
+    await pick("CA");
     expect(query<HTMLInputElement>("#pricing-postal-code")?.value).toBe("");
   });
 
@@ -93,7 +89,7 @@ describe("Terms §12 the pricing page's place picker", () => {
     expect(query<HTMLInputElement>("#pricing-postal-code")?.value).toBe("ABCDE");
     expect(query("#pricing-postal-code")?.getAttribute("aria-invalid")).toBe("true");
     expect(query("#pricing-postal-code-error")?.textContent).toBe(billingEnglish["billing.checkout.postalCodeInvalid"]);
-    await pick("North America", "CA");
+    await pick("CA");
     expect(query<HTMLInputElement>("#pricing-postal-code")?.value).toBe("");
     expect(query("#pricing-postal-code")?.getAttribute("aria-invalid")).toBe("false");
     expect(query("#pricing-postal-code-error")).toBeNull();
@@ -111,7 +107,7 @@ describe("Terms §12 the pricing page's place picker", () => {
     await mount({ country: "DE", postal_code: null, status: "PRICED" });
     const form = query<HTMLFormElement>("[data-pricing-place]")!;
     expect([...new FormData(form).getAll("country")]).toEqual(["DE"]);
-    await pick("Europe", "RO");
+    await pick("RO");
     expect([...new FormData(form).getAll("country")]).toEqual(["RO"]);
   });
 });

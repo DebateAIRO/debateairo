@@ -994,6 +994,7 @@ apps/ui/lib/publicReviewApi.ts
 apps/ui/lib/recommendation.test.mjs
 apps/ui/lib/recommendation.ts
 apps/ui/lib/recoveryPermitsApi.ts
+apps/ui/lib/regionSearch.ts
 apps/ui/lib/report/InvestigationReportDocument.tsx
 apps/ui/lib/report/ReportChart.tsx
 apps/ui/lib/report/ReportDocument.tsx

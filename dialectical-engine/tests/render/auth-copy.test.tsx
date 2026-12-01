@@ -105,10 +105,10 @@ describe("sign-up explains a disabled Create account", () => {
     const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => candidate.textContent === "Create account")!;
     expect(isLocked(button)).toBe(true);
     const hint = () => (button.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-    expect(hint()).toContain("Choose your region");
+    expect(hint()).toContain("Choose your country");
     expect(hint()).toContain("tick both boxes");
     await pickRegion("RO");
-    expect(hint()).not.toContain("Choose your region");
+    expect(hint()).not.toContain("Choose your country");
     expect(hint()).toContain("tick both boxes");
   });
 });
