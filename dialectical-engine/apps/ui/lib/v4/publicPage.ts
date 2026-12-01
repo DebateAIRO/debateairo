@@ -155,6 +155,19 @@ export function publicDigRefusalWords(failure: unknown, catalog: MessageCatalog,
 }
 
 /**
+ * A public debate's refusal of a dig the person started on their own map (a parent without `public_ref`), in plain words: the
+ * server answered clearly and nothing was used, so the page must not say the outcome is unknown. Only the two codes the server
+ * sends for a public debate are read here; a 404 is left to the ask's own handling, since on a private dig it means something
+ * else. Null: any other failure.
+ */
+export function ownMapPublicDigRefusalWords(failure: unknown, catalog: MessageCatalog, room: AskRoom | null, locale: string): string | null {
+  if (!(failure instanceof ContractHttpError)) return null;
+  if (failure.status === 400 && failure.serverCode === "PUBLIC_DIG_NEEDS_A_PATH") return t(catalog, "v4.nest.publicQuestionNotYet");
+  if (failure.status === 409 && failure.serverCode === "PUBLIC_DEBATE_WAITS_FOR_RESET") return usedUpWords(catalog, room, locale);
+  return null;
+}
+
+/**
  * The site's plain line for a used-up limit, with its time when the room read knows it. public-f24 (owner's screen review,
  * 3 Nov): the same V4 line as every other V4 page, whichever server switch is in force (lib/v4/money.ts limitLine).
  */

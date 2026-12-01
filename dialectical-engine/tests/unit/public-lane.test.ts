@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
 import { ContractHttpError, type ContractClient } from "../../packages/contract/src/client.js";
 import { createDebate } from "../../apps/ui/lib/api.js";
-import { contributorName, pressPublicReport, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst } from "../../apps/ui/lib/v4/publicPage.js";
+import { contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst } from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -229,6 +229,20 @@ describe("refusals in plain words", () => {
     expect(publicDigRefusalWords(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"), CATALOG, room, "en")).toContain("New questions and digs can start after");
     expect(words(500, "ANYTHING")).toBeNull();
     expect(publicDigRefusalWords(new Error("x"), CATALOG, null, "en")).toBeNull();
+  });
+  it("a dig the person starts on their own map of a public debate: the server's plain reason, never the coordinator sentence", () => {
+    const own = (failure: unknown, room: never | null = null) => ownMapPublicDigRefusalWords(failure, CATALOG, room, "en");
+    expect(CATALOG["v4.nest.publicQuestionNotYet"]).toBe(
+      "On a public debate, only one of its paths can be dug for now, so this dig wasn't started. Nothing was used from your quota.");
+    expect(own(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"))).toBe(CATALOG["v4.nest.publicQuestionNotYet"]);
+    // A used-up quota reads as the public page reads it, with its time when the room read knows it.
+    expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"))).toBe(CATALOG["v4.public.refusal.waitsForReset"]);
+    const room = { room: "FULL", scope: "PERSON_DAY", resets_at: "2026-11-02T00:00:00.000Z", waiting_run_ref: null, plan_id: "FREE", new_starts: "BLOCKED_UNTIL_RESET" } as never;
+    expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"), room)).toBe(publicDigRefusalWords(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"), CATALOG, room, "en"));
+    // On a private dig a 404 means something else, so the ask's own handling says it; so does any other code or failure.
+    expect(own(refusal(404, "RUN_NOT_FOUND"))).toBeNull();
+    expect(own(refusal(400, "MALFORMED_REQUEST"))).toBeNull();
+    expect(own(new Error("x"))).toBeNull();
   });
   it("a report's press: 202, and every refusal the API has", async () => {
     const press = (answer: unknown) => pressPublicReport(PUBLIC_REF, { catalog: CATALOG, room: null, locale: "en" }, { writePublicReport: async () => answer } as never);
