@@ -1,0 +1,21 @@
+# The package rules of pnpm-workspace.yaml as tools/source-map-hotfix.mjs read them while the owner's early use
+# of 2026-11-01 ran (commit b5ce4fa06): the cooldown and the overrides, comments left out.
+minimumReleaseAge: 10080
+overrides:
+  'axios@>=1.0.0 <1.20.0': '1.20.0'
+  '@grpc/grpc-js@>=1.14.0 <1.14.5': '1.14.5'
+  'fast-uri@<3.1.9': '3.1.9'
+  'fast-uri@>=4.0.0 <4.2.3': '4.2.3'
+  'brace-expansion@>=2.0.0 <2.1.7': '2.1.7'
+  'undici@>=8.0.0 <8.12.2': '8.12.2'
+  'qs@<6.16.1': '6.16.1'
+  'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
+  'minimatch@<11.0.1': '11.0.1'
+  'glob@>=9.0.0 <14.0.2': '14.0.2'
+  'vite@>=8.2.0 <8.2.4': '8.2.4'
+  'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
+  'postcss@<8.5.23': '8.5.23'
+  'sharp@<0.35.5': '0.35.5'
+  'nanoid@<3.3.18': '3.3.18'
+  'esbuild@<0.24.3': '0.28.1'
+  'esbuild@>=0.27.3 <0.28.1': '0.28.1'

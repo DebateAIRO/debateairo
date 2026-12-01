@@ -27,6 +27,12 @@ const ENV_ROOT = '/etc/debateai-v3-preview/auth-dev-v1';
 const OPERATOR = 'dialectical-engine/deploy/preview-auth-dev/v1/';
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+// The package rules as they stood while the owner's early use of 2026-11-01 ran. The live files have since raised the
+// glob floor past the approved 14.0.2, which the allowance rightly refuses on any day it still applies.
+const earlyUsePolicy = () => {
+  const then = resolve(import.meta.dirname, '../fixtures/early-use-2026-11-01');
+  return { workspace: readFileSync(join(then, 'pnpm-workspace.excerpt.txt'), 'utf8'), lock: readFileSync(join(then, 'pnpm-lock.excerpt.txt'), 'utf8') };
+};
 
 /** A throwaway copy of the server's artifact folder, owned by the test user instead of root. */
 function server(patch: Record<string, string> = {}) {
@@ -292,8 +298,7 @@ describe('ui-build and verify', () => {
   it("carries the owner's early-use exemption from the root's own package rules while a version is young, and refuses a tampered rule before building", async () => {
     const s = server();
     const source = s.write(join(s.art, 'candidate-ui-source.json'), sourceManifest('ui'));
-    const engine = resolve(import.meta.dirname, '../..');
-    const policy = { workspace: readFileSync(join(engine, 'pnpm-workspace.yaml'), 'utf8'), lock: readFileSync(join(engine, 'pnpm-lock.yaml'), 'utf8') };
+    const policy = earlyUsePolicy();
     const read: string[] = [], seen: any[] = [];
     const build = (out: string, now: string, readPackagePolicy = async (root: string) => { read.push(root); return policy; }) =>
       run(['ui-build', '--source', source.path, '--release-key', NEW_KEY, '--out', join(s.art, out)], s.layout, {
@@ -322,8 +327,7 @@ describe('ui-build and verify', () => {
   it('ui-build uses uiBuildEnvironment', async () => {
     const s = server();
     const source = s.write(join(s.art, 'candidate-ui-source.json'), sourceManifest('ui'));
-    const engine = resolve(import.meta.dirname, '../..');
-    const policy = { workspace: readFileSync(join(engine, 'pnpm-workspace.yaml'), 'utf8'), lock: readFileSync(join(engine, 'pnpm-lock.yaml'), 'utf8') };
+    const policy = earlyUsePolicy();
     const readPackagePolicy = async () => policy, now = Date.parse('2026-11-02T12:00:00.000Z');
     let seen: any;
     await run(['ui-build', '--source', source.path, '--release-key', NEW_KEY, '--out', join(s.art, 'candidate-ui-build.json')], s.layout, {
