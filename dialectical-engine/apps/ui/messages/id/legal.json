@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Sebelum debat dimulai: menyarankan pertanyaan klarifikasi",
   "legal.providers.purpose.suggestPaths": "Sebelum debat dimulai: menyarankan hal yang perlu ditelusuri",
   "legal.providers.purpose.search": "Pertanyaan pencarian yang ditulis model dari debat: untuk menemukan bukti di web",
+  "legal.providers.purpose.readPages": "Teks halaman web yang ditemukan oleh suatu pencarian, beserta pertanyaan dan jawaban yang sedang diperiksa: untuk membacanya guna mencari bukti",
   "legal.providers.purpose.payments": "Nama, alamat email, nomor telepon, dan alamat penagihan Anda, kode pelanggan yang tidak berubah, referensi kami untuk pesanan, jumlah, mata uang, dan deskripsi singkat, bersama setiap pembayaran kartu, serta saat perpanjangan, alamat IP yang terakhir Anda gunakan untuk membayar sendiri: untuk memproses pembayaran kartu, setelah paket berbayar dimulai",
   "legal.providers.purpose.support": "Apa yang Anda ketik dalam obrolan dukungan: untuk menjawab Anda",
   "legal.providers.purposesUnconfirmed": "[perlu dikonfirmasi: tugas mana saja yang diberikan kepadanya]",

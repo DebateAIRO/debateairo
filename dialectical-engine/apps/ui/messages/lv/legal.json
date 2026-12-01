@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Pirms debašu sākuma: precizējošu jautājumu ieteikšana",
   "legal.providers.purpose.suggestPaths": "Pirms debašu sākuma: ieteikumi, ko vērts izpētīt",
   "legal.providers.purpose.search": "Modeļu no debatēm izveidotie meklēšanas vaicājumi: lai atrastu pierādījumus tīmeklī",
+  "legal.providers.purpose.readPages": "Meklēšanā atrasto tīmekļa lapu teksts kopā ar jautājumu un izvērtējamo atbildi: lai tās izlasītu, meklējot pierādījumus",
   "legal.providers.purpose.payments": "Jūsu vārds un uzvārds, e-pasta adrese, tālruņa numurs un norēķinu adrese, nemainīgs klienta kods, mūsu atsauce uz pasūtījumu, summa, valūta un īss apraksts ar katru kartes maksājumu, kā arī atjaunošanas reizē IP adrese, no kuras jūs pēdējo reizi pats veicāt maksājumu: lai pieņemtu kartes maksājumus pēc maksas plānu ieviešanas",
   "legal.providers.purpose.support": "Atbalsta sarunā ievadītais teksts: lai jums atbildētu",
   "legal.providers.purposesUnconfirmed": "[jāapstiprina: kuri no šiem uzdevumiem tam tiek uzticēti]",

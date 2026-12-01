@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Prije nego što rasprava započne: prijedlozi pojašnjavajućih pitanja",
   "legal.providers.purpose.suggestPaths": "Prije nego što rasprava započne: prijedlozi što vrijedi istražiti",
   "legal.providers.purpose.search": "Upiti za pretraživanje koje modeli sastavljaju iz rasprave: za pronalaženje dokaza na internetu",
+  "legal.providers.purpose.readPages": "Tekst internetskih stranica koje je pretraživanje pronašlo, s pitanjem i odgovorom koji se ispituje: za čitanje tih stranica radi pronalaženja dokaza",
   "legal.providers.purpose.payments": "Vaše ime, adresa e-pošte, broj telefona i adresa za naplatu, kod kupca koji ostaje isti, naša oznaka narudžbe, iznos, valuta i kratak opis uz svako plaćanje karticom, a pri obnavljanju i IP adresa s koje ste posljednji put sami platili: za obradu plaćanja karticom, kada plaćeni planovi započnu",
   "legal.providers.purpose.support": "Ono što upišete u razgovor s podrškom: kako bi vam odgovorio",
   "legal.providers.purposesUnconfirmed": "[potvrditi: koje od ovih zadaća obavlja]",

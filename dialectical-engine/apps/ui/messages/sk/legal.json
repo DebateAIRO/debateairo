@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Pred začatím debaty: návrhy spresňujúcich otázok",
   "legal.providers.purpose.suggestPaths": "Pred začatím debaty: návrhy, čomu sa oplatí venovať",
   "legal.providers.purpose.search": "Vyhľadávacie dopyty, ktoré modely zostavia z debaty: na vyhľadanie dôkazov na webe",
+  "legal.providers.purpose.readPages": "Text webových stránok nájdených vyhľadávaním spolu s otázkou a skúmanou odpoveďou: na ich prečítanie a hľadanie dôkazov",
   "legal.providers.purpose.payments": "Vaše meno, e-mailová adresa, telefónne číslo a fakturačná adresa, kód zákazníka, ktorý sa nemení, naše označenie objednávky, suma, mena a krátky popis pri každej platbe kartou a pri obnovení IP adresa, z ktorej ste naposledy platili sami: na prijímanie platieb kartou po spustení platených programov",
   "legal.providers.purpose.support": "Čo napíšete do chatu podpory: aby vám mohol odpovedať",
   "legal.providers.purposesUnconfirmed": "[na overenie: ktoré z týchto úloh plní]",

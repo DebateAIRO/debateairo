@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Trước khi cuộc tranh luận bắt đầu: gợi ý các câu hỏi làm rõ",
   "legal.providers.purpose.suggestPaths": "Trước khi cuộc tranh luận bắt đầu: gợi ý những điều nên tìm hiểu",
   "legal.providers.purpose.search": "Truy vấn tìm kiếm mà mô hình viết ra từ cuộc tranh luận: để tìm bằng chứng trên web",
+  "legal.providers.purpose.readPages": "Văn bản của các trang web mà một lượt tìm kiếm đã tìm thấy, cùng với câu hỏi và câu trả lời đang được xem xét: để đọc các trang đó nhằm tìm bằng chứng",
   "legal.providers.purpose.payments": "Tên, địa chỉ email, số điện thoại và địa chỉ lập hóa đơn của bạn, một mã khách hàng không thay đổi, mã tham chiếu của chúng tôi cho đơn hàng, số tiền, loại tiền tệ và một mô tả ngắn, kèm theo mỗi khoản thanh toán bằng thẻ, và khi gia hạn, địa chỉ IP mà bạn đã tự thanh toán lần gần nhất: để xử lý các khoản thanh toán bằng thẻ, khi các gói trả phí bắt đầu",
   "legal.providers.purpose.support": "Nội dung bạn nhập trong kênh trò chuyện hỗ trợ: để trả lời bạn",
   "legal.providers.purposesUnconfirmed": "[cần xác nhận: nhà cung cấp được giao những việc nào trong số này]",

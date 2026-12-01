@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "辩论开始前：提出澄清性问题",
   "legal.providers.purpose.suggestPaths": "辩论开始前：建议值得深入了解的方向",
   "legal.providers.purpose.search": "模型根据辩论撰写的搜索查询：用于在网络上查找证据",
+  "legal.providers.purpose.readPages": "搜索找到的网页文本，以及问题和正在审查的答案：用于阅读这些网页以查找证据",
   "legal.providers.purpose.payments": "您的姓名、电子邮件地址、电话号码和账单地址，一个固定不变的客户代码，我们的订单参考号，金额、币种和简短说明，随每笔银行卡付款发送；续订时还包括您最近一次亲自付款时所用的 IP 地址：用于处理银行卡付款（付费方案推出后）",
   "legal.providers.purpose.support": "您在支持聊天中输入的内容：用于回复您",
   "legal.providers.purposesUnconfirmed": "[待确认：承担上述哪些工作]",

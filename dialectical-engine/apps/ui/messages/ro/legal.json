@@ -133,6 +133,7 @@
   "legal.providers.purpose.clarifyQuestions": "Înainte de începerea unei dezbateri: sugerarea de întrebări de clarificare",
   "legal.providers.purpose.suggestPaths": "Înainte de începerea unei dezbateri: sugerarea a ceea ce merită cercetat",
   "legal.providers.purpose.search": "Întrebările de căutare pe care modelele le formulează pornind de la dezbatere: pentru găsirea de dovezi pe web",
+  "legal.providers.purpose.readPages": "Textul paginilor web găsite de o căutare, împreună cu întrebarea și răspunsul examinat: pentru citirea lor în căutarea de dovezi",
   "legal.providers.purpose.payments": "Numele, adresa de e-mail, numărul de telefon și adresa de facturare, un cod de client care rămâne același, referința noastră pentru comandă, suma, moneda și o scurtă descriere, la fiecare plată cu cardul și atunci când verificați un card nou, iar la o reînnoire adresa IP de la care ați plătit ultima dată personal: pentru procesarea plăților cu cardul și verificarea cardurilor noi",
   "legal.providers.purpose.support": "Ceea ce scrieți în chatul de asistență: pentru a vă răspunde",
   "legal.providers.purposesUnconfirmed": "[de confirmat: care dintre aceste sarcini îi sunt încredințate]",
