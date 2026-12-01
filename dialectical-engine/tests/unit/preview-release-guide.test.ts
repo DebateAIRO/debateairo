@@ -3171,14 +3171,20 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     for (const folder of ['etc/auth-dev-v1', 'S', 'art', 'gd', 'pd']) mkdirSync(join(dir, folder), { recursive: true });
     return dir;
   }
-  /** A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it. */
+  /** A made-up release's name for the names line: "r", a register version and twelve hex digits. */
+  const MADE_UP_RELEASE = ['r39', '0123456789ab'].join('-');
+  /**
+   * A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it. The
+   * scratch folder reaches the shell as the variable `D`, never as a path written into the text: a folder name with a
+   * quote in it could otherwise end the text's own quoting.
+   */
   function step(dir: string, lines: readonly string[], extra: readonly string[] = []) {
-    const body = lines.slice(2).map(line => line.replaceAll('/etc/debateai-v3-preview/', `${dir}/etc/`).replaceAll(NODE, process.execPath)
+    const body = lines.slice(2).map(line => line.replaceAll('/etc/debateai-v3-preview/', '$D/etc/').replaceAll(NODE, process.execPath)
       .replaceAll('/usr/bin/python3 -I', 'stubpy'));
     const setup = ['set -euo pipefail',
-      `E='${dir}/etc/auth-dev-v1'; LABEL=rX; OLABEL=rW; SLOT=B; OSLOT=A; KEY=r39-0123456789ab; CAPI='${dir}/capi'; S='${dir}/S'; ART='${dir}/art'; GD='${dir}/gd'; PD='${dir}/pd'`,
+      `E="$D/etc/auth-dev-v1"; LABEL=rX; OLABEL=rW; SLOT=B; OSLOT=A; ${['KEY', MADE_UP_RELEASE].join('=')}; CAPI="$D/capi"; S="$D/S"; ART="$D/art"; GD="$D/gd"; PD="$D/pd"`,
       "stat() { echo '640 root'; }", ...extra];
-    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env: { ...process.env, D: dir } });
     return out.stdout.trim().split('\n');
   }
 
@@ -3230,7 +3236,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
       const row = { lineUp: { free_model_ids: ['zai-org/GLM-5.3-Flash', OLDM, 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', OLDM, 'XiaomiMiMo/MiMo-V2.6-Pro', 'claude-haiku-5-5'], thinking_levels: { [OLDM]: { level: 'low' }, 'claude-haiku-5-5': { level: 'medium' } } } };
       writeFileSync(join(dir, 'row.json'), JSON.stringify(row));
       writeFileSync(join(dir, 'S', 'active-before'), '38\n');
-      const psqlq = `psqlq() { cat '${dir}/row.json'; }`;
+      const psqlq = 'psqlq() { cat "$D/row.json"; }';
       const out = step(dir, named('LINEUP1017'), [psqlq]);
       expect(out.at(-1), out.join('\n')).toBe('LINEUP1017_DONE');
       expect(out).toContain(`free: zai-org/GLM-5.3-Flash, ${NEWM}, claude-haiku-5-5`);
@@ -3315,7 +3321,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     const dir = server();
     try {
       writeFileSync(join(dir, 'be.json'), JSON.stringify(report));
-      const rel = `rel() { cat '${dir}/be.json'; }`;
+      const rel = 'rel() { cat "$D/be.json"; }';
       const ui = (list: string, site = value('TURNSTILE_SITE_KEY')) => writeFileSync(join(dir, 'etc', 'auth-dev-v1', 'ui-rW.env'),
         `NODE_ENV=production\nPUBLIC_APP_URL=https://dezbatere.ro\n${K}=${list}\nTURNSTILE_SITE_KEY=${site}\n`);
       const sb1b = scriptOf('SB1B').lines;
