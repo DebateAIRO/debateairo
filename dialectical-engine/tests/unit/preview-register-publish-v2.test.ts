@@ -638,7 +638,7 @@ describe('publish kit v2: the base must be the current version', () => {
     const text = readFileSync(resolve('deploy/preview-auth-dev/v1/native-operator.mjs'), 'utf8');
     const check = text.indexOf("if(plan.operation==='plan'||plan.operation==='publish')await publisher.assertBaseIsCurrent(pool,base.registerVersion,plan.publicationId);");
     expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(text.indexOf("if(plan.operation==='plan'||plan.operation==='apply-and-plan')return metadata;"));
+    expect(check).toBeLessThan(text.indexOf("if(plan.operation==='plan')return snapshotProposal({runtimeObservedAt,source,plan,snapshot});"));
   });
   it('publish refuses a stale base and a mismatching approval before any publication statement', async () => {
     const f = await fixture();
@@ -853,6 +853,10 @@ describe('publish kit v2: the optional previewLineUpPolicy row and the answer se
       [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:not_served_to_us'],
       [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us'],
       [undefined, { writer: 'preview:gpt-6-luna', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-not-served-to-us'],
+      // DeepSeek's older build, which its -1017 build replaces, in either list or in a seat: the same, with its own code.
+      [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, 'deepseek-ai/DeepSeek-V4.1-Flash'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced'],
+      [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, 'deepseek-ai/DeepSeek-V4.1-Flash'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:replaced'],
+      [undefined, { writer: 'preview:deepseek-v4-1-flash', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-replaced'],
       // Ruling R28 (final fix wave F3): the storyteller as its own story checker, printed like R27b's code.
       [undefined, { writer: HAIKU_REF, checker: PREVIEW_EVALUATOR_ROLE_REF, storyteller: PREVIEW_DEEPSEEK_CHECKER_ROLE_REF, storyChecker: PREVIEW_DEEPSEEK_CHECKER_ROLE_REF },
         'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seats-storyteller-is-story-checker']

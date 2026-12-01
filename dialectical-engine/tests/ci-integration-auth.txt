@@ -100,6 +100,9 @@ tests/integration/auth-dev-lineage.test.ts
 tests/integration/auth-dev-migration.test.ts
 tests/integration/preview-auth-preservation.test.ts
 tests/integration/preview-auth-dev-fallback.test.ts
+# The native operator over a live version that seats a model this code no longer seats: the migrations' step and the
+# release's verify pass, while a plan or a publish that would seat it refuses (plans written by the real release tool).
+tests/integration/preview-native-operator-replaced-model.test.ts
 # The V4 account memory (0131): account-owned rows, removed with the account, read by the export behind its lease.
 tests/integration/v4-account-memory-database.test.ts
 # The Perplexity plan's stores (0132, 0133): a debate's encrypted web evidence and the investigations with the one reserve.

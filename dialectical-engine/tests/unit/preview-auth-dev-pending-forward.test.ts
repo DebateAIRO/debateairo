@@ -178,7 +178,7 @@ describe('the native operator refuses a pending forward step and names it', () =
   const start = text.indexOf('export async function runNativeOperator(');
   expect(start).toBeGreaterThan(-1);
   const body = text.slice(start);
-  const planReturn = body.indexOf("if(plan.operation==='plan'||plan.operation==='apply-and-plan')return metadata;");
+  const planReturn = body.indexOf("if(plan.operation==='plan')return snapshotProposal({runtimeObservedAt,source,plan,snapshot});");
   const preCheck = body.indexOf("if(plan.operation==='publish')await verify.refusePendingForwardSteps(pool);");
   const publish = body.indexOf('publisher.publishPreviewRegisterV2('); // publish kit v2 (publish-register-v2.ts)
   expect(planReturn).toBeGreaterThan(-1);
@@ -188,5 +188,53 @@ describe('the native operator refuses a pending forward step and names it', () =
   expect(text).toContain("if(plan.operation==='apply-and-plan')await db.migrate(pool);");
   const applyLine = "if(plan.operation==='apply-and-plan')await db.migrate(pool);";
   expect(text.indexOf('migrate(')).toBe(text.indexOf(applyLine) + applyLine.indexOf('migrate('));
+ });
+ // Only plan and publish make a settings version. apply-and-plan and verify run from plans that carry no line-up and no
+ // checker choice, so a composition from their base would re-check rows an older code sealed (a base that seats a model
+ // this code no longer seats) and stop the migrations' step and every start of the release.
+ it('composes a settings version only for plan and publish: apply-and-plan and verify never build source rows', async () => {
+  const operator = await import('../../deploy/'+'preview-auth-dev/v1/native-operator.mjs');
+  const calls: string[] = [];
+  const base = { registerVersion: '5', snapshotSha256: 'b'.repeat(64), rows: [] };
+  const publication = { publicationId: '11111111-1111-4111-8111-111111111111', publicationKind: 'GENERAL', baseRegisterVersion: '5', registerVersion: '6',
+   requestSha256: 'c'.repeat(64), snapshotSha256: 'd'.repeat(64), rowCount: 75, recordedAt: '2026-12-01T10:00:00.000Z' };
+  const replaced = 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced';
+  const modules = {
+   db: { migrate: async () => { calls.push('migrate'); return { appliedSteps: [], extraSteps: [] }; } },
+   register: { loadBootstrapRegister: async () => { calls.push('bootstrap'); return {}; } },
+   publisher: {
+    readSealedSnapshot: async () => { calls.push('base'); return base; },
+    assertBaseIsActive: async () => { calls.push('active'); },
+    // The base seats a model this code no longer seats: any composition from it refuses, as kit v3 does.
+    buildPreviewSourceRowsV3: async () => { calls.push('source'); return []; },
+    composePreviewSnapshotV3: () => { calls.push('compose'); throw new TypeError(replaced); },
+    publishPreviewRegisterV3: async () => { calls.push('publish'); return publication; }
+   },
+   verify: {
+    refusePendingForwardSteps: async () => { calls.push('pending'); },
+    verifyNativeState: async (_pool: unknown, binding: { publication: unknown }) => { calls.push('verified'); return { verified: binding.publication }; }
+   }
+  };
+  const source = { sourceRevision: 'a'.repeat(40), sourceTree: 'b'.repeat(40), pnpmVersion: '11.20.0', nativeSha256: '9'.repeat(64) };
+  const plan = (operation: string, approval: unknown) => ({ schema: 'preview-auth-dev-native-plan-v1', operation, selectedBaseRegisterVersion: '5', selectedBaseSnapshotSha256: base.snapshotSha256,
+   operatorManifestSha256: 'f'.repeat(64), publicationId: publication.publicationId, approval, hostedBilling: { billing: 'on' } });
+  const run = (operation: string, approval: unknown = null) => { calls.length = 0; return operator.runNativeOperation({}, { plan: plan(operation, approval), source, hosted: true, databaseAhead: null, modules }); };
+  // apply-and-plan: the migrations, the base read, and its line; nothing composed.
+  expect(await run('apply-and-plan')).toEqual({ schema: operator.APPLIED_SCHEMA, sourceRevision: source.sourceRevision, sourceTree: source.sourceTree,
+   operatorManifestSha256: 'f'.repeat(64), baseRegisterVersion: '5', baseSnapshotSha256: base.snapshotSha256 });
+  expect(calls).toEqual(['migrate', 'base']);
+  // verify: the base read, then the published version and the database proved; nothing composed.
+  expect(await run('verify', { runtimeObservedAt: '2026-12-01T10:00:00.000Z', publication })).toEqual({ verified: publication });
+  expect(calls).toEqual(['base', 'verified']);
+  // A drifted base still refuses both, before anything else.
+  const drifted = { ...plan('verify', { runtimeObservedAt: '2026-12-01T10:00:00.000Z', publication }), selectedBaseSnapshotSha256: 'e'.repeat(64) };
+  await expect(operator.runNativeOperation({}, { plan: drifted, source, hosted: true, databaseAhead: null, modules })).rejects.toThrow('PREVIEW_SELECTED_BASE_DRIFT');
+  // plan and publish compose, so the kit's refusal stops them, before any publication statement; the line names it.
+  for (const [operation, approval] of [['plan', null], ['publish', { runtimeObservedAt: '2026-12-01T10:00:00.000Z', baseRegisterVersion: '5', baseSnapshotSha256: base.snapshotSha256, snapshotSha256: 'd'.repeat(64), deltaSha256: 'e'.repeat(64) }]] as const) {
+   const thrown = await run(operation, approval).then(() => undefined, (error: unknown) => error);
+   expect(thrown, operation).toMatchObject({ message: replaced });
+   expect(calls, operation).toEqual(['base', 'active', 'bootstrap', 'source', 'compose']);
+   expect(operator.operatorRefusalLine(thrown)).toBe(`${replaced}\n`);
+  }
  });
 });
