@@ -138,6 +138,28 @@ describe("Task 63: the public page's rows of a path debate", () => {
     expect(views[0]!.ownWords).toEqual([OWN_VIEW]);
   });
 
+  it("lays a path a dig added from a card after the chosen paths, with no title or own words; a dig under it on its own b1 leaves the debate's b1 alone", async () => {
+    const debate = snapshotOf(await publicBody(answerOf(BRANCHES)), { story_short: STORY });
+    const dig = "f2000000-0000-4000-8000-0000000000a1";
+    const page = PublicDebateSchema.parse({ ...debate, contributions: [
+      { position_ref: "added:more-kp03", contributor: "Gentle Finch", contributed_on: "2026-11-04", line: "Storage could cover the gap: partly held.", summary: "A dig on storage.",
+        fate: "PARTLY_HELD", what_changed: [], update_ref: dig, own_rewrite: true, on_ref: null, added_path: true,
+        dig_paths: [{ position_ref: "b1", line: "Batteries for the evening peak: held up.", fate: "HELD_UP", points: [] }] },
+      { position_ref: "b1", contributor: null, contributed_on: "2026-11-05", line: "Batteries fell short.", summary: "Deeper.", fate: "FELL", what_changed: [],
+        update_ref: "f2000000-0000-4000-8000-0000000000a2", own_rewrite: true, on_ref: dig }
+    ] });
+    const views = publicPathViews(page);
+    expect(views.map((view) => [view.ref, view.title, view.ownWords])).toEqual([["b1", "Whole-system costs", [OWN_VIEW]], ["b2", "Cernavodă jobs", ["Cernavodă jobs", OWN_QUESTION]],
+      ["added:more-kp03", null, []]]);
+    expect(views[0]).toMatchObject({ line: COSTS.line, fate: "HELD_UP", additions: [] });
+    expect(views[2]!.additions[0]!.from).toBe("leftOut");
+    expect(views[2]!.digs[0]!.paths[0]).toMatchObject({ ref: "b1", line: "Batteries fell short.", fate: "FELL" });
+    // On the map it is one more path, after the chosen ones: no points, so no bar; its own word only if it fell.
+    const { map } = publicMapOf(page);
+    expect(map.paths.map((path) => [path.id, path.trust])).toEqual([["b1", "SURE_FOR_CASE"], ["b2", "STILL_ARGUED"], ["added:more-kp03", null]]);
+    expect(map.paths[2]).toMatchObject({ points: [], open: [], positionRef: "added:more-kp03", line: "Storage could cover the gap: partly held." });
+  });
+
   it("leaves a debate without paths from Start as it was: no title, no own words", async () => {
     const debate = snapshotOf(await publicBody(answerOf()), { story_short: { ...STORY, paths: [{ ...COSTS, position_ref: "n-costs" }] } });
     expect(publicPathViews(debate).map((view) => [view.title, view.ownWords])).toEqual([[null, []]]);

@@ -238,6 +238,65 @@ describe("what the public page shows", () => {
     expect(text()).not.toContain("Quiet Heron");
   });
 
+  /** The first seeded page with one more path, added by a dig on a card under the main question (`from`: that card's reference). */
+  const withAddedPath = (ref: string, contributor: string | null): PublicDebate => {
+    const page = debate();
+    return { ...page, contributions: [...page.contributions!, { position_ref: ref, contributor, contributed_on: "2026-11-04", line: "Free fares in small towns: held up there too.",
+      summary: "A dig looked at what the answer said would change it.", fate: "HELD_UP", what_changed: ["A new path, beside the others."], own_rewrite: true, on_ref: null,
+      added_path: true, update_ref: "f2000000-0000-4000-8000-0000000000a1",
+      dig_paths: [{ position_ref: "f3000000-0000-4000-8000-0000000000b1", line: "Town buses filled up with walkers: held up.", fate: "HELD_UP", points: ["A made-up point."] }] }] };
+  };
+
+  it("a path a dig added shows beside the debate's own: who added it, when and from which card, its dig's paths under it, and Dig here", async () => {
+    await mount(withAddedPath("added:w", "Gentle Finch"));
+    expect(rows().map((row) => row.getAttribute("data-public-path"))).toEqual(["p-fares", "p-service", "p-targeted", "added:w"]);
+    await openRows();
+    const added = host!.querySelector<HTMLElement>('[data-public-path="added:w"]')!;
+    expect(added.querySelector(".pd-line, .pd-pathH")!.textContent).toContain("Free fares in small towns");
+    const line = added.querySelector<HTMLElement>("[data-public-added-path]")!;
+    expect(line.getAttribute("data-public-added-path")).toBe("wouldChange");
+    expect(line.textContent).toBe("Gentle Finch added this path on 4 November, by digging into what would change the answer");
+    expect(added.textContent).not.toContain("added to this");
+    expect(added.querySelector("[data-public-dig-paths]")!.textContent).toContain("Town buses filled up with walkers");
+    expect(added.querySelector(".pd-b4 [data-public-dig-open]")).not.toBeNull();
+    // What the dig came to, in the story's fate words: the path has no published points, so no bar.
+    expect(added.querySelector("[data-public-path-fate]")!.getAttribute("data-public-path-fate")).toBe("HELD_UP");
+    // The debate's own paths read as before.
+    expect(rows()[0]!.textContent).toContain("Quiet Heron added to this on 28 October");
+  });
+
+  it("an added path whose contributor's name went reads \"A contributor\", worded by its card", async () => {
+    await mount(withAddedPath("added:o:0", null));
+    await openRows();
+    expect(host!.querySelector('[data-public-path="added:o:0"] [data-public-added-path]')!.textContent)
+      .toBe("A contributor added this path on 4 November, by digging into an objection to the answer");
+    expect(text()).not.toContain("Gentle Finch");
+  });
+
+  it("a contribution on a path the page does not have shows nowhere, also when its reference only looks added", async () => {
+    const page = withAddedPath("added:nowhere", "Stray Name");
+    await mount(page);
+    expect(rows()).toHaveLength(3);
+    await openRows();
+    expect(text()).not.toContain("Stray Name");
+  });
+
+  it("Reports say once that the report is older than the debate when the page says so, and nothing otherwise", async () => {
+    await mount({ ...debate(), report_older: true });
+    const section = host!.querySelector("#public-reports")!;
+    const older = section.querySelectorAll("[data-public-report-older]");
+    expect(older).toHaveLength(1);
+    expect(older[0]!.textContent).toBe("This report is older than the debate: it was written before later digs changed the debate.");
+    // Above the report it speaks of.
+    expect(section.textContent!.indexOf(older[0]!.textContent!)).toBeLessThan(section.textContent!.indexOf("Report written by Quiet Heron"));
+  });
+
+  it("a report no change has come after says nothing more", async () => {
+    await mount(debate());
+    expect(host!.querySelector("[data-public-report-older]")).toBeNull();
+    expect(text()).not.toContain("older than the debate");
+  });
+
   it("a dig's own paths show under its contribution, with their points", async () => {
     await mount(debate());
     await openRows();

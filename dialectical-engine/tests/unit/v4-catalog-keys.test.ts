@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { basisKey, OPEN_QUESTION_KINDS, READING_LEVELS, DIG_MODES, TRUST_BASES, TRUST_WORDS } from "../../apps/ui/lib/v4/types.js";
 import { DIG_LEVEL_MAX, MAIN_ANSWER_TRIGGERS, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES } from "../../packages/contract/src/web.js";
 import { RUN_FAILURE_KINDS } from "../../apps/ui/lib/v3/runFailure.js";
+import { PUBLIC_ADDED_FROM } from "../../apps/ui/lib/v4/publicPage.js";
 
 /*
  * V4 initial (2026-10-28): the v4 namespace has no English backstop in t() (only chrome/home/newDebate/support/time
@@ -817,7 +818,9 @@ describe("V4 catalogue keys", () => {
       ...READING_LEVELS.map((level) => `v4.readingLevel.${level}`),
       ...DIG_MODES.map((mode) => `v4.digMode.${mode}`),
       // V4 start step, Task 55e: the main answer's line and the answer card's line for every trigger, PATH_ADDED's included.
-      ...MAIN_ANSWER_TRIGGERS.flatMap((trigger) => [`v4.mainAnswer.trigger.${trigger}`, `v4.answerCard.updated.${trigger}`])
+      ...MAIN_ANSWER_TRIGGERS.flatMap((trigger) => [`v4.mainAnswer.trigger.${trigger}`, `v4.answerCard.updated.${trigger}`]),
+      // A path a dig added on a public page says who added it, from each kind of card under the main question, with a name or without.
+      ...PUBLIC_ADDED_FROM.flatMap((from) => [`v4.public.addedPath.${from}`, `v4.public.addedPathGone.${from}`])
     ];
     expect(built.filter((key) => !(key in catalog))).toEqual([]);
     // Every key built at run time from a literal stem ("v4.x.${…}") has at least one catalogue key under that stem, and a

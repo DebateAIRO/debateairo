@@ -1,6 +1,6 @@
 import {
   type PublicDigCalls,
-  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP,
+  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, publicAddedPathPlaceOf,
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
@@ -18,8 +18,22 @@ import type { AskRoom } from "../billing/room.js";
  * apps/api/src/public-tree.ts publicMaterialOf reads them for the runner, so the page and the AIs read the same text). Nothing here carries a run id.
  */
 
-/** Who added to a path and when; `contributor` null once the name went: the page says "a contributor". */
-export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[] }>;
+/** The kinds of card under the main question a path can be added from: what would change the answer, an objection, a path left out before Start. */
+export const PUBLIC_ADDED_FROM = ["wouldChange", "objection", "leftOut"] as const;
+export type PublicAddedFrom = typeof PUBLIC_ADDED_FROM[number];
+
+/** The kind of card an added path's reference names (the contract's place, "w", "o:<n>" or "more-<id>"); null for any other reference. */
+export function publicAddedFromOf(ref: string): PublicAddedFrom | null {
+  const place = publicAddedPathPlaceOf(ref);
+  if (place === null) return null;
+  return place === "w" ? "wouldChange" : place.startsWith("o:") ? "objection" : "leftOut";
+}
+
+/**
+ * Who added to a path and when; `contributor` null once the name went: the page says "a contributor". `from`: this addition added the path
+ * itself, dug from that kind of card under the main question; absent on every other addition.
+ */
+export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[]; from?: PublicAddedFrom }>;
 
 export type PublicPathView = {
   ref: string;
@@ -74,7 +88,11 @@ function branchWordsOf(debate: PublicDebate, ref: string): Pick<PublicPathView, 
   return { title: branch.title, ownWords: [...new Set([...theirs, ...views])] };
 }
 
-/** The debate's paths at their newest text, each with who added to it, and the digs under it with their own paths. Empty for a snapshot with no story. */
+/**
+ * The debate's paths at their newest text, each with who added to it, and the digs under it with their own paths: the story's paths in their order,
+ * then the paths digs added from cards under the main question, in the order they were added. A contribution on a path the page does not have is
+ * left out. Empty for a snapshot with no story and no added path.
+ */
 export function publicPathViews(debate: PublicDebate): readonly PublicPathView[] {
   const paths: PublicPathView[] = (debate.story_short?.paths ?? []).map((path) => ({
     ref: path.position_ref, digRef: null, canDig: true, line: path.line, fate: path.fate, ...branchWordsOf(debate, path.position_ref), summary: null, points: [],
@@ -84,6 +102,12 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
   const pathOf = (ref: string): PublicPathView | null => paths.find((path) => path.ref === ref)
     ?? digs.flatMap((dig) => dig.paths).find((path) => path.ref === ref) ?? null;
   for (const contribution of debate.contributions ?? []) {
+    // The first contribution on a card's reference adds its path beside the debate's own, which can be dug as they can.
+    const from = contribution.added_path === true && pathOf(contribution.position_ref) === null ? publicAddedFromOf(contribution.position_ref) : null;
+    if (from !== null) {
+      paths.push({ ref: contribution.position_ref, digRef: null, canDig: true, line: contribution.line, fate: contribution.fate, title: null, ownWords: [], summary: null,
+        points: [], sources: [], additions: [], digs: [] });
+    }
     // A dig's own rewrite opens a dig, under the dig it was made on; a row that only moves a higher path's text opens none.
     const path = digs.find((dig) => dig.ref === contribution.on_ref)?.paths.find((own) => own.ref === contribution.position_ref) ?? pathOf(contribution.position_ref);
     if (path === null) continue;
@@ -96,7 +120,7 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     path.line = contribution.line;
     path.fate = contribution.fate;
     path.summary = contribution.summary;
-    path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed });
+    path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }) });
   }
   return paths;
 }

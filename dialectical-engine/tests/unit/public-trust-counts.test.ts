@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  PublicDebateSchema, PublicDebateSummarySchema, PublicTrustCountsSchema, publicFellPositions, publicTrustCounts,
+  PublicDebateSchema, PublicDebateSummarySchema, PublicTrustCountsSchema, isPublicAddedPathRef, publicFellPositions, publicTrustCounts,
   type PublicContribution, type PublicDebate, type PublicTrustCounts
 } from "../../packages/contract/src/index.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
@@ -19,9 +19,12 @@ const seeded = (at = 0): PublicDebate => PublicDebateSchema.parse(seedPublicDeba
 const ZERO: PublicTrustCounts = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
 const PUBLIC_DIG = "f2000000-0000-4000-8000-0000000000aa";
 
-/** The page's own fell set, as its paths read (the views' newest fates), for the parity check. */
+/**
+ * The page's own fell set, as its paths read (the views' newest fates), for the parity check. A path a dig added from a card under the
+ * main question stands for no published point, so its fate makes no point fall.
+ */
 const viewsFell = (debate: PublicDebate): ReadonlySet<string> =>
-  new Set(publicPathViews(debate).filter((view) => view.fate === "FELL").map((view) => view.ref));
+  new Set(publicPathViews(debate).filter((view) => view.fate === "FELL" && !isPublicAddedPathRef(view.ref)).map((view) => view.ref));
 
 /** The page's mix (lib/v4/publicMap.ts), in the contract's words. */
 function pageMix(debate: PublicDebate): PublicTrustCounts {
@@ -141,7 +144,20 @@ describe("which positions fell (publicFellPositions), as the page reads its path
         dig_paths: [{ position_ref: "p-dig", line: "A dig's own path.", fate: "HELD_UP", points: [] }] }),
       contribution("p-dig", "FELL", { on_ref: PUBLIC_DIG })
     ]), []],
-    ["a contribution on a path the page does not have changes nothing", withContributions([contribution("p-elsewhere", "FELL")]), []]
+    ["a contribution on a path the page does not have changes nothing", withContributions([contribution("p-elsewhere", "FELL")]), []],
+    ["a path a dig added that fell is no published point: nothing falls", withContributions([
+      contribution("added:w", "FELL", { update_ref: PUBLIC_DIG, own_rewrite: true, on_ref: null, added_path: true })
+    ]), []],
+    ["a dig under an added path, on its own path named like the debate's, lands under the added path: the debate's own path holds", withContributions([
+      contribution("added:o:0", "HELD_UP", { update_ref: PUBLIC_DIG, own_rewrite: true, on_ref: null, added_path: true,
+        dig_paths: [{ position_ref: "p-service", line: "A dig's own path.", fate: "HELD_UP", points: [] }] }),
+      contribution("p-service", "FELL", { on_ref: PUBLIC_DIG })
+    ]), []],
+    ["the same added path's dig and a contribution on the debate's own path: that one falls, counted once", withContributions([
+      contribution("added:o:0", "HELD_UP", { update_ref: PUBLIC_DIG, own_rewrite: true, on_ref: null, added_path: true,
+        dig_paths: [{ position_ref: "p-dig", line: "A dig's own path.", fate: "HELD_UP", points: [] }] }),
+      contribution("p-service", "FELL"), contribution("added:o:0", "FELL")
+    ]), ["p-service"]]
   ];
 
   for (const [name, debate, fell] of cases) {

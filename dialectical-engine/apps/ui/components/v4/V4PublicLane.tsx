@@ -304,10 +304,15 @@ function Addition({ addition, catalog, locale }: Readonly<{ addition: PublicAddi
   const day = useDayWords(locale);
   const date = day(addition.on);
   return (
-    <p className="sm mut" data-public-added-by>
-      {addition.contributor === null
-        ? t(catalog, "v4.public.addedByGone", { date })
-        : t(catalog, "v4.public.addedBy", { name: addition.contributor, date })}
+    <p className="sm mut" data-public-added-by {...(addition.from === undefined ? {} : { "data-public-added-path": addition.from })}>
+      {/* The addition that added the path itself says so, and from which kind of card under the main question it was dug. */}
+      {addition.from !== undefined
+        ? (addition.contributor === null
+          ? t(catalog, `v4.public.addedPathGone.${addition.from}`, { date })
+          : t(catalog, `v4.public.addedPath.${addition.from}`, { name: addition.contributor, date }))
+        : addition.contributor === null
+          ? t(catalog, "v4.public.addedByGone", { date })
+          : t(catalog, "v4.public.addedBy", { name: addition.contributor, date })}
     </p>
   );
 }
@@ -956,6 +961,8 @@ export function V4PublicReports({ debate, catalog, locale }: Readonly<{ debate: 
       {state.kind === "FAILED" ? (
         <p className="err" role="alert" data-public-report-failed><I.warn /><span>{t(catalog, "v4.investigation.failed")}</span></p>
       ) : null}
+      {/* The newest report was asked for before a later change reached the page (the API works it out at each read). */}
+      {current !== undefined && debate.report_older === true ? <p className="sm t2" data-public-report-older>{t(catalog, "v4.public.report.older")}</p> : null}
       {current === undefined ? null : <PublicReport report={current} catalog={catalog} locale={locale} />}
       {earlier.map((version) => (
         <Fold key={version.report_version} className="pd-earlier" head={t(catalog, "v4.public.report.earlier", { version: version.report_version })}>

@@ -126,6 +126,13 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const { counts: allCounts, unchecked: allUnchecked } = countTrust(allPoints);
     paths.push({ id: "all", fate: null, line: first, points: allPoints, counts: allCounts, unchecked: allUnchecked, open: stillArguedUnder(allPoints, "all") });
   }
+  // The paths digs added from cards under the main question, after the story's (publicPathViews lists them last): no published points, so no bar;
+  // only a path that fell has a word of its own ("Didn't hold"), as on any rewritten path.
+  for (const view of pageViews.slice(story?.paths.length ?? 0)) {
+    views.set(view.ref, view);
+    paths.push({ id: view.ref, fate: view.fate, line: view.line, points: [], counts: emptyCounts(), unchecked: 0, open: [], positionRef: view.ref,
+      trust: view.fate === "FELL" ? "DIDNT_HOLD" : null });
+  }
   // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).
   const served = publicTrustCounts(debate);
   const { counts, unchecked } = served === null ? { counts: emptyCounts(), unchecked: 0 } : publicCountsOf(served);
