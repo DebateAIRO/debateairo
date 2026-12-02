@@ -5,17 +5,16 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0202, one dig per card under a public debate's main question (expand; migrations/lineage/README.md "One dig per card under a
- * public debate's main question (0202)"): two definers granted to the API's billing role only, as 0147's join:
- * identity.read_public_card_state (FREE, DIGGING or DUG for one card) and identity.join_public_card_dig (0147's join, called
- * unchanged under its own lock, refused TAKEN while the card is not free). No table, column or table right is added. It keeps
- * 0130's verifier and amends no earlier step.
+ * public debate's main question (0202)"): one definer granted to the API's billing role only, as 0147's join:
+ * identity.read_public_card_state (FREE, DIGGING or DUG for one card). A card dig joins with 0147's join, as every public dig does.
+ * No table, column or table right is added. It keeps 0130's verifier and amends no earlier step.
  */
 const NAME = "0202_public_card_dig.sql";
 const VERSION = "public-card-dig-forward0202-v1";
 const MANIFEST_PATH = "lineage/public-card-dig-forward0202.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0201_new_passkey_wait.sql";
-const FUNCTIONS: readonly string[] = ["identity.read_public_card_state(uuid,text)", "identity.join_public_card_dig(uuid,uuid,uuid,text)"];
+const FUNCTIONS: readonly string[] = ["identity.read_public_card_state(uuid,text)"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0202_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -24,7 +23,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The two functions: owner, definer, settings, volatility, body and ACL. */
+/** The function: owner, definer, settings, volatility, body and ACL. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,

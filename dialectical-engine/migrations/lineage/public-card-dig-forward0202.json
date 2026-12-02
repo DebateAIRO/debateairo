@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0202_public_card_dig.sql",
-    "sha256": "fc339242bc58cdcdee60255081282dfd4631c79a7275dd822b00217d90e03863"
+    "sha256": "d8ed8de0d4f3d2abf47fd33f2ced48e27cafcd1657f4d2610464e9e454091d64"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

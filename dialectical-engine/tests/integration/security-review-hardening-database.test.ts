@@ -2171,10 +2171,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.close_investigation_keeping_texts(uuid,uuid)",
     "identity.confirm_account_age_with_audit(uuid,uuid,boolean,smallint,text,text,timestamp with time zone,jsonb)",
     "identity.continue_paused_run_in_release(uuid,uuid,text,bigint)", "identity.join_investigation_nested(uuid,uuid,uuid,text[],text)",
-    "identity.join_public_tree(uuid,uuid,uuid,uuid,text)",
-    // 0202: a card dig's join, which asks identity.page_memory_run_owned of the dig's own run first, as 0147's join does.
-    "identity.join_public_card_dig(uuid,uuid,uuid,text)",
-    "identity.open_investigation(uuid,uuid)",
+    "identity.join_public_tree(uuid,uuid,uuid,uuid,text)", "identity.open_investigation(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
     "identity.read_age_check_outcome(uuid)",
     // 0192: the country the request's own account chose at sign-up, asked as read_age_check_outcome asks of the account's own record.

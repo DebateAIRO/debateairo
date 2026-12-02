@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { loadMigrationPlan } from "../../packages/db/src/migration-lineage.js";
 import { parseN1Header } from "../../packages/db/src/migration-n1.js";
 import {
@@ -12,10 +13,10 @@ import {
 } from "../../tools/orphan-audit/src/index.js";
 
 /**
- * 0202: one dig per card under a public debate's main question. Two definers of the API's billing role: the card's state (FREE, DIGGING
- * or DUG, nothing else) and the card dig's join, which asks whose run joins, takes 0147's per-publication lock, refuses TAKEN while the
- * card is not free and otherwise calls 0147's join unchanged. No table, no earlier function replaced. No database here: the behaviour on
- * real logins is tests/integration/public-card-dig-0202.test.ts.
+ * 0202: one dig per card under a public debate's main question. One definer of the API's billing role: the card's state (FREE, DIGGING or
+ * DUG, nothing else), for the three kinds of card reference the contract makes and no other. A card dig joins with 0147's join, as every
+ * public dig does: the step has no join of its own. No table, no earlier function replaced. No database here: the behaviour on real
+ * logins is tests/integration/public-card-dig-0202.test.ts.
  */
 const NAME = "0202_public_card_dig.sql";
 const SQL_PATH = `migrations/${NAME}`;
@@ -29,9 +30,8 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 /** The SQL without its `--` comments (no literal or body of 0202 contains `--`). */
 const code = (sql: string): string => sql.split("\n").map((line) => line.replace(/--.*$/u, "")).join("\n");
 const STATE = "identity.read_public_card_state(uuid,text)";
-const JOIN = "identity.join_public_card_dig(uuid,uuid,uuid,text)";
 /** In the file's order, which is the loader's FUNCTIONS order. */
-const FUNCTIONS = [STATE, JOIN] as const;
+const FUNCTIONS = [STATE] as const;
 const nameOf = (signature: string): string => signature.slice(0, signature.indexOf("("));
 /** One function from its CREATE line to the end of its body, on one line. */
 const flat = (sql: string, signature: string): string => {
@@ -42,8 +42,6 @@ const flat = (sql: string, signature: string): string => {
 const inOrder = (text: string, needles: readonly string[]): boolean =>
   needles.every((needle, at) => text.indexOf(needle) > (at === 0 ? -1 : text.indexOf(needles[at - 1]!)));
 const EVERYONE = "PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner;";
-/** 0147's lock of one publication's tree, which its join takes. */
-const TREE_LOCK = "PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0));";
 
 describe("0202: one dig per card under a public debate's main question", () => {
   it("C-T is the step right after 0201, found by name, with its own loader, no amendment and no verifier of its own", async () => {
@@ -116,36 +114,41 @@ describe("0202: one dig per card under a public debate's main question", () => {
   it("C-S the card's state names only FREE, DIGGING or DUG, of a card's reference under the debate itself, and null otherwise", () => {
     const body = flat(code(read(SQL_PATH)), STATE);
     expect(body).toContain("RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$");
-    // Only an added path's reference; only the debate's own contributions on it (its parent is the debate itself).
-    expect(body).toContain("p_position_ref !~ '^added:[\\x21\\x23-\\x5b\\x5d-\\x7e]{1,144}$' THEN NULL");
     expect(body).toContain("WHEN debate.run_id IS NULL OR NOT core.run_is_published(debate.run_id, p_publication_ref) THEN NULL");
     expect(body.match(/contribution\.parent_run_id = debate\.run_id AND contribution\.position_ref = p_position_ref/gu)).toHaveLength(2);
-    // DUG: allowed and not taken out. DIGGING: undecided, live, its debate not failed, not paused, not taken out.
-    expect(inOrder(body, ["contribution.outcome = 'ALLOWED' AND NOT identity.public_review_dig_out(contribution.dig_run_id)) THEN 'DUG'",
+    // DUG: allowed, not taken out, and its newest own step-0 row (0196) shown by the page's own rule (0150) or not copied and not given up on (0147).
+    expect(inOrder(body, ["JOIN identity.path_update_turn AS turn ON turn.run_id = contribution.dig_run_id AND turn.kind = 'PUBLIC_DIG'",
+      "JOIN identity.path_update AS own ON own.update_id = turn.update_id AND own.outcome <> 'FAILED'",
+      "contribution.outcome = 'ALLOWED' AND NOT identity.public_review_dig_out(contribution.dig_run_id)",
+      "later.run_id = turn.run_id AND later.climb_step = turn.climb_step AND later.attempt > turn.attempt",
+      "NOT identity.public_review_row_off(p_publication_ref, copy.update_id, copy.dig_run_id, copy.update_seq)",
+      "NOT EXISTS (SELECT 1 FROM identity.public_page_skip AS skip WHERE skip.source_id = turn.update_id)))) THEN 'DUG'",
       "contribution.outcome IS NULL AND identity.web_evidence_run_owner(contribution.dig_run_id) IS NOT NULL AND NOT identity.public_review_dig_out(contribution.dig_run_id)",
       "work.state = 'FAILED'", "pause.kind = 'PAUSED'", "THEN 'DIGGING'", "ELSE 'FREE' END"])).toBe(true);
-    // Nothing else leaves it: no run, no account, no text.
-    expect(body).not.toMatch(/jsonb|owner_ref|content|dig_run_id\s*(?:,|AS)/u);
+    // Nothing else leaves it: one of the three words or null; no run, no account, no text.
+    expect([...body.matchAll(/(?:THEN|ELSE) ('[A-Z]+'|NULL)/gu)].map((match) => match[1])).toEqual(["NULL", "NULL", "'DUG'", "'DIGGING'", "'FREE'"]);
+    expect(body).not.toMatch(/jsonb|owner_ref|content_ciphertext/u);
   });
 
-  it("C-J the join asks whose run joins, takes 0147's lock, refuses TAKEN unless free, and otherwise calls 0147's join under the debate itself", () => {
-    const body = flat(code(read(SQL_PATH)), JOIN);
-    expect(body).toContain("RETURNS TABLE (outcome text, dig_level integer) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$");
-    expect(inOrder(body, [
-      "RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLIC_CARD_JOIN_INVALID';",
-      TREE_LOCK.replace(/\s+/gu, " "),
-      "IF NOT identity.page_memory_run_owned(p_owner_ref, p_child_run_id) THEN RETURN QUERY SELECT 'NOT_OWNED'::text, NULL::integer; RETURN;",
-      "v_root := core.run_of_publication(p_publication_ref);",
-      "identity.read_public_card_state(p_publication_ref, p_position_ref) IS DISTINCT FROM 'FREE' THEN RETURN QUERY SELECT 'TAKEN'::text, NULL::integer; RETURN;",
-      "FROM identity.join_public_tree(p_owner_ref, p_publication_ref, v_root, p_child_run_id, p_position_ref) AS joined;"
-    ])).toBe(true);
-    // 0147's lock is the same as its join's own, so the state cannot change between the question and the join.
-    expect(read("migrations/0150_public_review.sql")).toContain(`  ${TREE_LOCK}`);
-    // It writes nothing itself: 0147's join is the one writer of a contribution.
-    expect(body).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u);
+  it("C-R knows only the contract's three kinds of card reference: what would change the answer, an objection, a path left out before Start", () => {
+    const body = flat(code(read(SQL_PATH)), STATE);
+    // The start menu's item pattern is the kernel's, as publicAddedPathRefOf builds it; at most 150 characters, as a page's rows store a reference.
+    const menu = MENU_PATH_REF_PATTERN.source.replace(/^\^|\$$/gu, "");
+    expect(menu).toBe("kp[0-5][0-9]");
+    expect(body).toContain(`WHEN p_publication_ref IS NULL OR p_position_ref IS NULL OR pg_catalog.length(p_position_ref) > 150 OR p_position_ref !~ '^added:(w|o:(0|[1-9][0-9]*)|more-${menu})$' THEN NULL`);
+    const contract = read("packages/contract/src/web.ts");
+    expect(contract).toContain('export const PUBLIC_ADDED_PATH_PREFIX = "added:";');
+    expect(contract).toContain("const PUBLIC_ADDED_PATH_PLACE = new RegExp(`^(?:w|o:(?:0|[1-9][0-9]*)|more-${MENU_PATH_REF_PATTERN.source.replace(/^\\^|\\$$/gu, \"\")})$`, \"u\");");
+    expect(contract).toContain("const PUBLIC_STORED_REF = /^[\\x21\\x23-\\x5b\\x5d-\\x7e]{1,150}$/u;");
   });
 
-  it("C-G one reviewed block gives both 0147's owner; everyone is refused both, then the API's billing role alone may call them", () => {
+  it("C-J has no join of its own: a card dig joins with 0147's join, called by the API as for any dig", () => {
+    const sql = code(read(SQL_PATH));
+    expect(sql).not.toMatch(/join_public_card_dig|join_public_tree|pg_advisory_xact_lock|\b(?:INSERT|UPDATE|DELETE)\b/u);
+    expect(read("packages/db/src/public-tree.ts")).not.toMatch(/joinCard|join_public_card_dig/u);
+  });
+
+  it("C-G one reviewed block gives it 0147's owner; everyone is refused it, then the API's billing role alone may call it", () => {
     const sql = code(read(SQL_PATH));
     expect(sql).toContain("WHERE p.oid = 'identity.read_data_export_snapshot(uuid,uuid)'::regprocedure;");
     for (const signature of FUNCTIONS) {
@@ -154,6 +157,6 @@ describe("0202: one dig per card under a public debate's main question", () => {
       expect(sql).toContain(`GRANT EXECUTE ON FUNCTION ${signature} TO debateai_billing_runtime;`);
     }
     expect(sql).toContain("MESSAGE='PUBLIC_CARD_DIG_OWNER_UNABLE'");
-    expect(sql.match(/^GRANT /gmu)).toHaveLength(2);
+    expect(sql.match(/^GRANT /gmu)).toHaveLength(1);
   });
 });
