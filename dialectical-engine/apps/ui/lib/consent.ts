@@ -83,7 +83,7 @@ export type PreferenceRequestListener = (opener: HTMLElement | null) => void;
 const preferenceRequestListeners = new Set<PreferenceRequestListener>();
 
 /**
- * Asks the consent surface to open the storage card, from anywhere in the tree (the footer,
+ * Asks the consent surface to open the storage card, from anywhere in the tree (the bar,
  * Settings → Privacy, /cookies, the Help panel). `opener` is carried only so focus can be
  * returned to it on close — it is never a discriminator of behaviour.
  *

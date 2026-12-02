@@ -215,8 +215,11 @@ svg{flex:none}
    outer edge to the part's: radius of the part = radius of the box - corner distance. The band between them then keeps
    one width all round the curve. A frame (a box whose padding is smaller than its corner) passes the result to what it
    holds as --in; a panel, slab or card reads it and passes nothing on. A pill or a circle keeps its shape, so a box with
-   one in its corner takes the pill's radius plus the gap. A part set 10px or more in stands clear of the curve and keeps
-   its own radius. */
+   one in its corner takes the pill's radius plus the gap. A card that is the corner-most thing in a box (nothing between it
+   and the box's edges) and stands as far in as the box's curve or further would get no corner at all; it sits 8px inside
+   the box's border instead, as a panel sits in a tray, and takes the box's radius less that distance (owner, 1 Dec 2026).
+   Each box says its radius (--r), border (--bw) and padding (--pad-x, --pad-y); --nest-r is the radius of a card set into
+   its corner and --nest-x, --nest-y the margins that pull it there. */
 .tray{--in:calc(28px - 8px - 1px);display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--well)}
 :is(.panel,.slab,.card) > *{--in:initial}
 .trayTop{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:10px 12px 8px}
@@ -224,6 +227,11 @@ svg{flex:none}
 .panel.lg{padding:32px 36px}
 .panel.tight{padding:16px 20px}
 .slab{padding:28px;border-radius:var(--in,20px);background:var(--slab);color:var(--slab-ink)}
+.panel{--r:var(--in,20px);--bw:1px;--pad-x:28px;--pad-y:24px}
+.panel.lg{--pad-x:36px;--pad-y:32px}
+.panel.tight{--pad-x:20px;--pad-y:16px}
+.slab{--r:var(--in,20px);--bw:0px;--pad-x:28px;--pad-y:28px}
+:is(.panel,.slab,.card){--nest-r:calc(var(--r) - 8px - var(--bw));--nest-x:calc(8px - var(--pad-x));--nest-y:calc(8px - var(--pad-y))}
 .slab .t2{color:var(--slab-2)}
 .slab .mut{color:var(--slab-3)}
 .slab .b,.slab .h-page,.slab .h-sec,.slab .q{color:var(--slab-ink)}
@@ -363,6 +371,11 @@ svg{flex:none}
 .cards.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .card{--mx:50%;--my:0px;--px:0;--py:0;--tl:1;--tr:1;position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:20px 22px;border:1px solid var(--line);border-radius:var(--in,20px);background-color:var(--surface);color:inherit;text-align:left;text-decoration:none;transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease)}
 .card.tight{padding:16px 18px;border-radius:var(--in,16px)}
+.card{--r:var(--in,20px);--bw:1px;--pad-x:22px;--pad-y:20px}
+.card.tight{--r:var(--in,16px);--pad-x:18px;--pad-y:16px}
+/* a note that opens or closes a panel sits in its corner: 8px inside the border, the panel's radius less 8px and the border */
+.panel > .note:first-child{margin:var(--nest-y) var(--nest-x) 0;border-radius:var(--nest-r)}
+.panel > .note:last-child{margin:0 var(--nest-x) var(--nest-y);border-radius:var(--nest-r)}
 .card::before,.card::after{content:"";position:absolute;top:-1px;width:max(0px,calc(50% - 26px));height:2px;border-radius:2px;opacity:0;pointer-events:none;transform:scaleX(0);transition:transform .35s var(--ease),opacity .25s var(--ease)}
 .card::before{left:20px;background:var(--pro);transform-origin:0 50%}
 .card::after{right:20px;background:var(--con);transform-origin:100% 50%}
@@ -562,9 +575,9 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
   .h-huge{font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
   .h-big{font-size:2.25rem;line-height:1.1}
   .grid2{grid-template-columns:minmax(0,1fr)}
-  .panel{padding:20px 18px}
-  .panel.lg{padding:22px 18px}
-  .slab{padding:18px}
+  .panel{padding:20px 18px;--pad-x:18px;--pad-y:20px}
+  .panel.lg{padding:22px 18px;--pad-x:18px;--pad-y:22px}
+  .slab{padding:18px;--pad-x:18px;--pad-y:18px}
   .tray{--in:calc(24px - 6px - 1px);padding:6px;border-radius:24px}
   .kv{grid-template-columns:minmax(0,1fr);gap:2px 0}
   .kv dd{margin-bottom:10px}
@@ -589,7 +602,7 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
   .secNo{padding:0 0 4px}
   .footlEnd{margin-left:0}
   .cards.two,.cards.three{grid-template-columns:minmax(0,1fr)}
-  .card{padding:18px}
+  .card{padding:18px;--pad-x:18px;--pad-y:18px}
 }
 @media (prefers-reduced-motion: reduce){
   .btn,.swi::after,.card,.card::before,.card::after,.cardGo,.cardGo svg,.cardMore,.rowLink,.foldB,.foldH > svg,.vote,.vote svg,.voteN > span,.ibtn,.panel.live,.btn svg{transition:none}

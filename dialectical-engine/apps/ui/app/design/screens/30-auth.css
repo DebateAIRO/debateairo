@@ -9,7 +9,9 @@
 .au-txt{padding:0;border:0;background:none;text-align:left;cursor:pointer}
 /* a choice a person picks between: a living card with a mark, its words and the round mark that says it opens */
 .au-pick{display:grid;gap:8px;min-width:0}
-.card.au-choice{flex-direction:row;align-items:center;gap:14px;padding:12px 14px}
+.card.au-choice{flex-direction:row;align-items:center;gap:14px;padding:12px 14px 12px 12px}
+/* the mark is 13px from the card's edges on both sides, so it takes the card's radius less 13px (the corner formula) */
+.card.au-choice:not(.tall) .au-ico{border-radius:calc(var(--r) - 13px)}
 .card.au-choice.tall{padding:16px 18px}
 .au-ico{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border-radius:12px;transition:transform .45s var(--spring)}
 .au-ico svg{width:18px;height:18px}
@@ -29,6 +31,9 @@
 .says.au-st .saysT{align-self:stretch;padding-top:0}
 .says.au-st .saysA{margin-top:10px}
 .au-more{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+/* the facts that close the panel: 8px inside its border, its radius less 8px and the border (the corner formula) */
+.says > .saysT:last-child > .au-more:last-child > .facts:last-child{margin:0 var(--nest-x) var(--nest-y)}
+.says > .saysT:last-child > .au-more:last-child > .facts:last-child > .fact{border-radius:var(--nest-r)}
 /* a status that holds the screen's whole "more" (MfaRecoveryFlow's wait) sits in the statement's own one: its 8px once, as the design draws it */
 .au-more > .au-more{margin-top:0}
 /* a "more" that holds only a status line for screen readers (verify-recovery-email, confirmed) takes no room: the button follows the title, as drawn */
@@ -69,7 +74,7 @@
 .au-bot{width:300px;max-width:100%;height:65px;justify-content:flex-start;border-style:dashed;background:transparent;font-weight:500;color:var(--muted)}
 .au-qrRow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center}
 .panel.au-qrRow{padding:14px 20px 14px 14px}
-.au-qr{position:relative;display:grid;place-items:center;width:148px;height:148px;border:1px solid var(--line-strong);border-radius:12px;background:#FFFFFF;color:#121826;font-size:.875rem;font-weight:600}
+.au-qr{position:relative;display:grid;place-items:center;width:148px;height:148px;border:1px solid var(--line-strong);border-radius:calc(var(--r) - 15px);background:#FFFFFF;color:#121826;font-size:.875rem;font-weight:600}
 .au-qr i{position:absolute;width:34px;height:34px;border:6px solid #121826;border-radius:5px}
 .au-qr i::after{content:"";position:absolute;inset:5px;border-radius:1px;background:#121826}
 .au-qr i:nth-child(1){left:12px;top:12px}

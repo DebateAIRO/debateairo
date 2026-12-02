@@ -81,7 +81,7 @@ export function CookieConsent() {
   }, []);
 
   /**
-   * Settings → Privacy, the footer and /cookies hold no reference to this component — it is
+   * Settings → Privacy, /cookies and the Help panel hold no reference to this component — it is
    * mounted as a SIBLING after `{children}` — so their requests arrive through the module-level
    * store. The unsubscribe is returned so a remount never leaves a second listener behind.
    */
