@@ -8,6 +8,8 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
     .map(path => ({ path: `answer.${path}`, kind: "SUMMARY" as const })),
   // Decision 13 of 31 Oct: the main answer a contribution updated, judged with the summary.
   { path: "main_answer_update.segments[].text", kind: "SUMMARY" },
+  // What moved in the main answer because of the dig that wrote it, judged with the summary it sits beside.
+  { path: "main_answer_update.moved", kind: "SUMMARY" },
   // Decisions 13 and 16: a report on a public debate, judged part by part, each part beside its kind (one call per kind holds). Its writer's pseudonym and dates stay out, as the author's do.
   { path: "reports[].answer.segments[]", kind: "SUMMARY" },
   ...["claim", "base_score.kind", "base_score.source", "base_score.producer", "base_score.replay_handle",
@@ -26,6 +28,10 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
     .map(path => ({ path: `answer.nodes[].sources[].${path}`, kind: "ARGUMENTS" as const })),
   // Decision 13: a contribution's path text, judged with the arguments. Its contributor's pseudonym and date stay out, as the author's do.
   ...["line", "summary", "what_changed[]", "dig_paths[].line", "dig_paths[].points[]"].map(path => ({ path: `contributions[].${path}`, kind: "ARGUMENTS" as const })),
+  // What a dig gave back (what it settled, the narrower point it left open and what would settle it), judged with its path's text.
+  ...["settled", "still_open.text", "still_open.would_settle"].map(path => ({ path: `contributions[].${path}`, kind: "ARGUMENTS" as const })),
+  // What would change the answer now: the narrower points the digs left and the cards no dig took, texts the page already shows elsewhere.
+  ...["text", "would_settle"].map(path => ({ path: `open_now[].${path}`, kind: "ARGUMENTS" as const })),
   // The sources under a dig's path are shown as a first debate's point's are, and judged the same way, with the arguments; the date is excluded.
   ...["quote", "title", "site", "link", "explanation.text"]
     .map(path => ({ path: `contributions[].dig_paths[].sources[].${path}`, kind: "ARGUMENTS" as const })),
@@ -44,7 +50,9 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
 export function isExcludedTextPath(path: string, schemaType: string): boolean {
   if (schemaType === "enum" || schemaType === "literal") return true;
   if (["public_ref", "published_at", "author_pseudonym", "language", "answer.as_of",
-    "answer.nodes[].sources[].published_on", "contributions[].dig_paths[].sources[].published_on", "contributions[].contributor", "contributions[].contributed_on", "reports[].writer"].includes(path)) return true;
+    "answer.nodes[].sources[].published_on", "contributions[].dig_paths[].sources[].published_on", "contributions[].contributor", "contributions[].contributed_on", "reports[].writer",
+    // The page's own places and references for what a dig gave back: no text a person reads.
+    "open_now[].under", "open_now[].place", "dug_cards[].place"].includes(path)) return true;
   if (path === "floor" || path.startsWith("floor.") || path === "answer.edges" || path.startsWith("answer.edges[]")) return true;
   const segments = path.split(".").map(segment => segment.replace(/\[\]$/, ""));
   return segments.some(segment => segment === "maker_lineage" || segment === "reviewer_lineage"

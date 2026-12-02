@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
 import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
@@ -717,7 +718,12 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * rewrite rests on, each "Sure" only by a checked extract of the dig. Words only, never a number. Absent: the page
      * places the path's own points itself, as for a path no dig rewrote.
      */
-    trust: z.array(RewritePointTrustSchema).max(REWRITE_TRUST_POINTS_MAX).optional()
+    trust: z.array(RewritePointTrustSchema).max(REWRITE_TRUST_POINTS_MAX).optional(),
+    /**
+     * What the dig gave back, on a dig's own rewrite stored with them (./dig-result.ts): its result word (code's), what it settled and the
+     * narrower point it left open. Absent on a rewrite stored before them and on a row a change climbed up from below.
+     */
+    ...DigResultFields
   }).strict();
 }
 
@@ -1141,7 +1147,15 @@ export const MainAnswerVersionSchema = z.object({
   position_ref: PositionRefSchema,
   segments: z.array(MainAnswerSegmentSchema).min(1).max(2),
   /** The check left a reservation, as on a rewrite. */
-  with_reservation: z.literal(true).optional()
+  with_reservation: z.literal(true).optional(),
+  /** What moved in the answer because of the dig this version was written for, or that it did not move (answer-update v1). */
+  moved: z.string().trim().min(1).max(DIG_RESULT_LIMITS.movedMaxChars).optional(),
+  /**
+   * A version written for a dig under the main question that added a path (PATH_ADDED), which writes no rewrite of its own: what that dig
+   * gave back, and the card it took (`place`, "w", "o:<n>" or a left-out path's id; null when not read).
+   */
+  dig_result: z.object({ place: z.string().trim().min(1).max(160).nullable(), result: DigResultSchema,
+    settled: DigResultFields.settled, still_open: DigResultFields.still_open }).strict().optional()
 }).strict();
 export type MainAnswerVersion = z.infer<typeof MainAnswerVersionSchema>;
 
@@ -1188,8 +1202,11 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
 export const AnswerContributionSchema = z.object({
   public_ref: z.uuid(),
   state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "REMOVED_AFTER_REVIEW", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW", "DELAYED", "NOT_FINISHED"]),
-  /** The digger's own rewrite of the path, for the digger only. Null: not written (yet), or closed by a review. Never a run id, and nothing of the debate above it. */
-  rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()) }).strict().nullable().optional()
+  /**
+   * The digger's own rewrite of the path, for the digger only. Null: not written (yet), or closed by a review. Never a run id, and nothing of
+   * the debate above it. With what the dig gave back when its rewrite stored it (./dig-result.ts).
+   */
+  rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()), ...DigResultFields }).strict().nullable().optional()
 }).strict();
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
 
@@ -1235,7 +1252,11 @@ export const PublicContributionSchema = z.object({
   added_path: z.literal(true).optional(),
   // The AI calls of the dig this came from (./call-counts.ts), as the newest copy of that dig the page shows counted them: counts only.
   // Last and optional: a page read before it, and a dig whose copies kept no counts, parse without it.
-  calls: PublicDigCallsSchema.optional()
+  calls: PublicDigCallsSchema.optional(),
+  // What the dig gave back, on a dig's own rewrite whose copy carries them (./dig-result.ts): the result word code decided, what it
+  // settled and the narrower point it left open, an open point under this path that can be dug in turn. Absent: a copy written before
+  // them, or a climb's row.
+  ...DigResultFields
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
 
@@ -1253,16 +1274,24 @@ export const OwnerPublicChangesSchema = z.object({
     summary: z.string().trim().min(1).max(DIG_MODEL_LIMITS.summaryMaxChars),
     fate: StoryFateSchema,
     added_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-    added_by: z.string().trim().min(1).nullable()
+    added_by: z.string().trim().min(1).nullable(),
+    // What the dig that added it gave back (./dig-result.ts): the word that stands where the card stood, what it settled and the
+    // narrower point it left open. Absent: added before these were kept.
+    ...DigResultFields
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax),
-  report_older: z.literal(true).optional()
+  report_older: z.literal(true).optional(),
+  // What would change the answer now on the page (./dig-result.ts `openNowOf`): the narrower points the digs left open and the cards no
+  // dig took. Absent: nothing to say beyond the first answer (no dig gave back anything yet).
+  open_now: OpenNowSchema.optional()
 }).strict();
 export type OwnerPublicChanges = z.infer<typeof OwnerPublicChangesSchema>;
 
 /** The public page's main answer once a contribution changed it (the first snapshot stays sealed as it was). */
 export const PublicMainAnswerSchema = z.object({
   updated_at: z.iso.datetime(),
-  segments: z.array(MainAnswerSegmentSchema).min(1).max(2)
+  segments: z.array(MainAnswerSegmentSchema).min(1).max(2),
+  /** What moved in the answer because of the dig that wrote this version (answer-update v1); absent on a version written before it. */
+  moved: z.string().trim().min(1).max(DIG_RESULT_LIMITS.movedMaxChars).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
 
@@ -1312,7 +1341,12 @@ export const PublicMaterialDigSchema = z.object({
   summary: MaterialTextSchema,
   fate: StoryFateSchema,
   what_changed: z.array(MaterialTextSchema),
-  paths: z.array(PublicMaterialPathSchema)
+  paths: z.array(PublicMaterialPathSchema),
+  /**
+   * What the dig gave back, when its copy on the page carries it (./dig-result.ts), for the report's writer. Only a dig stored with them
+   * has them; a runner of a release before these members cannot read a copy that holds them and leaves that work for a runner that can.
+   */
+  ...DigResultFields
 }).strict();
 export const PublicMaterialSchema = z.object({
   v: z.literal(1),

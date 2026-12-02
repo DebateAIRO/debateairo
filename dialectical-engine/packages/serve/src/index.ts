@@ -45,7 +45,7 @@ import {
   withWriteTransaction,
   type RunOwnershipInput
 } from "@debateai/db";
-import { AnswerIndexSchema, ConditionMarkSchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type RunCalls, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
+import { AnswerIndexSchema, ConditionMarkSchema, StoryBodySchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type RunCalls, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
 import type { AnswerBranches, RunPathProgress } from "@debateai/contract";
 import {
   postgresBranchReadPorts, postgresPathProgressReadPorts, readAnswerBranches, readRunPathProgress as readPathProgressOfRun, webPathRootsOfBranches
@@ -60,7 +60,7 @@ import {
   digPicksAtMapPaths, serveWebEvidence, webPathRootsOf, webPathsAtRoots, webPlanReasonOf, withWebSources, type ServedWeb
 } from "./web-sources.js";
 import {
-  digSuggestionsOf,
+  digSuggestionsOf, debateOpenNowOf,
   changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer,
   servePathRewrites, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
   type StoryPathPoints
@@ -3229,6 +3229,10 @@ export class ServeRepository {
     } finally {
       await hingeCipher?.close();
     }
+    // What would change the answer now, and the cards a dig took: only once a dig gave back a result, so the story is read only then.
+    const openNow = debateOpenNowOf({ pathRewrites: digModel.path_rewrites, mainAnswer: digModel.main_answer, change: null, objections: [] });
+    const digResults = openNow.open_now === undefined ? {} : debateOpenNowOf({ pathRewrites: digModel.path_rewrites, mainAnswer: digModel.main_answer,
+      change: await this.#wouldChangeOf(row.run_id, row.reversal_point), objections: factContent.residualObjections });
     return {
       answer_id: row.answer_id,
       answer_version: row.answer_version,
@@ -3318,6 +3322,7 @@ export class ServeRepository {
         branches === null ? undefined : new Map(branches.paths.flatMap((path) => path.root_node_id === null ? [] : [[path.path_id, path.root_node_id] as const]))) }),
       // Dig-model revision W4-5: each rewritten path and, on a dig, what it dug; absent when no dig touched the debate.
       ...digModel,
+      ...digResults,
       // On a dig, whether the AI's suggestions for its own paths may still arrive, so its page keeps reading until they do.
       ...(digModel.dig !== undefined && digSuggestionsPending({ dig: digModel.dig, web: servedWeb?.web ?? null, sets: new Set(pathSuggestions.keys()), now: Date.now() })
         ? { dig: { ...digModel.dig, suggestions_pending: true as const } } : {}),
@@ -3782,6 +3787,26 @@ export class ServeRepository {
    * R22 decisions 3 and 5: the versions the tree's changes wrote of this debate's main answer, and its place, time and purpose lines, each
    * sealed under this debate's own key. Nothing for a debate with neither. A dig has none of its own.
    */
+  /**
+   * What would change the answer as the map shows it: the newest story's checked "change" line, else the answer's reversal point with node
+   * ids cut (apps/ui/lib/v4/mapModel.ts `turningPoint`). Read inside the answer's own lease; null when there is neither.
+   */
+  async #wouldChangeOf(runId: string, reversalPoint: string): Promise<string | null> {
+    const story = (await this.pool.query<{ story_id: string; content: unknown; content_ciphertext: CryptoEnvelope | null }>(
+      `SELECT story.story_id::text AS story_id, story.content, story.content_ciphertext FROM serve.answer_story AS story
+        WHERE story.run_id = $1 ORDER BY story.answer_version DESC, story.created_at DESC LIMIT 1`, [runId])).rows[0];
+    let line = "";
+    if (story !== undefined) {
+      const opened = await decryptContentForRun<unknown>(this.pool, runId, "serve.answer_story", story.story_id, story.content_ciphertext, story.content)
+        .catch(() => null);
+      const body = StoryBodySchema.safeParse(typeof opened === "object" && opened !== null ? (opened as { readonly body?: unknown }).body : undefined);
+      line = body.success ? body.data.short.change.text.trim() : "";
+    }
+    if (line.length > 0) return line;
+    const raw = reversalPoint.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, "").replace(/\(\s*\)/gu, "").replace(/\s+/gu, " ").trim();
+    return raw.length > 0 ? raw : null;
+  }
+
   async #readMainAnswerAndLines(runId: string): Promise<Pick<Answer, "main_answer" | "purpose_lines">> {
     const tree = new PostgresTreeUpdateRunnerRepository(this.pool);
     const [versions, sealedLines, line] = await Promise.all([tree.readMainAnswers(runId), tree.readPurposeLines(runId), tree.readLine(runId)]);

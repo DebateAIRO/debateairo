@@ -1,7 +1,8 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
-  OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
+  OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
+  DIG_RESULT_LIMITS, DigResultFields, openNowOf, type DigResult, type DigStillOpen, type DugCard, type OpenNow
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -36,8 +37,30 @@ export type PublicPathCopy = Readonly<{
    * swept has no such mark, so the page works out which copy adds a path from the row itself (`mergedPublicDebate`).
    */
   added_path?: true;
+  /**
+   * What the dig gave back, on a dig's own rewrite whose sealed text carries it (path-rewrite.writer.v4): the result word code decided,
+   * what it settled, the narrower point it left open. The page reads a copy member by member (`mergedPublicDebate`), so a release that
+   * does not know them reads the copy as before.
+   */
+  result?: DigResult;
+  settled?: string;
+  still_open?: DigStillOpen;
 }>;
-export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts }>;
+/** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
+export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts; moved?: string }>;
+
+/** What a sealed text or copy says the dig gave back: each member kept only when it reads as the contract's. */
+export function digResultOfValue(value: Readonly<Record<string, unknown>>): Readonly<{ result?: DigResult; settled?: string; still_open?: DigStillOpen }> {
+  const result = DigResultFields.result.safeParse(value.result);
+  const settled = DigResultFields.settled.safeParse(value.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
+  return Object.freeze({ ...(result.success && result.data !== undefined ? { result: result.data } : {}),
+    ...(settled.success && settled.data !== undefined ? { settled: settled.data } : {}),
+    ...(stillOpen.success && stillOpen.data !== undefined ? { still_open: stillOpen.data } : {}) });
+}
+/** What moved, as a version or its copy says it, when it reads as one sentence the page may show; else none. */
+const movedOf = (value: Readonly<Record<string, unknown>>): string | undefined =>
+  typeof value.moved === "string" && value.moved.trim() !== "" && Array.from(value.moved.trim()).length <= DIG_RESULT_LIMITS.movedMaxChars ? value.moved.trim() : undefined;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const dayOf = (at: string): string => new Date(at).toISOString().slice(0, 10);
@@ -117,8 +140,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     if (!isRecord(row)) continue;
     const opened = row;
     if (update.kind === "MAIN_ANSWER") {
+      const moved = movedOf(opened);
       const parsed = PublicDebateSchema.shape.main_answer_update.safeParse({ updated_at: new Date(update.recorded_at).toISOString(),
-        segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [] });
+        segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [], ...(moved === undefined ? {} : { moved }) });
       if (parsed.success && parsed.data !== undefined) {
         main = parsed.data;
         mainCounts = { seq: update.update_seq, counts: pageCountsIn(opened) };
@@ -133,7 +157,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     const parsed = PublicDebateSchema.shape.contributions.unwrap().element.safeParse({
       position_ref: update.position_ref, contributor: update.contributor, contributed_on: dayOf(update.contributed_at), line: opened.line, summary: opened.summary, fate: opened.fate,
       what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null, dig_paths: opened.dig_paths ?? [],
-      ...(adds ? { added_path: true } : {}) });
+      ...(adds ? { added_path: true } : {}),
+      // What the dig gave back, on its own rewrite's copy when the copy carries it.
+      ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
@@ -167,8 +193,10 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   // landed while the report was being written. Any change counts, not only an added path.
   const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
   const reportOlder = shownAt.some((at) => at > reportAsked);
+  const results = publicDigResultsOf(snapshot, contributions);
   return PublicDebateSchema.parse({ ...snapshot,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
+    ...results,
     // The author's name is the account's, never a correction's: a copy stored with a name in it may carry a correction on that name.
     author_pseudonym: firstSnapshot.author_pseudonym,
     ...(contributions.length === 0 ? {} : { contributions }),
@@ -176,6 +204,34 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     ...(reports.length === 0 ? {} : { reports }),
     ...(calls === undefined ? {} : { calls }),
     ...(reportOlder ? { report_older: true } : {}) });
+}
+
+/**
+ * What the page's digs gave back, from the contributions it shows: each card under the main question a dig took (its added path's first
+ * contribution, with that dig's result word), and what would change the answer now (each path's newest own rewrite that left a narrower
+ * point open, under that path; then the cards no dig took, the objections "o:<n>" and what would change the answer, "w"). Nothing until a
+ * contribution carries a result: the page then reads as before. Pure over the page.
+ */
+export function publicDigResultsOf(debate: Pick<PublicDebate, "story_short" | "answer">, contributions: readonly PublicContribution[]):
+  Readonly<{ dug_cards?: DugCard[]; open_now?: OpenNow }> {
+  const own = contributions.filter((contribution) => contribution.own_rewrite === true);
+  if (!own.some((contribution) => contribution.result !== undefined)) return {};
+  const dug = new Map<string, DugCard>();
+  for (const contribution of own) {
+    if (contribution.added_path !== true) continue;
+    const place = publicAddedPathPlaceOf(contribution.position_ref);
+    if (place !== null && !dug.has(place)) dug.set(place, { place, position_ref: contribution.position_ref, ...(contribution.result === undefined ? {} : { result: contribution.result }) });
+  }
+  // Each path's newest own rewrite that carries a result: its narrower point is what is open there now (a later dig that left none closes it).
+  const newest = new Map<string, PublicContribution>();
+  for (const contribution of own) if (contribution.result !== undefined) newest.set(contribution.position_ref, contribution);
+  const stillOpen = [...newest.values()].flatMap((contribution) => contribution.still_open === undefined ? []
+    : [{ under: contribution.position_ref, still_open: contribution.still_open }]);
+  const change = wouldChangeTextOf(debate as PublicDebate);
+  const cards = [...debate.answer.residual_objections.map((text, index) => ({ place: `o:${String(index)}`, text })),
+    ...(change === "" ? [] : [{ place: "w", text: change }])];
+  return Object.freeze({ ...(dug.size === 0 ? {} : { dug_cards: [...dug.values()] }),
+    open_now: openNowOf({ stillOpen, cards, dugPlaces: new Set(dug.keys()) }) });
 }
 
 /* ----------------------------------------------------------------- the owner's map of a public debate */
@@ -186,6 +242,10 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
  * contribution on that card names them; and whether the page's newest report is older than a change it shows. Only the page as it
  * reads now, so only what the publication check passed and staff left on it. Pure over the page.
  */
+/** A contribution's result members, those it has. */
+const resultOf = (contribution: PublicContribution) => ({ ...(contribution.result === undefined ? {} : { result: contribution.result }),
+  ...(contribution.settled === undefined ? {} : { settled: contribution.settled }), ...(contribution.still_open === undefined ? {} : { still_open: contribution.still_open }) });
+
 export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
   const added = new Map<string, OwnerPublicChanges["added_paths"][number]>();
   for (const contribution of debate.contributions ?? []) {
@@ -193,14 +253,19 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
     if (known === undefined) {
       if (contribution.added_path !== true || !isPublicAddedPathRef(contribution.position_ref)) continue;
       added.set(contribution.position_ref, { position_ref: contribution.position_ref, line: contribution.line, summary: contribution.summary,
-        fate: contribution.fate, added_on: contribution.contributed_on, added_by: contribution.contributor });
+        fate: contribution.fate, added_on: contribution.contributed_on, added_by: contribution.contributor, ...resultOf(contribution) });
       continue;
     }
-    // A later contribution on the added path changes its text, as on any path of the page.
-    added.set(contribution.position_ref, { ...known, line: contribution.line, summary: contribution.summary, fate: contribution.fate });
+    // A later contribution on the added path changes its text, as on any path of the page; a later dig of it gives the path its newer result.
+    added.set(contribution.position_ref, { ...known, line: contribution.line, summary: contribution.summary, fate: contribution.fate,
+      ...(contribution.own_rewrite === true && contribution.result !== undefined ? { result: contribution.result, settled: contribution.settled,
+        still_open: contribution.still_open } : {}) });
   }
-  return OwnerPublicChangesSchema.parse({ public_ref: debate.public_ref, added_paths: [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax),
-    ...(debate.report_older === true ? { report_older: true } : {}) });
+  const paths = [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax)
+    .map((path) => Object.fromEntries(Object.entries(path).filter(([, value]) => value !== undefined)) as typeof path);
+  return OwnerPublicChangesSchema.parse({ public_ref: debate.public_ref, added_paths: paths,
+    ...(debate.report_older === true ? { report_older: true } : {}),
+    ...(debate.open_now === undefined ? {} : { open_now: debate.open_now }) });
 }
 
 /* ----------------------------------------------------------------- the copy the runner reads */
@@ -273,6 +338,7 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
       const parent = digs.find((dig) => dig.ref === contribution.on_ref);
       digs.push({ ref: contribution.update_ref, parent_ref: contribution.on_ref ?? null, position_ref: contribution.position_ref, level: Math.min((parent?.level ?? 0) + 1, DIG_LEVEL_MAX),
         contributed_at: at, line: contribution.line, summary: contribution.summary, fate: contribution.fate, what_changed: [...contribution.what_changed],
+        ...resultOf(contribution),
         paths: (contribution.dig_paths ?? []).map((path, order) => {
           const pointId = (place: number): string => `${contribution.update_ref!}:${String(order + 1)}:${String(place)}`;
           return { ref: path.position_ref, story_line: path.line, story_fate: path.fate, line: path.line, summary: null, fate: path.fate, written_at: null,
@@ -525,8 +591,11 @@ export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId:
     // 0196: the newest attempt's row is the dig's rewrite.
     const own = (line ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
     if (own === undefined || own.entry_id === null || own.content === null || (own.state !== "READY" && own.state !== "READY_WITH_RESERVATION")) return null;
-    const copy = pathCopyOf(await openUnder(pool, digRunId, PATH_UPDATE_CARRIER, own.entry_id, own.content), { ownRewrite: false, writtenAt: new Date(0).toISOString(), onRef: null });
-    return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed] });
+    const opened = await openUnder(pool, digRunId, PATH_UPDATE_CARRIER, own.entry_id, own.content);
+    const copy = pathCopyOf(opened, { ownRewrite: false, writtenAt: new Date(0).toISOString(), onRef: null });
+    // The digger sees what their dig gave back on their own line, whatever the check said.
+    return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
+      ...(isRecord(opened) ? digResultOfValue(opened) : {}) });
   } catch {
     return null;
   }
@@ -647,10 +716,12 @@ const openUnder = (pool: Pool, runId: string, carrier: string, id: string, envel
 /** The strings a path's copy would put on the page, in the publication check's own lists. */
 function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string): PublicDebate {
   return { contributions: [{ position_ref: positionRef, contributor: null, contributed_on: "2000-01-01", line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
-    dig_paths: copy.dig_paths.map((path) => ({ ...path, points: [...path.points] })) }] } as unknown as PublicDebate;
+    dig_paths: copy.dig_paths.map((path) => ({ ...path, points: [...path.points] })),
+    // What the dig gave back goes public with its path, so the check reads it too.
+    ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }] } as unknown as PublicDebate;
 }
-function checkedAnswerSnapshot(segments: readonly string[]): PublicDebate {
-  return { main_answer_update: { updated_at: "2000-01-01T00:00:00.000Z", segments: segments.map((text) => ({ text })) } } as unknown as PublicDebate;
+function checkedAnswerSnapshot(segments: readonly string[], moved?: string): PublicDebate {
+  return { main_answer_update: { updated_at: "2000-01-01T00:00:00.000Z", segments: segments.map((text) => ({ text })), ...(moved === undefined ? {} : { moved }) } } as unknown as PublicDebate;
 }
 
 /** A sealed rewrite or climb row as it goes on the page: only what the page shows, the person's verdict line and the suggestions left behind. */
@@ -684,7 +755,9 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     own_rewrite: input.ownRewrite, written_at: input.writtenAt, on_ref: input.onRef, dig_paths: digPaths,
     // A dig's own rewrite under the main question on a card's reference. The page does not read this mark: it works out from the row which
     // copy adds the card's path, so a copy without it reads the same.
-    ...(input.ownRewrite && input.onRef === null && isPublicAddedPathRef(input.positionRef ?? "") ? { added_path: true as const } : {}) });
+    ...(input.ownRewrite && input.onRef === null && isPublicAddedPathRef(input.positionRef ?? "") ? { added_path: true as const } : {}),
+    // What the dig gave back, on its own rewrite: what the sealed text carries of it.
+    ...(input.ownRewrite ? digResultOfValue(value) : {}) });
 }
 
 /** A page update's turn key (checksInTurn): the update's own id, apart from the run ids the other checks are keyed by. */
@@ -736,8 +809,9 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         const on = owed.step === 0 ? await deps.tree.readTreeOfRun(await parentOfDig(deps.pool, owed.dig_run_id)) : null;
         content = pathCopyOf(opened, { ownRewrite: owed.step === 0, writtenAt, onRef: on?.dig_update_id ?? null, positionRef: owed.position_ref });
       } else {
+        const moved = isRecord(opened) ? movedOf(opened) : undefined;
         content = isRecord(opened) && Array.isArray(opened.segments) && opened.segments.every((segment) => typeof segment === "string")
-          ? Object.freeze({ v: 1 as const, segments: opened.segments as readonly string[], written_at: writtenAt }) : null;
+          ? Object.freeze({ v: 1 as const, segments: opened.segments as readonly string[], written_at: writtenAt, ...(moved === undefined ? {} : { moved }) }) : null;
       }
       if (content === null) {
         await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "UNREADABLE");
@@ -748,7 +822,8 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
       if (!(owed.kind === "PATH" && owed.step === 0)) {
         const result = await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot: owed.kind === "PATH"
-          ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id) : checkedAnswerSnapshot((content as PublicAnswerCopy).segments) });
+          ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
+          : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved) });
         if (refused(result)) {
           await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "REFUSED");
           skipped += 1;

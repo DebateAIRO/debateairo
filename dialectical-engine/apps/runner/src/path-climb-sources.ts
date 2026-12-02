@@ -106,7 +106,11 @@ export function postgresTreeUpdatePorts(pool: Pool): TreeUpdatePorts {
     const place = path.viewpoints.map((viewpoint) => own.picks.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
       .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-"));
     const ask = await runs.readStoredAsk(runId);
-    return Object.freeze({ rootRunId: next.root_run_id, positionRef: place ?? `${path.pathId}@${runId.toLowerCase()}`, free: ask?.planTier === "free" });
+    // The card under the main question the dig was started from (what would change the answer, an objection, a left-out path): its
+    // first pick on one, whose words are the card's.
+    const card = own.picks.find((pick) => pick.place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(pick.place) || pick.place.startsWith("more-"));
+    return Object.freeze({ rootRunId: next.root_run_id, positionRef: place ?? `${path.pathId}@${runId.toLowerCase()}`, free: ask?.planTier === "free",
+      ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };
   return Object.freeze({
     addedPathOf,

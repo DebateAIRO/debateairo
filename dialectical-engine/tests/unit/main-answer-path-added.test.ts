@@ -142,7 +142,10 @@ describe("a dig under the main question of a path debate updates the main answer
     const updateId = mainAnswerUpdateIdOf(ROOT, "PATH_ADDED", MORE_DIG);
     expect(tree.recorded.map((record) => [record.updateId, record.rootRunId, record.triggerKind, record.triggerId, record.triggerRunId, record.outcome,
       record.basedOnUpdateId])).toEqual([[updateId, ROOT, "PATH_ADDED", MORE_DIG, MORE_DIG, "READY", null]]);
-    expect(tree.sealed).toEqual([{ rootRunId: ROOT, updateId, content: { v: 1, segments: [expect.any(String)], position_ref: "more-kp07", trigger: "PATH_ADDED" } }]);
+    // The version says what moved, and, since the dig wrote no rewrite of its own, what it gave back: here nothing settled and nothing
+    // left open, so UNMOVED (a path made from a card has no earlier text for code to compare with).
+    expect(tree.sealed).toEqual([{ rootRunId: ROOT, updateId, content: { v: 1, segments: [expect.any(String)], position_ref: "more-kp07", trigger: "PATH_ADDED",
+      moved: expect.any(String), dig_result: { place: null, result: "UNMOVED" } } }]);
     // The report's own answer step and check (the 31 Oct ruling: every automatic main-answer update), charged on the dig's run.
     expect(tree.vendors.haiku.requests.map((request) => [request.callSiteKey, request.runId])).toEqual([["ANSWER_UPDATE:ANSWER:1", MORE_DIG]]);
     expect(tree.vendors.glm.requests.map((request) => [request.callSiteKey, request.runId])).toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", MORE_DIG]]);
@@ -245,13 +248,13 @@ describe("a deeper dig under the new path climbs to the main answer", () => {
 const instructionOf = (request: ProviderCallRequest): string => request.packet.messages[0]!.content;
 
 describe("the update after a dig says how a stated goal fares and what the findings mean for the purpose", () => {
-  it("the first version (nothing earlier stored): report.answer.follow-ups.v6, checked by report.answer-check.v5, the same bytes with or without a goal", async () => {
+  it("the first version (nothing earlier stored): the update's own writer over report.answer.follow-ups.v6, checked by report.answer-check.v5, the same bytes with or without a goal", async () => {
     const plain = treeOf({ added: MORE });
     expect(await advanceTree(plain.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
     const tree = treeOf({ added: MORE, goalStated: true });
     expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
     expect(tree.vendors.haiku.requests.map((request) => [request.callSiteKey, contractOf(request.packet)]))
-      .toEqual([["ANSWER_UPDATE:ANSWER:1", "report.answer.follow-ups.v6"]]);
+      .toEqual([["ANSWER_UPDATE:ANSWER:1", "answer-update.follow-ups.v1"]]);
     expect(tree.vendors.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)]))
       .toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"]]);
     expect(instructionOf(tree.vendors.haiku.requests[0]!)).toContain(REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE);
@@ -263,10 +266,10 @@ describe("the update after a dig says how a stated goal fares and what the findi
     }
   });
 
-  it("a later version: report.answer.later.follow-ups.v6, which reads the earlier answer and is told never to name it", async () => {
+  it("a later version: the update's own writer over report.answer.later.follow-ups.v6, which reads the earlier answer and is told never to name it", async () => {
     const tree = treeOf({ added: MORE, stored: true, goalStated: true });
     expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
-    expect(tree.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6"]);
+    expect(tree.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["answer-update.later.follow-ups.v1"]);
     expect(tree.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5"]);
     expect(instructionOf(tree.vendors.haiku.requests[0]!).startsWith(REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instructionOf(tree.vendors.haiku.requests[0]!)).not.toContain(REPORT_WRITER_LATER_VERSION_LINE);

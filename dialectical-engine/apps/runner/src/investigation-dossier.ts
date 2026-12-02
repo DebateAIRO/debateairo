@@ -843,6 +843,27 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
   return Object.freeze({ kind: "TOO_LARGE" as const, bodyBytes });
 }
 
+/**
+ * A main-answer update's material: the dossier's, with `this_dig` right before the length line in the writer's fields (the shared fields
+ * stay the same bytes): the follow-up debate this version is written for, by its card ref when the dossier holds it, marked `adds_path`
+ * when it made a new path from a card under the main question, with the point it dug (`dug`: its kind in plain words and its words).
+ * The index carries the same, so code checks "settled" and "still open" only for such a dig. An asked material is wrapped the same way.
+ */
+export type ThisDig = Readonly<{ ref: string | null; addsPath: boolean; dug: Readonly<{ kind: string; text: string }> | null }>;
+export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): ReportCallMaterial {
+  const value = JSON.stringify({ ...(thisDig.ref === null ? {} : { ref: thisDig.ref }), ...(thisDig.addsPath ? { adds_path: true } : {}),
+    ...(thisDig.addsPath && thisDig.dug !== null ? { dug: thisDig.dug } : {}) });
+  const writer = material.answerWriter;
+  const at = writer.findIndex((entry) => entry.name === "answer_length");
+  const answerWriter = Object.freeze([...writer.slice(0, at < 0 ? writer.length : at), field("this_dig", value), ...writer.slice(at < 0 ? writer.length : at)]);
+  const deeper = material.deeper;
+  return Object.freeze({
+    ...material, answerWriter,
+    index: Object.freeze({ ...material.index, update: Object.freeze({ addsPath: thisDig.addsPath, dugText: thisDig.addsPath ? thisDig.dug?.text ?? null : null }) }),
+    ...(deeper === undefined ? {} : { deeper: Object.freeze({ names: deeper.names, askFor: async (names: readonly string[]) => withThisDig(await deeper.askFor(names), thisDig) }) })
+  });
+}
+
 /** The dossier's opening fields alone (what every step's first packet starts with), for the tests' byte checks. */
 export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[] {
   const writer = dossier.material.answerWriter;

@@ -95,3 +95,16 @@ export function openNowOf(input: Readonly<{
   }
   return items.slice(0, DIG_RESULT_LIMITS.openNowMax);
 }
+
+/**
+ * A card under the main question a dig took (`place`: "w", "o:<n>" or a left-out path's id), the path it became (`position_ref`; absent
+ * on a person's own debate, whose added path is named by the dig) and the word the dig's result gave it. The card itself is gone from
+ * where it stood: the path stands in its place, and its narrower open point, if any, is in `open_now`.
+ */
+export const DugCardSchema = z.object({
+  place: z.string().trim().min(1).max(160),
+  position_ref: z.string().trim().min(1).max(160).optional(),
+  result: DigResultSchema.optional()
+}).strict();
+export type DugCard = z.infer<typeof DugCardSchema>;
+export const DugCardsSchema = z.array(DugCardSchema).max(DIG_RESULT_LIMITS.openNowMax);

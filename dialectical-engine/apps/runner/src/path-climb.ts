@@ -1,5 +1,5 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import type { PublicDigSource, StoryFate } from "@debateai/contract";
+import { digResultOf, type DigResult, type DigStillOpen, type PublicDigSource, type StoryFate } from "@debateai/contract";
 import type {
   MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
@@ -8,12 +8,12 @@ import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey, investigationReportFailureCode,
-  pathRewriteFailureCode, writeOverallAnswer, writePathRewrite, type PathRewriteWritten, type StoryRoleMaker
+  ANSWER_UPDATE_PROSE, PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey,
+  investigationReportFailureCode, pathRewriteFailureCode, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes, type InvestigationCloseInput } from "./investigation-close.js";
-import { investigationReportGuard } from "./investigation-dossier.js";
+import { investigationReportGuard, withThisDig } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
   dugPointOf, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
@@ -121,14 +121,27 @@ function rolesOf(settings: TreeUpdateSettings, attempt: DigStepAttempt): Readonl
 /** What a level is written from: the debate below, as the follow-up of the path above. */
 export type ClimbChild = Readonly<{ picks: readonly PathRewritePick[]; digPaths: readonly PathRewriteDigPath[] }>;
 
-/** What a main-answer version seals, under the root's key. */
-export type MainAnswerContent = Readonly<{ v: 1; segments: readonly string[]; position_ref: string; trigger: "PATH_REWRITE" | "CHILD_PATH" | "PATH_ADDED" }>;
+/**
+ * What a main-answer version seals, under the root's key. `moved`: what changed in the answer because of the dig it was written for (a
+ * version written by the update's own writer, answer-update v1; absent on one written before). `dig_result`: on a version written for a
+ * private dig under the main question that added a path (PATH_ADDED), what that dig gave back, since it writes no rewrite of its own:
+ * the card it dug (`place`, its place on the map), the result word code decided, what it settled and the narrower point it left open.
+ * Every reader reads these member by member, so a release that does not know them reads the version as before.
+ */
+export type MainAnswerContent = Readonly<{ v: 1; segments: readonly string[]; position_ref: string; trigger: "PATH_REWRITE" | "CHILD_PATH" | "PATH_ADDED";
+  moved?: string;
+  dig_result?: Readonly<{ place: string | null; result: DigResult; settled?: string; still_open?: DigStillOpen }> }>;
 
 /**
  * V4 start step, Task 55e: a dig under the main question of a path debate, as the first debate's new first-level path. `positionRef`
  * names the path as the investigation does (the item its pick named, "more-kp07"; else `<b n>@<dig run>`); `free` is the dig's plan.
  */
-export type AddedPath = Readonly<{ rootRunId: string; positionRef: string; free: boolean }>;
+export type AddedPath = Readonly<{ rootRunId: string; positionRef: string; free: boolean;
+  /**
+   * The card under the main question the dig was started from, when its first pick names one: its place on the map ("w", "o:<n>", a
+   * left-out path's own id) and its words, which "settled" and "still open" may not say again. Absent: not read.
+   */
+  card?: Readonly<{ place: string; text: string }> }>;
 
 export type TreeUpdatePorts = Readonly<{
   tree: Pick<PostgresTreeUpdateRunnerRepository, "takeTurn" | "readTurn" | "record" | "readLine" | "readClimbNext" | "recordMainAnswer" | "readMainAnswers" | "markDigSettled">;
@@ -310,7 +323,7 @@ async function addedPathUpdate(settings: TreeUpdateSettings, digRunId: string, l
   const added = settings.ports.addedPathOf === undefined ? null : await settings.ports.addedPathOf(digRunId, null);
   if (added === null) return "NOTHING";
   const outcome = await updateMainAnswer(settings, { digRunId, rootRunId: added.rootRunId, positionRef: added.positionRef, free: added.free,
-    cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease });
+    cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease, ...(added.card === undefined ? {} : { card: added.card }) });
   // What runs beside the update is bought for this dig too; the mark below waits for it.
   await alongside?.then(() => undefined, () => undefined);
   // 0153: nothing more will be bought for this dig's answer update.
@@ -676,7 +689,13 @@ function inRootLine<T>(rootRunId: string, work: () => Promise<T>): Promise<T> {
 
 type AnswerUpdate = Readonly<{
   digRunId: string; rootRunId: string; positionRef: string; free: boolean; cause: Readonly<{ kind: MainAnswerTriggerKind; id: string }>; lease: StepLease;
+  /** PATH_ADDED: the card the dig was started from, when read. */
+  card?: AddedPath["card"];
 }>;
+
+/** The kinds of card under the main question, in the plain words the update's writer reads. */
+const cardKindOf = (place: string): string => place === "w" ? "what would change the answer"
+  : place.startsWith("o:") ? "an objection still standing against the answer" : "a path left out before the debate started";
 /** The page's name for what made a version: 0138's PATH_UPDATE (a climb's level) is CHILD_PATH; the other two keep theirs. */
 const contentTriggerOf = (kind: MainAnswerTriggerKind): MainAnswerContent["trigger"] => kind === "PATH_UPDATE" ? "CHILD_PATH" : kind;
 
@@ -761,15 +780,21 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return update.lease(() => gateway.call(request));
     };
     const language = read.input.question.language;
+    // The update's own writer: told which dig this version is for (its card ref in the dossier), it says what moved because of it; for
+    // a dig under the main question that added a path (PATH_ADDED, no rewrite of its own), also what that dig settled and left open.
+    const addsPath = update.cause.kind === "PATH_ADDED";
+    const ref = [...dossier.cardRuns].find(([, digRun]) => digRun.toLowerCase() === runId.toLowerCase())?.[0] ?? null;
+    const card = update.card ?? null;
+    const material = withThisDig(dossier.material, { ref, addsPath, dug: card === null ? null : { kind: cardKindOf(card.place), text: card.text } });
     const written = await writeOverallAnswer({
-      runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), callSiteOf: answerUpdateCallSiteKey,
+      runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), callSiteOf: answerUpdateCallSiteKey, update: true,
       maxRounds: update.free ? INVESTIGATION_REPORT_POLICY.freeMaxRounds : INVESTIGATION_REPORT_POLICY.maxRounds,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
       writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
-      material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
-      answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_ANSWER_PROSE),
+      material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
+      answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
       log: (event, detail) => log(event, { runId, ...detail })
     });
@@ -780,9 +805,16 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return await failed(mainFailureCode(outcome.failureCode), written.rounds.length, refs);
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
+    const body = outcome.body as AnswerUpdateDraft;
+    const stillOpen = addsPath ? body.still_open ?? null : null;
+    const settled = addsPath && (body.settled ?? "").trim() !== "" ? body.settled.trim() : null;
     const sealed = await ports.sealMainAnswer(root, updateId, Object.freeze({ v: 1 as const,
       segments: Object.freeze(outcome.body.segments.map((segment) => segment.text)), position_ref: update.positionRef,
-      trigger: contentTriggerOf(update.cause.kind) }));
+      trigger: contentTriggerOf(update.cause.kind),
+      ...((body.moved ?? "").trim() === "" ? {} : { moved: body.moved.trim() }),
+      // The path a card dig added is new: nothing to compare its text with, so its word rests on what it settled and left open.
+      ...(!addsPath ? {} : { dig_result: Object.freeze({ place: card?.place ?? null, result: digResultOf({ settled, stillOpen, reallyChanged: false }),
+        ...(settled === null ? {} : { settled }), ...(stillOpen === null ? {} : { still_open: Object.freeze({ ...stillOpen }) }) }) }) }));
     return Object.freeze({ ...base, outcome: outcome.outcome, failureCode: null,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),

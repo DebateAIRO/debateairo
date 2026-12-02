@@ -139,6 +139,12 @@ export function fittingAnswer(): string {
     rests_on: ["A1"] }] });
 }
 
+/** A main-answer update's reply (answer-update v1): the answer, what moved, and nothing settled or left open unless `change` says so. */
+export function fittingUpdate(change: Readonly<Record<string, unknown>> = {}): string {
+  return JSON.stringify({ ...(JSON.parse(fittingAnswer()) as object), moved: "The dig made the winter case weaker, so the answer now limits the pier to rush hour.",
+    settled: "", still_open: null, ...change });
+}
+
 /** A story with one paragraph for each card the material gives, in order. */
 export function fittingStory(packet: PromptPacket): string {
   const cards = (JSON.parse(fieldsOf(packet).get("follow_ups") ?? "[]") as Array<{ ref: string }>).map((card) => card.ref);
@@ -180,7 +186,7 @@ export const satisfiedCheck: Script = (packet) => (contractOf(packet).startsWith
  */
 export function team(scripts: Partial<{ haiku: Script; glm: Script; qwen: Script }> = {}) {
   const haiku = vendor("Anthropic", "claude-haiku-5-5", scripts.haiku ?? ((packet) =>
-    contractOf(packet).startsWith("report.story") ? fittingStory(packet) : fittingAnswer()));
+    contractOf(packet).startsWith("report.story") ? fittingStory(packet) : contractOf(packet).startsWith("answer-update.") ? fittingUpdate() : fittingAnswer()));
   const glm = vendor("Z.AI", "zai-org/GLM-5.3-Flash", scripts.glm ?? satisfiedCheck);
   const qwen = scripts.qwen === undefined ? undefined : vendor("Alibaba", "Qwen/Qwen3.8-Flash", scripts.qwen);
   return { haiku, glm, qwen };
