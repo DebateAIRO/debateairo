@@ -76,6 +76,15 @@
   border-radius: 2px;
   background: transparent;
 }
+/* "Cookies we store" opens the preferences card, so it is a button drawn like the links beside it. */
+button.legalNavLink {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
 .legalNavLink:hover { background: var(--muted-bg); color: var(--ink); }
 .legalNavLink[aria-current="page"] {
   background: var(--shell);

@@ -9,6 +9,7 @@ import { CONSENT_KEY } from "../../apps/ui/lib/consent.js";
 import { CookieConsent } from "../../apps/ui/components/consent/CookieConsent.js";
 import { ConsentSettingsPanel } from "../../apps/ui/components/consent/ConsentSettingsPanel.js";
 import { SiteFooter } from "../../apps/ui/components/SiteFooter.js";
+import { LegalPageLayout } from "../../apps/ui/components/legal/LegalPageLayout.js";
 import { LegalCookiesBody } from "../../apps/ui/components/legal/LegalBodies.js";
 import { openSurfaceCount } from "../../apps/ui/components/consent/modalSemantics.js";
 import consentEnglish from "../../apps/ui/messages/en/consent.json" with { type: "json" };
@@ -17,8 +18,8 @@ import legalEnglish from "../../apps/ui/messages/en/legal.json" with { type: "js
 import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
 
 /**
- * SPEC-v2 R07: one card, four doors (both footer layouts count as the footer door, so five
- * openers), no promised choice. Every opener is mounted beside `<CookieConsent />` WITHOUT a
+ * SPEC-v2 R07: one card, four doors (the Legal pages' navigation took over from the two footer
+ * layouts, so four openers), no promised choice. Every opener is mounted beside `<CookieConsent />` WITHOUT a
  * consent catalogue provider, so the card's rows come through the English fallback of
  * `useConsentCatalog` (PLAN S19). The Help panel's shortcut is the fifth door of D-43 and is
  * out of this slice (row V-6); `sup-01-help.test.tsx` keeps it opening the same card.
@@ -139,24 +140,16 @@ const DOORS: Door[] = [
     opener: () => buttonIn(".consentBar", consent["consent.bar.whatWeStore"]!)
   },
   {
-    name: "the one-line footer control",
+    name: "the Legal pages' navigation",
     node: () => (
       <>
-        <SiteFooter variant="line" />
+        <LegalPageLayout current="cookies" chromeCatalog={chrome} legalCatalog={legal} eyebrow="E" title="T" meta="M">
+          <p>Body</p>
+        </LegalPageLayout>
         <CookieConsent />
       </>
     ),
-    opener: () => buttonIn("footer", chrome["chrome.footer.cookiePreferences"]!)
-  },
-  {
-    name: "the full footer control",
-    node: () => (
-      <>
-        <SiteFooter variant="full" />
-        <CookieConsent />
-      </>
-    ),
-    opener: () => buttonIn("footer", chrome["chrome.footer.cookiePreferences"]!)
+    opener: () => buttonIn("nav.legalNav", chrome["chrome.footer.cookiePreferences"]!)
   },
   {
     name: "Settings → Privacy",

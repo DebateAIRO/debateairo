@@ -33,7 +33,7 @@ const ALL_MARKS = { netopia: true, visa: true, mastercard: true };
 const LOGO = "https://mny.ro/np-black-0.svg?id=123456";
 /** The same logo in NETOPIA's version for a dark background. */
 const LOGO_ON_DARK = "https://mny.ro/np-white-0.svg?id=123456";
-const BILLING_LINKS = ["/pricing", "/terms#legal-section-12", "/cancel", "/withdraw"];
+const BILLING_LINKS = ["/pricing", "/terms#legal-section-12"];
 const line = (billing?: { billingOn: boolean } | null): Element =>
   markup(billing === undefined ? <SiteFooter variant="line" /> : <SiteFooter variant="line" billing={billing} />)
     .querySelector("footer.siteFooterLine")!;
@@ -50,17 +50,18 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     }
   });
 
-  it("with billing on: links pricing, delivery, cancel and withdraw, and keeps the company block and every legal link", () => {
+  it("with billing on: links pricing and delivery, never cancel or withdraw (Settings holds them), and keeps the company block and every legal link", () => {
     const root = full(on(false, false));
     expect(hrefs(root)).toEqual(expect.arrayContaining([...BILLING_LINKS, ...LEGAL_PAGES.map(({ href }) => href)]));
     expect(root.querySelector('a[href="/pricing"]')?.textContent).toBe("Pricing");
     expect(root.querySelector('a[href="/terms#legal-section-12"]')?.textContent).toBe("Delivery");
-    expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
-    expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
+    expect(root.querySelector('a[href="/cancel"]')).toBeNull();
+    expect(root.querySelector('a[href="/withdraw"]')).toBeNull();
     expect(root.textContent).toContain(COMPANY.legalName);
-    // Delivery, cancel and withdraw are consumer information: the LEGAL column, after the legal pages, in that order.
+    // Delivery is consumer information: the LEGAL column, after the legal pages; the cookie preferences are not there.
     const legal = [...root.querySelectorAll(".siteFooterLegalGrid a")].map((link) => link.getAttribute("href"));
-    expect(legal).toEqual([...LEGAL_PAGES.map(({ href }) => href), "/terms#legal-section-12", "/cancel", "/withdraw"]);
+    expect(legal).toEqual([...LEGAL_PAGES.map(({ href }) => href), "/terms#legal-section-12"]);
+    expect(root.querySelector(".siteFooterLegalGrid button")).toBeNull();
   });
 
   it("gives the withdrawal page one name: the footer link, the page title and the Terms' name for it", () => {
@@ -112,24 +113,18 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     }
   });
 
-  it("leaves the one-line footer to the seven legal links, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
-    for (const root of [line(), line(null), line({ billingOn: false })]) {
+  it("leaves the one-line footer to the seven legal links, the report link and ANPC's SAL badge (15b), billing on, off or unknown", () => {
+    for (const root of [line(), line(null), line({ billingOn: false }), line({ billingOn: true })]) {
       expect(pageHrefs(root)).toEqual([...LEGAL_PAGES.map(({ href }) => href), "https://reclamatiisal.anpc.ro/"]);
+      // The report link (a mail to the support address) closes the list of links.
       expect(reportHrefs(root)).toHaveLength(1);
+      expect(root.querySelector(".siteFooterLineLinks > li:last-child a")?.getAttribute("href")).toBe(reportHrefs(root)[0]);
+      // Cancel and withdraw live in Settings, the cookie preferences with the Legal pages; no mark or logo.
+      expect(root.querySelector('a[href="/cancel"]')).toBeNull();
+      expect(root.querySelector('a[href="/withdraw"]')).toBeNull();
+      expect(root.querySelector(".siteFooterLineLinks button")).toBeNull();
+      expect(root.querySelector('[role="group"]')).toBeNull();
     }
-  });
-
-  it("adds cancel and withdraw to the one-line footer while billing is on, after the legal links; never delivery, a mark or the logo", () => {
-    const root = line({ billingOn: true });
-    expect(pageHrefs(root)).toEqual([...LEGAL_PAGES.map(({ href }) => href), "/cancel", "/withdraw", "https://reclamatiisal.anpc.ro/"]);
-    // The report link (a mail to the support address) follows the page links.
-    expect(reportHrefs(root)).toHaveLength(1);
-    expect(hrefs(root).indexOf(reportHrefs(root)[0]!)).toBe(hrefs(root).indexOf("/withdraw") + 1);
-    expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
-    expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
-    // The cookie preferences button still closes the list.
-    expect(root.querySelector(".siteFooterLineLinks > li:last-child button")).not.toBeNull();
-    expect(root.querySelector('[role="group"]')).toBeNull();
   });
 
   it("takes billing's state from the one plans read, the marks from PAYMENT_MARKS_AVAILABLE and the logo from NETOPIA_LOGO_ID", async () => {

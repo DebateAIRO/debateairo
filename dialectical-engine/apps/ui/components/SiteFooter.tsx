@@ -1,7 +1,6 @@
 "use client";
 
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { CookiePreferencesButton } from "@/components/legal/CookiePreferencesButton";
 import type { LineFooterBilling, SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { netopiaLogoOnDark, type PaymentMarks } from "@/lib/billing/paymentMarks";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
@@ -21,20 +20,13 @@ const PRODUCT_LINKS = [
 ] as const;
 
 /**
- * Shown only while billing is on: the pricing, cancel and withdraw pages are "not found" otherwise, and the delivery
- * rules in Terms section 12 concern only a buyer. Pricing joins the PRODUCT column; delivery, cancel and withdraw are
- * consumer information, so they join the LEGAL column. The one-line footer shows cancel and withdraw too, so a buyer
- * finds both from every page; the delivery rules stay with the full footer.
+ * Shown only while billing is on: the pricing page is "not found" otherwise, and the delivery rules in Terms section 12
+ * concern only a buyer. Pricing joins the PRODUCT column; delivery is consumer information, so it joins the LEGAL
+ * column. Cancelling a plan and withdrawing from the contract are not footer links: a buyer does both in Settings,
+ * under Subscription (`SubscriptionControls`).
  */
 const BILLING_PRODUCT_LINKS = [{ href: "/pricing", labelKey: "chrome.footer.pricing" }] as const;
-const CANCEL_LINK = { href: "/cancel", labelKey: "chrome.footer.cancel" } as const;
-const WITHDRAW_LINK = { href: "/withdraw", labelKey: "chrome.footer.withdraw" } as const;
-const BILLING_LEGAL_LINKS = [
-  { href: "/terms#legal-section-12", labelKey: "chrome.footer.delivery" },
-  CANCEL_LINK,
-  WITHDRAW_LINK
-] as const;
-const LINE_BILLING_LINKS = [CANCEL_LINK, WITHDRAW_LINK] as const;
+const BILLING_LEGAL_LINKS = [{ href: "/terms#legal-section-12", labelKey: "chrome.footer.delivery" }] as const;
 
 /** A mail address as a link, or as plain text while it still waits for the owner (the brackets /legal shows too). */
 function FooterEmail({ address }: { address: string }) {
@@ -180,12 +172,15 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
  * - `full` — marketing and legal pages: company block, PRODUCT and LEGAL columns, the CONSUMER
  *   PROTECTION row (ANPC's SAL badge), then the copyright line with the made-in sentence and the
  *   language switcher. On a phone the columns stack (15c) in CSS.
- * - `line` — every other screen: copyright, the made-in sentence, the seven legal links, cookie preferences and the
- *   small SAL badge on one line, so the canvas keeps its room (15b).
+ * - `line` — every other screen: copyright, the made-in sentence, the seven legal links and the small SAL badge on one
+ *   line, so the canvas keeps its room (15b).
+ *
+ * Neither shape holds the cookie preferences: they open from the Legal pages' side navigation (`LegalPageLayout`) and
+ * from the cookie policy itself.
  *
  * While the site is in Beta both shapes hold a "Report a problem" link (it starts a mail to our support address), so a
- * person can report from the page the problem showed on: the `line` shape after its page links and before cookie
- * preferences, which still closes the list; the `full` shape at the end of the PRODUCT column.
+ * person can report from the page the problem showed on: the `line` shape after its page links, which it closes; the
+ * `full` shape at the end of the PRODUCT column.
  *
  * The root layout renders the `line` footer after every page; a page that renders the `full`
  * footer hides it through `.appShell:has(.siteFooterFull) > .siteFooterLine` in `app/legal.css`,
@@ -193,10 +188,10 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
  *
  * Paid plans extend the `full` shape through the optional `billing` facts a server page hands over
  * (`siteFooterBilling()`, `billingPageFooter()`, the landing's `landingPlans`): the DB-IP credit always, and while billing
- * is on the pricing, delivery, cancel and withdraw links and the payment marks (`PaymentMarksGroup`): NETOPIA's hosted
- * logo when its setting is set, otherwise the files the server's `PAYMENT_MARKS_AVAILABLE` setting names. The `line`
- * shape gets only whether billing is on (`lineFooterBilling()`, read by the root layout) and then adds the cancel and
- * withdraw links; it never shows a mark or the logo, since its one line has no room for them and it is on every page.
+ * is on the pricing and delivery links and the payment marks (`PaymentMarksGroup`): NETOPIA's hosted logo when its
+ * setting is set, otherwise the files the server's `PAYMENT_MARKS_AVAILABLE` setting names. The `line` shape shows
+ * nothing about paying: it never shows a mark or the logo, since its one line has no room for them and it is on every
+ * page.
  * Without the prop (local mode alike) nothing about paying shows in either shape.
  */
 export function SiteFooter(
@@ -205,7 +200,6 @@ export function SiteFooter(
   const { catalog } = useChromeI18n();
   const offered = useSupportOffered();
   const copyright = `© ${new Date().getFullYear()} ${COMPANY.legalName}`;
-  const cookiePreferences = t(catalog, "chrome.footer.cookiePreferences");
   const legalLinks = linkItems(LEGAL_PAGES, catalog);
 
   if (props.variant === "line") {
@@ -216,12 +210,8 @@ export function SiteFooter(
         <nav aria-label={t(catalog, "chrome.legalPages")}>
           <ul className="siteFooterLineLinks">
             {legalLinks}
-            {props.billing?.billingOn === true ? linkItems(LINE_BILLING_LINKS, catalog) : null}
             <li>
               <ReportProblemLink className="siteFooterLink" />
-            </li>
-            <li>
-              <CookiePreferencesButton className="siteFooterLink" label={cookiePreferences} />
             </li>
           </ul>
         </nav>
@@ -295,9 +285,6 @@ export function SiteFooter(
           <ul className="siteFooterLegalGrid">
             {legalLinks}
             {billingLegalLinks}
-            <li>
-              <CookiePreferencesButton className="siteFooterLink" label={cookiePreferences} />
-            </li>
           </ul>
         </nav>
       </div>

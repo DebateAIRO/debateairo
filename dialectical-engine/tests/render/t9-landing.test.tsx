@@ -175,13 +175,14 @@ describe("T9-C1 route split & chrome", () => {
     for (const href of ["/pricing", "/cancel", "/withdraw"]) expect(footer?.querySelector(`a[href="${href}"]`), href).toBeNull();
   });
 
-  it("with billing on, the landing's footer links pricing, cancel and withdraw", async () => {
+  it("with billing on, the landing's footer links pricing; cancel and withdraw stay in Settings", async () => {
     routeMocks.getBillingPlans.mockResolvedValueOnce({
       currency: "USD",
       plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
     });
     const footer = (await renderRoute(null)).querySelector("footer.siteFooterFull");
-    for (const href of ["/pricing", "/cancel", "/withdraw"]) expect(footer?.querySelector(`a[href="${href}"]`), href).not.toBeNull();
+    expect(footer?.querySelector('a[href="/pricing"]')).not.toBeNull();
+    for (const href of ["/cancel", "/withdraw"]) expect(footer?.querySelector(`a[href="${href}"]`), href).toBeNull();
   });
 
   it("says under the price line that payments are test-only exactly while the plans list names NETOPIA's sandbox", async () => {

@@ -35,6 +35,9 @@ const page = async (render: () => Promise<JSX.Element>): Promise<Document> =>
   new JSDOM(renderToStaticMarkup(await render())).window.document;
 const LEGAL_PAGE_RENDERS = [LegalNoticePage, () => TermsPage({}), TermsVersionsPage, () => PrivacyPage({}), HealthPage, CookiesPage, ProvidersPage];
 const BILLING_LINKS = ["/pricing", "/cancel", "/withdraw"];
+/** The full footer's share of them: cancel and withdraw are done in Settings, under Subscription, not from the footer. */
+const FOOTER_BILLING_LINKS = ["/pricing"];
+const NEVER_IN_FOOTER = ["/cancel", "/withdraw"];
 
 describe("P21 the pages the card processor requires, on the colleague's legal pages (R3-4)", () => {
   beforeEach(() => { mocks.locale = "en"; mocks.billingOn = true; });
@@ -46,7 +49,8 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
     mocks.billingOn = true;
     for (const render of [CancelPage, WithdrawPage]) {
       const footer = (await page(render)).querySelector("footer.siteFooterFull");
-      for (const href of BILLING_LINKS) expect(footer?.querySelector(`a[href="${href}"]`), href).not.toBeNull();
+      for (const href of FOOTER_BILLING_LINKS) expect(footer?.querySelector(`a[href="${href}"]`), href).not.toBeNull();
+      for (const href of NEVER_IN_FOOTER) expect(footer?.querySelector(`a[href="${href}"]`), href).toBeNull();
       expect(footer?.querySelector('a[href="https://db-ip.com"]')?.textContent).toBe("IP Geolocation by DB-IP");
     }
   });
@@ -57,9 +61,10 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
       for (const render of LEGAL_PAGE_RENDERS) {
         const footer = (await page(render)).querySelector("footer.siteFooterFull");
         expect(footer, render.name).not.toBeNull();
-        for (const href of BILLING_LINKS) {
+        for (const href of FOOTER_BILLING_LINKS) {
           expect(footer?.querySelector(`a[href="${href}"]`) !== null, `${render.name} ${href} billing ${String(billingOn)}`).toBe(billingOn);
         }
+        for (const href of NEVER_IN_FOOTER) expect(footer?.querySelector(`a[href="${href}"]`), `${render.name} ${href}`).toBeNull();
         expect(footer?.querySelector('a[href="https://db-ip.com"]')?.textContent, render.name).toBe("IP Geolocation by DB-IP");
       }
     }

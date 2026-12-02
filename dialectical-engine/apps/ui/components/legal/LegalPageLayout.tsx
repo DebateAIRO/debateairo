@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
+import { CookiePreferencesButton } from "@/components/legal/CookiePreferencesButton";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { LEGAL_PAGES, type LegalPageKey } from "@/lib/legal/pages";
@@ -51,6 +52,10 @@ export function LegalPageLayout({
                 </a>
               </li>
             ))}
+            {/* The cookie preferences live here, with the Legal pages, rather than in the site footer. */}
+            <li>
+              <CookiePreferencesButton className="legalNavLink" label={t(chromeCatalog, "chrome.footer.cookiePreferences")} />
+            </li>
           </ul>
         </nav>
         <article className="legalMain">

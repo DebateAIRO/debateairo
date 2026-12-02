@@ -745,24 +745,36 @@ describe("the US consumer health data page", () => {
 });
 
 describe("the footers (15a full, 15b one line)", () => {
-  it("the one-line footer carries the seven legal links, cookie preferences, the report link and ANPC's SAL badge", () => {
+  it("the one-line footer carries the seven legal links, the report link and ANPC's SAL badge, and no cookie preferences", () => {
+    const view = render(<SiteFooter variant="line" />);
+    const footer = view.querySelector("footer.siteFooterLine");
+    expect(footer).not.toBeNull();
+    const links = [...(footer?.querySelectorAll("a") ?? [])];
+    expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
+      .toEqual([...LEGAL_PAGES.map(({ href }) => href), "https://reclamatiisal.anpc.ro/"]);
+    // While the site is in Beta: one "Report a problem" link.
+    expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
+    // The cookie preferences open from the Legal pages' navigation, not from the footer.
+    expect(footer?.querySelector(".siteFooterLineLinks button")).toBeNull();
+    expect(footer?.textContent).not.toContain(chromeEnglish["chrome.footer.cookiePreferences"]);
+    expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
+    expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe("Company details and contact");
+  });
+
+  it("the Legal pages' navigation ends with the cookie preferences, which open the card", () => {
     const requests: Array<HTMLElement | null> = [];
     const unsubscribe = subscribeToPreferenceRequests((opener) => requests.push(opener));
     try {
-      const view = render(<SiteFooter variant="line" />);
-      const footer = view.querySelector("footer.siteFooterLine");
-      expect(footer).not.toBeNull();
-      const links = [...(footer?.querySelectorAll("a") ?? [])];
-      expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
-        .toEqual([...LEGAL_PAGES.map(({ href }) => href), "https://reclamatiisal.anpc.ro/"]);
-      // While the site is in Beta: one "Report a problem" link, before cookie preferences.
-      expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
-      const button = footer?.querySelector("button");
+      const view = render(
+        <LegalPageLayout current="cookies" chromeCatalog={chromeEnglish} legalCatalog={legalEnglish} eyebrow="E" title="T" meta="M">
+          <p>Body</p>
+        </LegalPageLayout>
+      );
+      const button = view.querySelector("nav.legalNav li:last-child button");
       expect(button?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
-      act(() => button?.click());
+      act(() => (button as HTMLElement | null)?.click());
       expect(requests).toEqual([button]);
-      expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
-      expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe("Company details and contact");
+      expect(view.querySelector("footer.siteFooterFull")?.textContent).not.toContain(chromeEnglish["chrome.footer.cookiePreferences"]);
     } finally {
       unsubscribe();
     }
