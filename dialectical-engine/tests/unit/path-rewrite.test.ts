@@ -62,19 +62,25 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
       dig_paths: [{ position_ref: DIG_NODES.no, line: "Winter ridership falls.", fate: "HELD_UP" },
         { position_ref: DIG_NODES.yes, line: "Winter crowds fill both piers.", fate: "FELL" }],
       // W4-8 (Q-D3): the point the sentence rests on, by its real id (P1 is the parent path's first point).
-      rests_on: [PARENT_POINTS.queues]
+      rests_on: [PARENT_POINTS.queues],
+      // What the dig gave back: nothing settled, nothing left open, but its fate moved, so code's word is NARROWED.
+      result: "NARROWED",
+      // P1 (the queues) cites a checked source: the result rests on sources.
+      basis: "SOURCES"
     });
     // The calls: Haiku writes, GLM checks, on the story lane at the rewrite's own call sites, under the engine seal.
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, request.role, request.lane])).toEqual([["PATH_REWRITE:WRITER:1", "SYNTHESIZER", "story"]]);
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.role, request.lane])).toEqual([["PATH_REWRITE:CHECKER:1", "EVALUATOR", "story"]]);
     for (const request of [...vendors.haiku.requests, ...vendors.glm.requests]) expect(request.contractHash).toBe(engineContractHash());
     expect(vendors.haiku.requests[0]!.bound.tokenCeiling).toBe(8192);
-    expect(readPromptFrame(vendors.haiku.requests[0]!.packet).contractId).toBe("path-rewrite.writer.v3");
-    expect(readPromptFrame(vendors.glm.requests[0]!.packet).contractId).toBe("path-rewrite.checker.v3");
-    // The checker reads the rewrite code kept, after the material.
+    // A dig's own rewrite asks the v4 pair: it says what the dig settled and left open.
+    expect(readPromptFrame(vendors.haiku.requests[0]!.packet).contractId).toBe("path-rewrite.writer.v4");
+    expect(readPromptFrame(vendors.glm.requests[0]!.packet).contractId).toBe("path-rewrite.checker.v4");
+    // The checker reads the rewrite code kept, after the material; the point dug is the dig's one pick.
     const checked = fieldsOf(vendors.glm.requests[0]!.packet);
-    expect(JSON.parse(checked.get("rewrite")!)).toMatchObject({ fate: "PARTLY_HELD" });
-    expect([...checked.keys()]).toEqual(["question", "place", "purpose", "path", "picks", "dig_paths", "rewrite", "reader"]);
+    expect(JSON.parse(checked.get("rewrite")!)).toMatchObject({ fate: "PARTLY_HELD", settled: "", still_open: null });
+    expect([...checked.keys()]).toEqual(["question", "place", "purpose", "path", "picks", "dug", "dig_paths", "rewrite", "reader"]);
+    expect(JSON.parse(checked.get("dug")!)).toEqual({ kind: "a point under a path", text: AI_PICK.text });
     // W4-3's hook: once the row is stored, for the dig's own paths.
     expect(hooked).toEqual([{ digRunId: DIG_A, parentRunId: dig().parentRunId, positionRef: dig().positionRef, level: 1,
       outcome: "READY", digPathRefs: [DIG_NODES.no, DIG_NODES.yes] }]);
@@ -474,7 +480,7 @@ describe("the rewrite's checker cannot be reached", () => {
     expect(vendors.qwen.requests).toEqual([]);
     // The same check: the same contract, seal and bound, and the same prompt once the per-call fence and canary are masked.
     const [planned, backup] = [vendors.glm.requests[0]!, vendors.deepseek.requests[0]!];
-    expect(readPromptFrame(backup.packet).contractId).toBe("path-rewrite.checker.v3");
+    expect(readPromptFrame(backup.packet).contractId).toBe("path-rewrite.checker.v4");
     expect([backup.contractHash, backup.bound]).toEqual([planned.contractHash, planned.bound]);
     expect(canonicalPromptFingerprint(backup.packet.messages)).toBe(canonicalPromptFingerprint(planned.packet.messages));
     // Its own attempts, recorded at its own key: the first checker's spent allowance is never its.

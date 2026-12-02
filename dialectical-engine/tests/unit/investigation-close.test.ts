@@ -59,10 +59,10 @@ describe("W5-1 Write my report: the closing", () => {
     // The four calls: Haiku writes, GLM checks, on the story lane at the report's own sites, under the engine seal, root run.
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, request.role, request.lane, contractOf(request.packet)])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER:1", "SYNTHESIZER", "story", "report.answer.follow-ups.v6"],
-      ["INVESTIGATION_REPORT:STORY:1", "SYNTHESIZER", "story", "report.story.v2"]]);
+      ["INVESTIGATION_REPORT:STORY:1", "SYNTHESIZER", "story", "report.story.v3"]]);
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.role, contractOf(request.packet)])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER_CHECK:1", "EVALUATOR", "report.answer-check.v5"],
-      ["INVESTIGATION_REPORT:STORY_CHECK:1", "EVALUATOR", "report.story-check.v2"]]);
+      ["INVESTIGATION_REPORT:STORY_CHECK:1", "EVALUATOR", "report.story-check.v3"]]);
     for (const request of [...vendors.haiku.requests, ...vendors.glm.requests]) {
       expect(request.runId).toBe(ROOT);
       expect(request.contractHash).toBe(engineContractHash());
@@ -102,20 +102,22 @@ describe("W5-1 Write my report: the closing", () => {
     // right after the v4 writers: the v1 and v2 slices moved four places from the end, the v3 and v4 slices three. Then the web's
     // web.plan-dig.v4 and web.read-all.v3, and the fourteen sources variants v2, after everything: every slice sixteen more; then reader 1's choice of pages, one more.
     // Then ask.clarify.v4 beside ask.clarify.v3 (the v1 and v2 slices one more), and the twenty-three V4 path steps and plain writers after
-    // everything (every slice twenty-three more); then the three grouped panel contracts, last (three more); then the dig brief, last (one more).
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-72, -67)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
+    // everything (every slice twenty-three more); then the three grouped panel contracts, last (three more); then the dig brief, last (one more);
+    // then what a dig gives back, last (nine more: the rewrite's v4 pair, the update's four writers and its check, the story v3 pair).
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-81, -76)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
       "report.story.v1", "report.story-check.v1"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-64, -61)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-54, -51)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-51, -49)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-49, -46)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-73, -70)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-63, -60)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-60, -58)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-58, -55)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-2)).toEqual(["report.story.v3", "report.story-check.v3"]);
   });
 
   it("F5: one fence and canary for the whole closing, so a step's second round opens with its first round's bytes", async () => {
     const store = memoryReports();
     let checks = 0;
     const vendors = team({ glm: (packet) => (contractOf(packet) === "report.answer-check.v5" && (checks += 1) === 1 ? OBJECTION
-      : contractOf(packet) === "report.story-check.v2" ? JSON.stringify({ satisfied: true, problem: null, part: null, misleading: false })
+      : contractOf(packet) === "report.story-check.v3" ? JSON.stringify({ satisfied: true, problem: null, part: null, misleading: false })
         : JSON.stringify({ satisfied: true, problem: null, part: null })) });
     await closeInvestigation(settingsOver({ store, vendors }), closingOf());
     const [first, second] = vendors.haiku.requests;
@@ -141,7 +143,7 @@ describe("W5-1 Write my report: the closing", () => {
       expect(body.messages[0]!.content.length).toBeLessThanOrEqual(4);
       return body.messages[0]!.content[0]!;
     });
-    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.follow-ups.v6", "report.story.v2"]);
+    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.follow-ups.v6", "report.story.v3"]);
     expect(firstBlocks[0]).toEqual(firstBlocks[1]);
     expect(firstBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
   });
@@ -149,7 +151,7 @@ describe("W5-1 Write my report: the closing", () => {
   it("every Haiku call reads under 100K tokens, also on a level-10 investigation fitted by the ladder", async () => {
     for (const dossier of [investigationInput(), investigationInput({ digs: deepChain(10) })]) {
       const store = memoryReports();
-      const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v2" ? STORY_OBJECTION : OBJECTION) });
+      const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v3" ? STORY_OBJECTION : OBJECTION) });
       await closeInvestigation(settingsOver({ store, vendors, dossier }), closingOf());
       for (const request of vendors.haiku.requests) expect(pathRewriteBodyFits(pathRewriteBodyBytes(request.packet))).toBe(true);
       expect(store.records[0]!.outcome).not.toBe("FAILED");
@@ -167,7 +169,7 @@ describe("W5-1 Write my report: the closing", () => {
     const worst = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     await closeInvestigation(settingsOver({ store: worst, logged, dossier: investigationInput({ digs: deepChain(10) }),
-      vendors: team({ glm: (packet) => (contractOf(packet) === "report.story-check.v2" ? STORY_OBJECTION : OBJECTION) }) }), closingOf());
+      vendors: team({ glm: (packet) => (contractOf(packet) === "report.story-check.v3" ? STORY_OBJECTION : OBJECTION) }) }), closingOf());
     expect(worst.charged).toBeLessThanOrEqual(PAID_RESERVE);
     expect(worst.charged).toBeGreaterThanOrEqual(100_000);
     expect(worst.records[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION" });
@@ -178,7 +180,7 @@ describe("W5-1 Write my report: the closing", () => {
 
   it("Free's slim report: one round of each, the slim story cap, and never more than its reserve", async () => {
     const store = memoryReports();
-    const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v2" ? STORY_OBJECTION : OBJECTION) });
+    const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v3" ? STORY_OBJECTION : OBJECTION) });
     await closeInvestigation(settingsOver({ store, vendors, free: true }), closingOf());
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, request.bound.tokenCeiling])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER:1", 16_384], ["INVESTIGATION_REPORT:STORY:1", 16_384]]);
@@ -409,7 +411,7 @@ describe("R22 the report lane: the closing", () => {
   });
 
   it("the payer's plan decides the rounds and the reserve, not the root's: a Free writer on a paid debate gets the slim report", async () => {
-    const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v2" ? STORY_OBJECTION : OBJECTION) });
+    const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v3" ? STORY_OBJECTION : OBJECTION) });
     const store = memoryReports();
     const settings = { ...settingsOver({ store, vendors, free: false }), payerOf: async () => ({ ownerRef: "99999999-9999-4999-8999-999999999999", free: true }) };
     await closeInvestigation(settings, closingOf());
@@ -463,9 +465,9 @@ describe("the report says how a stated goal fares and what the findings mean for
     expect(await closeInvestigation(withGoal(settingsOver({ store, vendors })), closingOf())).toBe("RECORDED");
     expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY" });
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([
-      ["INVESTIGATION_REPORT:ANSWER:1", "report.answer.follow-ups.v6"], ["INVESTIGATION_REPORT:STORY:1", "report.story.v2"]]);
+      ["INVESTIGATION_REPORT:ANSWER:1", "report.answer.follow-ups.v6"], ["INVESTIGATION_REPORT:STORY:1", "report.story.v3"]]);
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([
-      ["INVESTIGATION_REPORT:ANSWER_CHECK:1", "report.answer-check.v5"], ["INVESTIGATION_REPORT:STORY_CHECK:1", "report.story-check.v2"]]);
+      ["INVESTIGATION_REPORT:ANSWER_CHECK:1", "report.answer-check.v5"], ["INVESTIGATION_REPORT:STORY_CHECK:1", "report.story-check.v3"]]);
     expect(instructionOf(vendors.haiku.requests[0]!).startsWith(REPORT_ANSWER_FOLLOW_UPS_V6_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instructionOf(vendors.haiku.requests[0]!)).toContain(REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE);
     expect(instructionOf(vendors.haiku.requests[0]!)).toContain(REPORT_WRITER_FOLLOW_UPS_LINES);
@@ -482,8 +484,8 @@ describe("the report says how a stated goal fares and what the findings mean for
     const vendors = team();
     expect(await closeInvestigation(withGoal(settingsOver({ store, vendors })), closingOf(2, "2026-10-31T15:00:00.000Z"))).toBe("RECORDED");
     expect(store.records.map((record) => [record.reportVersion, record.outcome])).toEqual([[1, "READY"], [2, "READY"]]);
-    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v2"]);
-    expect(vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v2"]);
+    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v3"]);
+    expect(vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v3"]);
     const instruction = instructionOf(vendors.haiku.requests[0]!);
     expect(instruction.startsWith(REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT.instruction)).toBe(true);
     expect(instruction).toContain(REPORT_WRITER_LATER_VERSION_V2_LINE);

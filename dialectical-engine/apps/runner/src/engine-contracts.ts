@@ -8,8 +8,8 @@ import { MAP_ENGINE_CONTRACT_NAMES, PATH_GAP_SEALED_CONTRACTS, START_STEP_SEALED
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import { SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT } from "@debateai/serve";
 import {
-  INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
-  PATH_REWRITE_V3_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
+  PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
   REPORT_OVERALL_SEALED_CONTRACTS
 } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "./answer-checker-sources.js";
@@ -128,7 +128,12 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...PANEL_PATH_SEALED_CONTRACTS,
     // The dig brief: the small call the API makes before a dig starts, which writes what the dig will try to settle. Sealed with the
     // engine's, as the clarifying call is, so no release changes it unseen.
-    ...DIG_BRIEF_SEALED_CONTRACTS
+    ...DIG_BRIEF_SEALED_CONTRACTS,
+    // What a dig gives back: a dig's own rewrite v4 and its check (what it settled, the narrower point it left open), the main-answer
+    // update's own four writers (what moved in the answer, and the result of a dig that added a path) and its own check, and the report's
+    // story v3 and its check ("what would change it" from what is open now). The versions they replace stay sealed; a climb still asks the rewrite's v3.
+    ...PATH_REWRITE_V4_SEALED_CONTRACTS,
+    ...DIG_RESULT_REPORT_SEALED_CONTRACTS
   ]);
 }
 

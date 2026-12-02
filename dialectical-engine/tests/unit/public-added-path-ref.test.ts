@@ -60,13 +60,13 @@ describe("the contract's added path and older report", () => {
       expect(PublicContributionSchema.safeParse({ ...contribution, added_path: bad }).success, JSON.stringify(bad)).toBe(false);
     }
     // The counts still ride last.
-    expect(Object.keys(PublicContributionSchema.shape).slice(-2)).toEqual(["added_path", "calls"]);
+    expect(Object.keys(PublicContributionSchema.shape).slice(-6)).toEqual(["added_path", "calls", "result", "basis", "settled", "still_open"]);
   });
 
   it("a page may say its report is older than the debate, true only, before the vote count", () => {
     expect("report_older" in page).toBe(false);
     expect(PublicDebateSchema.parse({ ...page, report_older: true }).report_older).toBe(true);
     for (const bad of [false, "yes", 1, null]) expect(PublicDebateSchema.safeParse({ ...page, report_older: bad }).success, JSON.stringify(bad)).toBe(false);
-    expect(Object.keys(PublicDebateSchema.shape).slice(-2)).toEqual(["report_older", "vote_count"]);
+    expect(Object.keys(PublicDebateSchema.shape).slice(-4)).toEqual(["report_older", "vote_count", "dug_cards", "open_now"]);
   });
 });

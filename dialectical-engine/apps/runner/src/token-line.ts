@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND, ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, createAnthropicTokenCounter, type PromptContract, type PromptPacket, type TokenCounter } from "@debateai/providers";
 import {
-  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, REPORT_STORY_V2_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V6_PROMPT_CONTRACT, storyPathsBodyBytes,
+  REPORT_STORY_V3_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V6_PROMPT_CONTRACT, storyPathsBodyBytes,
   storyPathsMaterial, type ReportAnswerDraft, type ReportCallMaterial
 } from "@debateai/story";
 import {
   INVESTIGATION_REPORT_ASK_ROOM_BYTES, INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES, buildInvestigationDossier, type DossierBuilt, type DossierInput
 } from "./investigation-dossier.js";
 import {
-  PATH_REWRITE_ROUND_TWO_ROOM_BYTES, buildPathRewriteMaterial, pathRewriteBodyBytes, type PathRewriteMaterial, type PathRewriteMaterialInput
+  PATH_REWRITE_ROUND_TWO_ROOM_BYTES, buildPathRewriteMaterial, pathRewriteBodyBytes, pathRewriteWriterContractOf, type PathRewriteMaterial,
+  type PathRewriteMaterialInput
 } from "./path-rewrite-material.js";
 // V4 start step, Task 49: each path's answer-so-far material (path-outcomes.ts calls back into this file; functions only).
 import { PATH_OUTCOME_LADDER, pathOutcomeMaterial } from "./path-outcomes.js";
@@ -56,23 +57,25 @@ const PLACEHOLDER: ReportAnswerDraft = Object.freeze({ segments: [Object.freeze(
 
 /** Whether this material's largest call, with `room` bytes more to come, is over the line by the real count; a failed count: no. */
 async function reportOver(material: ReportCallMaterial, room: number, tokenCount: TokenCounter): Promise<boolean> {
-  const packet = countedPacket(REPORT_STORY_V2_PROMPT_CONTRACT, material.storyWriterOf(PLACEHOLDER));
+  const packet = countedPacket(REPORT_STORY_V3_PROMPT_CONTRACT, material.storyWriterOf(PLACEHOLDER));
   if (packet === null || !looksClose(pathRewriteBodyBytes(packet) + room)) return false;
   const real = await tokenCount({ packet, ...(material.sharedFieldCount === undefined ? {} : { sharedFirstFieldCount: material.sharedFieldCount }) });
   return real !== null && real + roomTokens(room) >= ANTHROPIC_TOKEN_COUNT.line;
 }
 
 /** The dossier, on the first ladder place whose largest call the real count also lets through. */
-export async function fitDossierToTokenLine(input: DossierInput, tokenCount: TokenCounter | undefined, log: Log): Promise<DossierBuilt> {
-  if (tokenCount === undefined) return buildInvestigationDossier(input);
-  const askedFits = async (material: ReportCallMaterial) => !(await reportOver(material, INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES, tokenCount));
-  let built = buildInvestigationDossier(input, { askedFits });
+export async function fitDossierToTokenLine(input: DossierInput, tokenCount: TokenCounter | undefined, log: Log,
+  /** Bytes the caller adds after the fit (a main-answer update's `this_dig`), kept as room. */
+  reserveBytes = 0): Promise<DossierBuilt> {
+  if (tokenCount === undefined) return buildInvestigationDossier(input, { reserveBytes });
+  const askedFits = async (material: ReportCallMaterial) => !(await reportOver(material, INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES + reserveBytes, tokenCount));
+  let built = buildInvestigationDossier(input, { askedFits, reserveBytes });
   // A place further down each time: a tree far over the line is not counted many times over.
   for (let tries = 0, jump = 1; tries < COUNT_TRIES && built.kind === "BUILT"; tries += 1, jump *= 2) {
-    const room = INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES + (built.material.deeper === undefined ? 0 : INVESTIGATION_REPORT_ASK_ROOM_BYTES);
+    const room = INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES + (built.material.deeper === undefined ? 0 : INVESTIGATION_REPORT_ASK_ROOM_BYTES) + reserveBytes;
     if (!(await reportOver(built.material, room, tokenCount))) return built;
     log("INVESTIGATION_REPORT_OVER_THE_TOKEN_LINE", { ladderAt: built.ladderAt });
-    built = buildInvestigationDossier(input, { askedFits, fromLadderAt: built.ladderAt + jump });
+    built = buildInvestigationDossier(input, { askedFits, reserveBytes, fromLadderAt: built.ladderAt + jump });
   }
   return built;
 }
@@ -82,7 +85,7 @@ export async function fitRewriteToTokenLine(input: PathRewriteMaterialInput, tok
   let built = buildPathRewriteMaterial(input);
   if (tokenCount === undefined) return built;
   while (built.kind === "BUILT") {
-    const packet = countedPacket(PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, built.material.writer);
+    const packet = countedPacket(pathRewriteWriterContractOf(input.version), built.material.writer);
     if (packet === null || !looksClose(pathRewriteBodyBytes(packet) + PATH_REWRITE_ROUND_TWO_ROOM_BYTES)) return built;
     const real = await tokenCount({ packet });
     if (real === null || real + roomTokens(PATH_REWRITE_ROUND_TWO_ROOM_BYTES) < ANTHROPIC_TOKEN_COUNT.line) return built;

@@ -34,7 +34,7 @@ import { closeInvestigation, type InvestigationCloseSettings } from "../../apps/
 import { advanceTree, type TreeUpdatePorts, type TreeUpdateSettings } from "../../apps/runner/src/path-climb.js";
 import {
   INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES, buildInvestigationDossier, digsInTreeOrder, dossierFieldsOf, dossierRefsOf, investigationReportGuard,
-  type Dossier, type DossierInput
+  withThisDig, type Dossier, type DossierInput
 } from "../../apps/runner/src/investigation-dossier.js";
 import { PATH_REWRITE_BODY_MAX_BYTES, pathRewriteBodyBytes, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import {
@@ -519,6 +519,8 @@ function fullPath(no: number): PathsDossierPath {
 const SEVEN: readonly PathsDossierPath[] = Object.freeze([1, 2, 3, 4, 5, 6, 7].map(fullPath));
 const BIG_ANSWER = JSON.stringify({ segments: [{ text: CJK.repeat(3000), rests_on: ["A1"] }, { text: CJK.repeat(3000), rests_on: ["A7"] }] });
 const BIG_OBJECTION = JSON.stringify({ satisfied: false, problem: CJK.repeat(2000), part: "segments" });
+/** The update writer's reply (answer-update v1): the big answer, with what moved, at its longest. */
+const BIG_UPDATE = JSON.stringify({ ...(JSON.parse(BIG_ANSWER) as object), moved: `${CJK.repeat(300)}。`, settled: "", still_open: null });
 
 /* Task 50c: the later answers over the same seven paths. */
 const SEVEN_INPUT: DossierInput = pathsDossierInput({ runId: RUN, question: CJK_QUESTION, paths: SEVEN, answerWords: 300 });
@@ -605,12 +607,13 @@ describe("seven full paths in \"中\"", () => {
   // every body sent, round 2's and any repair's included, stays at or under the line.
   it("Task 50c: the update after a dig, a later version with a stated goal, sends every body at or under 195,904 bytes", async () => {
     let checked = 0;
-    const { gateway, requests, sent } = team(() => BIG_ANSWER, () => { checked += 1; return checked === 1 ? BIG_OBJECTION : SATISFIED; });
+    const { gateway, requests, sent } = team(() => BIG_UPDATE, () => { checked += 1; return checked === 1 ? BIG_OBJECTION : SATISFIED; });
     const update = updateTreeOf(gateway, SEVEN_INPUT, true);
     expect(await advanceTree(update.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
+    // The update's own writer: the v6 later writer's words and what moved.
     expect(callsOf(requests).map(([key, , contractId]) => [key, contractId])).toEqual([
-      ["ANSWER_UPDATE:ANSWER:1", "report.answer.later.v6"], ["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"],
-      ["ANSWER_UPDATE:ANSWER:2", "report.answer.later.v6"], ["ANSWER_UPDATE:ANSWER_CHECK:2", "report.answer-check.v5"]]);
+      ["ANSWER_UPDATE:ANSWER:1", "answer-update.later.v1"], ["ANSWER_UPDATE:ANSWER_CHECK:1", "answer-update-check.v1"],
+      ["ANSWER_UPDATE:ANSWER:2", "answer-update.later.v1"], ["ANSWER_UPDATE:ANSWER_CHECK:2", "answer-update-check.v1"]]);
     expect(update.recorded.map((record) => [record.outcome, record.rounds])).toEqual([["READY", 2]]);
     const writer = new Map(frameOf(requests[0]!.packet).fields.map((entry) => [entry.name, entry.content] as const));
     expect(JSON.parse(writer.get("earlier_report")!)).toMatchObject({ version: 1 });
@@ -619,7 +622,8 @@ describe("seven full paths in \"中\"", () => {
     const largest = dossierOf({ ...SEVEN_INPUT, earlier: Object.freeze({ version: 1, segments: Object.freeze([CJK.repeat(3000), CJK.repeat(3000)]) }) });
     expect(largest.ladderStep).toBeGreaterThan(1);
     expect(largest.leftOut).toBeGreaterThan(0);
-    expect([...writer]).toEqual(largest.material.answerWriter.map((entry) => [entry.name, entry.content]));
+    // The update's writer reads `this_dig` too, before the length line: the dig added a path, whose card this fixture does not name.
+    expect([...writer]).toEqual(withThisDig(largest.material, { ref: null, addsPath: true, dug: null }).answerWriter.map((entry) => [entry.name, entry.content]));
     expect(sent.length).toBeGreaterThanOrEqual(4);
     for (const one of sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
   });
@@ -633,12 +637,12 @@ describe("seven full paths in \"中\"", () => {
         const contractId = frameOf(request.packet).contractId;
         const at = (checks.get(contractId) ?? 0) + 1;
         checks.set(contractId, at);
-        const story = contractId === "report.story-check.v2";
+        const story = contractId === "report.story-check.v3";
         return at % 2 === 1 ? (story ? BIG_STORY_OBJECTION : BIG_OBJECTION) : (story ? SATISFIED_STORY : SATISFIED);
       });
     for (const version of [1, 2]) expect(await closeInvestigation(reportSettingsOf(gateway, store, true), closingOf(version))).toBe("RECORDED");
     const step = (writer: string) => [writer, "report.answer-check.v5", writer, "report.answer-check.v5",
-      "report.story.v2", "report.story-check.v2", "report.story.v2", "report.story-check.v2"];
+      "report.story.v3", "report.story-check.v3", "report.story.v3", "report.story-check.v3"];
     expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual([...step("report.answer.v6"), ...step("report.answer.later.v6")]);
     expect(store.records.map((record) => [record.reportVersion, record.outcome, record.storyOutcome, record.answerRounds, record.storyRounds]))
       .toEqual([[1, "READY", "READY", 2, 2], [2, "READY", "READY", 2, 2]]);

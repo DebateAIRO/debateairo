@@ -40,6 +40,12 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "report.answer.later.follow-ups.v6": "REPORT_ANSWER", "report.answer-check.v5": "REPORT_ANSWER_CHECK",
   "report.story.v2": "REPORT_STORY", "report.story-check.v2": "REPORT_STORY_CHECK",
   "path-rewrite.writer.v3": "PATH_REWRITE_WRITER", "path-rewrite.checker.v3": "PATH_REWRITE_CHECKER",
+  // What a dig gives back: the rewrite's v4 form adds what was settled and left open, the update's writers add what moved (both
+  // answered by their kind's default, which reads the contract id); the story v3 and its check keep v2's forms.
+  "path-rewrite.writer.v4": "PATH_REWRITE_WRITER", "path-rewrite.checker.v4": "PATH_REWRITE_CHECKER",
+  "answer-update.v1": "REPORT_ANSWER", "answer-update.follow-ups.v1": "REPORT_ANSWER", "answer-update.later.v1": "REPORT_ANSWER",
+  "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "answer-update-check.v1": "REPORT_ANSWER_CHECK",
+  "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   "ask.clarify.v1": "ASK_CLARIFY",
   "question.start-check.v2": "QUESTION_CHECK",
@@ -141,6 +147,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
   const text = (name: string): string | undefined => frame.fields.find((field) => field.name === name)?.content;
   const list = <T>(name: string): T[] => JSON.parse(text(name) ?? "[]") as T[];
   const satisfied = { satisfied: true, problem: null, part: null };
+  // A kind's later versions may add to its form: the contract id says which version is asked.
+  const contractId = readPromptFrame(wirePacket(chat) as unknown as PromptPacket).contractId;
   switch (kind) {
     // No block planned: the story keeps its text, and code still builds the ranking where it always does.
     case "STORY_CHARTS": return JSON.stringify({ question_form: "best-way", charts: [], tables: [] });
@@ -153,13 +161,17 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       const digPaths = list<{ ref: string; points?: { ref: string }[] }>("dig_paths");
       const refs = [...(path.points ?? []), ...digPaths.flatMap((digPath) => digPath.points ?? [])].map((point) => point.ref);
       const personWords = list<{ marked: string }>("picks").some((pick) => pick.marked !== "AI_SUGGESTION");
+      // v4: nothing settled and nothing left open, as a dig that found nothing new says.
       return JSON.stringify({ line: prose.line, summary: prose.summary,
         what_changed: [{ text: prose.changed, rests_on: [refs[0] ?? "P1"] }], fate: "HELD_UP",
         view: personWords ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.view } : null,
-        dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: prose.line, fate: "HELD_UP" })) });
+        dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: prose.line, fate: "HELD_UP" })),
+        ...(contractId === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) });
     }
     case "PATH_REWRITE_CHECKER": return JSON.stringify(satisfied);
-    case "REPORT_ANSWER": return JSON.stringify({ segments: [{ text: prose.answer, rests_on: [] }] });
+    // A main-answer update's own writer (answer-update v1) also says what moved; nothing settled or left open.
+    case "REPORT_ANSWER": return JSON.stringify({ segments: [{ text: prose.answer, rests_on: [] }],
+      ...(contractId.startsWith("answer-update.") ? { moved: prose.changed, settled: "", still_open: null } : {}) });
     case "REPORT_ANSWER_CHECK": return JSON.stringify(satisfied);
     case "REPORT_STORY": return JSON.stringify({ short_answer: prose.answer, what_would_change: prose.change, how_it_went: [], still_open: [] });
     case "REPORT_STORY_CHECK": return JSON.stringify({ ...satisfied, misleading: false });

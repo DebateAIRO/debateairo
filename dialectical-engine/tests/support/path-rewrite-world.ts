@@ -89,9 +89,17 @@ export function fieldsOf(packet: PromptPacket): ReadonlyMap<string, string> {
 }
 export const isChecker = (packet: PromptPacket): boolean => packet.messages[0]!.content.includes("path-rewrite.checker.v");
 
-/** A writer reply that fits the material it was sent: every dig path once, P1 to rest on, a verdict when the picks need one. */
+/** The writer version a packet asks ("v3" for a climb's rewrite, "v4" for a dig's own). */
+export const rewriteVersionOf = (packet: PromptPacket): string => /path-rewrite\.writer\.(v\d+)/u.exec(packet.messages[0]!.content)?.[1] ?? "v3";
+
+/**
+ * A writer reply that fits the material it was sent: every dig path once, P1 to rest on, a verdict when the picks need one; for the
+ * v4 writer (a dig's own rewrite) nothing settled and nothing left open, unless `change` says otherwise, and never "set aside" for a
+ * path marked new.
+ */
 export function fittingRewrite(packet: PromptPacket, change: Readonly<Record<string, unknown>> = {}): string {
   const fields = fieldsOf(packet);
+  const v4 = rewriteVersionOf(packet) === "v4";
   const digPaths = JSON.parse(fields.get("dig_paths") ?? "[]") as Array<{ ref: string }>;
   const picks = JSON.parse(fields.get("picks") ?? "[]") as Array<{ marked: string }>;
   const own = picks.some((pick) => pick.marked !== "AI_SUGGESTION");
@@ -103,7 +111,8 @@ export function fittingRewrite(packet: PromptPacket, change: Readonly<Record<str
     view: own ? { outcome: "DID_NOT_HELP", scope: "PATH", reason: "The dig found winter ridership falls by half." } : null,
     dig_paths: digPaths.map((path, at) => ({ position_ref: path.ref, line: at === 0 ? "Winter ridership falls." : "Winter crowds fill both piers.",
       fate: at === 0 ? "HELD_UP" : "FELL" })),
-    ...change
+    ...(v4 ? { settled: "", still_open: null } : {}),
+    ...(v4 ? change : Object.fromEntries(Object.entries(change).filter(([key]) => key !== "settled" && key !== "still_open")))
   });
 }
 export const SATISFIED = JSON.stringify({ satisfied: true, problem: null, part: null });

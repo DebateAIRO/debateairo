@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INVESTIGATION_REPORT_LIMITS, type MakerLineage } from "@debateai/contract";
+import { DIG_RESULT_LIMITS, DigStillOpenSchema, INVESTIGATION_REPORT_LIMITS, type DigStillOpen, type MakerLineage } from "@debateai/contract";
 import {
   LENGTH_SENTENCE_ANSWER_CHECKER, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TypedDomainError, backupCheckerCallSiteKey, processTalkIssues,
   readWithBackupCheckerKey
@@ -34,6 +34,8 @@ import {
   type StoryFirstWrite
 } from "./backup.js";
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
+import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
+import { DIG_RESULT_FIRMNESS_SENTENCE } from "./path-rewrite.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -545,6 +547,131 @@ export const REPORT_PLAIN_SEALED_CONTRACTS: readonly PromptContract[] = Object.f
   REPORT_STORY_CHECK_V2_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- what the digs gave back: the update v1, the story v3 */
+
+/**
+ * THE MAIN-ANSWER UPDATE, VERSION 1 OF ITS OWN WRITER. An update is written because of one dig, and says what moved in the answer
+ * because of it: one sentence, `moved`, beside the answer. The v6 writers' form is sealed and their reply is strict, so the sentence
+ * cannot be a new optional member of their reply: the update asks writers of its own, each the v6 writer's own words (with and without
+ * the follow-up debates' line, first and later versions) and the lines below, with a form that adds `moved`. A dig that added a path
+ * from a card under the main question writes no rewrite of its own on a person's own debate, so this same call also says what that
+ * dig settled and the narrower point it left open (`settled`, `still_open`). Its check is its own (answer-update-check.v1): the v5
+ * check's words and one criterion on the three, with `this_dig` in its material, so the update makes the same number of calls as before.
+ * Code checks the three texts too, each best-effort: one that breaks a rule is left out, never a reason to fail the version. The
+ * report itself keeps the v6 writers and the v5 check. DRAFT WORDING, the owner's to approve.
+ */
+// DRAFT WORDING — for the owner's review.
+export const ANSWER_UPDATE_MOVED_LINES = "This answer is a new version, written because of one follow-up debate, which `this_dig` names. "
+  + "Besides the answer, write \"What moved\": one plain sentence saying what changed in the answer because of that follow-up debate, "
+  + "in terms of the question itself, or, when the answer did not change, that it did not and why. When `this_dig` is marked "
+  + "`adds_path`, that follow-up debate made a new path from a point under the main question (`dug` gives the kind of point and its "
+  + "words): also write \"What this dig settled\", at most two plain sentences on what it settled, empty when it settled nothing. "
+  + DIG_RESULT_FIRMNESS_SENTENCE + " And write \"Still open\", the one narrower point it leaves open and what evidence or argument "
+  + "would settle it, or none. That point must be narrower than the dug point, and never that point said again in other words.";
+
+/** The update's answer form: the report's answer form with "What moved" and, for a dig that added a path, its result. */
+export const ANSWER_UPDATE_FORM = [
+  STRICT,
+  "{",
+  "  \"segments\": [{ \"text\": non-empty string, \"rests_on\": [a ref given in the material, ...] }, ...],",
+  "  \"moved\": non-empty string,",
+  "  \"settled\": string,",
+  "  \"still_open\": { \"text\": non-empty string, \"would_settle\": non-empty string } | null",
+  "}",
+  `segments has 1 to ${String(INVESTIGATION_REPORT_LIMITS.answerSegmentsMax)} entries: the first is the answer itself; a `
+    + "second, when the points the answer relies on rest on reasoning alone, says in one or two sentences what evidence "
+    + "would decide the question. Each text is ordinary sentences, never a heading or a label. rests_on names the refs "
+    + "(of paths, points, follow-up debates and sources) whose facts the segment states, copied exactly. moved is \"What moved\", "
+    + "one plain sentence. When this_dig is marked adds_path, settled is \"What this dig settled\", at most "
+    + `${String(DIG_RESULT_LIMITS.settledSentencesMax)} sentences or "" when it settled nothing, and still_open is "Still open": text is `
+    + "the narrower point left open and would_settle what would settle it, or null when nothing narrower is left open; otherwise "
+    + "settled is \"\" and still_open is null. When a later "
+    + "block carries revision_problems right after your own earlier answer, correct what those problems name, keep the "
+    + "rest, and return the whole corrected answer in this form.",
+  "Instead of an answer, and only before you have written one, you may ask for deeper paths: return only "
+    + "{ \"ask_for\": [a ref given in deeper_paths, ...] }, with 1 to "
+    + `${String(REPORT_ASK_MAX_PATHS)} refs, copied exactly. You may ask once. When the material already holds asked_paths, return the answer.`
+].join("\n");
+
+export const ANSWER_UPDATE_V1_CONTRACT_ID = "answer-update.v1" as const;
+export const ANSWER_UPDATE_FOLLOW_UPS_V1_CONTRACT_ID = "answer-update.follow-ups.v1" as const;
+export const ANSWER_UPDATE_LATER_V1_CONTRACT_ID = "answer-update.later.v1" as const;
+export const ANSWER_UPDATE_LATER_FOLLOW_UPS_V1_CONTRACT_ID = "answer-update.later.follow-ups.v1" as const;
+const answerUpdateInstruction = (followUps: boolean, later: boolean): string =>
+  [reportWriterV6Instruction(followUps, later), ANSWER_UPDATE_MOVED_LINES].join("\n\n");
+export const ANSWER_UPDATE_V1_PROMPT_CONTRACT = contract(ANSWER_UPDATE_V1_CONTRACT_ID, answerUpdateInstruction(false, false), ANSWER_UPDATE_FORM);
+export const ANSWER_UPDATE_FOLLOW_UPS_V1_PROMPT_CONTRACT = contract(ANSWER_UPDATE_FOLLOW_UPS_V1_CONTRACT_ID, answerUpdateInstruction(true, false),
+  ANSWER_UPDATE_FORM);
+export const ANSWER_UPDATE_LATER_V1_PROMPT_CONTRACT = contract(ANSWER_UPDATE_LATER_V1_CONTRACT_ID, answerUpdateInstruction(false, true),
+  ANSWER_UPDATE_FORM);
+export const ANSWER_UPDATE_LATER_FOLLOW_UPS_V1_PROMPT_CONTRACT = contract(ANSWER_UPDATE_LATER_FOLLOW_UPS_V1_CONTRACT_ID,
+  answerUpdateInstruction(true, true), ANSWER_UPDATE_FORM);
+
+/** The writer a main-answer update asks: whether the material holds follow-up debates, and whether an earlier answer is in it. */
+export function answerUpdateV1Contract(input: Readonly<{ followUps: boolean; later: boolean }>): PromptContract {
+  if (input.later) return input.followUps ? ANSWER_UPDATE_LATER_FOLLOW_UPS_V1_PROMPT_CONTRACT : ANSWER_UPDATE_LATER_V1_PROMPT_CONTRACT;
+  return input.followUps ? ANSWER_UPDATE_FOLLOW_UPS_V1_PROMPT_CONTRACT : ANSWER_UPDATE_V1_PROMPT_CONTRACT;
+}
+
+/**
+ * THE REPORT'S STORY, VERSION 3, AND ITS CHECK. The dossier marks the cards a follow-up debate dug and what each dig settled and left
+ * open, and gives `open_now`, what is open now; the story writes "what would change it" from that, never from a card as first written
+ * once a dig has dug it. Every other word is v2's, and the story's form is v2's, so a stored story reads the same. DRAFT WORDING.
+ */
+// DRAFT WORDING — for the owner's review.
+export const REPORT_STORY_V3_DIGS_PARAGRAPH = "Some follow-up debates dug a point the first debate left under the main question: such a "
+  + "follow-up debate carries `dug_card`, and when the point it dug is what would change the answer, the first debate's answer names "
+  + "it in `would_change_dug_by`. A follow-up debate may also carry what it settled (`settled`), the narrower point it left open "
+  + "(`still_open`), and whether that rests on sources looked up or on reasoning alone (`basis`): say a result that rests on reasoning "
+  + "alone as what the reasoning shows, not as an established fact. Write \"what would change it\" from `open_now`, what is open now, and never from a point a follow-up debate has "
+  + "already dug, as that point was first written. In \"how the investigation went\", say for each follow-up debate that mattered "
+  + "what it settled and what it left open; \"what is still open\" holds what is open now.";
+// DRAFT WORDING — for the owner's review: v2's check with one more criterion before the one on the person's own view.
+export const REPORT_STORY_CHECKER_V3_CRITERION = "- its \"what would change it\" speaks of what is open now, and never of a point a "
+  + "follow-up debate already dug, as that point was first written;\n";
+const REPORT_STORY_CHECKER_V2_VIEW_CRITERION = "- it presents the person's own view as theirs, never as a finding, and never says how it was weighed;";
+
+function storyV3Instruction(v2: string): string {
+  const paragraphs = v2.split("\n\n");
+  if (paragraphs.length < 3) throw new TypedDomainError("REPORT_STORY_V2_WORDS_MOVED", "the v2 story no longer holds the paragraphs version 3 adds to");
+  return [...paragraphs.slice(0, 2), REPORT_STORY_V3_DIGS_PARAGRAPH, ...paragraphs.slice(2)].join("\n\n");
+}
+function storyCheckV3Instruction(v2: string): string {
+  if (!v2.includes(REPORT_STORY_CHECKER_V2_VIEW_CRITERION)) {
+    throw new TypedDomainError("REPORT_STORY_V2_WORDS_MOVED", "the v2 story check no longer holds the criterion version 3 goes before");
+  }
+  return v2.replace(REPORT_STORY_CHECKER_V2_VIEW_CRITERION, `${REPORT_STORY_CHECKER_V3_CRITERION}${REPORT_STORY_CHECKER_V2_VIEW_CRITERION}`);
+}
+export const REPORT_STORY_WRITER_V3_INSTRUCTION = storyV3Instruction(REPORT_STORY_WRITER_V2_INSTRUCTION);
+export const REPORT_STORY_CHECKER_V3_INSTRUCTION = storyCheckV3Instruction(REPORT_STORY_CHECKER_V2_INSTRUCTION);
+export const REPORT_STORY_V3_CONTRACT_ID = "report.story.v3" as const;
+export const REPORT_STORY_CHECK_V3_CONTRACT_ID = "report.story-check.v3" as const;
+export const REPORT_STORY_V3_PROMPT_CONTRACT = contract(REPORT_STORY_V3_CONTRACT_ID, REPORT_STORY_WRITER_V3_INSTRUCTION, REPORT_STORY_FORM);
+export const REPORT_STORY_CHECK_V3_PROMPT_CONTRACT = contract(REPORT_STORY_CHECK_V3_CONTRACT_ID, REPORT_STORY_CHECKER_V3_INSTRUCTION,
+  REPORT_STORY_CHECK_FORM);
+
+/**
+ * THE UPDATE'S OWN CHECK: the v5 check's words and one criterion on what the update adds, with the parts it may name. Used for main-answer
+ * updates only, in place of v5, so an update makes the same number of calls as before. DRAFT WORDING.
+ */
+// DRAFT WORDING — for the owner's review.
+export const ANSWER_UPDATE_CHECK_CRITERION = "\"What moved\" says what changed in the answer because of the follow-up debate `this_dig` "
+  + "names, and nothing else. When `this_dig` is marked `adds_path`: \"What this dig settled\" states only what that follow-up debate's "
+  + "points support and calls nothing settled that it left disputed, and \"Still open\" is narrower than the dug point and does not say "
+  + "it again.";
+export const ANSWER_UPDATE_PARTS = Object.freeze(["segments", "moved", "settled", "still_open"] as const);
+export const ANSWER_UPDATE_CHECK_FORM = checkerForm(ANSWER_UPDATE_PARTS, false);
+export const ANSWER_UPDATE_CHECK_V1_CONTRACT_ID = "answer-update-check.v1" as const;
+export const ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT = contract(ANSWER_UPDATE_CHECK_V1_CONTRACT_ID,
+  [REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT.instruction, ANSWER_UPDATE_CHECK_CRITERION].join("\n\n"), ANSWER_UPDATE_CHECK_FORM);
+
+/** The seven, in the order engineSealedContracts() appends them: the update's four writers and its check, then the story v3 and its check. */
+export const DIG_RESULT_REPORT_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  ANSWER_UPDATE_V1_PROMPT_CONTRACT, ANSWER_UPDATE_FOLLOW_UPS_V1_PROMPT_CONTRACT, ANSWER_UPDATE_LATER_V1_PROMPT_CONTRACT,
+  ANSWER_UPDATE_LATER_FOLLOW_UPS_V1_PROMPT_CONTRACT, ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT, REPORT_STORY_V3_PROMPT_CONTRACT,
+  REPORT_STORY_CHECK_V3_PROMPT_CONTRACT
+]);
+
 /* ----------------------------------------------------------------- the call sites */
 
 export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK";
@@ -657,7 +784,19 @@ export const ReportStoryCheckReplySchema = checkerReply(["short_answer", "what_w
  * not refused; absent, no phrase is let through for that reason. `ordinaryRefWords`: words shaped like a ref that the material's own
  * texts use (the "G7" of a question about the G7), which a story may say; absent, none.
  */
-export type ReportIndex = Readonly<{ refs: ReadonlySet<string>; cardRefs: readonly string[]; questionLine?: string; ordinaryRefWords?: ReadonlySet<string> }>;
+export type ReportIndex = Readonly<{ refs: ReadonlySet<string>; cardRefs: readonly string[]; questionLine?: string; ordinaryRefWords?: ReadonlySet<string>;
+  /**
+   * A main-answer update: whether the dig it is written for added a path from a card under the main question (only then does the reply's
+   * "settled" and "still open" count), and that card's words, which neither may say again. Absent: no update.
+   */
+  update?: Readonly<{ addsPath: boolean; dugText: string | null }>;
+  /** The debate's language (ISO 639-1), for counting sentences by its own rules; absent: the host's. */
+  languageCode?: string;
+  /**
+   * The words of the cards under the main question a follow-up debate took: the story's "what would change it" may not be a near-copy of
+   * one of them (`reportStoryIssues`). Absent: none.
+   */
+  dugCards?: readonly string[] }>;
 
 export const REPORT_REPLY_ISSUES = Object.freeze({
   unknownRef: "INVESTIGATION_REPORT_REF_NOT_IN_THE_MATERIAL",
@@ -671,7 +810,9 @@ export const REPORT_REPLY_ISSUES = Object.freeze({
   /** The story's short answer repeats a sentence of the answer word for word. */
   shortAnswerRepeats: "SHORT_ANSWER_REPEATS_THE_ANSWER",
   /** A text of the story the person reads names a ref of the dossier ("G1", "A2", "P5", "W3", "G1.D2"). */
-  refInProse: "INVESTIGATION_REPORT_REF_IN_PROSE"
+  refInProse: "INVESTIGATION_REPORT_REF_IN_PROSE",
+  /** The story's "what would change it" is a near-copy of a card a follow-up debate already dug. */
+  wouldChangeIsDug: "REPORT_STORY_WOULD_CHANGE_IS_A_DUG_CARD"
 } as const);
 
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
@@ -748,6 +889,10 @@ export function reportStoryIssues(reply: ReportStoryDraft, index: ReportIndex, s
   if (served !== undefined && shortAnswerRepeatsTheAnswer(reply.short_answer, served)) {
     return Object.freeze([issueAt(REPORT_REPLY_ISSUES.shortAnswerRepeats, ["short_answer"])]);
   }
+  // A card a follow-up debate took is no longer what would change the answer: the story writes from what is open now.
+  if ((index.dugCards ?? []).some((card) => restatesTheDugPoint(reply.what_would_change, card))) {
+    return Object.freeze([issueAt(REPORT_REPLY_ISSUES.wouldChangeIsDug, ["what_would_change"])]);
+  }
   return processTalkIssues(reply, REPORT_STORY_PROSE, index.questionLine);
 }
 export const REPORT_CHECKER_PROSE = Object.freeze(["problem"] as const);
@@ -769,6 +914,77 @@ function decide<T>(content: string, reply: ModelReplyFacts | undefined, schema: 
   const issues = contentIssues.length === 0 ? inQuestionLanguage?.(parsed.data) ?? [] : contentIssues;
   if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null };
   return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data };
+}
+
+/** What an update's writer adds to the answer: what moved, and for a dig that added a path what it settled and left open. */
+export type AnswerUpdateParts = Readonly<{ moved: string; settled: string; still_open: DigStillOpen | null }>;
+/** An update's answer as read: the answer and its parts (a reply for a dig that added no path keeps "" and null for the two). */
+export type AnswerUpdateDraft = ReportAnswerDraft & AnswerUpdateParts;
+
+/**
+ * An update writer's reply as read: an answer with its parts, or an ask, as the v6 writer's. The three parts are best-effort: read loosely
+ * (absent, empty or ill-formed reads as given) and kept by code only when they pass their checks (`answerUpdateDraftOf`).
+ */
+export const AnswerUpdateWriterReplySchema = z.object({
+  segments: ReportAnswerReplySchema.shape.segments.optional(),
+  ask_for: z.array(z.string()).max(200).optional(),
+  moved: z.string().optional(),
+  settled: z.string().optional(),
+  still_open: z.object({ text: z.string(), would_settle: z.string() }).strict().nullable().optional()
+}).strict().refine((reply) => reply.segments !== undefined || reply.ask_for !== undefined, { message: "an answer or an ask" });
+export type AnswerUpdateWriterReply = z.infer<typeof AnswerUpdateWriterReplySchema>;
+
+/** The update's own texts a reader meets, after the answer's. */
+export const ANSWER_UPDATE_PROSE = Object.freeze(["segments.*.text", "moved", "settled", "still_open.text", "still_open.would_settle"] as const);
+
+/** The answer's checks on an update (refs, then process talk): its three parts never refuse it. */
+export function answerUpdateIssues(reply: AnswerUpdateDraft, index: ReportIndex): readonly Issue[] {
+  return reportAnswerIssues({ segments: reply.segments }, index);
+}
+
+/**
+ * The parts code keeps, each on its own (a part that fails is left out: "" or null, never a reason to ask again or fail the version):
+ * "What moved" when it is one sentence (in the debate's language) within its size and names no ref; for a dig that added a path,
+ * "settled" when at most two sentences, within its size, naming no ref and no near-copy of the dug card, and "still open" when both texts
+ * are within their sizes, name no ref, and its point is no near-copy of the dug card; for any other dig, none of those two. A part that
+ * talks about how the answer was made is left out too, and so are all three when they alone break the language (`inQuestionLanguage`).
+ */
+export function answerUpdateDraftOf(reply: Readonly<{ segments: ReportAnswerDraft["segments"]; moved?: string | undefined; settled?: string | undefined;
+  still_open?: Readonly<{ text: string; would_settle: string }> | null | undefined }>, index: ReportIndex, inQuestionLanguage?: ReportLanguageCheck): AnswerUpdateDraft {
+  const names = new Set([...index.refs, ...index.cardRefs]);
+  const named = (prose: string) => (prose.match(REPORT_REF_WORD) ?? []).some((word) => names.has(word) && !index.ordinaryRefWords?.has(word));
+  const talks = (prose: string) => processTalkIssues({ text: prose }, ["text"], index.questionLine).length > 0;
+  const fine = (prose: string, max: number, sentences: number) => prose !== "" && Array.from(prose).length <= max
+    && sentencesOf(prose, index.languageCode).length <= sentences && !named(prose) && !talks(prose);
+  const movedText = (reply.moved ?? "").trim();
+  const moved = fine(movedText, DIG_RESULT_LIMITS.movedMaxChars, 1) ? movedText : "";
+  const adds = index.update?.addsPath === true;
+  const dug = adds ? index.update?.dugText ?? "" : "";
+  const settledText = adds ? (reply.settled ?? "").trim() : "";
+  const settled = fine(settledText, DIG_RESULT_LIMITS.settledMaxChars, DIG_RESULT_LIMITS.settledSentencesMax)
+    && !(dug !== "" && restatesTheDugPoint(settledText, dug)) ? settledText : "";
+  const open = !adds || reply.still_open === undefined || reply.still_open === null ? null
+    : DigStillOpenSchema.safeParse({ text: reply.still_open.text.trim(), would_settle: reply.still_open.would_settle.trim() });
+  const stillOpen = open === null || !open.success || named(open.data.text) || named(open.data.would_settle) || talks(open.data.text)
+    || talks(open.data.would_settle) || (dug !== "" && restatesTheDugPoint(open.data.text, dug)) ? null : open.data;
+  const kept = Object.freeze({ segments: reply.segments, moved, settled, still_open: stillOpen });
+  return inQuestionLanguage !== undefined && inQuestionLanguage(kept).length > 0 ? Object.freeze({ segments: reply.segments, moved: "", settled: "", still_open: null }) : kept;
+}
+
+function answerUpdateWriterIssues(reply: AnswerUpdateWriterReply, index: ReportIndex, askable: ReadonlySet<string> | null): readonly Issue[] {
+  if (reply.segments !== undefined) return answerUpdateIssues({ segments: reply.segments, moved: "", settled: "", still_open: null }, index);
+  return reportWriterIssues({ ask_for: reply.ask_for ?? [] }, index, askable);
+}
+
+/**
+ * The parts a checker's last objection names on a version kept with its reservation: they were passed by no checker, so they are left out
+ * (the answer stands as it was checked).
+ */
+export function servedAnswerUpdate(body: AnswerUpdateDraft, reservation: string | null): AnswerUpdateDraft {
+  let part: unknown = null;
+  try { part = reservation === null ? null : (JSON.parse(reservation) as { part?: unknown }).part; } catch { part = null; }
+  return part === "moved" ? Object.freeze({ ...body, moved: "" }) : part === "settled" ? Object.freeze({ ...body, settled: "" })
+    : part === "still_open" ? Object.freeze({ ...body, still_open: null }) : body;
 }
 
 /** A v3 writer's reply as read: an answer (an ask beside it is ignored), or an ask (the names on the list, at most 10, in its order). */
@@ -812,6 +1028,11 @@ const ANSWER_RULES: StepRules<ReportAnswerDraft> = Object.freeze({
   draft: ReportAnswerReplySchema, issues: reportAnswerIssues, checker: ReportAnswerCheckReplySchema as unknown as z.ZodType<CheckerVerdict>,
   misleadingOf: (verdict) => !verdict.satisfied
 });
+export const AnswerUpdateCheckReplySchema = checkerReply(ANSWER_UPDATE_PARTS as unknown as readonly [string, ...string[]], false);
+/** An update's rules: the answer's, read by its own check, whose objection may name what moved or the dig's result. */
+const ANSWER_UPDATE_RULES: StepRules<ReportAnswerDraft> = Object.freeze({
+  ...ANSWER_RULES, checker: AnswerUpdateCheckReplySchema as unknown as z.ZodType<CheckerVerdict>
+});
 const STORY_RULES: StepRules<ReportStoryDraft> = Object.freeze({
   draft: ReportStoryReplySchema, issues: reportStoryIssues, checker: ReportStoryCheckReplySchema as unknown as z.ZodType<CheckerVerdict>,
   misleadingOf: (verdict) => !verdict.satisfied && verdict.misleading === true
@@ -820,6 +1041,11 @@ const STORY_RULES: StepRules<ReportStoryDraft> = Object.freeze({
 export function classifyReportAnswerContent(content: string, index: ReportIndex, reply?: ModelReplyFacts,
   inQuestionLanguage?: ReportLanguageCheck): ContentClassification {
   return decide(content, reply, ReportAnswerReplySchema, (value) => reportAnswerIssues(value, index), inQuestionLanguage).classification;
+}
+/** How a main-answer update writer's reply classifies (an answer with what moved, or an ask); `askable` null: it may not ask. */
+export function classifyAnswerUpdateContent(content: string, index: ReportIndex, askable: ReadonlySet<string> | null = null, reply?: ModelReplyFacts,
+  inQuestionLanguage?: ReportLanguageCheck): ContentClassification {
+  return decide(content, reply, AnswerUpdateWriterReplySchema, (value) => answerUpdateWriterIssues(value, index, askable), inQuestionLanguage).classification;
 }
 export function classifyReportStoryContent(content: string, index: ReportIndex, reply?: ModelReplyFacts,
   inQuestionLanguage?: ReportLanguageCheck): ContentClassification {
@@ -928,6 +1154,8 @@ type StepCall<D> = Readonly<{
   asking?: StepAsking;
   writerBound: Readonly<{ maxAttempts: number; tokenCeiling: number; deadlineMs: number }>;
   writerLanguageCheck: ReportLanguageCheck | undefined;
+  /** An update's: the language check its best-effort parts must pass to be kept (`answerUpdateDraftOf`). */
+  partsLanguageCheck?: ReportLanguageCheck | undefined;
 }>;
 
 /** The writer's one ask, as one step's calls see it: what it may name now, and what asking does. */
@@ -935,6 +1163,8 @@ type StepAsking = Readonly<{
   askable: () => ReadonlySet<string> | null;
   /** Grows the material with the asked paths; the next call reads it. */
   ask: (names: readonly string[], artifactRef: string) => Promise<void>;
+  /** A main-answer update's writer: its reply carries what moved and the dig's result beside the answer. Absent: the v6 writer's reply. */
+  update?: true;
 }>;
 
 /** What one checked step needs of a call: everything but the plan's story bound and the story's own material. */
@@ -997,6 +1227,19 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     if (step.asking === undefined) {
       const decided = decide(content, reply, step.rules.draft, (value) => step.rules.issues(value, step.index()), language);
       return { draft: decided.value, ask: null, issue: decided.classification };
+    }
+    if (step.asking.update === true) {
+      // The language is checked on the answer alone (its parts are best-effort: `answerUpdateDraftOf` drops them when they break it).
+      const answerOnly = language === undefined ? undefined : (value: unknown) => language({ segments: (value as { segments?: unknown }).segments });
+      const decided = decide(content, reply, AnswerUpdateWriterReplySchema, (value) => answerUpdateWriterIssues(value, step.index(), askable), answerOnly);
+      const value = decided.value;
+      if (value === null) return { draft: null, ask: null, issue: decided.classification };
+      if (value.segments !== undefined) {
+        const draft = answerUpdateDraftOf({ segments: value.segments, moved: value.moved, settled: value.settled, still_open: value.still_open }, step.index(),
+          step.partsLanguageCheck);
+        return { draft: draft as unknown as D, ask: null, issue: decided.classification };
+      }
+      return { draft: null, ask: reportAskSalvaged(value.ask_for ?? [], askable ?? new Set()), issue: decided.classification };
     }
     const decided = decide(content, reply, ReportWriterReplySchema, (value) => reportWriterIssues(value, step.index(), askable), language);
     const value = decided.value;
@@ -1077,8 +1320,12 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs) }) });
 }
 
-/** What the overall answer needs: a report call without the story's parts. */
-export type OverallAnswerCall = Omit<ReportRunCall, "free" | "storyLanguageCheck">;
+/**
+ * What the overall answer needs: a report call without the story's parts. `update`: a main-answer update's own writer (answer-update
+ * v1), which says what moved and, for a dig that added a path (`material.index.update`), what it settled and left open. Absent: the
+ * report's v6 writer.
+ */
+export type OverallAnswerCall = Omit<ReportRunCall, "free" | "storyLanguageCheck"> & Readonly<{ update?: true }>;
 
 /**
  * THE OVERALL ANSWER, the one checked step the final report and every automatic main-answer update share (decisions 3, 4 and 26):
@@ -1096,15 +1343,20 @@ export async function writeOverallAnswer(call: OverallAnswerCall): Promise<Overa
     writerSite: "ANSWER", checkerSite: "ANSWER_CHECK",
     // The v6 writers and the v5 check, goal or not: their goal and purpose lines speak only when the question says so. The line on
     // the follow-up debates is sent only when the material holds them.
-    writerContract: reportAnswerV6Contract({ followUps: call.material.index.cardRefs.length > 0, later: call.later }),
-    checkerContract: REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, rules: ANSWER_RULES,
+    writerContract: call.update === true ? answerUpdateV1Contract({ followUps: call.material.index.cardRefs.length > 0, later: call.later })
+      : reportAnswerV6Contract({ followUps: call.material.index.cardRefs.length > 0, later: call.later }),
+    // An update's own check reads what moved and the dig's result too, and may name those parts.
+    checkerContract: call.update === true ? ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT : REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT,
+    rules: call.update === true ? ANSWER_UPDATE_RULES : ANSWER_RULES,
+    ...(call.update === true ? { partsLanguageCheck: call.answerLanguageCheck } : {}),
     writerMaterial: () => material.answerWriter, checkerMaterialOf: (candidate) => material.answerCheckerOf(candidate), index: () => material.index,
     asking: {
       askable: () => material.deeper?.names ?? null,
       ask: async (names, artifactRef) => {
         material = await material.deeper!.askFor(names);
         askArtifactRef = artifactRef;
-      }
+      },
+      ...(call.update === true ? { update: true as const } : {})
     },
     writerBound: INVESTIGATION_REPORT_POLICY.answerBound, writerLanguageCheck: call.answerLanguageCheck
   });
@@ -1128,7 +1380,8 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
   const material = answer.material;
   const story = await writeStep<ReportStoryDraft>(call, {
     writerSite: "STORY", checkerSite: "STORY_CHECK",
-    writerContract: REPORT_STORY_V2_PROMPT_CONTRACT, checkerContract: REPORT_STORY_CHECK_V2_PROMPT_CONTRACT,
+    // Story v3: "what would change it" from what is open now, the cards the digs took and what each settled and left open in the dossier.
+    writerContract: REPORT_STORY_V3_PROMPT_CONTRACT, checkerContract: REPORT_STORY_CHECK_V3_PROMPT_CONTRACT,
     // The short answer is checked against the answer this story follows.
     rules: Object.freeze({ ...STORY_RULES, issues: (draft: ReportStoryDraft, index: ReportIndex) => reportStoryIssues(draft, index, served) }),
     writerMaterial: () => material.storyWriterOf(served), checkerMaterialOf: (candidate) => material.storyCheckerOf(served, candidate), index: () => material.index,

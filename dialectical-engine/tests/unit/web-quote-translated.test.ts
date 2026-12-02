@@ -5,6 +5,7 @@
 // version that says so, the review and the graders a second version that counts a faithful translation as the extract saying
 // it, and the reply language check refuses a quoted foreign sentence (re-asked). No new call. Made-up material only.
 import { describe, expect, it } from "vitest";
+import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS } from "@debateai/story";
 import {
   JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_SOURCES_VERSION_IN_USE, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, Judge, PANEL_SOURCES_PROMPT_CONTRACT,
   PANEL_SOURCES_V2_PROMPT_CONTRACT, WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_TRANSLATED_QUOTE_CHECK_SENTENCE,
@@ -44,9 +45,11 @@ describe("the wording (drafts, sealed after everything before them)", () => {
     });
     expect(reviewSourcesPromptContract(0, 2)).toEqual(two[12]);
     expect(PANEL_SOURCES_V2_PROMPT_CONTRACT).toEqual(two[13]);
-    // Reader 1's choice of pages, then the twenty-three V4 path steps and plain writers, the three grouped panel contracts and the dig brief
-    // follow them.
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-42, -28)).toEqual(two.map((contract) => contract.contractId));
+    // Reader 1's choice of pages, then the twenty-three V4 path steps and plain writers, the three grouped panel contracts, the dig brief and
+    // the nine of what a dig gives back follow them.
+    const after = 1 + 23 + 3 + 1 + PATH_REWRITE_V4_SEALED_CONTRACTS.length + DIG_RESULT_REPORT_SEALED_CONTRACTS.length;
+    expect(after).toBe(37);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-after - 14, -after)).toEqual(two.map((contract) => contract.contractId));
     for (const contract of one) expect(ENGINE_SEALED_CONTRACT_IDS).toContain(contract.contractId);
   });
 });

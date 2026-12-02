@@ -6,7 +6,7 @@ import {
 import {
   PublicContributionCheckReplySchema, classifyStructuredArtifact, framedPublicContributionCheck, parseStructuredArtifact, type PublicContributionCheckReply
 } from "@debateai/judgement";
-import { isPublicAddedPathRef } from "@debateai/contract";
+import { DigResultFields, isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
   buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type ContentClassification, type ModelReplyFacts, type ProviderCallRequest, type ProviderCallResult,
@@ -166,14 +166,20 @@ async function ownRowOf(settings: PublicTreeRunnerSettings, contribution: Public
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
-function checkTextOf(content: unknown): Readonly<{ line: string; summary: string; whatChanged: readonly string[]; digPaths: readonly Readonly<{ line: string; points: readonly string[] }>[] }> | null {
+function checkTextOf(content: unknown): Readonly<{ line: string; summary: string; whatChanged: readonly string[]; digPaths: readonly Readonly<{ line: string; points: readonly string[] }>[];
+  settled?: string; stillOpen?: Readonly<{ text: string; would_settle: string }> }> | null {
   if (!isRecord(content) || !isRecord(content.text) || typeof content.text.line !== "string" || typeof content.text.summary !== "string" || !Array.isArray(content.what_changed)) return null;
   const pointsOf = (ref: unknown): readonly string[] => {
     const found = Array.isArray(content.public_points) ? content.public_points.find((entry: unknown) => isRecord(entry) && entry.position_ref === ref) as unknown : undefined;
     return isRecord(found) && Array.isArray(found.points) ? found.points.flatMap((point: unknown) => isRecord(point) && typeof point.text === "string" ? [point.text] : []) : [];
   };
   const digPaths = Array.isArray(content.dig_paths) ? content.dig_paths.flatMap((path: unknown) => isRecord(path) && typeof path.line === "string" ? [{ line: path.line, points: pointsOf(path.position_ref) }] : []) : [];
-  return Object.freeze({ line: content.text.line, summary: content.text.summary, whatChanged: content.what_changed.filter((sentence: unknown): sentence is string => typeof sentence === "string"), digPaths });
+  // What the dig gave back, read as the page reads it (apps/api/src/public-tree.ts `pathCopyOf`): every text that would go public is checked.
+  const settled = DigResultFields.settled.safeParse(content.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(content.still_open);
+  return Object.freeze({ line: content.text.line, summary: content.text.summary, whatChanged: content.what_changed.filter((sentence: unknown): sentence is string => typeof sentence === "string"), digPaths,
+    ...(settled.success && settled.data !== undefined ? { settled: settled.data } : {}),
+    ...(stillOpen.success && stillOpen.data !== undefined ? { stillOpen: stillOpen.data } : {}) });
 }
 
 /** Its rewrite and its check, from wherever it stands. Throws only when the store itself fails: the sweep's. */
@@ -215,7 +221,8 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   const asked = ownQuestionWordsOf(dig.digQuestion);
   const personWrote = [...dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text), ...(asked === null ? [] : [asked])];
   const outcome = await runCheck(settings, dig, digRunId, { question: dig.question.line, pathBefore: before?.line ?? "", personWrote,
-    line: text.line, summary: text.summary, whatChanged: text.whatChanged, digPaths: text.digPaths }, lease);
+    line: text.line, summary: text.summary, whatChanged: text.whatChanged, digPaths: text.digPaths,
+    ...(text.settled === undefined ? {} : { settled: text.settled }), ...(text.stillOpen === undefined ? {} : { stillOpen: text.stillOpen }) }, lease);
   const checkRef = contributionCheckIdOf(digRunId);
   if (outcome.kind === "UNAVAILABLE") {
     // No AI could check it: ours. Kept unsettled for a later try, until its give-up since the rewrite was written; the rewrite itself is never written again.

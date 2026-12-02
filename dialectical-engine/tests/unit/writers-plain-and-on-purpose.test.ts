@@ -224,7 +224,7 @@ describe("A and D: a slip is sent back to the same writer inside the round, on t
     expect(await closeInvestigation(settingsOver({ store, vendors, free: true }), closingOf())).toBe("RECORDED");
     // One round each (Free's), no second story round: the slips were taken back inside the round, by the call's own follow-up.
     expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", answerRounds: 1, storyRounds: 1 });
-    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.follow-ups.v6", "report.story.v2"]);
+    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.follow-ups.v6", "report.story.v3"]);
     const content = store.contents.get(store.records[0]!.reportId) as InvestigationReportContent;
     expect(content.answer.segments.join(" ")).not.toContain("earlier report");
     expect(InvestigationReportStorySchema.parse(content.story).short_answer).toBe("Yes, for rush hour.");
