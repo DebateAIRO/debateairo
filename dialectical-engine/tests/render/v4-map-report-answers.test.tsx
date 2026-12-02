@@ -143,9 +143,6 @@ describe("the owner's third round (5 Nov): a report started on an earlier day, o
   });
 });
 
-/** The wider of the two ways to write a report, by its words' length: the label the held place and every button are sized by. */
-const WIDEST_WRITE = [CATALOG["v4.public.report.write"]!, CATALOG["v4.reportButton.writeNewer"]!].sort((a, b) => b.length - a.length)[0];
-
 describe("question 2 A: the report button's place before the first report check answers", () => {
   it("is held at the width of \"Write a report\" (the label most first reads give), with no words in the page", async () => {
     reads.load = () => new Promise(() => undefined);
@@ -155,7 +152,7 @@ describe("question 2 A: the report button's place before the first report check 
     expect(hold.getAttribute("aria-hidden")).toBe("true");
     // The label sits in an attribute the CSS draws, invisibly, so the place is as wide as the button that comes (same
     // classes, same font) and nothing is read out or found as text.
-    expect(hold.dataset.holdLabel).toBe(WIDEST_WRITE);
+    expect(hold.dataset.holdLabel).toBe(CATALOG["v4.public.report.write"]);
     expect(hold.classList.contains("m4Btn")).toBe(true);
     // The redesign's rules (12-map.css): the design's button classes, the label drawn from the attribute, invisibly.
     expect(hold.classList.contains("btn")).toBe(true);
@@ -172,10 +169,14 @@ describe("question 2 A: the report button's place before the first report check 
     reads.load = () => new Promise(() => undefined);
     await mount(<Probe input={{}} />);
     const hold = header().querySelector<HTMLElement>("[data-report-hold]")!;
-    // The place draws the wider way to write ("Write a newer one" in English) and "Read the report" in one cell, invisibly: as wide as the
-    // widest of the three, so no state moves the bar.
-    expect(hold.dataset.holdLabel).toBe(WIDEST_WRITE);
+    // The place draws "Write a report", "Read the report" and "Write a newer one" in one cell, invisibly: as wide as the widest of the
+    // three, so no state moves the bar.
+    expect(hold.dataset.holdLabel).toBe(CATALOG["v4.public.report.write"]);
     expect(hold.dataset.holdOther).toBe(CATALOG["v4.reportButton.read"]);
+    // The third words, "Write a newer one", in the same cell: an empty mark whose drawn label is invisible (no text in the page).
+    expect(hold.querySelector<HTMLElement>(".mp-reportSize")!.dataset.size).toBe(CATALOG["v4.reportButton.writeNewer"]);
+    expect(css).toMatch(/\.mp-reportSize\{grid-area:1\/1;visibility:hidden\}/u);
+    expect(css).toMatch(/\.mp-reportSize::before\{content:attr\(data-size\)\}/u);
     expect(css).toMatch(/\.mp-reportHold::after\{[^}]*content:attr\(data-hold-other\)[^}]*\}/u);
     expect(css).toMatch(/\.mp-reportHold::before\{[^}]*grid-area:1\/1[^}]*\}/u);
     expect(css).toMatch(/\.mp-reportHold::after\{[^}]*grid-area:1\/1[^}]*\}/u);
@@ -191,7 +192,8 @@ describe("question 2 A: the report button's place before the first report check 
     const link = header().querySelector<HTMLElement>(".m4DebReportLink")!;
     expect(flat(link)).toBe(CATALOG["v4.rail.seeReport"]);
     const label = link.querySelector<HTMLElement>(".m4DebReportLabel")!;
-    expect(label.dataset.sizeWrite).toBe(WIDEST_WRITE);
+    expect(label.dataset.sizeWrite).toBe(CATALOG["v4.public.report.write"]);
+    expect(label.querySelector<HTMLElement>(".mp-reportSize")!.dataset.size).toBe(CATALOG["v4.reportButton.writeNewer"]);
     expect(label.dataset.sizeSee).toBe(CATALOG["v4.reportButton.read"]);
     expect(label.classList.contains("mp-reportLabel")).toBe(true);
     expect(css).toMatch(/\.mp-reportLabel\{[^}]*display:inline-grid[^}]*\}/u);

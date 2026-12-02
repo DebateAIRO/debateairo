@@ -770,12 +770,12 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
       other_pages: path.other_pages.filter((other) => other.researched?.state !== "READING") })) } };
     reports.load = async () => investigation(runId, "OPEN", [finished(1)], 2);
     await mountMap(1600, runId);
-    // The top bar keeps only its button; the sentence and the way to the older report sit under the question, where they can wrap.
+    // The head keeps only its button; the sentence and the way to the older report sit under the head, where they can wrap.
     expect(flat(topButton())).toBe(CATALOG["v4.reportButton.writeNewer"]);
-    expect(header().querySelector("[data-report-older]")).toBeNull();
-    expect(flat(header())).not.toContain(CATALOG["v4.reportButton.older"]);
-    const older = page().querySelector<HTMLElement>(".mp-head [data-report-older]")!;
-    expect(older.closest(".v4StandInHeader")).toBeNull();
+    expect(page().querySelector(".mp-head [data-report-older]")).toBeNull();
+    expect(flat(page().querySelector(".mp-head"))).not.toContain(CATALOG["v4.reportButton.older"]);
+    const older = page().querySelector<HTMLElement>("[data-report-older]")!;
+    expect(older.previousElementSibling?.classList.contains("mp-head")).toBe(true);
     expect(older.textContent).toContain(CATALOG["v4.reportButton.older"]);
     const read = older.querySelector<HTMLAnchorElement>("a[data-report-read]")!;
     expect(flat(read)).toBe(CATALOG["v4.reportButton.readOlder"]);

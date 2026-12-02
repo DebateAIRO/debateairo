@@ -2144,12 +2144,12 @@ function V4Debate({
               ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{firstCardQuestion(view)}</p>
               // map-f9: on a phone, away from the question's own screen, the pinned bar says the share instead (said once).
               : <V4TopLine question={ownWords(view.question)} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
-            {/* The report older than the debate: its sentence and "Read the older report" under the question (they wrap here, on a
-                phone too); the top bar keeps only its one button. */}
-            {runPhase || served === null ? null : report.olderLine}
           </div>
           <div className="mp-headEnd">{headerExtras}</div>
         </header>
+        {/* The report older than the debate: its sentence and "Read the older report" under the head, where they wrap (on a phone
+            too) and move nothing in it when they come; the head keeps only the report's one button. */}
+        {runPhase || served === null ? null : report.olderLine}
         {/* map-f7 / map-d3 B: on the phone, where you are stays pinned under the header, with the live minimap. */}
         {/* The question's own screen is the design's phone page (its steps and its line above); every other place says where
             it is in this bar. */}

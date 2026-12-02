@@ -123,8 +123,9 @@ export type MapReport = Readonly<{
   /** The top bar's report button (with dig-f29's mark when `good`); nothing while the strip is open there. */
   headerItem: (good: boolean) => ReactNode;
   /**
-   * The report is older than the debate: "The report is older than this debate." with "Read the older report", drawn under the question
-   * (where it can wrap, on a phone too), while the top bar keeps only its button ("Write a newer one"). Null in every other state.
+   * The report is older than the debate: "The report is older than this debate." with "Read the older report", drawn under the page's
+   * head (where it can wrap, on a phone too, and moves nothing in the head), while the head keeps only its button ("Write a newer one").
+   * Null in every other state.
    */
   olderLine: ReactNode;
   /**
@@ -280,11 +281,10 @@ export function useMapReport(input: MapReportInput): MapReport {
     focusInPlace(barJobRef.current);
   }, [bottomShows, barJobRef]);
 
-  // The place held before the first check, and every state's button, are as wide as the wider of the two ways to write ("Write a report",
-  // "Write a newer one") and "Read the report", so the top bar never moves when the state comes or changes.
+  // The place held before the first check, and every state's button, draw all three of the button's words in one cell, invisibly ("Write a
+  // report", "Read the report", "Write a newer one"), so they are as wide as the widest and the top bar never moves when the state comes.
   const writeWords = t(catalog, "v4.public.report.write");
-  const newerWords = t(catalog, "v4.reportButton.writeNewer");
-  const writeSize = newerWords.length > writeWords.length ? newerWords : writeWords;
+  const newerSize = <span className="mp-reportSize" aria-hidden="true" data-size={t(catalog, "v4.reportButton.writeNewer")} />;
   const writingNow = stage.kind === "WAITING_DIGS" || stage.kind === "WRITING";
   const olderLine: ReactNode = older && !writingNow && stage.kind !== "FAILED" ? (
     <p className="sm t2 row g8 m4DebReportOlder" data-report-older="">
@@ -303,13 +303,14 @@ export function useMapReport(input: MapReportInput): MapReport {
     if (stage.kind === "UNKNOWN" && !firstCheckAnswered) {
       return (
         <span className={`btn out mp-reportHold m4Btn m4DebReportHold${atBottom}`} aria-hidden="true" data-report-hold=""
-          data-hold-label={writeSize} data-hold-other={t(catalog, "v4.reportButton.read")} />
+          data-hold-label={writeWords} data-hold-other={t(catalog, "v4.reportButton.read")}>{newerSize}</span>
       );
     }
     // The button's words, with the two labels it can show drawn invisibly behind them (app/design/screens/12-map.css .mp-reportLabel).
     const sized = (words: string): ReactNode => (
-      <span className="mp-reportLabel m4DebReportLabel" data-size-write={writeSize} data-size-see={t(catalog, "v4.reportButton.read")}>
+      <span className="mp-reportLabel m4DebReportLabel" data-size-write={writeWords} data-size-see={t(catalog, "v4.reportButton.read")}>
         <span>{words}</span>
+        {newerSize}
       </span>
     );
     const mark = good ? <span className="m4DebReportMark" aria-hidden="true" /> : null;
