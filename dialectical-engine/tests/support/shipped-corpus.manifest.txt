@@ -830,6 +830,7 @@ apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
 apps/ui/components/v4/V4PublicMark.tsx
 apps/ui/components/v4/V4PublicPage.tsx
+apps/ui/components/v4/V4PublicPanel.tsx
 apps/ui/components/v4/V4PublicReportPage.tsx
 apps/ui/components/v4/V4PublicSession.tsx
 apps/ui/components/v4/V4PublicSource.tsx

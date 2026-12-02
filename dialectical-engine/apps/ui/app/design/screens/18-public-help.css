@@ -245,6 +245,9 @@
 .pd-dig > .pd-digCard{max-width:none}
 /* the map's own parts and the site's dig note, read on this page (they bring their own looks) */
 .pd-mapRoot,.pd-notes{min-height:0;background:none}
+/* the public map's panel: a dig's own paths named as ways to them read as text, from the start of the line */
+.pd-mapRoot [data-public-dig-path-link]{text-align:start}
+.pd-mapSec{scroll-margin-top:16px}
 /* a report written before this page's look, and its earlier versions */
 .pd-reports > .fold{border-color:var(--line-strong)}
 .pd-kv dd > p + p{margin-top:6px}

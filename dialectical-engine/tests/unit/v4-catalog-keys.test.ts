@@ -312,10 +312,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.reportStrip.share",
   "v4.reportStrip.digsWait",
   "v4.report.checkedWordsIntroFree",
-  // The owner's screen review of 3 Nov, public-d1 / public-f4 / public-f9 (wave 2): the lines the record does not word. The way back from the public
-  // page's read-only map, the phone menu that holds "Report a problem", and the ready line for a report someone else started (the page knows of it
-  // only from the server). "For", "Against", "Explore the map" and "Check again" are the record's own words.
-  "v4.public.mapBack",
+  // The owner's screen review of 3 Nov, public-d1 / public-f4 / public-f9 (wave 2): the lines the record does not word. The phone menu that holds
+  // "Report a problem", and the ready line for a report someone else started (the page knows of it only from the server). "For", "Against" and
+  // "Check again" are the record's own words.
   "v4.public.menu",
   "v4.public.report.ready",
   // Question 46 A (owner, 8 Nov): the report press on a public debate that holds nothing yet (after the start step's 56h, the only case
@@ -326,12 +325,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // page, Kept with you…, Confirmed…, Or write your own, Someone dug near here on…, Public, See its page, Copy link, This will be public.) are pinned in
   // tests/unit/public-lane.test.ts.
   "v4.public.dig.chipsLabel",
-  // The wave-2 review fixes (4 Nov 2026), drafted where the record has no words: the visible reason under a public dig box's
-  // Start while nothing is picked (journey-f14), a public dig sent after its page was closed that met a screen nobody saw,
-  // and one whose start could not be confirmed (the map's own lines name the map), and the running dig's empty findings
-  // list (the drawn line comes from a path card of the wait, not from dig-d1).
-  "v4.public.dig.pickFirst",
-  "v4.public.dig.writeFirst",
+  // The wave-2 review fixes (4 Nov 2026), drafted where the record has no words: a public dig sent after its page was closed that
+  // met a screen nobody saw, and one whose start could not be confirmed (the map's own lines name the map), and the running dig's
+  // empty findings list (the drawn line comes from a path card of the wait, not from dig-d1).
   "v4.public.dig.notStartedAway",
   "v4.public.dig.unconfirmed",
   "v4.digLive.foundNone",

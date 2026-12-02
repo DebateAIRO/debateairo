@@ -1,4 +1,4 @@
-import { cutQuoteAtWordEdge, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
+import { cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { restarMap } from "./mapModel.js";
@@ -66,11 +66,47 @@ function rootOpenOf(debate: PublicDebate, turn: string | null): V4OpenQuestion[]
   return open;
 }
 
+/**
+ * What a dig found under a path, drawn under that path on the public map: one of the dig's own paths. `id` is its name on the map (the
+ * selection `sub:<id>`), `parentId` the map path it hangs under, `view` its page view (its line, its points, its sources, the digs on it),
+ * `digRef` the dig it came from (the reference a later dig under it names).
+ */
+export type PublicSub = Readonly<{ id: string; parentId: string; view: PublicPathView; digRef: string | null }>;
+
 export type PublicMap = Readonly<{
   map: V4Map;
   /** Each map path's page view (its newest text, who added to it, its digs), by the map path's id. */
   views: ReadonlyMap<string, PublicPathView>;
+  /** What the digs found under each map path, by the map path's id, in the order the digs were made. */
+  subs: ReadonlyMap<string, readonly PublicSub[]>;
+  /** The same, by each one's own id. */
+  subById: ReadonlyMap<string, PublicSub>;
 }>;
+
+/** A dig path's name on the map: its dig and its own reference (no colon, so it reads as one part of a selection). */
+export function publicSubId(digRef: string | null, ref: string): string {
+  return `${digRef ?? "page"}~${ref}`;
+}
+
+/** The dig paths under each path, top level only: a dig on one of them shows in its own panel, under it. */
+function subsOf(views: ReadonlyMap<string, PublicPathView>): Readonly<{ subs: Map<string, PublicSub[]>; subById: Map<string, PublicSub> }> {
+  const subs = new Map<string, PublicSub[]>();
+  const subById = new Map<string, PublicSub>();
+  for (const [parentId, view] of views) {
+    const list: PublicSub[] = [];
+    for (const dig of view.digs) {
+      for (const own of dig.paths) {
+        const id = publicSubId(dig.ref, own.ref);
+        if (subById.has(id)) continue;
+        const sub: PublicSub = { id, parentId, view: own, digRef: dig.ref };
+        subById.set(id, sub);
+        list.push(sub);
+      }
+    }
+    if (list.length > 0) subs.set(parentId, list);
+  }
+  return { subs, subById };
+}
 
 /**
  * The public debate as a V4Map. Paths are the short story's, at their newest text; their ids are the story positions
@@ -115,7 +151,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       positionRef: storyPath.position_ref,
       // r2-20 A: a path's one word is its position's, or on a path debate its path's own (Task 63, no published tree needed); a path that fell
       // (also after a contribution) did not hold.
-      trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust
+      trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust,
+      // Task 63: a path debate's path is named by its title, the person's own never marked as AI text.
+      ...(view?.title === null || view?.title === undefined ? {} : { title: { text: view.title, theirs: view.ownWords.includes(view.title) } })
     };
   });
   const allPoints = [...byId.values()];
@@ -128,10 +166,14 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   }
   // The paths digs added from cards under the main question, after the story's (publicPathViews lists them last): no published points, so no bar;
   // only a path that fell has a word of its own ("Didn't hold"), as on any rewritten path.
+  // Each says which card it was dug from, when and by whom, and the page's summary of it, as the owner's map of a public debate draws it.
   for (const view of pageViews.slice(story?.paths.length ?? 0)) {
     views.set(view.ref, view);
+    const place = publicAddedPathPlaceOf(view.ref);
+    const adding = view.additions.find((addition) => addition.from !== undefined);
     paths.push({ id: view.ref, fate: view.fate, line: view.line, points: [], counts: emptyCounts(), unchecked: 0, open: [], positionRef: view.ref,
-      trust: view.fate === "FELL" ? "DIDNT_HOLD" : null });
+      trust: view.fate === "FELL" ? "DIDNT_HOLD" : null,
+      ...(place === null || adding === undefined ? {} : { added: { place, on: adding.on, by: adding.contributor, summary: view.summary ?? "" } }) });
   }
   // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).
   const served = publicTrustCounts(debate);
@@ -139,7 +181,11 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   const turn = turningPointOf(debate);
   // The own map's DATA-6: a still-argued point no path cites still counts as open, under the question itself.
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
-  const root = [...rootOpenOf(debate, turn), ...stillArguedUnder(allPoints, null).filter((question) => !covered.has(question.id))];
+  // A card under the main question that a dig already added a path from is gone from the map: the path it added stands in its place, as on
+  // the owner's map of a public debate (V4Path.added).
+  const addedFrom = new Set(paths.flatMap((path) => (path.added === undefined ? [] : [path.added.place])));
+  const root = [...rootOpenOf(debate, turn).filter((question) => !addedFrom.has(question.id)),
+    ...stillArguedUnder(allPoints, null).filter((question) => !covered.has(question.id))];
   const composed = debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n");
   const unstarred: V4Map = {
     runId: debate.public_ref,
@@ -150,7 +196,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     summary: story?.summary ?? null,
     confidence: story?.confidence ?? null,
     why: [],
-    sections: [],
+    // "Read the whole answer": the composed answer under the story's short one, when it says more than the short one already does.
+    sections: story === undefined || composed.length === 0 || composed === (story.summary ?? "").trim() ? []
+      : [{ title: "", paragraphs: composed.split("\n\n") }],
     paths,
     points: allPoints,
     open: root,
@@ -169,8 +217,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     // A path debate's own trust word for its answer (the weakest-path rule), as the owner's map reads it; null on any other debate.
     mainTrust: debate.branches?.main_trust ?? null
   };
-  // The questions under the question itself cannot be dug from a public page: they are left out of the star's choice.
-  return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views };
+  // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
+  return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views, ...subsOf(views) };
 }
 
 /** How long a pointer to a point may be, in characters, cut mark included. */

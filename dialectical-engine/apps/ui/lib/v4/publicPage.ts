@@ -62,6 +62,11 @@ export type PublicPathView = {
    * card's place on the map ("w", "o:<n>"), its line the card's text. Absent on every path.
    */
   card?: Readonly<{ place: string; kind: "WOULD_CHANGE" | "OBJECTION" }>;
+  /**
+   * Not a path: a still-argued point under one of the debate's paths, dug on its own. `ref` is the point's place on the map ("p:<node>"), its
+   * line the point's text, `path` the position the point belongs to. Absent on every path.
+   */
+  point?: Readonly<{ place: string; path: string }>;
 };
 
 /**
@@ -72,6 +77,16 @@ export function publicCardView(question: V4OpenQuestion): PublicPathView | null 
   if (question.pathId !== null || (question.kind !== "WOULD_CHANGE" && question.kind !== "OBJECTION") || publicAddedPathRefOf(question.id) === null) return null;
   return { ref: question.id, digRef: null, canDig: true, line: question.text, fate: "SET_ASIDE", title: null, ownWords: [], summary: null, points: [], sources: [],
     additions: [], digs: [], card: { place: question.id, kind: question.kind } };
+}
+
+/**
+ * A still-argued point under a path as the dig box takes it: the point's place on the map, its line the point's text, and the position it
+ * belongs to. Null for any other open question.
+ */
+export function publicPointView(question: V4OpenQuestion, positionRef: string): PublicPathView | null {
+  if (question.kind !== "STILL_ARGUED" || question.pathId === null || !question.id.startsWith("p:")) return null;
+  return { ref: question.id, digRef: null, canDig: true, line: question.text, fate: "SET_ASIDE", title: null, ownWords: [], summary: null, points: [], sources: [],
+    additions: [], digs: [], point: { place: question.id, path: positionRef } };
 }
 
 /** The path a dig added from this card under the main question, when the page shows it (its reference names the card); null otherwise. */
@@ -163,24 +178,62 @@ export function reportsNewestFirst(reports: readonly PublicReportVersion[] | und
  * dig as the site's one Undo list keeps it. Null when it would not pass the contract's shape: nothing is sent then.
  */
 export function publicDigAsk(input: Readonly<{
-  publicRef: string; question: string; path: Pick<PublicPathView, "ref" | "digRef" | "line" | "fate" | "card">; views: readonly string[]; catalog: MessageCatalog; locale: string;
-  mode?: DigMode; chips?: readonly DigSuggestion[];
+  publicRef: string; question: string; path: Pick<PublicPathView, "ref" | "digRef" | "line" | "fate" | "card" | "point">; views: readonly string[]; catalog: MessageCatalog;
+  locale: string; mode?: DigMode; chips?: readonly DigSuggestion[];
   /** The public debate's language (`PublicDebate.language`, null when not known); absent: the page's locale stands in for it. */
   language?: string | null;
-  /** A card's dig started from its brief: the brief's question is the dig's (lib/v4/askText.ts digQuestion). */
+  /** Started from its brief: the brief's question is the dig's (lib/v4/askText.ts digQuestion). */
   brief?: DigBriefChoice;
+  /** Started from the path's brief: with nothing picked, the whole path is dug (its place alone), as the owner's map digs a whole path. */
+  whole?: boolean;
 }>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { path } = input;
   if (path.card !== undefined) return publicCardDigAsk({ ...input, card: { place: path.card.place, kind: path.card.kind, text: path.line } });
-  const standIn: V4Path = { id: path.ref, fate: path.fate, line: path.line, points: [], counts: Object.fromEntries(TRUST_WORDS.map((word) => [word, 0])) as TrustCounts, unchecked: 0, open: [] };
+  if (path.point !== undefined) return publicPointDigAsk({ ...input, point: { place: path.point.place, path: path.point.path, text: path.line }, digRef: path.digRef });
+  const standIn: V4Path = { id: path.ref, fate: path.fate, line: path.line, points: [], counts: emptyTrustCounts(), unchecked: 0, open: [] };
   const chosen = (input.chips ?? []).map((suggestion) => suggestionPick(path.ref, suggestion));
   const views = input.views.map((view) => view.trim()).filter((view) => view.length > 0).map((view, serial) => ownViewPick(path.ref, view, serial));
   const picks = [...chosen, ...views];
-  if (picks.length === 0) return null;
+  const language = digLanguageOf(input.language, input.locale);
+  if (picks.length === 0) {
+    if (input.whole !== true) return null;
+    // The whole path, named by its place alone: the server reads the path from the page.
+    const whole: DigTarget = { kind: "path", path: standIn };
+    const parsed = PublicDigParentSchema.safeParse({ public_ref: input.publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), places: [`path:${path.ref}`],
+      mode: input.mode ?? "quick" });
+    return parsed.success ? { questionLine: digQuestion(whole, input.question, input.catalog, language, input.brief), parent: parsed.data, target: whole } : null;
+  }
   const target: DigTarget = { kind: "picks", path: standIn, picks };
   const parent = publicParentOf(input.publicRef, path.digRef, target, input.mode ?? "quick");
   return parent === null ? null
-    : { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale)), parent, target };
+    : { questionLine: digQuestion(target, input.question, input.catalog, language, input.brief), parent, target };
+}
+
+/** The four trust counts at nought, for a stand-in path that only names a place. */
+function emptyTrustCounts(): TrustCounts {
+  return Object.fromEntries(TRUST_WORDS.map((word) => [word, 0])) as TrustCounts;
+}
+
+/**
+ * What a dig on one still-argued point under a path sends: the point's place alone (the server finds its path from the page), and the
+ * person's own views at that same place, if any. Its question names the point by its kind, as a dig of an open question does on the map,
+ * or is the brief's. Null when it would not pass the contract's shape.
+ */
+export function publicPointDigAsk(input: Readonly<{
+  publicRef: string; question: string; point: Readonly<{ place: string; path: string; text: string }>; digRef: string | null; views: readonly string[];
+  catalog: MessageCatalog; locale: string; mode?: DigMode; language?: string | null; brief?: DigBriefChoice;
+}>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
+  const { point } = input;
+  const views = input.views.map((view) => view.trim()).filter((view) => view.length > 0);
+  // The dig's place in the site's one Undo list is the point's own (`picks:<place>`), as a card's is.
+  const standIn: V4Path = { id: point.place, fate: null, line: "", points: [], counts: emptyTrustCounts(), unchecked: 0, open: [] };
+  const question: V4OpenQuestion = { id: point.place, kind: "STILL_ARGUED", text: point.text, star: false, pathId: point.path };
+  const target: DigTarget = { kind: "picks", path: standIn, picks: [openPick(question), ...views.map((view, serial) => ownViewPick(point.place, view, serial))] };
+  const parsed = PublicDigParentSchema.safeParse({ public_ref: input.publicRef, ...(input.digRef === null ? {} : { dig_ref: input.digRef }), places: [point.place],
+    mode: input.mode ?? "quick", ...(views.length === 0 ? {} : { picks: views.map((text) => ({ kind: "OWN_VIEW", suggestion_id: null, place: point.place, text })) }) });
+  return parsed.success
+    ? { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale), input.brief), parent: parsed.data, target }
+    : null;
 }
 
 /**

@@ -30,11 +30,14 @@ export function publicDigParentKey(publicRef: string, digRef: string | null): st
   return digRef === null ? `public:${publicRef}` : `public:${publicRef}/${digRef}`;
 }
 
-/** The waiting dig (counting or being sent) of this path's box, or null. One waiting dig per box. */
+/**
+ * The waiting dig (counting or being sent) of this path's box, or null. One waiting dig per box, whether it digs the picks made there
+ * (`picks:<ref>`) or, started from the path's brief with nothing picked, the whole path (`path:<ref>`).
+ */
 export function waitingPublicDig(entries: readonly DigUndoEntry[], publicRef: string, path: Readonly<{ ref: string; digRef: string | null }>): DigUndoEntry | null {
   const parent = publicDigParentKey(publicRef, path.digRef);
   return entries.find((entry) => (entry.phase === "COUNTING" || entry.phase === "SENDING")
-    && entry.parentRunId === parent && entry.targetKey === `picks:${path.ref}`) ?? null;
+    && entry.parentRunId === parent && (entry.targetKey === `picks:${path.ref}` || entry.targetKey === `path:${path.ref}`)) ?? null;
 }
 
 /**

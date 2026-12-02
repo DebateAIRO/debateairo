@@ -92,15 +92,19 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     const text = card.textContent ?? "";
     expect(text).toContain(STORY.headline);
     expect(text).toContain(STORY.summary);
-    expect(text).not.toContain("The old two-paragraph summary.");
+    // The composed answer is the rest, under "Read the whole answer", closed: never what is read first.
+    const firstRead = card.cloneNode(true) as Element;
+    for (const body of [...firstRead.querySelectorAll(".fold:not(.open) > .foldB")]) body.remove();
+    expect(firstRead.textContent).not.toContain("The old two-paragraph summary.");
     const story = card.querySelector('[data-public-story][data-ai-generated="true"]');
     expect(story?.getAttribute("lang")).toBe("ro");
     expect(story?.getAttribute("dir")).toBe("auto");
-    // Each path is a row, its words as the AIs wrote them, in the question's language.
-    const rows = [...container.querySelectorAll("[data-public-path]")];
-    expect(rows.map((row) => row.getAttribute("data-public-path"))).toEqual(["n-hybrid", "n-yes", "n-not-now"]);
-    expect(rows[0]!.querySelector(".pd-pathH .q")!.getAttribute("lang")).toBe("ro");
+    // Each path is a card on the map, its words as the AIs wrote them; opened, its panel reads them in the question's language.
+    const rows = [...container.querySelectorAll("[data-row^='path:']")];
+    expect(rows.map((row) => row.getAttribute("data-row"))).toEqual(["path:n-hybrid", "path:n-yes", "path:n-not-now"]);
     expect(rows[0]!.textContent).toContain("Mutare treptată, cu lucru hibrid");
+    await act(async () => { (rows[0] as HTMLElement).click(); });
+    expect(container.querySelector("[data-public-panel='path'] h2")!.getAttribute("lang")).toBe("ro");
     // What would change the answer is an open question under the question itself, in the question's words.
     expect(text).toContain("Răspunsul s-ar schimba dacă angajatorul refuză lucrul hibrid.");
     expect(container.querySelector(".storyFate, .publicStory")).toBeNull();
@@ -113,10 +117,10 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
       expect(container.querySelector(`[data-fate]`)).toBeNull();
       expect(text).not.toContain(publicEnglish[`public.story.fate.${fate}` as keyof typeof publicEnglish]);
     }
-    const fell = container.querySelector('[data-public-path="n-not-now"]')!;
-    // The redesign: the path card's one trust word (kit.trustWord).
+    const fell = container.querySelector('[data-row="path:n-not-now"]')!;
+    // The map's path card's one trust word.
     expect(fell.querySelector(".tw")!.textContent).toBe("Didn't hold");
-    expect(container.querySelector('[data-public-path="n-hybrid"] .tw')).toBeNull();
+    expect(container.querySelector('[data-row="path:n-hybrid"] .tw')).toBeNull();
   });
 
   it("shows the storyteller's confidence sentence, never the generic confidence words", async () => {
@@ -145,7 +149,7 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     const text = container.querySelector("[data-public-answer]")?.textContent ?? "";
     expect(text).toContain("The old two-paragraph summary.");
     expect(container.querySelector("[data-public-story]")).toBeNull();
-    expect(container.querySelectorAll("[data-public-path]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-row^='path:']")).toHaveLength(0);
     // The reversal point is what could change the answer.
     expect(text).toContain("O locuință mai ieftină în Cluj.");
     expect(container.textContent).not.toMatch(/confidence ·|capped/iu);
@@ -211,7 +215,7 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
 
   it("prints model text literally, never as markup", async () => {
     const container = await render({ ...STORY, headline: "<script>alert(\"story\")</script>" });
-    expect(container.querySelector("[data-public-story] .pd-ansH")?.textContent).toBe("<script>alert(\"story\")</script>");
+    expect(container.querySelector("[data-public-story] .mp-ansH")?.textContent).toBe("<script>alert(\"story\")</script>");
     expect(container.querySelector("script")).toBeNull();
   });
 });

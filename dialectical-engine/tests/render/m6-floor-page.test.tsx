@@ -428,7 +428,7 @@ describe("the public page shows the same floor answer, in the question's languag
     // The redesign: the floor is drawn in the answer's own type on the slab (its statement the headline), keeping
     // FloorAnswer's parts (lead, statement, thin-basis note) and no label pill.
     expect(source).toMatch(/className="pd-contents floorAnswer"/);
-    expect(source).toMatch(/className="pd-ansH floorAnswerStatement"/);
+    expect(source).toMatch(/className="mp-ansH m4AnswerHeadline floorAnswerStatement"/);
     expect(source).not.toMatch(/floorAnswerLabel/);
   });
 });
