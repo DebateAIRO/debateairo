@@ -194,12 +194,13 @@ describe("the web part of a path debate", () => {
     const pick = { kind: "OWN_VIEW", suggestion_id: null, place: "path:p1", text: "x" } as const;
     const publicParent = { public_ref: "11111111-1111-4111-8111-111111111111", places: ["path:p1"], mode: "thorough" as const, picks: [pick, pick] };
     const privateParent = { parent_run_id: "22222222-2222-4222-8222-222222222222", places: ["path:p1"], mode: "thorough" as const, picks: [pick, pick] };
-    expect(digParentOfAsk({ public_parent: publicParent })).toEqual({ mode: "thorough", picks: [pick, pick] });
+    expect(digParentOfAsk({ public_parent: publicParent })).toEqual({ mode: "thorough", picks: [pick, pick], public: true });
     expect(digParentOfAsk({ parent: privateParent })).toEqual({ mode: "thorough", picks: [pick, pick] });
     expect(digParentOfAsk({})).toBeUndefined();
     // Depth 1 with a Thorough public dig: before, priced as a new question (START, Quick from the depth, 10 results a search).
-    const asPublic = webSitesForAsk({ ...BASE, shapeV2: { plan: "plus", paths: 2 }, parent: digParentOfAsk({ public_parent: publicParent }) });
-    expect(asPublic).toEqual(webSitesForAsk({ ...BASE, shapeV2: { plan: "plus", paths: 2 }, parent: digParentOfAsk({ parent: privateParent }) }));
+    const picked = { plan: "plus", paths: 2, pathsSource: "DIG_PICKS" as const };
+    const asPublic = webSitesForAsk({ ...BASE, shapeV2: picked, parent: digParentOfAsk({ public_parent: publicParent }) });
+    expect(asPublic).toEqual(webSitesForAsk({ ...BASE, shapeV2: picked, parent: digParentOfAsk({ parent: privateParent }) }));
     expect(asPublic).toMatchObject({ kind: "PATHS", origin: "DIG", depth: "THOROUGH", resultsPerSearch: 5 });
     expect(webSitesForAsk({ ...BASE, shapeV2: { plan: "plus", paths: 2 } })).toMatchObject({ origin: "START", depth: "QUICK", resultsPerSearch: 10 });
     // A v1 shape: the public dig counts its picks in its own mode, as a private one does.

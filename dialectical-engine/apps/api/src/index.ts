@@ -4847,6 +4847,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (Buffer.byteLength(ask.question_line, "utf8") > ASK_QUESTION_MAX_BYTES) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
+    // A dig names its debate one way: the person's own (`parent`) or a public page (`public_parent`), never both (no page sends both, and
+    // the admission, the price and the hand-over must all read the same one).
+    if (ask.parent !== undefined && ask.public_parent !== undefined) {
+      return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, savedQuestionId === undefined ? {} : { savedQuestionId });
@@ -9201,10 +9206,11 @@ export class PostgresAskApplication implements AskApplication {
  * W2-2 (R22): the web part an ask's receipt carries (`webSitesForAsk`): the search gate is this site's own, the rest the ask's.
  * V4 start step, Task 34: a path debate's (`shapeV2`) is a pack per chosen path (PATHS, receipt v2).
  * A dig on a public debate names its debate by `public_parent`, with the same mode and picks as a private dig's `parent`: it is
- * priced and receipted as a dig in the person's own mode, never as a new question.
+ * priced in the person's own mode, with the origin the runner really searches its paths with (`pathsWebOriginOfAsk`).
  */
 function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">,
-  shape: Readonly<{ plan: string; answers: number }> | null, shapeV2: Readonly<{ plan: string; paths: number }> | null,
+  shape: Readonly<{ plan: string; answers: number }> | null,
+  shapeV2: Readonly<{ plan: string; paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null,
   engine: unknown): WebSites | null {
   const config = settings.previewProviderTestConfig;
   return webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape, shapeV2,

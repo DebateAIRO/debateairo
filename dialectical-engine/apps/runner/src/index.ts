@@ -83,8 +83,7 @@ import {
   type EngineSettings,
   type LengthGuidance,
   type StoryPolicy,
-  type DebateShapeV2Input,
-  webSearchCapForPaths
+  type DebateShapeV2Input
 } from "@debateai/register";
 import {
   BudgetRepository,
@@ -317,7 +316,7 @@ import {
   type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
-  postgresWebPlanStatusRecorder, postgresWebStepPorts, runRunnerWebStep, webModeOfDepth, webModeOfReceipt, type WebStepRunnerSettings
+  postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt, type WebStepRunnerSettings
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
 import {
@@ -8159,7 +8158,7 @@ export class WalkingSkeletonRunner {
       const webStep = await runRunnerWebStep({
         pool: this.pool, settings: settings.webSearch,
         lane: callScheduler === undefined || callLane === undefined ? null : { lane: callLane, scheduler: callScheduler },
-        runId: run.runId, subjectItemId: claimed.workItemId, mode: webModeOfDepth(expansionDepth), question: run.questionLine,
+        runId: run.runId, subjectItemId: claimed.workItemId, mode: webModeOfReceipt(envelopeBasis.web) ?? webModeOfDepth(expansionDepth), question: run.questionLine,
         // Task 57p (0169): each reading notes the claimed run's settings version (its calls are charged under it).
         settingsVersion: settings.runSettingsVersions?.versionOf(run.runId) ?? null,
         questionLanguage: shapeLanguage, placeCountry: null, asOf: new Date(),
@@ -8294,7 +8293,9 @@ export class WalkingSkeletonRunner {
       rootSeats.splice(0, rootSeats.length, ...pathRootSeats(orderedSeats, set.paths.length), ...orderedSeats.slice(set.paths.length));
       restoreRootAnswerers();
       const plannerPaths = pathsRunPathsOf(set, null);
-      const webMode = webModeOfDepth(expansionDepth);
+      // The mode, origin and cap its receipt priced: never more searches, or a deeper look, than were priced, whatever depth was asked.
+      const webPlan = pathsWebPlanOf({ web: envelopeBasis.web, expansionDepth, pathsSource: pathsShape.pathsSource, paths: plannerPaths.length });
+      const webMode = webPlan.mode;
       const webSearch = settings.webSearch;
       const webStep = webSearch === undefined ? Promise.resolve(null) : runRunnerWebStep({
         pool: this.pool, settings: webSearch,
@@ -8306,8 +8307,8 @@ export class WalkingSkeletonRunner {
         siteLanguage: shapeLanguage === null ? { code: "en", name: "English" } : { code: shapeLanguage.code, name: shapeLanguage.name },
         paths: [],
         pathsMode: Object.freeze({
-          origin: pathsShape.pathsSource === "DIG_PICKS" ? "DIG" as const : "START" as const,
-          cap: webSearchCapForPaths(plannerPaths.length, webMode === "thorough" ? "THOROUGH" : "QUICK"),
+          origin: webPlan.origin,
+          cap: webPlan.cap,
           paths: plannerPaths.map((path) => Object.freeze({ pathNo: path.pathNo, pathRef: path.pathId, chosen: pathChosenText(path) })),
           alreadyInvestigated: "", reuse: null, purposeLines: lines
         }),

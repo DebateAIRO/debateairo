@@ -1,8 +1,8 @@
 import type { AskParent, AskRequest } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  engineSettingsOf, webSitesOf, type EngineSettings, type EngineVersionPolicy, type LengthGuidance, type LengthGuidancePolicy,
-  type WebSites
+  engineSettingsOf, webOriginOfPaths, webSitesOf, type EngineSettings, type EngineVersionPolicy, type LengthGuidance, type LengthGuidancePolicy,
+  type WebOrigin, type WebSites
 } from "@debateai/register";
 
 /**
@@ -38,17 +38,21 @@ export function engineForAsk(input: Readonly<{
 export function webSitesForAsk(input: Readonly<{
   searchGate: boolean;
   shape: Readonly<{ plan: string; answers: number }> | null;
-  /** V4 start step, Task 34: a path debate's plan and chosen paths (receipt v2), else null (then `shape` decides, as today). */
-  shapeV2: Readonly<{ plan: string; paths: number }> | null;
+  /**
+   * V4 start step, Task 34: a path debate's plan and chosen paths (receipt v2), else null (then `shape` decides, as today). `pathsSource`:
+   * where its paths come from, which decides a public dig's origin (`webOriginOfPaths`); absent, a dig is priced as a dig.
+   */
+  shapeV2: Readonly<{ plan: string; paths: number; pathsSource?: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null;
   engine: unknown;
   depth: number;
-  parent: Pick<AskParent, "mode" | "picks"> | undefined;
+  /** The dig's mode and picks; `public`: a dig named by a public page (`digParentOfAsk`). Undefined: a new question. */
+  parent: (Pick<AskParent, "mode" | "picks"> & Readonly<{ public?: true }>) | undefined;
 }>): WebSites | null {
   if (input.shapeV2 !== null) {
     if (!input.searchGate || input.engine === null || input.shapeV2.plan === "free") return null;
     const parent = input.parent;
     const depth = parent !== undefined ? (parent.mode === "thorough" ? "THOROUGH" : "QUICK") : input.depth >= 2 ? "THOROUGH" : "QUICK";
-    return webSitesOf({ kind: "PATHS", depth, paths: input.shapeV2.paths, origin: parent === undefined ? "START" : "DIG" });
+    return webSitesOf({ kind: "PATHS", depth, paths: input.shapeV2.paths, origin: pathsWebOriginOfAsk(parent, input.shapeV2.pathsSource) });
   }
   if (!input.searchGate || input.shape === null || input.engine === null || input.shape.plan === "free") return null;
   const digPicks = input.parent?.picks?.length ?? 0;
@@ -57,12 +61,24 @@ export function webSitesForAsk(input: Readonly<{
 }
 
 /**
- * The mode and picks of the debate an ask digs, as `webSitesForAsk` prices them: a private dig's `parent`, else a dig on a public
- * debate's `public_parent` (the same mode and picks, named by the page); undefined for a new question.
+ * The origin a path debate's web part is priced with. A new question: a start. A dig named by a public page: the origin the runner really
+ * searches its paths with (`webOriginOfPaths`, the one rule both read), so its price and its searches always match. A private dig: a
+ * dig, as before. (A private dig that names no pick is still priced as a dig while the runner searches it as a start: kept as it is until
+ * the owner decides how a dig without picks searches.)
  */
-export function digParentOfAsk(ask: Pick<AskRequest, "parent" | "public_parent">): Pick<AskParent, "mode" | "picks"> | undefined {
-  const parent = ask.parent ?? ask.public_parent;
-  return parent === undefined ? undefined : { mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) };
+export function pathsWebOriginOfAsk(parent: Readonly<{ public?: true }> | undefined, pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" | undefined): WebOrigin {
+  if (parent === undefined) return "START";
+  return parent.public === true && pathsSource !== undefined ? webOriginOfPaths(pathsSource) : "DIG";
+}
+
+/**
+ * The mode and picks of the debate an ask digs, as `webSitesForAsk` prices them: a dig on a public debate's `public_parent` (the one the
+ * asks route admits whenever it is sent, publicParentOf), else a private dig's `parent`; undefined for a new question.
+ */
+export function digParentOfAsk(ask: Pick<AskRequest, "parent" | "public_parent">): (Pick<AskParent, "mode" | "picks"> & Readonly<{ public?: true }>) | undefined {
+  const parent = ask.public_parent ?? ask.parent;
+  return parent === undefined ? undefined : { mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }),
+    ...(ask.public_parent !== undefined ? { public: true as const } : {}) };
 }
 
 /**

@@ -1468,6 +1468,7 @@ export {
   webReceiptAnySchema,
   webReceiptV2Schema,
   webSearchCapForPaths,
+  webOriginOfPaths,
   // Task 91k: web receipt v3 (two more reader-1 calls per pack; every kind).
   webReceiptV3Schema,
   type WebReceiptV3,

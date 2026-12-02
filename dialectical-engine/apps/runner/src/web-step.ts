@@ -77,7 +77,7 @@ import {
   type ProviderGateway, type ProviderReplyRecord
 } from "@debateai/providers";
 import type { WebSearchCostSeam } from "@debateai/budget";
-import { WEB_SITES_LIMITS, webSitesOf, type PlanId } from "@debateai/register";
+import { WEB_SITES_LIMITS, webOriginOfPaths, webSearchCapForPaths, webSitesOf, type PlanId, type WebOrigin } from "@debateai/register";
 import { laneSearchPort } from "./call-lane-gateway.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
@@ -282,6 +282,18 @@ export function webModeOfDepth(depth: number): WebMode {
 /** The mode a run's receipt priced its web part in (THOROUGH or QUICK); null when the receipt has no web part. */
 export function webModeOfReceipt(web: Readonly<{ depth: "QUICK" | "THOROUGH" }> | null | undefined): WebMode | null {
   return web === null || web === undefined ? null : web.depth === "THOROUGH" ? "thorough" : "quick";
+}
+
+/**
+ * What a path debate's web step searches with: the mode its receipt priced (the depth's only for a run whose receipt has no web part),
+ * the origin by the one rule the price reads too (`webOriginOfPaths`), and the cap of searches that mode allows its paths. So a run
+ * never searches more, or wider, than it was priced for, whatever depth its request named.
+ */
+export function pathsWebPlanOf(input: Readonly<{ web: Readonly<{ depth: "QUICK" | "THOROUGH" }> | null | undefined; expansionDepth: number;
+  pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS"; paths: number }>): Readonly<{ mode: WebMode; origin: WebOrigin; cap: number }> {
+  const mode = webModeOfReceipt(input.web) ?? webModeOfDepth(input.expansionDepth);
+  return Object.freeze({ mode, origin: webOriginOfPaths(input.pathsSource),
+    cap: webSearchCapForPaths(input.paths, mode === "thorough" ? "THOROUGH" : "QUICK") });
 }
 
 /** A uuid worked out by code from the run and the row's own key, so every copy of the run names a row the same way. */
@@ -1211,8 +1223,8 @@ export function postgresWebStepRunReaders(pool: Pool): WebStepRunReaders {
  * pool, its reasons sealed under the step's one lease. Absent settings: nothing runs and nothing is recorded.
  * W4-2: on a run that can search, the run's own facts are read first (`readers`): reader 1 writes in the site's language
  * as the ask stored it (the given `siteLanguage`, the question's, only when none is stored), and a dig runs in dig mode
- * with its own mode (Quick look or Thorough) in place of the given one: its investigation member's, else (a dig on a public
- * debate, in no investigation) the mode its receipt was priced in (`pricedMode`), else the given one.
+ * with its own mode (Quick look or Thorough) in place of the given one: the mode its receipt was priced in (`pricedMode`), else
+ * its investigation member's, else the given one, so it never searches deeper than it was priced.
  */
 export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "webSwitchedOn" | "search" | "searchSeam"
   | "recordPlanPathStatuses" | "prepare" | "dig"> & Readonly<{
@@ -1254,7 +1266,7 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
     try {
       const digged = await read.dig(rest.runId);
       if (digged !== null) {
-        mode = digged.mode ?? pricedMode ?? rest.mode;
+        mode = pricedMode ?? digged.mode ?? rest.mode;
         dig = Object.freeze({ picks: digged.picks, alreadyInvestigated: digged.alreadyInvestigated, reuse: digged.reuse });
       }
     } catch (error) {
