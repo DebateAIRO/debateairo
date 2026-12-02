@@ -1021,7 +1021,7 @@ await step("the dig brief", async () => {
     try {
       await client.digBrief({ parent_run_id: RUNS.settled, place: "w" });
     } catch (failure) {
-      refused = (failure as { code?: string }).code ?? String(failure);
+      refused = (failure as { serverCode?: string }).serverCode ?? String(failure);
     }
     must(refused === "PUBLIC_DIG_CARD_DIGGING", `a card being dug is refused (got ${refused})`);
   } finally {

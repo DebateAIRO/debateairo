@@ -1630,7 +1630,13 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       answer.contribution = { public_ref: parent.public_ref, state: "KEPT_PRIVATE" };
       return;
     }
-    const place = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))!.slice("path:".length);
+    const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
+    // A dig on a card under the main question names no path: the stand-in adds no path for it, and says the dig is on the page.
+    if (pathPlace === undefined) {
+      answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };
+      return;
+    }
+    const place = pathPlace.slice("path:".length);
     const debate = publicDebates.get(parent.public_ref);
     if (/#confirm/iu.test(question)) {
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: contributionRewriteOf(null, currentPublicLine(debate, place, parent.dig_ref ?? null)) };
