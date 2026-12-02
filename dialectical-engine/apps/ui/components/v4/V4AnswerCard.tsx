@@ -132,12 +132,38 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
   );
 }
 
-function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean }>) {
+/** The most a short answer set in headline type may hold: a few sentences, a few lines. Anything longer stays in body type. */
+export const HEADLINE_SENTENCES_MAX = 3;
+export const HEADLINE_CHARS_MAX = 320;
+
+/** Whether this text is short enough to stand as the answer's headline (the rule the owner's report headline follows). */
+export function headlineFits(text: string): boolean {
+  const clean = text.replace(/\s+/gu, " ").trim();
+  if (clean.length === 0 || clean.length > HEADLINE_CHARS_MAX) return false;
+  const sentences = clean.split(/(?<=[.!?…。！？])\s+/u).filter((one) => one.length > 0);
+  return sentences.length <= HEADLINE_SENTENCES_MAX;
+}
+
+/** The AI marks and, when the page knows it, the debate's language on a piece of AI text. */
+function aiMarks(lang: string | undefined): Readonly<{ "data-ai-generated": "true"; lang?: string; dir?: "auto" }> {
+  return lang === undefined ? { "data-ai-generated": "true" } : { "data-ai-generated": "true", lang, dir: "auto" };
+}
+
+/**
+ * A rewritten answer's paragraphs: on top, the first stands in headline type when it is a short answer (a few sentences); anything longer
+ * is never set as the headline, and every paragraph is in body type. The card keeps one heading either way.
+ */
+function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean; lang?: string | undefined; heading: string; update?: boolean }>) {
+  const paragraphs = props.segments.flatMap((segment) => segment.split(/\n\s*\n/u).map((one) => one.trim()).filter((one) => one.length > 0));
+  // The headline is the first segment whole, when it is short: a first segment of several paragraphs is never cut into a headline.
+  const first = props.segments[0]?.trim() ?? "";
+  const headline = props.lead && paragraphs.length > 0 && first === paragraphs[0] && headlineFits(first);
   return (
-    <div className="stack g12" data-ai-generated="true">
-      {props.segments.map((segment, index) => (props.lead && index === 0
-        ? <h2 key={index} className="mp-ansH m4AnswerHeadline">{segment}</h2>
-        : <p key={index} className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{segment}</p>))}
+    <div className="stack g12" {...aiMarks(props.lang)} {...(props.update === true ? { "data-answer-update": "" } : {})}>
+      {props.lead && !headline ? <h2 className="sr">{props.heading}</h2> : null}
+      {paragraphs.map((paragraph, index) => (headline && index === 0
+        ? <h2 key={index} className="mp-ansH m4AnswerHeadline" dir="auto">{paragraph}</h2>
+        : <p key={index} className={props.lead ? (index === 0 && !headline ? "lead m4AnswerText" : "lead t2 m4AnswerText") : "t2 m4AnswerText"} dir="auto">{paragraph}</p>))}
     </div>
   );
 }
@@ -153,7 +179,9 @@ function foldedWords(version: Version, map: V4Map): string {
 type VersionProps = Readonly<{ version: Version; map: V4Map; catalog: MessageCatalog; locale: string; lead: boolean;
   pathName: (positionRef: string) => string | null; canDigNow: boolean;
   /** The first answer's words as the page draws them (a public page's floor answer and notes); absent: the map's. */
-  firstWords?: ((lead: boolean) => ReactNode) | undefined }>;
+  firstWords?: ((lead: boolean) => ReactNode) | undefined;
+  /** The debate's language, put on the AI text the card draws (a public page knows it); absent: none. */
+  lang?: string | undefined }>;
 
 /** A version's words: the answer itself. */
 function VersionWords(props: VersionProps) {
@@ -163,19 +191,7 @@ function VersionWords(props: VersionProps) {
       ? <FirstAnswer map={props.map} catalog={catalog} lead={props.lead} canDigNow={props.canDigNow} />
       : <>{props.firstWords(props.lead)}</>;
   }
-  if (version.kind === "UPDATE") {
-    // A public page's changed answer is whole paragraphs, not a headline: the large face would hold a paragraph. The card keeps one heading.
-    const paragraphs = version.segments.flatMap((segment) => segment.split(/\n\s*\n/u).map((one) => one.trim()).filter((one) => one.length > 0));
-    return (
-      <div className="stack g12" data-ai-generated="true" data-answer-update="">
-        {props.lead ? <h2 className="sr">{t(catalog, "v4.mainAnswer.title")}</h2> : null}
-        {paragraphs.map((paragraph, index) => (
-          <p key={index} className={props.lead ? (index === 0 ? "lead m4AnswerText" : "lead t2 m4AnswerText") : "t2 m4AnswerText"} dir="auto">{paragraph}</p>
-        ))}
-      </div>
-    );
-  }
-  return <Segments segments={version.segments} lead={props.lead} />;
+  return <Segments segments={version.segments} lead={props.lead} lang={props.lang} heading={t(catalog, "v4.mainAnswer.title")} update={version.kind === "UPDATE"} />;
 }
 
 /** A rewritten version's notes: why and when it was updated, and its reservation (the design puts them beside the bar). */
@@ -244,6 +260,13 @@ export function V4AnswerCard(props: Readonly<{
   update?: Readonly<{ at: string; segments: readonly string[] }> | null;
   firstWords?: (lead: boolean) => ReactNode;
   sure?: ReactNode;
+  /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
+  lang?: string;
+  /**
+   * What would change the answer now, as the read gives it (its `open_now`, each item's words): then the card says "now". Absent or empty:
+   * the first answer's own line, said without "now".
+   */
+  openNow?: readonly string[] | null;
 }>) {
   const { map, catalog, locale } = props;
   const canDigNow = props.canDigNow !== false;
@@ -323,10 +346,11 @@ export function V4AnswerCard(props: Readonly<{
                 </button>
               ) : null}
             </div>
-            <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords} />
+            <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords}
+              lang={props.lang} />
             {props.mainAnswer?.writing === true ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
             {showWhole ? fold(t(catalog, "v4.answerCard.readWhole"), (
-              <div className="mp-inB m4AnswerMoreBody" data-ai-generated="true">
+              <div className="mp-inB m4AnswerMoreBody" {...aiMarks(props.lang)}>
                 {map.sections.map((section, index) => (
                   <section key={index} className="stack g8">
                     {section.title.trim().length > 0 ? <h3 className="h-sec m4AnswerSectionTitle">{section.title}</h3> : null}
@@ -350,11 +374,19 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
-            {/* What would change the answer now, as the debate says it (the story's line, else the answer's own turning point). */}
-            {(map.wouldChange?.trim() ?? "").length > 0 ? (
-              <p className="sm m4AnswerWouldChange" data-answer-would-change="">
-                <span className="mut">{t(catalog, "v4.answerCard.wouldChange")}</span>{" "}
-                <span data-ai-generated="true">{map.wouldChange!.trim()}</span>
+            {/* What would change the answer: "now" only when the read says what would change it now (its open_now); else the first
+                answer's own line (the story's, else the answer's turning point), said without "now". */}
+            {(props.openNow ?? []).length > 0 ? (
+              <div className="sm m4AnswerWouldChange" data-answer-would-change="now">
+                <p className="mut">{t(catalog, "v4.answerCard.wouldChange")}</p>
+                <ul className="stack g4">
+                  {props.openNow!.map((text, at) => <li key={at} {...aiMarks(props.lang)}>{text}</li>)}
+                </ul>
+              </div>
+            ) : (map.wouldChange?.trim() ?? "").length > 0 ? (
+              <p className="sm m4AnswerWouldChange" data-answer-would-change="first">
+                <span className="mut">{t(catalog, "v4.answerCard.wouldChangeFirst")}</span>{" "}
+                <span {...aiMarks(props.lang)}>{map.wouldChange!.trim()}</span>
               </p>
             ) : null}
             {props.children}
@@ -365,7 +397,7 @@ export function V4AnswerCard(props: Readonly<{
                   <article key={version.key} className="stack g8 m4AnswerVersion">
                     <h3 className="b m4AnswerSectionTitle">{versionTitle(version, catalog, locale)}</h3>
                     <VersionBody version={version} map={map} catalog={catalog} locale={locale} lead={false} pathName={pathName} canDigNow={canDigNow}
-                      firstWords={props.firstWords} />
+                      firstWords={props.firstWords} lang={props.lang} />
                   </article>
                 ))}
               </div>

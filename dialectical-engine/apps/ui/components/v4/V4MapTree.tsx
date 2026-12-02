@@ -273,7 +273,17 @@ export type MapPiecesProps = Readonly<{
   subPaths?: (pathId: string) => readonly V4SubPath[];
   /** The question column's head: a public page names the question for every reader ("The question"). Absent: the owner's "Your question". */
   questionHead?: string;
+  /**
+   * The language the debate's own texts are in (a public page knows it): put on the question and on every AI text the map draws, so a
+   * screen reader reads them in that language. Absent: none (the owner's map, read in the page's language).
+   */
+  textLang?: string;
 }>;
+
+/** The language marks for a debate's own text on the map (`MapPiecesProps.textLang`); none when the page gives none. */
+export function textLangOf(lang: string | undefined): Readonly<{ lang?: string; dir?: "auto" }> {
+  return lang === undefined ? {} : { lang, dir: "auto" };
+}
 
 /** One path a dig found under a path, as a card under it: its id (`sub:<id>`), its line (AI text) and who dug it ("From …'s dig"). */
 export type V4SubPath = Readonly<{ id: string; line: string; from: string }>;
@@ -305,7 +315,7 @@ export function SubPathCard(props: Readonly<{ sub: V4SubPath; pieces: MapPiecesP
       onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
     >
       <span className="sm mut">{sub.from}</span>
-      <span className="sm b m4MapSproutTitle" data-ai-generated="true">{shortText(cardLabel(sub.line), 70)}</span>
+      <span className="sm b m4MapSproutTitle" data-ai-generated="true" {...textLangOf(pieces.textLang)}>{shortText(cardLabel(sub.line), 70)}</span>
       <LevelWords level={props.level} catalog={pieces.catalog} />
     </button>
   );
@@ -550,11 +560,11 @@ export function pathCardWords(path: V4Path, catalog: MessageCatalog, max = 70): 
 }
 
 /** Renders a Title: the AI part marked, the site's words not (RULES-14). */
-export function TitleText(props: Readonly<{ title: Title; catalog: MessageCatalog; className?: string }>) {
+export function TitleText(props: Readonly<{ title: Title; catalog: MessageCatalog; className?: string; lang?: string | undefined }>) {
   const { title, catalog } = props;
   return (
     <span className={props.className}>
-      <span data-ai-generated={title.ai ? "true" : undefined}>{title.text}</span>
+      <span data-ai-generated={title.ai ? "true" : undefined} {...textLangOf(props.lang)}>{title.text}</span>
       {title.more > 0 ? <> {t(catalog, "v4.map.digMoreTail", { count: title.more })}</> : null}
     </span>
   );
@@ -839,7 +849,7 @@ function OpenCard(props: Readonly<{
         {question.star ? (
           <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
         ) : null}
-        <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(question.text)}</span>
+        <span className="mp-oq m4MapOpenTitle" data-ai-generated="true" {...textLangOf(pieces.textLang)}>{shortText(question.text)}</span>
         {/* "Open" and the pick box's room share the last line; when both do not fit (a narrow column, a long label) the
             room drops to a line of its own, so the box laid over it never covers the word. */}
         <span className="row between g8 mp-openFoot">
@@ -1347,7 +1357,7 @@ export function V4MapTree(props: MapPiecesProps) {
                   aria-current={rootSelected ? "true" : undefined}
                   onClick={(event) => props.onSelect("root", viaKeyboard(event))}
                 >
-                  <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
+                  <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
                   {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
@@ -1414,8 +1424,8 @@ export function V4MapTree(props: MapPiecesProps) {
                               {news && marks.tag === null ? <NewDot catalog={catalog} /> : null}
                             </span>
                           ) : null}
-                          <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} />
-                          {body === null ? null : <span className="sm t2 m4PathCardLine" data-ai-generated="true">{body}</span>}
+                          <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} lang={props.textLang} />
+                          {body === null ? null : <span className="sm t2 m4PathCardLine" data-ai-generated="true" {...textLangOf(props.textLang)}>{body}</span>}
                           <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">

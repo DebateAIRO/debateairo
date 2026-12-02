@@ -1132,6 +1132,7 @@ apps/ui/lib/v4/mapModel.ts
 apps/ui/lib/v4/mapShelf.ts
 apps/ui/lib/v4/money.ts
 apps/ui/lib/v4/monthPause.ts
+apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/publicDig.ts
 apps/ui/lib/v4/publicMap.ts

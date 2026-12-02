@@ -53,7 +53,10 @@ describe("the public map's model", () => {
     const starred = map.paths.flatMap((path) => path.open).filter((question) => question.star);
     expect(starred).toHaveLength(1);
     expect(starred[0]!.kind).toBe("STILL_ARGUED");
-    expect(publicPointView(starred[0]!, "p-age")).toMatchObject({ ref: starred[0]!.id, digRef: null, point: { place: starred[0]!.id, path: "p-age" } });
+    const path = map.paths.find((one) => one.id === "p-age")!;
+    // A dig on the point rewrites its whole path: the point carries that path's position and its line now.
+    expect(publicPointView(starred[0]!, { ref: "p-age", line: path.line }))
+      .toMatchObject({ ref: starred[0]!.id, digRef: null, point: { place: starred[0]!.id, path: "p-age", pathLine: path.line } });
   });
 
   it("a path debate's path keeps its title on the map, the person's own never marked as theirs by an AI", () => {

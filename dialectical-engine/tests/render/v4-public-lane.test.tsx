@@ -247,10 +247,12 @@ describe("what the public page shows", () => {
     const update = card.querySelector("[data-answer-update]")!;
     expect(update.textContent).toContain("Better service first, and free fares for those who need them");
     expect(card.querySelector("[data-answer-updated]")!.textContent).toBe("The answer was updated on 28 October 2026.");
-    // The update is paragraphs, not a headline, under its section's own heading.
-    expect(update.querySelector(".mp-ansH")).toBeNull();
-    expect(update.querySelector("p.lead")!.textContent).toContain("Better service first, and free fares");
-    expect(update.querySelector("h2")!.textContent).toBe(V4["v4.mainAnswer.title"]);
+    // A short updated answer (a sentence or two) stands in the answer's large type, as the short answer does (the design, section 2).
+    expect(update.querySelector("h2.mp-ansH")!.textContent).toContain("Better service first, and free fares");
+    expect(update.querySelectorAll("h2")).toHaveLength(1);
+    // In the debate's language, as AI text.
+    expect(update.getAttribute("lang")).toBe("en");
+    expect(update.getAttribute("data-ai-generated")).toBe("true");
   });
 
   it("a page nobody changed reads as it did, with no update and no earlier versions", async () => {
