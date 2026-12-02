@@ -9,6 +9,7 @@ import {
   type CarryOnPart,
   type DigLinks,
   type DigSuggestion,
+  type OwnerPublicChanges,
   type RunProjection
 } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
@@ -40,10 +41,10 @@ import { V4Panel } from "@/components/v4/V4Panel";
 import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { useQuestionShare, V4QuestionShareLine, V4TopLine } from "@/components/v4/V4QuestionShare";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
-import { usePublicStage } from "@/lib/v4/publicState";
+import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
-import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
+import { V4ChangedSince, V4PublicReportOlder } from "@/components/v4/V4PathRewrite";
 import { V4AnswerCard, type V4ReportAnswer } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
@@ -544,10 +545,13 @@ function V4Debate({
     };
   }, [answerId, answerVersion, slowStory]);
 
+  // The owner's map of a public debate: what its page shows that the answer does not (read below, once the debate is known to be public).
+  const [publicRead, setPublicRead] = useState<Readonly<{ runId: string; changes: OwnerPublicChanges }> | null>(null);
+  const publicChanges = served !== null && publicRead !== null && publicRead.runId === served.runId ? publicRead.changes : null;
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
-    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp })),
-    [served, story, storyGaveUp]
+    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges })),
+    [served, story, storyGaveUp, publicChanges]
   );
   const servedRunId = served?.runId ?? null;
   const servedQuestionLine = served?.answer.question_line ?? null;
@@ -1161,6 +1165,11 @@ function V4Debate({
   // someone else's public page (its own note says what became of it).
   const publicStage = usePublicStage(served === null || served.answer.contribution !== undefined ? null
     : isDigMap ? (trail?.complete === true ? trail.steps[0]?.runId ?? null : null) : servedRunId, answerVersion);
+  // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
+  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
+  const onPublicRead = useCallback((read: string, changes: OwnerPublicChanges) => setPublicRead({ runId: read, changes }), []);
+  useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
+    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
   // person's plan today (the wave-2 review, 4 Nov: a Free person's private debate never says it will be public).
   const publicNotes = typedPublicNotes({
@@ -2192,6 +2201,10 @@ function V4Debate({
               catalog={catalog}
               locale={locale}
             />
+          )}
+          {/* A public debate's report is the public one: the page says when it is older than a change it shows, and so does the map. */}
+          {runPhase || storyWait || map === null ? null : (
+            <V4PublicReportOlder map={map} reportHref={reportHref} reportStage={report.stage} catalog={catalog} />
           )}
           {/* journey-f10 / dig-f3: "What your digs did", which is also the finished-dig notice. wait-f9 / map-f21: the
               short answer being written is said once, in the answer card, not here as well. */}

@@ -104,12 +104,21 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
 }
 
 /**
+ * A path a dig added on the public page, on the owner's map: when, as the page's day (a day, never a time: read in UTC), and who added it when
+ * the page names them (their pseudonym, never AI text).
+ */
+export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageCatalog, locale: string): string {
+  const date = formatDate(locale, `${added.on}T00:00:00.000Z`, { dateStyle: "long", timeZone: "UTC" });
+  return added.by === null ? t(catalog, "v4.map.addedOnPublicPage", { date }) : t(catalog, "v4.map.addedOnPublicPageBy", { name: added.by, date });
+}
+
+/**
  * On a path's card (the desktop tree, the phone outline): one line about its rewrites, and the "changed further down"
  * mark. Plain spans: the card is a button, so nothing in it may be a control of its own.
  */
 export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: MessageCatalog; locale: string; digs?: readonly DigView[] }>) {
   const { path, catalog } = props;
-  const line = cardLine(path, props.digs ?? [], catalog, props.locale);
+  const line = path.added !== undefined ? addedLine(path.added, catalog, props.locale) : cardLine(path, props.digs ?? [], catalog, props.locale);
   const below = path.rewrites?.changedBelow === true;
   if (line === null && !below) return null;
   const state = pathRewriteState(path);
@@ -401,6 +410,25 @@ export function V4ChangedSince(props: Readonly<{
           </div>
         )}
         {props.digRunning === true ? <p className="sm mut m4ChangedSinceWait">{t(catalog, "v4.rewrite.waitsForDig")}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The owner's map of a public debate: its page's newest report is older than a change the page shows (the page's own rule, `report_older`), so
+ * the map says so, with the way to the report. Hidden while a new report version waits for digs or is being written: that one takes them in.
+ */
+export function V4PublicReportOlder(props: Readonly<{ map: V4Map; reportHref: string; catalog: MessageCatalog; reportStage?: ReportStage }>) {
+  const titleId = useId();
+  if (props.map.publicReportOlder !== true) return null;
+  if (props.reportStage !== undefined && (props.reportStage.kind === "WAITING_DIGS" || props.reportStage.kind === "WRITING")) return null;
+  return (
+    <section className="note mp-pChanged m4ChangedSince m4PublicReportOlder" aria-labelledby={titleId}>
+      <I.doc />
+      <div className="row between g8">
+        <p id={titleId} className="b m4ChangedSinceText">{t(props.catalog, "v4.rewrite.publicReportOlder")}</p>
+        <Link className="link sm m4Link m4ChangedSinceReport" href={props.reportHref}>{t(props.catalog, "v4.rewrite.updateReport")}</Link>
       </div>
     </section>
   );
