@@ -56,9 +56,12 @@ export function publicDigShare(room: AskRoom | null): number | null {
 export type PublicDigStarted = Readonly<{
   childRunId: string;
   publicRef: string;
+  /** The path dug, or, for a dig on a card under the main question, the card's place ("w", "o:<n>"): the box it was started from. */
   pathRef: string;
   /** The dig the path hangs under (null: the debate's own path). */
   digRef: string | null;
+  /** A dig on a card under the main question: the path it adds ("added:w"), where its result shows on the page. Absent on a path's dig. */
+  addsPath?: string;
   startedAt: string;
   /** public-f10: it started, but as the person's own private debate (the page is unchanged). */
   notJoined: boolean;
