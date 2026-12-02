@@ -2,6 +2,7 @@ import type { StartPaths } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { findOpenQuestion } from "./mapModel.js";
 import { openPick, suggestionPick } from "./suggestions.js";
+import { briefPlaceOf } from "./digBriefPlace.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, DigView, PendingDig, V4DigPick, V4Map } from "./types.js";
 
 /*
@@ -26,7 +27,9 @@ export type DigRetry =
    * says it can continue where it stopped, so the press continues THAT dig (its run, its place and id on the map) instead of
    * sending a new one; `target` and `mode` then only name it in the Undo note. Absent: a fresh dig, as before.
    */
-  | Readonly<{ kind: "OFFER"; target: DigTarget; mode: DigMode | null; paths?: StartPaths; continues?: true; brief?: DigBriefChoice }>
+  | Readonly<{ kind: "OFFER"; target: DigTarget; mode: DigMode | null; paths?: StartPaths; continues?: true; brief?: DigBriefChoice;
+    /** The failed dig's own question, sent again word for word (a dig whose question cannot be written again from its places: one from its brief). */
+    questionLine?: string }>
   /**
    * The same dig failed twice: "This keeps failing. Write your report…". V4 start step, Task 57m (owner 8 Nov: "We should stop after 2
    * continues that fail"): `afterContinues`, its own run read says two continues of it failed again (`keeps_failing`), so the line says we
@@ -44,7 +47,7 @@ const KEEPS_FAILING: DigRetry = Object.freeze({ kind: "KEEPS_FAILING" });
 const KEEPS_FAILING_AFTER_CONTINUES: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", afterContinues: true });
 
 /** A dig as sent, remembered for this visit (Task 79 review: with the paths it went with, when it sent any). */
-export type SentDig = Readonly<{ target: DigTarget; mode: DigMode; paths?: StartPaths; brief?: DigBriefChoice }>;
+export type SentDig = Readonly<{ target: DigTarget; mode: DigMode; paths?: StartPaths; brief?: DigBriefChoice; questionLine?: string }>;
 
 function oneLine(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
@@ -115,16 +118,21 @@ export function digRetryOf(dig: DigView, digs: readonly DigView[], map: V4Map, s
   if (sent !== null) {
     // A dig started from its brief is tried again with the same question.
     return Object.freeze({ kind: "OFFER", target: sent.target, mode: sent.mode, ...(sent.paths === undefined ? {} : { paths: sent.paths }),
-      ...(sent.brief === undefined ? {} : { brief: sent.brief }), ...continues });
+      ...(sent.brief === undefined ? {} : { brief: sent.brief }), ...(sent.questionLine === undefined ? {} : { questionLine: sent.questionLine }), ...continues });
   }
   const target = rebuildDigTarget(dig.link, map);
+  if (target === null) return NONE;
   // Continuing asks nothing again, so the rebuilt target only has to name the dig; a fresh dig must ask exactly the same.
-  if (target === null || (dig.continuable !== true && !asksTheSame(target))) return NONE;
-  return Object.freeze({ kind: "OFFER", target, mode: dig.link.mode, ...continues });
+  if (dig.continuable === true || asksTheSame(target)) return Object.freeze({ kind: "OFFER", target, mode: dig.link.mode, ...continues });
+  // A dig of one point whose question is not the one its place would write (a dig started from its brief): its place is still on the
+  // map and its own question is known, so it is asked again with that very question, its own words and carried lines kept. A dig of
+  // several picks that cannot be rebuilt exactly still offers nothing: its picks would not go as they went.
+  const own = dig.questionLine?.trim() ?? "";
+  return own.length === 0 || briefPlaceOf(target) === null ? NONE : Object.freeze({ kind: "OFFER", target, mode: dig.link.mode, questionLine: own });
 }
 
 /** The pending dig a retry makes: the same target, mode and paths (Task 79 review), through the usual Undo window. */
 export function retryPending(offer: Extract<DigRetry, { kind: "OFFER" }>, mode: DigMode, now: number, undoMs: number): PendingDig {
   return Object.freeze({ target: offer.target, mode, sendsAt: now + undoMs, ...(offer.paths === undefined ? {} : { paths: offer.paths }),
-    ...(offer.brief === undefined ? {} : { brief: offer.brief }) });
+    ...(offer.brief === undefined ? {} : { brief: offer.brief }), ...(offer.questionLine === undefined ? {} : { questionLine: offer.questionLine }) });
 }

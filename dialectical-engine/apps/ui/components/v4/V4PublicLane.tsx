@@ -407,7 +407,9 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
       openButton.current.focus();
       return;
     }
-    const field = target.kind === "FIELD" ? fields.current.get(target.id) : firstChip.current ?? fields.current.get(views[0]!.id);
+    // A card's box opens on its brief: focus goes to the brief's first line, where its state is said.
+    const briefLine = target.kind === "FIRST" && path.card !== undefined ? box.current?.querySelector<HTMLElement>(".m4DigBriefStatus") ?? null : null;
+    const field = target.kind === "FIELD" ? fields.current.get(target.id) : briefLine ?? firstChip.current ?? fields.current.get(views[0]!.id);
     if (field === undefined || field === null) return;
     focusNext.current = null;
     const scroll = target.kind === "FIRST" && target.scroll;
@@ -583,6 +585,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
         ) : null}
         {briefRequest !== null ? (
           <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+            blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
             shareLine={actions.share === null ? null : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`}
             onStart={(choice) => start(choice)} onCancel={close} />
         ) : (

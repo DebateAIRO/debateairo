@@ -458,6 +458,8 @@ export type DigTarget =
  * no fixed wording around it (lib/v4/askText.ts digQuestion).
  */
 export type DigBriefChoice = Readonly<{ question: string; answers: readonly PurposeAnswer[];
+  /** The brief's note for the AIs who argue the dig (what is already found, the candidates, what counts as settled); absent: none. */
+  note?: string;
   /** What of it the person wrote themselves (an edited question, an answer typed under "Other…"): read for crisis words at the press. */
   ownWords: readonly string[] }>;
 
@@ -466,4 +468,6 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
  * `paths`, a path debate's dig of picks as the person shaped them (DIG_PICKS); absent, today's dig (one path per pick there).
  * `brief`: the dig was started from its brief; absent, its question is written from the point as before.
  */
-export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: number; paths?: StartPaths; brief?: DigBriefChoice }>;
+export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: number; paths?: StartPaths; brief?: DigBriefChoice;
+  /** A failed dig asked again word for word: its own question line, sent as it is. */
+  questionLine?: string }>;

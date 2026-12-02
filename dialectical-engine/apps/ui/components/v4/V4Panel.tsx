@@ -162,6 +162,8 @@ type PanelProps = Readonly<{
    * opens its brief once per request (`at` tells two presses apart). Absent: only the block's own button opens it.
    */
   openBrief?: Readonly<{ place: string; at: number }> | null;
+  /** The block answered `openBrief`: the page clears it, so a block drawn again later does not open the brief again for the same press. */
+  onBriefOpened?: () => void;
   digBusy: boolean;
   /**
    * V4 screen review (3 Nov 2026), report-d2: while the report waits for digs or is written, every dig button here rests
@@ -650,7 +652,8 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
     if (askedAt === null || answeredAt.current === askedAt || briefAsked === null) return;
     answeredAt.current = askedAt;
     setBriefOf(briefPlace);
-  }, [askedAt, briefAsked, briefPlace]);
+    panel.onBriefOpened?.();
+  }, [askedAt, briefAsked, briefPlace, panel]);
   const shown = panel.choice === undefined || panel.choice.canDig;
   usePinRoom(block, shown);
   if (!shown) return <DeepestLine catalog={panel.catalog} />;
@@ -734,7 +737,10 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           fallback={briefFallbackOf(props.target)}
           searchesWeb={panel.searchesWeb === true}
           shareLine={shareLine}
+          refusalWords="MAP"
           onStart={(choice) => {
+            // Focus goes back to the dig button, as after a press of it: the dig's note returns focus there after an Undo.
+            refocus.current = true;
             setBriefOf(null);
             panel.onDig(props.target, choice);
           }}
@@ -744,8 +750,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           }}
           catalog={panel.catalog}
         />
-      ) : (
-      <div className="mp-go m4DigBtnRow">
+      ) : null}
+      {/* The dig button stays in the page while the brief is open, hidden, so focus can come back to it (Cancel, an Undo). */}
+      <div className="mp-go m4DigBtnRow" hidden={briefOpen}>
         <button
           ref={button}
           type="button"
@@ -770,7 +777,6 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
         {after === null ? null : <span className="sm t2 m4DigAfter" aria-hidden="true">{after}</span>}
         <V4ShareChange share={quota?.share(props.target) ?? null} subject={subject} />
       </div>
-      )}
       {waiting && !resting ? (
         <p key={replay} id={waitId} className={`sm t2 m4PanelHint m4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{waitLine}</p>
       ) : null}

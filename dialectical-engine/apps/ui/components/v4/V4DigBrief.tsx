@@ -7,6 +7,12 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { useDigBrief } from "@/lib/v4/digBrief";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
+/** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
+function refusalKey(code: "PUBLIC_DIG_CARD_DIGGING" | "PUBLIC_DIG_CARD_DUG", where: "MAP" | "PUBLIC"): string {
+  if (where === "MAP") return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.nest.publicCardDigging" : "v4.nest.publicCardDug";
+  return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.public.refusal.cardDigging" : "v4.public.refusal.cardDug";
+}
+
 /** The longest question the person may write in place of the brief's: the dig's question is cut to the API's limit anyway. */
 const QUESTION_MAX_CHARS = 1_000;
 
@@ -56,8 +62,18 @@ export function V4DigBrief(props: Readonly<{
   searchesWeb: boolean;
   /** The dig's usual share of the quota, as the dig button says it; null: none known. */
   shareLine: string | null;
-  onStart: (choice: DigBriefChoice) => void;
+  /**
+   * Start. `choice` is absent when no brief could be made and the person left the point's own words as they were: the dig then goes
+   * exactly as a dig without a brief goes (its question written from the point, lib/v4/askText.ts digQuestion).
+   */
+  onStart: (choice?: DigBriefChoice) => void;
   onCancel: () => void;
+  /** Start is held while the host checks the press (the click checks, a dig already waiting): it stays focusable and does nothing. */
+  blocked?: boolean;
+  /** Start is off while the page is busy sending (as the box's own Start is). */
+  disabled?: boolean;
+  /** The sentences a refused brief is said in: the owner's own map's ("MAP") or a public page's ("PUBLIC"). */
+  refusalWords?: "MAP" | "PUBLIC";
   /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
   between?: ReactNode;
   catalog: MessageCatalog;
@@ -73,21 +89,33 @@ export function V4DigBrief(props: Readonly<{
   const [editing, setEditing] = useState(false);
   const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const status = useRef<HTMLParagraphElement | null>(null);
   useEffect(() => {
     if (editing) box.current?.focus();
   }, [editing]);
+  // The brief takes the dig button's place: focus moves to its first line, so a keyboard or screen reader follows it.
+  useEffect(() => {
+    status.current?.focus({ preventScroll: true });
+  }, []);
   const waiting = state.kind === "WAITING";
+  const refused = state.kind === "REFUSED";
   // The person's own words stay theirs once they changed the question; until then it follows the brief as it arrives.
   const shown = question ?? offered;
   const start = (): void => {
-    if (waiting) return;
+    if (waiting || refused || props.blocked === true) return;
     const written = shown.trim().length === 0 ? offered : shown;
+    // No brief, and the point's own words as they were: the dig goes as a dig without a brief goes.
+    if (brief === null && written.trim() === props.fallback.trim()) {
+      props.onStart();
+      return;
+    }
     const given: PurposeAnswer[] = (brief?.questions ?? []).flatMap((asked) => {
       const one = answers.get(asked.text);
       return one === undefined || one.answer.trim().length === 0 ? [] : [{ question: asked.text, answer: one.answer.trim() }];
     });
     const typed = [...answers.values()].filter((one) => one.other && one.answer.trim().length > 0).map((one) => one.answer.trim());
-    props.onStart({ question: written.trim(), answers: given, ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed] });
+    props.onStart({ question: written.trim(), answers: given, ...(brief === null ? {} : { note: brief.note_for_debaters }),
+      ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed] });
   };
   const editor = (
     <div className="field">
@@ -98,13 +126,13 @@ export function V4DigBrief(props: Readonly<{
   );
   return (
     <div className="stack g12 m4DigBrief" data-dig-brief={state.kind.toLowerCase()} aria-busy={waiting ? "true" : undefined}>
-      {waiting ? <p className="sm t2" role="status" data-dig-brief-waiting="">{t(catalog, "v4.digBrief.preparing")}</p> : null}
-      {state.kind === "NONE" ? (
-        <>
-          <p className="sm t2" role="status" data-dig-brief-none="">{t(catalog, "v4.digBrief.none")}</p>
-          {editor}
-        </>
-      ) : null}
+      {/* The brief's first line: where focus lands when it takes the dig button's place, and where its state is said. */}
+      <p ref={status} tabIndex={-1} className="sm t2 m4DigBriefStatus" role={refused ? "alert" : "status"}
+        {...(waiting ? { "data-dig-brief-waiting": "" } : state.kind === "NONE" ? { "data-dig-brief-none": "" } : refused ? { "data-dig-brief-refused": "" } : {})}>
+        {waiting ? t(catalog, "v4.digBrief.preparing") : state.kind === "NONE" ? t(catalog, "v4.digBrief.none")
+          : refused ? t(catalog, refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
+      </p>
+      {state.kind === "NONE" ? editor : null}
       {brief === null ? null : (
         <>
           <section className="stack g4" aria-labelledby={`${ids}-goal`}>
@@ -112,7 +140,8 @@ export function V4DigBrief(props: Readonly<{
             {editing ? editor : (
               <div className="row g8 between">
                 <p className="m4DigBriefGoal" dir="auto" data-dig-brief-goal="">{shown}</p>
-                <button type="button" className="btn quiet sm" onClick={() => setEditing(true)} data-dig-brief-edit-open="">
+                <button type="button" className="btn quiet sm" onClick={() => setEditing(true)} data-dig-brief-edit-open=""
+                  aria-label={t(catalog, "v4.digBrief.editAria")}>
                   {t(catalog, "v4.digBrief.edit")}
                 </button>
               </div>
@@ -158,9 +187,13 @@ export function V4DigBrief(props: Readonly<{
       )}
       {props.between ?? null}
       <div className="row g8 m4DigBtnRow">
-        <button type="button" className="btn cta m4Btn m4Cta" aria-disabled={waiting ? "true" : undefined} onClick={start} data-dig-brief-start="">
-          <I.search />{t(catalog, "v4.digBrief.start")}
-        </button>
+        {refused ? null : (
+          <button type="button" className="btn cta m4Btn m4Cta" disabled={props.disabled === true}
+            aria-disabled={waiting || props.blocked === true ? "true" : undefined} onClick={start}
+            data-dig-brief-start="">
+            <I.search />{t(catalog, "v4.digBrief.start")}
+          </button>
+        )}
         {props.shareLine === null ? null : <span className="sm t2 m4DigPeriod">{props.shareLine}</span>}
         <button type="button" className="btn quiet sm" onClick={props.onCancel} data-dig-brief-cancel="">{t(catalog, "v4.digBrief.cancel")}</button>
       </div>

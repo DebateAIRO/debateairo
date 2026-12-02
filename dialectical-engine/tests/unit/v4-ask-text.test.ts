@@ -658,6 +658,19 @@ describe("a dig started from its brief asks the brief's question, with no fixed 
     expect(ownWords(line)).toBe(GOAL);
   });
 
+  it("the brief's note for the debaters goes after the person's answers, before the earlier question's own lines", () => {
+    const parent = `${RO_PARENT}\n\nUnde? În Europa.`;
+    const line = digQuestion(card, parent, CATALOG, "ro", { ...brief([{ question: "Ce numiți „înfrângere”?", answer: "Ambele" }]), note: "Deja găsit: vecinii s-ar înarma." });
+    expect(addedLines(line)).toEqual([`“${RO_PARENT}”`, "Ce numiți „înfrângere”? Ambele.", "Deja găsit: vecinii s-ar înarma.", "Unde? În Europa."]);
+  });
+
+  it("when the question must be cut, the note goes before the person's own answers", () => {
+    const note = `Deja găsit: ${"vecinii s-ar înarma ".repeat(420)}`;
+    const line = digQuestion(card, RO_PARENT, CATALOG, "ro", { ...brief([{ question: "Ce numiți „înfrângere”?", answer: "Ambele" }]), note });
+    expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(askQuestionMaxBytes());
+    expect(addedLines(line)).toEqual([`“${RO_PARENT}”`, "Ce numiți „înfrângere”? Ambele."]);
+  });
+
   it("without a brief, a dig is written as before", () => {
     expect(digQuestion(card, RO_PARENT, CATALOG, "ro")).toBe(`Concluzia s-ar schimba mult în funcție de felul înfrângerii.\n\n“${RO_PARENT}”`);
   });

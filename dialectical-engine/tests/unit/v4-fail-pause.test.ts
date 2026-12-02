@@ -203,6 +203,23 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     expect(rebuilt.kind === "OFFER" && "paths" in rebuilt).toBe(false);
   });
 
+  // The dig brief: a dig of "what would change the answer" started from its brief failed, and the page was reloaded (nothing of this visit
+  // is remembered): its place is on the map and its own question is known, so it is offered again with that very question.
+  it("a brief dig on 'w' that failed is offered again after a reload, and sends its own question again", () => {
+    const card = map.open.find((question) => question.id === "w")!;
+    const target: DigTarget = { kind: "open", questions: [card] };
+    const asked = "Which storage could carry a windless week, and how likely is each by 2035?\n\n“Should we build more nuclear?”\nWhich week? A winter week.\nAlready found: renewables are cheaper.";
+    const failed = { ...view(linkOf(target, "c-12", "quick"), "FAILED"), questionLine: asked };
+    const offer = digRetryOf(failed, [failed], map, null, () => false);
+    expect(offer).toEqual({ kind: "OFFER", target, mode: "quick", questionLine: asked });
+    if (offer.kind !== "OFFER") throw new Error("offered");
+    expect(retryPending(offer, "quick", 1_000, 10_000)).toEqual({ target, mode: "quick", sendsAt: 11_000, questionLine: asked });
+    // A dig of several picks that cannot be rebuilt exactly still offers nothing: its picks would not go as they went.
+    const picks: DigTarget = { kind: "picks", path: mix, picks: [suggestionPick(mix.id, suggestion), ownViewPick(mix.id, "Small towns behave differently.", 1)] };
+    const severalFailed = { ...view(linkOf(picks, "c-13", "quick"), "FAILED"), questionLine: asked };
+    expect(digRetryOf(severalFailed, [severalFailed], map, null, () => false)).toEqual({ kind: "NONE" });
+  });
+
   // The dig brief: a dig started from its brief asked the brief's question, so trying it again asks the same question.
   it("a dig started from its brief is tried again with the same brief", () => {
     const target: DigTarget = { kind: "path", path: mix };

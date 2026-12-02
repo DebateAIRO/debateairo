@@ -1396,6 +1396,7 @@ function V4Debate({
   }, [startPathsFor, digRowWords, startPicksDig, offerCrisisHelp, queueDig, sentDigMode]);
   // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
   const [openBrief, setOpenBrief] = useState<Readonly<{ place: string; at: number }> | null>(null);
+  const clearOpenBrief = useCallback(() => setOpenBrief(null), []);
   // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
     const place = briefPlaceOf(target);
@@ -2306,6 +2307,7 @@ function V4Debate({
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 searchesWeb={planTier !== "free"}
                 openBrief={openBrief}
+                onBriefOpened={clearOpenBrief}
                 // dig-d3: other dig buttons stay active while a dig waits; the place being dug says it is starting.
                 digBusy={false}
                 digRest={report.digsRest ? report.restReason : null}

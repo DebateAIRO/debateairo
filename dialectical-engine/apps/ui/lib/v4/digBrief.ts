@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { DigBrief, DigBriefRequest, DigBriefResponse } from "@debateai/contract";
+import { ContractHttpError, type DigBrief, type DigBriefRequest, type DigBriefResponse } from "@debateai/contract";
 import { contractClient } from "../api.js";
-import type { DigTarget } from "./types.js";
 
 /*
  * THE DIG BRIEF ON THE PAGE. Pressing "Dig here" on one point asks the server for the brief (POST /v1/asks/dig-brief): what the dig will
@@ -15,35 +14,23 @@ import type { DigTarget } from "./types.js";
 /** The page stops waiting for a brief after this: the server's own bound (20 s) plus 2 s, as the clarifying questions wait. */
 export const DIG_BRIEF_PAGE_WAIT_MS = 22_000;
 
-/**
- * The place the server reads for a dig of exactly one point: what would change the answer, an objection or a still-argued point (its map
- * id), or a whole path ("path:<id>"). Null for a dig of several points, or of picks the person shaped: those go as today, without a brief.
- */
-export function briefPlaceOf(target: DigTarget): string | null {
-  if (target.kind === "path") return `path:${target.path.id}`;
-  if (target.kind === "open") return target.questions.length === 1 ? target.questions[0]!.id : null;
-  const only = target.picks.length === 1 ? target.picks[0]! : null;
-  return only?.kind === "OPEN" ? only.question.id : null;
-}
-
-/** The point's own words: the question the dig asks when no brief could be made, which the person may change. */
-export function briefFallbackOf(target: DigTarget): string {
-  if (target.kind === "path") return target.path.line;
-  if (target.kind === "open") return target.questions[0]?.text ?? "";
-  const only = target.picks[0];
-  return only?.kind === "OPEN" ? only.question.text : "";
-}
+export { briefFallbackOf, briefPlaceOf } from "./digBriefPlace.js";
 
 export type DigBriefState =
   | Readonly<{ kind: "WAITING" }>
   | Readonly<{ kind: "READY"; brief: DigBrief }>
   /** No brief: the page offers the point's own words. */
-  | Readonly<{ kind: "NONE" }>;
+  | Readonly<{ kind: "NONE" }>
+  /** The dig's own admission refused it: a public card someone is digging, or one already dug. Said at once; there is nothing to start. */
+  | Readonly<{ kind: "REFUSED"; code: "PUBLIC_DIG_CARD_DIGGING" | "PUBLIC_DIG_CARD_DUG" }>;
 
 const WAITING: DigBriefState = Object.freeze({ kind: "WAITING" });
 const NONE: DigBriefState = Object.freeze({ kind: "NONE" });
 
-/** One brief read, bounded by DIG_BRIEF_PAGE_WAIT_MS: any refusal, failure or wait past it is NONE. */
+/**
+ * One brief read, bounded by DIG_BRIEF_PAGE_WAIT_MS. A card someone is digging or has dug is REFUSED (the dig would be refused too); any
+ * other refusal, failure or wait past the bound is NONE.
+ */
 export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal,
   read: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse> = (asked, stop) => contractClient.digBrief(asked, stop)): Promise<DigBriefState> {
   const controller = new AbortController();
@@ -55,7 +42,11 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     })]);
     return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief }) : NONE;
-  } catch {
+  } catch (failure) {
+    if (failure instanceof ContractHttpError && failure.status === 409
+      && (failure.serverCode === "PUBLIC_DIG_CARD_DIGGING" || failure.serverCode === "PUBLIC_DIG_CARD_DUG")) {
+      return Object.freeze({ kind: "REFUSED", code: failure.serverCode });
+    }
     return NONE;
   } finally {
     clearTimeout(timer);

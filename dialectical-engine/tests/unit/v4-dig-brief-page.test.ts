@@ -3,7 +3,7 @@
 // for a dig (only a dig of exactly one point gets a brief), the point's own words when no brief comes, a read that never blocks the dig (any
 // refusal, failure or wait past the page's bound is NONE), and the stand-in's scenes, each a reply the contract accepts. Made-up words.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DigBriefResponseSchema } from "@debateai/contract";
+import { ContractHttpError, DigBriefResponseSchema } from "@debateai/contract";
 import { briefFallbackOf, briefPlaceOf, DIG_BRIEF_PAGE_WAIT_MS, readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { openPick, ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import type { DigTarget, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
@@ -46,6 +46,14 @@ describe("reading the brief never blocks the dig", () => {
     const signal = new AbortController().signal;
     expect(await readDigBrief(REQUEST, signal, async () => ({ source: "NONE" }))).toEqual({ kind: "NONE" });
     expect(await readDigBrief(REQUEST, signal, async () => { throw new Error("409 PUBLIC_DIG_CARD_DIGGING"); })).toEqual({ kind: "NONE" });
+  });
+  it("a card someone is digging or has dug: REFUSED with its code, said at once; any other refusal is NONE", async () => {
+    const signal = new AbortController().signal;
+    const refusedWith = (status: number, code: string) => async () => { throw new ContractHttpError("SERVER_FAILURE", status, code, code); };
+    expect(await readDigBrief(REQUEST, signal, refusedWith(409, "PUBLIC_DIG_CARD_DIGGING"))).toEqual({ kind: "REFUSED", code: "PUBLIC_DIG_CARD_DIGGING" });
+    expect(await readDigBrief(REQUEST, signal, refusedWith(409, "PUBLIC_DIG_CARD_DUG"))).toEqual({ kind: "REFUSED", code: "PUBLIC_DIG_CARD_DUG" });
+    expect(await readDigBrief(REQUEST, signal, refusedWith(409, "DIG_TOO_DEEP"))).toEqual({ kind: "NONE" });
+    expect(await readDigBrief(REQUEST, signal, refusedWith(404, "RUN_NOT_FOUND"))).toEqual({ kind: "NONE" });
   });
   it("a server slower than the page's bound: NONE once the bound passes", async () => {
     vi.useFakeTimers();

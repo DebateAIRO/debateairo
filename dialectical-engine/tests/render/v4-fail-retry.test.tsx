@@ -225,7 +225,7 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-mix"], mode: "thorough" });
   });
 
-  it("Undo sends nothing; the server's 'nothing taken' is said; a dig it cannot rebuild exactly offers no retry", async () => {
+  it("Undo sends nothing; the server's 'nothing taken' is said; a dig of one point whose question its place would not write is offered again with its own question", async () => {
     const runId = crypto.randomUUID();
     recordDig(runId, crypto.randomUUID(), ["path:n-mix"]);
     harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), quotaUntouched: true });
@@ -237,13 +237,19 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     await advance(DIG_UNDO_MS + 1_000);
     expect(harness.submit).not.toHaveBeenCalled();
     await unmountMap();
-    // Its run asked something else (picks this page cannot rebuild exactly): no button that would dig something different.
+    // Its run asked something its place would not write (a dig of the whole path started from its brief): offered again, and it sends
+    // that very question again, never one written anew from the path.
     const other = crypto.randomUUID();
+    const asked = "Which step of the mixed path is weakest, and what happens to it without that step?\n\n“Should countries build new nuclear power?”";
     recordDig(other, crypto.randomUUID(), ["path:n-mix"]);
-    harness.digView = (link) => failedDig(link, { questionLine: "Something the page would not send for this path." });
+    harness.digView = (link) => failedDig(link, { questionLine: asked });
     await mountMap(1600, other);
     await openDig(PATHS.mix);
-    expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
+    await click(buttonNamed(CATALOG["v4.digFailed.retry"]!, panel()));
+    await advance(DIG_UNDO_MS + 1_000);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(harness.submit.mock.calls[0]![0]).toBe(asked);
+    expect(harness.submit.mock.calls[0]![3]).toEqual({ parent_run_id: other, places: ["path:n-mix"], mode: "thorough" });
   });
 
   it("ACCESS-9 / journey-f14: while digging rests for the report, 'Try this dig again' stays focusable and names the visible reason", async () => {

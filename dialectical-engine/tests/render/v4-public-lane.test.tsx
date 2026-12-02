@@ -540,7 +540,7 @@ describe("a card under the main question (what would change the answer, an objec
     vi.useFakeTimers();
     const goal = "Which change to fares is realistic in small towns, how likely is each, and what follows from each?";
     lane.digBrief = vi.fn(async () => ({ source: "AI", brief: { goal_question: goal, candidates: ["Fares fall", "Fares stay"], done_when: "Each has a likelihood.",
-      already_found: ["Buses fill up at rush hour."], questions: [], needs_facts: true } }));
+      already_found: ["Buses fill up at rush hour."], questions: [], needs_facts: true, note_for_debaters: "Weigh fares falling against fares staying." } }));
     await mount(debate());
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The page names the card only.
@@ -559,6 +559,29 @@ describe("a card under the main question (what would change the answer, an objec
     expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
     expect(String(line).split("\n\n")[0]).toBe(goal);
     expect(line).not.toContain("Would this change the answer?");
+  });
+
+  it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DIGGING"); });
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(box.querySelector("[data-dig-brief-refused]")!.textContent).toBe(V4["v4.public.refusal.cardDigging"]);
+    expect(box.querySelector("[data-dig-brief-start]")).toBeNull();
+    await undoRunsOut();
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
+
+  it("the brief takes focus on its first line, and its Edit says what it edits", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async () => ({ source: "AI", brief: { goal_question: "Which change to fares is realistic?", candidates: ["Fares fall", "Fares stay"],
+      done_when: "Each has a likelihood.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh fares falling against fares staying." } }));
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(document.activeElement).toBe(box.querySelector(".m4DigBriefStatus"));
+    expect(box.querySelector("[data-dig-brief-edit-open]")!.getAttribute("aria-label")).toBe(V4["v4.digBrief.editAria"]);
   });
 
   it("an objection with the person's own view: the view goes at the card's own place", async () => {

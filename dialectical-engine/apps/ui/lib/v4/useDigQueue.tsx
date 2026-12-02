@@ -127,7 +127,8 @@ export function useDigQueue(input: Readonly<{
       // V4 start step, Task 79 (dig-f35): a path debate's dig of picks goes with its paths as the person shaped them (DIG_PICKS);
       // the words written on its rows had their crisis check at the press (V4DebateClient).
       // A dig started from its brief asks the brief's question (as the person left it); else it is written from the point.
-      const question = digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale), dig.brief);
+      // A failed dig asked again word for word goes with its own question line.
+      const question = dig.questionLine ?? digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale), dig.brief);
       const parent = askParentOf(parentRunId, dig.target, dig.mode);
       outcome = await (paths === undefined
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
@@ -155,7 +156,7 @@ export function useDigQueue(input: Readonly<{
       // dig-f12: "Try this dig again" digs exactly what was sent (memory only, lib/v4/useSentDigs.ts). Task 79 review: a path
       // debate's dig with the paths it went with, so it is tried again with them, never one path per pick.
       rememberSentDig(link.childRunId, { target: dig.target, mode: dig.mode, ...(paths === undefined ? {} : { paths }),
-        ...(dig.brief === undefined ? {} : { brief: dig.brief }) });
+        ...(dig.brief === undefined ? {} : { brief: dig.brief }), ...(dig.questionLine === undefined ? {} : { questionLine: dig.questionLine }) });
       void recordDig(link);
       const started: DigUndoResult = { kind: "STARTED", childRunId: link.childRunId, startedAt };
       if (!mounted.current) return started;

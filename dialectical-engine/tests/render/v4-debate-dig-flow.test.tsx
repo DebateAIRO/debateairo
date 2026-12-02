@@ -139,7 +139,9 @@ describe("V4DebateClient's dig flow", () => {
     expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
     // The brief's question alone (no fixed wording), the earlier question in quotes, then the person's answer as a sentence.
     expect(question.split("\n\n")[0]).toBe(HARNESS_BRIEF.goal_question);
-    expect(question).toMatch(/\n\n“[^”]+”\nWhich week do you mean\? A winter week\.$/u);
+    expect(question).toMatch(/\n\n“[^”]+”\nWhich week do you mean\? A winter week\.\n/u);
+    // The brief's note for the debaters goes with the dig as a line of its question, after the person's answer.
+    expect(question.split("\n").at(-1)).toBe(HARNESS_BRIEF.note_for_debaters);
     expect(question).not.toContain("Look deeper into this part of the answer");
   });
 
@@ -176,12 +178,27 @@ describe("V4DebateClient's dig flow", () => {
     expect(panel().querySelector("[data-dig-brief-none]")?.textContent).toBe(CATALOG["v4.digBrief.none"]);
     const box = panel().querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!;
     expect(box.value.length).toBeGreaterThan(0);
-    const line = box.value;
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);
-    expect(harness.submit.mock.calls[0]![0].split("\n\n")[0]).toBe(line);
+    // Left as they were, the point's words go exactly as a dig without a brief goes: the question written from the point, as before.
+    expect(harness.submit.mock.calls[0]![0].split("\n\n")[0]).toBe(word("v4.digText.path", { line: box.value }));
+    expect(harness.submit.mock.calls[0]![0]).toContain("This follows from an earlier question:");
     expect(harness.submit.mock.calls[0]![3]).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
+  });
+
+  it("with no brief and the words changed: the dig asks the person's words, with no fixed wording around them", async () => {
+    harness.brief = "NONE";
+    await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    await typeInto(panel().querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "When could small reactors run here?");
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 100);
+    const question = harness.submit.mock.calls[0]![0];
+    expect(question.split("\n\n")[0]).toBe("When could small reactors run here?");
+    expect(question).not.toContain("Look deeper into this part of the answer");
   });
 
   it("on a phone, the pinned bar's dig on one point opens its brief in the panel, and nothing starts", async () => {
