@@ -319,8 +319,9 @@ async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((pl
  * A dig named by a public page, before anything is charged: is the page public, is the parent on it, one path, one the page shows. A dig whose
  * places hang under the main question is admitted only as a dig on one card there, which adds one path named after the card
  * (`publicAddedPathRefOf`): no dig under a contribution, every place and every pick's place that one card, of one of the three kinds, a card
- * the page shows with its text (`cardTextOf`), and a card nobody is digging and no path was added from (`readCardState`). A path left out before
- * Start is read only from the owner's own list: `leftOutText` is given only on a dig from the owner's own map, and reads nothing for anyone else.
+ * the page shows with its text (`cardTextOf`), and a card nobody is digging and whose added path the page does not show (`readCardState`). Two
+ * presses in the same instant may both pass; both then join (`joinPublicDigAtStart`). A path left out before Start is read only from the owner's
+ * own list: `leftOutText` is given only on a dig from the owner's own map, and reads nothing for anyone else.
  */
 export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; free: boolean }>, ports: Readonly<{
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
@@ -367,16 +368,15 @@ const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARR
  * private debate, and leaves the page alone (one code line, never a text).
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
-  tree: Pick<PostgresPublicTreeRepository, "join" | "joinCard" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
+  tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
   const { admission } = input;
   try {
-    // A dig on a card under the main question joins through 0202's card join, which refuses it while the card is taken, under the same lock.
-    const joined = admission.card === undefined
-      ? await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef })
-      : await input.tree.joinCard({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, childRunId: input.childRunId, positionRef: admission.positionRef });
+    // A dig on a card under the main question joins as any dig does, under the debate itself, on the card's reference. Two presses on one card
+    // in the same instant both join: the first allowed adds the path, the later one changes it, and each person's dig reaches the page.
+    const joined = await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef });
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
     const debate = await input.readPublicDebate(admission.publicationRef);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");

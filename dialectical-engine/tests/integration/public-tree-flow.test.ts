@@ -833,10 +833,12 @@ describe("a dig on a card under the main question, through the asks route", () =
     as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [], ...parent });
   /**
    * The real API's asks route for `people`, with the public tree on this file's logins. Its `submit` starts a real run of the asker's own (the dig);
-   * the owner's stored answer offers one path left out before Start, and is read only with the owner's own access.
+   * the owner's stored answer offers one path left out before Start, and is read only with the owner's own access. `beforeRun`: awaited in `submit`
+   * before the run is made (after the ask's admission, before its join), so a test can hold presses there. `startedBy`: whose ask started each run.
    */
-  function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner) {
+  function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>) {
     const started: string[] = [];
+    const startedBy = new Map<string, string>();
     const identities = new Map(people.map((person) => {
       const base = testHttpIdentity(randomUUID());
       return [person.ownerRef, { ...base, authenticated: { ...base.authenticated, userId: person.userId, ownerRef: person.ownerRef,
@@ -845,9 +847,11 @@ describe("a dig on a card under the main question, through the asks route", () =
     const app = {
       submit: async (_ask: unknown, _session: unknown, principal: Readonly<{ ownerRef?: string }>) => {
         const person = people.find((one) => one.ownerRef === principal.ownerRef)!;
+        await beforeRun?.();
         // The fixture's run is made as the server makes one, outside the request's own login.
         const run = await outsideRequestScope(() => createEncryptedStoryRun(database.pool, person, "What would change the answer?"));
         started.push(run);
+        startedBy.set(run, person.ownerRef);
         return { run_ref: run, status: "QUEUED" };
       },
       withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
@@ -859,7 +863,7 @@ describe("a dig on a card under the main question, through the asks route", () =
       publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
     const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
       headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
-    return { route, ask, started };
+    return { route, ask, started, startedBy };
   }
   /** The copy of the page sealed for a dig, as the runner opens it. */
   async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string }> }>> {
@@ -904,6 +908,60 @@ describe("a dig on a card under the main question, through the asks route", () =
     const onPath = await ask(dan, { public_parent: { public_ref: debate.ref, places: ["path:added:w"], mode: "quick" } });
     expect(onPath.statusCode).toBe(202);
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(onPath.json().run_ref as string)).toMatchObject({ position_ref: "added:w", outcome: null });
+    expect(started).toHaveLength(2);
+    await route.close();
+  });
+
+  it("two presses on one card, both admitted before either joins: both join, the first allowed adds the path and the second changes it, each dig its own", async () => {
+    const [ana, dan, eve, fay] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    // Each press waits in `submit` (after its admission, before its join) until both are there, so both admissions read the card free: the
+    // same-instant case, made certain rather than left to timing. A press that never gets there fails the test instead of hanging it.
+    let entered = 0;
+    let open: () => void = () => undefined;
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    const beforeRun = async (): Promise<void> => {
+      entered += 1;
+      if (entered === 2) open();
+      await Promise.race([both, new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("ONE_PRESS_NEVER_REACHED_SUBMIT")), 30_000))]);
+    };
+    const { route, ask, started, startedBy } = routeFor([ana, dan, eve, fay], debate, ana, beforeRun);
+    const card = { public_parent: { public_ref: debate.ref, places: ["w"], mode: "quick" } };
+    const answers = await Promise.all([ask(eve, card), ask(dan, card)]);
+    expect(answers.map((answer) => answer.statusCode)).toEqual([202, 202]);
+    // Neither is told their dig went on as a private debate of their own.
+    for (const answer of answers) expect(answer.json().public_dig_not_joined).toBeUndefined();
+    const [eveRun, danRun] = answers.map((answer) => answer.json().run_ref as string) as [string, string];
+    expect([startedBy.get(eveRun), startedBy.get(danRun)]).toEqual([eve.ownerRef, dan.ownerRef]);
+    for (const run of [eveRun, danRun]) {
+      expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ parent_run_id: debate.root, position_ref: "added:w", outcome: null });
+      expect((await copyOf(run)).card).toEqual({ place: "w", text: CHANGE_TEXT });
+    }
+    // A press after they joined is refused before anything starts.
+    const later = await ask(fay, card);
+    expect([later.statusCode, later.json().error]).toEqual([409, "PUBLIC_DIG_CARD_DIGGING"]);
+    expect(started).toHaveLength(2);
+    await settled(eveRun, world);
+    // The second's own debate settles while the first still holds the path's line: it waits its turn (briefly here), then is the sweep's.
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: danRun, fixtureKey: randomUUID(), factBundle: FACTS });
+    const { publicDigOnSettle } = await import("../../apps/runner/src/public-contribution.js");
+    expect(await publicDigOnSettle({ ...world.composed.publicTree, wait: { pollMs: 1, maxWaitMs: 20 } }, () => world.composed.settings)(
+      settledSnapshot(danRun, world, workItemId), (use) => use())).toBe(true);
+    expect(writersOf(world.sent)).toHaveLength(1);
+    await settleAll(world);
+    await settleAll(world);
+    for (const run of [eveRun, danRun]) expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run), run).toMatchObject({ outcome: "ALLOWED" });
+    const onPath = (await page(debate.ref)).contributions!.filter((one) => one.position_ref === "added:w");
+    // The first allowed adds the path from the card; the second is a change of that path, written on the first one's text through the path's line.
+    expect(onPath.map((one) => [one.contributor, one.added_path === true])).toEqual([[pseudonymOf(eve), true], [pseudonymOf(dan), false]]);
+    expect(writersOf(world.sent).map(pathLineOf)).toEqual([CHANGE_TEXT, onPath[0]!.line]);
+    // Each dig's calls are recorded on its own run, which its own person started: nobody's dig is charged to anybody else.
+    for (const run of [eveRun, danRun]) expect(await countOf(run), run).toBeGreaterThan(0);
+    expect(await countOf(debate.root)).toBe(0);
+    // Once its path is on the page the card is dug: a later press is refused, and nothing starts.
+    const afterwards = await ask(fay, card);
+    expect([afterwards.statusCode, afterwards.json().error]).toEqual([409, "PUBLIC_DIG_CARD_DUG"]);
     expect(started).toHaveLength(2);
     await route.close();
   });
