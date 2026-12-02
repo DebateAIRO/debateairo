@@ -7,6 +7,7 @@ import {
   type Answer,
   type AnswerStory,
   type CarryOnPart,
+  type DigBriefRequest,
   type DigLinks,
   type DigSuggestion,
   type OwnerPublicChanges,
@@ -114,7 +115,9 @@ import {
   togglePick as toggleDraftPick
 } from "@/lib/v4/suggestions";
 import { levelHref } from "@/lib/v4/storage";
+import { briefPlaceOf } from "@/lib/v4/digBrief";
 import type {
+  DigBriefChoice,
   DigLink,
   DigMode,
   DigTarget,
@@ -1379,21 +1382,28 @@ function V4Debate({
   const { startPathsFor, ownWords: digRowWords } = digPathPlan;
   const startPicksDig = digQueue.startDig;
   const offerCrisisHelp = ask.offerCrisisHelp;
-  const startDig = useCallback((target: DigTarget): void => {
+  const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
+    // A dig started from its brief: what the person wrote in it (an edited question, an answer of their own) is read for crisis words now.
+    if (brief !== undefined && brief.ownWords.length > 0 && offerCrisisHelp(brief.ownWords)) return;
     const paths = startPathsFor(target);
     if (paths === undefined) {
-      startPicksDig(target);
+      startPicksDig(target, brief);
       return;
     }
     const written = digRowWords();
     if (written.length > 0 && offerCrisisHelp(written)) return;
-    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths });
+    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
   }, [startPathsFor, digRowWords, startPicksDig, offerCrisisHelp, queueDig, sentDigMode]);
+  // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
+  const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
+    const place = briefPlaceOf(target);
+    return place === null ? null : { parent_run_id: servedRunId, place };
+  }), [servedRunId, canDig]);
   // Task 62 (journey-f13, r2-22): a chosen path's one dig button digs deeper into it, and a "+ N more" item is dug as a MORE
   // pick of the main question; both through the shared Undo note (nothing is sent during its window), once the answer is served.
-  const digDeeper = useMemo(() => (map === null || !canDig ? undefined : (pathId: string): void => {
+  const digDeeper = useMemo(() => (map === null || !canDig ? undefined : (pathId: string, brief?: DigBriefChoice): void => {
     const path = map.paths.find((candidate) => candidate.id === pathId);
-    if (path !== undefined) startDig({ kind: "path", path });
+    if (path !== undefined) startDig({ kind: "path", path }, brief);
   }), [map, canDig, startDig]);
   const digMore = useMemo(() => (map === null || !canDig ? undefined : (item: V4MoreItem): void => {
     startDig({ kind: "picks", path: null, picks: [morePick(item)] });
@@ -2282,6 +2292,9 @@ function V4Debate({
                 onDigMode={setDigMode}
                 showDigModes={planTier !== "free"}
                 onDig={startDig}
+                // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
+                {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
+                searchesWeb={planTier !== "free"}
                 // dig-d3: other dig buttons stay active while a dig waits; the place being dug says it is starting.
                 digBusy={false}
                 digRest={report.digsRest ? report.restReason : null}

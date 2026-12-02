@@ -118,8 +118,38 @@ export const harness = {
    */
   offerCrisisHelp: vi.fn<(words: readonly string[]) => boolean>(),
   /** dig-f26: the server named the plan Free, so the debate is public (useV4Ask's freePublicNotice). */
-  freePublicNotice: false
+  freePublicNotice: false,
+  /**
+   * The dig brief (lib/v4/digBrief.ts, through `digBriefMock`): null, no brief is offered, so "Dig here" starts the dig at once as the
+   * flow's own tests read it; "AI", the server's brief (HARNESS_BRIEF); "NONE", no brief could be made. Every request asked, newest last.
+   */
+  brief: null as "AI" | "NONE" | null,
+  briefRequests: [] as unknown[]
 };
+
+/** The brief the harness's server answers with: one question to the person, and a point that needs facts. */
+export const HARNESS_BRIEF = Object.freeze({
+  goal_question: "Which kind of storage could cover a windless week, how likely is each to be built in time, and what follows from each?",
+  candidates: ["Batteries", "Pumped hydro", "Neither in time"],
+  done_when: "Each kind has a likelihood with a reason.",
+  already_found: ["Renewables are cheaper per unit of energy."],
+  questions: [{ text: "Which week do you mean?", answers: ["A winter week", "Any week"] }],
+  needs_facts: true
+});
+
+/** lib/v4/digBrief.ts with the harness's server: no brief unless a test asks for one. */
+export function digBriefMock(original: Record<string, unknown>) {
+  const real = original as unknown as typeof import("../../apps/ui/lib/v4/digBrief.js");
+  return {
+    ...original,
+    briefPlaceOf: (target: Parameters<typeof real.briefPlaceOf>[0]) => (harness.brief === null ? null : real.briefPlaceOf(target)),
+    useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1]) => real.useDigBrief(request,
+      read ?? (async (asked) => {
+        harness.briefRequests.push(asked);
+        return harness.brief === "AI" ? { source: "AI" as const, brief: HARNESS_BRIEF } : { source: "NONE" as const };
+      }))
+  };
+}
 
 export function resetHarness(): void {
   // dig-d3: the waiting digs live in the page's memory across pages; each test starts with none.
@@ -129,6 +159,8 @@ export function resetHarness(): void {
   harness.submit = vi.fn<Submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));
   harness.ensureConsent = vi.fn(async () => true);
   harness.digRooms = [];
+  harness.brief = null;
+  harness.briefRequests = [];
   harness.answer = null;
   harness.story = seededStory();
   harness.run = null;

@@ -202,6 +202,17 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     const rebuilt = digRetryOf(failed, [failed], map, null, () => true);
     expect(rebuilt.kind === "OFFER" && "paths" in rebuilt).toBe(false);
   });
+
+  // The dig brief: a dig started from its brief asked the brief's question, so trying it again asks the same question.
+  it("a dig started from its brief is tried again with the same brief", () => {
+    const target: DigTarget = { kind: "path", path: mix };
+    const brief = { question: "Which mix is cheapest by 2040, and why?", answers: [{ question: "Which country?", answer: "Romania" }], ownWords: [] };
+    const failed = view(linkOf(target, "c-11", "quick"), "FAILED");
+    const offer = digRetryOf(failed, [failed], map, { target, mode: "quick", brief }, () => false);
+    expect(offer).toEqual({ kind: "OFFER", target, mode: "quick", brief });
+    if (offer.kind !== "OFFER") throw new Error("offered");
+    expect(retryPending(offer, "quick", 1_000, 10_000)).toEqual({ target, mode: "quick", sendsAt: 11_000, brief });
+  });
 });
 
 describe("the month pause (wait-f2, wait-f5, map-f31, public-f16)", () => {

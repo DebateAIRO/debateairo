@@ -7,6 +7,7 @@ import type {
   PathRewrite,
   PathsChangedSince,
   PointOfViewVerdict,
+  PurposeAnswer,
   RunPathPointState,
   RunPathStep,
   StartCheck,
@@ -452,7 +453,17 @@ export type DigTarget =
   | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[] }>;
 
 /**
+ * The dig brief as the person started it: the question the dig will try to settle (the brief's, edited or not, or the point's own
+ * words when no brief could be made) and the person's answers to the brief's questions. The dig's question is this question, with
+ * no fixed wording around it (lib/v4/askText.ts digQuestion).
+ */
+export type DigBriefChoice = Readonly<{ question: string; answers: readonly PurposeAnswer[];
+  /** What of it the person wrote themselves (an edited question, an answer typed under "Other…"): read for crisis words at the press. */
+  ownWords: readonly string[] }>;
+
+/**
  * A dig waiting out its Undo window. Nothing is sent before `sendsAt`. V4 start step, Task 79 (dig-f35):
  * `paths`, a path debate's dig of picks as the person shaped them (DIG_PICKS); absent, today's dig (one path per pick there).
+ * `brief`: the dig was started from its brief; absent, its question is written from the point as before.
  */
-export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: number; paths?: StartPaths }>;
+export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: number; paths?: StartPaths; brief?: DigBriefChoice }>;

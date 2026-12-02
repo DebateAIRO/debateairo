@@ -21,6 +21,7 @@ import {
   basisKey,
   DIG_MODES,
   TRUST_WORDS,
+  type DigBriefChoice,
   type DigMode,
   type DigTarget,
   type DigView,
@@ -38,6 +39,9 @@ import {
   type V4Selection
 } from "@/lib/v4/types";
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
+import { briefFallbackOf } from "@/lib/v4/digBrief";
+import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import type { DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
   digFor,
@@ -144,7 +148,15 @@ type PanelProps = Readonly<{
   onDigMode: (mode: DigMode) => void;
   /** Owner N13: false on Free, which has no Quick look / Thorough choice (every Free dig is a quick look). */
   showDigModes?: boolean;
-  onDig: (target: DigTarget) => void;
+  /** A dig of `target`; `brief`: started from its brief, whose question it then asks. */
+  onDig: (target: DigTarget, brief?: DigBriefChoice) => void;
+  /**
+   * The dig brief: which point the server reads for a dig of `target` (null: none, the dig goes as before). Present: "Dig here" on one
+   * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
+   */
+  digBrief?: (target: DigTarget) => DigBriefRequest | null;
+  /** This person's plan searches the web (Free never does): the brief then says nothing about facts. */
+  searchesWeb?: boolean;
   digBusy: boolean;
   /**
    * V4 screen review (3 Nov 2026), report-d2: while the report waits for digs or is written, every dig button here rests
@@ -212,7 +224,7 @@ type PanelProps = Readonly<{
    * V4 start step, Task 61: a chosen path's one dig button digs deeper into that path through this (the page's shared Undo
    * note, Task 62). Absent: that button digs as every path's does (`onDig`).
    */
-  onDigDeeper?: (pathId: string) => void;
+  onDigDeeper?: (pathId: string, brief?: DigBriefChoice) => void;
   /** Task 61: "Dig into this" on a "+ N more to explore" item, once the answer is ready. Absent: the list offers no dig. */
   onDigMore?: (item: V4MoreItem) => void;
   /**
@@ -615,6 +627,15 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const [replay, setReplay] = useState(0);
   const button = useRef<HTMLButtonElement | null>(null);
   const block = useRef<HTMLElement | null>(null);
+  // The dig brief, open for the place it was asked for (another place's block starts closed).
+  const [briefOf, setBriefOf] = useState<string | null>(null);
+  // Cancel gives focus back to the dig button once it is drawn again.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || briefOf !== null) return;
+    refocus.current = false;
+    button.current?.focus();
+  });
   const shown = panel.choice === undefined || panel.choice.canDig;
   usePinRoom(block, shown);
   if (!shown) return <DeepestLine catalog={panel.catalog} />;
@@ -652,6 +673,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
       : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);
   const after = shareLine === null && waiting ? parts.rest : null;
   const modesId = `${waitId}-modes`;
+  // The brief of one point: asked at the press, shown in place of the button, and the dig starts from its Start.
+  const briefRequest = panel.digBrief?.(props.target) ?? null;
+  const briefOpen = briefRequest !== null && briefOf === subject && starting === null && !waiting && !resting;
   return (
     // dig-f24: `id` is where "Skip to the dig button" lands (the block itself takes focus only when its button cannot).
     // The design's foot of the panel (.mp-pFoot); its lines with an id stay its own children (the tray reads them).
@@ -688,6 +712,24 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           ))}
         </>
       )}
+      {briefOpen ? (
+        <V4DigBrief
+          key={subject}
+          request={briefRequest}
+          fallback={briefFallbackOf(props.target)}
+          searchesWeb={panel.searchesWeb === true}
+          shareLine={shareLine}
+          onStart={(choice) => {
+            setBriefOf(null);
+            panel.onDig(props.target, choice);
+          }}
+          onCancel={() => {
+            refocus.current = true;
+            setBriefOf(null);
+          }}
+          catalog={panel.catalog}
+        />
+      ) : (
       <div className="mp-go m4DigBtnRow">
         <button
           ref={button}
@@ -701,6 +743,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           onClick={() => {
             // public-d4 A: pressing a greyed button explains why: its line takes the highlight again.
             if (waiting || resting) setReplay((count) => count + 1);
+            else if (starting === null && briefRequest !== null) setBriefOf(subject);
             else if (starting === null) panel.onDig(props.target);
           }}
         >
@@ -712,6 +755,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
         {after === null ? null : <span className="sm t2 m4DigAfter" aria-hidden="true">{after}</span>}
         <V4ShareChange share={quota?.share(props.target) ?? null} subject={subject} />
       </div>
+      )}
       {waiting && !resting ? (
         <p key={replay} id={waitId} className={`sm t2 m4PanelHint m4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{waitLine}</p>
       ) : null}
@@ -1062,7 +1106,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const deeper = branch === undefined ? undefined : panel.onDigDeeper;
   const digPanel: PanelProps = deeper === undefined
     ? panel
-    : { ...panel, onDig: (target: DigTarget) => (target.kind === "path" ? deeper(target.path.id) : panel.onDig(target)) };
+    : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
   // Design Document v2: the path's bar and its "How sure" line close the card of "The answer here so far".
   const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} /> : null;
   // A chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
