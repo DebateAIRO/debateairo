@@ -6,6 +6,7 @@ import {
 import {
   PublicContributionCheckReplySchema, classifyStructuredArtifact, framedPublicContributionCheck, parseStructuredArtifact, type PublicContributionCheckReply
 } from "@debateai/judgement";
+import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
   buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type ContentClassification, type ModelReplyFacts, type ProviderCallRequest, type ProviderCallResult,
@@ -24,7 +25,7 @@ import { digPathsOf, holdDigPassages, type PathRewriteDig, type PathRewriteRoles
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
-import { openPublicMaterial, publicPathOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
+import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
 import { replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
 
@@ -171,9 +172,17 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
   const tree = treeSettingsOf(settings, digRunId);
   // The API stopped between the join and the copy: with nothing public to read, it never reaches the page, and holds nothing.
-  const dig = await openPublicMaterial(settings.pool, digRunId) === null ? null : await tree.ports.digOf(digRunId);
-  if (dig === null) {
+  const copy = await openPublicMaterial(settings.pool, digRunId);
+  const dig = copy === null ? null : await tree.ports.digOf(digRunId);
+  if (copy === null || dig === null) {
     // No path: a dig with nowhere to land never reaches the page, and holds nothing.
+    await contributions.settleCheck(digRunId, "UNAVAILABLE", null);
+    return;
+  }
+  if (isPublicAddedPathRef(dig.positionRef) && await publicPathBeforeOf(settings.pool, digRunId, copy, dig.positionRef) === null) {
+    // A path added from a card under the main question whose text is not found: nothing to write it from, now or on a later try. It never
+    // reaches the page, and nothing is bought for it.
+    settings.log("PUBLIC_DIG_CARD_UNREAD", { runId: digRunId });
     await contributions.settleCheck(digRunId, "UNAVAILABLE", null);
     return;
   }
@@ -190,8 +199,8 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     await contributions.settleCheck(digRunId, "UNAVAILABLE", null);
     return;
   }
-  const page = await openPublicMaterial(settings.pool, digRunId);
-  const before = page === null ? null : publicPathOf(page, contribution.position_ref ?? "");
+  // A path added from a card under the main question stood as the card's text before its first dig.
+  const before = await publicPathBeforeOf(settings.pool, digRunId, copy, contribution.position_ref ?? "");
   const outcome = await runCheck(settings, dig, digRunId, { question: dig.question.line, pathBefore: before?.line ?? "", personWrote: dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text),
     line: text.line, summary: text.summary, whatChanged: text.whatChanged, digPaths: text.digPaths }, lease);
   const checkRef = contributionCheckIdOf(digRunId);
