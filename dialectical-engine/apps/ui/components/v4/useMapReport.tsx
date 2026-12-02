@@ -16,7 +16,6 @@ import { levelHref } from "@/lib/v4/storage";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { focusInPlace } from "@/lib/v4/useFocusHandOff";
 import type { ReadingLevel } from "@/lib/v4/types";
-import { publicReportHref } from "@/lib/v4/publicReport";
 import { useReportWatch } from "@/lib/v4/useReportVersions";
 import { unDot } from "./V4MapUndoNote";
 import type { V4RailReport } from "./V4Rail";
@@ -29,7 +28,8 @@ import { reportWaitStateOf, useQuestionPublic, useReportStart, V4ReportStrip, V4
  *  - the top bar's one report button (map-f15): it opens the strip while a report can be asked for (FAILED: "Write it
  *    again"), and is the link to the first question's report page otherwise (report-f9: never a dig's). The report is one
  *    button near the top, in the words the public page uses too: "Write a report" before any report, "Read the report" while
- *    the newest stands current (a public debate's opens its public report page), and once the debate changed after it "The
+ *    the newest stands current (the owner's report page, also for a public debate: its versions hold the public page's reports,
+ *    and a report written before the debate went public is only there), and once the debate changed after it "The
  *    report is older than this debate." with "Write a newer one" and "Read the older report". A report never takes the place
  *    of the debate's own main answer at the top;
  *  - on the phone, the same strip in the pinned bar when "Write my report" was pressed there, and the bar's line while
@@ -103,8 +103,6 @@ export type MapReportInput = Readonly<{
   room?: AskRoom | null;
   /** Task 56c: the debate is public now (the map's public stage is PUBLIC); absent: false, so nothing waits. */
   isPublic?: boolean;
-  /** The public debate's reference, once it is public: "Read the report" then opens its public report page. */
-  publicRef?: string | null;
   /** The map's count of paths changed since the newest written report (the answer's `changed_since`): the report is older then. */
   changedSince?: PathsChangedSince | null;
   /** A public debate's page says its newest report is older than a change it shows. */
@@ -262,7 +260,6 @@ export function useMapReport(input: MapReportInput): MapReport {
       catalog={catalog}
     />
   );
-  const readHref = input.publicRef !== null && input.publicRef !== undefined ? publicReportHref(input.publicRef) : href;
   const label = t(catalog, stage.kind === "FAILED" ? "v4.investigation.writeAgain" : older ? "v4.reportButton.writeNewer" : "v4.public.report.write");
   // Question 2 A: the first report check has answered (a read, or a check that failed) once any of these is known.
   const firstCheckAnswered = watch.read !== null || watch.checkedAt !== null || watch.reconnecting;
@@ -310,7 +307,7 @@ export function useMapReport(input: MapReportInput): MapReport {
       <span className="row g8 m4DebReportOlder" data-report-older="">
         <span className="sm t2">{t(catalog, "v4.reportButton.older")}</span>
         {write}
-        <Link className="link sm" href={readHref} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
+        <Link className="link sm" href={href} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
       </span>
     );
     if (askNow) {
@@ -357,7 +354,7 @@ export function useMapReport(input: MapReportInput): MapReport {
     }
     const linkWords = writing ? "v4.rail.seeReport" : current ? "v4.reportButton.read" : "v4.public.report.write";
     return (
-      <Link ref={headerRef as RefObject<HTMLAnchorElement | null>} className={className} href={current && !writing ? readHref : href}
+      <Link ref={headerRef as RefObject<HTMLAnchorElement | null>} className={className} href={href}
         {...(current && !writing ? { "data-report-read": "" } : {})}>
         {mark}
         {sized(t(catalog, linkWords))}

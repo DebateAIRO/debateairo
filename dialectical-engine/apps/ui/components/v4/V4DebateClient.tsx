@@ -1216,8 +1216,7 @@ function V4Debate({
     // V4 start step, Task 56c (public-f25, owner answer Q20 B): a further report on a public debate waits for the reset, and its
     // buttons say when (the dig buttons' room read, read again after each quota moment).
     room: digQuota.room, isPublic: publicStage?.kind === "PUBLIC",
-    // The report button's three states: the public report page for a public debate, and whether the report is older than the debate.
-    publicRef: publicStage?.kind === "PUBLIC" ? publicStage.publicRef : null,
+    // The report button's three states: whether the report is older than the debate.
     changedSince: map?.changedSince ?? null, publicReportOlder: map?.publicReportOlder === true
   });
 
