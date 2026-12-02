@@ -1,7 +1,8 @@
 import { cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
-import { restarMap } from "./mapModel.js";
+import { dugCardPlaces } from "./digResult.js";
+import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
 import { countTrust, emptyCounts, pointsOfNodes, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
@@ -138,6 +139,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     // speaks of the old line. A contribution carries only its fate, and only "fell" has a trust word of its own, so the card then shows
     // "Didn't hold" or no word, never the word from before.
     const rewritten = (view?.additions.length ?? 0) > 0;
+    // A dig's result word stands in place of the fate word a rewritten path would carry ("Didn't hold" included).
+    const result = view?.result;
     const snapshotTrust = rewritten ? null
       : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null;
     return {
@@ -151,9 +154,10 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       positionRef: storyPath.position_ref,
       // r2-20 A: a path's one word is its position's, or on a path debate its path's own (Task 63, no published tree needed); a path that fell
       // (also after a contribution) did not hold.
-      trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust,
+      trust: fate === "FELL" && result === undefined ? "DIDNT_HOLD" : snapshotTrust,
       // Task 63: a path debate's path is named by its title, the person's own never marked as AI text.
-      ...(view?.title === null || view?.title === undefined ? {} : { title: { text: view.title, theirs: view.ownWords.includes(view.title) } })
+      ...(view?.title === null || view?.title === undefined ? {} : { title: { text: view.title, theirs: view.ownWords.includes(view.title) } }),
+      ...(result === undefined ? {} : { result })
     };
   });
   const allPoints = [...byId.values()];
@@ -172,8 +176,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const place = publicAddedPathPlaceOf(view.ref);
     const adding = view.additions.find((addition) => addition.from !== undefined);
     paths.push({ id: view.ref, fate: view.fate, line: view.line, points: [], counts: emptyCounts(), unchecked: 0, open: [], positionRef: view.ref,
-      trust: view.fate === "FELL" ? "DIDNT_HOLD" : null,
-      ...(place === null || adding === undefined ? {} : { added: { place, on: adding.on, by: adding.contributor, summary: view.summary ?? "" } }) });
+      trust: view.fate === "FELL" && view.result === undefined ? "DIDNT_HOLD" : null,
+      ...(place === null || adding === undefined ? {} : { added: { place, on: adding.on, by: adding.contributor, summary: view.summary ?? "" } }),
+      ...(view.result === undefined ? {} : { result: view.result }) });
   }
   // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).
   const served = publicTrustCounts(debate);
@@ -181,11 +186,13 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   const turn = turningPointOf(debate);
   // The own map's DATA-6: a still-argued point no path cites still counts as open, under the question itself.
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
-  // A card under the main question that a dig already added a path from is gone from the map: the path it added stands in its place, as on
-  // the owner's map of a public debate (V4Path.added).
-  const addedFrom = new Set(paths.flatMap((path) => (path.added === undefined ? [] : [path.added.place])));
-  const root = [...rootOpenOf(debate, turn).filter((question) => !addedFrom.has(question.id)),
+  // A card under the main question that a dig already took is gone from the map: the path it added stands in its place, as on the owner's
+  // map (V4Path.added; the read's `dug_cards`, one rule for both).
+  const dug = new Set([...paths.flatMap((path) => (path.added === undefined ? [] : [path.added.place])), ...dugCardPlaces(debate.dug_cards)]);
+  const root = [...withoutDugCards({ open: rootOpenOf(debate, turn), more: undefined }, dug).open,
     ...stillArguedUnder(allPoints, null).filter((question) => !covered.has(question.id))];
+  // What the digs left open, under the paths they name.
+  const placed = withStillOpen(paths, debate.open_now);
   const composed = debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n");
   const unstarred: V4Map = {
     runId: debate.public_ref,
@@ -199,7 +206,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     // "Read the whole answer": the composed answer under the story's short one, when it says more than the short one already does.
     sections: story === undefined || composed.length === 0 || composed === (story.summary ?? "").trim() ? []
       : [{ title: "", paragraphs: composed.split("\n\n") }],
-    paths,
+    paths: placed,
     points: allPoints,
     open: root,
     counts,
@@ -215,7 +222,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     changedSince: null,
     dig: null,
     // A path debate's own trust word for its answer (the weakest-path rule), as the owner's map reads it; null on any other debate.
-    mainTrust: debate.branches?.main_trust ?? null
+    mainTrust: debate.branches?.main_trust ?? null,
+    ...(debate.open_now === undefined ? {} : { openNow: debate.open_now })
   };
   // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
   return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views, ...subsOf(views) };
@@ -267,6 +275,8 @@ export function publicSidesOf(debate: PublicDebate, catalog: MessageCatalog): Re
  */
 export type PathSure =
   | Readonly<{ kind: "word"; word: NonNullable<V4Path["trust"]> }>
+  /** What the newest dig that rewrote or added the path gave back: its result word, in place of the fate word. */
+  | Readonly<{ kind: "result"; result: NonNullable<V4Path["result"]> }>
   | Readonly<{ kind: "fate"; fate: StoryFate }>
   | Readonly<{ kind: "counts" }>
   | null;
@@ -274,6 +284,7 @@ export type PathSure =
 export function pathSureOf(path: V4Path, view: PublicPathView | undefined): PathSure {
   const word = path.trust ?? null;
   if (word !== null) return { kind: "word", word };
+  if (path.result !== undefined) return { kind: "result", result: path.result };
   if (view !== undefined && view.additions.length > 0) return { kind: "fate", fate: view.fate };
   return path.points.some((point) => point.trust !== null) ? { kind: "counts" } : null;
 }

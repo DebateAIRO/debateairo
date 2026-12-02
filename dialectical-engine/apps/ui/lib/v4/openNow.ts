@@ -1,19 +1,32 @@
+import type { OpenNowItem } from "@debateai/contract";
+import { findOpenQuestion } from "./mapModel.js";
+import type { DigView, V4Map, V4Selection } from "./types.js";
+
 /*
- * What would change the answer NOW, as a read gives it: its `open_now`, a list of items (a narrower point a dig left open, or a card under
- * the main question nobody has dug yet), each with its words in `text`. The field is new on both reads (the debate's own and the public
- * page's) and not in every contract a page may meet, so it is read loosely here: anything that is not that shape reads as absent, and the
- * page then says the first answer's own line, without "now".
+ * What would change the answer NOW, as both reads give it (`open_now`, packages/contract/src/dig-result.ts): the narrower points the digs
+ * left open, each naming the path it hangs under, then the cards under the main question nobody dug. The answer card lists them; this
+ * says where each one is on the map, so a press opens it there.
  */
 
-/** The words of each item of a read's `open_now`, in its order; null when the read carries none. */
-export function openNowTexts(read: unknown): readonly string[] | null {
-  if (read === null || typeof read !== "object") return null;
-  const list = (read as Readonly<Record<string, unknown>>).open_now;
-  if (!Array.isArray(list)) return null;
-  const texts = list.flatMap((item: unknown) => {
-    if (item === null || typeof item !== "object") return [];
-    const text = (item as Readonly<Record<string, unknown>>).text;
-    return typeof text === "string" && text.trim().length > 0 ? [text.trim()] : [];
-  });
-  return texts.length === 0 ? null : texts;
+/**
+ * The place on the map one item opens: a narrower point opens itself under its path (lib/v4/mapModel.ts withStillOpen), else its path; on a
+ * person's own map a point under the path a card dig made (that path is not drawn there) opens the dig of that card. A card opens itself,
+ * a path left out at the start the "+ N more" list. Null when the map has no place for it.
+ */
+export function openNowSelection(map: V4Map, digs: readonly DigView[], item: OpenNowItem): V4Selection | null {
+  if (item.kind === "CARD") {
+    if (findOpenQuestion(map, item.place) !== null) return `open:${item.place}`;
+    return (map.more ?? []).some((more) => more.id === item.place) ? "more" : null;
+  }
+  const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === item.under);
+  if (path !== undefined) {
+    const point = path.open.find((question) => question.stillOpen !== undefined && question.text === item.text);
+    return point === undefined ? `path:${path.id}` : `open:${point.id}`;
+  }
+  for (const [place, card] of map.cardResults ?? []) {
+    if (card.positionRef !== item.under) continue;
+    const dig = digs.find((candidate) => candidate.state !== "FAILED" && candidate.link.openQuestionIds.includes(place));
+    if (dig !== undefined) return `dig:${dig.link.childRunId}`;
+  }
+  return null;
 }

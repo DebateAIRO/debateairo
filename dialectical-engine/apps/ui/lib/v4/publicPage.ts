@@ -6,6 +6,7 @@ import {
 import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digLanguageOf, digQuestion } from "./askText.js";
+import { digResultViewOf, type V4DigResultView } from "./digResult.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
 import { sourceTargets } from "./sourceCodes.js";
 import { openPick, ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
@@ -69,6 +70,8 @@ export type PublicPathView = {
   point?: Readonly<{ place: string; path: string;
     /** The path's own line now: a dig on the point rewrites that whole path, so its outcome is read against this line. */
     pathLine: string }>;
+  /** What the newest dig that rewrote or added this path gave back (its own rewrite's result); absent when none carries one. */
+  result?: V4DigResultView;
 };
 
 /**
@@ -158,6 +161,9 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     path.line = contribution.line;
     path.fate = contribution.fate;
     path.summary = contribution.summary;
+    // A dig's own rewrite that kept its result gives the path its newer word; a row that only climbed from below keeps the one it had.
+    const result = contribution.own_rewrite === true ? digResultViewOf(contribution) : null;
+    if (result !== null) path.result = result;
     path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }) });
   }
   return paths;

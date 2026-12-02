@@ -8,6 +8,7 @@ import {
   type AnswerBranches,
   type AnswerStory,
   type DigSuggestion,
+  type OpenNow,
   type OwnerPublicChanges,
   type PathRewrite,
   type RunPathFinding,
@@ -16,6 +17,7 @@ import {
   type StartPathAuthor,
   type StoryFate
 } from "@debateai/contract";
+import { digResultViewOf, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4DigResultView } from "./digResult.js";
 import { pathSuggestionsOf } from "./suggestions.js";
 import { countTrust, emptyCounts, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
 import type {
@@ -370,10 +372,13 @@ function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?:
     // W4-8 (owner Q-D3): a rewritten path counts the words the server worked out (its own points plus the dig's points
     // its newest rewrite rests on); a path no dig rewrote, or one served without them, keeps its own points' counts.
     const served = servedRewriteCounts(spec.rewrites?.history);
+    // What the newest dig that rewrote it gave back, when its rewrite kept it: its word stands where a fate word would.
+    const result = newestRewriteResult(spec.rewrites?.history);
     return { ...path, ...(served === null ? {} : served), positionRef: spec.positionRef,
       trust: pathTrustOf(spec, byId),
       ...(spec.rewrites === undefined ? {} : { rewrites: spec.rewrites }),
-      ...(spec.branch === undefined ? {} : { branch: spec.branch }) };
+      ...(spec.branch === undefined ? {} : { branch: spec.branch }),
+      ...(result === null ? {} : { result }) };
   });
 }
 
@@ -438,9 +443,10 @@ function pickStar(root: readonly V4OpenQuestion[], paths: readonly V4Path[]): Lo
   return loose === undefined ? null : { question: loose, pathIndex: null };
 }
 
+/** The first open question under a path that can carry the star: a point a dig left open is dug through its path, so it never does. */
 function firstUnder(paths: readonly V4Path[], accept: (path: V4Path) => boolean): Located | null {
   for (const [pathIndex, path] of paths.entries()) {
-    const question = path.open[0];
+    const question = path.open.find((candidate) => candidate.stillOpen === undefined);
     if (question !== undefined && accept(path)) return { question, pathIndex };
   }
   return null;
@@ -493,12 +499,61 @@ function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readon
   for (const added of input.changes?.added_paths ?? []) {
     const place = publicAddedPathPlaceOf(added.position_ref);
     if (place === null || paths.some((path) => (path.positionRef ?? path.id) === added.position_ref)) continue;
+    // The word the dig that added it gave back stands where the card stood, in place of a fate word.
+    const result = digResultViewOf(added);
     paths.push({ ...pathOf(added.position_ref, added.fate, added.line, []), positionRef: added.position_ref,
-      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary } });
+      trust: added.fate === "FELL" && result === null ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary },
+      ...(result === null ? {} : { result }) });
     open = open.filter((question) => !(question.id === place && question.pathId === null));
     more = more?.filter((candidate) => candidate.id !== place);
   }
   return { paths, open, more };
+}
+
+/**
+ * The cards under the main question a dig took (the read's `dug_cards`) leave the open ground and "+ N more": in its place stands what the
+ * dig made (the path it added, or on a person's own map the dig's own card). One rule for every map; a card being dug now is not listed
+ * there, so it stays as before.
+ */
+export function withoutDugCards<T extends Readonly<{ open: readonly V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined }>>(parts: T,
+  places: ReadonlySet<string>): T {
+  if (places.size === 0) return parts;
+  return { ...parts, open: parts.open.filter((question) => !(question.pathId === null && places.has(question.id))),
+    more: parts.more?.filter((item) => !places.has(item.id)) };
+}
+
+/**
+ * The narrower points the digs left open (the read's `open_now`, STILL_OPEN), each as an open question under the path it names (by its
+ * position reference), first among that path's open questions. A point whose path is not on this map is left out here.
+ */
+export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null | undefined): V4Path[] {
+  const items = stillOpenItems(openNow);
+  if (items.length === 0) return [...paths];
+  return paths.map((path) => {
+    const under = items.filter((item) => item.under === (path.positionRef ?? path.id));
+    if (under.length === 0) return path;
+    const added: V4OpenQuestion[] = under.map((item, at) => ({ id: stillOpenId(path.id, at), kind: "STILL_ARGUED", text: item.text, star: false,
+      pathId: path.id, stillOpen: { wouldSettle: item.would_settle } }));
+    return { ...path, open: [...added, ...path.open] };
+  });
+}
+
+/**
+ * On a person's own map, what each dig of a card under the main question gave back (the main answer's versions written for them), by the
+ * card's place; a dug card the versions do not name keeps its word alone. Null when none.
+ */
+function cardResultsOf(answer: Answer): V4Map["cardResults"] | null {
+  const results = new Map<string, Readonly<{ view: V4DigResultView; positionRef: string | null }>>();
+  for (const version of answer.main_answer?.history ?? []) {
+    const view = digResultViewOf(version.dig_result);
+    const place = version.dig_result?.place ?? null;
+    if (view !== null && place !== null) results.set(place, { view, positionRef: version.position_ref });
+  }
+  for (const card of answer.dug_cards ?? []) {
+    if (results.has(card.place) || card.result === undefined) continue;
+    results.set(card.place, { view: { result: card.result, basis: null, settled: null, stillOpen: null }, positionRef: card.position_ref ?? null });
+  }
+  return results.size === 0 ? null : results;
 }
 
 /** DATA-2: V3's toStoryView fallback — today's composed answer, null when nothing was composed (e.g. COMPONENTS_ONLY). */
@@ -535,9 +590,15 @@ export function buildV4Map(input: Readonly<{
   // map-f4 (Task 60): no made-up path. With no story path and no chosen path there is none, and every point is the question's own.
   const turning = turningPoint(answer, body);
   const turn = turning.text;
-  const added = withAddedPaths({ paths: placePaths(answer, specs, byId), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
+  const withAdded = withAddedPaths({ paths: placePaths(answer, specs, byId), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
     changes: input.publicChanges });
-  let paths = added.paths;
+  // The cards a dig took leave the open ground, as on the public page (the paths the page added already took theirs above).
+  const added = withoutDugCards(withAdded, dugCardPlaces(answer.dug_cards));
+  // What the digs left open, under the paths they name: the debate's own; on the owner's map of a public debate also what its page's digs
+  // left under the paths the page added (the debate's own paths show the owner's own text, so the page's points under them stay there).
+  const pageOpen = (input.publicChanges?.open_now ?? []).filter((item) => item.kind === "STILL_OPEN"
+    && added.paths.some((path) => path.added !== undefined && path.positionRef === item.under));
+  let paths = withStillOpen(withStillOpen(added.paths, answer.open_now), pageOpen);
   let open = added.open;
   // DATA-6: a still-argued point no path cites still counts as open; it hangs under the question itself (all of them, with no path).
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
@@ -552,6 +613,7 @@ export function buildV4Map(input: Readonly<{
   }
   const { counts, unchecked } = countTrust(allPoints);
   const numbers = story === null ? null : story.point_numbers;
+  const cardResults = cardResultsOf(answer);
   const tokens = new Set(numbers === null ? [] : Object.values(numbers));
   return {
     runId: input.runId,
@@ -591,7 +653,9 @@ export function buildV4Map(input: Readonly<{
       more: added.more ?? [], alsoRaised: [...branches.also_raised], mainTrust: branches.main_trust,
       carryOnToReport: branches.carry_on_to_report
     }),
-    ...(input.publicChanges?.report_older === true ? { publicReportOlder: true as const } : {})
+    ...(input.publicChanges?.report_older === true ? { publicReportOlder: true as const } : {}),
+    ...(answer.open_now === undefined ? {} : { openNow: answer.open_now }),
+    ...(cardResults === null ? {} : { cardResults })
   };
 }
 
