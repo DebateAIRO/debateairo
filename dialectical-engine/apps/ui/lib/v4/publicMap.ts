@@ -1,7 +1,7 @@
 import { cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
-import { dugCardPlaces } from "./digResult.js";
+import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
 import { countTrust, emptyCounts, pointsOfNodes, publicCountsOf } from "./trust.js";
@@ -139,7 +139,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     // speaks of the old line. A contribution carries only its fate, and only "fell" has a trust word of its own, so the card then shows
     // "Didn't hold" or no word, never the word from before.
     const rewritten = (view?.additions.length ?? 0) > 0;
-    // A dig's result word stands in place of the fate word a rewritten path would carry ("Didn't hold" included).
+    // What the newest dig that rewrote it gave back: its word stands in place of a fate word, never of "Didn't hold" (the trust word says
+    // what became of the path, the result word what the dig did; a path that fell shows both).
     const result = view?.result;
     const snapshotTrust = rewritten ? null
       : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null;
@@ -154,7 +155,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       positionRef: storyPath.position_ref,
       // r2-20 A: a path's one word is its position's, or on a path debate its path's own (Task 63, no published tree needed); a path that fell
       // (also after a contribution) did not hold.
-      trust: fate === "FELL" && result === undefined ? "DIDNT_HOLD" : snapshotTrust,
+      trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust,
       // Task 63: a path debate's path is named by its title, the person's own never marked as AI text.
       ...(view?.title === null || view?.title === undefined ? {} : { title: { text: view.title, theirs: view.ownWords.includes(view.title) } }),
       ...(result === undefined ? {} : { result })
@@ -176,7 +177,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const place = publicAddedPathPlaceOf(view.ref);
     const adding = view.additions.find((addition) => addition.from !== undefined);
     paths.push({ id: view.ref, fate: view.fate, line: view.line, points: [], counts: emptyCounts(), unchecked: 0, open: [], positionRef: view.ref,
-      trust: view.fate === "FELL" && view.result === undefined ? "DIDNT_HOLD" : null,
+      trust: view.fate === "FELL" ? "DIDNT_HOLD" : null,
       ...(place === null || adding === undefined ? {} : { added: { place, on: adding.on, by: adding.contributor, summary: view.summary ?? "" } }),
       ...(view.result === undefined ? {} : { result: view.result }) });
   }
@@ -191,8 +192,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   const dug = new Set([...paths.flatMap((path) => (path.added === undefined ? [] : [path.added.place])), ...dugCardPlaces(debate.dug_cards)]);
   const root = [...withoutDugCards({ open: rootOpenOf(debate, turn), more: undefined }, dug).open,
     ...stillArguedUnder(allPoints, null).filter((question) => !covered.has(question.id))];
-  // What the digs left open, under the paths they name.
-  const placed = withStillOpen(paths, debate.open_now);
+  // What the digs left open, under the page's own paths they name (a point under a dig's own path is that path's: its panel says it).
+  const placed = withStillOpen(paths, stillOpenItems(debate.open_now).filter((item) => publicStillOpenPlace(debate, item)?.kind === "path"));
   const composed = debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n");
   const unstarred: V4Map = {
     runId: debate.public_ref,
@@ -227,6 +228,22 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   };
   // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
   return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views, ...subsOf(views) };
+}
+
+/**
+ * Where a narrower point of the page's `open_now` belongs. The item names only a path reference, and a dig's own paths can carry the same
+ * references as the debate's (a path debate's "b1"…), so it is read from the contribution that left it (the dig's own rewrite with that
+ * reference and that point): under one of the page's own paths (`ref`), or under a dig's own path (`id`, its `sub:` selection). Null when
+ * no contribution, or more than one place, says it: the read does not tell where it hangs.
+ */
+export type PublicStillOpenPlace = Readonly<{ kind: "path"; ref: string }> | Readonly<{ kind: "sub"; id: string }>;
+export function publicStillOpenPlace(debate: Pick<PublicDebate, "contributions">, item: Readonly<{ under: string; text: string }>): PublicStillOpenPlace | null {
+  const from = (debate.contributions ?? []).filter((contribution) => contribution.own_rewrite === true && contribution.position_ref === item.under
+    && contribution.still_open?.text === item.text);
+  const on = new Set(from.map((contribution) => contribution.on_ref ?? null));
+  if (on.size !== 1) return null;
+  const digRef = [...on][0]!;
+  return digRef === null ? { kind: "path", ref: item.under } : { kind: "sub", id: publicSubId(digRef, item.under) };
 }
 
 /** How long a pointer to a point may be, in characters, cut mark included. */

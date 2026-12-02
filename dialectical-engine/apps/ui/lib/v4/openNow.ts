@@ -1,4 +1,5 @@
 import type { OpenNowItem } from "@debateai/contract";
+import { cardResultOfDig, digRunOfPathRef } from "./digResult.js";
 import { findOpenQuestion } from "./mapModel.js";
 import type { DigView, V4Map, V4Selection } from "./types.js";
 
@@ -10,23 +11,34 @@ import type { DigView, V4Map, V4Selection } from "./types.js";
 
 /**
  * The place on the map one item opens: a narrower point opens itself under its path (lib/v4/mapModel.ts withStillOpen), else its path; on a
- * person's own map a point under the path a card dig made (that path is not drawn there) opens the dig of that card. A card opens itself,
- * a path left out at the start the "+ N more" list. Null when the map has no place for it.
+ * person's own map a point under the path a card dig made (that path is not drawn there) opens that dig: the one its path names
+ * ("<path id>@<dig run>"), else the one dig of the card it names. A card opens itself, a path left out at the start the "+ N more" list.
+ * Null when the map has no place for it (the card then lists it as plain words).
  */
 export function openNowSelection(map: V4Map, digs: readonly DigView[], item: OpenNowItem): V4Selection | null {
   if (item.kind === "CARD") {
     if (findOpenQuestion(map, item.place) !== null) return `open:${item.place}`;
     return (map.more ?? []).some((more) => more.id === item.place) ? "more" : null;
   }
-  const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === item.under);
-  if (path !== undefined) {
-    const point = path.open.find((question) => question.stillOpen !== undefined && question.text === item.text);
-    return point === undefined ? `path:${path.id}` : `open:${point.id}`;
+  return stillOpenSelection(map, item.under, item.text) ?? cardDigSelection(map, digs, item.under);
+}
+
+/** A narrower point under a path this map draws (the first copy of a repeated one): its own card, else the path. */
+export function stillOpenSelection(map: V4Map, under: string, text: string): V4Selection | null {
+  const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === under);
+  if (path === undefined) return null;
+  const point = path.open.find((question) => question.stillOpen !== undefined && question.text === text);
+  return point === undefined ? `path:${path.id}` : `open:${point.id}`;
+}
+
+/** The dig of a card under the main question whose path a reference names: by the dig run in it, else by the one dig of that card. */
+function cardDigSelection(map: V4Map, digs: readonly DigView[], under: string): V4Selection | null {
+  const run = digRunOfPathRef(under);
+  if (run !== null) {
+    const dig = digs.find((candidate) => candidate.state !== "FAILED" && candidate.link.childRunId.toLowerCase() === run);
+    return dig === undefined ? null : `dig:${dig.link.childRunId}`;
   }
-  for (const [place, card] of map.cardResults ?? []) {
-    if (card.positionRef !== item.under) continue;
-    const dig = digs.find((candidate) => candidate.state !== "FAILED" && candidate.link.openQuestionIds.includes(place));
-    if (dig !== undefined) return `dig:${dig.link.childRunId}`;
-  }
-  return null;
+  const dig = digs.find((candidate) => candidate.state !== "FAILED" && candidate.link.openQuestionIds.includes(under)
+    && cardResultOfDig(candidate, map, digs)?.place === under);
+  return dig === undefined ? null : `dig:${dig.link.childRunId}`;
 }

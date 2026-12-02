@@ -1,5 +1,5 @@
 import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
-import type { V4DigResultView } from "./digResult.js";
+import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -295,11 +295,10 @@ export type V4Map = Readonly<{
   /** What would change the answer now, as the read gives it (`open_now`); absent when the read says nothing beyond the first answer. */
   openNow?: OpenNow;
   /**
-   * On a person's own map: what each dig of a card under the main question gave back, by the card's place ("w", "o:<n>", "more-<id>"), and
-   * the path reference the server names it by (`positionRef`, the path its narrower point hangs under in `openNow`; null when not read).
-   * Absent: no such dig gave back a result.
+   * On a person's own map: what each dig of a card under the main question gave back (lib/v4/digResult.ts V4CardResult), each named by its
+   * dig when the read names it. Absent: no such dig gave back a result.
    */
-  cardResults?: ReadonlyMap<string, Readonly<{ view: V4DigResultView; positionRef: string | null }>>;
+  cardResults?: readonly V4CardResult[];
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */

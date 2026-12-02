@@ -17,7 +17,7 @@ import {
   type StartPathAuthor,
   type StoryFate
 } from "@debateai/contract";
-import { digResultViewOf, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4DigResultView } from "./digResult.js";
+import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
 import { pathSuggestionsOf } from "./suggestions.js";
 import { countTrust, emptyCounts, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
 import type {
@@ -499,10 +499,11 @@ function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readon
   for (const added of input.changes?.added_paths ?? []) {
     const place = publicAddedPathPlaceOf(added.position_ref);
     if (place === null || paths.some((path) => (path.positionRef ?? path.id) === added.position_ref)) continue;
-    // The word the dig that added it gave back stands where the card stood, in place of a fate word.
+    // The word the dig that added it gave back stands where the card stood.
     const result = digResultViewOf(added);
     paths.push({ ...pathOf(added.position_ref, added.fate, added.line, []), positionRef: added.position_ref,
-      trust: added.fate === "FELL" && result === null ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary },
+      // The trust word says what became of the path, the result word what the dig did: a path that fell shows both.
+      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary },
       ...(result === null ? {} : { result }) });
     open = open.filter((question) => !(question.id === place && question.pathId === null));
     more = more?.filter((candidate) => candidate.id !== place);
@@ -529,7 +530,11 @@ export function withoutDugCards<T extends Readonly<{ open: readonly V4OpenQuesti
 export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null | undefined): V4Path[] {
   const items = stillOpenItems(openNow);
   if (items.length === 0) return [...paths];
+  // A repeated position ("#2") is drawn twice: its point hangs under the first copy only.
+  const first = new Map<string, string>();
+  for (const path of paths) if (!first.has(path.positionRef ?? path.id)) first.set(path.positionRef ?? path.id, path.id);
   return paths.map((path) => {
+    if (first.get(path.positionRef ?? path.id) !== path.id) return path;
     const under = items.filter((item) => item.under === (path.positionRef ?? path.id));
     if (under.length === 0) return path;
     const added: V4OpenQuestion[] = under.map((item, at) => ({ id: stillOpenId(path.id, at), kind: "STILL_ARGUED", text: item.text, star: false,
@@ -539,21 +544,29 @@ export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null 
 }
 
 /**
- * On a person's own map, what each dig of a card under the main question gave back (the main answer's versions written for them), by the
- * card's place; a dug card the versions do not name keeps its word alone. Null when none.
+ * On a person's own map, what each dig of a card under the main question gave back: each main-answer version written for one (its path named
+ * "<path id>@<dig run>", so the result is that dig's, not the card's: a card dug twice keeps each dig's own), with what moved in the answer;
+ * then a dug card no version names, by its place alone. Null when none.
  */
-function cardResultsOf(answer: Answer): V4Map["cardResults"] | null {
-  const results = new Map<string, Readonly<{ view: V4DigResultView; positionRef: string | null }>>();
+function cardResultsOf(answer: Answer): V4CardResult[] | null {
+  const results: V4CardResult[] = [];
   for (const version of answer.main_answer?.history ?? []) {
     const view = digResultViewOf(version.dig_result);
     const place = version.dig_result?.place ?? null;
-    if (view !== null && place !== null) results.set(place, { view, positionRef: version.position_ref });
+    if (view === null || place === null) continue;
+    const digRunId = digRunOfPathRef(version.position_ref);
+    const moved = version.moved?.trim() ?? "";
+    const card: V4CardResult = { place, digRunId, view, moved: moved.length > 0 ? moved : null };
+    // A newer version for the same dig (or, unnamed, the same card) stands for it.
+    const known = results.findIndex((one) => (digRunId === null ? one.digRunId === null && one.place === place : one.digRunId === digRunId));
+    if (known >= 0) results[known] = card;
+    else results.push(card);
   }
   for (const card of answer.dug_cards ?? []) {
-    if (results.has(card.place) || card.result === undefined) continue;
-    results.set(card.place, { view: { result: card.result, basis: null, settled: null, stillOpen: null }, positionRef: card.position_ref ?? null });
+    if (card.result === undefined || results.some((one) => one.place === card.place)) continue;
+    results.push({ place: card.place, digRunId: null, view: { result: card.result, basis: null, settled: null, stillOpen: null }, moved: null });
   }
-  return results.size === 0 ? null : results;
+  return results.length === 0 ? null : results;
 }
 
 /** DATA-2: V3's toStoryView fallback — today's composed answer, null when nothing was composed (e.g. COMPONENTS_ONLY). */

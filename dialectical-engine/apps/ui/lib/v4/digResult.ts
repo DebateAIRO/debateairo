@@ -43,15 +43,23 @@ export function rewriteResultOf(rewrite: PathRewrite | null | undefined): V4DigR
 }
 
 /**
- * A path's result now: the newest finished rewrite that carries one, as the server reads what is open there (a rewrite with no result, an
- * older dig's or a change that climbed up from below, decides nothing). Null when none does.
+ * A path's result word now: the result of its newest finished rewrite, and only when that rewrite carries one. A newer change with none (a
+ * climb from below, an older writer's row) is what the path says now, so an older dig's word never outlives it: that word stays with its
+ * own dig (`earlierRewriteResults`, the dig's own card and panel). Null otherwise.
  */
 export function newestRewriteResult(history: readonly PathRewrite[] | undefined): V4DigResultView | null {
-  for (const rewrite of [...(history ?? [])].reverse()) {
+  const newest = (history ?? []).filter(finished).at(-1);
+  return newest === undefined ? null : rewriteResultOf(newest);
+}
+
+/** The finished rewrites before the newest one that kept their dig's result, oldest first: the path's history of what its digs gave back. */
+export function earlierRewriteResults(history: readonly PathRewrite[] | undefined):
+  readonly Readonly<{ rewrite: Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>; view: V4DigResultView }>[] {
+  const done = (history ?? []).filter(finished);
+  return done.slice(0, -1).flatMap((rewrite) => {
     const view = rewriteResultOf(rewrite);
-    if (view !== null) return view;
-  }
-  return null;
+    return view === null ? [] : [{ rewrite, view }];
+  });
 }
 
 /** The result word's catalogue key: "Settled by reasoning" when a settled result rests on the AIs' reasoning alone. */
@@ -87,16 +95,46 @@ export function stillOpenItems(openNow: OpenNow | null | undefined): readonly Ex
 export const OPEN_NOW_SHOWN = 5;
 
 /**
- * What one dig on a person's own map gave back: its finished rewrite's result, or for a dig of a card under the main question (which writes
- * no rewrite of its own) the result the map keeps for that card. Null while it works, when it failed, and for a dig with no result.
+ * What a dig of a card under the main question gave back, on a person's own map (such a dig writes no rewrite of its own): the main answer's
+ * version written for it, named by its dig (`digRunId`), or a dug card the versions do not name, by the card's place alone (`digRunId` null).
+ * `moved`: what that version says moved in the answer because of it (absent: not said).
  */
-export function digViewResult(dig: Pick<DigView, "state" | "rewrite" | "link">, map?: Pick<V4Map, "cardResults"> | null): V4DigResultView | null {
+export type V4CardResult = Readonly<{ place: string; digRunId: string | null; view: V4DigResultView; moved: string | null }>;
+
+/** The dig run a main-answer version's path names: "<path id>@<dig run id>" (the runner's name for a path a card dig added); else null. */
+export function digRunOfPathRef(positionRef: string): string | null {
+  const at = positionRef.lastIndexOf("@");
+  if (at < 0) return null;
+  const run = positionRef.slice(at + 1).toLowerCase();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(run) ? run : null;
+}
+
+/**
+ * The card result that is this dig's: the one named by its run; else, for a result named only by its card, the card's when this dig is the
+ * one dig there that did not fail (two digs of one card cannot be told apart by the card). Null otherwise.
+ */
+export function cardResultOfDig(dig: Pick<DigView, "link">, map: Pick<V4Map, "cardResults"> | null | undefined,
+  digs: readonly Pick<DigView, "link" | "state">[]): V4CardResult | null {
+  const results = map?.cardResults ?? [];
+  const run = dig.link.childRunId.toLowerCase();
+  const own = results.find((card) => card.digRunId === run);
+  if (own !== undefined) return own;
+  for (const card of results) {
+    if (card.digRunId !== null || !dig.link.openQuestionIds.includes(card.place)) continue;
+    const there = digs.filter((other) => other.state !== "FAILED" && other.link.openQuestionIds.includes(card.place));
+    if (there.length === 1 && there[0]!.link.childRunId === dig.link.childRunId) return card;
+  }
+  return null;
+}
+
+/**
+ * What one dig on a person's own map gave back: its finished rewrite's result, or for a dig of a card under the main question (which writes
+ * no rewrite of its own) its card result (`cardResultOfDig`). Null while it works, when it failed, and for a dig with no result.
+ */
+export function digViewResult(dig: Pick<DigView, "state" | "rewrite" | "link">, map?: Pick<V4Map, "cardResults"> | null,
+  digs: readonly Pick<DigView, "link" | "state">[] = [dig]): V4DigResultView | null {
   if (dig.state !== "DONE") return null;
   const rewrite = dig.rewrite ?? null;
   if (rewrite !== null) return rewriteResultOf(rewrite);
-  for (const place of dig.link.openQuestionIds) {
-    const found = map?.cardResults?.get(place);
-    if (found !== undefined) return found.view;
-  }
-  return null;
+  return cardResultOfDig(dig, map, digs)?.view ?? null;
 }
