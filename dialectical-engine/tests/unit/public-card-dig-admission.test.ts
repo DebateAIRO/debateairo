@@ -1,0 +1,119 @@
+// tests/unit/public-card-dig-admission.test.ts
+// A dig on a card under a public debate's main question, as the API admits it before anything is charged: one card of the three kinds, a card the
+// page shows with its text (or, for a path left out before Start, the owner's own stored question), and a card nobody is digging and no path was
+// added from. The card's text is the API's own read, never what the dig sent; it goes into the dig's copy only. Made-up words and ids.
+import { describe, expect, it } from "vitest";
+import { PublicDebateSchema, PublicMaterialSchema, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
+import type { PublicCardState } from "@debateai/db";
+import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
+import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+
+const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
+const { contributions: _c, main_answer_update: _m, reports: _r, ...snapshot } = seeded;
+const ROOT = "f9000000-0000-4000-8000-000000000001";
+const PAGE: PublicDebate = { ...(snapshot as PublicDebate),
+  answer: { ...snapshot.answer, residual_objections: ["Fares pay for repairs.", "  ", "Buses fill up at rush hour."], reversal_point: "A study of fare-free towns." } };
+const WOULD_CHANGE = PAGE.story_short!.change.text.trim();
+const LEFT_OUT = "Would night trains help more than free fares?";
+
+/** The ports as the asks route gives them; `states` answers the card's state by its reference (FREE when not named). */
+function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<string, PublicCardState | null>>; leftOut?: Readonly<Record<string, string>> | "NONE" }> = {}) {
+  const asked: string[] = [];
+  return {
+    asked,
+    ports: {
+      readPublicDebate: async () => page,
+      tree: {
+        readDigParent: async () => ({ root_run_id: ROOT, parent_run_id: ROOT, level: 1, writing: false }),
+        readCardState: async (_ref: string, positionRef: string) => { asked.push(positionRef); return input.states !== undefined && positionRef in input.states ? input.states[positionRef]! : "FREE"; }
+      },
+      ...(input.leftOut === "NONE" ? {} : { leftOutText: async (place: string) => (input.leftOut === undefined || input.leftOut === "NONE" ? undefined : input.leftOut[place]) ?? null })
+    }
+  };
+}
+const view = (place: string, text = "My own view on it."): DigPick => ({ kind: "OWN_VIEW", suggestion_id: null, place, text });
+const parentAt = (places: readonly string[], picks: readonly DigPick[] = [], extra: Partial<PublicDigParent> = {}): PublicDigParent =>
+  ({ public_ref: PAGE.public_ref, places: [...places], mode: "quick", ...(picks.length === 0 ? {} : { picks: [...picks] }), ...extra });
+
+describe("a dig on a card under a public debate's main question", () => {
+  it("each kind is admitted on its card's own reference, with the card's text as the page (or the owner's list) has it", async () => {
+    const { ports } = portsOf(PAGE, { leftOut: { "more-kp07": `  ${LEFT_OUT}  ` } });
+    expect(await admitPublicDig({ parent: parentAt(["w"], [view("w")]), free: true }, ports))
+      .toMatchObject({ kind: "ADMIT", positionRef: "added:w", parentRunId: ROOT, card: { place: "w", text: WOULD_CHANGE } });
+    expect(await admitPublicDig({ parent: parentAt(["o:2"]), free: true }, ports))
+      .toMatchObject({ kind: "ADMIT", positionRef: "added:o:2", card: { place: "o:2", text: "Buses fill up at rush hour." } });
+    const leftOut = await admitPublicDig({ parent: parentAt(["more-kp07"], [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "more-kp07", place: "more-kp07",
+      text: "Anything the person typed instead." }]), free: true }, ports);
+    // Never the text the request carried: the owner's own stored question.
+    expect(leftOut).toMatchObject({ kind: "ADMIT", positionRef: "added:more-kp07", card: { place: "more-kp07", text: LEFT_OUT } });
+  });
+
+  it("what would change the answer: the story's line, else the reversal point the page shows; with neither, no card", async () => {
+    const { story_short: _story, ...noStory } = PAGE;
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(noStory as PublicDebate).ports))
+      .toMatchObject({ kind: "ADMIT", card: { place: "w", text: "A study of fare-free towns." } });
+    const empty = { ...noStory, answer: { ...noStory.answer, reversal_point: "   " } } as PublicDebate;
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(empty).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+  });
+
+  it("an objection the page does not show, or shows empty, is refused: a place past the list, and an empty one", async () => {
+    const { ports } = portsOf(PAGE);
+    expect(await admitPublicDig({ parent: parentAt(["o:3"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["o:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+  });
+
+  it("one card only: mixed places, a pick on another place, a dig under a contribution and a place of no kind are refused", async () => {
+    const { ports, asked } = portsOf(PAGE);
+    expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w"], [view("o:0")]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w"], [], { dig_ref: "f2000000-0000-4000-8000-000000000001" }), free: false }, {
+      ...ports, readPublicDebate: async () => ({ ...PAGE, contributions: [] }) })).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["q:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt([]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    // None of these asked whether the card was taken: they were refused first.
+    expect(asked).toEqual([]);
+  });
+
+  it("a path left out before Start: refused to anyone but the debate's owner, and when the owner's list does not hold it", async () => {
+    // A public page's dig (`public_parent`): no owner's list is read at all.
+    expect(await admitPublicDig({ parent: parentAt(["more-kp07"]), free: false }, portsOf(PAGE, { leftOut: "NONE" }).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    // A stranger's own map read of the debate reads nothing; the owner's list without that item reads nothing.
+    expect(await admitPublicDig({ parent: parentAt(["more-kp07"]), free: false }, portsOf(PAGE, { leftOut: {} }).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["more-kp09"]), free: false }, portsOf(PAGE, { leftOut: { "more-kp07": LEFT_OUT } }).ports))
+      .toEqual({ kind: "NEEDS_A_PATH" });
+    // A read that fails is no text.
+    const failing = { ...portsOf(PAGE).ports, leftOutText: async () => { throw new Error("RUN_NOT_FOUND"); } };
+    expect(await admitPublicDig({ parent: parentAt(["more-kp07"]), free: false }, failing)).toEqual({ kind: "NEEDS_A_PATH" });
+  });
+
+  it("a taken card is refused with its state: being dug, or dug (its path on the page); a card freed again is admitted", async () => {
+    const taken = portsOf(PAGE, { states: { "added:w": "DIGGING", "added:o:0": "DUG" } });
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, taken.ports)).toEqual({ kind: "CARD_TAKEN", state: "DIGGING" });
+    expect(await admitPublicDig({ parent: parentAt(["o:0"]), free: false }, taken.ports)).toEqual({ kind: "CARD_TAKEN", state: "DUG" });
+    expect(taken.asked).toEqual(["added:w", "added:o:0"]);
+    // Kept private or finally failed: the database answers FREE again.
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:w": "FREE" } }).ports))
+      .toMatchObject({ kind: "ADMIT", positionRef: "added:w" });
+    // A debate no longer public by then.
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:w": null } }).ports)).toEqual({ kind: "NOT_FOUND" });
+  });
+
+  it("a guessed path the page does not have still needs a path; the checks before stay first", async () => {
+    const { ports } = portsOf(PAGE);
+    expect(await admitPublicDig({ parent: parentAt(["path:added:w"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["path:not-on-the-page"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    const many = ["One.", "Two.", "Three.", "Four."].map((text) => view("w", text));
+    expect(await admitPublicDig({ parent: parentAt(["w"], many), free: true }, ports)).toEqual({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
+  });
+
+  it("the card's text goes into the dig's own copy only, which a runner of an older release cannot read", () => {
+    const now = new Date("2026-12-02T00:00:00.000Z");
+    const copy = publicMaterialOf(PAGE, { now, card: { place: "o:2", text: "Buses fill up at rush hour." } });
+    expect(copy.card).toEqual({ place: "o:2", text: "Buses fill up at rush hour." });
+    expect(publicMaterialOf(PAGE, { now })).not.toHaveProperty("card");
+    // The copy as an older release read it: the same members without the card, refused whole with one.
+    const older = PublicMaterialSchema.omit({ card: true }).strict();
+    expect(older.safeParse(publicMaterialOf(PAGE, { now })).success).toBe(true);
+    expect(older.safeParse(copy).success).toBe(false);
+  });
+});

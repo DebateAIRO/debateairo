@@ -1308,7 +1308,14 @@ export const PublicMaterialSchema = z.object({
   /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
   earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
   /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
-  reading_level: z.enum(READING_LEVELS).optional()
+  reading_level: z.enum(READING_LEVELS).optional(),
+  /**
+   * Only on the copy of a dig on a card under the main question (its reference names the card, PUBLIC_ADDED_PATH_PREFIX): the card's place and
+   * its text, as the API read it when it admitted the dig, from the page (what would change the answer, an objection) or from the debate's
+   * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
+   * before this member cannot read such a copy and leaves the dig for a runner that can.
+   */
+  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional()
 }).strict();
 export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
 export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;
@@ -1358,7 +1365,10 @@ export const PublicReportRequestSchema = z.object({}).strict();
 export const PublicReportAcceptedSchema = z.object({ state: z.literal("WRITING"), report_version: z.number().int().min(1) }).strict();
 export type PublicReportAccepted = z.infer<typeof PublicReportAcceptedSchema>;
 export const PublicDebateRefusedSchema = z.object({
-  error: z.enum(["PUBLIC_DEBATE_ONGOING", "PUBLIC_DEBATE_NO_CARRIER", "PUBLIC_DEBATE_WAITS_FOR_RESET", "PUBLIC_DEBATE_REPORT_WRITING", "PUBLIC_DIG_NEEDS_A_PATH"]),
+  // PUBLIC_DIG_CARD_DIGGING / PUBLIC_DIG_CARD_DUG: a card under the main question adds one path; someone is digging it now, or its path is on
+  // the page (or about to be), so the path is what can be dug.
+  error: z.enum(["PUBLIC_DEBATE_ONGOING", "PUBLIC_DEBATE_NO_CARRIER", "PUBLIC_DEBATE_WAITS_FOR_RESET", "PUBLIC_DEBATE_REPORT_WRITING", "PUBLIC_DIG_NEEDS_A_PATH",
+    "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DUG"]),
   message: z.string()
 }).strict();
 export type PublicDebateRefused = z.infer<typeof PublicDebateRefusedSchema>;

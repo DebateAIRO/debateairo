@@ -1,12 +1,12 @@
 import {
-  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
+  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
   DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
-  type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicPageOwed, type PublicPageUpdateRead,
+  type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicCardState, type PublicPageOwed, type PublicPageUpdateRead,
   type PublicReportCopyRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
@@ -225,7 +225,9 @@ function digPathExtracts(sources: readonly PublicDigSource[], points: number, po
  * What the runner may read of this debate: the page, as it reads now, in the copy's shape: each path at its newest text, each allowed dig with its own paths. Run ids are not in it: only the
  * page's own references. `written_at` of each text comes from the source's own time, so the runner can tell a newer contribution from what the copy holds.
  */
-export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ writtenAt?: (updateRef: string) => string | null; now: Date }>): PublicMaterial {
+export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ writtenAt?: (updateRef: string) => string | null; now: Date;
+  /** Only for the copy of a dig on a card under the main question: the card's place and its text, as admission read them (`admitPublicDig`). */
+  card?: PublicCard }>): PublicMaterial {
   const paths: PublicMaterialPath[] = firstPaths(debate).map((path) => ({ ...path }));
   const digs: PublicMaterial["digs"][number][] = [];
   const contributions = debate.contributions ?? [];
@@ -262,7 +264,8 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     answer: debate.story_short === undefined ? null : { headline: debate.story_short.headline, summary: debate.story_short.summary, change: debate.story_short.change.text, confidence: debate.story_short.confidence },
     main_answer: main === undefined ? null : { version: 1 + contributions.length, segments: main.segments.map((segment) => segment.text) }, paths, digs,
     earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments },
-    ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }) });
+    ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }),
+    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }) });
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */
@@ -279,19 +282,51 @@ export function publicPathIndexOf(debate: PublicDebate, digRef: string | null): 
   return contribution === undefined ? null : Object.freeze((contribution.dig_paths ?? []).map((path) => Object.freeze({ pathId: path.position_ref, nodeRefs: Object.freeze([]) })));
 }
 
+/** A card under the main question a dig adds a path from: its place on the map ("w", "o:<n>", "more-<id>") and its text, read by the API. */
+export type PublicCard = Readonly<{ place: string; text: string }>;
+
 export type PublicDigAdmission =
   | Readonly<{ kind: "ADMIT"; positionRef: string; parentRunId: string; publicationRef: string; picks: NonNullable<AskParent["picks"]>; places: readonly string[]; mode: "quick" | "thorough";
     /** V4 start step, Task 75d: the level the page was asked at, as its public read says; absent on a page published without one. */
-    readingLevel?: ReadingLevel }>
+    readingLevel?: ReadingLevel;
+    /** A dig on a card under the main question: the card it adds a path from (`positionRef` names it), its text sealed into the dig's copy. */
+    card?: PublicCard }>
   | Readonly<{ kind: "NOT_FOUND" }>
   | Readonly<{ kind: "TOO_DEEP" }>
   | Readonly<{ kind: "NEEDS_A_PATH" }>
+  /** One card adds one path: someone is digging it now (DIGGING), or its path is on the page, or about to be (DUG). */
+  | Readonly<{ kind: "CARD_TAKEN"; state: Exclude<PublicCardState, "FREE"> }>
   | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH" }>;
 
-/** A dig named by a public page, before anything is charged: is the page public, is the parent on it, one path, one the page shows. */
+/** What would change the answer as the public page shows it: the story's line, else the snapshot's reversal point (apps/ui/lib/v4/publicMap.ts). */
+function wouldChangeTextOf(debate: PublicDebate): string {
+  const story = debate.story_short?.change.text.trim() ?? "";
+  return story.length > 0 ? story : debate.answer.reversal_point.trim();
+}
+
+/**
+ * The text of the card a dig under the main question names, from a source the person cannot write: the page for what would change the answer
+ * ("w") and an objection ("o:<n>", by its place in the page's whole list, as the page numbers them); the debate's owner's own list for a path
+ * left out before Start ("more-<id>"), which only `leftOutText` reads, and only for the owner. Empty: the page does not show that card.
+ */
+async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((place: string) => Promise<string | null>) | undefined): Promise<string> {
+  if (place === "w") return wouldChangeTextOf(debate);
+  if (place.startsWith("o:")) return debate.answer.residual_objections[Number(place.slice("o:".length))]?.trim() ?? "";
+  return (await leftOutText?.(place).catch(() => null))?.trim() ?? "";
+}
+
+/**
+ * A dig named by a public page, before anything is charged: is the page public, is the parent on it, one path, one the page shows. A dig whose
+ * places hang under the main question is admitted only as a dig on one card there, which adds one path named after the card
+ * (`publicAddedPathRefOf`): no dig under a contribution, every place and every pick's place that one card, of one of the three kinds, a card
+ * the page shows with its text (`cardTextOf`), and a card nobody is digging and no path was added from (`readCardState`). A path left out before
+ * Start is read only from the owner's own list: `leftOutText` is given only on a dig from the owner's own map, and reads nothing for anyone else.
+ */
 export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; free: boolean }>, ports: Readonly<{
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
-  tree: Pick<PostgresPublicTreeRepository, "readDigParent">;
+  tree: Pick<PostgresPublicTreeRepository, "readDigParent" | "readCardState">;
+  /** The question of a path left out before Start, from the debate's owner's own stored list, read with the asking person's own access. */
+  leftOutText?: (place: string) => Promise<string | null>;
 }>): Promise<PublicDigAdmission> {
   const { parent } = input;
   if (input.free && (parent.picks?.length ?? 0) > FREE_DIG_PICKS_MAX) return Object.freeze({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
@@ -303,11 +338,25 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   const index = publicPathIndexOf(debate, parent.dig_ref ?? null);
   const shape = { parent_run_id: "00000000-0000-4000-8000-000000000000", places: parent.places, mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) } as AskParent;
   if (!digPicksOnOnePath(shape, index)) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
+  const admitted = (positionRef: string, card?: PublicCard): PublicDigAdmission => Object.freeze({ kind: "ADMIT", positionRef, parentRunId: read.parent_run_id,
+    publicationRef: parent.public_ref, picks: parent.picks ?? [], places: parent.places, mode: parent.mode,
+    ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }), ...(card === undefined ? {} : { card }) });
   const positionRef = digAnchorOf(shape, index);
-  // A place the page does not show is a guess: it has no path to land on.
-  if (positionRef === null || !(index ?? []).some((path) => path.pathId === positionRef)) return Object.freeze({ kind: "NEEDS_A_PATH" });
-  return Object.freeze({ kind: "ADMIT", positionRef, parentRunId: read.parent_run_id, publicationRef: parent.public_ref, picks: parent.picks ?? [], places: parent.places, mode: parent.mode,
-    ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }) });
+  if (positionRef !== null) {
+    // A place the page does not show is a guess: it has no path to land on.
+    return (index ?? []).some((path) => path.pathId === positionRef) ? admitted(positionRef) : Object.freeze({ kind: "NEEDS_A_PATH" });
+  }
+  // Under the main question: one card, named by every place and every pick, on the debate itself.
+  const places = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);
+  const place = parent.places[0];
+  const cardRef = place === undefined || places.size !== 1 || parent.dig_ref !== undefined ? null : publicAddedPathRefOf(place);
+  if (place === undefined || cardRef === null) return Object.freeze({ kind: "NEEDS_A_PATH" });
+  const text = await cardTextOf(debate, place, ports.leftOutText);
+  if (text.length === 0) return Object.freeze({ kind: "NEEDS_A_PATH" });
+  const state = await ports.tree.readCardState(parent.public_ref, cardRef);
+  if (state === null) return Object.freeze({ kind: "NOT_FOUND" });
+  if (state !== "FREE") return Object.freeze({ kind: "CARD_TAKEN", state });
+  return admitted(cardRef, { place, text });
 }
 
 const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARRIER, id: string, content: unknown): Promise<WebSealed | null> =>
@@ -318,17 +367,22 @@ const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARR
  * private debate, and leaves the page alone (one code line, never a text).
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
-  tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
+  tree: Pick<PostgresPublicTreeRepository, "join" | "joinCard" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
   const { admission } = input;
   try {
-    const joined = await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef });
+    // A dig on a card under the main question joins through 0202's card join, which refuses it while the card is taken, under the same lock.
+    const joined = admission.card === undefined
+      ? await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef })
+      : await input.tree.joinCard({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, childRunId: input.childRunId, positionRef: admission.positionRef });
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
     const debate = await input.readPublicDebate(admission.publicationRef);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
-    const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId, publicMaterialOf(debate, { now: input.now }));
+    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent.
+    const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,
+      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
     if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
     const picks = await withRunContentLease(input.pool, [input.childRunId], async () => {
