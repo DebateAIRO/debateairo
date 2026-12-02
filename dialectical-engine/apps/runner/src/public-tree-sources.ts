@@ -65,20 +65,18 @@ export function publicPathOf(material: PublicMaterial, positionRef: string): Pub
     ?? material.digs.flatMap((dig) => dig.paths).find((path) => path.ref.toLowerCase() === key) ?? null;
 }
 
-/** A pick of the dig's own, as the runner reads it back: the map place it was sent for and its words. */
-type PlacedPick = Readonly<{ place: string; text: string }>;
-
 /**
- * The card under the main question a path is added from, as the path its first dig starts from: the card's text as its line, no summary,
- * set aside (nothing weighed it as a path yet), no points and no sources. "w", what would change the answer: the copy's own text. "more-kp<nn>",
- * a path left out before Start: the copy never holds that list (only the debate's owner sees it, on their own map, and only they can dig it),
- * so its text is the dig's own pick sent for that card's place. "o:<n>", an objection: the copy holds no objections, so none. Null for a
- * reference that names no card and for a card whose text is not found: nothing is made up.
+ * The card under the main question a path is added from, as the path its first dig starts from: the card's text as its line, no summary, set
+ * aside (nothing weighed it as a path yet), no points and no sources. The text is the one the API sealed into this dig's copy when it admitted the
+ * dig (`card`: what would change the answer and an objection from the page, a path left out before Start from the debate's owner's own list); a
+ * copy without it (sealed before copies carried it, or another dig's) falls back to what would change the answer as the copy holds it. Never the
+ * dig's own picks: those are the person's words, whatever place they were sent for. Null for a reference that names no card and for a card whose
+ * text is not found: nothing is made up.
  */
-export function addedCardPathOf(material: Pick<PublicMaterial, "answer">, positionRef: string, picks: readonly PlacedPick[]): PublicMaterialPath | null {
+export function addedCardPathOf(material: Pick<PublicMaterial, "answer" | "card">, positionRef: string): PublicMaterialPath | null {
   const place = publicAddedPathPlaceOf(positionRef);
   if (place === null) return null;
-  const text = (place === "w" ? material.answer?.change : place.startsWith("more-") ? picks.find((pick) => pick.place === place)?.text : undefined)?.trim() ?? "";
+  const text = (material.card?.place === place ? material.card.text : place === "w" ? material.answer?.change : undefined)?.trim() ?? "";
   return text === "" ? null
     : Object.freeze({ ref: positionRef, story_line: text, story_fate: "SET_ASIDE", line: text, summary: null, fate: "SET_ASIDE", written_at: null, points: [], extracts: [] });
 }
@@ -95,14 +93,14 @@ type NewerTexts = ReadonlyMap<string, Readonly<{ written_at: string; line: strin
 /**
  * The path's newest public text, whichever is newer: the copy's, or an allowed contribution's since. A path the copy and the dig's own paths
  * do not hold may be one a dig adds from a card under the main question (`addedCardPathOf`): its first dig starts from the card, and it is new
- * (`newPath`) unless an allowed contribution already wrote it. Anything else is unread. The dig's own paths, and then its picks, are read only
- * when what comes before them found nothing.
+ * (`newPath`) unless an allowed contribution already wrote it. Anything else is unread. The dig's own paths are read only when the copy found
+ * nothing.
  */
 export async function publicParentPathOf(input: Readonly<{ material: PublicMaterial; positionRef: string; ownPaths: () => Promise<readonly PathRewriteDigPath[]>;
-  picks: () => Promise<readonly PlacedPick[]>; newer: () => Promise<NewerTexts> }>): Promise<PathRewriteParentPath> {
+  newer: () => Promise<NewerTexts> }>): Promise<PathRewriteParentPath> {
   const { positionRef } = input;
   const known = publicPathOf(input.material, positionRef) ?? ownPathOf(await input.ownPaths(), positionRef);
-  const path = known ?? (isPublicAddedPathRef(positionRef) ? addedCardPathOf(input.material, positionRef, await input.picks()) : null) ?? unread("public path");
+  const path = known ?? (isPublicAddedPathRef(positionRef) ? addedCardPathOf(input.material, positionRef) : null) ?? unread("public path");
   const after = (await input.newer()).get(positionRef.toLowerCase());
   const useNewer = after !== undefined && (path.written_at === null || after.written_at > path.written_at);
   return Object.freeze({ positionRef, answerVersion: 1, line: useNewer ? after.line : path.line, summary: useNewer ? after.summary : path.summary, fate: useNewer ? after.fate : path.fate,
@@ -110,10 +108,10 @@ export async function publicParentPathOf(input: Readonly<{ material: PublicMater
 }
 
 /** The path a public dig rewrites as its copy holds it, else the card under the main question it adds a path from; null when neither is found. */
-export async function publicPathBeforeOf(pool: Pool, digRunId: string, material: PublicMaterial, positionRef: string): Promise<PublicMaterialPath | null> {
+export function publicPathBeforeOf(material: PublicMaterial, positionRef: string): PublicMaterialPath | null {
   const path = publicPathOf(material, positionRef);
   if (path !== null || !isPublicAddedPathRef(positionRef)) return path;
-  return addedCardPathOf(material, positionRef, (await new PostgresDigPicksRunnerRepository(pool).read(digRunId))?.picks ?? []);
+  return addedCardPathOf(material, positionRef);
 }
 
 const textOfContent = (value: unknown): Readonly<{ line: string; summary: string; fate: StoryFate }> | null => {
@@ -176,7 +174,7 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   const added: readonly DossierPath[] = [...(input.newer ?? new Map<string, never>())]
     .filter(([ref]) => isPublicAddedPathRef(ref) && !material.paths.some((path) => path.ref.toLowerCase() === ref))
     .map(([ref, text]) => {
-      const card = addedCardPathOf(material, ref, []);
+      const card = addedCardPathOf(material, ref);
       return Object.freeze({ ref, storyLine: card?.story_line ?? text.line, storyFate: card?.story_fate ?? text.fate, points: Object.freeze([]), sources: Object.freeze([]),
         current: Object.freeze({ line: text.line, summary: text.summary, fate: text.fate }) });
     });
@@ -186,11 +184,12 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
     current: current(path)
   })), ...added]);
   // The dig that added a path from a card under the main question (the copy's first on that reference under the main question) did not
-  // rewrite a path: before it there was the card, whose text the copy holds only for what would change the answer, else nothing.
+  // rewrite a path: before it there was the card, whose text the copy holds for what would change the answer and for the card the copy's own
+  // dig was admitted on, else nothing.
   const addingDigs = new Set(material.paths.filter((path) => isPublicAddedPathRef(path.ref))
     .map((path) => material.digs.find((dig) => dig.parent_ref === null && dig.position_ref === path.ref)?.ref));
   const digs: readonly DossierDig[] = Object.freeze(material.digs.map((dig) => {
-    const card = addingDigs.has(dig.ref) ? addedCardPathOf(material, dig.position_ref, []) : undefined;
+    const card = addingDigs.has(dig.ref) ? addedCardPathOf(material, dig.position_ref) : undefined;
     const before = card === undefined ? publicPathOf(material, dig.position_ref) : null;
     const digPaths: readonly PathRewriteDigPath[] = Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, statement: path.line,
       points: pointsOfPath(path), extracts: extractsOfPath(path) })));
@@ -260,7 +259,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
   };
   /** The path's newest public text (`publicParentPathOf`), the card's text for a path a dig adds from it. */
   const parentPathOf = async (parentRunId: string, positionRef: string): Promise<PathRewriteParentPath> => publicParentPathOf({ material: await material(), positionRef,
-    ownPaths, picks: async () => (await picks.read(digRunId))?.picks ?? [], newer: async () => allowedTextsOf(pool, (await publicTree.readLine(parentRunId)) ?? []) });
+    ownPaths, newer: async () => allowedTextsOf(pool, (await publicTree.readLine(parentRunId)) ?? []) });
   /** The dig's own stored paths, for its own rewrite's first level and a climb through it. */
   const storedInput = async (): Promise<Readonly<{ workItemId: string; digPaths: readonly PathRewriteDigPath[] }> | null> => readPublicDigInput(pool, digRunId, own.digExtractsOf);
   const ownPaths = async (): Promise<readonly PathRewriteDigPath[]> => (await storedInput())?.digPaths ?? [];
