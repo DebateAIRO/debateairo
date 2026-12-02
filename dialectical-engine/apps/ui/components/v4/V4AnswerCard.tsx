@@ -23,13 +23,16 @@ import { Fold } from "@/components/ui/live";
  * Nothing here fetches or stores anything; no score, price or model reaches it.
  */
 
-/** The report's answer as the page read it (R22 W5-1): its version, its text, and when it was written. */
-export type V4ReportAnswer = Readonly<{ version: number; segments: readonly string[]; writtenAt?: string | null }>;
+/**
+ * The report's answer as the page read it (R22 W5-1): its version, its text, its story's short answer (null or absent: none), and when it
+ * was written.
+ */
+export type V4ReportAnswer = Readonly<{ version: number; segments: readonly string[]; shortAnswer?: string | null; writtenAt?: string | null }>;
 
 type Version =
   | Readonly<{ kind: "FIRST"; key: string; at: string | null }>
   | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string }>
-  | Readonly<{ kind: "REPORT"; key: string; at: string | null; version: number; segments: readonly string[] }>;
+  | Readonly<{ kind: "REPORT"; key: string; at: string | null; version: number; segments: readonly string[]; shortAnswer: string | null }>;
 
 /** A sign no AI text holds, so a sentence splits around the path's name and the name alone is marked as AI text. */
 const SLOT = "\u2063\u2063";
@@ -60,7 +63,9 @@ export function answerVersions(input: Readonly<{
   }
   const report = input.reportAnswer ?? null;
   if (report !== null) {
-    all.push({ kind: "REPORT", key: `report:${report.version}`, at: report.writtenAt ?? null, version: report.version, segments: report.segments });
+    const short = report.shortAnswer?.trim() ?? "";
+    all.push({ kind: "REPORT", key: `report:${report.version}`, at: report.writtenAt ?? null, version: report.version, segments: report.segments,
+      shortAnswer: short.length > 0 ? short : null });
   }
   const [first, ...later] = all;
   const rank = { FIRST: 0, MAIN: 1, REPORT: 2 } as const;
@@ -146,8 +151,23 @@ function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean }
   );
 }
 
+/**
+ * A report's answer. Its answer is the whole of it, often long, so it is never set as the headline: on top, the headline is the report's
+ * short answer (a few sentences) and the whole answer follows in body type; with no short answer, the whole answer in body type alone.
+ */
+function ReportWords(props: Readonly<{ segments: readonly string[]; shortAnswer: string | null; lead: boolean }>) {
+  const body = props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText";
+  return (
+    <div className="stack g12" data-ai-generated="true">
+      {props.lead && props.shortAnswer !== null ? <h2 className="mp-ansH m4AnswerHeadline">{props.shortAnswer}</h2> : null}
+      {props.segments.map((segment, index) => <p key={index} className={body}>{segment}</p>)}
+    </div>
+  );
+}
+
 /** One line that names the answer when folded: its first words. */
 function firstWords(version: Version, map: V4Map): string {
+  if (version.kind === "REPORT") return version.shortAnswer ?? version.segments[0] ?? "";
   if (version.kind !== "FIRST") return version.segments[0] ?? "";
   const headline = map.headline?.trim() ?? "";
   if (headline.length > 0) return headline;
@@ -161,6 +181,7 @@ type VersionProps = Readonly<{ version: Version; map: V4Map; catalog: MessageCat
 function VersionWords(props: VersionProps) {
   const { version, catalog } = props;
   if (version.kind === "FIRST") return <FirstAnswer map={props.map} catalog={catalog} lead={props.lead} canDigNow={props.canDigNow} />;
+  if (version.kind === "REPORT") return <ReportWords segments={version.segments} shortAnswer={version.shortAnswer} lead={props.lead} />;
   return <Segments segments={version.segments} lead={props.lead} />;
 }
 

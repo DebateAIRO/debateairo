@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, type Answer, type MainAnswerVersion } from "../../packages/contract/src/index.js";
-import { answerVersions } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { answerVersions, V4AnswerCard, type V4ReportAnswer } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { STORY_FIXTURE_ANSWER, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
+import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { CATALOG, click, harness, mountMap, openPath, page, PATHS, resetHarness, seededAnswer, unmountMap } from "./v4-debate-harness.js";
 
@@ -142,5 +145,37 @@ describe("which answer is current (map-f2)", () => {
     expect(kinds("2026-10-29T10:00:00.000Z")).toEqual(["MAIN", "REPORT", "FIRST"]);
     expect(kinds(null)).toEqual(["MAIN", "REPORT", "FIRST"]);
     expect(answerVersions({ mainAnswer: null, reportAnswer: null, answeredAt: null }).map((entry) => entry.kind)).toEqual(["FIRST"]);
+  });
+});
+
+describe("a report's answer on top of the card", () => {
+  const LONG = "The whole report answer, paragraph one. ".repeat(20).trim();
+  const map = buildV4Map({ runId: "run-1", answer: STORY_FIXTURE_ANSWER, story: storyFixture("READY") });
+  const render = (report: V4ReportAnswer): HTMLElement => {
+    const root = document.createElement("div");
+    root.innerHTML = renderToStaticMarkup(
+      <V4AnswerCard map={map} mainAnswer={null} reportAnswer={report} answeredAt="2026-10-28T10:00:00.000Z" folded={false} onUnfold={() => {}}
+        catalog={CATALOG} locale="en" />
+    );
+    return root;
+  };
+
+  it("sets the report's short answer as the headline and the whole answer under it in body type, labelled as the report's", () => {
+    const root = render({ version: 2, segments: [LONG, "Second segment."], shortAnswer: "Short: mostly yes.", writtenAt: "2026-11-30T10:00:00.000Z" });
+    expect(root.querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.investigation.fromReport"]!.replace("{n}", "2"));
+    expect([...root.querySelectorAll(".m4AnswerHeadline")].map((line) => line.textContent)).toEqual(["Short: mostly yes."]);
+    const body = [...root.querySelectorAll(".m4AnswerInner .mp-ansL p.m4AnswerText")].map((line) => line.textContent);
+    expect(body).toEqual([LONG, "Second segment."]);
+    expect(root.querySelector(".m4AnswerHeadline")!.textContent).not.toContain(LONG);
+    // The folded line names it by its short answer too.
+    expect(root.querySelector(".m4AnswerFoldWords")!.textContent).toBe("Short: mostly yes.");
+  });
+
+  it("a report with no short answer: no headline at all, the whole answer in body type", () => {
+    for (const shortAnswer of [null, "   "]) {
+      const root = render({ version: 1, segments: [LONG], shortAnswer, writtenAt: "2026-11-30T10:00:00.000Z" });
+      expect(root.querySelector(".m4AnswerHeadline")).toBeNull();
+      expect([...root.querySelectorAll(".m4AnswerInner .mp-ansL p.m4AnswerText")].map((line) => line.textContent)).toEqual([LONG]);
+    }
   });
 });

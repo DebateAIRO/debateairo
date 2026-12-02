@@ -22,8 +22,11 @@ import { useWaitPolling, type WaitCheck } from "./useWaitPolling.js";
  * reading while a report could still be asked for. Nothing is kept in the browser.
  */
 
-/** The current report version's answer, and when it was written (dig-f19: what changed after it is named on the map). */
-export type ReportAnswer = Readonly<{ version: number; segments: readonly string[]; writtenAt: string }>;
+/**
+ * The current report version's answer, and when it was written (dig-f19: what changed after it is named on the map). `shortAnswer`: its
+ * story's short answer, a few sentences (null: the version has no story).
+ */
+export type ReportAnswer = Readonly<{ version: number; segments: readonly string[]; shortAnswer: string | null; writtenAt: string }>;
 
 /** How often the map reads the versions while the report waits for digs or is written (the tab shown). */
 export const REPORT_POLL_MS = 15_000;
@@ -124,7 +127,9 @@ export function useReportWatch(runId: string | null, isDig: boolean, onReady: (v
   const ownMap = runId !== null && rootRunId !== null && rootRunId.toLowerCase() === runId.toLowerCase();
   const current = isDig || !ownMap ? null : currentReportVersion(read);
   const answer = useMemo<ReportAnswer | null>(
-    () => (current === null ? null : { version: current.report_version, segments: current.answer.segments, writtenAt: current.written_at }),
+    () => (current === null ? null : {
+      version: current.report_version, segments: current.answer.segments, shortAnswer: current.story?.short_answer ?? null, writtenAt: current.written_at
+    }),
     [current]
   );
   return {
