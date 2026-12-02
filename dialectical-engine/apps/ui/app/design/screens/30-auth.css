@@ -1,8 +1,11 @@
 /* The design code of build/app/screens/30-auth.js, copied exactly: the classes its screens use (LogIn, LogInSecondStep, LogInWrong, SignUp, SignUpItaly, SignUpCheckEmail, ProtectPassword, ProtectChoose, ProtectAuthenticator, ProtectLockout, ProtectCodes, Recover, RecoverHelp, RecoverHelpRequested, RecoverHelpWait, RecoverAuthenticator, RecoverAuthenticatorWait, RecoverAuthenticatorDone, ResetPassword, ResetPasswordNew, ResetPasswordDone, SocialComplete, SocialCompleteConfirmed, BackupEmail, BackupEmailConfirmed, RecoveryEmail, RecoveryEmailConfirmed). */
 .au-flow{display:flex;flex-direction:column;gap:24px;min-width:0}
 .au-flow > .au-head{margin-bottom:8px}
-/* a picture is asked for by address: hold the arrival still, so the picture shows the screen at rest */
-:root:has(#light:target,#dark:target,#light-hot:target,#dark-hot:target) .rise > *{animation:none}
+/* Left out, because it only stages the design's canvas (as in 70-consent.css): the picture-only hold on the arrival,
+   :root:has(#light:target,#dark:target,#light-hot:target,#dark-hot:target) .rise > *{animation:none}. The app has no
+   part with one of those ids, so the rule never matched here, but it cost every page: it ends in "*", so the browser
+   had to work out every style on the page again each time any :has() rule was looked at again (a class changing, a
+   letter typed into the page). Measured on the landing page: 156 whole-page passes in 9 seconds with it, none without. */
 .au-txt{padding:0;border:0;background:none;text-align:left;cursor:pointer}
 /* a choice a person picks between: a living card with a mark, its words and the round mark that says it opens */
 .au-pick{display:grid;gap:8px;min-width:0}

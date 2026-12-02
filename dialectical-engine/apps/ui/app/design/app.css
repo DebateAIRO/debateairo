@@ -355,18 +355,20 @@ svg{flex:none}
 /* ---------- living cards ----------
    A card is a thing a person opens: a debate, a question, a path, a plan. Under the pointer (or keyboard focus) it
    lifts, and two threads, the two sides of a debate, run along its top edge and meet where the pointer is. The
-   script only tells the card where the pointer is (--mx, --my); with no script the threads meet in the middle. */
+   script only tells the card where the pointer is (--mx, --my, and the two threads' lengths --tl and --tr:
+   components/ui/pointer.mjs); with no script the threads meet in the middle. Each thread is drawn at half the card's
+   length and scaled to its own, so the browser moves it without laying the page out again. */
 .cards{display:grid;gap:12px;min-width:0}
 .cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cards.three{grid-template-columns:repeat(3,minmax(0,1fr))}
-.card{--mx:50%;--my:0px;--px:0;--py:0;position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:20px 22px;border:1px solid var(--line);border-radius:var(--in,20px);background-color:var(--surface);color:inherit;text-align:left;text-decoration:none;transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease)}
+.card{--mx:50%;--my:0px;--px:0;--py:0;--tl:1;--tr:1;position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:20px 22px;border:1px solid var(--line);border-radius:var(--in,20px);background-color:var(--surface);color:inherit;text-align:left;text-decoration:none;transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease)}
 .card.tight{padding:16px 18px;border-radius:var(--in,16px)}
-.card::before,.card::after{content:"";position:absolute;top:-1px;width:0;height:2px;border-radius:2px;opacity:0;pointer-events:none;transition:width .35s var(--ease),opacity .25s var(--ease)}
-.card::before{left:20px;background:var(--pro)}
-.card::after{right:20px;background:var(--con)}
+.card::before,.card::after{content:"";position:absolute;top:-1px;width:max(0px,calc(50% - 26px));height:2px;border-radius:2px;opacity:0;pointer-events:none;transform:scaleX(0);transition:transform .35s var(--ease),opacity .25s var(--ease)}
+.card::before{left:20px;background:var(--pro);transform-origin:0 50%}
+.card::after{right:20px;background:var(--con);transform-origin:100% 50%}
 .card:hover,.card:focus-visible,.card:focus-within,.card.is-hot{transform:perspective(1100px) translateY(-3px) rotateX(calc(var(--py) * -1.4deg)) rotateY(calc(var(--px) * 1.4deg));border-color:var(--line-strong);box-shadow:var(--shadow-lift);background-image:radial-gradient(280px circle at var(--mx) var(--my),color-mix(in srgb,var(--ink) 4%,transparent),transparent 72%)}
-.card:hover::before,.card:focus-visible::before,.card:focus-within::before,.card.is-hot::before{opacity:1;width:max(0px,calc(var(--mx) - 26px))}
-.card:hover::after,.card:focus-visible::after,.card:focus-within::after,.card.is-hot::after{opacity:1;width:max(0px,calc(100% - var(--mx) - 26px))}
+.card:hover::before,.card:focus-visible::before,.card:focus-within::before,.card.is-hot::before{opacity:1;transform:scaleX(var(--tl))}
+.card:hover::after,.card:focus-visible::after,.card:focus-within::after,.card.is-hot::after{opacity:1;transform:scaleX(var(--tr))}
 .card:active{transform:translateY(-1px) scale(.995);transition-duration:.12s}
 .card.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .card.on:hover,.card.on.is-hot{box-shadow:inset 0 0 0 1px var(--ink),var(--shadow-lift)}
@@ -480,8 +482,8 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
 .crest::before,.crest::after{content:"";position:absolute;top:-1px;height:2px;border-radius:2px;pointer-events:none}
 .crest::before{left:24px;right:calc(50% + 7px);background:linear-gradient(90deg,transparent,var(--pro) 70%)}
 .crest::after{right:24px;left:calc(50% + 7px);background:linear-gradient(270deg,transparent,var(--con) 70%)}
-.card.lead::before{opacity:1;width:max(0px,calc(var(--mx) - 26px))}
-.card.lead::after{opacity:1;width:max(0px,calc(100% - var(--mx) - 26px))}
+.card.lead::before{opacity:1;transform:scaleX(var(--tl))}
+.card.lead::after{opacity:1;transform:scaleX(var(--tr))}
 .tile{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--raised);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent);transition:transform .45s var(--spring)}
 .tile svg{width:20px;height:20px}
 .tile.sm{width:32px;height:32px;border-radius:10px}
@@ -512,9 +514,16 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
 .spot > .tile{position:relative;z-index:1}
 .spot.run::before{animation:turn 6s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
-@property --beam{syntax:"<angle>";inherits:false;initial-value:0deg}
-.beam{position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--beam),transparent 0 68%,var(--pro) 80%,var(--con) 93%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:beam 5s linear infinite;pointer-events:none}
-@keyframes beam{to{--beam:360deg}}
+/* The beam: a short thread travelling a surface's edge. The thread is one picture, a cone of the two colours, on a
+   square large enough to cover the surface at any angle (its side is the surface's width plus its height), and the
+   square turns. The browser turns a picture it has already drawn, so nothing is drawn again while the thread travels.
+   (Before, the cone's own start angle was animated, and the edge was drawn again on every frame for as long as
+   something was running.) A cone looks the same turned about its middle as started from another angle. The first
+   width and margin are for a browser that cannot measure the surface (no container units): three times its width
+   covers any surface up to nearly three times as tall as it is wide. The square is centred by its margins (a
+   margin's percentage is of the surface's width, top and left alike), so only the turning uses transform. */
+.beam{position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;overflow:hidden;container-type:size;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.beam::before{content:"";position:absolute;left:50%;top:50%;width:300%;width:calc(100cqw + 100cqh);aspect-ratio:1;margin:-150% 0 0 -150%;margin:calc((100cqw + 100cqh) / -2) 0 0 calc((100cqw + 100cqh) / -2);background:conic-gradient(transparent 0 68%,var(--pro) 80%,var(--con) 93%,transparent 100%);animation:turn 5s linear infinite}
 .tag.tell{background:var(--pro-bg);color:var(--pro)}
 .tag.ask{background:var(--con-bg);color:var(--con-text)}
 .note.tell{border-color:transparent;background:var(--pro-bg)}
@@ -587,7 +596,7 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
   .card:is(:hover,:focus-visible,:focus-within),.btn:hover,.ibtn:hover,.rowLink:hover,.panel.live:hover{transform:none}
   .vote:hover svg{transform:none}
   .rise > *,.mix > span,.vote[aria-pressed="true"] svg{animation:none}
-  .beam,.spot.run::before{animation:none}
+  .beam::before,.spot.run::before{animation:none}
   .tile{transition:none}
   :is(.card,.rowLink,.fact.live):is(:hover,:focus-visible,:focus-within) .tile{transform:none}
   .spin,.state.run i{animation:none}

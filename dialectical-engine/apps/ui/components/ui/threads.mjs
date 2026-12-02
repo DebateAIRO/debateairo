@@ -5,7 +5,19 @@
  *   host: the part of the page the threads fill; cvs: its canvas.flow; focus: where they meet; lands: parts a comet can
  *   fly to; quiet: [selector, reach, how much it dims, scope?] where the words are; tall: on a phone the focus is taller
  *   than the screen; dens: how dense, 0 to 1.
+ *
+ * What keeps it light: the canvas holds no more than MAX_PIXELS (short of a host no screen has); how much each thread dims near the words is worked
+ * out once for a grid of small cells, not for every thread on every step; the host is measured when it moves, not on
+ * every pointer move; and on a device where the threads' own work takes too much of a frame, the engine sheds some of
+ * its threads (see "keeping pace") so the page stays quick to the hand.
  */
+
+/** The most device pixels one canvas may hold: a whole canvas is faded on every step, so its size is the cost. */
+const MAX_PIXELS = 8e6;
+/** The side of one cell of the dimming grid, in CSS pixels. */
+const CALM_CELL = 3;
+/** How long the host's measured place is trusted while nothing says it moved (ms). */
+const KEEP_MS = 250;
 export function startThreads(cfg) {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, html = document.documentElement;
   let alive = true;
@@ -16,6 +28,8 @@ export function startThreads(cfg) {
     let W = 0, H = 0, parts = [], comets = [], ripples = [], kicks = [], quiet = [];
     let tg = [[], []], mapR = { l: 0, r: 0, t: 0, b: 0 }, F = { x: 0, y: 0 }, F2 = F;
     let narrow = false, col = {}, raf = 0, frame = 0, intro = 0, started = false, nMain = 0, nCorner = 0, gustIn = 150;
+    let hostBox = null, hostAt = 0; // where the host is on the screen and when that was measured
+    let share = 1;      // the share of its threads the engine draws: 1 until a device cannot keep pace
     const energy = [0, 0], hot = [-1, -1], shimmerAt = [-1e9, -1e9], mouse = { x: -1e4, y: -1e4 };
     const NB = 12, buckets = Array.from({ length: 4 * NB }, () => []); // strokes batched by thread kind, side and alpha
     const SWIRL = -.2; // most threads turn the same way as they close in, so the two colours wind around each other
@@ -55,14 +69,28 @@ export function startThreads(cfg) {
         const b = el.getBoundingClientRect(), top = scope ? scope.getBoundingClientRect().top : r.top;
         return { l: b.left - r.left, r: b.right - r.left, t: b.top - top, b: b.bottom - top, pad, s };
       })).filter(q => q.r > q.l);
+      buildCalm();
+      hostBox = null;
+    }
+    // How much a thread dims at a place: 1 away from the words, less near them. Worked out once per measuring for the
+    // middle of every cell of a grid (only the cells a quiet part reaches), then read by each thread on each step.
+    let calmW = 0, calmH = 0, calmGrid = new Float32Array(0);
+    function buildCalm() {
+      calmW = Math.ceil(W / CALM_CELL) + 1; calmH = Math.ceil(H / CALM_CELL) + 1;
+      calmGrid = new Float32Array(calmW * calmH).fill(1);
+      for (const q of quiet) {
+        const x0 = Math.max(0, Math.floor((q.l - q.pad) / CALM_CELL)), x1 = Math.min(calmW - 1, Math.floor((q.r + q.pad) / CALM_CELL));
+        const y0 = Math.max(0, Math.floor((q.t - q.pad) / CALM_CELL)), y1 = Math.min(calmH - 1, Math.floor((q.b + q.pad) / CALM_CELL));
+        for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+          const x = (cx + .5) * CALM_CELL, y = (cy + .5) * CALM_CELL;
+          const dx = x < q.l ? q.l - x : x > q.r ? x - q.r : 0, dy = y < q.t ? q.t - y : y > q.b ? y - q.b : 0;
+          if (dx < q.pad && dy < q.pad) { const d = Math.hypot(dx, dy) / q.pad; if (d < 1) calmGrid[cy * calmW + cx] *= 1 - q.s * (1 - d * d * (3 - 2 * d)); }
+        }
+      }
     }
     function calm(x, y) {
-      let m = 1;
-      for (const q of quiet) {
-        const dx = x < q.l ? q.l - x : x > q.r ? x - q.r : 0, dy = y < q.t ? q.t - y : y > q.b ? y - q.b : 0;
-        if (dx < q.pad && dy < q.pad) { const d = Math.hypot(dx, dy) / q.pad; if (d < 1) m *= 1 - q.s * (1 - d * d * (3 - 2 * d)); }
-      }
-      return m;
+      const cx = x / CALM_CELL | 0, cy = y / CALM_CELL | 0;
+      return x < 0 || y < 0 || cx >= calmW || cy >= calmH ? 1 : calmGrid[cy * calmW + cx];
     }
     // Where a thread enters the screen.
     function origin(p) {
@@ -124,9 +152,11 @@ export function startThreads(cfg) {
     }
     function size(first) {
       readColors(); measure();
-      dpr = Math.min(window.devicePixelRatio || 1, 2); cw = Math.round(W * dpr); ch = Math.round(H * dpr);
+      // twice the page's pixels at most, and never more than MAX_PIXELS in all (a very large screen gets a softer canvas)
+      dpr = Math.max(.75, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / Math.max(1, W * H))));
+      cw = Math.round(W * dpr); ch = Math.round(H * dpr);
       fit();
-      const a = W * H, m = Math.round(Math.min(1700, Math.max(520, a / 640)) * dens), c = Math.round(Math.min(640, Math.max(200, a / 1750)) * dens);
+      const a = W * H, m = Math.round(Math.min(1700, Math.max(520, a / 640)) * dens * share), c = Math.round(Math.min(640, Math.max(200, a / 1750)) * dens * share);
       const changed = m !== nMain || c !== nCorner; nMain = m; nCorner = c;
       if (first && !reduce) { seed(false); intro = 1; }
       else if (changed || reduce) seed(true);
@@ -231,13 +261,40 @@ export function startThreads(cfg) {
         ctx.beginPath(); ctx.arc(g.x, g.y, 10 + o * 90, 0, Math.PI * 2); ctx.stroke();
       }
     }
+    // Keeping pace. The engine times its own work. A frame has about 16ms for everything on the page; when one step
+    // of the threads takes more than SLOW_MS of it (a quarter), on average over WINDOW steps (two seconds), the engine
+    // drops three in ten of its threads (never below SHARE_MIN of them) and measures again. The average is the whole
+    // window's time over its steps, so a clock that only ticks every 16ms or 100ms (a browser hiding fine times) still
+    // gives a fair one. It only ever sheds: a device that could not keep pace a moment ago is not asked to try again.
+    // And it stops shedding when a shed did not help (the cost is then in fading the canvas, not in the threads). The
+    // first seconds are not counted (the page is still loading and the threads are racing in), nor is a frame that
+    // comes back after the tab was away.
+    const SLOW_MS = 4, SHARE_MIN = .4, WINDOW = 120;
+    let spent = 0, counted = 0, costBefore = Infinity, shedding = true;
+    function shed(cost) {
+      if (cost > costBefore * .9) { shedding = false; return; }
+      costBefore = cost;
+      share = Math.max(SHARE_MIN, share * .7);
+      const a = W * H, m = Math.round(Math.min(1700, Math.max(520, a / 640)) * dens * share), c = Math.round(Math.min(640, Math.max(200, a / 1750)) * dens * share);
+      parts = parts.slice(0, Math.min(m, nMain)).concat(parts.slice(nMain, nMain + Math.min(c, nCorner)));
+      nMain = Math.min(m, nMain); nCorner = Math.min(c, nCorner);
+    }
     // The threads advance 60 times a second whatever the screen's refresh rate, so they move at one pace everywhere.
     let lastT = 0, owed = 0, seen = true;
     const loop = t => {
       if (!alive || !seen) { raf = 0; lastT = 0; return; } // out of view: the threads rest until they are seen again
-      owed = Math.min(34, owed + (lastT ? t - lastT : 16.7)); lastT = t;
+      const away = lastT ? t - lastT : 16.7;
+      owed = Math.min(34, owed + away); lastT = t;
       fit();
-      while (owed >= 16.6) { step(t); owed -= 16.6; }
+      if (owed >= 16.6) {
+        const began = performance.now();
+        let steps = 0;
+        while (owed >= 16.6) { step(t); owed -= 16.6; steps++; }
+        if (shedding && intro < .05 && away < 200 && share > SHARE_MIN) {
+          spent += performance.now() - began; counted += steps;
+          if (counted >= WINDOW) { const cost = spent / counted; spent = 0; counted = 0; if (cost > SLOW_MS) shed(cost); }
+        }
+      }
       raf = requestAnimationFrame(loop);
     };
     function prerender() { for (let i = 0; i < 260; i++) step(i * 16); }
@@ -261,8 +318,17 @@ export function startThreads(cfg) {
           vx: (side ? -1 : 1) * (7 + Math.random() * 6), vy: (Math.random() - .5) * 4, age: 0, life: 170 });
       }
     }
-    const setMouse = e => { const r = hero.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; };
+    // The host is measured once, and again after the page has scrolled, the window or the host has changed size, or
+    // KEEP_MS has passed (something above it may have grown): measuring it on every pointer move made the browser
+    // work out every waiting style each time the pointer moved.
+    const setMouse = e => {
+      if (hostBox === null || e.timeStamp - hostAt > KEEP_MS) { hostBox = hero.getBoundingClientRect(); hostAt = e.timeStamp; }
+      mouse.x = e.clientX - hostBox.left; mouse.y = e.clientY - hostBox.top;
+    };
+    const moved = () => { hostBox = null; };
     on(hero, "pointermove", setMouse);
+    on(document, "scroll", moved, { passive: true, capture: true });
+    on(window, "resize", moved, { passive: true });
     on(hero, "pointerdown", e => {
       setMouse(e);
       if (reduce || e.target.closest("a, button")) return;
