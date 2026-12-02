@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
+import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -149,7 +149,9 @@ async function writeSecondAnswerVersion(run: string, answerId: string, text: str
  */
 async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ story?: boolean; ownQuestion?: string; beforePublish?: (root: string, answerId: string) => Promise<void>;
   /** The objections the page lists under the main question; none by default. */
-  objections?: readonly string[] }> = {}): Promise<Readonly<{ root: string; ref: string; position: string; snapshot: PublicDebate }>> {
+  objections?: readonly string[];
+  /** What the author does while the debate is still private, once its story is written (a private dig of its path, say). */
+  whilePrivate?: (root: string, position: string) => Promise<void> }> = {}): Promise<Readonly<{ root: string; ref: string; position: string; snapshot: PublicDebate }>> {
   const root = await createEncryptedStoryRun(database.pool, author, shape.ownQuestion ?? QUESTION);
   const { answerId } = await persistTerminalRun({ pool: database.pool, runId: root, fixtureKey: randomUUID(), factBundle: FACTS });
   await shape.beforePublish?.(root, answerId);
@@ -163,6 +165,7 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
   expect(await new StoryRepository(database.pool).insert({ runId: root, answerId, answerVersion: 1, outcome: "READY", failureCode: null, shapeId: "general", packVersion: "2026-09-26.1", packFingerprint: "f".repeat(64),
     storytellerLineage: { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" }, checkerLineage: { maker: "maker-b", model_id: "model-b", transport: "openai-compatible-http", provider_ref: "provider:b" },
     rounds: 1, artifactRefs: [randomUUID()], body: story, reservation: null, verdictBasis: null, pointNumbers: null, languageTag: "en", storytellerRepairs: 0 })).toBe("INSERTED");
+  await shape.whilePrivate?.(root, position);
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: pseudonymOf(author), published_at: at.toISOString(), question: QUESTION,
     answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "The first answer." }], badges: [], residual_objections: [...(shape.objections ?? [])], reversal_point: "none",
       as_of: at.toISOString(), nodes: [node(POINT, POINT_TEXT)], edges: [], tree_included: true },
@@ -275,6 +278,17 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
     pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
 const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/** A debate's answer as its owner's own map reads it: on the API's request login, inside a request of the owner's own live session. */
+async function ownersMap(who: StoryEncryptedOwner, root: string): Promise<Answer> {
+  const token = generateVerificationToken();
+  await database.pool.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,created_at,last_seen_at,idle_expires_at,absolute_expires_at,last_mfa_at)
+    VALUES ($1,$2,$3,$4,'{}'::jsonb,now(),now(),now()+interval '1 hour',now()+interval '2 hours',now())`,
+  [randomUUID(), who.userId, hashToken("session", token), hashToken("csrf", generateVerificationToken())]);
+  const runtime = logins!.apiPools().runtime;
+  if (contentCipherFor(runtime) === undefined) configureContentEncryption(runtime, contentCipherFor(api)!);
+  const answerId = (await database.pool.query<{ answer_id: string }>("SELECT answer_id FROM serve.answer WHERE run_id=$1 LIMIT 1", [root])).rows[0]!.answer_id;
+  return AnswerSchema.parse(await inAccountRequest(token, () => new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null })));
+}
 /** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */
 async function expectedDigCalls(run: string) {
   const sites = await readRunCallRows(database.pool, run);
@@ -706,6 +720,40 @@ describe("a stranger's dig on a public debate", () => {
     // Someone else's run is not theirs to join with.
     const dans = await createEncryptedStoryRun(database.pool, dan, "Dan's own?");
     expect((await tree.join({ ownerRef: eve.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: dans, positionRef: "pos" })).outcome).toBe("NOT_OWNED");
+  });
+});
+
+describe("the owner's map of a debate dug privately before it was published", () => {
+  it("keeps the owner's private rewrites, and their dig's own answer, once a stranger's dig on the public debate is allowed; the stranger's row stays unread", async () => {
+    const [ana, dan] = [await account(), await account()];
+    let mine = "";
+    const debate = await publishedDebate(ana, { whilePrivate: async (root, position) => {
+      mine = await ownDig(ana, root, position, vendors({ writeWith: "OWN-PRIVATE" }));
+      // A debate with private digs below it is no dig itself, so the publish route and the database's key provision (0171) let it go public.
+      expect((await database.pool.query<{ dig: boolean }>("SELECT identity.run_is_dig($1) AS dig", [root])).rows[0]!.dig).toBe(false);
+    } });
+    const before = await ownersMap(ana, debate.root);
+    const beforeDig = await ownersMap(ana, mine);
+    expect(before.path_rewrites!.paths.map((path) => [path.position_ref, path.history.length])).toEqual([[debate.position, 1]]);
+    expect(before.path_rewrites!.paths[0]!.current!.line).toContain("OWN-PRIVATE");
+    expect(beforeDig.dig!.rewrite).toMatchObject({ state: "READY" });
+
+    const world = vendors({ writeWith: "STRANGER-PUBLIC" });
+    const stranger = await dig(dan, debate, world);
+    await settleAll(world);
+    expect((await page(debate.ref)).contributions!.map((entry) => [entry.position_ref, entry.contributor])).toEqual([[debate.position, pseudonymOf(dan)]]);
+    // The stranger's allowed row is on the same line as the owner's private rewrite, under the stranger's own run.
+    expect((await database.pool.query<{ run_id: string; source: string; held: boolean; hidden: boolean }>(
+      "SELECT run_id::text, source, held, hidden FROM identity.path_line_entries($1, NULL) ORDER BY taken_at", [debate.root])).rows)
+      .toEqual([{ run_id: mine, source: "PATH_REWRITE", held: false, hidden: false }, { run_id: stranger, source: "PATH_UPDATE", held: false, hidden: false }]);
+
+    const after = await ownersMap(ana, debate.root);
+    expect(after.path_rewrites).toEqual(before.path_rewrites);
+    expect(JSON.stringify(after)).not.toContain("STRANGER-PUBLIC");
+    expect((await ownersMap(ana, mine)).dig).toEqual(beforeDig.dig);
+    // The owner's own dig erased while the debate is read is still the owner's run, not a stranger's: no rewrite is served, as before.
+    await seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)`, [mine]]]);
+    expect((await ownersMap(ana, debate.root)).path_rewrites).toBeUndefined();
   });
 });
 
