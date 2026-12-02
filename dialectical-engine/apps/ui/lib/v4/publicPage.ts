@@ -66,7 +66,9 @@ export type PublicPathView = {
    * Not a path: a still-argued point under one of the debate's paths, dug on its own. `ref` is the point's place on the map ("p:<node>"), its
    * line the point's text, `path` the position the point belongs to. Absent on every path.
    */
-  point?: Readonly<{ place: string; path: string }>;
+  point?: Readonly<{ place: string; path: string;
+    /** The path's own line now: a dig on the point rewrites that whole path, so its outcome is read against this line. */
+    pathLine: string }>;
 };
 
 /**
@@ -83,10 +85,10 @@ export function publicCardView(question: V4OpenQuestion): PublicPathView | null 
  * A still-argued point under a path as the dig box takes it: the point's place on the map, its line the point's text, and the position it
  * belongs to. Null for any other open question.
  */
-export function publicPointView(question: V4OpenQuestion, positionRef: string): PublicPathView | null {
+export function publicPointView(question: V4OpenQuestion, path: Readonly<{ ref: string; line: string }>): PublicPathView | null {
   if (question.kind !== "STILL_ARGUED" || question.pathId === null || !question.id.startsWith("p:")) return null;
   return { ref: question.id, digRef: null, canDig: true, line: question.text, fate: "SET_ASIDE", title: null, ownWords: [], summary: null, points: [], sources: [],
-    additions: [], digs: [], point: { place: question.id, path: positionRef } };
+    additions: [], digs: [], point: { place: question.id, path: path.ref, pathLine: path.line } };
 }
 
 /** The path a dig added from this card under the main question, when the page shows it (its reference names the card); null otherwise. */

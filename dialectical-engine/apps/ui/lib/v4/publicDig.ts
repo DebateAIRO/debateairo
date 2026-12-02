@@ -65,6 +65,8 @@ export type PublicDigStarted = Readonly<{
   digRef: string | null;
   /** A dig on a card under the main question: the path it adds ("added:w"), where its result shows on the page. Absent on a path's dig. */
   addsPath?: string;
+  /** A dig on a still-argued point: the path it rewrites (its position), where its result shows on the page. Absent otherwise. */
+  rewritesPath?: string;
   startedAt: string;
   /** public-f10: it started, but as the person's own private debate (the page is unchanged). */
   notJoined: boolean;

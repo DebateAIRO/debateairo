@@ -215,8 +215,10 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
         // The page is read again, so the path shows its new text; the path glows once where it is. A card's dig added a path the page did not
         // show when it was drawn: that path is opened, then glowed and focused once the page read again draws it.
         router.refresh();
-        if (dig.addsPath !== undefined && leadTo !== null) leadTo(dig.addsPath);
-        else glowOnPage(publicPathAnchor(dig.addsPath === undefined ? { ref: dig.pathRef, digRef: dig.digRef } : { ref: dig.addsPath, digRef: null }));
+        // A dig on a still-argued point rewrote the point's path: that path is what shows its result.
+        const shown = dig.addsPath ?? dig.rewritesPath;
+        if (shown !== undefined && leadTo !== null) leadTo(shown);
+        else glowOnPage(publicPathAnchor(shown === undefined ? { ref: dig.pathRef, digRef: dig.digRef } : { ref: shown, digRef: null }));
       }}>
         {t(catalog, "v4.public.digCard.seeOnPage")}
       </button></p>

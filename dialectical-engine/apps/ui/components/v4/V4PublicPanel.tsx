@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode, RefObject } from "react";
+import { Fragment, type ReactNode, type RefObject } from "react";
 import { cutQuoteAtWordEdge, type PublicDebate, type WebSource } from "@debateai/contract";
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
@@ -348,7 +348,7 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
   const point = question.kind === "STILL_ARGUED" ? props.map.points.find((candidate) => `p:${candidate.id}` === question.id) ?? null : null;
   const card = publicCardView(question);
   const dug = card === null ? null : publicCardPathOf(debate, card.ref);
-  const pointView = path === null ? null : publicPointView(question, path.positionRef ?? path.id);
+  const pointView = path === null ? null : publicPointView(question, { ref: path.positionRef ?? path.id, line: path.line });
   const box = card ?? pointView;
   return (
     <>
@@ -368,6 +368,9 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
         <section className="mp-sec m4PanelSection m4PanelDig" data-public-open-dig>
           <V4PublicDigBox path={box} catalog={catalog} locale={locale} />
         </section>
+      ) : box === null ? (
+        // A still-argued point no path cites hangs under the question itself: a dig on a public page needs a path, so it says so here.
+        <p className="sm t2 m4PanelText" data-public-point-no-dig>{t(catalog, "v4.public.panel.pointNeedsPath")}</p>
       ) : null}
       {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(question.text, 120)} placement="foot" /> : null}
     </>
@@ -434,9 +437,13 @@ export function V4PublicPanel(props: PublicPanelProps) {
           )}
           {resolved.kind === "root" ? null : <Crumbs parts={parts} onSelect={props.onSelect} catalog={catalog} />}
           <p className="sm mut m4Eyebrow">{kind}</p>
-          <h2 className="q m4PanelH2" ref={props.headingRef} tabIndex={-1} {...(heading.ai ? aiText(props.storyLocale) : { dir: "auto" as const })}>{heading.text}</h2>
+          <h2 className="q m4PanelH2" ref={props.headingRef} tabIndex={-1} {...(heading.ai ? aiText(props.storyLocale) : { lang: props.storyLocale, dir: "auto" as const })}>
+            {heading.text}
+          </h2>
         </div>
-        {body}
+        {/* Each place has its own body: its dig box starts closed, asks for its brief only when pressed there, and nothing typed for one place
+            is carried to another. A dig started elsewhere settles in the site's note of waiting digs. */}
+        <Fragment key={props.selected}>{body}</Fragment>
       </div>
     </div>
   );

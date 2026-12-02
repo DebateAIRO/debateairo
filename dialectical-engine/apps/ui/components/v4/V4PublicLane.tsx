@@ -143,8 +143,13 @@ export function useDigMakers(): ReadonlyMap<string, string | null> {
   return useContext(DigMakersContext);
 }
 
-function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
-  debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; children: ReactNode;
+/**
+ * A signed-in reader's presses, handed up to the lane (`onActions`) rather than wrapped around the page: the page under the lane keeps its
+ * place in the tree when the session read answers, so nothing in it is drawn afresh (an open place, a scroll already made). Its dialogs
+ * (consent, crisis help) are drawn here.
+ */
+function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
+  debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; onActions: (actions: LaneActions | null) => void;
 }>) {
   const { catalog, locale } = lane;
   // The owner's level ruling (5 Nov, question 15 and the second round: a public page shows each debate at the level it was
@@ -209,7 +214,8 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale, language,
       ...(press.brief === undefined ? {} : { brief: press.brief }), ...(press.whole === true ? { whole: true } : {}) });
     if (sent === null) return failed;
-    const before = path.line;
+    // A dig on a still-argued point rewrites the point's whole path: its outcome is read against that path's line.
+    const before = path.point?.pathLine ?? path.line;
     const first = digTargetQuestions(sent.target)[0] ?? "";
     const firstIsAi = firstByOf(sent.target) === "AI";
     // V, 2026-09-30 / V, 2026-09-29 (dig-f9): the person's own views read for crisis words, then the one-time consent, both
@@ -240,7 +246,8 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
       // A card's dig adds a path of its own: its result is shown there, not on the card.
       const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
-      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }), startedAt,
+      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }),
+        ...(path.point === undefined ? {} : { rewritesPath: path.point.path }), startedAt,
         notJoined: outcome.notJoined === true, before, first, firstIsAi });
       return { kind: "STARTED", childRunId: outcome.runId, startedAt };
     };
@@ -274,12 +281,11 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig,
     writeReport, reportWait
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig, writeReport, reportWait]);
-  return (
-    <LaneContext.Provider value={actions}>
-      {children}
-      {dialogs}
-    </LaneContext.Provider>
-  );
+  useEffect(() => {
+    onActions(actions);
+  }, [actions, onActions]);
+  useEffect(() => () => onActions(null), [onActions]);
+  return <>{dialogs}</>;
 }
 
 /** The session comes from the page's one read (public-f13): a stranger's page is served alike to everyone, so what it offers is decided in the browser. */
@@ -295,16 +301,18 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
     }
     return byDig;
   }, [debate.contributions]);
+  // Signed in, until the presses are ready the places are held, as while the session is read.
   const quiet = useMemo<LaneActions>(() => ({
-    signedIn, returnPath, planTier: "free", busy: false, publicRef: debate.public_ref, level: null, share: null, periodLine: null, suggestionsFor: () => [],
+    signedIn: signedIn === true ? null : signedIn, returnPath, planTier: "free", busy: false, publicRef: debate.public_ref, level: null, share: null, periodLine: null, suggestionsFor: () => [],
     startDig: async () => ({ kind: "REFUSED", message: "" }), writeReport: async () => ({ kind: "REFUSED", message: "" }), reportWait: null
   }), [signedIn, returnPath, debate.public_ref]);
+  const [signedActions, setSignedActions] = useState<LaneActions | null>(null);
   if (outer !== null) return <>{children}</>;
   return (
     <DigMakersContext.Provider value={makers}>
-      {signedIn === true
-        ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath}>{children}</SignedInActions>
-        : <LaneContext.Provider value={quiet}>{children}</LaneContext.Provider>}
+      {signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
+      {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
+      <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}
       <V4PublicDigNotes catalog={lane.catalog} locale={lane.locale} />
     </DigMakersContext.Provider>
@@ -405,6 +413,11 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     if (returned.current || signedIn !== true) return;
     returned.current = true;
     if (!addressOpensDig(path)) return;
+    // The way back has done its work: it leaves the address, so a later visit to this place opens nothing by itself.
+    const url = new URL(window.location.href);
+    url.searchParams.delete(DIG_RETURN_PARAM);
+    url.searchParams.delete(DIG_RETURN_UNDER_PARAM);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     focusNext.current = { kind: "FIRST", scroll: true };
     setOpen(true);
   }, [signedIn, path]);
