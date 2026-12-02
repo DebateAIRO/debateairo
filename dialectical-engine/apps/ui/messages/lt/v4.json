@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Vis dar galiojantis prieštaravimas",
   "v4.map.openKind.WOULD_CHANGE": "Galėtų pakeisti atsakymą",
   "v4.map.openKind.LEFT_OUT": "Pradžioje nuošalyje palikta kryptis",
-  "v4.map.cardDug": "Į šią kortelę buvo pasigilinta, o jos kryptis yra šiame žemėlapyje.",
   "v4.map.addedOnPublicPage": "Pridėta viešame puslapyje {date}.",
   "v4.map.addedOnPublicPageBy": "{name} pridėjo šią kryptį viešame puslapyje {date}.",
   "v4.map.digUntitled": "Gilinimasis",

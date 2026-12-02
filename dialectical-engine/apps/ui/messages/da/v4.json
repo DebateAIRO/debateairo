@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "En indsigelse, der stadig står",
   "v4.map.openKind.WOULD_CHANGE": "Kunne ændre svaret",
   "v4.map.openKind.LEFT_OUT": "En argumentsti, der blev udeladt i starten",
-  "v4.map.cardDug": "Der er fordybet i dette kort, og dets argumentsti er på kortet.",
   "v4.map.addedOnPublicPage": "Tilføjet på den offentlige side den {date}.",
   "v4.map.addedOnPublicPageBy": "{name} tilføjede denne argumentsti på den offentlige side den {date}.",
   "v4.map.digUntitled": "En fordybelse",

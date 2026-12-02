@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Hâlâ ayakta duran bir itiraz",
   "v4.map.openKind.WOULD_CHANGE": "Yanıtı değiştirebilir",
   "v4.map.openKind.LEFT_OUT": "Başta dışarıda bırakılan bir yol",
-  "v4.map.cardDug": "Bu kart derinlemesine incelendi ve yolu bu haritada.",
   "v4.map.addedOnPublicPage": "{date} tarihinde herkese açık sayfada eklendi.",
   "v4.map.addedOnPublicPageBy": "{name}, {date} tarihinde bu yolu herkese açık sayfada ekledi.",
   "v4.map.digUntitled": "Bir derinlemesine inceleme",

@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "Prigovor koji se još drži",
   "v4.map.openKind.WOULD_CHANGE": "Moglo bi promijeniti odgovor",
   "v4.map.openKind.LEFT_OUT": "Pravac izostavljen na početku",
-  "v4.map.cardDug": "Ova kartica je produbljena, a njezin pravac je na ovoj karti.",
   "v4.map.addedOnPublicPage": "Dodan na javnoj stranici {date}.",
   "v4.map.addedOnPublicPageBy": "{name} je dodao/la ovaj pravac na javnoj stranici {date}.",
   "v4.map.digUntitled": "Produbljivanje",

@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Még fennálló ellenvetés",
   "v4.map.openKind.WOULD_CHANGE": "Megváltoztathatja a választ",
   "v4.map.openKind.LEFT_OUT": "Az elején kihagyott útvonal",
-  "v4.map.cardDug": "Ezt a kártyát megvizsgálták, és az útvonala ezen a térképen van.",
   "v4.map.addedOnPublicPage": "Hozzáadva a nyilvános oldalon: {date}.",
   "v4.map.addedOnPublicPageBy": "{name} hozzáadta ezt az útvonalat a nyilvános oldalon ({date}).",
   "v4.map.digUntitled": "Egy vizsgálat",

@@ -141,7 +141,7 @@ describe("the top bar's quota ring (questions 14 B and 15, 5 Nov)", () => {
     expect(circleName(over, CATALOG)).not.toMatch(/\d/u);
   });
 
-  it("journey-f19: a page that shows no quota (a public page's note) reads no usage and shows no circle (review F8)", async () => {
+  it("a page that shows no quota (a gate before the account can be used) reads no usage and shows no circle", async () => {
     server.usage = paid(window_("PERSON_DAY", 15));
     const host = await mountHeader(false);
     expect(circleOf(host)).toBeNull();
@@ -438,7 +438,33 @@ describe("the top bar's part (components/TopBar.tsx): when it shows the ring and
     expect(CHROME["v4.header.used.PERSON_DAY"]).toBe(CATALOG["v4.header.used.PERSON_DAY"]);
   });
 
-  it("journey-f19 (review F8): on a page whose design shows no ring (data-no-quota) no usage is read, and the ring's place stays hidden", async () => {
+  it("signed in, the ring shows on every page: My questions, the report and a public page (its note and its outline too) read the usage", async () => {
+    server.usage = paid(window_("PERSON_DAY", 15));
+    const pages = [
+      <div key="maps" className="main mq-page" data-rl-page="" />,
+      <div key="report" className="main wide" data-rl-page="" />,
+      <div key="public" className="main wide" data-public-page="" />,
+      <div key="note" className="main narrow" />,
+      <div key="outline" className="main wide" data-public-loading="" />
+    ];
+    for (const page of pages) {
+      server.reads = 0;
+      const host = await mountBar(page);
+      expect(server.reads, String(page.key)).toBe(1);
+      expect(shownBy(host)?.share, String(page.key)).toBe("15%");
+      await act(async () => root!.unmount());
+      root = null;
+      host.remove();
+    }
+    // None of those pages marks itself any more; only the gates before the account can be used do.
+    const ui = resolve(import.meta.dirname, "../../apps/ui");
+    for (const file of ["components/v4/V4AllMaps.tsx", "components/v4/V4ReportClient.tsx", "app/public/debate/[id]/PublicDebatePageClient.tsx",
+      "app/public/debate/[id]/PublicPageNote.tsx", "app/public/debate/[id]/loading.tsx"]) {
+      expect(readFileSync(resolve(ui, file), "utf8"), file).not.toContain("data-no-quota");
+    }
+  });
+
+  it("on a gate before the account can be used (data-no-quota: the age check, the legal acceptance) no usage is read, and the ring's place stays hidden", async () => {
     server.usage = paid(window_("PERSON_DAY", 15));
     const host = await mountBar(<div className="main wide" data-no-quota="" />);
     expect(server.reads).toBe(0);

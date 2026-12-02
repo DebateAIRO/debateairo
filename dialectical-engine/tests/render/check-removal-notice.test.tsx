@@ -208,12 +208,12 @@ describe("S01 removal notice", () => {
     }
   });
 
-  it("Your debates leaves the take to the browser: no server take, and the taker on the Your debates tab only", async () => {
+  it("the home page leaves the take to the browser: no server take, and the taker on either tab, as a signed-in person lands on the public one", async () => {
     takeNotice.mockReset();
     const yours = await HomePage({ searchParams: Promise.resolve({ tab: "yours" }) });
     const publicTab = await HomePage({ searchParams: Promise.resolve({ tab: "public" }) });
     expect(findTaker(yours)?.props).toMatchObject({ locale: "en" });
-    expect(findTaker(publicTab)).toBeNull();
+    expect(findTaker(publicTab)?.props).toMatchObject({ locale: "en" });
     expect(takeNotice).not.toHaveBeenCalled();
   });
 

@@ -22,7 +22,6 @@ import type {
   RewriteState,
   TrustWord,
   V4Branch,
-  V4LandedCard,
   V4Map,
   V4MoreItem,
   V4OpenQuestion,
@@ -481,34 +480,25 @@ export function restarMap(map: V4Map, dug: ReadonlySet<string>): V4Map {
 
 /**
  * The owner's map of a public debate (`changes`: what its page shows, GET /v1/runs/{id}/public-changes): each path a dig added from a card
- * under the main question, after the debate's own, at the page's text. It has no published points, so no bar; only a path that fell has a
- * word of its own ("Didn't hold"), as on the page's map. The card it came from ("w", an objection, a "+ N more" item) leaves the open ground
- * and the "more" list: it was dug once, and the new path is what to dig now. A reference the map already has a path for is left out.
+ * under the main question, after the debate's own, at the page's text and with the page's summary of it. It has no published points, so no
+ * bar; only a path that fell has a word of its own ("Didn't hold"), as on the page's map. The card it came from ("w", an objection, a "+ N
+ * more" item) leaves the open ground and the "more" list: it was dug once, and the new path (with the dig that made it under it, digHome) is
+ * what to dig now. A reference the map already has a path for is left out.
  */
 function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readonly V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined;
-  changes: OwnerPublicChanges | null | undefined }>): Readonly<{ paths: V4Path[]; open: V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined; landed: V4LandedCard[] }> {
+  changes: OwnerPublicChanges | null | undefined }>): Readonly<{ paths: V4Path[]; open: V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined }> {
   const paths = [...input.paths];
   let open = [...input.open];
   let more = input.more;
-  const landed: V4LandedCard[] = [];
   for (const added of input.changes?.added_paths ?? []) {
     const place = publicAddedPathPlaceOf(added.position_ref);
     if (place === null || paths.some((path) => (path.positionRef ?? path.id) === added.position_ref)) continue;
     paths.push({ ...pathOf(added.position_ref, added.fate, added.line, []), positionRef: added.position_ref,
-      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by } });
-    const card = open.find((question) => question.id === place && question.pathId === null);
-    if (card !== undefined) {
-      open = open.filter((question) => question !== card);
-      landed.push({ place, kind: card.kind === "WOULD_CHANGE" ? "WOULD_CHANGE" : "OBJECTION", text: card.text, pathId: added.position_ref });
-      continue;
-    }
-    const item = more?.find((candidate) => candidate.id === place);
-    if (item !== undefined) {
-      more = more!.filter((candidate) => candidate !== item);
-      landed.push({ place, kind: "LEFT_OUT", text: item.title, pathId: added.position_ref });
-    }
+      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary } });
+    open = open.filter((question) => !(question.id === place && question.pathId === null));
+    more = more?.filter((candidate) => candidate.id !== place);
   }
-  return { paths, open, more, landed };
+  return { paths, open, more };
 }
 
 /** DATA-2: V3's toStoryView fallback — today's composed answer, null when nothing was composed (e.g. COMPONENTS_ONLY). */
@@ -601,7 +591,6 @@ export function buildV4Map(input: Readonly<{
       more: added.more ?? [], alsoRaised: [...branches.also_raised], mainTrust: branches.main_trust,
       carryOnToReport: branches.carry_on_to_report
     }),
-    ...(added.landed.length === 0 ? {} : { landed: added.landed }),
     ...(input.publicChanges?.report_older === true ? { publicReportOlder: true as const } : {})
   };
 }

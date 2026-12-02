@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "Una objeción que sigue en pie",
   "v4.map.openKind.WOULD_CHANGE": "Podría cambiar la respuesta",
   "v4.map.openKind.LEFT_OUT": "Un camino que se dejó fuera al principio",
-  "v4.map.cardDug": "Esta tarjeta se indagó, y su camino está en este mapa.",
   "v4.map.addedOnPublicPage": "Añadido en la página pública el {date}.",
   "v4.map.addedOnPublicPageBy": "{name} añadió este camino en la página pública el {date}.",
   "v4.map.digUntitled": "Una indagación",

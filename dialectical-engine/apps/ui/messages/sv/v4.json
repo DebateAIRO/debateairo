@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "En invändning som står kvar",
   "v4.map.openKind.WOULD_CHANGE": "Kan ändra svaret",
   "v4.map.openKind.LEFT_OUT": "Ett spår som valdes bort i början",
-  "v4.map.cardDug": "Det här kortet har fördjupats, och dess spår finns på den här kartan.",
   "v4.map.addedOnPublicPage": "Tillagt på den offentliga sidan den {date}.",
   "v4.map.addedOnPublicPageBy": "{name} lade till det här spåret på den offentliga sidan den {date}.",
   "v4.map.digUntitled": "En fördjupning",

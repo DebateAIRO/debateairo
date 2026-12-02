@@ -324,7 +324,6 @@
   "v4.map.openKind.OBJECTION": "仍然成立的异议",
   "v4.map.openKind.WOULD_CHANGE": "可能改变答案",
   "v4.map.openKind.LEFT_OUT": "一开始被搁置的路径",
-  "v4.map.cardDug": "这张卡片已被深挖，它的路径就在这张地图上。",
   "v4.map.addedOnPublicPage": "于 {date} 在公开页面上添加。",
   "v4.map.addedOnPublicPageBy": "{name} 于 {date} 在公开页面上添加了这条路径。",
   "v4.map.digUntitled": "一次深挖",

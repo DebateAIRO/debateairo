@@ -348,7 +348,6 @@
   "v4.map.openKind.OBJECTION": "Agóid atá fós ina seasamh",
   "v4.map.openKind.WOULD_CHANGE": "D’fhéadfadh sé an freagra a athrú",
   "v4.map.openKind.LEFT_OUT": "Cosán a fágadh amach ag an tús",
-  "v4.map.cardDug": "Rinneadh tochailt ar an gcárta seo, agus tá a chosán ar an léarscáil seo.",
   "v4.map.addedOnPublicPage": "Curtha leis ar an leathanach poiblí ar {date}.",
   "v4.map.addedOnPublicPageBy": "Chuir {name} an cosán seo leis ar an leathanach poiblí ar {date}.",
   "v4.map.digUntitled": "Tochailt",

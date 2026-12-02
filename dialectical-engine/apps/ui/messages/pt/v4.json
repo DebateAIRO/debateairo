@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "Uma objeção que se mantém",
   "v4.map.openKind.WOULD_CHANGE": "Pode mudar a resposta",
   "v4.map.openKind.LEFT_OUT": "Um percurso deixado de fora no início",
-  "v4.map.cardDug": "Este cartão foi aprofundado, e o seu percurso está neste mapa.",
   "v4.map.addedOnPublicPage": "Adicionado na página pública a {date}.",
   "v4.map.addedOnPublicPageBy": "{name} adicionou este percurso na página pública a {date}.",
   "v4.map.digUntitled": "Um aprofundamento",

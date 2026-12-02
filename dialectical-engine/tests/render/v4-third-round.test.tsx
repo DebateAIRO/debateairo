@@ -119,7 +119,7 @@ describe("V4Header's optional onBrandClick (asked for by the start-step session,
       </>
     );
     const brand = page.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
-    expect(brand.getAttribute("href")).toBe("/v4");
+    expect(brand.getAttribute("href")).toBe("/");
     prevented.length = 0;
     document.addEventListener("click", settleClick);
     try {
@@ -137,18 +137,18 @@ describe("V4Header's optional onBrandClick (asked for by the start-step session,
       seen.push(event.currentTarget.getAttribute("href") ?? "");
       event.preventDefault();
     });
-    expect(seen).toEqual(["/v4"]);
+    expect(seen).toEqual(["/"]);
     expect(kept).toBe(true);
   });
 
-  it("a handler that does not prevent it lets the click go ahead to /v4", async () => {
+  it("a handler that does not prevent it lets the click go ahead (home, /)", async () => {
     const seen: string[] = [];
     const kept = await pressBrand((event) => { seen.push(event.type); });
     expect(seen).toEqual(["click"]);
     expect(kept).toBe(false);
   });
 
-  it("without it the brand is the plain link to /v4, as before: nothing keeps the click from going ahead", async () => {
+  it("without it the brand is the plain link home (/): nothing keeps the click from going ahead", async () => {
     expect(await pressBrand()).toBe(false);
   });
 });

@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "Une objection encore en suspens",
   "v4.map.openKind.WOULD_CHANGE": "Pourrait changer la réponse",
   "v4.map.openKind.LEFT_OUT": "Une piste laissée de côté au départ",
-  "v4.map.cardDug": "Cette carte a été approfondie, et sa piste se trouve sur la carte.",
   "v4.map.addedOnPublicPage": "Ajoutée sur la page publique le {date}.",
   "v4.map.addedOnPublicPageBy": "{name} a ajouté cette piste sur la page publique le {date}.",
   "v4.map.digUntitled": "Un approfondissement",

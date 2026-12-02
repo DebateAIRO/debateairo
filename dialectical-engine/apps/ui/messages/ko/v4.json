@@ -324,7 +324,6 @@
   "v4.map.openKind.OBJECTION": "아직 남은 이의",
   "v4.map.openKind.WOULD_CHANGE": "답변을 바꿀 수 있음",
   "v4.map.openKind.LEFT_OUT": "처음에 빼 둔 경로",
-  "v4.map.cardDug": "이 카드는 파고들기를 마쳤고, 그 경로는 이 맵에 있습니다.",
   "v4.map.addedOnPublicPage": "{date}에 공개 페이지에서 추가되었습니다.",
   "v4.map.addedOnPublicPageBy": "{name} 님이 {date}에 공개 페이지에서 이 경로를 추가했습니다.",
   "v4.map.digUntitled": "파고들기",

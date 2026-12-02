@@ -2,12 +2,14 @@
 
 /*
  * The app's one top bar (the redesign, build/app/kit.js `top`). Today's three headers (the site bar, the bare bar on
- * sign-in pages and the V4 pages' own) are one bar: the wordmark, the places a person goes (My questions, Library,
- * Help), how much of the quota is used, the one button that asks a question, and the account. Signed out it offers
- * Pricing, Help, the language, the theme and Log in.
+ * sign-in pages and the V4 pages' own) are one bar: the wordmark (it leads home, to the library), the places a person
+ * goes (My questions, Help), how much of the quota is used, the one button that asks a question, and the account. Signed
+ * out it offers Pricing, Help, the language, the theme and Log in.
  *
- * A page that draws its own chrome (the landing page, the sign-in shell, a bare page) marks itself `data-own-chrome`
- * and the bar steps back (app/design/shell.css). A page whose design shows no quota ring marks itself `data-no-quota`.
+ * Signed in, the quota ring shows on every page. A page that draws its own chrome (the landing page, the sign-in shell, a
+ * bare page) marks itself `data-own-chrome` and the bar steps back (app/design/shell.css). Only the gates a signed-in person
+ * must pass before the account can be used (the age check, the legal acceptance) mark themselves `data-no-quota`: until
+ * they are passed nothing of the account's use is shown (the gates' design, 25-gates).
  */
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -30,7 +32,7 @@ export function isV4Page(pathname: string | null): boolean {
   return pathname === "/v4" || (pathname?.startsWith("/v4/") ?? false);
 }
 
-/** The wordmark and the Beta mark (kit.brand). Signed in it leads to the ask page, signed out to the home page. */
+/** The wordmark and the Beta mark (kit.brand). It leads to the home page (signed in, the library), as the bar has no Library link. */
 export function BrandMark({ href = "/", homeNavigationAvailable = true, onClick }: {
   href?: string; homeNavigationAvailable?: boolean; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
   /** Accepted and unused: the redesign has one wordmark everywhere. */
@@ -50,9 +52,9 @@ export function BrandMark({ href = "/", homeNavigationAvailable = true, onClick 
 }
 
 /**
- * A page that would lose something when its own address is opened afresh asks first (the ask page, Task 76c: "Leave this
- * page? The paths the AIs suggested will be lost."). It registers its handler here (V4Header's onBrandClick), and the
- * bar's links to that page, the wordmark and the Ask button, call it before they navigate; the handler may call
+ * A page that would lose something when it is left or its own address is opened afresh asks first (the ask page, Task 76c:
+ * "Leave this page? The paths the AIs suggested will be lost."). It registers its handler here (V4Header's onBrandClick), and
+ * the bar's wordmark (home) and Ask button (that page) call it before they navigate; the handler may call
  * event.preventDefault() to keep the page where it is. No page registered: the plain links they always were.
  */
 type LeaveGuard = (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -120,13 +122,13 @@ function useIdentity(signedIn: boolean): { initial: string | null; name: string 
   return identity;
 }
 
-/** What marks a page whose design shows no quota ring, or a page that draws its own chrome (the bar steps back there). */
+/** What marks a gate before the account can be used (no quota ring there), or a page that draws its own chrome (the bar steps back there). */
 const NO_QUOTA = "[data-no-quota], [data-own-chrome]";
 const pageShowsNoQuota = (): boolean => typeof document !== "undefined" && document.querySelector(NO_QUOTA) !== null;
 
 /**
- * journey-f19 (review F8): a page that shows no quota ring (it marks itself `data-no-quota`: the report, My questions, a
- * public page) reads no usage at all, and a page that draws its own chrome neither. The page's markup is in the document
+ * A gate that shows no quota ring (it marks itself `data-no-quota`: the age check, the legal acceptance) reads no usage at
+ * all, and a page that draws its own chrome neither; every other page shows the ring while signed in. The page's markup is in the document
  * when the bar first renders in a browser (hydration, or a client render after the page's), so the first read is already
  * the right one; a later page (a client navigation) is watched for. The ring's held place is drawn the same either way,
  * so the server's markup and the first client render agree.
@@ -145,13 +147,12 @@ function useNoQuota(): boolean {
   return none;
 }
 
-type Place = "questions" | "library" | "help" | "pricing" | "login" | "ask" | "";
+type Place = "questions" | "help" | "pricing" | "login" | "ask" | "";
 
-function placeOf(pathname: string | null, maps: string | null, signedIn: boolean): Place {
+function placeOf(pathname: string | null, maps: string | null): Place {
   if (pathname === "/v4") return maps === "all" ? "questions" : "ask";
   // A classic debate page is one of the person's questions (design 15-classic: "My questions" is marked there).
   if (pathname?.startsWith("/debate/")) return "questions";
-  if (pathname === "/" && signedIn) return "library";
   if (pathname === "/help" || pathname?.startsWith("/help/")) return "help";
   if (pathname === "/pricing") return "pricing";
   if (pathname === "/login") return "login";
@@ -227,7 +228,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const signedIn = session === "IN";
   const { initial, name } = useIdentity(signedIn);
   const noQuota = useNoQuota();
-  const place = placeOf(pathname, search?.get("maps") ?? null, signedIn);
+  const place = placeOf(pathname, search?.get("maps") ?? null);
   // Log in brings the visitor back to this page as it is, its query too (the ask page's `/v4?topic=...`), when sign-in may
   // return there (lib/returnPath.ts keeps only an allowed way back, and the sign-in page checks it again); the fragment is
   // never passed on. The ask page's step-1 sign-in links carry the same address (lib/signInWayBack.ts).
@@ -251,13 +252,12 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   return (
     <header className="topbar" data-session={session.toLowerCase()}>
       <div className="topIn">
-        <BrandMark href={signedIn ? "/v4" : "/"} homeNavigationAvailable={!recoveryAcknowledgementPending} onClick={guardLeave} />
+        <BrandMark href="/" homeNavigationAvailable={!recoveryAcknowledgementPending} onClick={guardLeave} />
         <nav className="topNav" aria-label={t(catalog, "chrome.navLabel")}>
           {session === "CHECKING" ? null : signedIn ? (
             <>
               <span className="hideS row g8 nowrap">
                 {link("questions", allMapsHref(), t(catalog, "chrome.myQuestions"))}
-                {link("library", "/", t(catalog, "chrome.library"))}
                 {link("help", "/help", t(catalog, "chrome.help"))}
               </span>
               <span className="topQuota"><V4QuotaPill catalog={catalog} wanted={!noQuota} hold /></span>

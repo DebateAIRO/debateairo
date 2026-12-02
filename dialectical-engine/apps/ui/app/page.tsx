@@ -150,11 +150,10 @@ export default async function HomePage({
   const token = readSessionCookie(cookieStore);
   const requestedLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
-  const [homeCatalog, timeCatalog, chromeCatalog, composeCatalog, publicCatalog] = await Promise.all([
+  const [homeCatalog, timeCatalog, chromeCatalog, publicCatalog] = await Promise.all([
     loadNamespace(locale, "home"),
     loadNamespace(locale, "time"),
     loadNamespace(locale, "chrome"),
-    loadNamespace(locale, "compose"),
     loadNamespace(locale, "public")
   ]);
   const catalog = Object.freeze({ ...homeCatalog, ...chromeCatalog });
@@ -169,11 +168,9 @@ export default async function HomePage({
       footerBilling={plans.footer} testModeNote={plans.testModeNote} plans={plans.cards} top={top}
     />;
   }
+  // The public debates are the tab a page with no `?tab=` opens on, for everyone; "Your debates" is one press away.
   const requestedTab = (await searchParams).tab;
-  const tab: "yours" | "public" =
-    requestedTab === "yours" || requestedTab === "public"
-      ? requestedTab
-      : token !== null ? "yours" : "public";
+  const tab: "yours" | "public" = requestedTab === "yours" ? "yours" : "public";
   const userAgent = (await headers()).get("user-agent") ?? undefined;
   const clientIp = readTrustedClientIp(await headers());
   // Crisis check (V, 2026-09-30): the edge's country, so help numbers show that country first.
@@ -311,7 +308,7 @@ export default async function HomePage({
           <>
             <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
             <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
-              checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} composeCatalog={composeCatalog} />
+              checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} />
           </>
         ) : (
           <p className="t2">{t(catalog, "home.signInHint")}</p>
@@ -319,7 +316,7 @@ export default async function HomePage({
       ) : (
         <>
           {publishedError ? <div className="note bad lb-err"><WarnIcon /><div><p className="t2">{publishedError}</p></div></div> : null}
-          <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale} composeCatalog={composeCatalog}
+          <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale}
             cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
           <div className="note tell lb-under">
             <GlobeIcon />
@@ -327,8 +324,9 @@ export default async function HomePage({
           </div>
         </>
       )}
-      {/* S01-R39: the notice is taken from the browser, which sends the CSRF pair a signed-in POST needs. */}
-      {sessionConfirmed && tab === "yours"
+      {/* S01-R39: the notice is taken from the browser, which sends the CSRF pair a signed-in POST needs. It is taken on either tab:
+          a signed-in person lands on the public debates, and a notice about their own debate must not wait for the other tab. */}
+      {sessionConfirmed
         ? <RemovalNoticeTake catalog={catalog} locale={locale} countryHint={crisisCountryHint} /> : null}
       <SupportWidget />
     </div>

@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "Un’obiezione ancora aperta",
   "v4.map.openKind.WOULD_CHANGE": "Potrebbe cambiare la risposta",
   "v4.map.openKind.LEFT_OUT": "Un percorso lasciato fuori all’inizio",
-  "v4.map.cardDug": "Questa scheda è stata approfondita e il suo percorso è in questa mappa.",
   "v4.map.addedOnPublicPage": "Aggiunto nella pagina pubblica il {date}.",
   "v4.map.addedOnPublicPageBy": "{name} ha aggiunto questo percorso nella pagina pubblica il {date}.",
   "v4.map.digUntitled": "Un approfondimento",

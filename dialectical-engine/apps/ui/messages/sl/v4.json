@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Ugovor, ki še vedno velja",
   "v4.map.openKind.WOULD_CHANGE": "Lahko spremeni odgovor",
   "v4.map.openKind.LEFT_OUT": "Pot, izpuščena na začetku",
-  "v4.map.cardDug": "Ta kartica je bila poglobljena, njena pot pa je na tem zemljevidu.",
   "v4.map.addedOnPublicPage": "Dodana na javni strani {date}.",
   "v4.map.addedOnPublicPageBy": "To pot je na javni strani {date} dodala oseba {name}.",
   "v4.map.digUntitled": "Poglobitev",

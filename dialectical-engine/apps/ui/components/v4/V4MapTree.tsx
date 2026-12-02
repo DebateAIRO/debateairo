@@ -22,7 +22,7 @@ import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
 import type { PickRefusal } from "@/lib/v4/suggestions";
 import {
-  DigHereTooLeaf, pickReasonPlaces, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
+  DigHereTooLeaf, pickReasonPlaces, PickRoom, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
 } from "./V4DigSuggest";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
@@ -82,7 +82,11 @@ export type ResolvedSelection =
   /** Task 61: "+ N more to explore", the menu paths the person left out before Start. */
   | Readonly<{ kind: "more"; items: readonly V4MoreItem[] }>;
 
-/** Where a dig hangs on the map: under the path its open questions belong to, else under the question. */
+/**
+ * Where a dig hangs on the map: under the path its open questions belong to, else under the question. On the owner's map of a
+ * public debate, a dig on a card under the main question whose path the page added hangs under that added path (the card itself
+ * is gone from the map, V4Path.added).
+ */
 export type DigHome = Readonly<{ path: V4Path | null }>;
 
 export function digHome(map: V4Map, dig: DigView): DigHome {
@@ -92,7 +96,7 @@ export function digHome(map: V4Map, dig: DigView): DigHome {
       return { path: question.pathId === null ? null : map.paths.find((path) => path.id === question.pathId) ?? null };
     }
     const pathId = id.startsWith("path:") ? id.slice("path:".length) : id;
-    const path = map.paths.find((candidate) => candidate.id === pathId);
+    const path = map.paths.find((candidate) => candidate.id === pathId || candidate.added?.place === id);
     if (path !== undefined) return { path };
   }
   return { path: null };
@@ -483,6 +487,24 @@ export function pathTitle(path: V4Path, catalog: MessageCatalog, max = 70): Titl
     : { text: t(catalog, "v4.map.pathUntitled"), ai: false, more: 0 };
 }
 
+/**
+ * A path card's title and the line under it, never the same sentence twice. A path the public page added (V4Path.added) is named by
+ * its line, cut to a title's length, with the page's summary of it under it; with no summary of its own the whole line is the title
+ * and nothing stands under it. Any other path is named by its label, with its whole line under it when the line says more than the
+ * label.
+ */
+export function pathCardWords(path: V4Path, catalog: MessageCatalog, max = 70): Readonly<{ title: Title; body: string | null }> {
+  const line = path.line.replace(/\s+/gu, " ").trim();
+  if (path.added !== undefined && line.length > 0) {
+    const summary = path.added.summary.replace(/\s+/gu, " ").trim();
+    return summary.length > 0 && summary !== line
+      ? { title: { text: shortText(line, max), ai: true, more: 0 }, body: summary }
+      : { title: { text: line, ai: true, more: 0 }, body: null };
+  }
+  const title = pathTitle(path, catalog);
+  return { title, body: line.length > 0 && line !== title.text ? line : null };
+}
+
 /** Renders a Title: the AI part marked, the site's words not (RULES-14). */
 export function TitleText(props: Readonly<{ title: Title; catalog: MessageCatalog; className?: string }>) {
   const { title, catalog } = props;
@@ -774,9 +796,14 @@ function OpenCard(props: Readonly<{
           <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
         ) : null}
         <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(question.text)}</span>
-        <span className="row between g8 nowrap mp-openFoot">
-          <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
-          {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
+        {/* "Open" and the pick box's room share the last line; when both do not fit (a narrow column, a long label) the
+            room drops to a line of its own, so the box laid over it never covers the word. */}
+        <span className="row between g8 mp-openFoot">
+          <span className="row g8">
+            <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
+            {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
+          </span>
+          {pieces.readOnly === true ? null : <PickRoom catalog={pieces.catalog} />}
         </span>
         <LevelWords level={props.level} catalog={pieces.catalog} />
       </button>
@@ -790,37 +817,6 @@ function OpenCard(props: Readonly<{
         />
       )}
     </div>
-  );
-}
-
-/**
- * On the owner's map of a public debate: each card under the main question whose dig added a path on the public page. It is no longer open
- * ground and offers no pick: it says it was dug and leads to that path (the card opens the path).
- */
-export function LandedCards(props: Readonly<{ pieces: MapPiecesProps }>) {
-  const { pieces } = props;
-  const landed = pieces.map.landed ?? [];
-  if (landed.length === 0) return null;
-  return (
-    <ul className="mp-leaves m4MapLeaves m4MapLanded" data-group="root">
-      {landed.map((card) => (
-        <li key={card.place} className="mp-leaf m4MapLeaf m4MapLeafLanded">
-          <button
-            type="button"
-            className={cx("card tight mp-open mp-cb m4MapLandedCard", m4Ground("SETTLED"))}
-            data-rove=""
-            data-row={`landed:${card.place}@root`}
-            data-parent="root"
-            onClick={(event) => pieces.onSelect(`path:${card.pathId}`, viaKeyboard(event))}
-          >
-            <span className="sm mut m4MapOpenKind">{t(pieces.catalog, `v4.map.openKind.${card.kind}`)}</span>
-            <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(card.text)}</span>
-            <span className="sm m4MapLandedNote">{t(pieces.catalog, "v4.map.cardDug")}</span>
-            <LevelWords level={2} catalog={pieces.catalog} />
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -1307,7 +1303,6 @@ export function V4MapTree(props: MapPiecesProps) {
               {props.rootExtra === undefined ? null : <div className="mp-rootExtra m4MapRootExtra" data-rove-skip="">{props.rootExtra}</div>}
               <div className="mp-rootLeaves m4MapRootLeaves">
                 <Leaves plan={rootPlan} pieces={props} selectedId={selectedId} level={2} onToggle={() => toggle("root")} {...reasonOf(rootPlan.key)} />
-                <LandedCards pieces={props} />
               </div>
             </div>
             {!hasPaths
@@ -1344,8 +1339,7 @@ export function V4MapTree(props: MapPiecesProps) {
                         </li>
                       );
                     }
-                    const title = pathTitle(path, catalog);
-                    const line = path.line.replace(/\s+/gu, " ").trim();
+                    const { title, body } = pathCardWords(path, catalog);
                     return (
                       <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
                         <button
@@ -1365,7 +1359,7 @@ export function V4MapTree(props: MapPiecesProps) {
                             </span>
                           ) : null}
                           <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} />
-                          {line.length > 0 && line !== title.text ? <span className="sm t2 m4PathCardLine" data-ai-generated="true">{line}</span> : null}
+                          {body === null ? null : <span className="sm t2 m4PathCardLine" data-ai-generated="true">{body}</span>}
                           <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">

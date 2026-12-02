@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Неразрешённое возражение",
   "v4.map.openKind.WOULD_CHANGE": "Может изменить ответ",
   "v4.map.openKind.LEFT_OUT": "Путь, отложенный в начале",
-  "v4.map.cardDug": "Эта карточка разобрана, и её путь — на этой карте.",
   "v4.map.addedOnPublicPage": "Добавлен на публичной странице {date}.",
   "v4.map.addedOnPublicPageBy": "Путь добавлен на публичной странице ({name}, {date}).",
   "v4.map.digUntitled": "Разбор",

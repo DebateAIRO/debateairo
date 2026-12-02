@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "Iebildums, kas joprojām ir spēkā",
   "v4.map.openKind.WOULD_CHANGE": "Varētu mainīt atbildi",
   "v4.map.openKind.LEFT_OUT": "Ceļš, kas sākumā netika iekļauts",
-  "v4.map.cardDug": "Šajā kartītē ir veikta iedziļināšanās, un tās ceļš ir šajā kartē.",
   "v4.map.addedOnPublicPage": "Pievienots publiskajā lapā {date}.",
   "v4.map.addedOnPublicPageBy": "{name} pievienoja šo ceļu publiskajā lapā {date}.",
   "v4.map.digUntitled": "Iedziļināšanās",

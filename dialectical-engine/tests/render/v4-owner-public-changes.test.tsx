@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OwnerPublicChanges } from "../../packages/contract/src/index.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
@@ -34,8 +33,9 @@ vi.mock("@/lib/v4/publicState", async (original) => {
 
 /*
  * The owner's own map of a public debate: a path a dig added from "what would change the answer" on the public page is drawn after the
- * debate's own paths, saying when it was added and by whom; the card it came from says it was dug and opens that path, with no pick box;
- * and when a change reached the page after its newest report, the map says the public report is older. A private debate reads nothing.
+ * debate's own paths, named by its line with the page's summary under it, saying when it was added and by whom. Nothing for that card stays
+ * under the main question: the card is gone, and the owner's dig on it hangs under the added path, as digs under other paths do. When a
+ * change reached the page after its newest report, the map says the public report is older. A private debate reads nothing.
  */
 
 const ADDED = "added:w";
@@ -57,26 +57,31 @@ afterEach(async () => {
 });
 
 const pathCard = (): HTMLElement | null => page().querySelector<HTMLElement>(`[data-row="path:${ADDED}"]`);
-const landedCard = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4MapLandedCard");
+const DIG = "d7000000-0000-4000-8000-000000000001";
 
 describe("the owner's map of a public debate", () => {
-  it("draws the added path after the debate's own, the card it came from as dug and leading to it, and the older-report notice", async () => {
-    const runId = await mountMap(1600);
+  it("draws the added path after the debate's own, nothing for its card under the main question, and the older-report notice", async () => {
+    const runId = crypto.randomUUID();
+    harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: DIG, places: ["w"], mode: "quick", created_at: "2026-12-01T10:00:00.000Z" }] };
+    await mountMap(1600, runId);
     await settle();
     expect(publicState.reads).toEqual([runId]);
     const rows = [...page().querySelectorAll<HTMLElement>(".m4MapBranches > li [data-row^='path:']")].map((row) => row.dataset.row);
     expect(rows.at(-1)).toBe(`path:${ADDED}`);
-    expect(pathCard()!.textContent).toContain("Winter ridership decides it: a new path.");
+    // Named by its line, with the page's summary under it: never the same sentence twice.
+    expect(pathCard()!.querySelector(".m4MapPathTitle")!.textContent).toBe("Winter ridership decides it: a new path.");
+    expect(pathCard()!.querySelector(".m4PathCardLine")!.textContent).toBe("In short.");
+    expect(pathCard()!.textContent!.split("Winter ridership decides it").length).toBe(2);
     expect(pathCard()!.textContent).toContain(CATALOG["v4.map.addedOnPublicPageBy"]!.replace("{name}", "Steady Lark").replace("{date}", formatDate("en", "2026-12-02T00:00:00.000Z", { dateStyle: "long", timeZone: "UTC" })));
-    // The card is no longer open ground: no pick box, no "Open"; it says it was dug.
+    // Under the main question: no open card, no "dug" card and no dig for that card.
+    const rootLeaves = page().querySelector<HTMLElement>(".m4MapRootLeaves")!;
     expect(page().querySelector('[data-row="open:w@root"]')).toBeNull();
-    expect(landedCard()!.textContent).toContain(CATALOG["v4.map.cardDug"]);
-    expect(landedCard()!.textContent).toContain(CATALOG["v4.map.openKind.WOULD_CHANGE"]);
-    expect(landedCard()!.querySelector("input")).toBeNull();
-    // It opens the path it became.
-    await act(async () => landedCard()!.click());
-    await settle();
-    expect(pathCard()!.getAttribute("aria-current")).toBe("true");
+    expect(rootLeaves.querySelector(`[data-row^="dig:${DIG}"]`)).toBeNull();
+    expect(rootLeaves.textContent).not.toContain("This card was dug");
+    // The owner's dig on it hangs under the added path, in the column beside it, and offers no "Choose what to dig" there.
+    const branch = pathCard()!.closest<HTMLElement>(".m4MapBranch")!;
+    expect(branch.querySelector(`[data-row="dig:${DIG}@path:${ADDED}"]`)).not.toBeNull();
+    expect(branch.querySelector(`[data-row="dig-here-too@path:${ADDED}"]`)).toBeNull();
     const notice = page().querySelector<HTMLElement>(".m4PublicReportOlder");
     expect(notice!.textContent).toContain(CATALOG["v4.rewrite.publicReportOlder"]);
   });
@@ -94,7 +99,6 @@ describe("the owner's map of a public debate", () => {
     await settle();
     expect(publicState.reads).toEqual([]);
     expect(pathCard()).toBeNull();
-    expect(landedCard()).toBeNull();
     expect(page().querySelector('[data-row="open:w@root"]')).not.toBeNull();
   });
 });

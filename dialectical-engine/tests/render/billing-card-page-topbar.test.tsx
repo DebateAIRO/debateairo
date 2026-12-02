@@ -53,7 +53,8 @@ describe("N19 the card pages' top bar is the site's own", () => {
 
       expect(document.querySelectorAll("header.topbar").length).toBe(1);
       expect(brand?.getAttribute("aria-label")).toBe("Dialectical Engine — home");
-      expect(brand?.getAttribute("href")).toBe("/v4");
+      // The wordmark leads home (the header has no Library link); Ask leads to the ask page.
+      expect(brand?.getAttribute("href")).toBe("/");
       expect(ask?.getAttribute("href")).toBe("/v4");
       expect(questions).not.toBeNull();
       expect(settings).not.toBeNull();

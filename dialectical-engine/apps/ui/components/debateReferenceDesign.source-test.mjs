@@ -13,10 +13,10 @@ const kit = strip(read("app/design/app.css"));
 const lists = strip(read("app/design/screens/20-lists-report.css"));
 
 test("Turn 3 library shares one row anatomy and carries real public model metadata", () => {
-  // Both lists' rows name how many models argued and which, from the row's own record (a public row may carry none).
+  // Both lists' rows say how many AI models argued, from the row's own record (a public row may carry none), and name none.
   assert.match(library, /const models = debate\.models \?\? \[\];/);
   assert.equal(library.match(/models\.length > 0 \? \{ key: "count", text: tPlural\(catalog, "home\.models", models\.length, locale\) \} : null/g)?.length, 2);
-  assert.equal(library.match(/models\.length > 0 \? \{ key: "names", text: modelNames\(models, composeCatalog\) \} : null/g)?.length, 2);
+  assert.doesNotMatch(library, /modelNames|modelMeta|key: "names"/);
   // The redesign's tabs (kit .tabs): the current one is told apart by its fill, its text colour, its shadow and its weight.
   assert.match(kit, /\.tab\.on\{background:var\(--surface\);color:var\(--ink\);font-weight:600;box-shadow:/);
   assert.match(kit, /\.tab\{[^}]*font-weight:500;/);

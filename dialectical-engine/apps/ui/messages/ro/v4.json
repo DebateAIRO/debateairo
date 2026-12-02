@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "O obiecție încă fără răspuns",
   "v4.map.openKind.WOULD_CHANGE": "Ar putea schimba răspunsul",
   "v4.map.openKind.LEFT_OUT": "O cale lăsată deoparte la început",
-  "v4.map.cardDug": "Acest card a fost aprofundat, iar calea lui este pe această hartă.",
   "v4.map.addedOnPublicPage": "Adăugată pe pagina publică pe {date}.",
   "v4.map.addedOnPublicPageBy": "{name} a adăugat această cale pe pagina publică pe {date}.",
   "v4.map.digUntitled": "O aprofundare",

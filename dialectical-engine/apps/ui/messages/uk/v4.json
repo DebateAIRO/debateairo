@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Заперечення, яке досі в силі",
   "v4.map.openKind.WOULD_CHANGE": "Може змінити відповідь",
   "v4.map.openKind.LEFT_OUT": "Шлях, відкладений на початку",
-  "v4.map.cardDug": "Цю картку поглиблено, і її шлях є на цій карті.",
   "v4.map.addedOnPublicPage": "Додано на публічній сторінці {date}.",
   "v4.map.addedOnPublicPageBy": "Шлях додано на публічній сторінці: {name}, {date}.",
   "v4.map.digUntitled": "Поглиблення",

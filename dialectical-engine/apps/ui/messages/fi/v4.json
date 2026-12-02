@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Yhä voimassa oleva vastaväite",
   "v4.map.openKind.WOULD_CHANGE": "Voisi muuttaa vastausta",
   "v4.map.openKind.LEFT_OUT": "Alussa pois jätetty polku",
-  "v4.map.cardDug": "Tätä korttia on syvennetty, ja sen polku on tällä kartalla.",
   "v4.map.addedOnPublicPage": "Lisätty julkisella sivulla {date}.",
   "v4.map.addedOnPublicPageBy": "{name} lisäsi tämän polun julkisella sivulla {date}.",
   "v4.map.digUntitled": "Syväluotaus",

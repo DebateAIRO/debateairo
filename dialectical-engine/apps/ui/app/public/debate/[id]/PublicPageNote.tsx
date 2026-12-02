@@ -45,8 +45,8 @@ export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true,
     </>
   );
   return (
-    // journey-f19: the quota share is for the ask, choosing and map pages, never a public page's note. The layout already holds the page's one <main>.
-    <div className="main narrow" data-no-quota="">
+    // The layout already holds the page's one <main>.
+    <div className="main narrow">
       <meta name="robots" content="noindex" />
       {/* Keyboard audit 2026-11-12 (CHR1-4): the skip link comes here. */}
       <div className="pd-msg" data-public-note={kind} id="page-content" tabIndex={-1}>

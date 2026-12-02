@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Ein Einwand, der noch besteht",
   "v4.map.openKind.WOULD_CHANGE": "Könnte die Antwort ändern",
   "v4.map.openKind.LEFT_OUT": "Ein Pfad, der zu Beginn weggelassen wurde",
-  "v4.map.cardDug": "Diese Kachel wurde vertieft, und ihr Pfad ist auf dieser Karte.",
   "v4.map.addedOnPublicPage": "Am {date} auf der öffentlichen Seite hinzugefügt.",
   "v4.map.addedOnPublicPageBy": "{name} hat diesen Pfad am {date} auf der öffentlichen Seite hinzugefügt.",
   "v4.map.digUntitled": "Eine Vertiefung",
