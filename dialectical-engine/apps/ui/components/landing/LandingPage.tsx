@@ -44,9 +44,9 @@ export function LandingPage({
   const billingOn = footerBilling.billingOn;
   return (
     <div className="de boot" id="top" data-de-root="1" data-own-chrome>
-      {/* "Pricing" leads to the plans on this page, or while billing is off (and the pricing page is "not found") to the
+      {/* "Pricing" leads to the pricing page, or while billing is off (and the pricing page is "not found") to the
           closing's "Start free" line, which then carries the id. */}
-      <LandingChrome catalog={catalog} pricingHref={`#${PLANS_ID}`} />
+      <LandingChrome catalog={catalog} pricingHref={billingOn ? "/pricing" : `#${PLANS_ID}`} />
       <LandingHero catalog={catalog} locale={locale} />
       <LandingNotice catalog={catalog} />
       <LandingMethod catalog={catalog} />

@@ -6,24 +6,14 @@
  */
 import { useEffect, useId, useState, type JSX, type ReactNode } from "react";
 import { I } from "./kit";
+import { followPointer } from "./pointer.mjs";
 
-/** Mounted once in the root layout: tells every `.card` and `[data-light]` where the pointer is (--mx, --my, --px, --py). */
+/**
+ * Mounted once in the root layout: tells every `.card` and `[data-light]` where the pointer is (--mx, --my, --px, --py,
+ * and the two threads' lengths --tl and --tr), once a frame (./pointer.mjs).
+ */
 export function LiveCards(): null {
-  useEffect(() => {
-    const move = (event: PointerEvent): void => {
-      const target = event.target as Element | null;
-      const card = target && typeof target.closest === "function" ? (target.closest(".card, [data-light]") as HTMLElement | null) : null;
-      if (card === null) return;
-      const r = card.getBoundingClientRect();
-      const k = card.offsetWidth ? r.width / card.offsetWidth : 1;
-      card.style.setProperty("--mx", `${Math.round((event.clientX - r.left) / k)}px`);
-      card.style.setProperty("--my", `${Math.round((event.clientY - r.top) / k)}px`);
-      card.style.setProperty("--px", (((event.clientX - r.left) / r.width) * 2 - 1).toFixed(2));
-      card.style.setProperty("--py", (((event.clientY - r.top) / r.height) * 2 - 1).toFixed(2));
-    };
-    document.addEventListener("pointermove", move, { passive: true });
-    return () => document.removeEventListener("pointermove", move);
-  }, []);
+  useEffect(() => followPointer(document, ".card, [data-light]"), []);
   return null;
 }
 

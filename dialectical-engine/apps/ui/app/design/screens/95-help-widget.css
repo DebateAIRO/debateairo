@@ -109,6 +109,8 @@
 .sw-ways{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
 .sw-human[aria-expanded="true"]{border-color:var(--ink);background:var(--raised)}
 .sw-addr{padding:12px 14px;font-size:.875rem;line-height:1.45;animation:rise .45s var(--ease) both}
+/* the address closes the footer: 14px from its bottom corners, so the footer's radius less 14px (the corner formula) */
+.sw-foot > .sw-addr{border-radius:calc(23px - 14px)}
 
 /* ---------- a phone: the mark alone in the corner; the panel is as wide as the screen allows ---------- */
 @media (max-width:759px){.supportWidget.sw-dock{right:12px;bottom:16px}}

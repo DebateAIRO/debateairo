@@ -21,6 +21,9 @@
 .st-apart{margin-top:24px}
 .st-rel{position:relative}
 .st-fact{align-items:center}
+.st-sec > .st-fact:last-child{margin:0 var(--nest-x) var(--nest-y);border-radius:var(--nest-r)}
+.st-form > .stack:first-child > .facts:first-child{margin:var(--nest-y) var(--nest-x) 0}
+.st-form > .stack:first-child > .facts:first-child > .fact{border-radius:var(--nest-r)}
 .st-fact > p{align-self:center}
 .say.st-agree .chk{color:var(--ink)}
 .st-says .says{width:100%}
@@ -106,6 +109,9 @@
   .st-plan.big{font-size:2.25rem;line-height:1.12}
   .st-nts .fold.open > .foldB > *{padding:6px 12px 16px}
   .st-nts .foldH{padding:12px 10px}
+  /* the note that closes a statement fills the phone's width, so it stands in the notice's bottom corners past their
+     curve: it sits 8px inside the border, as the head does at the top, and takes the same corner, 20 - 8 - 1 */
+  .st-nts .fold.open > .foldB > * > .st-ntBody > .note:last-child{margin:0 -12px -16px;border-radius:var(--in)}
   .st-head{gap:12px}
   .st-fact{flex-wrap:wrap}
   .st-fact > p{flex:1 1 140px}
