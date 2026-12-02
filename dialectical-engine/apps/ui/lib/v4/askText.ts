@@ -1,7 +1,6 @@
 import {
   WEB_CONTRACT_LIMITS, askQuestionMaxBytes, purposeAnswerSentence, type AskClarifyResponse, type ClarifyQuestion, type PurposeAnswer, type PurposeLines
 } from "@debateai/contract";
-import { catalogLocale, isLocale } from "../i18n/locales.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import type { DigTarget, OpenQuestionKind, V4DigPick, V4Goal, V4GoalAnswer } from "./types.js";
 
@@ -205,12 +204,23 @@ export function answersStillAsked(answers: readonly V4GoalAnswer[], questions: r
 }
 
 /**
- * A dig's framing only: its English sentences go only with an English page; any other page writes the dig without framing.
- * The `v4.digText.*` and `v4.askText.*` templates are read back here to recognise the English form, so every catalogue,
- * the Romanian one included, keeps them in English.
+ * Whether a dig of a debate argued in `debateLanguage` (a BCP-47 tag such as "en", "en-GB" or "ro") is framed in English.
+ * The dig's framing sentences (`v4.digText.*`) exist only in English, so they go only into a dig of an English debate: a
+ * debate in any other language, or one whose language is not known (null, "und"), gets its dig without framing, whatever
+ * language the page is shown in, so no English words reach a debate argued in another language. The `v4.digText.*` and
+ * `v4.askText.*` templates are also read back here to recognise the English form, so every catalogue, the Romanian one
+ * included, keeps them in English.
  */
-function writesEnglish(locale: string): boolean {
-  return isLocale(locale) && catalogLocale(locale) === "en";
+export function digFramedInEnglish(debateLanguage: string | null): boolean {
+  return debateLanguage !== null && debateLanguage.trim().toLowerCase().split(/[-_]/u)[0] === "en";
+}
+
+/**
+ * The language a dig is written for: the debate's (`debateLanguage`, null when not known) when the caller names it; a
+ * caller that does not name it yet (undefined) has the page's locale stand in for it.
+ */
+export function digLanguageOf(debateLanguage: string | null | undefined, pageLocale: string): string | null {
+  return debateLanguage === undefined ? pageLocale : debateLanguage;
 }
 
 /** The first blank line: what the person wrote comes before it, the added lines after it. */
@@ -410,15 +420,15 @@ function shortenContext(line: string, catalog: MessageCatalog): string {
  * A dig's question_line: what to look into (the path's line, or one or several open questions, each asked by its kind),
  * then a blank line, the line naming the earlier question in its own words, and the earlier question's added lines
  * (ASK-6: a dig keeps the person's country/time/purpose lines, and a dig of a dig keeps the chain, without nesting the
- * whole earlier text inside the quote). Off an English page (ASK-1): the item text(s) alone, numbered when several, then
- * the earlier question's own words in quotes, with no English framing; the carried lines lose their English too
- * (R2DIG-9). It always fits the API's question limit (askQuestionMaxBytes, UTF-8 bytes), shortening in this order
- * (R2DIG-5): the earlier question (down to ROOT_QUESTION_KEEP), then the earlier questions quoted inside the carried
+ * whole earlier text inside the quote). For a debate not argued in English (`debateLanguage`, digFramedInEnglish; ASK-1):
+ * the item text(s) alone, numbered when several, then the earlier question's own words in quotes, with no English
+ * framing; the carried lines lose their English too (R2DIG-9). It always fits the API's question limit (askQuestionMaxBytes,
+ * UTF-8 bytes), shortening in this order (R2DIG-5): the earlier question (down to ROOT_QUESTION_KEEP), then the earlier questions quoted inside the carried
  * context lines (to ROOT_QUESTION_KEEP), then the carried lines dropped from the end, and only then the item texts
  * (never below DIG_ITEM_FLOOR characters), so what the person digs into is the last thing cut.
  */
-export function digQuestion(target: DigTarget, parentQuestionLine: string, catalog: MessageCatalog, locale: string): string {
-  const english = writesEnglish(locale);
+export function digQuestion(target: DigTarget, parentQuestionLine: string, catalog: MessageCatalog, debateLanguage: string | null): string {
+  const english = digFramedInEnglish(debateLanguage);
   const added = addedLines(parentQuestionLine);
   const parts: DigParts = {
     items: digItems(target),
@@ -461,6 +471,18 @@ export function digQuestion(target: DigTarget, parentQuestionLine: string, catal
   let end = Array.from(whole).length;
   while (end > 0 && byteLength(cut(whole, end)) > limit) end = Math.floor(end * 0.9);
   return cut(whole, end);
+}
+
+/**
+ * Whether `sent` (a dig's question_line as it went) asks exactly what a dig of `target` from `parentQuestionLine` asks,
+ * spaces closed up, in either form: framed in English or without framing. A dig already sent in the other form than its
+ * debate's language now gives (one framed by an English page for a debate in another language) is still the same dig.
+ */
+export function sameDigAsked(target: DigTarget, parentQuestionLine: string, sent: string, catalog: MessageCatalog): boolean {
+  const asked = (line: string): string => line.replace(/\s+/gu, " ").trim();
+  const line = asked(sent);
+  return asked(digQuestion(target, parentQuestionLine, catalog, "en")) === line
+    || asked(digQuestion(target, parentQuestionLine, catalog, null)) === line;
 }
 
 // ── Reading a dig back (fix wave 1, Decision A: digs are found again from the account's question list) ──────────────

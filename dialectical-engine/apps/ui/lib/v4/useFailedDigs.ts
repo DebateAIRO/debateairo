@@ -5,7 +5,7 @@ import type { V4FailedDigs } from "@/components/v4/V4DigFailed";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode } from "./askConfig.js";
-import { digQuestion } from "./askText.js";
+import { sameDigAsked } from "./askText.js";
 import { digRetryOf, retryPending } from "./digRetry.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, waitingDigFor, type DigUndoResult } from "./digUndo.js";
 import { digFailureMessage } from "./failedRun.js";
@@ -67,12 +67,11 @@ export function useFailedDigs(input: Readonly<{
   return useMemo<V4FailedDigs | undefined>(() => {
     if (map === null) return undefined;
     // A dig rebuilt from its link is offered only when it would ask exactly what the failed one asked.
-    const asked = (line: string): string => line.replace(/\s+/gu, " ").trim();
     const retryOf = (dig: DigView) => {
       const { continuable: _refused, ...asIfNot } = dig;
       return digRetryOf(refused.has(dig.link.childRunId) ? asIfNot : dig, digs, map, sentDigOf(dig.link.childRunId), (target) =>
         servedQuestionLine !== null && dig.questionLine !== undefined
-          && asked(digQuestion(target, servedQuestionLine, catalog, locale)) === asked(dig.questionLine));
+          && sameDigAsked(target, servedQuestionLine, dig.questionLine, catalog));
     };
     // Task 57i: what the continue's answer makes of the dig's note.
     const continueSend = async (childRunId: string): Promise<DigUndoResult> => {

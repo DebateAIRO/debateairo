@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { PurposeLinesSchema, WEB_CONTRACT_LIMITS, askQuestionMaxBytes } from "@debateai/contract";
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +11,8 @@ import {
   composeQuestion,
   purposeLinesOfGoal,
   DIG_ITEM_FLOOR,
+  digFramedInEnglish,
+  digLanguageOf,
   digQuestion,
   digTargetQuestions,
   FREE_GOAL_CHOICES_MAX,
@@ -19,12 +23,14 @@ import {
   parseDigQuestion,
   RETIRED_ANGLES_SENTENCE_EN,
   ROOT_QUESTION_KEEP,
+  sameDigAsked,
   sameItemText,
   sameParentText,
   sameQuestionText,
   startsWithLabel
 } from "../../apps/ui/lib/v4/askText.js";
-import { EMPTY_GOAL, type V4OpenQuestion, type V4Path } from "../../apps/ui/lib/v4/types.js";
+import { morePick } from "../../apps/ui/lib/v4/suggestions.js";
+import { EMPTY_GOAL, type DigTarget, type V4OpenQuestion, type V4Path } from "../../apps/ui/lib/v4/types.js";
 
 /*
  * V4 initial (spec 2026-10-28, B2): the question as SENT. The D2 choices travel as plain sentences in the page's
@@ -527,5 +533,92 @@ describe("decisions 5 and 29: the goal goes as its own field too", () => {
       .toEqual({ answers: [{ question: CARES, answer: "Lower bills", cares: true }] });
     expect(purposeLinesOfGoal(goal)).toEqual({ answers: [{ question: "Where?", answer: "Bucharest" }, { question: CARES, answer: "Keeping bills low" }] });
     expect(purposeLinesOfGoal(goal, [])).toEqual(purposeLinesOfGoal(goal));
+  });
+});
+
+describe("a dig's framing follows the debate's language, not the page's", () => {
+  const messages = resolve(import.meta.dirname, "../../apps/ui/messages");
+  const PAGE: Readonly<Record<"en" | "ro", Record<string, string>>> = {
+    en: JSON.parse(readFileSync(resolve(messages, "en/v4.json"), "utf8")) as Record<string, string>,
+    ro: JSON.parse(readFileSync(resolve(messages, "ro/v4.json"), "utf8")) as Record<string, string>
+  };
+  const RO_PARENT = "Ar trebui România să construiască mai multe centrale nucleare?";
+  const EN_PARENT = "Should Romania build more nuclear plants?";
+  const roPath: V4Path = { ...PATH, line: "Energia nucleară ține rețeaua stabilă." };
+  const enPath: V4Path = PATH;
+  // One target per kind: what would change the answer, an objection, a path left out before Start ("+ N more"), a path.
+  const targets = (language: "ro" | "en"): ReadonlyArray<readonly [string, DigTarget, string, string]> => language === "ro"
+    ? [
+      ["WOULD_CHANGE", { kind: "open", questions: [open("WOULD_CHANGE", "Gazul se ieftinește mult.", "w")] }, "Gazul se ieftinește mult.",
+        "Would this change the answer? Gazul se ieftinește mult."],
+      ["OBJECTION", { kind: "open", questions: [open("OBJECTION", "Deșeurile rămân nerezolvate.", "o:0")] }, "Deșeurile rămân nerezolvate.",
+        "How strong is this objection, and does it change the answer? Deșeurile rămân nerezolvate."],
+      ["MORE", { kind: "picks", path: null, picks: [morePick({ id: "b4", title: "Costuri", question: "Cât costă stocarea?", isNew: false })] }, "Cât costă stocarea?",
+        "Look into this: Cât costă stocarea?"],
+      ["PATH", { kind: "path", path: roPath }, roPath.line, `Look deeper into this part of the answer: ${roPath.line}`]
+    ]
+    : [
+      ["WOULD_CHANGE", { kind: "open", questions: [open("WOULD_CHANGE", "Gas gets cheap.", "w")] }, "Gas gets cheap.", "Would this change the answer? Gas gets cheap."],
+      ["OBJECTION", { kind: "open", questions: [open("OBJECTION", "Waste is unsolved.", "o:0")] }, "Waste is unsolved.",
+        "How strong is this objection, and does it change the answer? Waste is unsolved."],
+      ["MORE", { kind: "picks", path: null, picks: [morePick({ id: "b4", title: "Costs", question: "What does storage cost?", isNew: false })] }, "What does storage cost?",
+        "Look into this: What does storage cost?"],
+      ["PATH", { kind: "path", path: enPath }, enPath.line, `Look deeper into this part of the answer: ${enPath.line}`]
+    ];
+  // What a page sends for a dig of a debate in `debate`, shown in `page`'s language.
+  const sent = (target: DigTarget, parent: string, debate: string, page: "en" | "ro") =>
+    digQuestion(target, parent, PAGE[page], digLanguageOf(debate, page));
+
+  it("the live case: a Romanian debate dug on a page whose locale is English got English framing while the page's locale decided", () => {
+    const [, wouldChange] = targets("ro")[0]!;
+    // The old call: the page's locale ("en") in the debate language's place.
+    expect(digQuestion(wouldChange, RO_PARENT, PAGE.en, "en")).toBe(
+      `Would this change the answer? Gazul se ieftinește mult.\n\nThis follows from an earlier question: “${RO_PARENT}”`);
+    expect(sent(wouldChange, RO_PARENT, "ro", "en")).toBe(`Gazul se ieftinește mult.\n\n“${RO_PARENT}”`);
+  });
+
+  for (const page of ["ro", "en"] as const) {
+    it(`a Romanian debate on ${page === "ro" ? "a Romanian" : "an English"} page: each kind is its text alone, then the earlier question in quotes`, () => {
+      for (const [kind, target, text] of targets("ro")) {
+        const line = sent(target, RO_PARENT, "ro", page);
+        expect(line, kind).toBe(`${text}\n\n“${RO_PARENT}”`);
+        expect(line, kind).not.toMatch(/\b(Would|How strong|Look into|Look deeper|This follows)\b/u);
+      }
+    });
+  }
+
+  it("an English debate on a Romanian page: each kind keeps its English framing", () => {
+    for (const [kind, target, , framed] of targets("en")) {
+      expect(sent(target, EN_PARENT, "en", "ro"), kind).toBe(`${framed}\n\nThis follows from an earlier question: “${EN_PARENT}”`);
+    }
+  });
+
+  it("a dig of a dig of a Romanian debate carries no English, even when its parent was sent framed", () => {
+    const [, objection] = targets("ro")[1]!;
+    const framedParent = digQuestion(targets("ro")[0]![1], RO_PARENT, PAGE.en, "en");
+    expect(sent(objection, framedParent, "ro", "en")).toBe(
+      `Deșeurile rămân nerezolvate.\n\n“Would this change the answer? Gazul se ieftinește mult.”\n“${RO_PARENT}”`);
+  });
+
+  it("English framing only for an English tag; any other language, or none known, gets none", () => {
+    for (const tag of ["en", "en-GB", "en-US", "EN-us", "en_AU"]) expect(digFramedInEnglish(tag), tag).toBe(true);
+    for (const tag of ["ro", "de", "und", "eng", ""]) expect(digFramedInEnglish(tag), tag).toBe(false);
+    expect(digFramedInEnglish(null)).toBe(false);
+  });
+
+  it("the debate's language when the caller names it (null included); the page's locale only when it names none", () => {
+    expect(digLanguageOf("ro", "en")).toBe("ro");
+    expect(digLanguageOf(null, "en")).toBeNull();
+    expect(digLanguageOf(undefined, "en-GB")).toBe("en-GB");
+  });
+
+  it("a dig sent in either form is recognised as the same dig, and a different one is not", () => {
+    const [, wouldChange] = targets("ro")[0]!;
+    const [, objection] = targets("ro")[1]!;
+    const framed = digQuestion(wouldChange, RO_PARENT, PAGE.en, "en");
+    const plain = digQuestion(wouldChange, RO_PARENT, PAGE.en, "ro");
+    expect(sameDigAsked(wouldChange, RO_PARENT, framed, PAGE.ro)).toBe(true);
+    expect(sameDigAsked(wouldChange, RO_PARENT, `  ${plain.replace("\n\n", "\n \n")} `, PAGE.ro)).toBe(true);
+    expect(sameDigAsked(objection, RO_PARENT, plain, PAGE.ro)).toBe(false);
   });
 });

@@ -280,6 +280,46 @@ describe("a dig on a card under the main question", () => {
   });
 });
 
+describe("a public dig's framing follows the debate's language, not the page's", () => {
+  const RO = read("ro", "v4");
+  const RO_QUESTION = "Ar trebui transportul public să fie gratuit?";
+  const EN_QUESTION = "Should cities make public transport free?";
+  const cardView = (id: string, kind: "WOULD_CHANGE" | "OBJECTION", text: string) =>
+    publicCardView({ id, kind, text, star: false, pathId: null })!;
+  const chip = (text: string) => ({ suggestion_id: "pub-fares-drivers", kind: "CONTRADICTING" as const, side: null, text, places: ["path:p-fares"] });
+  const pathView = (line: string) => ({ ref: "p-fares", digRef: null, line, fate: "PARTLY_HELD" as const });
+  const ask = (path: Parameters<typeof publicDigAsk>[0]["path"], question: string, page: "en" | "ro", language: string | null | undefined, chips: readonly ReturnType<typeof chip>[] = []) =>
+    publicDigAsk({ publicRef: PUBLIC_REF, question, path, views: [], chips, catalog: page === "ro" ? RO : CATALOG, locale: page,
+      ...(language === undefined ? {} : { language }) })!.questionLine;
+
+  for (const page of ["ro", "en"] as const) {
+    it(`a Romanian debate on ${page === "ro" ? "a Romanian" : "an English"} page: a card's or a path's dig carries no English`, () => {
+      expect(ask(cardView("w", "WOULD_CHANGE", "Dacă biletele ar fi scumpe."), RO_QUESTION, page, "ro")).toBe(`Dacă biletele ar fi scumpe.\n\n“${RO_QUESTION}”`);
+      expect(ask(cardView("o:0", "OBJECTION", "Autobuzele sunt pline."), RO_QUESTION, page, "ro")).toBe(`Autobuzele sunt pline.\n\n“${RO_QUESTION}”`);
+      expect(ask(pathView("Bilete gratuite pentru toți."), RO_QUESTION, page, "ro", [chip("Au trecut șoferii la autobuz?")]))
+        .toBe(`1. Bilete gratuite pentru toți.\n2. Au trecut șoferii la autobuz?\n\n“${RO_QUESTION}”`);
+    });
+  }
+
+  it("an English debate on a Romanian page keeps its English framing", () => {
+    const context = `\n\nThis follows from an earlier question: “${EN_QUESTION}”`;
+    expect(ask(cardView("w", "WOULD_CHANGE", "If fares were dear."), EN_QUESTION, "ro", "en")).toBe(`Would this change the answer? If fares were dear.${context}`);
+    expect(ask(cardView("o:0", "OBJECTION", "Buses are full."), EN_QUESTION, "ro", "en-GB"))
+      .toBe(`How strong is this objection, and does it change the answer? Buses are full.${context}`);
+    expect(ask(pathView("Free fares for everyone."), EN_QUESTION, "ro", "en", [chip("Did drivers switch?")])).toBe([
+      "Please look into these questions together:",
+      "1. Look deeper into this part of the answer: Free fares for everyone.",
+      "2. Look into this: Did drivers switch?"
+    ].join("\n") + context);
+  });
+
+  it("a debate whose language is not known gets no framing; a caller that names none still has the page's locale stand in", () => {
+    const card = cardView("w", "WOULD_CHANGE", "If fares were dear.");
+    expect(ask(card, EN_QUESTION, "en", null)).toBe(`If fares were dear.\n\n“${EN_QUESTION}”`);
+    expect(ask(card, EN_QUESTION, "en", undefined)).toBe(`Would this change the answer? If fares were dear.\n\nThis follows from an earlier question: “${EN_QUESTION}”`);
+  });
+});
+
 describe("refusals in plain words", () => {
   const refusal = (status: number, code: string) => new ContractHttpError(status === 404 ? "NOT_FOUND" : status === 400 ? "MALFORMED_REQUEST" : "SERVER_FAILURE", status, code, code);
   const words = (status: number, code: string, room: never | null = null) => publicDigRefusalWords(refusal(status, code), CATALOG, room, "en");
