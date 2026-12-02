@@ -179,3 +179,5 @@ tests/integration/dig-step-attempts-0196.test.ts
 tests/integration/private-dig-rewrite-attempts-0197.test.ts
 # The report by email (0198): a ticked press keeps one wish per version on the real route; the API's mail sweep mails it once when it is written (the real PDF made by the website's report code in a worker thread), never for a version not written; a failed send waits and is given up; who may call what; the wishes leave with their closings.
 tests/integration/report-mail-wish-0198.test.ts
+# One dig per card under a public debate's main question (0202): a card's state free, being dug or dug, what frees it, the card dig's join refused TAKEN with one of two joins in the same instant winning, and who may call each.
+tests/integration/public-card-dig-0202.test.ts

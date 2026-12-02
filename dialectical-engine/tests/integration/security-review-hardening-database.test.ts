@@ -2171,7 +2171,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.close_investigation_keeping_texts(uuid,uuid)",
     "identity.confirm_account_age_with_audit(uuid,uuid,boolean,smallint,text,text,timestamp with time zone,jsonb)",
     "identity.continue_paused_run_in_release(uuid,uuid,text,bigint)", "identity.join_investigation_nested(uuid,uuid,uuid,text[],text)",
-    "identity.join_public_tree(uuid,uuid,uuid,uuid,text)", "identity.open_investigation(uuid,uuid)",
+    "identity.join_public_tree(uuid,uuid,uuid,uuid,text)",
+    // 0202: a card dig's join, which asks identity.page_memory_run_owned of the dig's own run first, as 0147's join does.
+    "identity.join_public_card_dig(uuid,uuid,uuid,text)",
+    "identity.open_investigation(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
     "identity.read_age_check_outcome(uuid)",
     // 0192: the country the request's own account chose at sign-up, asked as read_age_check_outcome asks of the account's own record.
@@ -2345,6 +2348,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.run_is_published(uuid,uuid)", "identity.outbound_mail_today()", "identity.public_author_name_gone(uuid)", "identity.public_review_held(uuid)",
     "identity.read_public_debate_reports(uuid)", "identity.read_public_debate_updates(uuid)", "identity.read_public_dig_parent(uuid,uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
+    // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
+    "identity.read_public_card_state(uuid,text)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",
     "staff.read_independent_alert_readiness(text,uuid)", "staff.read_internal_funding_policy()", "staff.read_internal_funding_policy_at(bigint)",

@@ -31,6 +31,11 @@ export const PUBLIC_REPORT_CARRIER_MARK = "public_report_carrier" as const;
 
 export type PublicDigParentRead = Readonly<{ root_run_id: string; parent_run_id: string; level: number; writing: boolean }>;
 export type PublicTreeJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "PARENT_PRIVATE" | "CONFLICT" | "TOO_DEEP";
+/**
+ * 0202: a card under a public debate's main question. FREE: nobody digs it and no path was added from it; DIGGING: a dig on it has no
+ * decided result yet; DUG: a dig on it was allowed (its path is on the page, or about to be).
+ */
+export type PublicCardState = "FREE" | "DIGGING" | "DUG";
 export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;
 }>;
@@ -58,6 +63,23 @@ export class PostgresPublicTreeRepository {
     const row = (await this.pool.query<{ outcome: PublicTreeJoinOutcome; dig_level: number | null }>(
       "SELECT outcome,dig_level FROM identity.join_public_tree($1,$2,$3,$4,$5)",
       [input.ownerRef, input.publicationRef, input.parentRunId, input.childRunId, input.positionRef])).rows[0]!;
+    return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
+  }
+
+  /** 0202: whether a card under the debate's main question may be dug; null when the debate is not public now or the reference names no card. */
+  async readCardState(publicationRef: string, positionRef: string): Promise<PublicCardState | null> {
+    return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
+  }
+
+  /**
+   * 0202: a card dig's join, under the debate itself: TAKEN while the card is not free, otherwise 0147's join (`join`), under one lock, so two
+   * presses in the same instant never both join on one card.
+   */
+  async joinCard(input: Readonly<{ ownerRef: string; publicationRef: string; childRunId: string; positionRef: string }>):
+    Promise<Readonly<{ outcome: PublicTreeJoinOutcome | "TAKEN"; digLevel: number | null }>> {
+    const row = (await this.pool.query<{ outcome: PublicTreeJoinOutcome | "TAKEN"; dig_level: number | null }>(
+      "SELECT outcome,dig_level FROM identity.join_public_card_dig($1,$2,$3,$4)",
+      [input.ownerRef, input.publicationRef, input.childRunId, input.positionRef])).rows[0]!;
     return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
   }
 
