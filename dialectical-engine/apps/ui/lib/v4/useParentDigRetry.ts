@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Answer, AnswerStory, DigLinks } from "@debateai/contract";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { mergeDigLinks } from "./accountMemory.js";
-import { digQuestion } from "./askText.js";
+import { sameDigAsked } from "./askText.js";
 import { digLinksFor, type IndexEntry } from "./digIndex.js";
 import { digRetryOf, type DigRetry } from "./digRetry.js";
 import { buildV4Map, storyReadFailed } from "./mapModel.js";
@@ -42,15 +42,14 @@ export type ParentDigRetryInput = Readonly<{
   /** The digs started in this visit on any V4 page. */
   visit: readonly DigLink[];
   catalog: MessageCatalog;
+  /** No longer read (a dig is matched in either form, askText.ts sameDigAsked); kept so the page's call stays as it is. */
   locale: string;
   reads: ParentDigRetryReads;
 }>;
 
-const oneLine = (line: string): string => line.replace(/\s+/gu, " ").trim();
-
 /** What the map `parentRunId` offers for its dig `runId` (read now); undefined when it cannot be known. Throws when a read fails. */
 export async function readParentDigRetry(input: ParentDigRetryInput, parentRunId: string): Promise<DigRetry["kind"] | undefined> {
-  const { runId, reads, catalog, locale } = input;
+  const { runId, reads, catalog } = input;
   const answer = await reads.loadAnswer(parentRunId);
   if (answer === null) return undefined;
   // A dig of the new model has no story to read (W4-6, Q-D13). Independent review (Task 76j): a story whose read failed just
@@ -71,7 +70,7 @@ export async function readParentDigRetry(input: ParentDigRetryInput, parentRunId
   const digs = await Promise.all(links.map((link) => reads.loadDigView(link)));
   const dig = digs.find((view) => view.link.childRunId === runId)!;
   return digRetryOf(dig, digs, map, sentDigOf(runId), (target) =>
-    dig.questionLine !== undefined && oneLine(digQuestion(target, answer.question_line, catalog, locale)) === oneLine(dig.questionLine)).kind;
+    dig.questionLine !== undefined && sameDigAsked(target, answer.question_line, dig.questionLine, catalog)).kind;
 }
 
 /** What the map a failed dig was dug from offers for it, once read; undefined while unknown (V4FailedScreen: as it was). */

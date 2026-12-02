@@ -188,6 +188,8 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
   }, [share, room, locale, catalog]);
   const publicRef = debate.public_ref;
   const question = debate.question;
+  // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
+  const language = debate.language ?? null;
   const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
     const failed: DigRefused = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     // One waiting dig per box: a second press while it waits is the same dig.
@@ -195,7 +197,7 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     if (waiting !== null) return waiting.id;
     // Owner N13: Free has no Thorough; its digs are quick looks.
     const mode = effectiveDigMode(press.mode, planTier);
-    const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale });
+    const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale, language });
     if (sent === null) return failed;
     const before = path.line;
     const first = digTargetQuestions(sent.target)[0] ?? "";
@@ -249,7 +251,7 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
       alive: () => mounted.current
     });
-  }, [publicRef, question, catalog, locale, planTier, share, room, clickCheck]);
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck]);
   const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
   const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
   // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.

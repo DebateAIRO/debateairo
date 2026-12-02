@@ -654,9 +654,10 @@ export const ReportStoryCheckReplySchema = checkerReply(["short_answer", "what_w
 /**
  * What code checks a reply against: the refs the dossier gives, and its follow-up debates' card refs in order. `questionLine`: the
  * question as the person asked it, so a process phrase the question itself uses (a question about a report, or about a material) is
- * not refused; absent, no phrase is let through for that reason.
+ * not refused; absent, no phrase is let through for that reason. `ordinaryRefWords`: words shaped like a ref that the material's own
+ * texts use (the "G7" of a question about the G7), which a story may say; absent, none.
  */
-export type ReportIndex = Readonly<{ refs: ReadonlySet<string>; cardRefs: readonly string[]; questionLine?: string }>;
+export type ReportIndex = Readonly<{ refs: ReadonlySet<string>; cardRefs: readonly string[]; questionLine?: string; ordinaryRefWords?: ReadonlySet<string> }>;
 
 export const REPORT_REPLY_ISSUES = Object.freeze({
   unknownRef: "INVESTIGATION_REPORT_REF_NOT_IN_THE_MATERIAL",
@@ -668,7 +669,9 @@ export const REPORT_REPLY_ISSUES = Object.freeze({
   /** A text that tells the reader how the answer was made (packages/kernel process-talk.ts). */
   processTalk: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
   /** The story's short answer repeats a sentence of the answer word for word. */
-  shortAnswerRepeats: "SHORT_ANSWER_REPEATS_THE_ANSWER"
+  shortAnswerRepeats: "SHORT_ANSWER_REPEATS_THE_ANSWER",
+  /** A text of the story the person reads names a ref of the dossier ("G1", "A2", "P5", "W3", "G1.D2"). */
+  refInProse: "INVESTIGATION_REPORT_REF_IN_PROSE"
 } as const);
 
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
@@ -700,14 +703,48 @@ export function shortAnswerRepeatsTheAnswer(shortAnswer: string, answer: ReportA
 }
 
 /**
- * The cards first (their order is the story's frame), then the short answer against the answer the story follows (`served`; absent,
- * not checked), then the texts that tell the reader how the answer was made.
+ * A word shaped like one of the dossier's refs (investigation-dossier.ts in the runner): A<n> for the first debate's paths, P<n> for
+ * points, G<n> for the follow-up debates, G<n>.D<m> for a follow-up debate's own paths, W<n> for sources. A whole word only: "G12" is
+ * not "G1", and "PG1" or "G1a" is no ref.
+ */
+const REPORT_REF_WORD = /(?<![\p{L}\p{N}])[APGW]\d+(?:\.D\d+)?(?![\p{L}\p{N}])/gu;
+
+/**
+ * The words shaped like a ref in the dossier's texts, leaving out the refs it hands out itself: in the dossier's JSON a ref is always
+ * a whole string ("ref":"G1", "rewritten_by":["G1"], "sources":["W2"]), so only a ref-shaped word inside a longer text is ordinary.
+ */
+export function reportOrdinaryRefWordsOf(contents: readonly string[]): ReadonlySet<string> {
+  const own = /"[APGW]\d+(?:\.D\d+)?"/gu;
+  return new Set(contents.flatMap((content) => content.replace(own, "").match(REPORT_REF_WORD) ?? []));
+}
+
+/**
+ * The story's texts that name a ref this dossier handed the writer (the prompt forbids it; the reader would meet "G1" as if it were
+ * a word). Only the dossier's own refs count, never one its texts use as an ordinary word, so a "G7" is refused only where G7 is a
+ * follow-up debate of this investigation and the material never says "G7" itself.
+ */
+function storyRefsInProse(reply: ReportStoryDraft, index: ReportIndex): readonly (readonly (string | number)[])[] {
+  const names = new Set([...index.refs, ...index.cardRefs]);
+  const named = (prose: string) => (prose.match(REPORT_REF_WORD) ?? []).some((word) => names.has(word) && !index.ordinaryRefWords?.has(word));
+  return [
+    ...(named(reply.short_answer) ? [["short_answer"]] : []),
+    ...(named(reply.what_would_change) ? [["what_would_change"]] : []),
+    ...reply.how_it_went.flatMap((entry, at) => (named(entry.paragraph) ? [["how_it_went", at, "paragraph"]] : [])),
+    ...reply.still_open.flatMap((line, at) => (named(line) ? [["still_open", at]] : []))
+  ];
+}
+
+/**
+ * The cards first (their order is the story's frame), then a ref named in a text the person reads, then the short answer against the
+ * answer the story follows (`served`; absent, not checked), then the texts that tell the reader how the answer was made.
  */
 export function reportStoryIssues(reply: ReportStoryDraft, index: ReportIndex, served?: ReportAnswerDraft): readonly Issue[] {
   const given = reply.how_it_went.map((entry) => entry.card);
   const order = given.map((card) => index.cardRefs.indexOf(card));
   const valid = order.every((at) => at >= 0) && new Set(given).size === given.length && order.every((at, i) => i === 0 || at > order[i - 1]!);
   if (!valid) return Object.freeze([issueAt(REPORT_REPLY_ISSUES.card, ["how_it_went"])]);
+  const named = storyRefsInProse(reply, index);
+  if (named.length > 0) return Object.freeze(named.map((path) => issueAt(REPORT_REPLY_ISSUES.refInProse, path)));
   if (served !== undefined && shortAnswerRepeatsTheAnswer(reply.short_answer, served)) {
     return Object.freeze([issueAt(REPORT_REPLY_ISSUES.shortAnswerRepeats, ["short_answer"])]);
   }

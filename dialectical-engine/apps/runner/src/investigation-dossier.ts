@@ -3,7 +3,7 @@ import { INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type Path
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
-  REPORT_STORY_V2_PROMPT_CONTRACT, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
+  REPORT_STORY_V2_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
   pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
@@ -806,14 +806,16 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     bodyBytes = storyFirstBytes(input, built.fields);
     if (!pathRewriteBodyFits(bodyBytes + roomOf(built.deeperNames.length > 0))) continue;
     const dossier = built.fields;
-    // The question line, so a process phrase the question itself uses is not refused in a reply.
-    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line });
+    // The question line, so a process phrase the question itself uses is not refused in a reply; and the ref-shaped words the
+    // dossier's own texts use, so a story may say them (code refuses a story that names a ref of the dossier).
+    const ordinaryRefWords = reportOrdinaryRefWordsOf(dossier.map((entry) => entry.content));
+    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line, ordinaryRefWords });
     const names: ReadonlySet<string> = new Set(built.deeperNames);
     const askedAt = (asked: readonly string[], capAt: number) => {
       const given = new Set(asked);
       const made = askedJson(given, cards, refs, ASK_POINT_CAPS[capAt]!);
       return materialOf(input, dossier, Object.freeze({ refs: new Set([...built.refs, ...made.refs]), cardRefs: built.cardRefs,
-        questionLine: input.question.line }), answerLength,
+        questionLine: input.question.line, ordinaryRefWords: new Set([...ordinaryRefWords, ...reportOrdinaryRefWordsOf([made.json])]) }), answerLength,
         field("asked_paths", made.json), undefined);
     };
     const askFor = async (asked: readonly string[]): Promise<ReportCallMaterial> => {
