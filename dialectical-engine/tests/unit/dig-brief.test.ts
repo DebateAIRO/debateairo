@@ -15,6 +15,8 @@ import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
+import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
+import { newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -260,7 +262,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const headers = testSessionHeaders(IDENTITY, true);
   const PARENT = "33333333-3333-4333-8333-333333333333";
   function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
-    cardState?: "FREE" | "DIGGING" | "DUG" }> = {}) {
+    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey }> = {}) {
     const seen: DigBriefMaterial[] = [];
     const { answer } = answerWithPath();
     const application = {
@@ -280,7 +282,8 @@ describe("POST /v1/asks/dig-brief", () => {
           readCardState: async () => options.cardState ?? "FREE"
         }
       },
-      ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } })
+      ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
+      ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
     } as never);
     return { api, seen };
   }
@@ -296,6 +299,23 @@ describe("POST /v1/asks/dig-brief", () => {
     expect(seen.map((material) => material.point)).toEqual([{ kind: "WOULD_CHANGE", text: "A verified counter-example to the position claim.", under: null }]);
     // No run read: the language is told from the question's own words (a short line too short to tell says so in words).
     expect(seen[0]!.language).toBe("the same language as the question");
+    await api.close();
+  });
+  it("How wide: with the start step's key, each candidate comes signed as a path of its own, for this person, this debate and this point", async () => {
+    const key = newStartStepKey();
+    const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
+    for (const [payload, place] of [[{ parent_run_id: PARENT, place: "w" }, "w"], [{ public_ref: READS_REF, place: "w" }, "w"]] as const) {
+      const { api } = apiOver({ startStepKey: key });
+      const answer = DigBriefResponseSchema.parse((await post(api, payload)).json());
+      await api.close();
+      if (answer.source !== "AI") throw new Error("a brief was expected");
+      expect(answer.candidate_paths?.map((path) => path.question)).toEqual(BRIEF.candidates);
+      // The very signatures Start reads back: the debate a dig of this point digs (the page's run behind it), and the point.
+      expect(answer.candidate_paths).toEqual(signBriefCandidatePaths(key, { ownerScope, parentRunId: PARENT, place }, BRIEF.candidates));
+    }
+    // Without the key the page offers one path only.
+    const { api } = apiOver();
+    expect((await post(api, { parent_run_id: PARENT, place: "w" })).json()).not.toHaveProperty("candidate_paths");
     await api.close();
   });
   it("a card on a public page: read from the page", async () => {

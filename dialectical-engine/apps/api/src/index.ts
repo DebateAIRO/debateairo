@@ -392,7 +392,7 @@ import {
 import {
   sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
-  freeNoticeMissing, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
+  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
   type StartHandOverAtAsk
 } from "./start-paths-at-ask.js";
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
@@ -4934,8 +4934,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
     // an AI's: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, as
     // joinPublicDigAtStart records it.
-    const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], own: true }
-      : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, own: false };
+    const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], places: digParent.places, own: true }
+      : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
     if (owner !== null && (ask.start_check !== undefined || ask.start_paths !== undefined || (digOfStart?.picks.length ?? 0) > 0)) {
       const view = await viewOnce();
@@ -4944,6 +4944,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : await startStepBindingOf({ ownerRef: owner.ownerRef, askBilling: options.askBilling, registerVersion: view.registerVersion });
       const digRuns = digOfStart !== null && binding !== null && startWidthsOfView(view, binding.planKey) !== null;
       const dig: StartDig | null = digOfStart === null || !digRuns ? null : Object.freeze({ parentRunId: digOfStart.parentRunId, picks: digOfStart.picks,
+        place: digOfStart.places.length === 1 ? digOfStart.places[0]! : null,
         pickAuthors: Object.freeze(await Promise.all(digOfStart.picks.map(async (pick) => digPickAuthorOf(pick,
           pick.suggestion_id === null || !digOfStart.own ? null : await digSuggestionText(owner.ownerRef, digOfStart.parentRunId, pick.suggestion_id))))) });
       try {
@@ -5106,6 +5107,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) });
     let source: DigBriefSource | null;
     let language: string | null;
+    // The debate a dig of this point digs, as POST /v1/asks reads it (a public page's run behind it), so the candidates are signed for it.
+    let digsRunId: string;
     if ("parent_run_id" in asked) {
       const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
       // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
@@ -5115,6 +5118,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           places: [place], mode: "quick" }, { ...settings, parent })
         : await digRefusal(request, parent, settings);
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
+      digsRunId = "admission" in refused ? refused.admission.parentRunId : asked.parent_run_id;
       const ownership = ownershipFor(request);
       const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
       if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
@@ -5129,6 +5133,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         places: [place], mode: "quick" });
       const refused = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent });
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
+      digsRunId = refused.admission.parentRunId;
       const debate = await options.publicTree!.readPublicDebate(asked.public_ref);
       if (debate === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       source = briefSourceOfPublic(debate, asked.dig_ref ?? null, new Date());
@@ -5153,7 +5158,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(DigBriefResponseSchema.parse(await options.digBrief!.read(asker.ownerRef, material, pool.funding)));
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    // "How wide": each candidate signed as a path of its own for this person, debate and point, where this site signs the start step's
+    // references; without the key the page offers one path only.
+    const signed = read.source !== "AI" || options.startStepKey === undefined ? {} : { candidate_paths: signBriefCandidatePaths(options.startStepKey,
+      { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }), parentRunId: digsRunId, place }, read.brief.candidates) };
+    return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed }));
   });
 
   // V4 start step
