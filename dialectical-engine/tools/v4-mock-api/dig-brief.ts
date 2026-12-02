@@ -1,0 +1,64 @@
+/*
+ * The dig brief (POST /v1/asks/dig-brief), as the stand-in writes it: a made-up brief that reads like the real call's, chosen by the
+ * kind of point dug (the place the page names), so the side panel and a public card's dig box can be clicked through. The switch
+ * `brief=` picks the scene: AI (default: a brief with one question to the person and the facts line's flag), PLAIN (a brief with no
+ * question to the person and no facts needed), NONE (no brief: the page offers the point's own words), SLOW (no answer until 25 s, past
+ * the page's own 22 s wait, so the page gives up and offers the point's own words), TAKEN (409 PUBLIC_DIG_CARD_DIGGING, as a card
+ * someone is digging answers). No AI, no charge.
+ */
+import { DigBriefRequestSchema, DigBriefResponseSchema, type DigBrief, type DigBriefResponse } from "../../packages/contract/src/index.js";
+
+export const DIG_BRIEF_SCENES = ["AI", "PLAIN", "NONE", "SLOW", "TAKEN"] as const;
+export type DigBriefScene = (typeof DIG_BRIEF_SCENES)[number];
+
+/** How long the SLOW scene keeps the page waiting: past the page's own wait (lib/v4/digBrief.ts DIG_BRIEF_PAGE_WAIT_MS). */
+export const MOCK_DIG_BRIEF_SLOW_MS = 25_000;
+
+const DEFINITION = Object.freeze({ text: "What do you mean by the change it depends on?", answers: ["A change in costs", "A change in rules", "Both"] });
+
+/** The brief for a point by its place: what would change the answer, an objection, a still-argued point, a path, or a left-out path. */
+export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBrief {
+  const plain = scene === "PLAIN";
+  const base = place === "w"
+    ? {
+      goal_question: "Which of the possible changes is realistic within ten years, how likely is each on what is known today, and what would follow from each for the answer?",
+      candidates: ["Costs fall faster than planned", "Rules change and slow building", "Neither changes enough to matter"],
+      done_when: "Each change has a likelihood with a reason, and what follows from the likeliest is said plainly."
+    }
+    : place.startsWith("o:")
+      ? {
+        goal_question: "How much does this objection weaken the answer, and under which conditions would it overturn it?",
+        candidates: ["It weakens the answer only at the margins", "It overturns the answer in some places", "It does not hold once costs are counted"],
+        done_when: "The objection's weight is stated with the conditions under which it decides the answer."
+      }
+      : place.startsWith("path:")
+        ? {
+          goal_question: "What decides whether this path holds: which of its assumptions is weakest, and what happens to the path if it fails?",
+          candidates: ["Its cost assumption is the weakest", "Its timing assumption is the weakest", "It holds even if one assumption fails"],
+          done_when: "The weakest assumption is named with a reason, and the path's fate without it is stated."
+        }
+        : {
+          goal_question: "Which side of this disputed point is better supported, and what evidence would settle it either way?",
+          candidates: ["The point holds as written", "The point holds only with a narrower claim", "The point does not hold"],
+          done_when: "One side is shown better supported, or the evidence that would settle it is named."
+        };
+  return Object.freeze({
+    ...base,
+    already_found: [
+      "Renewables are cheaper per unit of energy in most places studied.",
+      "Firm power is still needed for long windless spells."
+    ],
+    questions: plain ? [] : [DEFINITION],
+    needs_facts: !plain
+  });
+}
+
+/** The route's answer: a status and a body (checked against the contract before it is sent), or a wait. */
+export function mockDigBriefAnswer(body: unknown, scene: DigBriefScene): Readonly<{ status: number; body: unknown; delayMs: number }> {
+  const asked = DigBriefRequestSchema.safeParse(body);
+  if (!asked.success) return { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }, delayMs: 0 };
+  if (scene === "TAKEN") return { status: 409, body: { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }, delayMs: 0 };
+  const answer: DigBriefResponse = scene === "NONE" ? { source: "NONE" } : { source: "AI", brief: mockDigBrief(asked.data.place, scene) };
+  // A brief takes a few seconds, as the real call does; SLOW waits past the page.
+  return { status: 200, body: DigBriefResponseSchema.parse(answer), delayMs: scene === "SLOW" ? MOCK_DIG_BRIEF_SLOW_MS : 1_500 };
+}
