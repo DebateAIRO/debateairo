@@ -44,8 +44,8 @@ import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
-import { V4ChangedSince, V4PublicReportOlder } from "@/components/v4/V4PathRewrite";
-import { V4AnswerCard, type V4ReportAnswer } from "@/components/v4/V4AnswerCard";
+import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
+import { V4AnswerCard } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
@@ -1180,7 +1180,7 @@ function V4Debate({
   });
   const publicLine = publicNotes.ownView;
 
-  // ── The report's answer (R22 W5-1, owner Q-D11), and its ready moment (journey-f17) ─────────────────────────────
+  // ── The report (R22 W5-1): its one button at the top, and its ready moment (journey-f17) ───────────────────────────────
   // V4 screen review (3 Nov 2026), report-d1 / report-d2 / report-f15: the report is asked for and waited for on the map,
   // the first question's report on a dig's map too (components/v4/useMapReport.tsx).
   const isDig = servedDig !== null;
@@ -1215,9 +1215,10 @@ function V4Debate({
     waitingDigQuestion, waitingDigLanguage: served?.language ?? served?.story?.language ?? null, bottomShowsReport,
     // V4 start step, Task 56c (public-f25, owner answer Q20 B): a further report on a public debate waits for the reset, and its
     // buttons say when (the dig buttons' room read, read again after each quota moment).
-    room: digQuota.room, isPublic: publicStage?.kind === "PUBLIC"
+    room: digQuota.room, isPublic: publicStage?.kind === "PUBLIC",
+    // The report button's three states: whether the report is older than the debate.
+    changedSince: map?.changedSince ?? null, publicReportOlder: map?.publicReportOlder === true
   });
-  const reportAnswer = report.answer;
 
   // ── Selection ───────────────────────────────────────────────────────────────────────────────────────────────────
   // W4-6: a link back from a dig names the path it dug (`?path=`); the panel opens there (a path gone: the question).
@@ -1999,7 +2000,6 @@ function V4Debate({
     <V4AnswerCard
       map={view}
       mainAnswer={served?.answer.main_answer}
-      reportAnswer={reportAnswer}
       answeredAt={served?.answer.as_of ?? null}
       // Phase A review F10 / WHOLE-5: "You can dig or write your report now." only where a dig can start now (not while the
       // report waits for digs or is written: digging rests then).
@@ -2147,6 +2147,9 @@ function V4Debate({
           </div>
           <div className="mp-headEnd">{headerExtras}</div>
         </header>
+        {/* The report older than the debate: its sentence and "Read the older report" under the head, where they wrap (on a phone
+            too) and move nothing in it when they come; the head keeps only the report's one button. */}
+        {runPhase || served === null ? null : report.olderLine}
         {/* map-f7 / map-d3 B: on the phone, where you are stays pinned under the header, with the live minimap. */}
         {/* The question's own screen is the design's phone page (its steps and its line above); every other place says where
             it is in this bar. */}
@@ -2190,7 +2193,8 @@ function V4Debate({
           {runPhase ? null : answerCard}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait ? null : report.waitCard}
-          {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named. */}
+          {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is
+              older, and the way to a newer one, are the report button's at the top). */}
           {runPhase || storyWait || map === null ? null : (
             <V4ChangedSince
               changedSince={map.changedSince}
@@ -2202,14 +2206,9 @@ function V4Debate({
               reportStage={report.stage}
               // Held, with nothing drawn, until the first report check answers (as the report button's place is).
               reportRead={report.firstCheckAnswered}
-              reportHref={reportHref}
               catalog={catalog}
               locale={locale}
             />
-          )}
-          {/* A public debate's report is the public one: the page says when it is older than a change it shows, and so does the map. */}
-          {runPhase || storyWait || map === null ? null : (
-            <V4PublicReportOlder map={map} reportHref={reportHref} reportStage={report.stage} catalog={catalog} />
           )}
           {/* journey-f10 / dig-f3: "What your digs did", which is also the finished-dig notice. wait-f9 / map-f21: the
               short answer being written is said once, in the answer card, not here as well. */}
@@ -2298,7 +2297,6 @@ function V4Debate({
                 digQuota={shownQuota}
                 pointAngles={pointAngles}
                 digPathLine={trail?.steps.at(-1)?.line ?? null}
-                reportAnswer={reportAnswer}
                 answerOnTop
                 {...(choice === undefined ? {} : { choice })}
                 {...(failedDigs === undefined ? {} : { failedDigs })}

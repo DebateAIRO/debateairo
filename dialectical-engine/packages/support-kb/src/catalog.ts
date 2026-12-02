@@ -541,7 +541,9 @@ export const SUPPORT_PAGE_ROUTES: readonly string[] = Object.freeze(
   [...new Set([...SUPPORT_CAPABILITIES.map(({ route }) => route),
     "/contact",
     "/admin/invitation", "/admin/reviews", "/admin/team", "/social/complete", "/recover", "/settings/security", "/verify-recovery-email", "/reset-password", "/recover-authenticator", "/recover/help", "/verify-backup-email", "/export", "/settings/notices",
-    "/v4", "/v4/debate/[id]", "/v4/debate/[id]/report"
+    "/v4", "/v4/debate/[id]", "/v4/debate/[id]/report",
+    // A public debate's full report, for every visitor: known here with no support action.
+    "/public/debate/[id]/report"
   ])].sort(),
 );
 

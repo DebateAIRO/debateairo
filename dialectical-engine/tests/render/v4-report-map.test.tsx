@@ -6,6 +6,7 @@ import { noArrow, unDot } from "../../apps/ui/components/v4/V4MapUndoNote.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import type { WriteReportResult } from "../../apps/ui/lib/v4/load.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
+import { DIG_RUNS, PATH_REWRITES } from "../../tools/v4-mock-api/rewrite-seed.js";
 import type { DigLink, DigView } from "../../apps/ui/lib/v4/types.js";
 import {
   AnswerSchema, InvestigationReportsSchema, type Answer, type InvestigationReports, type InvestigationReportVersion
@@ -160,7 +161,8 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "OPEN", [], 0);
     await mountMap(1600, runId);
-    expect(topButton()!.textContent).toContain(CATALOG["v4.rail.writeReport"]);
+    // The report is one button near the top, in the public page's words: before any report, "Write a report".
+    expect(topButton()!.textContent).toContain(CATALOG["v4.public.report.write"]);
     // Before the press nothing waits: no card, no rail line, the dig buttons work.
     expect(waitCard()).toBeNull();
     expect(railStep()).toBeNull();
@@ -702,8 +704,11 @@ describe("report-d2: waiting for the report on the map", () => {
     await mountMap(1600, runId);
     expect(topButton()).toBeNull();
     expect(header().querySelector("a.m4DebReportLink")).not.toBeNull();
-    // The owner's answers of 5 Nov (question 2 A): a report that stands with nothing new to ask: "See my report".
-    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    // A current report: "Read the report", to the report page (a private debate's is the owner's own).
+    const read = header().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
+    expect(flat(read)).toBe(CATALOG["v4.reportButton.read"]);
+    expect(read.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(header().querySelector("[data-report-older]")).toBeNull();
     expect(page().querySelector(".m4DebRailGoodTime")).toBeNull();
     expect(waitCard()).toBeNull();
   });
@@ -722,28 +727,28 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     expect(hold()!.textContent).toBe("");
     expect(hold()!.getAttribute("aria-hidden")).toBe("true");
     expect(header().querySelector(".m4DebReportLink")).toBeNull();
-    expect(flat(header())).not.toContain(CATALOG["v4.rail.writeReport"]);
+    expect(flat(header())).not.toContain(CATALOG["v4.public.report.write"]);
     await act(async () => answer(investigation(runId, "CLOSED", [finished(1)], 1)));
     await settle(50);
     expect(hold()).toBeNull();
-    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.reportButton.read"]);
   });
 
-  it("when that first check fails, today's \"Write my report\" link to the report page stays", async () => {
+  it("when that first check fails, a \"Write a report\" link to the report page stays", async () => {
     const runId = crypto.randomUUID();
     reports.load = async () => null;
     await mountMap(1600, runId);
     expect(hold()).toBeNull();
     const link = header().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
-    expect(flat(link)).toBe(CATALOG["v4.rail.writeReport"]);
+    expect(flat(link)).toBe(CATALOG["v4.public.report.write"]);
     expect(link.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
   });
 
-  it("a dig that reopens the investigation turns it back into \"Write my report\", which asks again", async () => {
+  it("a dig that reopens the investigation keeps \"Read the report\" while the debate has not changed since the report", async () => {
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "CLOSED", [finished(1)], 1);
     await mountMap(1600, runId);
-    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.reportButton.read"]);
     // A dig started on this map reopens the investigation (the server's rule), so the versions are read again.
     reports.load = async () => investigation(runId, "OPEN", [finished(1)], 2);
     await openPath(PATHS.renew);
@@ -751,9 +756,41 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     await advance(DIG_UNDO_MS + 100);
     await settle(50);
     expect(harness.submit).toHaveBeenCalledTimes(1);
-    expect(header().querySelector("a.m4DebReportLink")).toBeNull();
-    expect(flat(topButton())).toBe(CATALOG["v4.rail.writeReport"]);
-    expect(flat(header())).not.toContain(CATALOG["v4.rail.seeReport"]);
+    // Nothing changed yet: the report still covers the debate, so nothing pushes writing another.
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.reportButton.read"]);
+    expect(topButton()).toBeNull();
+  });
+
+  it("once the debate changed after the report: the line, \"Write a newer one\" (which asks) and \"Read the older report\"", async () => {
+    const runId = crypto.randomUUID();
+    // Paths changed since report version 1 (the answer's count, as the "older than the map" box reads it): the mock's rewritten first debate.
+    const answer = AnswerSchema.parse(seededAnswer(runId, { path_rewrites: PATH_REWRITES[DIG_RUNS.root]! }));
+    expect(answer.path_rewrites!.changed_since.since_report_version).toBe(1);
+    harness.answer = answer.web === undefined ? answer : { ...answer, web: { ...answer.web, paths: answer.web.paths.map((path) => ({ ...path,
+      other_pages: path.other_pages.filter((other) => other.researched?.state !== "READING") })) } };
+    reports.load = async () => investigation(runId, "OPEN", [finished(1)], 2);
+    await mountMap(1600, runId);
+    // The head keeps only its button; the sentence and the way to the older report sit under the head, where they can wrap.
+    expect(flat(topButton())).toBe(CATALOG["v4.reportButton.writeNewer"]);
+    expect(page().querySelector(".mp-head [data-report-older]")).toBeNull();
+    expect(flat(page().querySelector(".mp-head"))).not.toContain(CATALOG["v4.reportButton.older"]);
+    const older = page().querySelector<HTMLElement>("[data-report-older]")!;
+    expect(older.previousElementSibling?.classList.contains("mp-head")).toBe(true);
+    expect(older.textContent).toContain(CATALOG["v4.reportButton.older"]);
+    const read = older.querySelector<HTMLAnchorElement>("a[data-report-read]")!;
+    expect(flat(read)).toBe(CATALOG["v4.reportButton.readOlder"]);
+    expect(read.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    // "Write a newer one" opens the same short strip "Write a report" does.
+    await click(topButton()!);
+    expect(strip()).not.toBeNull();
+  });
+
+  it("a public debate's investigation never closes, yet its current report offers only the reading", async () => {
+    const runId = crypto.randomUUID();
+    reports.load = async () => investigation(runId, "OPEN", [finished(1)], 0, { public_debate: true });
+    await mountMap(1600, runId);
+    expect(topButton()).toBeNull();
+    expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.reportButton.read"]);
   });
 
   it("after a version that did not finish it keeps \"Write it again\" (unchanged)", async () => {

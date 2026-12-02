@@ -18,7 +18,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion, type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
 import { DIG_RETURN_PARAM } from "./V4PublicSession";
-import { V4PublicDigBox, V4PublicPathNote, V4PublicReports } from "./V4PublicLane";
+import { V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
@@ -41,7 +41,8 @@ import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
  *   - "Explore the map": the same map as the person's own (V4MapTree, or V4Outline below 1100 px, as the own page chooses), with the read-only switch
  *     (MapPiecesProps.readOnly). It lives in the page address (?view=map), so Back and a shared link keep it. Picking a card on it comes back to that
  *     path's card, opened (?path=<id>);
- *   - the Reports.
+ *   - the report is one button at the top of the page, beside the question (V4PublicReportBar, drawn by the page's head), and its full page
+ *     is the report's own (/public/debate/<ref>/report).
  * The redesign (build/app/screens/18-public-help.js, 28 Nov 2026): the answer sits on the dark slab exactly as the map shows it, the two sides on their
  * own tints, each path a living card that opens into a well holding what was found, a point's source a small living card. The markup and classes are
  * the design's (app/design/screens/18-public-help.css); the behaviour is the page's as it was.
@@ -820,8 +821,6 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
       )}
 
       <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} />
-
-      <V4PublicReports debate={debate} catalog={catalog} locale={locale} />
     </div>
   );
 }

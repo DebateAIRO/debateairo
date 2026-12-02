@@ -9,6 +9,7 @@ import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { V4PublicReportPage } from "../../apps/ui/components/v4/V4PublicReportPage.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import {
   publicReadsDebate, READS_ARGUED_FIRST, READS_ARGUED_POINT, READS_CONFIDENCE, READS_DIG_LINE, READS_RAW_POINT, READS_SHORT_ANSWER,
@@ -20,7 +21,7 @@ import {
  *   - "How sure" beside the answer is the debate's own word and the storyteller's sentence, never "Mostly sure" from a count of points
  *     (and the owner's own answer card says the same word);
  *   - a path card a contribution rewrote shows no trust word from before the rewrite;
- *   - a report shows its short answer, and its whole answer (which opens with the same sentences) under "Read the whole answer";
+ *   - a report, on its own page, shows its short answer once on the cover and its whole answer in full under it;
  *   - the updated answer's first block is paragraphs of text, not a heading, and its section keeps one heading;
  *   - a still-argued point is written out once: "Where to dig from here" points to it with its first sentence;
  *   - a dig path's raw arguments are folded, unchanged, under its own line.
@@ -128,26 +129,31 @@ describe("a path's \"How sure\" follows one rule, closed and opened", () => {
   });
 });
 
-describe("a report's answer", () => {
-  it("shows the short answer once, and the whole answer under a closed \"Read the whole answer\"", async () => {
-    const page = await mount(publicReadsDebate());
-    const report = page.querySelector("article[data-version='1']")!;
-    expect(times(shown(report), READS_SHORT_ANSWER)).toBe(1);
-    expect(shown(report)).not.toContain(READS_WHOLE_SECOND);
-    const whole = report.querySelector("[data-public-report-whole]")!;
-    const fold = whole.closest(".fold")!;
-    expect(fold.querySelector(".foldH")!.textContent).toBe("Read the whole answer");
-    expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
-    // Opened, it holds the whole answer, a paragraph to each blank line.
-    expect([...whole.querySelectorAll("p")].map((paragraph) => paragraph.textContent)[1]).toBe(READS_WHOLE_SECOND);
+/** The report's own page, for everyone (the debate's page offers it through its one report button). */
+async function mountReport(debate: PublicDebate): Promise<HTMLDivElement> {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(
+    <V4PublicReportPage debate={debate} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />
+  ));
+  return host;
+}
+
+describe("a report's answer, on the report's own page", () => {
+  it("shows the short answer once on the cover, and the whole answer in full under it, open", async () => {
+    const page = await mountReport(publicReadsDebate());
+    const report = page.querySelector("[data-report-version-body][data-version='1']")!;
+    expect(report.querySelector(".rp-covH")!.textContent).toBe(READS_SHORT_ANSWER);
+    expect(times(report.querySelector(".rp-cov")!.textContent ?? "", READS_SHORT_ANSWER)).toBe(1);
+    expect(shown(report.querySelector("[data-report-answer-text]")!)).toContain(READS_WHOLE_SECOND);
   });
 
   it("with no story, the whole answer stands in, in the open", async () => {
     const debate = publicReadsDebate();
-    const page = await mount({ ...debate, reports: debate.reports!.map((report) => ({ ...report, story: null })) });
-    const report = page.querySelector("article[data-version='1']")!;
-    expect(report.querySelector("[data-public-report-whole]")).toBeNull();
-    expect(shown(report)).toContain(V4["v4.investigation.noStory"]);
+    const page = await mountReport({ ...debate, reports: debate.reports!.map((report) => ({ ...report, story: null })) });
+    const report = page.querySelector("[data-report-version-body][data-version='1']")!;
+    expect(report.querySelector("[data-report-no-story]")!.textContent).toBe(V4["v4.investigation.noStory"]);
     expect(shown(report)).toContain(READS_WHOLE_SECOND);
   });
 });

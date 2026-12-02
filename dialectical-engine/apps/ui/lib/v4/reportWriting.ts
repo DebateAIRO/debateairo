@@ -1,4 +1,4 @@
-import type { Answer, ContractClient, InvestigationReports } from "@debateai/contract";
+import type { Answer, ContractClient, InvestigationReports, PathsChangedSince } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
 import type { DigView } from "./types.js";
@@ -53,16 +53,6 @@ export function reportStageOf(read: InvestigationReports | null): ReportStage {
   return newest.state === "FAILED"
     ? { kind: "FAILED", version: newest.report_version }
     : { kind: "DONE", version: newest.report_version };
-}
-
-/**
- * The owner's answers of 5 Nov 2026, question 2 A: once a report is asked for, the map's report button reads "See my report"
- * (and leads to the report page) while the report waits for a dig, while it is written, and once it stands with nothing
- * reopened; "Write my report" comes back as soon as a dig reopens the investigation (NONE), and a version that did not
- * finish keeps "Write it again" (FAILED). UNKNOWN keeps today's "Write my report" link (the read failed).
- */
-export function reportSeenFor(stage: ReportStage): boolean {
-  return stage.kind === "WAITING_DIGS" || stage.kind === "WRITING" || stage.kind === "DONE";
 }
 
 /** A dig as the report's wait line looks at it: its questions, and its read (undefined or null: not read just now). */
@@ -188,6 +178,50 @@ export function writingStartOf(clock: WritingClock, stage: ReportStage): number 
 export function slowFromOf(clock: WritingClock, stage: ReportStage): number | null {
   if (stage.kind !== "WRITING") return null;
   return clock.startedAt.get(stage.version) ?? clock.firstSeen.get(stage.version) ?? null;
+}
+
+/**
+ * The owner's fourth round (6 Nov 2026): whether a report version newer than the one the map's count is against
+ * (`sinceVersion`, the server's newest written report) takes the changes in. A version that waits for digs or is being
+ * written does (it reads every finished rewrite when it starts); so does one written since, when the map was read before
+ * it was (the count then still names the older version). A version that did not finish takes nothing in, and an
+ * investigation reopened by a dig (or not read) says nothing about versions: the count speaks for itself, as before.
+ *
+ * The DONE case is a stand-in for the map's next read of the answer, and it has one known gap. A rewrite that finishes
+ * after the new version began but before it was written is in that old count, yet the version does not have it. Until the
+ * answer is read again, the box stays hidden for it. The page closes that gap by reading the answer again as soon as a
+ * version is written (wiring list item 21, with the `reportStage` prop): the fresh count then names the new version, and
+ * this case only keeps the box from flashing between the version's end and that read.
+ */
+export function reportCoversChanges(stage: ReportStage, sinceVersion: number): boolean {
+  switch (stage.kind) {
+    case "WAITING_DIGS":
+    case "WRITING":
+    case "DONE":
+      return stage.version > sinceVersion;
+    case "FAILED":
+    case "NONE":
+    case "UNKNOWN":
+      return false;
+  }
+}
+
+/**
+ * The report is older than the debate's latest change, as the owner's map knows it: on a public debate, its page says so (`report_older`, read
+ * through the owner's public changes); on a private one, paths changed since the newest written report (the answer's `changed_since`, the
+ * same count as the "Your report is older than the map" box), unless a newer version waits, is written or stands and takes them in. False
+ * while a new version waits for digs or is being written: that one takes the changes in.
+ */
+export function reportOlderOnMap(input: Readonly<{
+  stage: ReportStage;
+  changedSince: PathsChangedSince | null | undefined;
+  publicReportOlder: boolean;
+}>): boolean {
+  const { stage, changedSince } = input;
+  if (stage.kind === "WAITING_DIGS" || stage.kind === "WRITING") return false;
+  if (input.publicReportOlder) return true;
+  if (changedSince === null || changedSince === undefined || changedSince.since_report_version === null || changedSince.count === 0) return false;
+  return !reportCoversChanges(stage, changedSince.since_report_version);
 }
 
 /** The investigation read's optional field (not in the contract yet): the report's share of today, a whole percent. */

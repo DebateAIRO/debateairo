@@ -194,7 +194,8 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
       case "FAILED": return { ...base, state: "FAILED", written_at: entry.writtenAt };
       case "READY": {
         const { report } = entry;
-        return { ...base, state: "READY", written_at: report.written_at, answer: report.answer, story: report.story, sources: report.sources,
+        // A copy that says its last check left a reservation is served so, as the owner's own report is; an earlier copy says nothing.
+        return { ...base, state: report.state ?? "READY", written_at: report.written_at, answer: report.answer, story: report.story, sources: report.sources,
           ...(report.paths === undefined ? {} : { paths: report.paths }), shortened: report.shortened };
       }
       default: return exhaustive(entry);

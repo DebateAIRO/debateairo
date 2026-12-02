@@ -15,24 +15,18 @@ import { Fold } from "@/components/ui/live";
  *   - map-d1 A: one full-width card across the top, when the person arrives and whenever "Your question" is open. Opening
  *     any other question, or a short window, folds it into one line ("Answer: …") that opens it again (on a phone it goes
  *     back to "Your question"). The panel of "Your question" then shows the evidence, not a second copy of the answer.
- *   - map-f2: only one answer is ever called current: the newest of the first answer, the answer rewritten after a dig
- *     and the report's answer. The others are under one fold, "Earlier versions of the answer", with their dates; the fold
- *     appears only once an earlier version exists.
+ *   - map-f2: only one answer is ever called current: the newest of the first answer and the answers rewritten after digs.
+ *     The others are under one fold, "Earlier versions of the answer", with their dates; the fold appears only once an
+ *     earlier version exists. The card always shows the debate's own main answer: a report never takes its place (the report
+ *     is one button near the top of the page, and its own page).
  *   - map-f8: the "How sure" line, built from the findings' trust words, beside the four-shade bar.
  * The fold is one of the six approved moves (under half a second; instant under reduced motion, app/design/screens/12-map.css).
  * Nothing here fetches or stores anything; no score, price or model reaches it.
  */
 
-/**
- * The report's answer as the page read it (R22 W5-1): its version, its text, its story's short answer (null or absent: none), and when it
- * was written.
- */
-export type V4ReportAnswer = Readonly<{ version: number; segments: readonly string[]; shortAnswer?: string | null; writtenAt?: string | null }>;
-
 type Version =
   | Readonly<{ kind: "FIRST"; key: string; at: string | null }>
-  | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string }>
-  | Readonly<{ kind: "REPORT"; key: string; at: string | null; version: number; segments: readonly string[]; shortAnswer: string | null }>;
+  | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string }>;
 
 /** A sign no AI text holds, so a sentence splits around the path's name and the name alone is marked as AI text. */
 const SLOT = "\u2063\u2063";
@@ -40,12 +34,11 @@ const SLOT = "\u2063\u2063";
 const time = (at: string | null): number => (at === null ? Number.NEGATIVE_INFINITY : Date.parse(at));
 
 /**
- * map-f2: every answer this debate has had, newest first. The first answer is always the oldest (a rewrite and a report
- * both come after it); a rewritten answer and a report's answer go by their dates (a report wins a tie).
+ * map-f2: every answer this debate has had, newest first. The first answer is always the oldest (a rewrite comes after it); the
+ * rewritten answers go by their dates.
  */
 export function answerVersions(input: Readonly<{
   mainAnswer: AnswerMainAnswer | null | undefined;
-  reportAnswer: V4ReportAnswer | null | undefined;
   answeredAt: string | null;
 }>): readonly Version[] {
   const all: Version[] = [{ kind: "FIRST", key: "first", at: input.answeredAt }];
@@ -61,15 +54,8 @@ export function answerVersions(input: Readonly<{
       positionRef: version.position_ref
     });
   }
-  const report = input.reportAnswer ?? null;
-  if (report !== null) {
-    const short = report.shortAnswer?.trim() ?? "";
-    all.push({ kind: "REPORT", key: `report:${report.version}`, at: report.writtenAt ?? null, version: report.version, segments: report.segments,
-      shortAnswer: short.length > 0 ? short : null });
-  }
   const [first, ...later] = all;
-  const rank = { FIRST: 0, MAIN: 1, REPORT: 2 } as const;
-  return [...later.sort((a, b) => time(b.at) - time(a.at) || rank[b.kind] - rank[a.kind]), first!];
+  return [...later.sort((a, b) => time(b.at) - time(a.at)), first!];
 }
 
 /**
@@ -151,23 +137,8 @@ function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean }
   );
 }
 
-/**
- * A report's answer. Its answer is the whole of it, often long, so it is never set as the headline: on top, the headline is the report's
- * short answer (a few sentences) and the whole answer follows in body type; with no short answer, the whole answer in body type alone.
- */
-function ReportWords(props: Readonly<{ segments: readonly string[]; shortAnswer: string | null; lead: boolean }>) {
-  const body = props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText";
-  return (
-    <div className="stack g12" data-ai-generated="true">
-      {props.lead && props.shortAnswer !== null ? <h2 className="mp-ansH m4AnswerHeadline">{props.shortAnswer}</h2> : null}
-      {props.segments.map((segment, index) => <p key={index} className={body}>{segment}</p>)}
-    </div>
-  );
-}
-
 /** One line that names the answer when folded: its first words. */
 function firstWords(version: Version, map: V4Map): string {
-  if (version.kind === "REPORT") return version.shortAnswer ?? version.segments[0] ?? "";
   if (version.kind !== "FIRST") return version.segments[0] ?? "";
   const headline = map.headline?.trim() ?? "";
   if (headline.length > 0) return headline;
@@ -181,7 +152,6 @@ type VersionProps = Readonly<{ version: Version; map: V4Map; catalog: MessageCat
 function VersionWords(props: VersionProps) {
   const { version, catalog } = props;
   if (version.kind === "FIRST") return <FirstAnswer map={props.map} catalog={catalog} lead={props.lead} canDigNow={props.canDigNow} />;
-  if (version.kind === "REPORT") return <ReportWords segments={version.segments} shortAnswer={version.shortAnswer} lead={props.lead} />;
   return <Segments segments={version.segments} lead={props.lead} />;
 }
 
@@ -216,14 +186,12 @@ function versionTitle(version: Version, catalog: MessageCatalog, locale: string)
   // Question 4 A (5 Nov): "Version 2, 3 November 2026" and "The first answer, 28 October 2026".
   const date = version.at === null ? null : formatDate(locale, version.at, { dateStyle: "long" });
   if (version.kind === "MAIN") return t(catalog, "v4.mainAnswer.version", { version: version.version, date: date ?? "" });
-  if (version.kind === "REPORT") return t(catalog, "v4.investigation.fromReport", { n: version.version });
   return date === null ? t(catalog, "v4.answerCard.first") : t(catalog, "v4.answerCard.firstOn", { date });
 }
 
 export function V4AnswerCard(props: Readonly<{
   map: V4Map;
   mainAnswer: AnswerMainAnswer | null | undefined;
-  reportAnswer?: V4ReportAnswer | null;
   /** When the first answer was served (the answer's `as_of`), for its date among the earlier versions. */
   answeredAt: string | null;
   /** map-d1: another question is open, or the window is short. */
@@ -265,16 +233,14 @@ export function V4AnswerCard(props: Readonly<{
   useLayoutEffect(() => {
     if (props.folded && focusInBody) lineRef.current?.focus({ preventScroll: true });
   }, [props.folded, focusInBody]);
-  const versions = answerVersions({ mainAnswer: props.mainAnswer, reportAnswer: props.reportAnswer, answeredAt: props.answeredAt });
+  const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt });
   const current = versions[0]!;
   const earlier = versions.slice(1);
   const pathName = (positionRef: string): string | null => {
     const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === positionRef);
     return path === undefined ? null : shortText(cardLabel(path.line), 60);
   };
-  const label = current.kind === "REPORT"
-    ? t(catalog, "v4.investigation.fromReport", { n: current.version })
-    : t(catalog, "v4.panel.answerRoot");
+  const label = t(catalog, "v4.panel.answerRoot");
   const lineWords = shortText(firstWords(current, map), 90);
   const showWhole = current.kind === "FIRST" && map.sections.length > 0;
   // The redesign (12-map.js answer): the answer first, on the dark slab in a tray. On the left what is said (the label, the

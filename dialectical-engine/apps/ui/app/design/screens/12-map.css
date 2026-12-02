@@ -231,6 +231,9 @@ li.mp-reason{padding:2px}
 .btn.mp-reportHold{display:inline-grid;place-items:center;visibility:hidden}
 .mp-reportHold::before{content:attr(data-hold-label);grid-area:1/1}
 .mp-reportHold::after{content:attr(data-hold-other);grid-area:1/1}
+/* The third way the report button can read ("Write a newer one"), drawn invisibly in the same cell, so no state is wider than another. */
+.mp-reportSize{grid-area:1/1;visibility:hidden}
+.mp-reportSize::before{content:attr(data-size)}
 .mp-reportWaits{max-width:32ch;text-align:end}
 /* a greyed button keeps its focus and its press (the press shows again why it waits) */
 .btn.off.mp-offKeep{pointer-events:auto;cursor:not-allowed}

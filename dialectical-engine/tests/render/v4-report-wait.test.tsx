@@ -171,13 +171,13 @@ afterEach(async () => {
 });
 
 describe("the owner's map: a further report on a public debate says when it can start", () => {
-  it("first_closing_left false and a used-up day: 'Write my report' greyed with the line beside it; a press sends nothing; the rail says it too", async () => {
+  it("first_closing_left false and a used-up day: 'Write a report' greyed with the line beside it; a press sends nothing; the rail says it too", async () => {
     const runId = crypto.randomUUID();
     harness.room = usedUpDay();
     reports.load = async () => investigation(runId, false);
     await mountMap(1600, runId);
     const button = topButton()!;
-    expect(flat(button)).toContain(CATALOG["v4.rail.writeReport"]);
+    expect(flat(button)).toContain(CATALOG["v4.public.report.write"]);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.disabled).toBe(false);
     const line = describedBy(button)!;
@@ -445,13 +445,13 @@ describe("the public page's 'Write a report'", () => {
   let host: HTMLDivElement | null = null;
   const debate = (at: number): PublicDebate => PublicDebateSchema.parse(seedPublicDebates()[at]);
   async function mountPublic(page: PublicDebate): Promise<HTMLDivElement> {
-    const { V4PublicLaneProvider, V4PublicReports } = await import("../../apps/ui/components/v4/V4PublicLane.js");
+    const { V4PublicLaneProvider, V4PublicReportBar } = await import("../../apps/ui/components/v4/V4PublicLane.js");
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
     await act(async () => root?.render(
       <V4PublicLaneProvider debate={page} lane={{ catalog: CATALOG, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null }}>
-        <V4PublicReports debate={page} catalog={CATALOG} locale="en" />
+        <V4PublicReportBar debate={page} catalog={CATALOG} locale="en" />
       </V4PublicLaneProvider>
     ));
     await settle(50);
@@ -465,8 +465,9 @@ describe("the public page's 'Write a report'", () => {
   });
   const press = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>("button[data-public-report-press]")!;
 
-  it("signed in, one report shown and a used-up room: the button greyed with the line beside it; a press sends nothing", async () => {
-    const page = debate(0);
+  it("signed in, one report shown and older than the debate, a used-up room: \"Write a newer one\" greyed with the line beside it; a press sends nothing", async () => {
+    // A current report offers only the reading; an older one offers a newer one, which waits for the reset like a dig.
+    const page = { ...debate(0), report_older: true as const };
     expect(page.reports?.length).toBe(1);
     harness.room = usedUpDay();
     await mountPublic(page);
@@ -490,8 +491,8 @@ describe("the public page's 'Write a report'", () => {
     expect(flat(host!.querySelector("[role=alert]"))).toBe(word("v4.money.startsWait.PERSON_DAY", { time: "08:00" }));
   });
 
-  it("one report shown but new starts can go: the button works", async () => {
-    const page = debate(0);
+  it("one older report shown but new starts can go: the button works", async () => {
+    const page = { ...debate(0), report_older: true as const };
     harness.room = room();
     await mountPublic(page);
     expect(press().getAttribute("aria-disabled")).toBeNull();

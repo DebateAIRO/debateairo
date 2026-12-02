@@ -250,6 +250,16 @@ export const PublicReportVersionSchema = z.object({
   story: InvestigationReportStorySchema.nullable(),
   sources: z.array(InvestigationReportSourceSchema).max(INVESTIGATION_REPORT_LIMITS.sourcesMax),
   paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
-  shortened: z.boolean()
+  shortened: z.boolean(),
+  /**
+   * Whether the last check left a reservation, as the report was written (READY_WITH_RESERVATION: the page and the PDF say so). Optional and
+   * last: a copy written before it carries none, and its reader says nothing of a reservation.
+   */
+  state: z.enum(["READY", "READY_WITH_RESERVATION"]).optional(),
+  /**
+   * Whether the debate the report was written over rests on any page looked up on the web (false: "Not checked on the web."). Optional and
+   * last: a copy written before it carries none, and its reader works it out from the page's own counts.
+   */
+  web_checked: z.boolean().optional()
 }).strict();
 export type PublicReportVersion = z.infer<typeof PublicReportVersionSchema>;
