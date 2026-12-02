@@ -1,0 +1,31 @@
+# Install as /etc/systemd/system/debateai-preview-runner-after-restart.service (root:root 0644), together with
+# debateai-preview.target.d/70-runner-after-restart.conf (README "The runner after an unplanned restart").
+# Once per boot, after debateai-preview.target's own start jobs are done, runner-after-restart.mjs starts the current
+# release's runner once, only when every check a person would run after an unplanned restart passes, and emails the
+# owner either way. After a planned restart (MT1's flag, RESTART_GO's record) it does nothing: RESTART_UP starts the
+# runner. It never retries, and it never touches a runner that is failed, starting or running.
+[Unit]
+Description=DebateAI preview: start the current release's runner once after an unplanned restart, when every check passes
+Documentation=file:///opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/README.md
+# Last: a target is reached only once every unit it wants has finished starting (systemd orders a target after the
+# units it wants), so this runs after the current release's API and website (60-current-release.conf), Hatchet, its
+# gateway and the gates. The target wants this unit (70-runner-after-restart.conf) but is not ordered after it: systemd
+# adds no such order when the unit is ordered after the target already, so there is no cycle.
+After=debateai-preview.target
+# The script exits non-zero only when its own email did not go out: the alert path then tries once more.
+OnFailure=debateai-preview-alert@%n.service
+
+[Service]
+Type=oneshot
+# Root runs node through `env -i` with PATH only, as the alert, the backup and the prestart do. systemctl, journalctl,
+# docker, pg_isready, psql (through runuser), python3 and sendmail are called by absolute path with their own
+# explicit environment.
+ExecStart=/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node /opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/runner-after-restart.mjs
+# Its waits (PostgreSQL 3 min, the API and website 20 min, the gates 3 min, the runner's start 5.5 min and its first
+# line 4 min, and the rest) fit with room to spare. A run that overstays is stopped, fails, and the alert path emails.
+TimeoutStartSec=3600
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+# It reads RESTART_GO's record under /root/preview-archive and never writes there.
+ProtectHome=read-only
