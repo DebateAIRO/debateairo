@@ -31,6 +31,12 @@ export const PUBLIC_REPORT_CARRIER_MARK = "public_report_carrier" as const;
 
 export type PublicDigParentRead = Readonly<{ root_run_id: string; parent_run_id: string; level: number; writing: boolean }>;
 export type PublicTreeJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "PARENT_PRIVATE" | "CONFLICT" | "TOO_DEEP";
+/**
+ * 0202: a card under a public debate's main question. FREE: nobody digs it and the page shows no path added from it; DIGGING: a dig on it
+ * has no decided result yet; DUG: a dig on it was allowed and its path is on the page, or about to be (its copy not written yet, and not
+ * given up on).
+ */
+export type PublicCardState = "FREE" | "DIGGING" | "DUG";
 export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;
 }>;
@@ -59,6 +65,11 @@ export class PostgresPublicTreeRepository {
       "SELECT outcome,dig_level FROM identity.join_public_tree($1,$2,$3,$4,$5)",
       [input.ownerRef, input.publicationRef, input.parentRunId, input.childRunId, input.positionRef])).rows[0]!;
     return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
+  }
+
+  /** 0202: whether a card under the debate's main question may be dug; null when the debate is not public now or the reference names no card. */
+  async readCardState(publicationRef: string, positionRef: string): Promise<PublicCardState | null> {
+    return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
   }
 
   /**

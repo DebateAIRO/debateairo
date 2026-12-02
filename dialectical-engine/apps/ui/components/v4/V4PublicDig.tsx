@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
 import type { DigSuggestion } from "@debateai/contract";
 import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
 import { Beam, I, State } from "@/components/ui/kit";
@@ -32,6 +32,12 @@ import { DIG_MODES, type DigMode } from "@/lib/v4/types";
  *  - journey-f21 / dig-f25: the site's one Undo note, bottom-left, as on every V4 page (V4DigUndoHost).
  * No browser storage of any kind.
  */
+
+/**
+ * The public page's way to a path it does not show yet: the path's card opened, and once the page read again draws it, glowed and focused
+ * (V4PublicAnswerFirst). Null outside that page.
+ */
+export const PublicPathLeadContext = createContext<((ref: string) => void) | null>(null);
 
 /** Scrolls to a place on the page, gives it focus, and glows it once (the shared 1-second highlight). */
 export function glowOnPage(id: string): void {
@@ -167,6 +173,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   dig: PublicDigStarted; openHref: string; catalog: MessageCatalog; locale: string;
 }>) {
   const router = useRouter();
+  const leadTo = useContext(PublicPathLeadContext);
   const [progress, setProgress] = useState<PublicDigProgress | null>(null);
   const settled = progressSettled(progress);
   const read = useCallback(() => {
@@ -205,9 +212,11 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       <p className="b">{t(catalog, "v4.public.digCard.onPage")}</p>
       {progress.after === null ? null : <BeforeAfter before={dig.before} after={progress.after} catalog={catalog} />}
       <p className="sm"><button type="button" className="pd-plain link" onClick={() => {
-        // The page is read again, so the path shows its new text; the path glows once where it is.
+        // The page is read again, so the path shows its new text; the path glows once where it is. A card's dig added a path the page did not
+        // show when it was drawn: that path is opened, then glowed and focused once the page read again draws it.
         router.refresh();
-        glowOnPage(publicPathAnchor({ ref: dig.pathRef, digRef: dig.digRef }));
+        if (dig.addsPath !== undefined && leadTo !== null) leadTo(dig.addsPath);
+        else glowOnPage(publicPathAnchor(dig.addsPath === undefined ? { ref: dig.pathRef, digRef: dig.digRef } : { ref: dig.addsPath, digRef: null }));
       }}>
         {t(catalog, "v4.public.digCard.seeOnPage")}
       </button></p>

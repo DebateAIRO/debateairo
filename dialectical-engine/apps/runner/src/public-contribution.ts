@@ -179,7 +179,7 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     await contributions.settleCheck(digRunId, "UNAVAILABLE", null);
     return;
   }
-  if (isPublicAddedPathRef(dig.positionRef) && await publicPathBeforeOf(settings.pool, digRunId, copy, dig.positionRef) === null) {
+  if (isPublicAddedPathRef(dig.positionRef) && publicPathBeforeOf(copy, dig.positionRef) === null) {
     // A path added from a card under the main question whose text is not found: nothing to write it from, now or on a later try. It never
     // reaches the page. The dig's own debate has already run and been paid for by now; only its rewrite and its check are not bought.
     settings.log("PUBLIC_DIG_CARD_UNREAD", { runId: digRunId });
@@ -200,7 +200,7 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     return;
   }
   // A path added from a card under the main question stood as the card's text before its first dig.
-  const before = await publicPathBeforeOf(settings.pool, digRunId, copy, contribution.position_ref ?? "");
+  const before = publicPathBeforeOf(copy, contribution.position_ref ?? "");
   const outcome = await runCheck(settings, dig, digRunId, { question: dig.question.line, pathBefore: before?.line ?? "", personWrote: dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text),
     line: text.line, summary: text.summary, whatChanged: text.whatChanged, digPaths: text.digPaths }, lease);
   const checkRef = contributionCheckIdOf(digRunId);

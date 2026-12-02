@@ -4011,13 +4011,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   };
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
-    settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params">
+    settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">
   ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> }>> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const store = options.publicTree;
     if (ownerRef === undefined || store === undefined) return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
     const decided = await decideRoomSettingsAndPlan(settings, ownerRef, options.askBilling);
-    const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" }, { tree: store.tree, readPublicDebate: store.readPublicDebate });
+    // A path left out before Start is on the debate's owner's own map only: its question is read from their stored answer, with the asking
+    // person's own access (anyone else reads nothing), and only for a dig from that map (`parent`, never a public page's `public_parent`).
+    const ownMap = settings.public_parent === undefined ? settings.parent : undefined;
+    const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
+      (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+    const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
+      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }) });
     switch (admission.kind) {
       case "ADMIT": {
         // A spent pool starts no dig on someone else's debate: nothing joins and nothing waits in line on their page.
@@ -4029,6 +4035,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "NOT_FOUND": return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
       case "TOO_DEEP": return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
       case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) } };
+      // One card adds one path: refused before anything is charged, while someone digs it or once its path was added.
+      case "CARD_TAKEN": {
+        const code = admission.state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
+        return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code }) } };
+      }
       case "MALFORMED": return { refused: admission.reason === "FREE_PICKS_OVER"
         ? { status: 400, body: DigFreePicksMaxSchema.parse({ error: DIG_FREE_PICKS_MAX, message: DIG_FREE_PICKS_MAX, picks_max: FREE_DIG_PICKS_MAX }) }
         : { status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) } };

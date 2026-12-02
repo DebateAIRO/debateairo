@@ -2345,6 +2345,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.run_is_published(uuid,uuid)", "identity.outbound_mail_today()", "identity.public_author_name_gone(uuid)", "identity.public_review_held(uuid)",
     "identity.read_public_debate_reports(uuid)", "identity.read_public_debate_updates(uuid)", "identity.read_public_dig_parent(uuid,uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
+    // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
+    "identity.read_public_card_state(uuid,text)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",
     "staff.read_independent_alert_readiness(text,uuid)", "staff.read_internal_funding_policy()", "staff.read_internal_funding_policy_at(bigint)",

@@ -1566,9 +1566,33 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     : (debate.contributions ?? []).find((contribution: any) => contribution.update_ref === parent.dig_ref)?.dig_paths ?? [];
   const place = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))?.slice("path:".length);
-  if (place === undefined || !shown.some((path) => path.position_ref === place)) return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
+  // A dig on one card under the main question (the API's admitPublicDig): what would change the answer or an objection the page shows (a public
+  // page never has the "+ N more" list), every place and pick on that card, on the debate itself; one dig per card.
+  const card = place === undefined ? publicCardOf(debate, parent) : null;
+  if (card !== null) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if ((debate.contributions ?? []).some((one: any) => one.added_path === true && one.position_ref === card)) return { status: 409, error: "PUBLIC_DIG_CARD_DUG", extra: {} };
+    if (publicCardsDug.has(`${String(parent.public_ref)}|${card}`)) return { status: 409, error: "PUBLIC_DIG_CARD_DIGGING", extra: {} };
+  } else if (place === undefined || !shown.some((path) => path.position_ref === place)) return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
   if (roomMode === "FULL" || roomMode === "BLOCKED" || roomMode === "WAIT_RESET") return { status: 409, error: "PUBLIC_DEBATE_WAITS_FOR_RESET", extra: {} };
+  // The mock's digs never finish: a card it admitted stays someone's, so a second press on it reads as someone digging it.
+  if (card !== null) publicCardsDug.add(`${String(parent.public_ref)}|${card}`);
   return null;
+}
+
+/** The cards under the main question the mock admitted a dig on, by page and card reference. */
+const publicCardsDug = new Set<string>();
+
+/** The card under the main question a public page's dig names, as its added path's reference; null when it names no card the page shows with text. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function publicCardOf(debate: any, parent: any): string | null {
+  const places = new Set<string>([...(parent.places as readonly string[]), ...((parent.picks ?? []) as readonly { place: string }[]).map((pick) => pick.place)]);
+  const place = (parent.places as readonly string[])[0];
+  if (place === undefined || places.size !== 1 || parent.dig_ref !== undefined) return null;
+  const story = String(debate.story_short?.change?.text ?? "").trim();
+  const text = place === "w" ? (story.length > 0 ? story : String(debate.answer?.reversal_point ?? "").trim())
+    : /^o:(?:0|[1-9][0-9]*)$/u.test(place) ? String(debate.answer?.residual_objections?.[Number(place.slice(2))] ?? "").trim() : "";
+  return text.length === 0 ? null : `added:${place}`;
 }
 
 /** A path's text on a public page now: its newest contribution's, else the story's (or its dig's own) first text. */

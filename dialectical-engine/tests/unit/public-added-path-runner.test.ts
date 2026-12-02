@@ -9,7 +9,7 @@ import { publicAddedPathRefOf, type PublicMaterial, type PublicMaterialPath, typ
 import { buildInvestigationDossier } from "../../apps/runner/src/investigation-dossier.js";
 import { levelReallyChanged } from "../../apps/runner/src/path-climb.js";
 import type { PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
-import { dossierFromMaterial, publicParentPathOf } from "../../apps/runner/src/public-tree-sources.js";
+import { addedCardPathOf, dossierFromMaterial, publicParentPathOf, publicPathBeforeOf } from "../../apps/runner/src/public-tree-sources.js";
 
 const AT = "2026-12-02T10:00:00.000Z";
 const LATER = "2026-12-02T11:00:00.000Z";
@@ -29,14 +29,13 @@ const MATERIAL: PublicMaterial = Object.freeze({
 type Newer = ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>;
 const NONE: Newer = new Map();
 
-/** The path a level starts from, read as the runner reads it; `reads.picks` counts the reads of the dig's own picks. */
-function startOf(positionRef: string, input: Readonly<{ material?: PublicMaterial; picks?: readonly Readonly<{ place: string; text: string }>[]; newer?: Newer;
-  own?: readonly PathRewriteDigPath[] }> = {}) {
-  const reads = { picks: 0 };
-  const parent = publicParentPathOf({ material: input.material ?? MATERIAL, positionRef, ownPaths: async () => input.own ?? [],
-    picks: async () => { reads.picks += 1; return input.picks ?? []; }, newer: async () => input.newer ?? NONE });
-  return { parent, reads };
+/** The path a level starts from, read as the runner reads it. */
+function startOf(positionRef: string, input: Readonly<{ material?: PublicMaterial; newer?: Newer; own?: readonly PathRewriteDigPath[] }> = {}) {
+  const parent = publicParentPathOf({ material: input.material ?? MATERIAL, positionRef, ownPaths: async () => input.own ?? [], newer: async () => input.newer ?? NONE });
+  return { parent };
 }
+/** The dig's own copy, with the card the API sealed into it when it admitted the dig. */
+const sealed = (place: string, text: string): PublicMaterial => ({ ...MATERIAL, card: { place, text } });
 const unreadCode = async (parent: Promise<unknown>): Promise<string | null> => parent.then(() => null, (error: unknown) => error instanceof TypedDomainError ? error.code : "OTHER");
 
 describe("the path a dig on a card under the main question starts from", () => {
@@ -45,16 +44,24 @@ describe("the path a dig on a card under the main question starts from", () => {
     expect(await parent).toEqual({ positionRef: "added:w", answerVersion: 1, line: CHANGE, summary: null, fate: "SET_ASIDE", points: [], extracts: [], newPath: true });
   });
 
-  it("a path left out before Start: the dig's own pick at that card's place, since the copy never holds that list", async () => {
-    const picks = [{ place: "path:b1", text: "My own view: tourists keep it full." }, { place: "more-kp07", text: `  ${LEFT_OUT} ` }];
-    const { parent } = startOf(publicAddedPathRefOf("more-kp07")!, { picks });
-    expect(await parent).toMatchObject({ positionRef: "added:more-kp07", line: LEFT_OUT, summary: null, fate: "SET_ASIDE", points: [], extracts: [], newPath: true });
-    // A pick at another card's place is not this card's text: nothing is made up.
-    expect(await unreadCode(startOf(publicAddedPathRefOf("more-kp08")!, { picks }).parent)).toBe("PUBLIC_TREE_SOURCE_UNREAD");
+  it("the card the API sealed into the dig's copy is preferred: a path left out before Start, an objection, and what would change the answer", async () => {
+    expect(await startOf(publicAddedPathRefOf("more-kp07")!, { material: sealed("more-kp07", `  ${LEFT_OUT} `) }).parent)
+      .toMatchObject({ positionRef: "added:more-kp07", line: LEFT_OUT, summary: null, fate: "SET_ASIDE", points: [], extracts: [], newPath: true });
+    expect(await startOf(publicAddedPathRefOf("o:0")!, { material: sealed("o:0", "Winter storms close the pier.") }).parent)
+      .toMatchObject({ positionRef: "added:o:0", line: "Winter storms close the pier.", newPath: true });
+    expect(await startOf("added:w", { material: sealed("w", "The page's own words for it.") }).parent).toMatchObject({ line: "The page's own words for it." });
+    // The sealed card is another card's: not this card's text, so nothing is made up (what would change the answer keeps the copy's own).
+    expect(await unreadCode(startOf(publicAddedPathRefOf("more-kp08")!, { material: sealed("more-kp07", LEFT_OUT) }).parent)).toBe("PUBLIC_TREE_SOURCE_UNREAD");
+    expect(await startOf("added:w", { material: sealed("o:0", "Winter storms close the pier.") }).parent).toMatchObject({ line: CHANGE });
   });
 
-  it("an objection: the copy holds no objection's text, so the dig has nothing to start from", async () => {
+  it("without a sealed card, an objection and a path left out before Start have nothing to start from: the copy holds neither list", async () => {
     expect(await unreadCode(startOf(publicAddedPathRefOf("o:0")!).parent)).toBe("PUBLIC_TREE_SOURCE_UNREAD");
+    expect(await unreadCode(startOf(publicAddedPathRefOf("more-kp07")!).parent)).toBe("PUBLIC_TREE_SOURCE_UNREAD");
+  });
+
+  it("a pick is never read as a card's text: none of the card's readers has a way to the dig's picks", () => {
+    for (const reader of [publicParentPathOf, publicPathBeforeOf, addedCardPathOf]) expect(String(reader), reader.name).not.toMatch(/\bpicks?\b/u);
   });
 
   it("what would change the answer, on a copy with no answer or an empty line: nothing to start from", async () => {
@@ -62,19 +69,16 @@ describe("the path a dig on a card under the main question starts from", () => {
     expect(await unreadCode(startOf("added:w", { material: { ...MATERIAL, answer: { ...MATERIAL.answer!, change: "   " } } }).parent)).toBe("PUBLIC_TREE_SOURCE_UNREAD");
   });
 
-  it("a reference that names no card and is not on the page stays unread, as before, and the dig's picks are never read for it", async () => {
+  it("a reference that names no card and is not on the page stays unread, as before, whatever card the copy was sealed with", async () => {
     for (const ref of ["c9", "added:x", "added:o:01", "more-kp07"]) {
-      const { parent, reads } = startOf(ref, { picks: [{ place: "more-kp07", text: LEFT_OUT }] });
-      expect(await unreadCode(parent), ref).toBe("PUBLIC_TREE_SOURCE_UNREAD");
-      expect(reads.picks, ref).toBe(0);
+      expect(await unreadCode(startOf(ref, { material: sealed("more-kp07", LEFT_OUT) }).parent), ref).toBe("PUBLIC_TREE_SOURCE_UNREAD");
     }
   });
 
   it("an added path already on the page is read from the copy, as any path: a later dig rewrites it, not the card", async () => {
     const material = { ...MATERIAL, paths: [...MATERIAL.paths, path("added:w", ADDED_LINE, { summary: "Winter ridership decides it.", fate: "PARTLY_HELD", written_at: AT, points: [] })] };
-    const { parent, reads } = startOf("added:w", { material });
+    const { parent } = startOf("added:w", { material });
     expect(await parent).toEqual({ positionRef: "added:w", answerVersion: 1, line: ADDED_LINE, summary: "Winter ridership decides it.", fate: "PARTLY_HELD", points: [], extracts: [] });
-    expect(reads.picks).toBe(0);
   });
 
   it("an added path that landed after the copy was made is read at its newest text, as any path: not the card, and not new", async () => {

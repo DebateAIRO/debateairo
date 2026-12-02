@@ -86,16 +86,22 @@ let host: HTMLDivElement | null = null;
 // The press runs its click checks (crisis help, consent) before the Undo window starts: a few more turns than a plain click.
 const flush = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); }); };
 
+const overview = (page: PublicDebate, withLane: boolean) => (
+  <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
+    {...(withLane ? { lane: { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null } } : {})} />
+);
 async function mount(page: PublicDebate, withLane = true): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(
-    <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
-      {...(withLane ? { lane: { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null } } : {})} />
-  ));
+  await act(async () => root!.render(overview(page, withLane)));
   await flush();
   return host;
+}
+/** The page read again (the router's refresh): the same page drawn with what the server now says. */
+async function refreshedTo(page: PublicDebate): Promise<void> {
+  await act(async () => root!.render(overview(page, true)));
+  await flush();
 }
 const text = (): string => host!.textContent ?? "";
 const buttons = (name: string): HTMLButtonElement[] => [...host!.querySelectorAll("button")].filter((candidate) => candidate.textContent?.trim() === name);
@@ -465,8 +471,8 @@ describe("not signed in", () => {
     await mount(debate());
     await openRows();
     const choices = [...host!.querySelectorAll("[data-public-sign-in]")];
-    // Three paths, the dig's own path, and the report.
-    expect(choices).toHaveLength(5);
+    // Three paths, the dig's own path, the two cards under the main question (an objection, what would change the answer), and the report.
+    expect(choices).toHaveLength(7);
     for (const choice of choices) {
       // The redesign (18-public-help.js outLine): the two ways as two links, "Create a free account" and "Log in" (no middle dot).
       expect([...choice.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["Create a free account", V4["v4.public.signedOut.logIn"]]);
@@ -490,10 +496,128 @@ describe("not signed in", () => {
     await mount(debate());
     await openRows();
     const held = [...host!.querySelectorAll("[data-public-held]")];
-    expect(held).toHaveLength(5);
+    expect(held).toHaveLength(7);
     for (const place of held) expect(place.getAttribute("aria-hidden")).toBe("true");
     expect(host!.querySelector("[data-public-sign-in]")).toBeNull();
     expect(buttons(V4["v4.public.dig.open"]!)).toEqual([]);
+  });
+});
+
+describe("a card under the main question (what would change the answer, an objection)", () => {
+  /** The cards under the answer: each open question the page lists under the question itself. */
+  const cardOf = (id: string): HTMLElement => host!.querySelector<HTMLElement>(`.pd-open [data-public-open="${id}"]`)!;
+  const withCardPath = (ref: string): PublicDebate => {
+    const page = debate();
+    return { ...page, contributions: [...page.contributions!, { position_ref: ref, contributor: "Gentle Finch", contributed_on: "2026-11-04", line: "Small towns: held up there too.",
+      summary: "A dig looked at the card.", fate: "HELD_UP", what_changed: ["A new path."], own_rewrite: true, on_ref: null, added_path: true,
+      update_ref: "f2000000-0000-4000-8000-0000000000a2", dig_paths: [] }] };
+  };
+
+  it("each card offers the path cards' dig box; with nothing written, the card itself is dug: its place alone is sent after the Undo window", async () => {
+    vi.useFakeTimers();
+    await mount(debate());
+    for (const id of ["o:0", "w"]) expect(cardOf(id).querySelector("[data-public-dig-open]"), id).not.toBeNull();
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(box.querySelector("[data-public-card-adds]")!.textContent).toBe(V4["v4.public.card.addsPath"]);
+    const start = box.querySelector<HTMLButtonElement>("[data-public-dig-start]")!;
+    expect(start.getAttribute("aria-disabled")).toBeNull();
+    expect(box.querySelector("[data-public-dig-why]")).toBeNull();
+    await click(start);
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    const [line, , origin, parent] = lane.submit.mock.calls[0]!;
+    expect(origin).toBe("dig");
+    expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
+    expect(line).toContain(debate().story_short!.change.text);
+  });
+
+  it("an objection with the person's own view: the view goes at the card's own place", async () => {
+    vi.useFakeTimers();
+    await mount(debate());
+    await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    await write(cardOf("o:0").querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Towns differ.");
+    await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await undoRunsOut();
+    expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF, places: ["o:0"], mode: "quick",
+      picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "o:0", text: "Towns differ." }] });
+  });
+
+  it("someone already digging the card: the page cannot tell before the press, so the refusal says so in the box, naming nobody", async () => {
+    vi.useFakeTimers();
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"] }));
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await undoRunsOut();
+    expect(cardOf("w").querySelector("[role=alert]")!.textContent).toBe(V4["v4.public.refusal.cardDigging"]);
+  });
+
+  it("a card whose path is on the page says it was dug and leads to that path, opened; it offers no dig of its own; the other card still does", async () => {
+    await mount(withCardPath("added:w"));
+    const dug = cardOf("w").querySelector<HTMLElement>("[data-public-card-dug]")!;
+    expect(dug.getAttribute("data-public-card-dug")).toBe("added:w");
+    expect(dug.textContent).toBe(`${V4["v4.public.card.dug"]} ${V4["v4.public.card.toPath"]}`);
+    expect(dug.textContent).not.toContain("Gentle Finch");
+    expect(cardOf("w").querySelector("[data-public-dig-open]")).toBeNull();
+    expect(cardOf("o:0").querySelector("[data-public-dig-open]")).not.toBeNull();
+    const link = dug.querySelector<HTMLAnchorElement>("[data-public-card-path]")!;
+    expect(link.getAttribute("href")).toBe(`/?path=${encodeURIComponent("added:w")}`);
+    await click(link);
+    expect(new URLSearchParams(window.location.search).get("path")).toBe("added:w");
+    const row = host!.querySelector<HTMLElement>('.pd-opened[data-public-path="added:w"]')!;
+    expect(row).not.toBeNull();
+    expect(document.activeElement).toBe(row.querySelector(".pd-pathH"));
+  });
+
+  /** A dig started on the card "w", its card read again once its result is on the page (the person came back to the page). */
+  async function cardDigOnThePage(): Promise<HTMLElement> {
+    vi.useFakeTimers();
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await undoRunsOut();
+    lane.readRun = vi.fn(async () => ({ state: "SETTLED", hold_until: null }));
+    lane.readRunAnswer = vi.fn(async () => ({ contribution: { public_ref: PUBLIC_REF, state: "ON_THE_PAGE",
+      rewrite: { line: "Small towns: held up there too.", summary: "s", fate: "HELD_UP", what_changed: ["x"] } } }));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await flush();
+    const card = cardOf("w").querySelector<HTMLElement>("[data-public-dig-card]")!;
+    expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
+    return card;
+  }
+
+  it("a card's dig on the page: \"See it on the page\" opens the path it added, and once the page is read again glows that path and gives it focus", async () => {
+    const card = await cardDigOnThePage();
+    await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
+    expect(lane.refresh).toHaveBeenCalled();
+    expect(new URLSearchParams(window.location.search).get("path")).toBe("added:w");
+    // The page read again: the card gives way to its link, and the path it added is there, opened, glowing, with focus.
+    await refreshedTo(withCardPath("added:w"));
+    expect(cardOf("w").querySelector("[data-public-card-dug]")).not.toBeNull();
+    const row = host!.querySelector<HTMLElement>('.pd-opened[data-public-path="added:w"]')!;
+    expect(row).not.toBeNull();
+    const note = document.getElementById("public-path-root-added:w")!;
+    expect(row.contains(note)).toBe(true);
+    expect(note.classList.contains("v4Highlight")).toBe(true);
+    expect(document.activeElement).toBe(note);
+    // Nothing on the page is named after the card's place alone.
+    expect(document.getElementById("public-path-root-w")).toBeNull();
+  });
+
+  it("a card's dig box giving way to its link while focus is in it: focus goes to the card's link, never to the page itself", async () => {
+    const card = await cardDigOnThePage();
+    const see = [...card.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!;
+    await act(async () => { see.focus(); });
+    expect(document.activeElement).toBe(see);
+    await refreshedTo(withCardPath("added:w"));
+    expect(see.isConnected).toBe(false);
+    expect(document.activeElement).toBe(cardOf("w").querySelector("[data-public-card-path]"));
+  });
+
+  it("a publication review shows the cards with nothing to press", async () => {
+    await mount(debate(), false);
+    expect(cardOf("w").querySelector("[data-public-dig-open], [data-public-sign-in]")).toBeNull();
   });
 });
 
