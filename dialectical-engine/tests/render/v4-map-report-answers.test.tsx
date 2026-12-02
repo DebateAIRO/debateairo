@@ -144,7 +144,7 @@ describe("the owner's third round (5 Nov): a report started on an earlier day, o
 });
 
 describe("question 2 A: the report button's place before the first report check answers", () => {
-  it("is held at the width of \"Write my report\" (the label most first reads give), with no words in the page", async () => {
+  it("is held at the width of \"Write a report\" (the label most first reads give), with no words in the page", async () => {
     reads.load = () => new Promise(() => undefined);
     await mount(<Probe input={{}} />);
     const hold = header().querySelector<HTMLElement>("[data-report-hold]")!;
@@ -152,7 +152,7 @@ describe("question 2 A: the report button's place before the first report check 
     expect(hold.getAttribute("aria-hidden")).toBe("true");
     // The label sits in an attribute the CSS draws, invisibly, so the place is as wide as the button that comes (same
     // classes, same font) and nothing is read out or found as text.
-    expect(hold.dataset.holdLabel).toBe(CATALOG["v4.rail.writeReport"]);
+    expect(hold.dataset.holdLabel).toBe(CATALOG["v4.public.report.write"]);
     expect(hold.classList.contains("m4Btn")).toBe(true);
     // The redesign's rules (12-map.css): the design's button classes, the label drawn from the attribute, invisibly.
     expect(hold.classList.contains("btn")).toBe(true);
@@ -169,9 +169,9 @@ describe("question 2 A: the report button's place before the first report check 
     reads.load = () => new Promise(() => undefined);
     await mount(<Probe input={{}} />);
     const hold = header().querySelector<HTMLElement>("[data-report-hold]")!;
-    // The place draws "Write my report" and "See my report" in one cell, invisibly: as wide as the wider of the two.
-    expect(hold.dataset.holdLabel).toBe(CATALOG["v4.rail.writeReport"]);
-    expect(hold.dataset.holdOther).toBe(CATALOG["v4.rail.seeReport"]);
+    // The place draws "Write a report" and "Read the report" in one cell, invisibly: as wide as the wider of the two.
+    expect(hold.dataset.holdLabel).toBe(CATALOG["v4.public.report.write"]);
+    expect(hold.dataset.holdOther).toBe(CATALOG["v4.reportButton.read"]);
     expect(css).toMatch(/\.mp-reportHold::after\{[^}]*content:attr\(data-hold-other\)[^}]*\}/u);
     expect(css).toMatch(/\.mp-reportHold::before\{[^}]*grid-area:1\/1[^}]*\}/u);
     expect(css).toMatch(/\.mp-reportHold::after\{[^}]*grid-area:1\/1[^}]*\}/u);
@@ -187,8 +187,8 @@ describe("question 2 A: the report button's place before the first report check 
     const link = header().querySelector<HTMLElement>(".m4DebReportLink")!;
     expect(flat(link)).toBe(CATALOG["v4.rail.seeReport"]);
     const label = link.querySelector<HTMLElement>(".m4DebReportLabel")!;
-    expect(label.dataset.sizeWrite).toBe(CATALOG["v4.rail.writeReport"]);
-    expect(label.dataset.sizeSee).toBe(CATALOG["v4.rail.seeReport"]);
+    expect(label.dataset.sizeWrite).toBe(CATALOG["v4.public.report.write"]);
+    expect(label.dataset.sizeSee).toBe(CATALOG["v4.reportButton.read"]);
     expect(label.classList.contains("mp-reportLabel")).toBe(true);
     expect(css).toMatch(/\.mp-reportLabel\{[^}]*display:inline-grid[^}]*\}/u);
     expect(css).toMatch(/\.mp-reportLabel > span,\.mp-reportLabel::before,\.mp-reportLabel::after\{[^}]*grid-area:1\/1[^}]*\}/u);
@@ -211,7 +211,7 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
     expect(link.classList.contains("m4DebReportAtBottom")).toBe(true);
     expect(link.classList.contains("mp-atBottom")).toBe(true);
     // Still in the page (a computer keeps it, and the money rule's link is there): only a phone's width hides it.
-    expect(flat(link)).toBe(CATALOG["v4.rail.writeReport"]);
+    expect(flat(link)).toBe(CATALOG["v4.public.report.write"]);
   });
 
   it("the CSS hides it below 768 px only; a computer always keeps it", () => {

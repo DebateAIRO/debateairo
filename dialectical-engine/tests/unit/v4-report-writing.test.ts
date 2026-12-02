@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAskForReport, carryOnOf, digsRestFor, loadRunPublished, mayBeWaitedFor, newWritingClock, noteWritingRead, PRESS_MATCH_MS,
   reportMomentAllowed, reportSeenFor, reportSharePercentOf, reportStageOf, reportWaitLineOf, slowFromOf, waitingDigQuestionOf,
-  writingStartOf, type WaitedDig
+  writingStartOf, type WaitedDig, reportCoversChanges, reportOlderOnMap
 } from "../../apps/ui/lib/v4/reportWriting.js";
 import { InvestigationReportsSchema, type Answer, type InvestigationReports, type InvestigationReportVersion } from "../../packages/contract/src/index.js";
 
@@ -167,5 +167,27 @@ describe("what the page reads that the server does not send yet, or sends elsewh
     expect(await loadRunPublished(ROOT, answering("PRIVATE"))).toBe(false);
     expect(await loadRunPublished(ROOT, { readRunVisibility: async () => { throw new Error("offline"); } })).toBeNull();
     expect(await loadRunPublished(ROOT, { readRunVisibility: () => { throw new Error("thrown at once"); } })).toBeNull();
+  });
+});
+
+describe("the report is older than the debate (the report button's third state)", () => {
+  const changed = (count: number, since: number | null) => ({ count, since_report_version: since });
+  it("a public debate's page says so; a private one counts the paths changed since the newest written report", () => {
+    expect(reportOlderOnMap({ stage: { kind: "NONE" }, changedSince: null, publicReportOlder: true })).toBe(true);
+    expect(reportOlderOnMap({ stage: { kind: "NONE" }, changedSince: changed(2, 1), publicReportOlder: false })).toBe(true);
+    expect(reportOlderOnMap({ stage: { kind: "DONE", version: 1 }, changedSince: changed(2, 1), publicReportOlder: false })).toBe(true);
+  });
+
+  it("nothing changed since it, or no report counted yet: not older", () => {
+    expect(reportOlderOnMap({ stage: { kind: "NONE" }, changedSince: changed(0, 1), publicReportOlder: false })).toBe(false);
+    expect(reportOlderOnMap({ stage: { kind: "NONE" }, changedSince: changed(3, null), publicReportOlder: false })).toBe(false);
+    expect(reportOlderOnMap({ stage: { kind: "NONE" }, changedSince: undefined, publicReportOlder: false })).toBe(false);
+  });
+
+  it("a newer version that waits, is written, or was written since the count takes the changes in", () => {
+    expect(reportOlderOnMap({ stage: { kind: "WRITING", version: 2 }, changedSince: changed(2, 1), publicReportOlder: true })).toBe(false);
+    expect(reportOlderOnMap({ stage: { kind: "WAITING_DIGS", version: 2, waitingForDigs: 1 }, changedSince: changed(2, 1), publicReportOlder: true })).toBe(false);
+    expect(reportOlderOnMap({ stage: { kind: "DONE", version: 2 }, changedSince: changed(2, 1), publicReportOlder: false })).toBe(false);
+    expect(reportCoversChanges({ kind: "FAILED", version: 2 }, 1)).toBe(false);
   });
 });
