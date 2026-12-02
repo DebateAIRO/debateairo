@@ -38,6 +38,9 @@
 // backstop asked a draining release to retire), "release-forced-<code>" (its runner was still running 25 minutes
 // later and was stopped) and "release-stranded-<code>" (its runner had stopped without retiring). <code> is the
 // release label with each dash written as an underscore. Each names the release and one command; no amounts.
+// Runner notices, sent by root's runner-after-restart.mjs once per unplanned boot: "runner-started-<HHMM>_<label>" (the
+// current release's runner was started by itself) and "runner-refused-<check>_<label>" (it was not, or its start was
+// not clean, naming the first check that failed and the one command). They carry that check's own journal lines.
 import { constants } from 'node:fs';
 import { link, lstat, open, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -127,10 +130,12 @@ const NOTICES = Object.freeze({
 /** `<kind>-<code>` -> { kind, code, unit } for the notice kinds; anything else null (an unbilled or booked kind needs a valid count and day). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
-    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text)) : null;
+    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text)) : null;
   if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked')) && unbilledCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
   if (match && match[1].startsWith('release-') && !RELEASE_LABEL.test(releaseOf(match[2]))) return null;
+  // A runner notice's code: a known check (or the boot's time), then an optional release label.
+  if (match && match[1].startsWith('runner-') && runnerNoticeCode(match[1], match[2]) === null) return null;
   return match ? { kind: match[1], code: match[2], unit: `debateai-preview-notice@${text}.service` } : null;
 }
 
@@ -274,6 +279,111 @@ const RELEASE_NOTICES = Object.freeze({
     return {
       subject: `Preview: release ${label}'s runner stopped before it retired`,
       ...restartRunner(label, `Release ${label} was asked to retire, but 25 minutes later its runner was no longer running and had not reported that it retired (for example after a crash or a server restart). After a server restart the current release's runner is stopped too (no runner starts at boot): start it the same way, debateai-preview-runner@ followed by its label (the release guide, "After a reboot or a runner crash during a drain").`)
+    };
+  }
+});
+
+// The runner's start after an unplanned restart (runner-after-restart.mjs, which sends these itself through runAlert):
+// "runner-started-<HHMM>_<label>" (it started the current release's runner; HHMM is the boot's time in UTC) and
+// "runner-refused-<check>_<label>" (it did not, or the start was not clean). <label> is the release label with each dash
+// written as an underscore; it is left out (with its underscore) when the code would be longer than 64 characters.
+// <check> is one of RUNNER_AFTER_RESTART_CHECKS; each check name is one word, so the first underscore ends it.
+const RUNNER_NOTICE = /^(runner-started|runner-refused)-([a-z0-9_]{1,64})$/;
+const RUNNER_AFTER_RESTART_UNIT = 'debateai-preview-runner-after-restart.service';
+/**
+ * Why the runner was not started (or its start was not clean), one entry per check of runner-after-restart.mjs, in
+ * the order it runs them. `reason` follows "because"; `site` says whether the site still answers (null: unknown);
+ * `started` marks the checks made after the runner was started.
+ */
+export const RUNNER_AFTER_RESTART_CHECKS = Object.freeze({
+  maintenance: { short: 'the maintenance flag is set', reason: 'the maintenance flag is set', site: null },
+  postgres: { short: 'the database was not ready', reason: 'PostgreSQL did not accept connections within 3 minutes', site: false },
+  boottarget: { short: 'the boot target names no release', reason: 'the boot target\'s drop-in (debateai-preview.target.d/60-current-release.conf) does not name exactly one release\'s API and website', site: null },
+  frontpair: { short: 'the API or the website did not come up', reason: 'the current release\'s API or website was not running within 20 minutes', site: false },
+  releasetable: { short: 'the release table', reason: 'the release table (release-check.mjs status) could not be read, or does not name exactly one CURRENT release, the one the boot started', site: true },
+  staged: { short: 'an upload is under way', reason: 'a release is STAGED: an upload was under way when the server restarted', site: true },
+  draining: { short: 'a release is draining', reason: 'a release is DRAINING (or release-check.mjs status names a stopped draining runner): a drain needs the release guide\'s SB14b and a person', site: true },
+  database: { short: 'the database steps', reason: 'the database\'s list of steps could not be shown to be the one the current release expects (its API did not log a passed database check in this boot, or the list changed since)', site: true },
+  runnerstate: { short: 'the runner\'s state', reason: 'the runner was not cleanly stopped and untouched when this check ran (it was failed or starting, its last run ended with a failure, or it already ran in this boot and was stopped, by a person: theirs)', site: true },
+  hatchet: { short: 'Hatchet', reason: 'Hatchet is not as it must be: its unit or its container does not run, or the container\'s address is not in the gateway\'s allow list (no guide step repairs that)', site: true },
+  witness: { short: 'the gateway witness did not say PASS', reason: 'Hatchet\'s gateway did not run after the boot, and the gateway witness did not say PASS, so the gateway was not started', site: true },
+  gateway: { short: 'the gateway did not come up', reason: 'Hatchet\'s gateway does not run: it was stopped in this boot (by a person: left alone), or the gateway witness said PASS and the gateway was started, but it did not come up', site: true },
+  gates: { short: 'a spending gate', reason: 'a spending gate the boot starts (or one the runner needs) is not running, is halted, or has its window closed', site: true },
+  packages: { short: 'a package upgrade was running', reason: 'a package upgrade was running (the daily upgrade caught up at the boot)', site: true },
+  hostname: { short: 'the server\'s name', reason: 'the server\'s name is not the one the spending gates\' GO files name, or a GO file could not be read', site: true },
+  startline: { short: 'no start line', reason: 'it did not print PREVIEW_RUNNER_STARTED naming its release', site: true, started: true },
+  dispatched: { short: 'it re-sent debates', reason: 'it re-sent debates at its start (startupDispatched was not 0)', site: true, started: true },
+  refusal: { short: 'a refusal line', reason: 'its journal holds a refusal line (named in the lines below)', site: true, started: true },
+  notrunning: { short: 'it did not keep running', reason: 'it was not running, with no restart, 20 seconds after its start', site: true, started: true },
+  unexpected: { short: 'an unexpected error', reason: 'this check stopped on an unexpected error', site: null }
+});
+/**
+ * Sentences the runner's start adds to its email (runAlert's `notes`), each fixed: an old unfinished restart record taken
+ * as unplanned, and a gate with its own switch that the runner started without.
+ */
+export const RUNNER_NOTES = Object.freeze({
+  'old-record': 'RESTART_GO\'s newest record was never finished by RESTART_UP and is more than an hour older than this boot, so this restart was taken as unplanned (its line is below).',
+  'gate-off-bedrock': 'The Amazon gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the Amazon gate guide\'s "Switch it on", step 4).',
+  'gate-off-nanogpt': 'The NanoGPT gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the NanoGPT gate guide\'s "Switch it on", step 4).'
+});
+const withNotes = (lead, notes) => [lead, ...notes.map(note => RUNNER_NOTES[note])].join(' ');
+
+/** A runner notice's code -> { check | at, label }, or null. */
+function runnerNoticeCode(kind, code) {
+  const at = code.indexOf('_');
+  const head = at < 0 ? code : code.slice(0, at), rest = at < 0 ? null : code.slice(at + 1);
+  const label = rest === null ? null : releaseOf(rest);
+  if (label !== null && !RELEASE_LABEL.test(label)) return null;
+  if (kind === 'runner-started') return /^([01][0-9]|2[0-3])[0-5][0-9]$/.test(head) ? { at: `${head.slice(0, 2)}:${head.slice(2)}`, label } : null;
+  return Object.hasOwn(RUNNER_AFTER_RESTART_CHECKS, head) ? { check: head, label } : null;
+}
+const runnerName = label => (label === null ? 'the current release' : `release ${label}`);
+const runnerUnitText = label => runnerUnitOf(label ?? '<the CURRENT release\'s label in release-check.mjs status>');
+const RUNNER_NOTICES = Object.freeze({
+  'runner-started': (code, notes = []) => {
+    const { at, label } = runnerNoticeCode('runner-started', code);
+    return {
+      subject: `Preview: the runner was started by itself after a restart at ${at} UTC`,
+      lead: withNotes(`The server restarted at ${at} UTC without the planned restart steps (no RESTART_GO before it). Every check a person would run after such a restart passed, and the runner of ${runnerName(label)} was started by itself, once: it said it started on its release, re-sent nothing at its start, and still ran 20 seconds later. Debates run again. Nothing needs doing; the lines below are this check's own.`, notes),
+      commandIntro: 'To look at it (read-only, as root on the server):',
+      command: `systemctl status ${runnerUnitText(label)}`,
+      lookAt: RUNNER_AFTER_RESTART_UNIT, journal: RUNNER_AFTER_RESTART_UNIT
+    };
+  },
+  'runner-refused': (code, notes = []) => {
+    const { check, label } = runnerNoticeCode('runner-refused', code);
+    const why = RUNNER_AFTER_RESTART_CHECKS[check];
+    const start = `systemctl start ${runnerUnitText(label)}`;
+    const lookAt = { lookAt: RUNNER_AFTER_RESTART_UNIT, journal: RUNNER_AFTER_RESTART_UNIT };
+    if (check === 'maintenance') return {
+      subject: 'Preview: the runner was not started after a restart (the maintenance flag is set)',
+      lead: withNotes('The server restarted while MT1\'s maintenance flag was set: the maintenance flag is set, so the runner was not started; the planned restart\'s own step (RESTART_UP) starts the runner. The flag also stays after a RESTART_UP that ended with BAD lines, and through an upload: if neither a planned restart nor an upload was under way, ask before anything else.', notes),
+      commandIntro: 'To see the flag (read-only, as root on the server):', command: 'stat /etc/debateai-v3-preview/lifecycle/maintenance-pending', ...lookAt
+    };
+    if (check === 'draining') return {
+      subject: `Preview: the runner was NOT started after a restart (${why.short})`,
+      lead: withNotes(`The server restarted without the planned restart steps, and the runner of ${runnerName(label)} was NOT started by itself, because ${why.reason}. The site answers, but every new debate and dig waits. Nothing was started: the draining release's runner and then this one are started by the guide step below, never by this check and never by a start command alone.`, notes),
+      commandIntro: 'The guide step (as root on the server):', command: 'the release guide (deploy/preview-release/v1/README.md), SB14b, "After a reboot or a runner crash during a drain"', ...lookAt
+    };
+    if (check === 'staged') return {
+      subject: `Preview: the runner was NOT started after a restart (${why.short})`,
+      lead: withNotes(`The server restarted without the planned restart steps, and the runner of ${runnerName(label)} was NOT started by itself, because ${why.reason}. The site answers, but every new debate and dig waits. Nothing was started: ask before anything else, with the upload's log.`, notes),
+      commandIntro: 'What to do:', command: 'ask, with the upload\'s log; nothing was started', ...lookAt
+    };
+    if (why.started) return {
+      subject: `Preview: the runner was started after a restart, but its start was not clean (${why.short})`,
+      lead: withNotes(`The server restarted without the planned restart steps. Every check before the start passed, and the runner of ${runnerName(label)} was started by itself, once, but ${why.reason}. Read its journal before anything else (the command below): it may have stopped, or it may still run. This check does not start it again. A runner that stopped is started again by hand only once the cause is settled, with: ${start}`, notes),
+      commandIntro: 'To read its journal (as root on the server):',
+      command: `journalctl -u ${runnerUnitText(label)} -b -n 100 --no-pager`,
+      lookAt: RUNNER_AFTER_RESTART_UNIT, journal: RUNNER_AFTER_RESTART_UNIT
+    };
+    const site = why.site === true ? ' The site answers, but every new debate and dig waits.' : why.site === false ? ' The site may not answer either.' : '';
+    const intro = 'The one command, once that is settled (as root on the server):';
+    return {
+      subject: `Preview: the runner was NOT started after a restart (${why.short})`,
+      lead: withNotes(`The server restarted without the planned restart steps, and the runner of ${runnerName(label)} was NOT started by itself, because ${why.reason}.${site} No debate will run until the runner is started by hand: settle what is named here first (the lifecycle guide, "The runner after an unplanned restart", says what to check), then run the one command below. This check does not try again.`, notes),
+      commandIntro: intro, command: start,
+      lookAt: RUNNER_AFTER_RESTART_UNIT, journal: RUNNER_AFTER_RESTART_UNIT
     };
   }
 });
@@ -525,14 +635,16 @@ export function parseAlertArgs(argv) {
   return null;
 }
 
-export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false, notice = null }) {
+export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false, notice = null, notes = [] }) {
   const log = deps.log ?? (event => logLine(process.stdout, event));
   const now = deps.now ?? Date.now;
   const done = event => { log(event); return event; };
   try {
     if (typeof unit !== 'string' || !UNIT.test(unit)) refuse('UNIT_REFUSED');
     if (notice !== null && (parseNotice(`${notice.kind}-${notice.code}`)?.unit !== unit)) refuse('NOTICE_REFUSED');
-    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind])(notice.code) }
+    // Notes are fixed sentences, and only a runner notice carries them.
+    if (!Array.isArray(notes) || notes.some(note => !Object.hasOwn(RUNNER_NOTES, note)) || (notes.length > 0 && !notice?.kind?.startsWith('runner-'))) refuse('NOTICE_REFUSED');
+    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind])(notice.code, notes) }
       : test ? { kind: 'test', send: true, restarts: null }
       : classifyFailure(await Promise.resolve().then(() => (deps.readUnitState ?? (name => readUnitState(name, { layout })))(unit)).catch(() => null));
     if (!failure.send) return done({ event: 'PREVIEW_LIFECYCLE_ALERT_SKIPPED', unit, state: failure.kind, restarts: failure.restarts });

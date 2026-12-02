@@ -8,6 +8,8 @@
 #     default 100: a warning only, nothing is halted; check the vendor's billing page)
 # and the same kinds for the Anthropic gate (anthropic-halted, anthropic-addresses, anthropic-unbilled)
 # and the parked Google gate (google-halted, google-addresses; no unbilled notice).
+# The runner's start after an unplanned restart (runner-started-…, runner-refused-…) uses the same notices, but
+# runner-after-restart.mjs sends them itself through alert.mjs, so it knows whether the email went out.
 # alert.mjs accepts only those kinds; the email names the one command that fixes it (for an
 # unbilled notice: the gate's read-only status command).
 # A mail failure is logged and never fails this unit.

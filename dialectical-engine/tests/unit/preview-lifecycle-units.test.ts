@@ -27,6 +27,8 @@ const CLEAN_ENV = '/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin';
 const SUPPORTING = ['debateai-preview-postgresql.service', 'debateai-preview-hatchet.service', 'debateai-preview-hatchet-gateway.service', 'debateai-preview-capture.service', 'debateai-preview-provider-budget.service', 'debateai-preview-turnstile.service'];
 const RETIRE = `${OPERATOR}/dialectical-engine/deploy/preview-lifecycle/v1/release-retire.mjs`;
 const runnerTemplate = () => readFileSync(resolve(folder, '../../preview-auth-dev/v1/debateai-preview-runner@.service'), 'utf8');
+const AFTER_RESTART_UNIT = 'debateai-preview-runner-after-restart.service';
+const AFTER_RESTART_DROPIN = 'debateai-preview.target.d/70-runner-after-restart.conf';
 
 describe('preview lifecycle systemd templates', () => {
   // systemd >= 254 runs OnFailure= on EVERY failed attempt unless RestartMode=direct: without it a
@@ -202,7 +204,7 @@ describe('preview lifecycle systemd templates', () => {
   });
 
   it('every root node command of the lifecycle units goes through env -i with PATH only', () => {
-    for (const name of ['debateai-preview-alert@.service', 'debateai-preview-notice@.service', 'debateai-preview-backup.service', 'debateai-preview-team-unlock.service', 'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service']) {
+    for (const name of ['debateai-preview-alert@.service', 'debateai-preview-notice@.service', 'debateai-preview-backup.service', 'debateai-preview-team-unlock.service', 'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', AFTER_RESTART_UNIT]) {
       const value = parse(unit(name));
       const commands = Object.entries(value).filter(([key]) => /^\[Service\]Exec(Start|StartPre|StartPost|Stop|StopPost|Reload|Condition)$/.test(key)).flatMap(([, lines]) => lines);
       expect(commands.length).toBeGreaterThan(0);
@@ -213,7 +215,7 @@ describe('preview lifecycle systemd templates', () => {
   it.each([
     ['debateai-preview-team-unlock.service', 'ExecStart'], ['debateai-preview-team-unlock.service', 'ExecStopPost'],
     ['debateai-preview-alert@.service', 'ExecStart'], ['debateai-preview-notice@.service', 'ExecStart'], ['debateai-preview-backup.service', 'ExecStart'],
-    ['debateai-preview-runner-retire@.service', 'ExecStart'], ['debateai-preview-runner-retire-check@.service', 'ExecStart']
+    ['debateai-preview-runner-retire@.service', 'ExecStart'], ['debateai-preview-runner-retire-check@.service', 'ExecStart'], [AFTER_RESTART_UNIT, 'ExecStart']
   ])('%s %s, run as written, hands node no inherited NODE_OPTIONS or NODE_PATH', (name, key) => {
     const line = parse(unit(name))[`[Service]${key}`]![0]!;
     const probe = join(mkdtempSync(join(tmpdir(), 'lifecycle-unit-env-')), 'probe.mjs');
@@ -234,7 +236,8 @@ describe('preview lifecycle systemd templates', () => {
     ['unlock-team-tools.mjs', ['reset'], 1, 'stderr', { event: 'PREVIEW_TEAM_TOOLS_RESET_FAILED', roleReset: false }],
     ['alert.mjs', ['--unit', 'debateai-preview-api.service'], 0, 'stdout', { event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', reason: 'ACTOR_REFUSED' }],
     ['alert.mjs', ['--install-owner-list'], 1, 'stdout', { event: 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED', reason: 'ACTOR_REFUSED' }],
-    ['backup.mjs', [], 1, 'stderr', { event: 'PREVIEW_BACKUP_FAILED', reason: 'ACTOR_REFUSED' }]
+    ['backup.mjs', [], 1, 'stderr', { event: 'PREVIEW_BACKUP_FAILED', reason: 'ACTOR_REFUSED' }],
+    ['runner-after-restart.mjs', [], 1, 'stdout', { event: 'PREVIEW_RUNNER_AFTER_RESTART_REFUSED', check: 'unexpected', reason: 'ACTOR_REFUSED' }]
   ] as const)('%s loads and refuses cleanly with no environment but PATH', (script, args, status, stream, event) => {
     const result = spawnSync('/usr/bin/env', ['-i', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', process.execPath, join(folder, script), ...args], { encoding: 'utf8' });
     expect(result.status).toBe(status);
@@ -322,9 +325,38 @@ describe('preview lifecycle systemd templates', () => {
 
   it('every script a template names exists in this folder', () => {
     const all = ['debateai-preview-alert@.service', 'debateai-preview-notice@.service', 'debateai-preview-backup.service', 'debateai-preview-team-unlock.service', FALLBACK,
-      'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', 'debateai-preview-api@.service.d/50-lifecycle.conf'].map(unit).join('\n') + runnerTemplate();
+      'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', 'debateai-preview-api@.service.d/50-lifecycle.conf', AFTER_RESTART_UNIT].map(unit).join('\n') + runnerTemplate();
     const scripts = [...all.matchAll(/deploy\/preview-lifecycle\/v1\/([a-z-]+\.mjs)/g)].map(match => match[1]!);
-    expect(scripts.length).toBeGreaterThanOrEqual(8);
+    expect(scripts.length).toBeGreaterThanOrEqual(9);
     for (const script of scripts) expect(existsSync(join(folder, script))).toBe(true);
+  });
+});
+
+// The one start of the current release's runner after an unplanned restart (runner-after-restart.mjs): a oneshot the
+// boot target wants through its own drop-in, ordered after the target, so it runs once the target's start jobs are done.
+describe('the runner after an unplanned restart', () => {
+  it('is a oneshot, root through env -i, ordered after the boot target, emailing only when its own email failed', async () => {
+    const value = parse(unit(AFTER_RESTART_UNIT));
+    expect(value['[Service]Type']).toEqual(['oneshot']);
+    expect(value['[Service]ExecStart']).toEqual([`${CLEAN_ENV} ${NODE} ${OPERATOR}/dialectical-engine/deploy/preview-lifecycle/v1/runner-after-restart.mjs`]);
+    expect(value['[Unit]After']).toEqual(['debateai-preview.target']);
+    expect(value['[Unit]OnFailure']).toEqual(['debateai-preview-alert@%n.service']);
+    expect(value['[Service]UMask']).toEqual(['0077']);
+    expect(value['[Service]NoNewPrivileges']).toEqual(['true']);
+    // It reads RESTART_GO's record under /root, so /root is read-only, not hidden.
+    expect(value['[Service]ProtectHome']).toEqual(['read-only']);
+    // Nothing starts it but the target's drop-in; it pulls nothing in itself and restarts never.
+    expect(Object.keys(value).filter(key => /^\[Install\]|Wants|Requires|BindsTo|Restart|RemainAfterExit|DefaultDependencies/.test(key))).toEqual([]);
+    // Every wait of the script, plus the runner's start (systemctl waits up to 330 s) and room for the calls between them.
+    const { LIMITS } = await import('../../deploy/' + 'preview-lifecycle/v1/runner-after-restart.mjs');
+    const waits = Object.entries(LIMITS).filter(([key]) => !['pollMs', 'recordFreshMs'].includes(key)).reduce((sum, [, ms]) => sum + (ms as number), 0);
+    expect(Number(value['[Service]TimeoutStartSec']![0]) * 1000).toBeGreaterThanOrEqual(waits + 330_000 + 600_000);
+  });
+
+  it('the boot target wants it through its own drop-in, and wants nothing else there', () => {
+    const value = parse(unit(AFTER_RESTART_DROPIN));
+    expect(value).toEqual({ '[Unit]Wants': [AFTER_RESTART_UNIT] });
+    // The target file itself still names no runner: the runner instance stays out of the boot.
+    expect(JSON.stringify(parse(unit('debateai-preview.target')))).not.toContain('runner');
   });
 });
