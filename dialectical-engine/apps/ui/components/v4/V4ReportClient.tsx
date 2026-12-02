@@ -871,8 +871,7 @@ type TocItem = Readonly<{ id: string; label: string }>;
 
 /**
  * The page: the side column (the way back, where the reader is, the versions, Share and Print) and the document. Marked
- * `data-no-quota` (the design shows no quota ring on the report) and `data-rl-page` (a redesigned V4 page: the V4 wrapper's
- * old colours step back, app/design/screens/20-lists-report.css).
+ * `data-rl-page` (a redesigned V4 page: the V4 wrapper's old colours step back, app/design/screens/20-lists-report.css).
  */
 function ReportFrame({ catalog, back, share, contents = null, versions = null, children }: Readonly<{
   catalog: MessageCatalog;
@@ -883,7 +882,7 @@ function ReportFrame({ catalog, back, share, contents = null, versions = null, c
   children: ReactNode;
 }>) {
   return (
-    <div className="main wide" data-no-quota="" data-rl-page="">
+    <div className="main wide" data-rl-page="">
       <div className="side rp-wrap">
         <aside className="rp-aside" aria-label={t(catalog, "v4.report.asideLabel")}>
           {back}

@@ -258,8 +258,7 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
   );
   return (
     // UI-4: the site layout already holds the page's one <main>. Keyboard audit 2026-11-12 (CHR1-4): the skip link comes here.
-    // journey-f19: the quota share shows only on the ask, choosing and map pages; My questions is none of them (data-no-quota).
-    <div ref={main} className="main mq-page" id="page-content" tabIndex={-1} data-no-quota="" data-rl-page="">
+    <div ref={main} className="main mq-page" id="page-content" tabIndex={-1} data-rl-page="">
       <div className="pageHead"><h1 className="h-page">{t(catalog, "v4.maps.title")}</h1></div>
       {/* 20-lists-report.js MyQuestions: the list keeps its column beside the tray's, also with no question waiting there; only
           a page with nothing at all (MyQuestionsEmpty) is one column. */}

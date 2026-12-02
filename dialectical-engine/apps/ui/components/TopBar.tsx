@@ -6,8 +6,10 @@
  * Help), how much of the quota is used, the one button that asks a question, and the account. Signed out it offers
  * Pricing, Help, the language, the theme and Log in.
  *
- * A page that draws its own chrome (the landing page, the sign-in shell, a bare page) marks itself `data-own-chrome`
- * and the bar steps back (app/design/shell.css). A page whose design shows no quota ring marks itself `data-no-quota`.
+ * Signed in, the quota ring shows on every page. A page that draws its own chrome (the landing page, the sign-in shell, a
+ * bare page) marks itself `data-own-chrome` and the bar steps back (app/design/shell.css). Only the gates a signed-in person
+ * must pass before the account can be used (the age check, the legal acceptance) mark themselves `data-no-quota`: until
+ * they are passed nothing of the account's use is shown (the gates' design, 25-gates).
  */
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -120,13 +122,13 @@ function useIdentity(signedIn: boolean): { initial: string | null; name: string 
   return identity;
 }
 
-/** What marks a page whose design shows no quota ring, or a page that draws its own chrome (the bar steps back there). */
+/** What marks a gate before the account can be used (no quota ring there), or a page that draws its own chrome (the bar steps back there). */
 const NO_QUOTA = "[data-no-quota], [data-own-chrome]";
 const pageShowsNoQuota = (): boolean => typeof document !== "undefined" && document.querySelector(NO_QUOTA) !== null;
 
 /**
- * journey-f19 (review F8): a page that shows no quota ring (it marks itself `data-no-quota`: the report, My questions, a
- * public page) reads no usage at all, and a page that draws its own chrome neither. The page's markup is in the document
+ * A gate that shows no quota ring (it marks itself `data-no-quota`: the age check, the legal acceptance) reads no usage at
+ * all, and a page that draws its own chrome neither; every other page shows the ring while signed in. The page's markup is in the document
  * when the bar first renders in a browser (hydration, or a client render after the page's), so the first read is already
  * the right one; a later page (a client navigation) is watched for. The ring's held place is drawn the same either way,
  * so the server's markup and the first client render agree.

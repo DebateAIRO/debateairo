@@ -5,7 +5,7 @@
  */
 export default function LoadingPublicDebate() {
   return (
-    <div className="main wide" aria-busy="true" data-public-loading data-no-quota="">
+    <div className="main wide" aria-busy="true" data-public-loading>
       <div className="pd-wrap" aria-hidden="true">
         <div className="stack g12 pd-skHead">
           <span className="sk pd-sk" style={{ height: 36, width: "54%" }} />

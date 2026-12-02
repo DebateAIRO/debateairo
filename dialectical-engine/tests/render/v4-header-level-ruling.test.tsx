@@ -148,10 +148,10 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     expect(server.levelReads).toBe(0);
     expect(server.levelSaves).toBe(0);
     // The redesign (build/app/screens/20-lists-report.js, MyQuestions): the page draws no header of its own; the app's one
-    // top bar (components/TopBar.tsx, with its own tests) is above it, "My questions" marked there. The design shows no quota
-    // ring on this page (noQuota), so the page says so to the top bar.
+    // top bar (components/TopBar.tsx, with its own tests) is above it, "My questions" marked there, with the quota ring, as on
+    // every page while signed in: the page does not ask the bar to hide it.
     expect(page.querySelector("header")).toBeNull();
-    expect(page.querySelector("[data-no-quota]")).not.toBeNull();
+    expect(page.querySelector("[data-no-quota]")).toBeNull();
     expect(page.textContent).not.toMatch(LEVEL_WORDS);
     // The page's own links: each map, then its digs (the design has no "new question" button beside the title: the top bar's
     // "Ask a question" is the way to one).

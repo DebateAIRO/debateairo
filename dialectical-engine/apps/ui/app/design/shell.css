@@ -8,7 +8,7 @@
 .appShell:has([data-own-chrome]) > .newPasskeyNotice{display:none}
 /* a page with the full footer (legal pages, plans) has no one-line footer under it */
 .appShell:has(.foot) > .footl{display:none}
-/* a page whose design shows no quota ring */
+/* a gate before the account can be used (the age check, the legal acceptance) shows no quota ring */
 .appShell:has([data-no-quota]) .topQuota{display:none}
 
 /* "Ask a question" on a wide screen, "Ask" on a phone (kit.top) */

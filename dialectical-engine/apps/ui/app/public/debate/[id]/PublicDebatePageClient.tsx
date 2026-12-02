@@ -87,8 +87,8 @@ export function PublicDebatePageClient({
   }, []);
   return (
     <V4PublicSessionProvider>
-      {/* journey-f19 (review F8): a public page shows no quota and reads none (the bar steps its ring back). The layout already holds the one <main>. */}
-      <div className="main wide" data-public-page data-no-quota="" id="page-content" tabIndex={-1}>
+      {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
+      <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
           <div className="stack g16">
             <header className="pd-head">

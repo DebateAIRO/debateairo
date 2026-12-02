@@ -34,7 +34,7 @@ vi.mock("@/lib/serverApi", async (importOriginal) => ({
     return { readPublicDebate: mocks.readPublicDebate };
   }
 }));
-// journey-f19 (review F8): a signed-in visitor has a quota to show, but a public page's note never shows it nor reads it.
+// A signed-in visitor's quota is the top bar's (the layout's) to show; a public page's note itself never reads it.
 vi.mock("@/lib/billing/usage", () => ({ readBillingUsage: mocks.readBillingUsage }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -94,8 +94,10 @@ describe("a debate that cannot be shown", () => {
     const page = await mount(element);
     const note = page.querySelector("[data-public-note=could-not-load]")!;
     expect(note.querySelector("[role=status]")!.textContent).toBe("We couldn't load this debate just now.");
-    // The redesign: the site's one top bar is the layout's; the note marks its page so the bar shows no quota ring.
-    expect(page.querySelector(".main.narrow[data-no-quota]")?.contains(note)).toBe(true);
+    // The redesign: the site's one top bar is the layout's (it shows the quota ring to a signed-in reader, as on every page); the note
+    // itself reads no usage.
+    expect(page.querySelector(".main.narrow")?.contains(note)).toBe(true);
+    expect(page.querySelector("[data-no-quota]")).toBeNull();
     expect(mocks.readBillingUsage).not.toHaveBeenCalled();
     const retry = [...note.querySelectorAll("button")].find((button) => button.textContent === V4["v4.common.retry"])!;
     await act(async () => { retry.click(); });
@@ -113,7 +115,7 @@ describe("a debate that cannot be shown", () => {
     const note = page.querySelector(`[data-public-note=${kind}]`)!;
     expect(note.querySelector("[role=status]")!.textContent).toBe(line);
     // The redesign: the note is the statement card in the page's column under the site's bar (the layout's), its ways on its buttons.
-    expect(page.querySelector(".main.narrow[data-no-quota]")?.contains(note)).toBe(true);
+    expect(page.querySelector(".main.narrow")?.contains(note)).toBe(true);
     const ways = [...note.querySelectorAll(".saysA a")].map((link) => [link.textContent, link.getAttribute("href")]);
     expect(ways).toEqual([["See other public debates", "/?tab=public"], ["Ask your own question", "/v4"]]);
     expect(page.querySelector('meta[name="robots"]')!.getAttribute("content")).toBe("noindex");
