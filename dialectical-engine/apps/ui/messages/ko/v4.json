@@ -584,8 +584,6 @@
   "v4.view.asYours": "AI들은 내 견해를 어디까지나 개인의 의견으로 따져 보았습니다. 확인된 결과로 받아들이지는 않았습니다.",
   "v4.view.why": "이유: {reason}",
   "v4.view.heading": "내 견해",
-  "v4.rewrite.reportOlder": "보고서가 맵보다 오래되었습니다.",
-  "v4.rewrite.publicReportOlder": "공개 보고서가 토론보다 오래되었습니다. 이후 파고들기로 토론이 바뀌기 전에 작성되었습니다.",
   "v4.rewrite.updateReport": "내 보고서 업데이트",
   "v4.rewrite.changedSinceYourReport": "보고서 이후에 바뀐 경로가 있습니다:",
   "v4.rewrite.waitsForDig": "진행 중인 파고들기가 끝날 때까지 기다립니다.",

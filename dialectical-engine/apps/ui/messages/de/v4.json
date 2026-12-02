@@ -592,8 +592,6 @@
   "v4.view.asYours": "Die KI-Modelle haben Ihren Standpunkt als Ihre Meinung gewertet. Sie haben ihn nicht als Ergebnis übernommen.",
   "v4.view.why": "Warum: {reason}",
   "v4.view.heading": "Ihr Standpunkt",
-  "v4.rewrite.reportOlder": "Ihr Bericht ist älter als die Karte.",
-  "v4.rewrite.publicReportOlder": "Der öffentliche Bericht ist älter als die Debatte: Er wurde geschrieben, bevor spätere Vertiefungen sie verändert haben.",
   "v4.rewrite.updateReport": "Meinen Bericht aktualisieren",
   "v4.rewrite.changedSinceYourReport": "Einige Pfade haben sich seit Ihrem Bericht geändert:",
   "v4.rewrite.waitsForDig": "Er wartet auf Ihre laufende Vertiefung.",

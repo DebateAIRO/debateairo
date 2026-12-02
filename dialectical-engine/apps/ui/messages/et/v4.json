@@ -592,8 +592,6 @@
   "v4.view.asYours": "Tehisintellektid kaalusid teie seisukohta kui teie isiklikku arvamust. Nad ei pidanud seda leiuks.",
   "v4.view.why": "Miks: {reason}",
   "v4.view.heading": "Teie seisukoht",
-  "v4.rewrite.reportOlder": "Teie aruanne on kaardist vanem.",
-  "v4.rewrite.publicReportOlder": "Avalik aruanne on väitlusest vanem: see kirjutati enne, kui hilisemad süvauuringud väitlust muutsid.",
   "v4.rewrite.updateReport": "Uuendage minu aruannet",
   "v4.rewrite.changedSinceYourReport": "Pärast teie aruannet muutusid mõned suunad:",
   "v4.rewrite.waitsForDig": "See ootab ära teie pooleli oleva süvauuringu.",

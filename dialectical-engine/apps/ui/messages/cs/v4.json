@@ -608,8 +608,6 @@
   "v4.view.asYours": "Modely AI posuzovaly váš názor jako váš vlastní. Nepovažovaly ho za zjištění.",
   "v4.view.why": "Proč: {reason}",
   "v4.view.heading": "Váš názor",
-  "v4.rewrite.reportOlder": "Vaše zpráva je starší než mapa.",
-  "v4.rewrite.publicReportOlder": "Veřejná zpráva je starší než debata: byla napsána dříve, než debatu změnila pozdější hlubší zkoumání.",
   "v4.rewrite.updateReport": "Aktualizovat mou zprávu",
   "v4.rewrite.changedSinceYourReport": "Od vaší zprávy se změnily některé cesty:",
   "v4.rewrite.waitsForDig": "Počká na vaše probíhající hlubší zkoumání.",

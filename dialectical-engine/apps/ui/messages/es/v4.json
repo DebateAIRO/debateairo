@@ -600,8 +600,6 @@
   "v4.view.asYours": "Las IA consideraron su punto de vista como suyo. No lo tomaron como un hallazgo.",
   "v4.view.why": "Por qué: {reason}",
   "v4.view.heading": "Su punto de vista",
-  "v4.rewrite.reportOlder": "Su informe es más antiguo que el mapa.",
-  "v4.rewrite.publicReportOlder": "El informe público es más antiguo que el debate: se escribió antes de que indagaciones posteriores cambiaran el debate.",
   "v4.rewrite.updateReport": "Actualizar mi informe",
   "v4.rewrite.changedSinceYourReport": "Algunos caminos cambiaron desde su informe:",
   "v4.rewrite.waitsForDig": "Esperará a su indagación en curso.",

@@ -173,7 +173,7 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
     await mountMap(1600, runId);
     // Version 2 is being written: it takes these changes in.
     expect(box()).toBeNull();
-    expect(page().textContent).not.toContain(CATALOG["v4.rewrite.reportOlder"]);
+    expect(page().textContent).not.toContain(CATALOG["v4.rewrite.changedSinceYourReport"]);
 
     // n-smr's rewrite finishes while version 2 is written: the server still counts it against version 1.
     harness.fresh = answerWith(runId, { paths: [...OTHERS, smrDone], changed_since: { count: 3, since_report_version: 1 } });
@@ -193,8 +193,10 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
 
     // The fresh read counts the map's change against version 2: the box is back.
     await land(answerWith(runId, { paths: [...OTHERS, smrDone], changed_since: { count: 1, since_report_version: 2 } }));
-    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
-    expect(box()!.querySelector("a")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(box()!.querySelector(".m4ChangedSinceLead")!.textContent).toBe(CATALOG["v4.rewrite.changedSinceYourReport"]);
+    // The way to a newer report is the report button's (one button): the box carries no link, and the older state shows under the question.
+    expect(box()!.querySelector("a")).toBeNull();
+    expect(page().querySelector("[data-report-older] a[data-report-read]")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
     // Item 21 (the start step's hand-over, 9 Nov): the box names that path, though its rewrite (10:02) is older than version 2 (10:08):
     // the names come from the same read as the server's count, which is cut at the newest rewrite the version read.
     expect([...box()!.querySelectorAll(".m4ChangedSinceList li")].map((item) => item.textContent)).toEqual(["Wait for a cheaper tram"]);
@@ -217,7 +219,7 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
     await settle();
     // Version 2 is being written: it takes these changes in.
     expect(box()).toBeNull();
-    expect(page().textContent).not.toContain(CATALOG["v4.rewrite.reportOlder"]);
+    expect(page().textContent).not.toContain(CATALOG["v4.rewrite.changedSinceYourReport"]);
   });
 
   it("after a report check that could not be read, the box shows as before", async () => {
@@ -226,7 +228,7 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
     harness.investigation = null;
     await mountMap(1600, runId);
     await settle();
-    expect(box()!.querySelector(".m4ChangedSinceText")!.textContent).toBe(CATALOG["v4.rewrite.reportOlder"]);
+    expect(box()!.querySelector(".m4ChangedSinceLead")!.textContent).toBe(CATALOG["v4.rewrite.changedSinceYourReport"]);
   });
 
   it("reads the answer again once when a version this visit saw being written is done, and not for one done when the page opened", async () => {

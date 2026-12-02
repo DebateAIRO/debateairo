@@ -592,8 +592,6 @@
   "v4.view.asYours": "De AI’s hebben uw standpunt als het uwe meegewogen. Ze hebben het niet als bevinding opgevat.",
   "v4.view.why": "Waarom: {reason}",
   "v4.view.heading": "Uw standpunt",
-  "v4.rewrite.reportOlder": "Uw rapport is ouder dan de kaart.",
-  "v4.rewrite.publicReportOlder": "Het openbare rapport is ouder dan het debat: het is geschreven voordat latere verdiepingen het debat veranderden.",
   "v4.rewrite.updateReport": "Mijn rapport bijwerken",
   "v4.rewrite.changedSinceYourReport": "Sommige paden zijn veranderd sinds uw rapport:",
   "v4.rewrite.waitsForDig": "Het wacht op uw verdieping die bezig is.",

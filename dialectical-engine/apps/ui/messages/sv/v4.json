@@ -592,8 +592,6 @@
   "v4.view.asYours": "AI-modellerna vägde din synpunkt som din egen. De behandlade den inte som ett fynd.",
   "v4.view.why": "Varför: {reason}",
   "v4.view.heading": "Din synpunkt",
-  "v4.rewrite.reportOlder": "Din rapport är äldre än kartan.",
-  "v4.rewrite.publicReportOlder": "Den offentliga rapporten är äldre än debatten: den skrevs innan senare fördjupningar ändrade debatten.",
   "v4.rewrite.updateReport": "Uppdatera min rapport",
   "v4.rewrite.changedSinceYourReport": "Några spår ändrades sedan din rapport:",
   "v4.rewrite.waitsForDig": "Den väntar på din pågående fördjupning.",

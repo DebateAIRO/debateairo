@@ -584,8 +584,6 @@
   "v4.view.asYours": "AI 是把您的观点作为您个人的看法来权衡的，并没有把它当作一项发现。",
   "v4.view.why": "原因：{reason}",
   "v4.view.heading": "您的观点",
-  "v4.rewrite.reportOlder": "您的报告是在地图更新之前写的。",
-  "v4.rewrite.publicReportOlder": "公开报告比辩论旧：它写于后来的深挖改变辩论之前。",
   "v4.rewrite.updateReport": "更新我的报告",
   "v4.rewrite.changedSinceYourReport": "自您撰写报告以来，有些路径发生了变化：",
   "v4.rewrite.waitsForDig": "报告会等您正在进行的深挖完成。",

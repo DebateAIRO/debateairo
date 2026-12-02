@@ -608,8 +608,6 @@
   "v4.view.asYours": "Modele AI potraktowały Twój pogląd jako Twoją opinię. Nie uznały go za ustalenie.",
   "v4.view.why": "Dlaczego: {reason}",
   "v4.view.heading": "Twój pogląd",
-  "v4.rewrite.reportOlder": "Twój raport jest starszy niż mapa.",
-  "v4.rewrite.publicReportOlder": "Publiczny raport jest starszy niż debata: powstał, zanim późniejsze pogłębienia zmieniły debatę.",
   "v4.rewrite.updateReport": "Zaktualizuj mój raport",
   "v4.rewrite.changedSinceYourReport": "Od Twojego raportu zmieniły się niektóre ścieżki:",
   "v4.rewrite.waitsForDig": "Będzie czekać na Twoje trwające pogłębienie.",

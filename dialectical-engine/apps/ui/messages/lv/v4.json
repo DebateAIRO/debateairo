@@ -600,8 +600,6 @@
   "v4.view.asYours": "MI modeļi izsvēra jūsu viedokli kā jūsējo. Tie to neuzskatīja par atradumu.",
   "v4.view.why": "Kāpēc: {reason}",
   "v4.view.heading": "Jūsu viedoklis",
-  "v4.rewrite.reportOlder": "Jūsu pārskats ir vecāks par karti.",
-  "v4.rewrite.publicReportOlder": "Publiskais pārskats ir vecāks par debatēm: tas tika uzrakstīts, pirms vēlākas iedziļināšanās mainīja debates.",
   "v4.rewrite.updateReport": "Atjaunināt manu pārskatu",
   "v4.rewrite.changedSinceYourReport": "Kopš jūsu pārskata mainījās daži ceļi:",
   "v4.rewrite.waitsForDig": "Tas sagaidīs jūsu iesākto iedziļināšanos.",

@@ -123,6 +123,11 @@ export type MapReport = Readonly<{
   /** The top bar's report button (with dig-f29's mark when `good`); nothing while the strip is open there. */
   headerItem: (good: boolean) => ReactNode;
   /**
+   * The report is older than the debate: "The report is older than this debate." with "Read the older report", drawn under the question
+   * (where it can wrap, on a phone too), while the top bar keeps only its button ("Write a newer one"). Null in every other state.
+   */
+  olderLine: ReactNode;
+  /**
    * The strip, once "Write my report" in the top bar opened it (null otherwise). The header draws it after its account
    * button (V4Header's `after`), so the keyboard meets it where it is seen.
    */
@@ -275,6 +280,18 @@ export function useMapReport(input: MapReportInput): MapReport {
     focusInPlace(barJobRef.current);
   }, [bottomShows, barJobRef]);
 
+  // The place held before the first check, and every state's button, are as wide as the wider of the two ways to write ("Write a report",
+  // "Write a newer one") and "Read the report", so the top bar never moves when the state comes or changes.
+  const writeWords = t(catalog, "v4.public.report.write");
+  const newerWords = t(catalog, "v4.reportButton.writeNewer");
+  const writeSize = newerWords.length > writeWords.length ? newerWords : writeWords;
+  const writingNow = stage.kind === "WAITING_DIGS" || stage.kind === "WRITING";
+  const olderLine: ReactNode = older && !writingNow && stage.kind !== "FAILED" ? (
+    <p className="sm t2 row g8 m4DebReportOlder" data-report-older="">
+      <span>{t(catalog, "v4.reportButton.older")}</span>
+      <Link className="link sm" href={href} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
+    </p>
+  ) : null;
   const headerItem = (goodTime: boolean): ReactNode => {
     if (start.at === "top") return null;
     // Task 56c: no "Good time to write your report" on a button that waits for the reset.
@@ -286,12 +303,12 @@ export function useMapReport(input: MapReportInput): MapReport {
     if (stage.kind === "UNKNOWN" && !firstCheckAnswered) {
       return (
         <span className={`btn out mp-reportHold m4Btn m4DebReportHold${atBottom}`} aria-hidden="true" data-report-hold=""
-          data-hold-label={t(catalog, "v4.public.report.write")} data-hold-other={t(catalog, "v4.reportButton.read")} />
+          data-hold-label={writeSize} data-hold-other={t(catalog, "v4.reportButton.read")} />
       );
     }
     // The button's words, with the two labels it can show drawn invisibly behind them (app/design/screens/12-map.css .mp-reportLabel).
     const sized = (words: string): ReactNode => (
-      <span className="mp-reportLabel m4DebReportLabel" data-size-write={t(catalog, "v4.public.report.write")} data-size-see={t(catalog, "v4.reportButton.read")}>
+      <span className="mp-reportLabel m4DebReportLabel" data-size-write={writeSize} data-size-see={t(catalog, "v4.reportButton.read")}>
         <span>{words}</span>
       </span>
     );
@@ -302,20 +319,12 @@ export function useMapReport(input: MapReportInput): MapReport {
     // The redesign (12-map.js reportBtn): an outlined button; at a good time for the report it is the filled ink button (the
     // orange one only asks a question), with the spoken words.
     const className = `btn${good ? "" : " out"} mp-reportBtn m4Btn${good ? " m4BtnPrimary" : ""} m4DebReportLink${good ? " m4DebReportGood" : ""}${atBottom}`;
-    // Older than the debate: the line, and the way to the older report beside the way to a newer one.
-    const olderParts = (write: ReactNode): ReactNode => (
-      <span className="row g8 m4DebReportOlder" data-report-older="">
-        <span className="sm t2">{t(catalog, "v4.reportButton.older")}</span>
-        {write}
-        <Link className="link sm" href={href} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
-      </span>
-    );
     if (askNow) {
       // Task 56c: while the report waits for the reset, the button stays here, greyed, with the line beside it (journey-f14). On a
       // phone whose bottom bar carries "Write my report" (question 18 A) this button is hidden, and the bar says the line instead.
       const waiting = waitLine !== null;
       const lineShown = waiting && !bottomShows;
-      const write = (
+      return (
         <>
           <button
             ref={headerRef as RefObject<HTMLButtonElement | null>}
@@ -341,21 +350,14 @@ export function useMapReport(input: MapReportInput): MapReport {
           {lineShown ? <span id={REPORT_WAITS_TOP} className="sm t2 mp-reportWaits m4DigWaitLine m4DebReportWaits" data-report-waits="">{waitLine}</span> : null}
         </>
       );
-      return older && stage.kind !== "FAILED" ? olderParts(write) : write;
     }
     // W3-4: always there once the answer is served. While the report waits or is written it leads to its page and reads "See my report"
     // (question 2 A); a current report reads "Read the report"; an older one that cannot be asked for here (its investigation closed) leads to
     // the report page for a newer one. A first check that failed keeps a "Write a report" link to the report page.
-    const writing = stage.kind === "WAITING_DIGS" || stage.kind === "WRITING";
-    if (older && !writing) {
-      return olderParts(
-        <Link ref={headerRef as RefObject<HTMLAnchorElement | null>} className={className} href={href}>{t(catalog, "v4.reportButton.writeNewer")}</Link>
-      );
-    }
-    const linkWords = writing ? "v4.rail.seeReport" : current ? "v4.reportButton.read" : "v4.public.report.write";
+    const linkWords = writingNow ? "v4.rail.seeReport" : older ? "v4.reportButton.writeNewer" : current ? "v4.reportButton.read" : "v4.public.report.write";
     return (
       <Link ref={headerRef as RefObject<HTMLAnchorElement | null>} className={className} href={href}
-        {...(current && !writing ? { "data-report-read": "" } : {})}>
+        {...(current && !writingNow ? { "data-report-read": "" } : {})}>
         {mark}
         {sized(t(catalog, linkWords))}
         {goodWords}
@@ -382,6 +384,7 @@ export function useMapReport(input: MapReportInput): MapReport {
     firstCheckAnswered,
     versions: watch.read?.versions ?? NO_VERSIONS,
     headerItem,
+    olderLine,
     headerStrip: start.at === "top" ? strip("top") : null,
     bottomStrip: start.at === "bottom" ? strip("bottom") : null,
     // Task 56c: while the report waits, the bar's own greyed job says why and opens nothing.

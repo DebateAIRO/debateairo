@@ -600,8 +600,6 @@
   "v4.view.asYours": "Les modèles d’IA ont pris en compte votre point de vue en tant qu’avis personnel. Ils ne l’ont pas traité comme un constat.",
   "v4.view.why": "Pourquoi : {reason}",
   "v4.view.heading": "Votre point de vue",
-  "v4.rewrite.reportOlder": "Votre rapport est plus ancien que la carte.",
-  "v4.rewrite.publicReportOlder": "Le rapport public est plus ancien que le débat : il a été rédigé avant que des approfondissements ultérieurs ne modifient le débat.",
   "v4.rewrite.updateReport": "Mettre à jour mon rapport",
   "v4.rewrite.changedSinceYourReport": "Certaines pistes ont changé depuis votre rapport :",
   "v4.rewrite.waitsForDig": "Il attendra votre approfondissement en cours.",

@@ -608,8 +608,6 @@
   "v4.view.asYours": "Modeli UI so vaše stališče obravnavali kot vaše. Niso ga šteli za ugotovitev.",
   "v4.view.why": "Zakaj: {reason}",
   "v4.view.heading": "Vaše stališče",
-  "v4.rewrite.reportOlder": "Vaše poročilo je starejše od zemljevida.",
-  "v4.rewrite.publicReportOlder": "Javno poročilo je starejše od razprave: napisano je bilo, preden so poznejše poglobitve spremenile razpravo.",
   "v4.rewrite.updateReport": "Posodobi moje poročilo",
   "v4.rewrite.changedSinceYourReport": "Nekatere poti so se spremenile od vašega poročila:",
   "v4.rewrite.waitsForDig": "Počakalo bo na vašo poglobitev, ki poteka.",

@@ -605,8 +605,6 @@
   "v4.view.asYours": "Modelele IA v-au cântărit opinia ca fiind a dumneavoastră. Nu au tratat-o drept constatare.",
   "v4.view.why": "Motivul: {reason}",
   "v4.view.heading": "Opinia dvs.",
-  "v4.rewrite.reportOlder": "Raportul este mai vechi decât harta.",
-  "v4.rewrite.publicReportOlder": "Raportul public este mai vechi decât dezbaterea: a fost scris înainte ca aprofundări ulterioare să o schimbe.",
   "v4.rewrite.updateReport": "Actualizați raportul meu",
   "v4.rewrite.changedSinceYourReport": "Unele căi s-au schimbat de când a fost scris raportul:",
   "v4.rewrite.waitsForDig": "Raportul va aștepta aprofundarea în curs.",

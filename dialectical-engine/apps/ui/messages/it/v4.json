@@ -600,8 +600,6 @@
   "v4.view.asYours": "I modelli di IA hanno valutato il tuo punto di vista in quanto tuo. Non lo hanno considerato un risultato.",
   "v4.view.why": "Perché: {reason}",
   "v4.view.heading": "Il tuo punto di vista",
-  "v4.rewrite.reportOlder": "Il tuo rapporto è meno recente della mappa.",
-  "v4.rewrite.publicReportOlder": "Il rapporto pubblico è meno recente del dibattito: è stato scritto prima che approfondimenti successivi cambiassero il dibattito.",
   "v4.rewrite.updateReport": "Aggiorna il mio rapporto",
   "v4.rewrite.changedSinceYourReport": "Alcuni percorsi sono cambiati dopo il tuo rapporto:",
   "v4.rewrite.waitsForDig": "Aspetterà il tuo approfondimento in corso.",

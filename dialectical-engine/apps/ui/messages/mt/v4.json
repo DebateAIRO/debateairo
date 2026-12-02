@@ -616,8 +616,6 @@
   "v4.view.asYours": "Il-mudelli tal-IA qiesu l-fehma tiegħek bħala tiegħek. Ma ħaduhiex bħala sejba.",
   "v4.view.why": "Għaliex: {reason}",
   "v4.view.heading": "Il-fehma tiegħek",
-  "v4.rewrite.reportOlder": "Ir-rapport tiegħek huwa eqdem mill-mappa.",
-  "v4.rewrite.publicReportOlder": "Ir-rapport pubbliku huwa eqdem mid-dibattitu: inkiteb qabel ma tħaffiriet aktar tard biddlu d-dibattitu.",
   "v4.rewrite.updateReport": "Aġġorna r-rapport tiegħi",
   "v4.rewrite.changedSinceYourReport": "Xi toroq inbidlu mir-rapport tiegħek ’l hawn:",
   "v4.rewrite.waitsForDig": "Se jistenna t-tħaffira tiegħek li għaddejja.",

@@ -592,8 +592,6 @@
   "v4.view.asYours": "The AIs weighed your point of view as yours. They did not take it as a finding.",
   "v4.view.why": "Why: {reason}",
   "v4.view.heading": "Your point of view",
-  "v4.rewrite.reportOlder": "Your report is older than the map.",
-  "v4.rewrite.publicReportOlder": "The public report is older than the debate: it was written before later digs changed it.",
   "v4.rewrite.updateReport": "Update my report",
   "v4.rewrite.changedSinceYourReport": "Some paths changed since your report:",
   "v4.rewrite.waitsForDig": "It will wait for your dig in progress.",

@@ -584,8 +584,6 @@
   "v4.view.asYours": "Các AI cân nhắc quan điểm của bạn như ý kiến riêng của bạn. Chúng không coi đó là một kết quả tìm được.",
   "v4.view.why": "Vì sao: {reason}",
   "v4.view.heading": "Quan điểm của bạn",
-  "v4.rewrite.reportOlder": "Báo cáo của bạn cũ hơn bản đồ.",
-  "v4.rewrite.publicReportOlder": "Báo cáo công khai cũ hơn cuộc tranh luận: báo cáo được viết trước khi các lần đào sâu sau đó thay đổi cuộc tranh luận.",
   "v4.rewrite.updateReport": "Cập nhật báo cáo của tôi",
   "v4.rewrite.changedSinceYourReport": "Một số nhánh đã thay đổi kể từ báo cáo của bạn:",
   "v4.rewrite.waitsForDig": "Báo cáo sẽ chờ lần đào sâu đang diễn ra của bạn.",

@@ -592,8 +592,6 @@
   "v4.view.asYours": "Tekoälymallit punnitsivat näkemyksesi sinun näkemyksenäsi. Ne eivät pitäneet sitä löydöksenä.",
   "v4.view.why": "Miksi: {reason}",
   "v4.view.heading": "Näkemyksesi",
-  "v4.rewrite.reportOlder": "Raporttisi on vanhempi kuin kartta.",
-  "v4.rewrite.publicReportOlder": "Julkinen raportti on vanhempi kuin väittely: se kirjoitettiin ennen kuin myöhemmät syväluotaukset muuttivat väittelyä.",
   "v4.rewrite.updateReport": "Päivitä raporttini",
   "v4.rewrite.changedSinceYourReport": "Osa poluista on muuttunut raporttisi laatimisen jälkeen:",
   "v4.rewrite.waitsForDig": "Se odottaa käynnissä olevaa syväluotaustasi.",

@@ -600,8 +600,6 @@
   "v4.view.asYours": "המודלים שקלו את הדעה שלכם כדעה שלכם. הם לא התייחסו אליה כממצא.",
   "v4.view.why": "למה: {reason}",
   "v4.view.heading": "הדעה שלכם",
-  "v4.rewrite.reportOlder": "הדוח שלכם ישן יותר מהמפה.",
-  "v4.rewrite.publicReportOlder": "הדוח הציבורי ישן יותר מהדיון: הוא נכתב לפני שהעמקות מאוחרות יותר שינו את הדיון.",
   "v4.rewrite.updateReport": "עדכון הדוח שלי",
   "v4.rewrite.changedSinceYourReport": "כמה מסלולים השתנו מאז הדוח שלכם:",
   "v4.rewrite.waitsForDig": "הוא ימתין להעמקה שלכם שנמצאת בתהליך.",

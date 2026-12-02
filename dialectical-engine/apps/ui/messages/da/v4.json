@@ -592,8 +592,6 @@
   "v4.view.asYours": "AI'erne vurderede din holdning som din egen. De tog den ikke som et fund.",
   "v4.view.why": "Hvorfor: {reason}",
   "v4.view.heading": "Din holdning",
-  "v4.rewrite.reportOlder": "Din rapport er ældre end kortet.",
-  "v4.rewrite.publicReportOlder": "Den offentlige rapport er ældre end debatten: den blev skrevet, før senere fordybelser ændrede debatten.",
   "v4.rewrite.updateReport": "Opdater min rapport",
   "v4.rewrite.changedSinceYourReport": "Nogle argumentstier er ændret siden din rapport:",
   "v4.rewrite.waitsForDig": "Den venter på den fordybelse, du har i gang.",

@@ -44,7 +44,7 @@ import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
-import { V4ChangedSince, V4PublicReportOlder } from "@/components/v4/V4PathRewrite";
+import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { V4AnswerCard } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
@@ -2144,6 +2144,9 @@ function V4Debate({
               ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{firstCardQuestion(view)}</p>
               // map-f9: on a phone, away from the question's own screen, the pinned bar says the share instead (said once).
               : <V4TopLine question={ownWords(view.question)} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
+            {/* The report older than the debate: its sentence and "Read the older report" under the question (they wrap here, on a
+                phone too); the top bar keeps only its one button. */}
+            {runPhase || served === null ? null : report.olderLine}
           </div>
           <div className="mp-headEnd">{headerExtras}</div>
         </header>
@@ -2190,7 +2193,8 @@ function V4Debate({
           {runPhase ? null : answerCard}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait ? null : report.waitCard}
-          {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named. */}
+          {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is
+              older, and the way to a newer one, are the report button's at the top). */}
           {runPhase || storyWait || map === null ? null : (
             <V4ChangedSince
               changedSince={map.changedSince}
@@ -2202,14 +2206,9 @@ function V4Debate({
               reportStage={report.stage}
               // Held, with nothing drawn, until the first report check answers (as the report button's place is).
               reportRead={report.firstCheckAnswered}
-              reportHref={reportHref}
               catalog={catalog}
               locale={locale}
             />
-          )}
-          {/* A public debate's report is the public one: the page says when it is older than a change it shows, and so does the map. */}
-          {runPhase || storyWait || map === null ? null : (
-            <V4PublicReportOlder map={map} reportHref={reportHref} reportStage={report.stage} catalog={catalog} />
           )}
           {/* journey-f10 / dig-f3: "What your digs did", which is also the finished-dig notice. wait-f9 / map-f21: the
               short answer being written is said once, in the answer card, not here as well. */}

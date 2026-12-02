@@ -770,9 +770,13 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
       other_pages: path.other_pages.filter((other) => other.researched?.state !== "READING") })) } };
     reports.load = async () => investigation(runId, "OPEN", [finished(1)], 2);
     await mountMap(1600, runId);
-    const older = header().querySelector<HTMLElement>("[data-report-older]")!;
-    expect(older.textContent).toContain(CATALOG["v4.reportButton.older"]);
+    // The top bar keeps only its button; the sentence and the way to the older report sit under the question, where they can wrap.
     expect(flat(topButton())).toBe(CATALOG["v4.reportButton.writeNewer"]);
+    expect(header().querySelector("[data-report-older]")).toBeNull();
+    expect(flat(header())).not.toContain(CATALOG["v4.reportButton.older"]);
+    const older = page().querySelector<HTMLElement>(".mp-head [data-report-older]")!;
+    expect(older.closest(".v4StandInHeader")).toBeNull();
+    expect(older.textContent).toContain(CATALOG["v4.reportButton.older"]);
     const read = older.querySelector<HTMLAnchorElement>("a[data-report-read]")!;
     expect(flat(read)).toBe(CATALOG["v4.reportButton.readOlder"]);
     expect(read.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);

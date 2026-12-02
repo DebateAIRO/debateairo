@@ -584,8 +584,6 @@
   "v4.view.asYours": "AI menimbang sudut pandang Anda sebagai milik Anda. Mereka tidak menganggapnya sebagai temuan.",
   "v4.view.why": "Alasan: {reason}",
   "v4.view.heading": "Sudut pandang Anda",
-  "v4.rewrite.reportOlder": "Laporan Anda lebih lama dari peta.",
-  "v4.rewrite.publicReportOlder": "Laporan publik lebih lama dari debat: laporan ini ditulis sebelum penelusuran berikutnya mengubah debat.",
   "v4.rewrite.updateReport": "Perbarui laporan saya",
   "v4.rewrite.changedSinceYourReport": "Beberapa jalur berubah sejak laporan Anda:",
   "v4.rewrite.waitsForDig": "Ini akan menunggu penelusuran Anda yang sedang berjalan.",

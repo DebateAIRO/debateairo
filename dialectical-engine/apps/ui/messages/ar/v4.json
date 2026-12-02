@@ -624,8 +624,6 @@
   "v4.view.asYours": "وزنت نماذج الذكاء الاصطناعي وجهة نظرك بوصفها رأيك أنت، ولم تعدّها نتيجة.",
   "v4.view.why": "السبب: {reason}",
   "v4.view.heading": "وجهة نظرك",
-  "v4.rewrite.reportOlder": "تقريرك أقدم من الخريطة.",
-  "v4.rewrite.publicReportOlder": "التقرير العام أقدم من المناظرة: كُتب قبل أن تغيّر تعمّقات لاحقة المناظرة.",
   "v4.rewrite.updateReport": "حدّث تقريري",
   "v4.rewrite.changedSinceYourReport": "تغيّرت بعض المسارات منذ تقريرك:",
   "v4.rewrite.waitsForDig": "سينتظر تعمّقك الجاري.",
