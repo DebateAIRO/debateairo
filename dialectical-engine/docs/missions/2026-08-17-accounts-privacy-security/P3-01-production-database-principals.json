@@ -3858,8 +3858,7 @@
       "roleName": "debateai_billing_runtime",
       "source": "migrations/0202_public_card_dig.sql",
       "grants": [
-        "EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)",
-        "EXECUTE ON FUNCTION identity.join_public_card_dig(uuid,uuid,uuid,text)"
+        "EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)"
       ]
     }
   ],

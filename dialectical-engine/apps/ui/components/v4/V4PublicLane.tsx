@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { WEB_CONTRACT_LIMITS, type DigSuggestion, type PublicDebate, type PublicReportVersion } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, publicAddedPathRefOf, type DigSuggestion, type PublicDebate, type PublicReportVersion } from "@debateai/contract";
 import { V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from "@/components/v4/V4PublicDig";
 import { I, Tile } from "@/components/ui/kit";
@@ -225,7 +225,9 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
       if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : { kind: "REFUSED", message: t(catalog, "v4.public.dig.notStartedAway") };
       const startedAt = new Date().toISOString();
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
-      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, startedAt,
+      // A card's dig adds a path of its own: its result is shown there, not on the card.
+      const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
+      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }), startedAt,
         notJoined: outcome.notJoined === true, before, first, firstIsAi });
       return { kind: "STARTED", childRunId: outcome.runId, startedAt };
     };

@@ -1938,12 +1938,12 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0201_new_passkey_wait.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_new_passkeys(uuid,uuid)"]
 },
-// 0202: one dig per card under a public debate's main question. The card's state and the card dig's join, the API's billing role's
-// alone, as 0147's join and its read of a dig's parent: the asks route calls both on the request login.
+// 0202: one dig per card under a public debate's main question. The card's state, the API's billing role's alone, as 0147's join and its
+// read of a dig's parent: the asks route reads it on the request login.
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0202_public_card_dig.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)", "EXECUTE ON FUNCTION identity.join_public_card_dig(uuid,uuid,uuid,text)"]
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -2572,7 +2572,7 @@ it("discloses exactly 0193's grant: the sign-in return that connects Google by i
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.finish_social_callback_v3(jsonb,jsonb) TO debateai_authorization_runtime;"]);
 });
 
-it("discloses exactly 0202's grants: the card's state and the card dig's join, to the API's billing role alone", async () => {
+it("discloses exactly 0202's grant: the card's state, to the API's billing role alone", async () => {
   const SOURCE = "migrations/0202_public_card_dig.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -2586,10 +2586,9 @@ it("discloses exactly 0202's grants: the card's state and the card dig's join, t
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Two functions, the billing role's alone: no runtime, no marker, no export worker, no erasure login, no table grant.
-  expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.join_public_card_dig(uuid,uuid,uuid,text) TO debateai_billing_runtime;",
-    "GRANT EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text) TO debateai_billing_runtime;"]);
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  // One function, the billing role's alone: no runtime, no marker, no export worker, no erasure login, no table grant.
+  expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
 });
 
 it("discloses exactly 0195's grant: where each report on a public debate stands, to the API's billing role alone", async () => {

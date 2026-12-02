@@ -1697,7 +1697,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains one dig per card under a public debate's main question 0202 after 0201 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: two functions of the API's billing role, their owner set by one reviewed DO block.
+    // The chain head: one function of the API's billing role, its owner set by one reviewed DO block.
     expect(names.slice(-2)).toEqual(["0201_new_passkey_wait.sql", "0202_public_card_dig.sql"]);
     const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/public-card-dig-forward0202.json")).toString("utf8"))).toEqual({
@@ -1717,34 +1717,31 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Two new functions, their owner, their revokes and their two grants; 0147's join called, never replaced; nothing of billing.
+    // One new function, its owner, its revoke and its grant; no join of its own (a card dig joins with 0147's join); nothing of billing.
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
     expect(statements.match(/^(?:CREATE|ALTER|REVOKE|GRANT|DROP|INSERT|UPDATE|DELETE|DO)\b.*$/gmu)).toEqual([
       "CREATE OR REPLACE FUNCTION identity.read_public_card_state(p_publication_ref uuid, p_position_ref text) RETURNS text",
-      "CREATE OR REPLACE FUNCTION identity.join_public_card_dig(p_owner_ref uuid, p_publication_ref uuid, p_child_run_id uuid, p_position_ref text)",
       "DO $public_card_dig_owner$",
       "REVOKE ALL ON FUNCTION identity.read_public_card_state(uuid,text)",
-      "REVOKE ALL ON FUNCTION identity.join_public_card_dig(uuid,uuid,uuid,text)",
-      "GRANT EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text) TO debateai_billing_runtime;",
-      "GRANT EXECUTE ON FUNCTION identity.join_public_card_dig(uuid,uuid,uuid,text) TO debateai_billing_runtime;"
+      "GRANT EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text) TO debateai_billing_runtime;"
     ]);
     expect(statements).not.toMatch(/\bbilling\./u);
     expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
     const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
-    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/read_public_card_state|join_public_card_dig/u);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/read_public_card_state/u);
     const lines = step.sql.split("\n");
     const reviewed = lines.findIndex((line) => line.startsWith("-- n1: reviewed "));
     expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(lines[reviewed + 1]).toBe("DO $public_card_dig_owner$");
     const loader = await readFile(new URL("migration-forward0202.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.read_public_card_state(uuid,text)", "identity.join_public_card_dig(uuid,uuid,uuid,text)"];');
+    expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.read_public_card_state(uuid,text)"];');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## One dig per card under a public debate's main question (0202)"));
     expect(section.startsWith("## One dig per card under a public debate's main question (0202)")).toBe(true);
     for (const needle of ["0201", "0202_public_card_dig.sql", "public-card-dig-forward0202.json", "packages/db/src/migration-forward0202.ts",
       "MIGRATION_FORWARD0202_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
-      "previous.manifestSha256", "migration.sha256", "renumber", "identity.read_public_card_state(uuid,text)", "identity.join_public_card_dig(uuid,uuid,uuid,text)",
-      "identity.join_public_tree", "identity.page_memory_run_owned", "debateai_billing_runtime", "PUBLIC_CARD_DIG_OWNER_UNABLE",
+      "previous.manifestSha256", "migration.sha256", "renumber", "identity.read_public_card_state(uuid,text)",
+      "identity.join_public_tree", "identity.public_review_row_off", "identity.public_page_skip", "debateai_billing_runtime", "PUBLIC_CARD_DIG_OWNER_UNABLE",
       "tests/integration/public-card-dig-0202.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");

@@ -2300,41 +2300,47 @@ section says and set `previous` to the step then before it.
 The ninety-second chain step, after a new passkey waits (0201). On a public debate a dig on a card under the main question
 ("what would change the answer", an objection, a path left out before Start) adds one new path to the page, its reference
 named after the card (`added:w`, `added:o:<n>`, `added:more-<id>`). One card adds one path: while a dig on the card runs, or
-once its path is on the page, nobody may start another dig on that card, and people dig the new path instead. The API's
+while its path is on the page, nobody may start another dig on that card, and people dig the new path instead. The API's
 request login cannot see another person's dig (0137's `identity.public_contribution` is no request role's to read), so this
-step adds the two definers the asks route needs.
+step adds the one definer the asks route needs.
 
 - `0202_public_card_dig.sql`, `public-card-dig-forward0202.json`, `packages/db/src/migration-forward0202.ts`
-  (`loadForward0202`, appended last to `STEPS`, `MIGRATION_FORWARD0202_` refusals): two definers owned by 0115's export owner
+  (`loadForward0202`, appended last to `STEPS`, `MIGRATION_FORWARD0202_` refusals): one definer owned by 0115's export owner
   (the owner of 0147's `identity.join_public_tree` and of 0137's contributions; the step refuses to apply,
-  `PUBLIC_CARD_DIG_OWNER_UNABLE`, where that owner could not read what the read reads or run what the two run).
+  `PUBLIC_CARD_DIG_OWNER_UNABLE`, where that owner could not read what the read reads or run what it runs).
   - `identity.read_public_card_state(uuid,text)`: for one publication and one card reference, `FREE`, `DIGGING` or `DUG`;
-    null when the debate is not public now or the reference names no card. Nothing else leaves it: no run, no account, no
-    text. `DIGGING`: a dig joined on that reference under the debate itself has no decided result, its run still belongs
-    to a live account (`identity.web_evidence_run_owner`), its own debate has not failed, it is not paused at the month wall
-    and no review took it out. `DUG`: such a dig is allowed and no review took it out (0150's `identity.public_review_dig_out`).
-    A dig the check kept private, one a review took out, one whose debate failed and one settled UNAVAILABLE free the card;
-    a failed dig a later release reopens (0196) is undecided again and holds the card again from then on.
-  - `identity.join_public_card_dig(uuid,uuid,uuid,text)`: a card dig's join. It asks `identity.page_memory_run_owned` of the
-    dig's own run, takes 0147's per-publication lock, answers `TAKEN` while the card is not `FREE`, and otherwise calls 0147's
-    `identity.join_public_tree` unchanged under the debate itself, so two presses in the same instant never both join on
-    one card. A dig that already joined answers as 0147's join does.
+    null when the debate is not public now or the reference names no card. Only the three kinds the contract's
+    `publicAddedPathRefOf` makes have a state: `added:w`, `added:o:<n>` (no leading zero) and `added:more-` with the start
+    menu's item (the kernel's `MENU_PATH_REF_PATTERN`), at most 150 characters. Nothing else leaves it: no run, no account, no
+    text. `DIGGING`: a dig joined on that reference under the debate itself has no decided result, its run still belongs to
+    a live account (`identity.web_evidence_run_owner`), its own debate has not failed, it is not paused at the month wall and
+    no review took it out. `DUG`: such a dig is allowed, no review took it out (0150's `identity.public_review_dig_out`), and
+    its own rewrite of the path (its newest step-0 row, 0196) is on the page or about to be: the page's copy of that row is
+    there and the page shows it (0150's `identity.public_review_row_off`, the rule the page's reader uses), or no copy is
+    there yet and none was given up on (0147's `identity.public_page_skip`). A dig the check kept private, one a review took
+    out, one whose debate failed, one settled UNAVAILABLE, and an allowed one whose row the page hides (a review took out an
+    earlier dig, until the row is put back) or will never copy free the card; a failed dig a later release reopens (0196) is
+    undecided again and holds the card again from then on.
+- A card dig joins as every public dig joins: `PostgresPublicTreeRepository.join`, 0147's `identity.join_public_tree`, under
+  the debate itself, on the card's reference. The asks route refuses a press while the card is not `FREE` (409, before
+  anything is charged); two presses in the same instant both read `FREE` and both join, and the first allowed adds the path
+  while the later one changes it through the path's line, so each person's dig reaches the page.
 - EXECUTE is the API's billing role's alone (`debateai_billing_runtime`), as 0147's join and its read of a dig's parent:
-  `PostgresPublicTreeRepository.readCardState` and `joinCard` (`packages/db/src/public-tree.ts`) call them on the request
-  login. The census of what the request logins may call names the read among those that hand back public state and the
-  join among those that ask the connection (`tests/integration/security-review-hardening-database.test.ts`). Their behaviour
-  on real rows is `tests/integration/public-card-dig-0202.test.ts`.
+  `PostgresPublicTreeRepository.readCardState` (`packages/db/src/public-tree.ts`) calls it on the request login. The census
+  of what the request logins may call names it among those that hand back public state
+  (`tests/integration/security-review-hardening-database.test.ts`). Its behaviour on real rows is
+  `tests/integration/public-card-dig-0202.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new functions the release before never calls, no
-table, no earlier function and no grant of an earlier object changed (0147's join is called, never replaced), and no
-billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
-`previous.verifierSha256` and its own. One statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives
-the new functions their owner. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition
-digest (each function's owner, definer flag, settings, volatility, body and ACL), which every later `migrate()` compares.
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new function the release before never calls, no
+table, no earlier function and no grant of an earlier object changed, and no billing relation or function, so its manifest
+names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. One statement
+carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the new function its owner. It amends no earlier step
+and has no `replayVerifierSql`: its check is its postcondition digest (the function's owner, definer flag, settings,
+volatility, body and ACL), which every later `migrate()` compares.
 
 The database step goes first: a release's start refuses while one of its steps is pending (`apply-and-plan`, above), so
-the API that calls the functions never runs on a database without them. The release before never calls them, so the
-step can stay applied if the site goes back to that release.
+the API that calls the function never runs on a database without it. The release before never calls it, so the step can
+stay applied if the site goes back to that release.
 
 Its `previous` is 0201, so its `previous.manifestSha256` is the SHA-256 of `new-passkey-wait-forward0201.json`.
 Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its
