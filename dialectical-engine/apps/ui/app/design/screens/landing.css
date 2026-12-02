@@ -184,9 +184,11 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .sorter{position:relative;z-index:1;max-width:1120px;margin:12px auto 0;text-align:left}
 .de .sfCap{position:absolute;left:0;top:0;z-index:1;margin:0;font-size:.875rem;line-height:1.45;color:var(--muted)}
 .de .sfField{position:relative;height:108px}
-.de .sfMarks{position:absolute;inset:0;pointer-events:none;z-index:3}
+/* the marks share one layer of their own: a mark that moves is drawn again there and nowhere else. (A layer for each
+   of the 120 marks made the browser keep 120 layers in order on every frame, moving or not.) */
+.de .sfMarks{position:absolute;inset:0;pointer-events:none;z-index:3;will-change:transform}
 .de .sfMarks.off{opacity:0}
-.de .sfm{position:absolute;left:0;top:0;width:8px;height:8px;will-change:transform}
+.de .sfm{position:absolute;left:0;top:0;width:8px;height:8px}
 /* the four ringed marks are example points: point at one, or focus it, to read it */
 .de .sfm.x{width:28px;height:28px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer;pointer-events:auto;border-radius:6px}
 .de .sfc{position:relative;display:block;width:8px;height:8px;border-radius:2px}
@@ -468,14 +470,16 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .topT{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
 .de .topBy{display:flex;gap:14px;margin:0;font-size:.875rem;line-height:1.45;color:var(--text-2)}
 .de .topList{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:8px}
-/* a living card, as in the app: it lifts and leans toward the pointer, and two threads meet on its edge there */
-.de .topItem{--mx:50%;--px:0;--py:0;position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;align-items:start;padding:18px 20px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .3s var(--ease),border-color .2s var(--ease)}
-.de .topItem::before,.de .topItem::after{content:"";position:absolute;top:-1px;width:0;height:2px;border-radius:2px;opacity:0;pointer-events:none;transition:width .35s var(--ease),opacity .25s var(--ease)}
-.de .topItem::before{left:20px;background:var(--pro)}
-.de .topItem::after{right:20px;background:var(--con)}
+/* a living card, as in the app: it lifts and leans toward the pointer, and two threads meet on its edge there.
+   Each thread is drawn at half the card's length and scaled to its own (--tl, --tr: components/ui/pointer.mjs), so the
+   browser moves it without laying the page out again; with no script each is its full half and they meet in the middle. */
+.de .topItem{--mx:50%;--px:0;--py:0;--tl:1;--tr:1;position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;align-items:start;padding:18px 20px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .3s var(--ease),border-color .2s var(--ease)}
+.de .topItem::before,.de .topItem::after{content:"";position:absolute;top:-1px;width:max(0px,calc(50% - 26px));height:2px;border-radius:2px;opacity:0;pointer-events:none;transform:scaleX(0);transition:transform .35s var(--ease),opacity .25s var(--ease)}
+.de .topItem::before{left:20px;background:var(--pro);transform-origin:0 50%}
+.de .topItem::after{right:20px;background:var(--con);transform-origin:100% 50%}
 .de .topItem:hover,.de .topItem:focus-within{transform:perspective(1100px) translateY(-3px) rotateX(calc(var(--py) * -1.2deg)) rotateY(calc(var(--px) * 1.2deg));border-color:var(--line-strong);box-shadow:0 1px 2px rgba(18,24,38,.06),0 18px 36px -18px rgba(18,24,38,.3)}
-.de .topItem:hover::before,.de .topItem:focus-within::before{opacity:1;width:max(0px,calc(var(--mx) - 26px))}
-.de .topItem:hover::after,.de .topItem:focus-within::after{opacity:1;width:max(0px,calc(100% - var(--mx) - 26px))}
+.de .topItem:hover::before,.de .topItem:focus-within::before{opacity:1;transform:scaleX(var(--tl))}
+.de .topItem:hover::after,.de .topItem:focus-within::after{opacity:1;transform:scaleX(var(--tr))}
 .de .topItem:active{transform:translateY(-1px) scale(.995);transition-duration:.12s}
 .de .topLead{grid-row:1 / span 4;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px;padding:28px 28px 30px}
 .de .topN{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1;color:var(--muted)}

@@ -8,6 +8,7 @@
  * its listeners, observers, timers and animation loops. The threads are components/ui/threads.mjs.
  */
 import { startThreads } from "../ui/threads.mjs";
+import { followPointer } from "../ui/pointer.mjs";
 
 const EASE = "cubic-bezier(.23,1,.32,1)";
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -205,13 +206,8 @@ export function startClosing(root) {
     k.on(cta2, "focus", () => flow2.stir());
     k.add(() => flow2.destroy());
   }
-  k.on(host, "pointermove", (e) => {
-    const c = e.target && e.target.closest ? e.target.closest(".topItem") : null; if (!c) return;
-    const r = c.getBoundingClientRect(), s = c.offsetWidth ? r.width / c.offsetWidth : 1;
-    c.style.setProperty("--mx", Math.round((e.clientX - r.left) / s) + "px");
-    c.style.setProperty("--px", ((e.clientX - r.left) / r.width * 2 - 1).toFixed(2));
-    c.style.setProperty("--py", ((e.clientY - r.top) / r.height * 2 - 1).toFixed(2));
-  }, { passive: true });
+  // a top-five card is told where the pointer is once a frame (../ui/pointer.mjs), as the app's cards are
+  k.add(followPointer(host, ".topItem"));
   return k.stop;
 }
 
@@ -220,7 +216,10 @@ export function startClosing(root) {
  * builds itself (the AIs choose four paths, argue each one's points for and against, a second AI checks them, every
  * path settles on one trust word, what is still open sprouts on open ground, and the answer is written), and the
  * sorting field under it sorts every point into the trust bar on the same clock. It loops about every 14 seconds until
- * the visitor does something on the page.
+ * the visitor does something on the page. While the hero is out of sight nobody is watching it, and the work it costs
+ * would be taken from what the visitor is doing further down the page: the run then skips its pauses and goes straight
+ * to its end (the finished map, as a visitor who scrolls back, prints the page or searches it expects), and the next
+ * run waits until the hero is seen again.
  */
 export function startHero(root) {
   const k = keeper();
@@ -231,6 +230,20 @@ export function startHero(root) {
   const hero = root.querySelector(".hero"), map = $("map"), navBar = root.querySelector(".navBar");
   if (!hero || !map) { root.classList.remove("boot"); return k.stop; }
   const pcEls = [...map.querySelectorAll(".pc")];
+
+  /* ---------- in sight or not ---------- */
+  let seen = true;
+  const wakers = new Set();
+  const wake = () => { wakers.forEach((f) => f()); wakers.clear(); };
+  k.add(wake);
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; if (seen) wake(); });
+    io.observe(hero); k.add(() => io.disconnect());
+  }
+  // a step's pause; out of sight there is none, so the run goes straight to its end
+  const rest = (ms) => (seen ? wait(ms) : Promise.resolve());
+  // the pause before the next run; out of sight it lasts until the hero is seen again
+  const hold = async (ms) => { await wait(ms); while (alive && !seen) await new Promise((r) => wakers.add(r)); };
 
   /* ---------- the threads ---------- */
   let flow = null;
@@ -284,7 +297,7 @@ export function startHero(root) {
   }
 
   /* ---------- the sorting field ---------- */
-  const sort = startSort(root, reduce, () => alive);
+  const sort = startSort(root, reduce, () => alive, () => seen);
   k.add(sort.stop);
 
   /* ---------- the map fills in ---------- */
@@ -396,7 +409,7 @@ export function startHero(root) {
       if (!live(id)) return false;
       ansText.textContent += ch;
       sort.to(0.8 + 0.2 * (++n / letters.length), 90); // the last marks land as the last words are written
-      await wait(ch === "," ? 120 : 12 + Math.random() * 10);
+      await rest(ch === "," ? 120 : 12 + Math.random() * 10);
     }
     if (caret) caret.classList.add("gone");
     return true;
@@ -408,39 +421,39 @@ export function startHero(root) {
     const t0 = performance.now();
     if (!first) { await fadeOutMap(); if (!live(id)) return; }
     sort.appear();
-    await wait(first ? 1250 : 700); if (!live(id)) return;
+    await rest(first ? 1250 : 700); if (!live(id)) return;
     stepRoll(0);
     sort.to(0.06, 1200);
-    for (let i = 0; i < n; i++) { arrive(i); await wait(170); if (!live(id)) return; }
+    for (let i = 0; i < n; i++) { arrive(i); await rest(170); if (!live(id)) return; }
     setVeil(0.54);
-    await wait(520); if (!live(id)) return;
+    await rest(520); if (!live(id)) return;
     stepRoll(1);
     sort.to(0.3, 2020);
-    for (let i = 0; i < n; i++) { argue(i); await wait(430); if (!live(id)) return; }
+    for (let i = 0; i < n; i++) { argue(i); await rest(430); if (!live(id)) return; }
     setVeil(0.6);
-    await wait(300); if (!live(id)) return;
+    await rest(300); if (!live(id)) return;
     stepRoll(2);
     sort.to(0.42, 800);
     pcEls.forEach((li) => { li.classList.add("checking"); setRing(li, 1); });
-    await wait(800); if (!live(id)) return;
+    await rest(800); if (!live(id)) return;
     sort.to(0.62, 1200);
-    for (let i = 0; i < n; i++) { settle(i); await wait(300); if (!live(id)) return; }
+    for (let i = 0; i < n; i++) { settle(i); await rest(300); if (!live(id)) return; }
     setVeil(0.66);
     sort.to(0.78, 1160);
-    for (let j = 0; j < leafEls.length; j++) { sprout(j); await wait(260); if (!live(id)) return; }
+    for (let j = 0; j < leafEls.length; j++) { sprout(j); await rest(260); if (!live(id)) return; }
     popStar();
-    await wait(380); if (!live(id)) return;
+    await rest(380); if (!live(id)) return;
     stepRoll(3);
     sort.to(0.8, 250);
-    await wait(250);
+    await rest(250);
     if (!(await typeAnswer(id))) return;
     sort.to(1, 160);
     if (sureEl) { sureEl.classList.remove("off"); enter(sureEl, { y: 6, blur: 2, fade: 300 }); }
     setVeil(0.7);
-    await wait(500); if (!live(id)) return;
+    await rest(500); if (!live(id)) return;
     if (stepBox) roll(stepBox, "", "st");
     // Loop about every 14s, but only until the visitor has done something on the page.
-    await wait(Math.max(3500, 14000 - (performance.now() - t0)));
+    await hold(Math.max(3500, 14000 - (performance.now() - t0)));
     if (live(id) && !engaged) runCycle(false);
   }
   ["pointerdown", "wheel", "touchstart"].forEach((ev) => k.on(window, ev, () => { engaged = true; }, { passive: true, capture: true }));
@@ -465,7 +478,7 @@ export function startHero(root) {
  * the four-part trust bar, whose counts roll up digit by digit as marks land (Watermelon number-flow). The four ringed
  * marks are example points: point at one, or focus it, to read it.
  */
-function startSort(root, reduce, isAlive) {
+function startSort(root, reduce, isAlive, isSeen = () => true) {
   const k = keeper();
   const $ = (id) => root.querySelector("#" + id);
   const sorter = $("sorter"), field = $("sfField"), layer = $("sfMarks"), bar = $("sfBar");
@@ -490,7 +503,7 @@ function startSort(root, reduce, isAlive) {
     const c = el.firstElementChild, n = c && c.firstElementChild;
     const trust = el.dataset.trust || "sure", ex = el.dataset.at ? i : -1;
     const at = ex >= 0 ? el.dataset.at.split(",").map(Number) : null;
-    marks.push({ el, c, n, trust, ex, at, half: ex >= 0 ? 14 : 4, j1: R0(), j2: R0(), sx: 0, sy: 0, tx: 0, ty: 0, cx: 0, cy: 0, d: 0, nx: 0, ny: 0, arc: 0, nOp: -1 });
+    marks.push({ el, c, n, trust, ex, at, half: ex >= 0 ? 14 : 4, j1: R0(), j2: R0(), sx: 0, sy: 0, tx: 0, ty: 0, cx: 0, cy: 0, d: 0, nx: 0, ny: 0, arc: 0, nOp: -1, l: -1 });
   });
   const counts = { sure: 0, case: 0, argued: 0, failed: 0 };
   marks.forEach((m) => { counts[m.trust]++; });
@@ -560,26 +573,35 @@ function startSort(root, reduce, isAlive) {
     const got = { sure: 0, case: 0, argued: 0, failed: 0 };
     for (const m of marks) {
       const l = clamp((p - m.d) / (1 - DMAX));
+      if (l >= 0.999) got[m.trust]++;
+      // most marks stand still on most frames (not yet off: 0, or already in the bar: 1): only one that moved is placed
+      if (l === m.l) continue;
+      m.l = l;
       const e = cubicInOut(l), bow = Math.sin(Math.PI * e) * m.arc;
       const x = m.sx + (m.tx - m.sx) * e + m.nx * bow, y = m.sy + (m.ty - m.sy) * e + m.ny * bow;
       m.cx = x; m.cy = y;
-      m.el.style.transform = `translate3d(${(x - m.half).toFixed(1)}px,${(y - m.half).toFixed(1)}px,0)`;
+      m.el.style.transform = `translate(${(x - m.half).toFixed(1)}px,${(y - m.half).toFixed(1)}px)`;
       const nOp = +(1 - clamp((l - 0.2) / 0.5)).toFixed(3);
       if (nOp !== m.nOp && m.n) { m.n.style.opacity = nOp; m.nOp = nOp; }
-      if (l >= 0.999) got[m.trust]++;
     }
     ORDER.forEach((b) => setCount(b, got[b]));
     placeTip();
   }
-  let P = reduce ? 1 : 0, from = 0, goal = 0, t0 = 0, dur = 0, raf = 0;
+  // The marks are placed 60 times a second or so whatever the screen: a faster screen shows a place twice rather than
+  // doubling the work (STEP_MS: a frame sooner than this after the last placing is left as it is; 9 keeps clear of
+  // the 8.3ms of a 120Hz screen and the 10ms of a 100Hz one). Out of sight the
+  // marks go straight to where the step ends and wait there.
+  const STEP_MS = 9;
+  let P = reduce ? 1 : 0, from = 0, goal = 0, t0 = 0, dur = 0, raf = 0, placedAt = 0;
   function tick(now) {
     if (!isAlive()) { raf = 0; return; }
+    if (!isSeen()) { raf = 0; P = goal; place(P); return; }
     const q = dur > 0 ? clamp((now - t0) / dur) : 1;
-    P = from + (goal - from) * q; place(P);
+    if (q >= 1 || now - placedAt >= STEP_MS) { placedAt = now; P = from + (goal - from) * q; place(P); }
     raf = q < 1 ? requestAnimationFrame(tick) : 0;
   }
   function to(p, ms) {
-    if (reduce || !ms) { cancelAnimationFrame(raf); raf = 0; P = p; place(P); return; }
+    if (reduce || !ms || !isSeen()) { cancelAnimationFrame(raf); raf = 0; P = p; place(P); return; }
     from = P; goal = p; t0 = performance.now(); dur = ms;
     if (!raf) raf = requestAnimationFrame(tick);
   }
@@ -638,7 +660,8 @@ function startSort(root, reduce, isAlive) {
   });
 
   let rq = 0;
-  const relayout = () => { layout(); place(P); };
+  // the spots and the slots have moved: every mark is placed again, standing still or not
+  const relayout = () => { layout(); for (const m of marks) m.l = -1; place(P); };
   if ("ResizeObserver" in window) {
     const sro = new ResizeObserver(() => { cancelAnimationFrame(rq); rq = requestAnimationFrame(relayout); });
     sro.observe(sorter); k.add(() => { sro.disconnect(); cancelAnimationFrame(rq); });
