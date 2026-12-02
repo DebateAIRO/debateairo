@@ -43,6 +43,7 @@ import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js"
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
 import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
+import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { pathUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
@@ -754,6 +755,24 @@ describe("a stranger's dig on a public debate", () => {
     // Someone else's run is not theirs to join with.
     const dans = await createEncryptedStoryRun(database.pool, dan, "Dan's own?");
     expect((await tree.join({ ownerRef: eve.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: dans, positionRef: "pos" })).outcome).toBe("NOT_OWNED");
+  });
+});
+
+describe("a Thorough dig on a public debate searches as Thorough", () => {
+  it("the runner's read of a public dig names no mode of its own (it is in no investigation), so the web step takes the mode its receipt priced", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await createEncryptedStoryRun(database.pool, dan, "Would winter ridership fill it, looked at thoroughly?");
+    const parent = (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
+    const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: parent, publicationRef: debate.ref,
+      places: [`path:${debate.position}`], mode: "thorough",
+      picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "Tourists keep the ferries full all year." }] };
+    expect(await joinPublicDigAtStart({ ownerRef: dan.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+    const read = await postgresWebStepRunReaders(runner).dig(run);
+    expect(read?.picks.map((pick) => pick.text)).toEqual(["Tourists keep the ferries full all year."]);
+    // No member row holds a public dig's mode: the reader says so, and never guesses Quick for a Thorough dig.
+    expect(read?.mode).toBeNull();
   });
 });
 

@@ -279,6 +279,11 @@ export function webModeOfDepth(depth: number): WebMode {
   return depth >= 2 ? "thorough" : "quick";
 }
 
+/** The mode a run's receipt priced its web part in (THOROUGH or QUICK); null when the receipt has no web part. */
+export function webModeOfReceipt(web: Readonly<{ depth: "QUICK" | "THOROUGH" }> | null | undefined): WebMode | null {
+  return web === null || web === undefined ? null : web.depth === "THOROUGH" ? "thorough" : "quick";
+}
+
 /** A uuid worked out by code from the run and the row's own key, so every copy of the run names a row the same way. */
 export function webStepRowId(runId: string, kind: string, ...parts: readonly string[]): string {
   const hex = createHash("sha256").update(["debateai:web-step:row-id:v1", runId, kind, ...parts].join("\0"), "utf8").digest("hex");
@@ -1158,10 +1163,12 @@ export async function postgresWebStepPorts(pool: Pool, runId: string): Promise<W
  *   every shaped ask; null for an older or unshaped ask. When the client sent none, the API stored its own fallback, "en".
  * - `dig`: a dig's picks (0135, opened under the dig's key), its mode (0133's member row: Quick look or Thorough), what its
  *   investigation already investigated (investigation-digest.ts) and its read pages; null for a first debate (no pick set).
+ *   The mode is null for a dig that is in no investigation of the person's: a dig on a public debate joins the public tree,
+ *   never an investigation, so no member row holds its mode (the run's receipt does: `pricedMode`).
  */
 export type WebStepRunReaders = Readonly<{
   siteLanguage: (runId: string) => Promise<Readonly<{ code: string; name: string }> | null>;
-  dig: (runId: string) => Promise<Readonly<{ picks: readonly WebDigPlannerInputPick[]; alreadyInvestigated: string; mode: WebMode;
+  dig: (runId: string) => Promise<Readonly<{ picks: readonly WebDigPlannerInputPick[]; alreadyInvestigated: string; mode: WebMode | null;
     reuse: WebReuseSource | null }> | null>;
 }>;
 
@@ -1191,7 +1198,7 @@ export function postgresWebStepRunReaders(pool: Pool): WebStepRunReaders {
       return Object.freeze({
         picks: Object.freeze(picks.picks.map((pick) => Object.freeze({ pickNo: pick.pickNo, text: pick.text }))),
         alreadyInvestigated: await readAlreadyInvestigated(pool, runId, member?.joined_at ?? null),
-        mode: member?.mode ?? "quick",
+        mode: member?.mode ?? null,
         reuse: postgresWebReuseSource(pool, runId)
       });
     }
@@ -1204,7 +1211,8 @@ export function postgresWebStepRunReaders(pool: Pool): WebStepRunReaders {
  * pool, its reasons sealed under the step's one lease. Absent settings: nothing runs and nothing is recorded.
  * W4-2: on a run that can search, the run's own facts are read first (`readers`): reader 1 writes in the site's language
  * as the ask stored it (the given `siteLanguage`, the question's, only when none is stored), and a dig runs in dig mode
- * with its own mode (Quick look or Thorough) in place of the given one.
+ * with its own mode (Quick look or Thorough) in place of the given one: its investigation member's, else (a dig on a public
+ * debate, in no investigation) the mode its receipt was priced in (`pricedMode`), else the given one.
  */
 export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "webSwitchedOn" | "search" | "searchSeam"
   | "recordPlanPathStatuses" | "prepare" | "dig"> & Readonly<{
@@ -1215,8 +1223,10 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
   readers?: WebStepRunReaders;
   /** The step's store and decision writer; absent: 0132 and 0134 on the pool (fixtures hand in their own). */
   stepPorts?: Readonly<{ prepare: WebStepInput["prepare"]; recordPlanPathStatuses: RecordPlanPathStatuses }>;
+  /** The mode the run's receipt priced its web part in (`webModeOfReceipt`); null or absent: the receipt has none. */
+  pricedMode?: WebMode | null;
 }>): Promise<WebStepResult> {
-  const { pool, settings, lane, readers, stepPorts, ...rest } = input;
+  const { pool, settings, lane, readers, stepPorts, pricedMode, ...rest } = input;
   const stepRefs = stepPathRefsOf(rest);
   if (stepRefs.length === 0) return Object.freeze({ plan: "NO_PATHS", paths: Object.freeze([]) });
   const log = rest.log ?? defaultLog;
@@ -1244,7 +1254,7 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
     try {
       const digged = await read.dig(rest.runId);
       if (digged !== null) {
-        mode = digged.mode;
+        mode = digged.mode ?? pricedMode ?? rest.mode;
         dig = Object.freeze({ picks: digged.picks, alreadyInvestigated: digged.alreadyInvestigated, reuse: digged.reuse });
       }
     } catch (error) {

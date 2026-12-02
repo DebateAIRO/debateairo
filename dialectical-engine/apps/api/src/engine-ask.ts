@@ -1,4 +1,4 @@
-import type { AskParent } from "@debateai/contract";
+import type { AskParent, AskRequest } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
   engineSettingsOf, webSitesOf, type EngineSettings, type EngineVersionPolicy, type LengthGuidance, type LengthGuidancePolicy,
@@ -54,6 +54,15 @@ export function webSitesForAsk(input: Readonly<{
   const digPicks = input.parent?.picks?.length ?? 0;
   if (digPicks > 0) return webSitesOf({ kind: "DIG", depth: input.parent?.mode === "thorough" ? "THOROUGH" : "QUICK", digPicks });
   return webSitesOf({ kind: "START", depth: input.depth >= 2 ? "THOROUGH" : "QUICK", paths: input.shape.answers });
+}
+
+/**
+ * The mode and picks of the debate an ask digs, as `webSitesForAsk` prices them: a private dig's `parent`, else a dig on a public
+ * debate's `public_parent` (the same mode and picks, named by the page); undefined for a new question.
+ */
+export function digParentOfAsk(ask: Pick<AskRequest, "parent" | "public_parent">): Pick<AskParent, "mode" | "picks"> | undefined {
+  const parent = ask.parent ?? ask.public_parent;
+  return parent === undefined ? undefined : { mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) };
 }
 
 /**

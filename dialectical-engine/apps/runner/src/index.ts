@@ -317,7 +317,7 @@ import {
   type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
-  postgresWebPlanStatusRecorder, postgresWebStepPorts, runRunnerWebStep, webModeOfDepth, type WebStepRunnerSettings
+  postgresWebPlanStatusRecorder, postgresWebStepPorts, runRunnerWebStep, webModeOfDepth, webModeOfReceipt, type WebStepRunnerSettings
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
 import {
@@ -8171,7 +8171,9 @@ export class WalkingSkeletonRunner {
         contractHash: settings.engine.engineContractHash, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop, stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
-        readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null
+        readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
+        // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
+        pricedMode: webModeOfReceipt(envelopeBasis.web)
       });
       // W4-1: only a step that kept a pack opens the store again; a re-claimed run reads the same packs, so its prompts
       // are the same bytes. No web search happens inside the debate: the legs read what was stored here. W4-7: with the
@@ -8316,6 +8318,8 @@ export class WalkingSkeletonRunner {
         stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
+        // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
+        pricedMode: webModeOfReceipt(envelopeBasis.web),
         // Item wait-d1: each path whose planner planned a search is FINDING_SOURCES once its decision is kept (0134), before any search.
         stepPorts: {
           prepare: () => postgresWebStepPorts(this.pool, run.runId),

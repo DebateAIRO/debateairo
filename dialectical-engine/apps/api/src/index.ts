@@ -404,7 +404,7 @@ import { openStartStream, startClientGoneOf, type StartStream, type StartStreamS
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
 import type { SavedQuestionService } from "./saved-questions/service.js";
-import { engineForAsk, webSitesForAsk } from "./engine-ask.js";
+import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
 import type { MfaApplication, MfaVerificationLimiter } from "./mfa.js";
@@ -9190,13 +9190,15 @@ export class PostgresAskApplication implements AskApplication {
 /**
  * W2-2 (R22): the web part an ask's receipt carries (`webSitesForAsk`): the search gate is this site's own, the rest the ask's.
  * V4 start step, Task 34: a path debate's (`shapeV2`) is a pack per chosen path (PATHS, receipt v2).
+ * A dig on a public debate names its debate by `public_parent`, with the same mode and picks as a private dig's `parent`: it is
+ * priced and receipted as a dig in the person's own mode, never as a new question.
  */
-function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent">,
+function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">,
   shape: Readonly<{ plan: string; answers: number }> | null, shapeV2: Readonly<{ plan: string; paths: number }> | null,
   engine: unknown): WebSites | null {
   const config = settings.previewProviderTestConfig;
   return webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape, shapeV2,
-    engine, depth: Number(ask.depth_params.depth), parent: ask.parent });
+    engine, depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
 }
 
 /**

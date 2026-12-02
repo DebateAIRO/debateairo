@@ -21,7 +21,7 @@ import { admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis } from
 import {
   askShapesForPanel, askStartShapeOf, normaliseAskForDebateShape, startRunBuiltPaths, startStepWidthsFor, type StartStepGate
 } from "../../apps/api/src/debate-shape-ask.js";
-import { webSitesForAsk } from "../../apps/api/src/engine-ask.js";
+import { digParentOfAsk, webSitesForAsk } from "../../apps/api/src/engine-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
@@ -190,6 +190,23 @@ describe("the web part of a path debate", () => {
       .toMatchObject({ kind: "PATHS", origin: "DIG", depth: "QUICK" });
   });
 
+  it("a dig on a public debate is priced as the same dig on the person's own map: its public parent's mode and picks, a dig's origin", () => {
+    const pick = { kind: "OWN_VIEW", suggestion_id: null, place: "path:p1", text: "x" } as const;
+    const publicParent = { public_ref: "11111111-1111-4111-8111-111111111111", places: ["path:p1"], mode: "thorough" as const, picks: [pick, pick] };
+    const privateParent = { parent_run_id: "22222222-2222-4222-8222-222222222222", places: ["path:p1"], mode: "thorough" as const, picks: [pick, pick] };
+    expect(digParentOfAsk({ public_parent: publicParent })).toEqual({ mode: "thorough", picks: [pick, pick] });
+    expect(digParentOfAsk({ parent: privateParent })).toEqual({ mode: "thorough", picks: [pick, pick] });
+    expect(digParentOfAsk({})).toBeUndefined();
+    // Depth 1 with a Thorough public dig: before, priced as a new question (START, Quick from the depth, 10 results a search).
+    const asPublic = webSitesForAsk({ ...BASE, shapeV2: { plan: "plus", paths: 2 }, parent: digParentOfAsk({ public_parent: publicParent }) });
+    expect(asPublic).toEqual(webSitesForAsk({ ...BASE, shapeV2: { plan: "plus", paths: 2 }, parent: digParentOfAsk({ parent: privateParent }) }));
+    expect(asPublic).toMatchObject({ kind: "PATHS", origin: "DIG", depth: "THOROUGH", resultsPerSearch: 5 });
+    expect(webSitesForAsk({ ...BASE, shapeV2: { plan: "plus", paths: 2 } })).toMatchObject({ origin: "START", depth: "QUICK", resultsPerSearch: 10 });
+    // A v1 shape: the public dig counts its picks in its own mode, as a private one does.
+    expect(webSitesForAsk({ ...BASE, shape: { plan: "plus", answers: 4 }, shapeV2: null, parent: digParentOfAsk({ public_parent: publicParent }) }))
+      .toMatchObject({ kind: "DIG", depth: "THOROUGH", packs: 2 });
+  });
+
   it("none on Free, without the search gate or without engine 2", () => {
     for (const other of [{ shapeV2: { plan: "free", paths: 3 } }, { searchGate: false }, { engine: null }]) {
       expect(webSitesForAsk({ ...BASE, ...other })).toBeNull();
@@ -217,6 +234,8 @@ describe("the wiring (source pins)", () => {
   it("both admission paths hand shape v2 and the web part on; the scorecard path never mints v2; the composition passes shape v2", () => {
     const api = read("apps/api/src/index.ts");
     expect(api.split("web: webOfAsk(settings, ask, shape, shapeV2, engine)")).toHaveLength(3);
+    // A public dig's receipt is a dig's: the web part reads the public parent beside the private one.
+    expect(api).toContain("engine, depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });");
     expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, input.shapePlan, makers, null)");
     expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start)");
     expect(read("apps/api/src/admission-settings.ts")).toContain("...(input.shapeV2 == null ? {} : { shapeV2: input.shapeV2 })");
