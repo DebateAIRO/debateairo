@@ -89,13 +89,15 @@ function digSet(runId: string): StoredStartPathSet {
  * mode kept.
  */
 async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free"; count: number; set: (runId: string) => StoredStartPathSet;
-  dig?: Readonly<{ parentRunId: string; positionRef: string }>; web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null }>) {
+  dig?: Readonly<{ parentRunId: string; positionRef: string }>; web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
+  /** The run's question line as asked (absent: the harness's own). */
+  question?: string }>) {
   const source = options.dig === undefined ? "MENU" : "DIG_PICKS";
   const shape = pathsShapeOf(options.plan, options.count, source, FIVE_MAKER_REFS.length);
   const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: options.plan, answerLength: PATHS_SETTINGS.answerLength });
   const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: FIVE_MAKER_REFS.length, mapOpening: false });
   const debate = await harness.admittedRun(label, { panelRefs: FIVE_MAKER_REFS, depth: 1, shapeV2: shape, settings: PATHS_SETTINGS, length, engine,
-    owner: own() });
+    owner: own(), ...(options.question === undefined ? {} : { question: options.question }) });
   expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(options.set(debate.runId))).toBe("RECORDED");
   if (options.dig !== undefined) {
     const place = `path:${options.dig.positionRef}`;
@@ -287,6 +289,29 @@ describe("a dig of a path debate argues its picks as paths (Task 55)", () => {
       expect(digest).toContain(STORY_PATH_LINE);
     }
   });
+
+  /**
+   * The dig brief: a dig started from its brief carries the brief's note for the debaters as a line of its question (after the person's
+   * answers; apps/ui/lib/v4/askText.ts digQuestion). No sealed prompt changed: every debater and each path's answer writer read the run's
+   * question line whole, and the path writer reads the dig's own question in its `dig_question` field (code's material, outside the seal).
+   */
+  it("a dig asked from its brief: its note for the debaters reaches every debater, each path's answer writer and the path writer", async () => {
+    const parent = await parentDebate();
+    // Plain labels around the note, as the harness's own questions are (its fixture composition rates only the `unknown` claim type).
+    const note = "Already found: queues peak on winter mornings. Candidates to weigh: a second pier, more night ferries. Settled when one halves the morning queue.";
+    const question = `preview-dig-brief-goal\n\n“preview-dig-brief-parent”\nWhich mornings? Winter mornings.\n${note}`;
+    const dig = await runOnFive("v2-dig-brief", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parent.debate.runId, positionRef: "b3" }, question });
+    const said = (request: GateRecord): boolean => materialOf(request).fields.some((field) => field.content.includes(note));
+    const debaters = dig.gates.requests.filter((request) => request.kind === "JUDGE" && request.answer === "OK");
+    expect(debaters.length).toBeGreaterThan(0);
+    expect(debaters.filter((request) => !said(request))).toEqual([]);
+    const answerWriters = dig.gates.requests.filter((request) => request.kind === "PATH_OUTCOME_WRITER" && request.answer === "OK");
+    expect(answerWriters.length).toBeGreaterThan(0);
+    expect(answerWriters.filter((request) => !said(request))).toEqual([]);
+    const pathWriters = dig.gates.requests.filter((request) => request.kind === "PATH_REWRITE_WRITER" && request.answer === "OK");
+    expect(pathWriters.length).toBeGreaterThan(0);
+    for (const request of pathWriters) expect(fieldOf(request, "dig_question")).toBe(question);
+  }, 1_800_000);
 
   it("a Free dig of the same debate makes no web call and no gap call, and still argues its picks as paths b1 and b2", async () => {
     const parent = await parentDebate();

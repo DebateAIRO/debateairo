@@ -416,7 +416,9 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
       }
       return Object.freeze({
         parentRunId: own.parentRunId, positionRef: own.positionRef, level, free: ask.planTier === "free", question,
-        picks: Object.freeze(own.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author })))
+        picks: Object.freeze(own.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
+        // What the dig itself asked, with the lines it carried (a dig from its brief: the person's answers and the note for the debaters).
+        digQuestion: ask.questionLine
       });
     },
     parentPathOf: async ({ parentRunId, positionRef, baseRewriteId, baseUpdateId }): Promise<PathRewriteParentPath> => {
