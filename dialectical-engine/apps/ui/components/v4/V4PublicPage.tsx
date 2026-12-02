@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { PublicDebate } from "@debateai/contract";
+import type { OpenNowItem, PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
@@ -15,7 +15,7 @@ import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { V4AnswerCard } from "./V4AnswerCard";
-import { openNowTexts } from "@/lib/v4/openNow";
+import { openNowSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
@@ -387,7 +387,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         onUnfold={() => undefined}
         catalog={catalog}
         locale={locale}
-        update={update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text) }}
+        update={update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved }}
         firstWords={(lead) => (
           <>
             <AnswerWords debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} place={lead ? "slab" : "first"} />
@@ -401,7 +401,17 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         )}
         sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
         lang={storyLocale}
-        openNow={openNowTexts(debate)}
+        openNow={debate.open_now ?? null}
+        // Each item opens its place on the map, which comes into view; "and N more" brings the map into view.
+        {...(props.reviewDoors === undefined ? {
+          onOpenNowItem: (item: OpenNowItem) => {
+            const selection = openNowSelection(map, [], item);
+            if (selection === null) return;
+            select(selection, true);
+            mapRef.current?.scrollIntoView?.({ block: "start" });
+          },
+          onOpenMap: () => mapRef.current?.scrollIntoView?.({ block: "start" })
+        } : {})}
       >
         {props.reviewDoors === undefined ? null : (
           <p className="sm"><button type="button" className="pd-plain link publicDetailsAction" onClick={props.reviewDoors.onDetails}>{t(publicCatalog, "public.overview.details")}</button></p>

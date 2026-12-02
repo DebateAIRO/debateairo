@@ -11,6 +11,10 @@
 .mp-ansH{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.14;font-weight:600;letter-spacing:-.01em;color:var(--slab-ink);text-wrap:balance}
 .mp-ansR{display:flex;flex-direction:column;gap:18px;min-width:0;padding-top:34px}
 .mp-ans .aiBadge{background:var(--slab-line);color:var(--slab-ink)}
+/* "What would change it now": each item a plain underlined line that opens its place on the map (no button look); the path it hangs
+   under in the quieter ink. A dig's result word on a card is a tag like the others. */
+.m4AnswerOpenNowLink{padding:0;border:0;background:none;font:inherit;font-weight:400;text-align:start;cursor:pointer}
+.m4AnswerOpenNowUnder{text-decoration:none}
 .mp-ans .key{color:var(--slab-2)}
 .mp-ans .sk{background:var(--slab-line)}
 /* a fold drawn as a line of words (k.fold inside .mp-inl): underlined words and a chevron that open what is under

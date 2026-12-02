@@ -13,6 +13,8 @@ import { levelHref } from "@/lib/v4/storage";
 import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4Point } from "@/lib/v4/types";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
+import { V4DigGaveBack } from "./V4DigGaveBack";
+import { rewriteResultOf } from "@/lib/v4/digResult";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -89,6 +91,8 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
     case "REWRITING":
       return t(catalog, "v4.rewrite.state.WRITING");
     case "NO_CHANGE": {
+      // A dig that gave back its result word says it on the card already (Settled, Nothing moved…).
+      if (path.result !== undefined) return null;
       const outcome = pathOutcome(path, digs)?.outcome ?? null;
       if (outcome === "CONFIRMED") return t(catalog, "v4.result.card.CONFIRMED");
       if (outcome === "NOTHING_NEW") return t(catalog, "v4.result.card.NOTHING_NEW");
@@ -256,6 +260,8 @@ export function V4DigResult(props: Readonly<{ dig: DigView; path: V4Path | null;
 export function digResultOf(dig: DigView, path: V4Path | null): DigOutcome | null {
   const rewrite = dig.rewrite ?? null;
   if (dig.state !== "DONE" || path === null || rewrite === null || !isFinishedRewrite(rewrite)) return null;
+  // A dig that kept its result word says that instead (V4DigGaveBack).
+  if (rewriteResultOf(rewrite) !== null) return null;
   return digOutcome(dig);
 }
 
@@ -295,16 +301,19 @@ export function V4PathRewrite(props: Readonly<{
   const digPoints = dig?.points ?? null;
   // Draft 5.5: a failed rewrite says the dig's points and sources "are below", so they start open there.
   const showPoints = pointsOpen ?? state === "FAILED";
+  // What the newest dig gave back, when it kept it: its word, what it settled and what is still open, in place of the older result box.
+  const gave = path.result ?? null;
   // dig-d4 A: a finished dig's result is said first; "The dig didn't change this path." only when the page cannot tell it.
-  const result = pathOutcome(path, props.digs);
+  const result = gave === null ? pathOutcome(path, props.digs) : null;
   const stateKey = rewriteDelayed(newest) ? "v4.contribution.DELAYED"
-    : state === null || (state === "NO_CHANGE" && result !== null) ? undefined : STATE_KEYS[state];
+    : state === null || (state === "NO_CHANGE" && (result !== null || gave !== null)) ? undefined : STATE_KEYS[state];
   const rewritten = rewrittenLine(path, catalog, locale);
   const summary = state === "REWRITTEN" && latest !== null ? latest.text.summary.trim() : "";
   const asked = around(catalog, "v4.rewrite.youAsked", "question");
   return (
     <section className={`mp-sec mp-pRewrite m4Rewrite${state === null ? "" : ` m4Rewrite${state}`}`} aria-label={t(catalog, "v4.rewrite.whatChanged")}>
       {result === null ? null : <V4RewriteResult path={path} digs={props.digs} catalog={catalog} />}
+      {gave === null ? null : <V4DigGaveBack view={gave} catalog={catalog} />}
       {props.asked === undefined || props.asked === null || latest === null ? null : (
         <p className="sm t2 m4RewriteAsked">{asked.before}{props.asked}{asked.after}</p>
       )}
