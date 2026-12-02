@@ -489,14 +489,17 @@ export function pathTitle(path: V4Path, catalog: MessageCatalog, max = 70): Titl
 
 /**
  * A path card's title and the line under it, never the same sentence twice. A path the public page added (V4Path.added) is named by
- * its whole line, with the page's summary of it under it; any other path by its label, with its whole line under it when the line says
- * more than the label.
+ * its line, cut to a title's length, with the page's summary of it under it; with no summary of its own the whole line is the title
+ * and nothing stands under it. Any other path is named by its label, with its whole line under it when the line says more than the
+ * label.
  */
-export function pathCardWords(path: V4Path, catalog: MessageCatalog): Readonly<{ title: Title; body: string | null }> {
+export function pathCardWords(path: V4Path, catalog: MessageCatalog, max = 70): Readonly<{ title: Title; body: string | null }> {
   const line = path.line.replace(/\s+/gu, " ").trim();
   if (path.added !== undefined && line.length > 0) {
     const summary = path.added.summary.replace(/\s+/gu, " ").trim();
-    return { title: { text: line, ai: true, more: 0 }, body: summary.length > 0 && summary !== line ? summary : null };
+    return summary.length > 0 && summary !== line
+      ? { title: { text: shortText(line, max), ai: true, more: 0 }, body: summary }
+      : { title: { text: line, ai: true, more: 0 }, body: null };
   }
   const title = pathTitle(path, catalog);
   return { title, body: line.length > 0 && line !== title.text ? line : null };

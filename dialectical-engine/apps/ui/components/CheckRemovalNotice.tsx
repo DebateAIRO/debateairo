@@ -82,7 +82,7 @@ export function CheckRemovalNotice({ catalog, locale, countryHint, onClose }: No
 }
 
 /**
- * S01-R39: Your debates and a deleted debate's address take the account's notice from the browser. A signed-in POST
+ * S01-R39: the home page (either tab, signed in) and a deleted debate's address take the account's notice from the browser. A signed-in POST
  * needs the page's CSRF pair and origin, which only the browser's client sends; a server render's take was refused, so
  * the notice never showed there. One take per mount (the ref outlives React's dev double effect); the notice shows only
  * when this take found it. `closeTo` leaves for that address on Close; without it, Close hides the notice.

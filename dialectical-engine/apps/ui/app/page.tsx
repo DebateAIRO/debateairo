@@ -324,8 +324,9 @@ export default async function HomePage({
           </div>
         </>
       )}
-      {/* S01-R39: the notice is taken from the browser, which sends the CSRF pair a signed-in POST needs. */}
-      {sessionConfirmed && tab === "yours"
+      {/* S01-R39: the notice is taken from the browser, which sends the CSRF pair a signed-in POST needs. It is taken on either tab:
+          a signed-in person lands on the public debates, and a notice about their own debate must not wait for the other tab. */}
+      {sessionConfirmed
         ? <RemovalNoticeTake catalog={catalog} locale={locale} countryHint={crisisCountryHint} /> : null}
       <SupportWidget />
     </div>

@@ -82,12 +82,24 @@ describe("an open card's pick box keeps its room on the card's last line", () =>
 describe("a path card says each sentence once", () => {
   it("a path the public page added: its line as the title, the page's summary under it", () => {
     const added = path("added:w", { line: ADDED_LINE, added: { place: "w", on: "2026-12-02", by: null, summary: "In short: winter decides." } });
-    expect(pathCardWords(added, catalog)).toEqual({ title: { text: ADDED_LINE, ai: true, more: 0 }, body: "In short: winter decides." });
+    const title = pathCardWords(added, catalog).title.text;
+    expect(pathCardWords(added, catalog)).toEqual({ title: { text: title, ai: true, more: 0 }, body: "In short: winter decides." });
+    expect(ADDED_LINE.startsWith(title.replace(/…$/u, "").trimEnd())).toBe(true);
     const card = tree(buildMap([path("a"), added])).querySelector<HTMLElement>('[data-row="path:added:w"]')!;
-    expect(card.querySelector(".m4MapPathTitle")!.textContent).toBe(ADDED_LINE);
+    expect(card.querySelector(".m4MapPathTitle")!.textContent).toBe(title);
     expect(card.querySelector(".m4PathCardLine")!.textContent).toBe("In short: winter decides.");
     // A summary that only says the line again is not said twice.
     expect(pathCardWords({ ...added, added: { ...added.added!, summary: ADDED_LINE } }, catalog).body).toBeNull();
+  });
+
+  it("a long line of an added path is cut to a title's length when its summary stands under it, and whole when nothing does", () => {
+    const long = "What would happen depends on the kind of defeat: an orderly withdrawal, a crisis of the regime or a breakdown of authority.";
+    const added = path("added:w", { line: long, added: { place: "w", on: "2026-12-02", by: null, summary: "In short: it depends." } });
+    const words = pathCardWords(added, catalog);
+    expect(words.title.text.length).toBeLessThan(long.length);
+    expect(long.startsWith(words.title.text.replace(/…$/u, "").trimEnd())).toBe(true);
+    expect(words.body).toBe("In short: it depends.");
+    expect(pathCardWords({ ...added, added: { ...added.added!, summary: "" } }, catalog)).toEqual({ title: { text: long, ai: true, more: 0 }, body: null });
   });
 
   it("any other path keeps its label as the title and its whole line under it only when the line says more", () => {
