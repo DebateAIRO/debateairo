@@ -4,6 +4,7 @@ import { AskClarifyResponseSchema, RunContinueRefusedSchema, RunContinueRequestS
 import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
+import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
@@ -514,6 +515,8 @@ export interface ContractClient {
   readPublicDebate(publicationRef: string): Promise<PublicDebate>;
   /** Security review F2: `dig` is true for a dig, which is never published (absent from an API before 0171). */
   readRunVisibility(runId: string): Promise<RunVisibility>;
+  /** For the owner of a public debate: the paths digs added from its cards and whether its report is older, as the page shows them. */
+  readOwnerPublicChanges(runId: string): Promise<OwnerPublicChanges>;
   publishRun(runId: string, stepUpGrant: string): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null }>;
   requestPublicationReview(runId: string, stepUpGrant: string): Promise<{ state: "UNDER_REVIEW" }>;
   readPublicationReview(runId: string): Promise<PublicationReviewState>;
@@ -964,6 +967,7 @@ export function createContractClient(
       `/v1/runs/${encodeURIComponent(runId)}/visibility`,
       RunVisibilitySchema
     ),
+    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes`, OwnerPublicChangesSchema),
     publishRun: (runId: string, stepUpGrant: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish`,
       PublicationTransitionSchema,

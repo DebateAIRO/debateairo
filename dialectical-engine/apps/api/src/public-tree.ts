@@ -1,7 +1,7 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
-  type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
+  OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -176,6 +176,31 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     ...(reports.length === 0 ? {} : { reports }),
     ...(calls === undefined ? {} : { calls }),
     ...(reportOlder ? { report_older: true } : {}) });
+}
+
+/* ----------------------------------------------------------------- the owner's map of a public debate */
+
+/**
+ * What the owner's own map of a public debate takes from its page (GET /v1/runs/{id}/public-changes): each path a dig added from a card
+ * under the main question, at the newest text the page shows for it, the day it was added and who added it, as the page's first
+ * contribution on that card names them; and whether the page's newest report is older than a change it shows. Only the page as it
+ * reads now, so only what the publication check passed and staff left on it. Pure over the page.
+ */
+export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
+  const added = new Map<string, OwnerPublicChanges["added_paths"][number]>();
+  for (const contribution of debate.contributions ?? []) {
+    const known = added.get(contribution.position_ref);
+    if (known === undefined) {
+      if (contribution.added_path !== true || !isPublicAddedPathRef(contribution.position_ref)) continue;
+      added.set(contribution.position_ref, { position_ref: contribution.position_ref, line: contribution.line, summary: contribution.summary,
+        fate: contribution.fate, added_on: contribution.contributed_on, added_by: contribution.contributor });
+      continue;
+    }
+    // A later contribution on the added path changes its text, as on any path of the page.
+    added.set(contribution.position_ref, { ...known, line: contribution.line, summary: contribution.summary, fate: contribution.fate });
+  }
+  return OwnerPublicChangesSchema.parse({ public_ref: debate.public_ref, added_paths: [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax),
+    ...(debate.report_older === true ? { report_older: true } : {}) });
 }
 
 /* ----------------------------------------------------------------- the copy the runner reads */

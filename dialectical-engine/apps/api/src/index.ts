@@ -42,7 +42,7 @@ import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchem
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
@@ -87,6 +87,7 @@ import {
   PublicationContentRefusalSchema,
   PublicationTransitionSchema,
   RunVisibilitySchema,
+  OwnerPublicChangesSchema,
   DIG_NOT_PUBLISHABLE,
   DigNotPublishableSchema,
   PublicDebateListSchema,
@@ -1670,6 +1671,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/answers/{id}/memory-link/unlink", auth: "user", resource: "run-owner", action: "unlink-memory" },
   { route: "GET /v1/runs/{id}", auth: "user", resource: "run-owner", action: "read-run" },
   { route: "GET /v1/runs/{id}/visibility", auth: "user", resource: "run-owner", action: "read-visibility" },
+  { route: "GET /v1/runs/{id}/public-changes", auth: "user", resource: "run-owner", action: "read-public-changes" },
   { route: "GET /v1/runs/{id}/events", auth: "user", resource: "run-owner", action: "read-events" },
   { route: "GET /v1/runs/{id}/answer", auth: "user", resource: "run-owner", action: "read-run-answer" },
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
@@ -5822,6 +5824,27 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return visibility === null
         ? reply.status(404).send({ error: "RUN_NOT_FOUND" })
         : reply.send(RunVisibilitySchema.parse(visibility));
+    }
+  );
+  // The owner's own map of a public debate: what its page shows that the debate's own answer does not (public-tree.ts
+  // ownerPublicChangesOf). The debate is the session owner's by the visibility read's own rule, and what comes back is the page as
+  // anyone reads it, opened under the publication's key: no other person's debate is read. Asked only for a public debate.
+  api.get<{ Params: { id: string } }>(
+    "/v1/runs/:id/public-changes",
+    routePolicy("GET /v1/runs/{id}/public-changes"),
+    async (request, reply) => {
+      const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+      const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
+      const authenticated = request.authenticatedSession;
+      if (runId === null || authenticated === undefined || options.publications === undefined) {
+        return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      }
+      const visibility = await options.publications.readOwnedVisibility({ runId, authenticated });
+      if (visibility === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      const debate = visibility.state !== "PUBLISHED" || visibility.public_ref === null ? null
+        : await options.publications.readPublicDebate(visibility.public_ref);
+      if (debate === null) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
+      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(ownerPublicChangesOf(debate)));
     }
   );
   api.get<{ Params: { id: string } }>("/v1/runs/:id/answer", routePolicy("GET /v1/runs/{id}/answer"), async (request, reply) => {

@@ -1239,6 +1239,26 @@ export const PublicContributionSchema = z.object({
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
 
+/**
+ * GET /v1/runs/{id}/public-changes: for the owner of a public debate, what its public page shows that the debate's own answer does not.
+ * Read from the page itself, so nothing here is new to anyone: each path a dig added from a card under the main question (its
+ * reference names the card), at its newest text on the page, the day it was added and who added it (null: "a contributor", the name
+ * went), and `report_older` when a change reached the page after the newest report was asked for.
+ */
+export const OwnerPublicChangesSchema = z.object({
+  public_ref: z.uuid(),
+  added_paths: z.array(z.object({
+    position_ref: PositionRefSchema.refine((ref) => isPublicAddedPathRef(ref), { message: "an added path's reference names a card" }),
+    line: z.string().trim().min(1).max(STORY_RUNAWAY_LIMITS.positionLineMaxChars),
+    summary: z.string().trim().min(1).max(DIG_MODEL_LIMITS.summaryMaxChars),
+    fate: StoryFateSchema,
+    added_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+    added_by: z.string().trim().min(1).nullable()
+  }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax),
+  report_older: z.literal(true).optional()
+}).strict();
+export type OwnerPublicChanges = z.infer<typeof OwnerPublicChangesSchema>;
+
 /** The public page's main answer once a contribution changed it (the first snapshot stays sealed as it was). */
 export const PublicMainAnswerSchema = z.object({
   updated_at: z.iso.datetime(),

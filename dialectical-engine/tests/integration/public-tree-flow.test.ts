@@ -319,7 +319,31 @@ async function ownDig(digger: StoryEncryptedOwner, parentRunId: string, position
   expect(await runDigPathRewrite({ ...world.composed.settings, giveUpMs: 0 }, settledSnapshot(run, world, workItemId))).toBe(true);
   return run;
 }
-const settledSnapshot = (run: string, world: ReturnType<typeof vendors>, workItemId: string): StoryWriteInput => ownNodes(digSnapshot(run, { resolve: (ref: string) => {
+/** A dig on a card under the main question ("w", "o:<n>"), joined at the card's added path as the admission joins it with the card's text, then settled. */
+async function cardDigOf(digger: StoryEncryptedOwner, debate: Readonly<{ ref: string }>, place: string, text: string, world: ReturnType<typeof vendors>): Promise<string> {
+  const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+  const parent = (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
+  const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: publicAddedPathRefOf(place)!, parentRunId: parent, publicationRef: debate.ref,
+    places: [place], mode: "quick", picks: [], card: { place, text } };
+  expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+    contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+  const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+  expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+  return run;
+}
+/** The real API's GET /v1/runs/{id}/public-changes, each of `people` signed in with their own session. */
+function publicChangesRoute(people: readonly StoryEncryptedOwner[]) {
+  const identities = new Map(people.map((person) => {
+    const base = testHttpIdentity(randomUUID());
+    return [person.ownerRef, { ...base, authenticated: { ...base.authenticated, userId: person.userId, ownerRef: person.ownerRef,
+      session: { ...base.authenticated.session, session_id: person.sessionId, asker_id: `owner:${person.ownerRef}` } } }] as const;
+  }));
+  const route = buildApi({ application: { withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"],
+    sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never });
+  const read = (who: StoryEncryptedOwner, runId: string) => route.inject({ method: "GET", url: `/v1/runs/${runId}/public-changes`, headers: testSessionHeaders(identities.get(who.ownerRef)!) });
+  return { read, close: () => route.close() };
+}
+const settledSnapshot =(run: string, world: ReturnType<typeof vendors>, workItemId: string): StoryWriteInput => ownNodes(digSnapshot(run, { resolve: (ref: string) => {
   const member = world.members.find((entry) => entry.providerRef === ref);
   return member === undefined ? null : { provider: member.provider, providerRef: member.providerRef }; }, backups: world.members }, { workItemId }), run);
 /** Node ids are the run's own: each dig's snapshot gets its own, as each settled run has. */
@@ -951,6 +975,69 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect((await copyOf(run)).card).toEqual({ place: "more-kp07", text: LEFT_OUT });
     await settled(run, world);
     expect(pathLineOf(writersOf(world.sent)[0]!)).toBe(LEFT_OUT);
+    await route.close();
+  });
+});
+
+describe("the debate's owner, on their own map of the public debate (GET /v1/runs/{id}/public-changes)", () => {
+  const CHANGE_TEXT = "What would change it.";
+
+  it("an added path at its page text, the day it was added and who added it, once the page shows it; the report older than the debate, then not", async () => {
+    const [ana, dan, wes] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const route = publicChangesRoute([ana, dan]);
+    const read = async () => {
+      const answer = await route.read(ana, debate.root);
+      expect(answer.statusCode).toBe(200);
+      expect(answer.headers["cache-control"]).toBe("no-store");
+      return answer;
+    };
+    expect((await read()).json()).toEqual({ public_ref: debate.ref, added_paths: [] });
+    // A report on the page, then nothing after it: not older.
+    const tree = new PostgresPublicTreeRepository(api);
+    const world = vendors();
+    expect(await pressPublicReport({ ownerRef: wes.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+      readPublicDebate: (ref) => application().readPublicDebate(ref) })).toMatchObject({ kind: "WRITING" });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep();
+    expect((await page(debate.ref)).reports).toHaveLength(1);
+    expect((await read()).json()).toEqual({ public_ref: debate.ref, added_paths: [] });
+    // A stranger digs what would change the answer: written, not yet checked, so not on the page and not here.
+    await cardDigOf(dan, debate, "w", CHANGE_TEXT, world);
+    const checking = await read();
+    expect(checking.json()).toEqual({ public_ref: debate.ref, added_paths: [] });
+    expect(checking.body).not.toContain("draft");
+    await settleAll(world);
+    const contribution = (await page(debate.ref)).contributions!.find((entry) => entry.added_path === true)!;
+    const shown = await read();
+    expect(shown.json()).toEqual({ public_ref: debate.ref, report_older: true, added_paths: [{ position_ref: publicAddedPathRefOf("w"), line: contribution.line,
+      summary: contribution.summary, fate: contribution.fate, added_on: contribution.contributed_on, added_by: pseudonymOf(dan) }] });
+    expect(shown.headers["x-ai-generated"]).toBe("true");
+    // Run ids never: only the page's own references.
+    expect(shown.body).not.toContain(debate.root);
+    // A stranger, the digger included, reads nothing of the owner's debate here.
+    const stranger = await route.read(dan, debate.root);
+    expect(stranger.statusCode).toBe(404);
+    expect(stranger.json()).toEqual({ error: "RUN_NOT_FOUND" });
+    await route.close();
+  });
+
+  it("a card dig the check refused adds nothing; a private debate is no public debate here", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const route = publicChangesRoute([ana]);
+    const world = vendors({ writeWith: REFUSED_MARK });
+    await cardDigOf(dan, debate, "w", CHANGE_TEXT, world);
+    const refuseAll: PublicationContentCheck = { check: async () => ({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["ARGUMENTS"], ground: "TERMS", automated: true, visibility: "PRIVATE" } }) };
+    await settleAll(world, refuseAll);
+    const answer = await route.read(ana, debate.root);
+    expect(answer.json()).toEqual({ public_ref: debate.ref, added_paths: [] });
+    expect(answer.body).not.toContain(REFUSED_MARK);
+    const own = await createEncryptedStoryRun(database.pool, ana, QUESTION);
+    await persistTerminalRun({ pool: database.pool, runId: own, fixtureKey: randomUUID(), factBundle: FACTS });
+    const unpublished = await route.read(ana, own);
+    expect(unpublished.statusCode).toBe(404);
+    expect(unpublished.json()).toEqual({ error: "DEBATE_NOT_FOUND" });
     await route.close();
   });
 });
@@ -2866,6 +2953,24 @@ async function delegate(): Promise<Actor> {
     expect(JSON.stringify(final)).toContain("AFTER-REVIEW");
     expect(JSON.stringify(final)).not.toContain(REMOVED);
   }, 240_000);
+
+  it("a card dig taken out: its added path leaves the owner's own map with the page", async () => {
+    const [ana, xena] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const route = publicChangesRoute([ana]);
+    const world = vendors();
+    const xRun = await cardDigOf(xena, debate, "w", "What would change it.", world);
+    await settleAll(world);
+    expect(((await route.read(ana, debate.root)).json() as { added_paths: unknown[] }).added_paths).toHaveLength(1);
+    await act(owner, debate, "HIDE");
+    // Hidden: no page, so nothing for the owner's map either.
+    expect((await route.read(ana, debate.root)).statusCode).toBe(404);
+    await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: xRun });
+    await act(owner, debate, "REPUBLISH");
+    const after = await route.read(ana, debate.root);
+    expect(after.json()).toEqual({ public_ref: debate.ref, added_paths: [] });
+    await route.close();
+  }, 180_000);
 
   // 0157 (changed on purpose from 0156's case): this release sends no 0156 notice. Every person a review step affects gets a statement of reasons
   // (DSA Art 17; D1, D3, D7, D8), through the API's sender, into the memory channel, rendered in two languages, and read in full on the signed-in page.

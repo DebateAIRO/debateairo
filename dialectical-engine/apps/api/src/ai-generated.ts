@@ -55,6 +55,8 @@ export const AI_GENERATED_ROUTES: ReadonlyMap<string, CarriesAi> = new Map<strin
   ["GET /v1/answers/{id}/nodes/{nodeId}", always],
   ["GET /v1/runs/{id}", (body) => ["branches", "path_progress", "found"].some((name) => field(body, name) !== undefined)],
   ["GET /v1/runs/{id}/answer", always],
+  // The paths digs added on a public debate, for its owner's map: the AIs' lines, when there is one.
+  ["GET /v1/runs/{id}/public-changes", nonEmptyArray("added_paths")],
   ["GET /v1/runs/{id}/investigation", (body) => {
     const versions = field(body, "versions");
     return Array.isArray(versions) && versions.some((version) => {

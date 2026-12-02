@@ -157,6 +157,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/answers/{id}/memory-link/unlink", auth: "user", resource: "run-owner", action: "unlink-memory" },
   { route: "GET /v1/runs/{id}", auth: "user", resource: "run-owner", action: "read-run" },
   { route: "GET /v1/runs/{id}/visibility", auth: "user", resource: "run-owner", action: "read-visibility" },
+  { route: "GET /v1/runs/{id}/public-changes", auth: "user", resource: "run-owner", action: "read-public-changes" },
   { route: "GET /v1/runs/{id}/events", auth: "user", resource: "run-owner", action: "read-events" },
   { route: "GET /v1/runs/{id}/answer", auth: "user", resource: "run-owner", action: "read-run-answer" },
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
@@ -434,7 +435,8 @@ describe("S7 deny-by-default authorization", () => {
     // 0200 adds sign in with an emailed code (two sign-in routes) and its switch in Settings (two routes): 231.
     // 0201 adds a new passkey's three (GET /v1/account/new-passkeys, POST …/trust and …/remove) and the emailed code that
     // confirms an everyday action (POST /v1/auth/step-up/email-code/send and …/complete): 236.
-    expect(contractInventory.routes).toHaveLength(236);
+    // The owner's map of a public debate reads what its page added (GET /v1/runs/{id}/public-changes): 237.
+    expect(contractInventory.routes).toHaveLength(237);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

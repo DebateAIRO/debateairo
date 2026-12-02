@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead, PublicReportCopyRead } from "@debateai/db";
-import { admitPublicDig, mergedPublicDebate, pathCopyOf, publicMaterialOf, publicPathIndexOf } from "../../apps/api/src/public-tree.js";
+import { admitPublicDig, mergedPublicDebate, ownerPublicChangesOf, pathCopyOf, publicMaterialOf, publicPathIndexOf } from "../../apps/api/src/public-tree.js";
 import { buildInvestigationDossier } from "../../apps/runner/src/investigation-dossier.js";
 import { publicReportDossierOf } from "../../apps/runner/src/public-tree-sources.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -186,5 +186,26 @@ describe("the report's material on an added path", () => {
     expect(rewriteOf(2).before.line).toBe(CARD);
     // The report's writer takes it.
     expect(buildInvestigationDossier(input).kind).toBe("BUILT");
+  });
+});
+
+describe("the owner's own map of a public debate, from its page", () => {
+  it("lists each added path at its newest page text, the day and who added it; a path of the debate and a reference no dig's own rewrite added are not listed", () => {
+    const page = read([update(1, "p-fares", copy("A path of the debate, rewritten.")), update(2, ADDED, copy("A new path.", { added_path: true })),
+      update(3, "added:o:1", copy("A climb's row only: it adds no path.", { own_rewrite: false })), update(4, ADDED, copy("The new path, dug again.", { own_rewrite: false }), "2026-12-02T09:00:00.000Z")]);
+    expect(ownerPublicChangesOf(page)).toEqual({ public_ref: SNAPSHOT.public_ref, added_paths: [{ position_ref: ADDED, line: "The new path, dug again.",
+      summary: "The new path, dug again. In short.", fate: "PARTLY_HELD", added_on: "2026-12-01", added_by: "Steady Lark" }] });
+  });
+
+  it("says the report is older exactly when the page does, and names no one when the adder's name went", () => {
+    const later = read([update(1, ADDED, copy("A new path.", { added_path: true }), "2026-12-02T10:00:00.000Z")],
+      [report(1, "2026-12-01T09:00:00.000Z", "2026-12-01T09:30:00.000Z")]);
+    expect(later.report_older).toBe(true);
+    expect(ownerPublicChangesOf(later).report_older).toBe(true);
+    const gone = { ...later, contributions: later.contributions!.map((one) => ({ ...one, contributor: null })) };
+    expect(ownerPublicChangesOf(gone).added_paths[0]!.added_by).toBeNull();
+    const before = read([update(1, ADDED, copy("A new path.", { added_path: true }), "2026-12-01T08:00:00.000Z")],
+      [report(1, "2026-12-01T09:00:00.000Z", "2026-12-01T09:30:00.000Z")]);
+    expect(ownerPublicChangesOf(before)).not.toHaveProperty("report_older");
   });
 });
