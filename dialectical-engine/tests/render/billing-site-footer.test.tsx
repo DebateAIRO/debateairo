@@ -73,8 +73,9 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     // and cookie preferences closes it.
     const legalColumn = root.querySelectorAll(".fNav > .fList")[1]!;
     const legal = [...legalColumn.querySelectorAll("a")].map((link) => link.getAttribute("href"));
-    expect(legal).toEqual(["/legal", "/terms#legal-section-12", "/cancel", "/withdraw"]);
-    expect(legalColumn.querySelector("li:last-child > button")?.textContent).toBe("Cookies we store");
+    expect(legal).toEqual(["/legal", "/terms#legal-section-12", "/cancel", "/withdraw", "/cookies"]);
+    // Owner, 1 Dec 2026: "Cookies we store" is a real link to /cookies, not a button.
+    expect(legalColumn.querySelector("li:last-child > a")?.textContent).toBe("Cookies we store");
   });
 
   it("gives the withdrawal page one name: the footer link, the page title and the Terms' name for it", () => {
@@ -135,22 +136,23 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
 
   it("leaves the one-line footer to the Contact and legal pages' links, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
     for (const root of [line(), line(null), line({ billingOn: false })]) {
-      expect(pageHrefs(root)).toEqual(["/contact", "/legal", "https://reclamatiisal.anpc.ro/"]);
+      expect(pageHrefs(root)).toEqual(["/contact", "/legal", "/cookies", "https://reclamatiisal.anpc.ro/"]);
       expect(reportHrefs(root)).toHaveLength(1);
     }
   });
 
   it("adds cancel and withdraw to the one-line footer while billing is on, after the legal links; never delivery, a mark or the logo", () => {
     const root = line({ billingOn: true });
-    expect(pageHrefs(root)).toEqual(["/contact", "/legal", "/cancel", "/withdraw", "https://reclamatiisal.anpc.ro/"]);
+    expect(pageHrefs(root)).toEqual(["/contact", "/legal", "/cancel", "/withdraw", "/cookies", "https://reclamatiisal.anpc.ro/"]);
     // The report link (a mail to the support address) follows the page links.
     expect(reportHrefs(root)).toHaveLength(1);
     expect(hrefs(root).indexOf(reportHrefs(root)[0]!)).toBe(hrefs(root).indexOf("/withdraw") + 1);
     expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
     expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
-    // The cookie preferences button still closes the list of links (the language and ANPC's badge sit at its end).
+    // "Cookies we store" still closes the list of links (the language and ANPC's badge sit at its end); since
+    // 1 Dec 2026 it is a real link to /cookies, not a button.
     const report = root.querySelector("a[data-report-problem]")!;
-    expect(report.nextElementSibling?.matches("button")).toBe(true);
+    expect(report.nextElementSibling?.matches('a[href="/cookies"]')).toBe(true);
     expect(report.nextElementSibling?.nextElementSibling?.className).toBe("footlEnd");
     expect(root.querySelector('[role="group"]')).toBeNull();
   });

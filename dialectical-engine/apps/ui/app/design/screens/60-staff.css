@@ -36,6 +36,9 @@
 /* the confirm box that holds a form: one outline, the question tinted at its top, the form plain under it */
 .sf-askBox{border:1px solid color-mix(in srgb,var(--con) 32%,var(--line-strong));border-radius:16px}
 .sf-askBox > .note{border:0;border-radius:15px 15px 0 0}
+/* a confirm box that is the last thing in a panel: 8px inside its border, its radius less 8px and the border */
+.panel > .sf-askBox:last-child{margin:0 var(--nest-x) var(--nest-y);border-radius:var(--nest-r)}
+.panel > .sf-askBox:last-child > .note{border-radius:calc(var(--nest-r) - 1px) calc(var(--nest-r) - 1px) 0 0}
 .sf-askIn{display:flex;flex-direction:column;gap:14px;padding:18px 16px 16px 48px}
 .sf-askIn .sf-askActs{margin-top:2px}
 @media (max-width:759px){.sf-askIn{padding-left:16px}}

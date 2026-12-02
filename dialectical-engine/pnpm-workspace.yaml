@@ -108,8 +108,12 @@ overrides:
   # glob 14.0.6 asks for minimatch ^11.0.5, so glob's own copy moves to minimatch 11.0.9 and
   # @isaacs/nonrecursive-glob-match 1.1.0 (published 2026-11-16 and 2026-11-05, cooldown satisfied);
   # readdir-glob keeps minimatch 11.0.1 through the floor above.
+  # 2026-12-02: GHSA-cf2h-pxjq-68xw (minimatch >=11.0.0 <=11.0.6, high) and GHSA-c859-jr93-m5j4 (minimatch
+  # >=7.4.0 <=11.0.7, moderate; both test tooling only: testcontainers > archiver > readdir-glob) turned pnpm audit
+  # red. The minimatch floor rises to 11.0.9 (published 2026-11-16), the copy glob already uses: cooldown satisfied,
+  # no exclusion. readdir-glob asks for minimatch ^5.1.0 and has been held on 11.x by this floor since 2026-11-01.
   'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
-  'minimatch@<11.0.1': '11.0.1'
+  'minimatch@<11.0.9': '11.0.9'
   'glob@>=9.0.0 <14.0.6': '14.0.6'
   'vite@>=8.2.0 <8.2.4': '8.2.4'
   # GHSA-68fv-2mgg-jv7q: exact 1.2.2 security patch; one-time early use explicitly user-approved.
