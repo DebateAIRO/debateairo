@@ -175,9 +175,16 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         update_ref: PUBLIC_ADDED_PATH_UPDATE_REF, own_rewrite: true, on_ref: null,
         dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000c1", line: "Studies of young children are few and small: partly held.", fate: "PARTLY_HELD",
           points: ["Most studies of homework look at pupils over twelve."] }],
-        added_path: true
+        added_path: true,
+        // What the dig gave back: settled, nothing narrower left open (the card "w" is dug, its path stands in its place).
+        result: "SETTLED",
+        settled: "The careful studies of young children found no clear gain in learning from homework."
       }],
-      main_answer_update: { updated_at: "2026-11-04T16:00:00.000Z", segments: [{ text: "A little homework helps older pupils. For young children, the careful studies found no clear gain, so little or none suits them best." }] },
+      main_answer_update: { updated_at: "2026-11-04T16:00:00.000Z", segments: [{ text: "A little homework helps older pupils. For young children, the careful studies found no clear gain, so little or none suits them best." }],
+        moved: "For young children the answer now says little or no homework, because the careful studies found no clear gain." },
+      // Worked out by the API at each read from the page's copies; seeded here as the API would give it.
+      dug_cards: [{ place: "w", position_ref: PUBLIC_ADDED_PATH_REF, result: "SETTLED" }],
+      open_now: [],
       reports: [{ ...REPORT, written_at: "2026-11-01T10:00:00.000Z", writer: "Mild Badger", story: { ...REPORT.story, how_it_went: [] },
         answer: { segments: ["A little homework helps older pupils; young children gain little from it."] } }],
       report_older: true
@@ -205,8 +212,17 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000b1", line: "Customer-facing teams kept their output with a shared fifth day: held up.", fate: "HELD_UP",
           points: ["Teams that took the fifth day in turns answered customers as fast as before."] }],
         // The dig's own AI calls, shown under it as each of the debate's paths shows its own.
-        calls: mockDigCalls(mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true))
+        calls: mockDigCalls(mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true)),
+        // What the dig gave back: something settled, and a narrower point still open under b1, which can be dug in turn: NARROWED.
+        result: "NARROWED",
+        settled: "Customer-facing teams kept their output where they took the fifth day in turns.",
+        still_open: { text: "Whether the shared fifth day still works in teams of fewer than five people.",
+          would_settle: "Trial results from small teams that cover each other's days." }
       }],
+      // What would change the answer now: the narrower point under b1, then the card nobody dug.
+      open_now: [{ kind: "STILL_OPEN", text: "Whether the shared fifth day still works in teams of fewer than five people.",
+        would_settle: "Trial results from small teams that cover each other's days.", under: "b1" },
+      { kind: "CARD", place: "w", text: "Long trials in which output fell after the first year." }],
       calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths,
         totals: mockRunTotals([mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false), mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true)]) }
     }

@@ -23,6 +23,7 @@
  * borrowed from tomorrow's allowance (switch usage=BORROWED).
  */
 import type { AnswerDig, AnswerMainAnswer, AnswerPathRewrites, DugPick, MainAnswerVersion, PathRewrite, UsageBorrow } from "../../packages/contract/src/web.js";
+import type { DugCard, OpenNow } from "../../packages/contract/src/dig-result.js";
 
 /** A finished rewrite (the checker passed it): it carries the path's new text. */
 type ReadyRewrite = Extract<PathRewrite, { state: "READY" }>;
@@ -91,7 +92,14 @@ const REWRITE_LEVEL_ONE: ReadyRewrite = {
     "The dig found that today's batteries cover hours, not several windless days, so the claim this path rested on did not hold.",
     "It left open whether storage lasting whole weeks will become cheap."
   ],
-  fate_before: "PARTLY_HELD", view: null, dig_paths: [...STORAGE_DIG_PATHS]
+  fate_before: "PARTLY_HELD", view: null, dig_paths: [...STORAGE_DIG_PATHS],
+  // What the dig gave back (the v4 writer): something settled, and a narrower point still open under this path: NARROWED.
+  result: "NARROWED",
+  settled: "Today's batteries carry a grid for hours, not for the several windless days a winter can bring.",
+  still_open: {
+    text: "Whether storage lasting whole weeks will become cheap within the next ten years.",
+    would_settle: "Published prices of storage plants that already run a grid for a week or more."
+  }
 };
 
 const REWRITE_OWN_VIEW: ReadyRewrite = {
@@ -107,6 +115,9 @@ const REWRITE_OWN_VIEW: ReadyRewrite = {
     "Land use mattered only for the smallest, most crowded countries."
   ],
   fate_before: "HELD_UP",
+  // What the dig gave back: settled, nothing narrower left open.
+  result: "SETTLED",
+  settled: "Keeping some existing plants as a winter back-up costs less than building new firm power, so new nuclear is one choice among several.",
   view: {
     outcome: "HELPED", scope: "MAIN_QUESTION",
     reason: "The back-up you named turned out to be the cheaper way to cover winter, which changes how much new nuclear the answer needs.",
@@ -169,6 +180,8 @@ const REWRITE_NO_CHANGE: ReadyRewrite = {
   },
   what_changed: ["The dig found no published cost for a small reactor already running, so the path stays as it was."],
   fate_before: "SET_ASIDE", view: null,
+  // What the dig gave back: nothing settled, nothing narrower open, the path's words did not move: UNMOVED ("Nothing moved").
+  result: "UNMOVED",
   dig_paths: [
     { position_ref: "n-mix", line: "Build what works today, and keep a place for small reactors later.", fate: "HELD_UP" },
     { position_ref: "n-renew", line: "Small reactors will not be needed at all.", fate: "PARTLY_HELD" },
@@ -266,12 +279,29 @@ export const SEEDED_NEW_DIGS = Object.freeze([
  */
 const MAIN_ANSWER_ONE: MainAnswerVersion = {
   version: 1, updated_at: "2026-10-29T08:20:00.000Z", trigger: "PATH_REWRITE", position_ref: "n-renew",
-  segments: [{ text: "Mostly renewables, with some firm power kept for long windless spells; storage covers hours, not weeks." }]
+  segments: [{ text: "Mostly renewables, with some firm power kept for long windless spells; storage covers hours, not weeks." }],
+  // What moved in the answer because of the dig (answer-update v1).
+  moved: "The answer now keeps some firm power for windless weeks, because batteries were found to cover hours, not days."
 };
 const MAIN_ANSWER_TWO: MainAnswerVersion = {
   version: 2, updated_at: "2026-10-29T10:30:00.000Z", trigger: "PATH_REWRITE", position_ref: "n-mix",
-  segments: [{ text: "Mostly renewables, with some existing plants kept as a winter back-up while wind and sun grow; storage covers hours, not weeks." }]
+  segments: [{ text: "Mostly renewables, with some existing plants kept as a winter back-up while wind and sun grow; storage covers hours, not weeks." }],
+  moved: "The firm power for winter can now come from existing plants kept as a back-up, so new nuclear is no longer the only choice."
 };
+
+/**
+ * The first debate's "what would change the answer now" (`Answer.open_now`, worked out by the API at each read from what its answer
+ * serves): the narrower point 8888's dig left open under n-renew, then the cards under the main question nobody dug (its two objections
+ * and what would change the answer, as seed.ts writes them). No dig took a card under its main question, so `dug_cards` is absent.
+ */
+export function rootOpenNow(objections: readonly string[], change: string): OpenNow {
+  return [
+    { kind: "STILL_OPEN", text: REWRITE_LEVEL_ONE.still_open!.text, would_settle: REWRITE_LEVEL_ONE.still_open!.would_settle, under: "n-renew" },
+    ...objections.map((text, index) => ({ kind: "CARD" as const, place: `o:${String(index)}`, text })),
+    { kind: "CARD", place: "w", text: change }
+  ];
+}
+export type { DugCard };
 
 /** The first debate's main answer at `nowMs`: still being rewritten until `readyAtMs`, then with its newest version. */
 export function mainAnswerAt(nowMs: number, readyAtMs: number): AnswerMainAnswer {

@@ -183,6 +183,10 @@ const RESIDUAL_OBJECTIONS = [
   "Nuclear waste storage and public acceptance were raised but not argued through; in some countries they could block new reactors whatever the cost."
 ];
 
+/** The story's "what would change the answer" (the card "w" on the map), which the first debate's `open_now` lists while no dig took it. */
+export const STORY_CHANGE_TEXT = "The answer would change if storing power for days or weeks became cheap enough to carry a grid through a windless winter week. "
+  + "Then renewables and storage alone would be enough, and new nuclear would not be needed.";
+
 const REVERSAL_POINT =
   "Cheap storage that can carry a grid through a whole windless winter week would remove the need for new nuclear.";
 
@@ -252,7 +256,7 @@ const STORY_BODY = {
       }
     ],
     change: {
-      text: "The answer would change if storing power for days or weeks became cheap enough to carry a grid through a windless winter week. Then renewables and storage alone would be enough, and new nuclear would not be needed.",
+      text: STORY_CHANGE_TEXT,
       node_refs: ["n-renew-storage", "n-mix-firm"]
     }
   },

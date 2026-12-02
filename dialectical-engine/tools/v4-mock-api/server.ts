@@ -22,7 +22,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createSeed, SEED_NODE_IDS, type StoryStatus } from "./seed.js";
+import { createSeed, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
   DraftQuestionShareSchema, DraftRunQuotaUsedSchema,
@@ -31,7 +31,7 @@ import {
   stripAnswerIndex, stripReportShare, stripRun, stripUsage, type DraftAskParent
 } from "./web-draft.js";
 import {
-  ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, RUN_PAUSED, SEEDED_NEW_DIGS
+  ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
@@ -414,6 +414,8 @@ function settledRun(input: Readonly<{
       ...base,
       // W2-7: the seeded digs' rewrites of their parents' paths, and a dig's own part (rewrite-seed.ts).
       ...(PATH_REWRITES[input.runRef] === undefined ? {} : { path_rewrites: PATH_REWRITES[input.runRef] }),
+      // What would change the answer now: once a dig gave back a result, the narrower points still open and the cards nobody dug.
+      ...(input.runRef === DIG_RUNS.root ? { open_now: rootOpenNow(base.residual_objections, STORY_CHANGE_TEXT) } : {}),
       ...(dig === undefined ? {} : { dig }),
       // V4 start step, Task 81 (branches.ts): a path debate's answer: every path done ("+ N more" from the menu), and its web part named
       // by path id, as on the API (the path id is the position everywhere).
