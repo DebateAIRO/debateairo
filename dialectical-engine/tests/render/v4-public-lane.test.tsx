@@ -16,7 +16,7 @@ import { ContractHttpError } from "../../packages/contract/src/client.js";
  * the dig's rules are two lines with the rest under "How this works" (r2-16); a dig that runs privately is a calm note with "Open it" (public-f10); extra
  * views are numbered and can be removed (public-f12); a dig on a dig's path is tagged with whose dig it came from, at the same indent (public-f23).
  * Wave 2 (public-d1 A): the paths are rows that unfold, so each test opens the rows it reads; "Write a report" (public-f9) says it is starting, then a
- * card at the top of Reports says the report is being written and the person can leave, the checks slow down and pause in a hidden tab, and after ten
+ * card under the report button at the top of the page says the report is being written and the person can leave, the checks slow down and pause in a hidden tab, and after ten
  * minutes the card says it is taking longer, with "Check again"; the ready line is read out once; a report that could not be written says so.
  * The map's dig flow: nothing is sent before the site's Undo window ends, Quick look with Thorough on paid plans, the share when the room read says
  * one; after it the person stays, with a card under the path that reads the dig's own run; the path's own suggestions as chips when the public read
@@ -63,6 +63,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 }));
 
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
+import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/components/v4/V4PublicLane.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -86,10 +87,22 @@ let host: HTMLDivElement | null = null;
 // The press runs its click checks (crisis help, consent) before the Undo window starts: a few more turns than a plain click.
 const flush = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); }); };
 
-const overview = (page: PublicDebate, withLane: boolean) => (
-  <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
-    {...(withLane ? { lane: { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null } } : {})} />
-);
+const LANE = { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null };
+/** The page as PublicDebatePageClient draws it: one lane around the head's report button and the body (whose own provider then adds nothing). */
+const overview = (page: PublicDebate, withLane: boolean) => (withLane ? (
+  <V4PublicLaneProvider debate={page} lane={LANE}>
+    <V4PublicReportBar debate={page} catalog={V4} locale="en" />
+    <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
+      lane={LANE} />
+  </V4PublicLaneProvider>
+) : (
+  <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
+));
+/** The first seeded page as it was before any report was written: the report button offers "Write a report". */
+const noReport = (at = 0): PublicDebate => {
+  const { reports: _reports, ...rest } = debate(at);
+  return rest;
+};
 async function mount(page: PublicDebate, withLane = true): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
@@ -234,13 +247,13 @@ describe("what the public page shows", () => {
     expect(text()).not.toContain("added to this");
   });
 
-  it("a name that went reads \"a contributor\", on a path and on a report", async () => {
+  it("a name that went reads \"a contributor\" on a path; the report's writer is named on the report's own page, not here", async () => {
     const page = debate();
     await mount({ ...page, contributions: [{ ...page.contributions![0]!, contributor: null }], reports: [{ ...page.reports![0]!, writer: null }] });
     await openRows();
     expect(text()).toContain("A contributor added to this on 28 October");
     expect(text()).not.toContain("added to this on 28 October 2026");
-    expect(text()).toContain("Report written by a contributor");
+    expect(text()).not.toContain("Report written by");
     expect(text()).not.toContain("Quiet Heron");
   });
 
@@ -287,28 +300,39 @@ describe("what the public page shows", () => {
     expect(text()).not.toContain("Stray Name");
   });
 
-  it("Reports say once that the report is older than the debate when the page says so, and nothing otherwise", async () => {
+  const bar = (): HTMLElement => host!.querySelector<HTMLElement>("[data-public-report-bar]")!;
+  const reportLinks = (): HTMLAnchorElement[] => [...bar().querySelectorAll<HTMLAnchorElement>("a[data-public-report-read]")];
+
+  it("the report button, older report: the line once, \"Write a newer one\" and \"Read the older report\", which opens the report's own page", async () => {
     await mount({ ...debate(), report_older: true });
-    const section = host!.querySelector("#public-reports")!;
-    const older = section.querySelectorAll("[data-public-report-older]");
+    expect(bar().getAttribute("data-public-report-bar")).toBe("OLDER");
+    const older = host!.querySelectorAll("[data-public-report-older]");
     expect(older).toHaveLength(1);
-    expect(older[0]!.textContent).toBe("This report is older than the debate: it was written before later digs changed the debate.");
-    // Above the report it speaks of.
-    expect(section.textContent!.indexOf(older[0]!.textContent!)).toBeLessThan(section.textContent!.indexOf("Report written by Quiet Heron"));
+    expect(older[0]!.textContent).toBe(V4["v4.reportButton.older"]);
+    expect(reportLinks().map((link) => [link.textContent, link.getAttribute("href")])).toEqual([[V4["v4.reportButton.readOlder"], `/public/debate/${PUBLIC_REF}/report`]]);
+    expect(buttons(V4["v4.reportButton.writeNewer"]!)).toHaveLength(1);
+    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    // The press keeps its terms line.
+    expect(bar().textContent).toContain(V4["v4.public.report.terms"]);
   });
 
-  it("with no report shown, the line about an older report is not drawn, even when the page says so", async () => {
-    const { reports: _r, ...noReport } = debate();
-    await mount({ ...noReport, report_older: true });
-    expect(host!.querySelector("#public-reports")).not.toBeNull();
+  it("the report button, no report yet: \"Write a report\" only, and no line about an older report even when the page says so", async () => {
+    await mount({ ...noReport(), report_older: true });
+    expect(bar().getAttribute("data-public-report-bar")).toBe("NONE");
     expect(host!.querySelector("[data-public-report-older]")).toBeNull();
-    expect(text()).not.toContain("older than the debate");
+    expect(reportLinks()).toEqual([]);
+    expect(buttons(V4["v4.public.report.write"]!)).toHaveLength(1);
+    expect(text()).not.toContain("older than");
   });
 
-  it("a report no change has come after says nothing more", async () => {
+  it("the report button, a current report: \"Read the report\" opens its own page, and nothing pushes writing another", async () => {
     await mount(debate());
+    expect(bar().getAttribute("data-public-report-bar")).toBe("CURRENT");
+    expect(reportLinks().map((link) => [link.textContent, link.getAttribute("href")])).toEqual([[V4["v4.reportButton.read"], `/public/debate/${PUBLIC_REF}/report`]]);
+    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.reportButton.writeNewer"]!)).toEqual([]);
     expect(host!.querySelector("[data-public-report-older]")).toBeNull();
-    expect(text()).not.toContain("older than the debate");
+    expect(text()).not.toContain(V4["v4.public.report.terms"]);
   });
 
   it("a dig's own paths show under its contribution, with their points", async () => {
@@ -417,26 +441,24 @@ describe("what the public page shows", () => {
     expect(host!.querySelector("[data-public-dig-sources]")).toBeNull();
   });
 
-  it("Reports: every version newest first, the writer only as a reference, the earlier one readable behind a click", async () => {
+  it("the debate's page shows no report text and no list of reports: only the newest is offered, through the button", async () => {
     const page = debate();
     const older = page.reports![0]!;
     await mount({ ...page, reports: [older, { ...older, report_version: 2, writer: "Second Writer", answer: { segments: ["The newer one."] }, story: { ...older.story!, short_answer: "The newer short answer." } }] });
-    const section = host!.querySelector("#public-reports")!;
-    expect(section.querySelector("h2")!.textContent).toBe("Reports");
-    const reads = section.textContent!;
-    expect(reads.indexOf("Report written by Second Writer")).toBeLessThan(reads.indexOf("Report written by Quiet Heron"));
-    expect(reads).toContain("The newer short answer.");
-    const earlier = section.querySelector<HTMLElement>(".pd-earlier")!;
-    expect(earlier.querySelector(".foldH")!.textContent).toBe("Earlier version 1");
-    expect(earlier.textContent).toContain("Service first, and free fares for those who need them.");
-    expect(earlier.textContent).toContain("Report written by Quiet Heron");
+    expect(host!.querySelector("#public-reports")).toBeNull();
+    expect(text()).not.toContain("The newer short answer.");
+    expect(text()).not.toContain("Report written by");
+    expect(text()).not.toContain("Earlier version");
+    // The newest, on its own page (no version in the address).
+    expect(reportLinks().map((link) => link.getAttribute("href"))).toEqual([`/public/debate/${PUBLIC_REF}/report`]);
   });
 
   it("a publication review (no lane) shows the text, and offers no press", async () => {
     await mount(debate(), false);
     await openRows();
     expect(text()).toContain("Quiet Heron added to this");
-    expect(text()).toContain("Report written by Quiet Heron");
+    expect(host!.querySelector("[data-public-report-bar]")).toBeNull();
+    expect(text()).not.toContain("Report written by");
     expect(buttons(V4["v4.public.dig.open"]!)).toEqual([]);
     expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
     expect(host!.querySelector("[data-public-sign-in]")).toBeNull();
@@ -468,7 +490,8 @@ describe("what the public page shows", () => {
 describe("not signed in", () => {
   it("each press offers \"Create a free account\" and \"Log in\", both back to the same place, and nothing is offered to press", async () => {
     lane.session = false;
-    await mount(debate());
+    // An older report: the report button offers a newer one, so it has its own sign-in choice.
+    await mount({ ...debate(), report_older: true });
     await openRows();
     const choices = [...host!.querySelectorAll("[data-public-sign-in]")];
     // Three paths, the dig's own path, the two cards under the main question (an objection, what would change the answer), and the report.
@@ -477,7 +500,9 @@ describe("not signed in", () => {
       // The redesign (18-public-help.js outLine): the two ways as two links, "Create a free account" and "Log in" (no middle dot).
       expect([...choice.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["Create a free account", V4["v4.public.signedOut.logIn"]]);
     }
-    expect(choices[0]!.textContent).toMatch(/^To dig into this:/u);
+    // The report button's choice comes first, at the top of the page; then each dig box's.
+    expect(choices[0]!.textContent).toMatch(/^To write a report:/u);
+    expect(choices[1]!.textContent).toMatch(/^To dig into this:/u);
     const hrefs = (at: number): string[] => [...choices[at]!.querySelectorAll("a")].map((link) => link.getAttribute("href")!);
     const back = (path: string): string[] => [`/sign-up?next=${encodeURIComponent(path)}`, `/login?next=${encodeURIComponent(path)}`];
     // The first path's own choice sits in its right column (the redesign: where to dig from here).
@@ -485,15 +510,17 @@ describe("not signed in", () => {
     // The dig's own path names the dig it hangs under, so the way back opens that box and no other.
     expect(choices.map((_, at) => hrefs(at)[1]!)).toContain(`/login?next=${encodeURIComponent(`/public/debate/${PUBLIC_REF}?dig=p-towns&under=${PUBLIC_UPDATE_REF}`)}`);
     const report = choices.find((choice) => choice.textContent!.startsWith("To write a report:"))!;
-    expect([...report.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual(back(`/public/debate/${PUBLIC_REF}#public-reports`));
-    expect(host!.querySelector("#public-reports")).not.toBeNull();
+    expect([...report.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual(back(`/public/debate/${PUBLIC_REF}#public-report`));
+    expect(host!.querySelector("#public-report")).not.toBeNull();
+    // Reading the report needs no account.
+    expect(host!.querySelector("a[data-public-report-read]")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC_REF}/report`);
     expect(buttons(V4["v4.public.dig.open"]!)).toEqual([]);
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.reportButton.writeNewer"]!)).toEqual([]);
   });
 
   it("while the session is read, the places are held: nothing pops in, and nothing can be pressed", async () => {
     lane.session = "pending";
-    await mount(debate());
+    await mount({ ...debate(), report_older: true });
     await openRows();
     const held = [...host!.querySelectorAll("[data-public-held]")];
     expect(held).toHaveLength(7);
@@ -1162,14 +1189,12 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
 
 describe("Write a report", () => {
   const press = (): HTMLButtonElement => buttons(V4["v4.public.report.write"]!)[0]!;
-
-  const overview = (page: PublicDebate) => (
-    <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
-      lane={{ catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null }} />
-  );
+  // Before any report, the button writes one (a current report offers only "Read the report").
+  const debate = (at = 0): PublicDebate => noReport(at);
   const card = (): Element | null => host!.querySelector("[data-public-report-writing]");
   const readyLine = (): HTMLElement => host!.querySelector<HTMLElement>("[data-public-report-ready]")!;
-  const withVersion = (page: PublicDebate, version: number): PublicDebate => ({ ...page, reports: [...page.reports!, { ...page.reports![0]!, report_version: version }] });
+  const WRITTEN = PublicDebateSchema.parse(seedPublicDebates()[0]).reports![0]!;
+  const withVersion = (page: PublicDebate, version: number): PublicDebate => ({ ...page, reports: [...(page.reports ?? []), { ...WRITTEN, report_version: version }] });
   /** Time goes by in five-second slices, each its own act, so the page draws between checks as a browser would. */
   const advance = async (ms: number): Promise<void> => {
     for (let left = ms; left > 0; left -= 5_000) {
@@ -1197,15 +1222,14 @@ describe("Write a report", () => {
     expect(card()).not.toBeNull();
   });
 
-  it("202: a card at the top of Reports says it is being written and the person can leave; when it arrives the page reads itself again and says so once", async () => {
+  it("202: a card under the report button says it is being written and the person can leave; when it arrives the page reads itself again and says so once", async () => {
     vi.useFakeTimers();
     const page = debate();
     await mount(page);
     await click(press());
     expect(lane.writePublicReport).toHaveBeenCalledWith(PUBLIC_REF);
-    const section = host!.querySelector("#public-reports")!;
-    // The card is the first thing under the heading, before the reports already written.
-    expect(section.children[1]).toBe(card());
+    // The card stands in the report button's place at the top of the page.
+    expect(host!.querySelector("[data-public-report-bar]")!.contains(card())).toBe(true);
     // ACCESS-3: the button went, so focus moves to the card (report-f16's rule, as on the map), never to the page's body.
     expect(document.activeElement).toBe(card());
     expect(card()!.textContent).toContain(V4["v4.state.BEING_WRITTEN"]);
@@ -1230,12 +1254,15 @@ describe("Write a report", () => {
     expect(card()).toBeNull();
     expect(readyLine().textContent).toBe(V4["v4.ready.report"]);
     expect(readyLine().classList.contains("v4Highlight")).toBe(true);
-    // The wave-2 checks: the card held focus and went, so focus goes on to the Reports heading (never the page's body, and
+    // The wave-2 checks: the card held focus and went, so focus goes on to the report button's place (never the page's body, and
     // never the ready line itself, a status region that would be read twice), without scrolling the page.
-    expect(document.activeElement).toBe(host!.querySelector("#public-reports-title"));
+    expect(document.activeElement).toBe(host!.querySelector("[data-public-report-press]"));
     expect(readyLine().hasAttribute("tabindex")).toBe(false);
-    await act(async () => root!.render(overview(withVersion(page, 2))));
-    expect(press()).toBeTruthy();
+    // The page read again shows the new report: the button reads "Read the report", and offers no other.
+    await act(async () => root!.render(overview(withVersion(page, 2), true)));
+    expect(host!.querySelector("a[data-public-report-read]")!.textContent).toBe(V4["v4.reportButton.read"]);
+    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(readyLine().textContent).toBe(V4["v4.ready.report"]);
     // No more checks once it is there.
     await advance(120_000);
     expect(lane.readPublicDebate).toHaveBeenCalledTimes(1);
@@ -1263,7 +1290,7 @@ describe("Write a report", () => {
     focus.mockRestore();
   });
 
-  it("the wave-2 checks (P1): when the card held focus, the hand-off to the Reports heading does not scroll the page", async () => {
+  it("the wave-2 checks (P1): when the card held focus, the hand-off to the report button does not scroll the page", async () => {
     vi.useFakeTimers();
     const page = debate();
     await mount(page);
@@ -1272,7 +1299,7 @@ describe("Write a report", () => {
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     lane.readPublicDebate = vi.fn(async () => withVersion(page, 2));
     await advance(15_000);
-    expect(document.activeElement).toBe(host!.querySelector("#public-reports-title"));
+    expect(document.activeElement).toBe(host!.querySelector("[data-public-report-press]"));
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });
