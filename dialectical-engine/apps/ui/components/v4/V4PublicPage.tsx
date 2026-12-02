@@ -15,7 +15,9 @@ import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { V4AnswerCard } from "./V4AnswerCard";
+import { openNowTexts } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
+import { V4Totals } from "./V4Totals";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
 
@@ -247,10 +249,17 @@ function selectionByAddress(map: V4Map, subIds: ReadonlySet<string>): V4Selectio
   return known(`open:${dig}`) ?? known(`path:${dig}`) ?? (byPosition === undefined ? null : known(`path:${byPosition.id}`));
 }
 
-/** The address with this place open (the question itself: no place). */
-function addressAt(selection: V4Selection): string {
+/**
+ * The address with this place open (the question itself: no place). The way back from signing in (`dig=`, `under=`) is dropped: it opened
+ * one box once, and must not open it again on a later visit to that place. `keepDigReturn`: the page's first read keeps it for that box.
+ */
+function addressAt(selection: V4Selection, keepDigReturn = false): string {
   const url = new URL(window.location.href);
   url.searchParams.delete(PATH_PARAM);
+  if (!keepDigReturn) {
+    url.searchParams.delete(DIG_RETURN_PARAM);
+    url.searchParams.delete(DIG_RETURN_UNDER_PARAM);
+  }
   if (selection === "root") url.searchParams.delete(AT_PARAM);
   else url.searchParams.set(AT_PARAM, selection);
   return `${url.pathname}${url.search}${url.hash}`;
@@ -274,16 +283,24 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const focusPanel = useRef(false);
   const makers = useDigMakers();
 
-  // The address decides the open place: at first, and again on Back and Forward. `?view=map` brings the map into view once.
+  // The address decides the open place: at first, and again on Back and Forward. `?view=map` (or a place named in it) brings the map into
+  // view once, when the page is first drawn, never again when the page reads the debate again.
+  const firstRead = useRef(true);
   useEffect(() => {
     const read = (): void => {
       const named = selectionByAddress(map, new Set(subById.keys()));
       if (named !== null) setSelected(named);
     };
     read();
-    const query = new URLSearchParams(window.location.search);
-    if (query.get(VIEW_PARAM) === VIEW_MAP || query.get(AT_PARAM) !== null || query.get(PATH_PARAM) !== null) {
-      mapRef.current?.scrollIntoView?.({ block: "start" });
+    if (firstRead.current) {
+      firstRead.current = false;
+      const query = new URLSearchParams(window.location.search);
+      // Back from signing in: the place is kept in the address as any open place is; its box drops the way back once it has used it.
+      const named = selectionByAddress(map, new Set(subById.keys()));
+      if (query.get(DIG_RETURN_PARAM) !== null && named !== null) window.history.replaceState(null, "", addressAt(named, true));
+      if (query.get(VIEW_PARAM) === VIEW_MAP || query.get(AT_PARAM) !== null || query.get(PATH_PARAM) !== null || query.get(DIG_RETURN_PARAM) !== null) {
+        mapRef.current?.scrollIntoView?.({ block: "start" });
+      }
     }
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
@@ -303,24 +320,24 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
     setSelected(selection);
   }, [layout]);
 
-  // "See it on the page" of a dig's card: the path it changed or added is opened in the panel, which glows once; a path the page read again
-  // does not have yet waits for it.
-  const leading = useRef<string | null>(null);
+  // "See it on the page" of a dig's card: the path it changed or added is opened in the panel, which glows once. A path the page does not
+  // have yet waits for the page read again; a read that comes back without it gives up.
+  const leading = useRef<Readonly<{ ref: string; map: V4Map }> | null>(null);
   const leadTo = useCallback((ref: string): void => {
     const path = map.paths.find((one) => one.id === ref || one.positionRef === ref);
     if (path === undefined) {
-      leading.current = ref;
+      leading.current = { ref, map };
       return;
     }
     select(`path:${path.id}`, true);
     window.setTimeout(() => glowOnPage("public-panel"), 0);
   }, [map, select]);
   useEffect(() => {
-    const ref = leading.current;
-    if (ref === null) return;
-    const path = map.paths.find((one) => one.id === ref || one.positionRef === ref);
-    if (path === undefined) return;
+    const lead = leading.current;
+    if (lead === null || lead.map === map) return;
     leading.current = null;
+    const path = map.paths.find((one) => one.id === lead.ref || one.positionRef === lead.ref);
+    if (path === undefined) return;
     select(`path:${path.id}`, true);
     window.setTimeout(() => glowOnPage("public-panel"), 0);
   }, [map, select]);
@@ -342,11 +359,13 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
     // The map's own cards open each place; the dig is the panel's (its box and brief), so the map carries no pick boxes.
     readOnly: true,
     subPaths,
-    questionHead: t(catalog, "v4.public.panel.question")
+    questionHead: t(catalog, "v4.public.panel.question"),
+    textLang: storyLocale
   };
   const hasSides = forSide !== null || againstSide !== null;
   const bandCalls = props.plansHref === undefined ? null : publicBandCalls(debate, map);
   const update = debate.main_answer_update;
+  const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
   const panel = (
     <V4PublicPanel debate={debate} map={map} views={views} subs={subs} subById={subById} selected={selected} onSelect={select} words={words}
       catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale} locale={locale} actions={props.actions} headingRef={headingRef}
@@ -357,6 +376,8 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   );
   return (
     <div className="pd-wrap" data-public-answer-first>
+      {/* The reader's page has the totals line in its head; a publication review, which has no such head, keeps it here. */}
+      {props.reviewDoors === undefined ? null : <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />}
       <div data-public-answer>
       <V4AnswerCard
         map={map}
@@ -367,8 +388,20 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         catalog={catalog}
         locale={locale}
         update={update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text) }}
-        firstWords={(lead) => <AnswerWords debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} place={lead ? "slab" : "first"} />}
+        firstWords={(lead) => (
+          <>
+            <AnswerWords debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} place={lead ? "slab" : "first"} />
+            {/* Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines). */}
+            {lead || firstPaths.length === 0 ? null : (
+              <ul className="stack g4 sm t2" data-ai-generated="true" lang={storyLocale} data-public-first-paths>
+                {firstPaths.map((line, at) => <li key={at} dir="auto">{line}</li>)}
+              </ul>
+            )}
+          </>
+        )}
         sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
+        lang={storyLocale}
+        openNow={openNowTexts(debate)}
       >
         {props.reviewDoors === undefined ? null : (
           <p className="sm"><button type="button" className="pd-plain link publicDetailsAction" onClick={props.reviewDoors.onDetails}>{t(publicCatalog, "public.overview.details")}</button></p>
