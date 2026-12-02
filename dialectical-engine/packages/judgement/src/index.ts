@@ -128,6 +128,7 @@ export * from "./path-root-prompts.js";
 // Grouped panel scoring: one call per scoring model per path (sealed by the engine seal).
 export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";
+export * from "./dig-brief-prompt.js";
 export * from "./public-contribution-prompt.js";
 export * from "./public-report-check-prompt.js";
 export * from "./investigation.js";

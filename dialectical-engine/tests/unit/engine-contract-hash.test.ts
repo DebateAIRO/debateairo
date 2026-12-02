@@ -102,7 +102,9 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "report.story.v2", "report.story-check.v2", "path-rewrite.writer.v3", "path-rewrite.checker.v3",
   // Grouped panel scoring (the owner switched it on after the comparison on two path debates): one call per grading model per path
   // and round, plain, lengthed and with the cited passages. Not in the judge seal.
-  "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1"];
+  "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1",
+  // The dig brief: the small call before a dig starts that writes what the dig will try to settle. Its own list, last.
+  "dig.brief.v1"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -140,8 +142,9 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // Then + web.prepick.v1 (a draft) (c22db360c077865f4acc938055053434442898f1d5151e0490f09faa19f55528, history). Then, in one step:
 // the content rule v2 in every fingerprint, + ask.clarify.v4 on the clarifying call's list, and + V4's path steps and the writers that
 // speak about the question (4790dabffc78af2c109672bc9b5fd9652e7536b05880eef5df15a6031b7eedab, history). Then grouped panel scoring:
-// + judge.panel.path.v1, its lengthed and its sources variants, last; no other draft is sealed with them.
-const ENGINE_CONTRACT_HASH_SEALED = "26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0";
+// + judge.panel.path.v1, its lengthed and its sources variants, last; no other draft is sealed with them
+// (26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0, history). Then + dig.brief.v1, the dig brief's call, last.
+const ENGINE_CONTRACT_HASH_SEALED = "ee4aefae998b522d042b6aff04d0940f57edc985dc52f1d20e293e1a28de2aea";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

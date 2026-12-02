@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  ASK_CLARIFY_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
+  ASK_CLARIFY_SEALED_CONTRACTS, DIG_BRIEF_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
   judgeSourcesSealedContracts, PANEL_PATH_SEALED_CONTRACTS, PATH_ROOT_V2_SEALED_CONTRACTS
 } from "@debateai/judgement";
@@ -125,7 +125,10 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...PATH_REWRITE_V3_SEALED_CONTRACTS,
     // Grouped panel scoring (the owner switched it on after the comparison on two path debates): one call per grading model per
     // path and round, plain, lengthed and with the cited passages (packages/judgement panel-path-prompts.ts). Not in the judge seal.
-    ...PANEL_PATH_SEALED_CONTRACTS
+    ...PANEL_PATH_SEALED_CONTRACTS,
+    // The dig brief: the small call the API makes before a dig starts, which writes what the dig will try to settle. Sealed with the
+    // engine's, as the clarifying call is, so no release changes it unseen.
+    ...DIG_BRIEF_SEALED_CONTRACTS
   ]);
 }
 
