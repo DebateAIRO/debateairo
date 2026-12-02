@@ -1,5 +1,5 @@
 /* The landing page (the signed-out home page "/"), copied from its design: build/landing/hero.css after its token block
-   (the tokens are app/design/tokens.css) and build/landing/page.css, with gen.js's quota-meter delays at the end. Every
+   (the tokens are app/design/tokens.css) and build/landing/page.css (the plans' quota ring is the owner's of 2 Dec 2026, not the design's bars). Every
    rule is kept to the page's root, .de, so none of them reaches another page (the design's classes share names with the
    app's: .q, .tw, .tile, .row, .tray...), and the design's data-theme="dark|light" is the app's data-mode="chamber|
    terracotta". The design's html, body and :root rules are at the end, with what the app needs that the design does not
@@ -354,6 +354,9 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   --thumb:#121826;--thumb-ink:#FFFFFF;--thumb-2:#B7C0D0}
 @media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}}
 :root[data-mode="chamber"] .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}
+.de .plans{--gold-1:#D9A62E;--gold-2:#B8811A;--gold-3:#8F5F0C;--tick-1:#F8DF95;--tick-2:#E2B544;--tick-3:#B98522}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--gold-1:#F8DF95;--gold-2:#E2B544;--gold-3:#B98522;--tick-1:#D9A62E;--tick-2:#B8811A;--tick-3:#8F5F0C}}
+:root[data-mode="chamber"] .de .plans{--gold-1:#F8DF95;--gold-2:#E2B544;--gold-3:#B98522;--tick-1:#D9A62E;--tick-2:#B8811A;--tick-3:#8F5F0C}
 .de .plansLede{display:grid}
 .de .plansLede > span{grid-area:1/1}
 /* Watermelon's nested look: a soft tray, and the panels sit in it with a smaller corner */
@@ -403,8 +406,9 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .thumb{position:absolute;left:0;top:0;width:calc((100% - 16px) / 3);height:100%;border-radius:calc(20px - 8px);background:var(--thumb);pointer-events:none;transition:transform var(--roll-d,.4s) var(--roll,var(--ease))}
 .de .plans[data-plan="pro"] .thumb{transform:translateX(calc(100% + 8px))}
 .de .plans[data-plan="max"] .thumb{transform:translateX(calc(200% + 16px))}
-.de .tile{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name dot" "amt amt" "per per";align-content:start;column-gap:12px;padding:20px 22px 22px;border-radius:calc(20px - 8px);background:var(--slab-tile);cursor:pointer;transition:color .2s var(--ease)}
+.de .tile{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name dot" "amt amt" "per per";align-content:start;column-gap:12px;padding:20px 22px 22px;border-radius:calc(20px - 8px);background:var(--slab-tile);cursor:pointer;transition:color .2s var(--ease),transform .2s var(--ease)}
 .de .tile:hover{background:var(--slab-hover)}
+.de .tile:active{transform:scale(.985)}
 .de .tileIn{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 .de .tile:has(.tileIn:focus-visible){outline:2px solid var(--slab-ink);outline-offset:3px}
 .de .tName{grid-area:name;font-size:1.125rem;font-weight:600;line-height:1.5}
@@ -417,22 +421,51 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .plans[data-plan="plus"] .tile-plus .tPer,.de .plans[data-plan="pro"] .tile-pro .tPer,.de .plans[data-plan="max"] .tile-max .tPer{color:var(--thumb-2)}
 .de .plans[data-plan="plus"] .tile-plus .tDot,.de .plans[data-plan="pro"] .tile-pro .tDot,.de .plans[data-plan="max"] .tile-max .tDot{background:var(--thumb-ink);box-shadow:none;color:var(--thumb)}
 .de .plans[data-plan="plus"] .tile-plus .tDot svg,.de .plans[data-plan="pro"] .tile-pro .tDot svg,.de .plans[data-plan="max"] .tile-max .tDot svg{opacity:1;transform:none}
+/* Max in gold (owner, 2 Dec 2026). Its tick sits on the thumb, the slab's opposite, so it takes the other set of golds. */
+.de .plans[data-plan="max"] .tile-max .tDot{background:linear-gradient(135deg,var(--tick-1),var(--tick-2) 45%,var(--tick-3));color:var(--on-cta)}
+/* Pointed at, Max glints as the Choose button does (.go::after): one gold band crosses it in 700ms. Picked, a gold
+   ripple spreads from the point pressed (components/landing/motion.mjs plays it), under the tile's words. */
+.de .tile-max{overflow:hidden;isolation:isolate;--glint:color-mix(in srgb,var(--gold-1) 40%,transparent)}
+.de .plans[data-plan="max"] .tile-max{--glint:color-mix(in srgb,var(--tick-1) 46%,transparent)}
+.de .tile-max::after{content:"";position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,var(--glint),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
+.de .tile-max:hover::after{animation:sheen .7s linear}
+.de .tileRip{position:absolute;z-index:-1;left:0;top:0;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--tick-1) 58%,transparent),color-mix(in srgb,var(--tick-2) 26%,transparent) 72%,transparent);opacity:0;pointer-events:none}
 
 /* what the size picked changes: the three versions lie on top of each other, and the one picked rolls in */
 .de .pvs{display:grid}
 .de .pv{grid-area:1/1;opacity:0;visibility:hidden;transform:translateY(14px);filter:blur(4px);transition:opacity .2s var(--ease), filter .2s var(--ease), transform var(--roll-d,.4s) var(--roll,var(--ease)), visibility 0s .2s}
 .de .plans[data-plan="plus"] .pv-plus,.de .plans[data-plan="pro"] .pv-pro,.de .plans[data-plan="max"] .pv-max{opacity:1;visibility:visible;transform:none;filter:none;transition-delay:.05s,.05s,.05s,0s}
-.de .pStage{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:20px 56px;align-items:end;margin-top:36px}
+.de .pStage{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px 56px;align-items:center;margin-top:36px}
 .de .pQ{margin:0;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
 .de .pNote{display:grid;margin:8px 0 0;font-size:.875rem;line-height:1.45;color:var(--slab-2)}
 .de .pNote > span{grid-area:1/1}
 .de .pWork{margin:10px 0 0;max-width:40ch;line-height:1.45;color:var(--slab-ink)}
-/* the quota drawn in bars, as the sorting field draws points: one bar is one Plus quota, and Max fills all fifteen */
-.de .meter{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:6px;height:64px}
-.de .qc{position:relative;overflow:hidden;border-radius:7px;background:var(--slab-tile);box-shadow:inset 0 0 0 1px var(--slab-line)}
-.de .qc i{position:absolute;inset:0;background:var(--slab-ink);opacity:0;transform:scaleY(0);transform-origin:50% 100%;transition:transform var(--roll-d,.4s) var(--roll,var(--ease)), opacity .16s var(--ease)}
-/* (app: the bars a size fills come from the plans list, data-fill, instead of the design's fixed 1, 3 and 15) */
-.de .plans[data-plan="plus"] .qc[data-fill~="plus"] i,.de .plans[data-plan="pro"] .qc[data-fill~="pro"] i,.de .plans[data-plan="max"] .qc[data-fill~="max"] i{opacity:1;transform:none}
+/* The quota ring (owner, 2 Dec 2026, in place of the fifteen bars): one turn is fifteen Plus quotas, and the size picked
+   fills its multiple of it, which stands in the middle. The multiples come from the plans list (the slab's --qr-plus,
+   --qr-pro, --qr-max). Max turns the ring gold: a gold arc lies on the ink one and fades in. Picking Max also runs a
+   light once round the ring and throws twelve sparks; motion.mjs plays those, on transform and opacity only. */
+.de .plans[data-plan="plus"] .qRing{--n:var(--qr-plus,1)}
+.de .plans[data-plan="pro"] .qRing{--n:var(--qr-pro,3)}
+.de .plans[data-plan="max"] .qRing{--n:var(--qr-max,15)}
+.de .qRing{position:relative;width:184px;height:184px}
+.de .qrSvg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.de .qrTrack,.de .qrArc{fill:none;stroke-width:6}
+.de .qrTrack{stroke:var(--slab-line)}
+.de .qrArc{stroke:var(--slab-ink);stroke-linecap:round;stroke-dasharray:15px;stroke-dashoffset:calc((15 - var(--n,3)) * 1px);transition:stroke-dashoffset var(--roll-d,.4s) var(--roll,var(--ease)),stroke .3s var(--ease),opacity .3s var(--ease)}
+.de .qrGold{stroke:url(#plans-ring-gold);opacity:0}
+.de .plans[data-plan="max"] .qrArc{stroke:var(--gold-2)}
+.de .plans[data-plan="max"] .qrGold{stroke:url(#plans-ring-gold);opacity:1}
+.de .qrG1{stop-color:var(--gold-1)}.de .qrG2{stop-color:var(--gold-2)}.de .qrG3{stop-color:var(--gold-3)}
+.de .qrShine{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 58%,rgba(255,255,255,.9) 96%,transparent 100%);-webkit-mask:radial-gradient(closest-side,transparent 81%,#000 82.5%,#000 93.5%,transparent 95%);mask:radial-gradient(closest-side,transparent 81%,#000 82.5%,#000 93.5%,transparent 95%);opacity:0;pointer-events:none}
+.de .qrSparks{position:absolute;inset:0;pointer-events:none}
+.de .qrSparks i{position:absolute;left:50%;top:50%;width:2.5px;height:12px;margin:-6px 0 0 -1.25px;border-radius:2px;background:var(--gold-1);opacity:0}
+.de .qrSparks i:nth-child(even){height:7px;margin-top:-3.5px;background:var(--gold-2)}
+.de .qrIn{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center}
+.de .qrX{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:3rem;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* the figure rolls in like the words beside it, without their blur, so the compositor plays it alone */
+.de .qrX .pv{filter:none;transition:opacity .2s var(--ease), transform var(--roll-d,.4s) var(--roll,var(--ease)), visibility 0s .2s}
+.de .plans[data-plan="plus"] .qrX .pv-plus,.de .plans[data-plan="pro"] .qrX .pv-pro,.de .plans[data-plan="max"] .qrX .pv-max{transition-delay:.05s,.05s,0s}
+.de .qrOf{max-width:140px;margin:0;font-size:.875rem;line-height:1.45;color:var(--slab-3)}
 .de .pFoot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:20px 40px;margin-top:28px;padding-top:24px;border-top:1px dashed var(--slab-line)}
 .de .pFeat{display:flex;gap:12px;margin:0;max-width:54ch;color:var(--slab-2)}
 .de .pFeat svg{flex:none;width:14px;height:14px;margin-top:5px;color:var(--slab-ink)}
@@ -563,9 +596,10 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
   .de .tile{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"name name dot" "amt per per";align-items:end;padding:14px 16px 12px}
   .de .tAmt{margin-top:2px}
   .de .tPer{padding-bottom:9px;white-space:nowrap}
-  .de .pStage{grid-template-columns:minmax(0,1fr);gap:18px;margin-top:26px;padding-inline:4px}
-  .de .meter{height:44px;gap:4px}
-  .de .qc{border-radius:5px}
+  .de .pStage{grid-template-columns:minmax(0,1fr);gap:20px;margin-top:26px;padding-inline:4px}
+  .de .qRing{width:148px;height:148px}
+  .de .qrX{font-size:2.25rem}
+  .de .qrOf{max-width:112px}
   .de .pFoot{margin-top:22px;padding:20px 4px 4px}
   .de .pGo,.de .go{width:100%}
   .de .pFree{grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 18px 22px;border-radius:var(--in,18px)}
@@ -586,11 +620,11 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 }
 @media (prefers-reduced-motion: reduce){
   /* (html: see the app-side rules below) */
-  .de .navBar::before,.de .rollS,.de .v-ro,.de .v-de,.de .btn2,.de .navCta,.de .thumb,.de .tile,.de .tPer,.de .tDot svg,.de .pv,.de .qc i,.de .topItem,.de .topItem::before,.de .topItem::after{transition:none}
+  .de .navBar::before,.de .rollS,.de .v-ro,.de .v-de,.de .btn2,.de .navCta,.de .thumb,.de .tile,.de .tPer,.de .tDot svg,.de .pv,.de .qrX .pv,.de .qrArc,.de .topItem,.de .topItem::before,.de .topItem::after{transition:none}
   .de .topItem:hover,.de .topItem:focus-within{transform:none}
-  .de .navCta:hover::after,.de .go:hover::after{animation:none}
+  .de .navCta:hover::after,.de .go:hover::after,.de .tile-max:hover::after{animation:none}
+  .de .tile:active{transform:none}
 }
-.de .qc:nth-child(1) i{transition-delay:0ms}.de .qc:nth-child(2) i{transition-delay:22ms}.de .qc:nth-child(3) i{transition-delay:44ms}.de .qc:nth-child(4) i{transition-delay:66ms}.de .qc:nth-child(5) i{transition-delay:88ms}.de .qc:nth-child(6) i{transition-delay:110ms}.de .qc:nth-child(7) i{transition-delay:132ms}.de .qc:nth-child(8) i{transition-delay:154ms}.de .qc:nth-child(9) i{transition-delay:176ms}.de .qc:nth-child(10) i{transition-delay:198ms}.de .qc:nth-child(11) i{transition-delay:220ms}.de .qc:nth-child(12) i{transition-delay:242ms}.de .qc:nth-child(13) i{transition-delay:264ms}.de .qc:nth-child(14) i{transition-delay:286ms}.de .qc:nth-child(15) i{transition-delay:308ms}
 
 
 /* ================= app-side: what the app needs that the design does not draw ================= */

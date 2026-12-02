@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import type { CSSProperties, JSX } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
 import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
@@ -29,15 +29,36 @@ export type LandingPlanCards = Readonly<{
 /** Where the place form sends the place, and where the nav's "Pricing" leads: these plans. */
 export const PLANS_ID = "pricing";
 
-/** One quota bar is one Plus quota; the meter has fifteen, and a size fills as many as its multiple. */
-const METER_BARS = 15;
-const meterFill = (ratio: string): number => {
+/**
+ * The quota ring (owner, 2 Dec 2026: no bars): one turn is fifteen Plus quotas, and a size fills as much of it as its
+ * multiple, so Plus fills a fifteenth, Pro three and Max the whole ring.
+ */
+const RING_PARTS = 15;
+const ringFill = (ratio: string): number => {
   const value = Number(ratio);
-  return Number.isFinite(value) ? Math.max(0, Math.min(METER_BARS, Math.round(value))) : 0;
+  return Number.isFinite(value) ? Math.max(0, Math.min(RING_PARTS, Math.round(value))) : 0;
 };
+/** The sparks the ring throws when Max is picked, one every 30 degrees. */
+const SPARKS = 12;
 
 /** A marker no catalogue sentence holds, to find where a sentence puts its amount. */
 const AMOUNT = "\u0000";
+
+/**
+ * What the ring's middle says for a size: the multiple large ("15×") and the words under it ("the Plus quota"), both
+ * taken from the catalogue's "{ratio}× the Plus quota". A language that does not open that sentence with the multiple
+ * (Hebrew, Hindi, Hungarian, Japanese, Korean, Turkish, Chinese) keeps the figure and takes its words from "The Plus
+ * quota". `spoken` is the whole sentence, for a screen reader.
+ */
+export function ringWords(catalog: MessageCatalog, locale: string, ratio: string): { figure: string; words: string; spoken: string } {
+  const value = Number(ratio);
+  const shown = formatNumber(locale, Number.isFinite(value) ? value : 0, { maximumFractionDigits: 1 });
+  const sentence = t(catalog, "billing.pricing.allowance", { ratio: AMOUNT });
+  const lead = `${AMOUNT}×`;
+  const words = sentence.startsWith(lead) ? sentence.slice(lead.length).trim() : t(catalog, "billing.pricing.allowancePlus");
+  const spoken = value === 1 ? t(catalog, "billing.pricing.allowancePlus") : sentence.split(AMOUNT).join(shown);
+  return { figure: `${shown}×`, words, spoken };
+}
 /** "{price} a month" taken apart around its amount, as the design sets them: the amount large, the words under it. */
 function perMonthWords(catalog: MessageCatalog): string {
   const [before = "", after = ""] = t(catalog, "billing.pricing.perMonth", { price: AMOUNT }).split(AMOUNT);
@@ -121,7 +142,8 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
     const name = planName(billing, plan.plan_id);
     const total = priced === "UNPRICED" || plans.tax == null ? null : plan.total_price ?? null;
     return {
-      id: plan.plan_id.toLowerCase(), planId: plan.plan_id, name, bars: meterFill(plan.allowance_vs_plus),
+      id: plan.plan_id.toLowerCase(), planId: plan.plan_id, name, fill: ringFill(plan.allowance_vs_plus),
+      ring: ringWords(billing, locale, plan.allowance_vs_plus),
       amount: total === null ? null : formatMoney(locale, total, currency),
       // With no priced place every size says what the price still needs; never a figure before tax.
       note: total === null || plans.tax == null
@@ -152,11 +174,14 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
         action={`/#${PLANS_ID}`}
       />
       {sizes.length === 0 ? null : (
-        <div className="slab" data-pricing-cards>
+        // Each size hands the ring its multiple (--qr-plus, --qr-pro, --qr-max), as the plans list gives it.
+        <div className="slab" data-pricing-cards style={Object.fromEntries(sizes.map((size) => [`--qr-${size.id}`, String(size.fill)])) as CSSProperties}>
           <div className="tiles" role="radiogroup" aria-label={t(billing, "billing.pricing.paidPlans")}>
             <span className="thumb" aria-hidden="true" />
             {sizes.map((size) => (
               <label key={size.id} className={`tile tile-${size.id}${size.amount === null ? " bare" : ""}`} data-plan={size.planId}>
+                {/* the gold ripple when Max is picked (components/landing/motion.mjs plays it) */}
+                {size.id === "max" ? <span className="tileRip" aria-hidden="true" /> : null}
                 <input className="tileIn" type="radio" name="plan" id={`plan-${size.id}`} value={size.id} defaultChecked={size.id === first} />
                 <span className="tName">{size.name}</span>
                 <span className="tDot" aria-hidden="true">{TICK}</span>
@@ -183,10 +208,31 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
                 ))}
               </div>
             </div>
-            <div className="meter" aria-hidden="true">
-              {Array.from({ length: METER_BARS }, (_, index) => (
-                <span key={index} className="qc" data-fill={sizes.filter((size) => index < size.bars).map((size) => size.id).join(" ")}><i /></span>
-              ))}
+            <div className="qRing" data-quota-ring>
+              <svg className="qrSvg" viewBox="0 0 100 100" aria-hidden="true">
+                {/* the ring is turned a quarter left, so this runs from the light gold at the top left to the deep gold */}
+                <defs>
+                  <linearGradient id="plans-ring-gold" x1="1" y1="0" x2="0" y2="1">
+                    <stop className="qrG1" offset="0" /><stop className="qrG2" offset=".45" /><stop className="qrG3" offset=".82" /><stop className="qrG2" offset="1" />
+                  </linearGradient>
+                </defs>
+                <circle className="qrTrack" cx="50" cy="50" r="44" pathLength={RING_PARTS} />
+                <circle className="qrArc" cx="50" cy="50" r="44" pathLength={RING_PARTS} />
+                <circle className="qrArc qrGold" cx="50" cy="50" r="44" pathLength={RING_PARTS} />
+              </svg>
+              <span className="qrShine" aria-hidden="true" />
+              <span className="qrSparks" aria-hidden="true">{Array.from({ length: SPARKS }, (_, index) => <i key={index} />)}</span>
+              <div className="qrIn">
+                <div className="pvs qrX">
+                  {sizes.map((size) => (
+                    <span key={size.id} className={`pv pv-${size.id}`}>
+                      <span aria-hidden="true">{size.ring.figure}</span><span className="srOnly">{size.ring.spoken}</span>
+                    </span>
+                  ))}
+                </div>
+                {/* the words are the same for every size; a language whose sentence starts elsewhere has them from "The Plus quota" */}
+                <p className="qrOf" aria-hidden="true">{sizes[0]?.ring.words}</p>
+              </div>
             </div>
           </div>
           <div className="pFoot">
