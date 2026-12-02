@@ -66,6 +66,7 @@ export const AI_GENERATED_ROUTES: ReadonlyMap<string, CarriesAi> = new Map<strin
   }],
   // The calls before Start: only an answer the AI wrote.
   ["POST /v1/asks/clarify", sourceIsAi],
+  ["POST /v1/asks/dig-brief", sourceIsAi],
   ["POST /v1/asks/paths/combine", sourceIsAi],
   ["POST /v1/asks/paths/fit", sourceIsAi],
   // Support: only the model's grounded reply; crisis, refusals, disabled, degraded and the other outcomes are fixed templates.

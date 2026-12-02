@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { contractInventory, staffContractInventory, fundedStaffContractInventory,
   consumerAuthContractSchemas, consumerSecurityContractSchemas, accountProfileContractSchemas, SocialLoginStatusRequestSchema, SocialLoginStatusResponseSchema,
-  BillingUsageResponseSchema, AskRoomResponseSchema, AskClarifyRequestSchema, AskClarifyResponseSchema,
+  BillingUsageResponseSchema, AskRoomResponseSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, DigBriefRequestSchema, DigBriefResponseSchema,
   StaffEnrollmentResponseSchema, FundedStaffEnrollmentResponseSchema,
   StaffElevationResponseSchema, FundedStaffElevationResponseSchema, StaffTeamPageSchema, FundedStaffTeamPageSchema,
   StaffActionOptionsRequestSchema, FundedStaffActionOptionsRequestSchema, StaffActionVerifyRequestSchema, FundedStaffActionVerifyRequestSchema,
@@ -25,6 +25,8 @@ const endpointSchemas = {
   ...consumerSecurityContractSchemas,
   ...accountProfileContractSchemas,
   BillingUsageResponseSchema, AskRoomResponseSchema, AskClarifyRequestSchema, AskClarifyResponseSchema,
+  // The dig brief.
+  DigBriefRequestSchema, DigBriefResponseSchema,
   StaffEnrollmentResponseSchema, FundedStaffEnrollmentResponseSchema,
   StaffElevationResponseSchema, FundedStaffElevationResponseSchema, StaffTeamPageSchema, FundedStaffTeamPageSchema,
   StaffActionOptionsRequestSchema, FundedStaffActionOptionsRequestSchema, StaffActionVerifyRequestSchema, FundedStaffActionVerifyRequestSchema,
@@ -104,6 +106,7 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "GET /v1/billing/usage": response(reference("BillingUsageResponseSchema")),
   "GET /v1/asks/room": response(reference("AskRoomResponseSchema")),
   "POST /v1/asks/clarify": { ...request(reference("AskClarifyRequestSchema")), ...response(reference("AskClarifyResponseSchema")) },
+  "POST /v1/asks/dig-brief": { ...request(reference("DigBriefRequestSchema")), ...response(reference("DigBriefResponseSchema")) },
   // V4 start step, Task 30: the four calls before Start; a reference that does not verify is 400 START_PATHS_INVALID or 409 START_PATHS_STALE.
   "POST /v1/asks/paths/lists": { ...request(reference("StartListsRequestSchema")), ...eventStream(reference("StartListsEventSchema")) },
   "POST /v1/asks/paths/merge": { ...request(reference("StartMergeRequestSchema")), ...eventStream(reference("StartMergeEventSchema")) },

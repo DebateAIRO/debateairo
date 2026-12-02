@@ -42,6 +42,7 @@ import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
 import {
   ASK_CLARIFY_RESERVATION_SWEEP_EVERY_MS, ASK_CLARIFY_ROUTE_POLICY, askClarifyTransportFor, createAskClarify, sweepAskClarifyReservations
 } from "./ask-clarify.js";
+import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./dig-brief.js";
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
@@ -817,6 +818,32 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
     daySpentMicros: (day) => new PostgresModelSpendStore(pool).readDaySpentMicros(day),
     // The clarify call's day pot stays what it was: the day's spend alone, without the site's counted holds that the
     // language check's pot adds. Its transport never asks the language check's per-person budget, so none is given.
+    siteHeldMicros: async () => 0,
+    ownerBudget: () => ({ allowed: false, reason: "LIMIT" }),
+    report: (line) => console.error(JSON.stringify(line))
+  })),
+  record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
+  reserve: (entry) => reserveAskClarifyCharge(pool, entry),
+  clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line))
+}));
+/**
+ * The dig brief: the clarifying call's route decision, writer, reservation and abuse limits (each person's brief calls counted apart from their
+ * clarifying calls), with its own model settings. Without the writer or the reservation, or on a hosted site with no day ceiling, no call: every
+ * brief is NONE and the page offers the point's own words.
+ */
+const digBrief = await boot.run("dig-brief", async () => createDigBrief({
+  limits: abuseLimits.askClarify,
+  transportFor: !askClarifyWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : digBriefTransportFor(await questionLanguageSiteRoute({
+    mode: environment.DEPLOYMENT_MODE,
+    policy: DIG_BRIEF_ROUTE_POLICY,
+    dayCeilingMicros: askClarifyDayCeiling,
+    previewGate,
+    previewFetch,
+    readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
+    // The route's own recorder goes unused: each call's charge is the person's (`record`, below).
+    spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
+    daySpentMicros: (day) => new PostgresModelSpendStore(pool).readDaySpentMicros(day),
     siteHeldMicros: async () => 0,
     ownerBudget: () => ({ allowed: false, reason: "LIMIT" }),
     report: (line) => console.error(JSON.stringify(line))
@@ -2268,6 +2295,7 @@ const api = buildApi({
     })
   } }),
   askClarify,
+  digBrief,
   // V4 start step, Task 31: the step and the key it signs with, together (Task 30: the merge verifies with this key before its
   // stream opens; without it the four calls answer none OFF). The streams keep START_STEP_TIMING's heartbeat and longest life.
   startStep,

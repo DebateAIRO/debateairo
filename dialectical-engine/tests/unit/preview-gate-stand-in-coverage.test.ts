@@ -28,6 +28,7 @@ import {
 } from "@debateai/story";
 import { pathOutcomeMaterial } from "../../apps/runner/src/path-outcomes.js";
 import { readAskClarifyReply } from "../../apps/api/src/ask-clarify.js";
+import { readDigBriefReply } from "../../apps/api/src/dig-brief.js";
 import { readQuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
 import { parseQuestionCheckAnswer } from "../../apps/api/src/question-check/verdict.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -184,6 +185,7 @@ const ROWS: readonly Row[] = [
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "ASK_CLARIFY", id: "ask.clarify.v1", material: [], accept: (content) => readAskClarifyReply(content)?.purpose === null ? ["NO_PURPOSE"] : [] },
+  { kind: "DIG_BRIEF", id: "dig.brief.v1", material: [], accept: (content) => readDigBriefReply(content) === null ? ["UNREADABLE"] : [] },
   // 2026-11-02: on the preview the question check goes through the gate (it was on the leave-alone list as "the API's own check on
   // its own configured judge", which hid that the test site's check could never run). Read by the check's own strict parser.
   { kind: "QUESTION_CHECK", id: "question.start-check.v2", material: [], accept: (content) => {

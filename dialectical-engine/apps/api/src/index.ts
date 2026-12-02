@@ -44,6 +44,8 @@ import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-ga
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
+import type { DigBriefPort } from "./dig-brief.js";
+import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -72,6 +74,8 @@ import {
   AskRequestSchema,
   askQuestionMaxBytes,
   AskClarifyRequestSchema,
+  DigBriefRequestSchema,
+  DigBriefResponseSchema,
   AskClarifyResponseSchema,
   DeploymentSchema,
   EventTypeSchema,
@@ -1645,6 +1649,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/asks", auth: "user", resource: "run-owner", action: "create" },
   { route: "GET /v1/asks/room", auth: "user", resource: "run-owner", action: "read-room" },
   { route: "POST /v1/asks/clarify", auth: "user", resource: "run-owner", action: "read-clarifying-questions" },
+  // The dig brief: what a dig of one point will try to settle, before it starts; a signed-in person's read of a debate they may dig.
+  { route: "POST /v1/asks/dig-brief", auth: "user", resource: "run-owner", action: "read-dig-brief" },
   // V4 start step
   // Task 30 (spec 2026-11-03 §4.1): the four calls before Start, each a signed-in person's read of their own question, as the clarify call.
   { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
@@ -2162,6 +2168,8 @@ export interface ApiOptions {
   readonly purposeLines?: PurposeLinesPort;
   /** Decision 29: dynamic step 2's small call. Absent: every page gets the generic purpose options. */
   readonly askClarify?: AskClarifyPort;
+  /** The dig brief's small call (./dig-brief.ts). Absent: every brief is NONE, and the page offers the point's own words. */
+  readonly digBrief?: DigBriefPort;
   /** W3-7: a parent's stored dig suggestion, to tell an AI suggestion from the person's edit (W4-3's store; absent: none). */
   readonly digSuggestionText?: DigSuggestionTextReader;
   /** W3-2: whether a person's month has room again after a month pause (the ask room's `monthHasRoom`). */
@@ -5068,6 +5076,81 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
     return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier)));
+  });
+
+  /**
+   * THE DIG BRIEF: before a dig starts, what it will try to settle (./dig-brief.ts). The page names the point only (a debate the person owns,
+   * or a public page, and the point's place); the server reads the point and only what stands beside it (./dig-brief-material.ts). In order:
+   *  - the calls before Start's own admission budget (`startStepCalls`), first, when the version in force seals one;
+   *  - the dig's own admission, exactly as POST /v1/asks would answer this dig (a debate not the person's or not public: 404; too deep: 409;
+   *    a card on a public page someone is digging or has dug: 409 PUBLIC_DIG_CARD_DIGGING or PUBLIC_DIG_CARD_DUG): no brief for a dig that
+   *    would be refused;
+   *  - then the clarifying call's own rules, each answered NONE: never on crisis words in the person's own words that would reach the AI (the
+   *    main question, a path they wrote), never before the sensitive-data consent, never off the preview's team, never from a blocked country,
+   *    never on an empty pool; and NONE for a point the debate does not show. NONE is never a refusal: the page offers the point's own words
+   *    as the dig's question, and the person digs as before.
+   */
+  api.post("/v1/asks/dig-brief", routePolicy("POST /v1/asks/dig-brief"), async (request, reply) => {
+    const asker = request.authenticatedSession;
+    if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    if (options.admission?.configured("startStepCalls") === true && !admitOrRefuse(reply, "startStepCalls", "POST /v1/asks/dig-brief", asker.ownerRef)) {
+      return reply;
+    }
+    const body = DigBriefRequestSchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    const asked = body.data;
+    const none = { source: "NONE" as const };
+    const place = asked.place;
+    // The settings the dig's admission reads its plan from, as the quick look on the person's own plan (roomOfPerson).
+    const settings = Object.freeze({ plan_tier: "premium" as const, composition_budget_tier: "low" as const,
+      depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) });
+    let source: DigBriefSource | null;
+    let language: string | null;
+    if ("parent_run_id" in asked) {
+      const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
+      // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
+      const tree = options.publicTree === undefined ? null : await options.publicTree.tree.readTreeOfRun(asked.parent_run_id);
+      const refused = tree !== null
+        ? await publicDigRefusal(request, { public_ref: tree.publication_ref, ...(tree.dig_update_id === null ? {} : { dig_ref: tree.dig_update_id }),
+          places: [place], mode: "quick" }, { ...settings, parent })
+        : await digRefusal(request, parent, settings);
+      if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
+      const ownership = ownershipFor(request);
+      const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
+      if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      const story = options.stories === undefined ? null
+        : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
+      source = briefSourceOfAnswer(answer, story?.body ?? null);
+      // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
+      const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
+      language = run?.argument_language?.name ?? null;
+    } else {
+      const publicParent: PublicDigParent = Object.freeze({ public_ref: asked.public_ref, ...(asked.dig_ref === undefined ? {} : { dig_ref: asked.dig_ref }),
+        places: [place], mode: "quick" });
+      const refused = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent });
+      if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
+      const debate = await options.publicTree!.readPublicDebate(asked.public_ref);
+      if (debate === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      source = briefSourceOfPublic(debate, asked.dig_ref ?? null, new Date());
+      language = languageNameOf(debate.language);
+    }
+    const material = source === null ? null
+      : digBriefMaterialOf(source, place, language ?? detectArgumentLanguage(source.question)?.nameEn ?? "the language of the main question");
+    if (material === null) return reply.send(none);
+    // The person's own words that would reach the AI: the main question, and a path they wrote, the dug one or one beside it.
+    const ownWords = [material.question, ...(material.point.own_view === true ? [material.point.text] : []),
+      ...(material.beside.under === "MAIN_QUESTION" ? material.beside.paths.filter((path) => path.own_view === true).map((path) => path.finding) : [])];
+    const mayAsk = options.digBrief !== undefined
+      && !crisisCheckTexts(ownWords)
+      && previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, asker.userId)
+      && (options.countryGate?.ask(sourceFor(request)) ?? null) === null
+      && options.sessions?.readSensitiveDataConsent !== undefined
+      && await options.sessions.readSensitiveDataConsent(asker) === "given";
+    if (!mayAsk) return reply.send(none);
+    const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+      : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
+    if (pool.empty) return reply.send(none);
+    return reply.send(DigBriefResponseSchema.parse(await options.digBrief!.read(asker.ownerRef, material, pool.funding)));
   });
 
   // V4 start step
