@@ -184,9 +184,13 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
 }
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
+/** The path writer, either version: a dig's own rewrite asks v4, a climb's rewrite of a path above v3. */
+const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.writer\.v[34]$/u.test(contractOf(packet));
 let texts = 0;
 /** `rewriteCheckUnusable`: while it says so, every reply to the rewrite's checker (and its backups) is unusable, as GLM's and DeepSeek's were on the live site. */
 type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string; rewriteCheckUnusable?: () => boolean;
+  /** What a dig's own rewrite (the v4 writer) says it settled and left open; absent: nothing settled, nothing left open. */
+  digResult?: Readonly<{ settled: string; still_open: Readonly<{ text: string; would_settle: string }> | null }>;
   /** While it says so, every reply to the main answer's checker is unusable. */
   answerCheckUnusable?: () => boolean }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
@@ -212,7 +216,10 @@ function vendors(script: Script = {}) {
         : contract.startsWith("report.answer-check") && script.answerCheckUnusable?.() === true ? "not json"
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
-        : fittingRewrite(packet, { line: `${script.writeWith ?? "Partly"}: draft ${String(++texts)} of what the pier does for the town.` });
+        // The main-answer update's own writer: the answer, and what moved in it.
+        : contract.startsWith("answer-update.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }],
+          moved: `The answer now weighs what the dig found, version ${String(texts)}.`, settled: "", still_open: null })
+        : fittingRewrite(packet, { line: `${script.writeWith ?? "Partly"}: draft ${String(++texts)} of what the pier does for the town.`, ...(script.digResult ?? {}) });
       return new Response(JSON.stringify({ id: `${name}-${String(sent.length)}`, model, choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
@@ -692,7 +699,7 @@ describe("a stranger's dig on a public debate", () => {
     // The walk up stops at his public dig: the main question is that dig's copy of the page, with no place, time or purpose of anyone's.
     expect((await postgresPathRewriteSources(runner).digOf(third))?.question).toMatchObject({ line: QUESTION, place: null, time: null, purpose: null, language: null });
     // The test reached the prompts that could leak: the third dig's writer was called, on the copy's question.
-    const writers = own.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3");
+    const writers = own.sent.filter((packet) => isRewriteWriter(packet));
     expect(writers.length).toBeGreaterThan(0);
     for (const writer of writers) {
       expect(fieldsOf(writer).get("question")).toBe(QUESTION);
@@ -784,6 +791,10 @@ describe("the owner's map of a debate dug privately before it was published", ()
 describe("a dig on a card under the main question adds one path to the public debate", () => {
   /** The fixture's "would change the answer" text (publishedDebate's story). */
   const CHANGE_TEXT = "What would change it.";
+  /** An objection the page lists under the main question, and the narrower point a dig leaves open. */
+  const OBJECTION = "Winter storms close the harbour for weeks.";
+  const STILL_OPEN = Object.freeze({ text: "Whether the summer peak lasts past the tourist season.",
+    would_settle: "Ridership counts for September and October." });
   /**
    * A dig joined at a card's added path, as the admission joins it (`card`: the card's text it read, sealed into the copy; absent: a copy sealed
    * without it), with the picks it was sent with, then settled and its after-settle branch run.
@@ -804,22 +815,27 @@ describe("a dig on a card under the main question adds one path to the public de
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
   }
-  const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3");
+  const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => isRewriteWriter(packet));
   const pathFieldOf = (packet: PromptPacket) => JSON.parse(fieldsOf(packet).get("path")!) as { line: string; summary?: string; fate: string; points: unknown[] };
-  const answerWritersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => /^report\.answer\.(?!.*check)/u.test(contractOf(packet)));
+  const answerWritersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => /^(?:report\.answer\.(?!.*check)|answer-update\.)/u.test(contractOf(packet)));
   const firstPathsOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("first_debate")!) as { paths: { line: string }[] }).paths.map((path) => path.line);
   const pageUpdatesOf = async (ref: string) => (await database.pool.query<{ kind: string; position_ref: string | null; dig_run_id: string }>(
     "SELECT kind,position_ref,dig_run_id FROM identity.public_debate_update WHERE publication_ref=$1 ORDER BY update_seq", [ref])).rows;
 
   it("what would change the answer: the dig writes a new path from the card, the page shows it as added once checked, the main answer weighs it, and a later dig rewrites it", async () => {
     const [ana, dan, eve] = [await account(), await account(), await account()];
-    const debate = await publishedDebate(ana);
-    const world = vendors();
+    const debate = await publishedDebate(ana, { objections: [OBJECTION] });
+    // The dig's own rewrite settles something and leaves a narrower point open.
+    const world = vendors({ digResult: { settled: "Winter crossings fall by half, and summer ones do not.", still_open: STILL_OPEN } });
     const added = publicAddedPathRefOf("w")!;
     const run = await cardDig(dan, debate, "w", world);
-    // The writer started from the card's text: a path with no summary and no points.
+    // The writer started from the card's text: a new path with no summary, no points and no fate (nobody weighed it: never "set aside"),
+    // told the card as the point dug and the dig's own question.
     const [writer] = writersOf(world.sent);
-    expect(pathFieldOf(writer!)).toEqual({ line: CHANGE_TEXT, fate: "SET_ASIDE", points: [], sources: [] });
+    expect(contractOf(writer!)).toBe("path-rewrite.writer.v4");
+    expect(pathFieldOf(writer!)).toEqual({ new: true, line: CHANGE_TEXT, points: [], sources: [] });
+    expect(JSON.parse(fieldsOf(writer!).get("dug")!)).toEqual({ kind: "what would change the answer", text: CHANGE_TEXT });
+    expect(fieldsOf(writer!).get("dig_question")).toBe("Would winter ridership fill it?");
     // The content check read the card as the path as it stood.
     const check = world.sent.find((packet) => contractOf(packet) === "public.contribution-check.v1")!;
     expect(fieldsOf(check).get("path_before")).toBe(CHANGE_TEXT);
@@ -837,13 +853,26 @@ describe("a dig on a card under the main question adds one path to the public de
     expect(contribution).toMatchObject({ position_ref: added, contributor: pseudonymOf(dan), own_rewrite: true, added_path: true, on_ref: null });
     expect(contribution.line).toContain("draft");
     expect(contribution.dig_paths!.length).toBeGreaterThan(0);
-    // The main answer is a new version, caused by the dig's path update, and its writer weighed the new path beside the debate's own.
+    // What the dig gave back, on the page: code's word (a narrower point is open), what it settled, what is still open.
+    expect(contribution).toMatchObject({ result: "NARROWED", settled: "Winter crossings fall by half, and summer ones do not.", still_open: STILL_OPEN });
+    expect(contribution.fate).not.toBe("SET_ASIDE");
+    // The card is dug: the path stands in its place with its word; what would change the answer now is the narrower point under the new
+    // path and the card nobody dug; the first answer's "what would change it" is not rewritten.
+    expect(shown.dug_cards).toEqual([{ place: "w", position_ref: added, result: "NARROWED" }]);
+    expect(shown.open_now).toEqual([{ kind: "STILL_OPEN", text: STILL_OPEN.text, would_settle: STILL_OPEN.would_settle, under: added },
+      { kind: "CARD", place: "o:0", text: OBJECTION }]);
+    expect(shown.story_short?.change.text).toBe(CHANGE_TEXT);
+    // The main answer is a new version, caused by the dig's path update, and its writer weighed the new path beside the debate's own,
+    // told which dig it is for; it says what moved.
     expect(shown.main_answer_update?.segments[0]?.text).toContain("The whole debate now points to");
+    expect(shown.main_answer_update?.moved).toMatch(/^The answer now weighs what the dig found/u);
     expect((await database.pool.query<{ trigger_kind: string; outcome: string }>("SELECT trigger_kind,outcome FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).rows)
       .toEqual([{ trigger_kind: "PATH_UPDATE", outcome: "READY" }]);
     const answerWriters = answerWritersOf(world.sent.slice(sentBefore));
     expect(answerWriters.length).toBeGreaterThan(0);
     expect(firstPathsOf(answerWriters[0]!)).toEqual([PATH_LINE, contribution.line]);
+    expect(contractOf(answerWriters[0]!)).toMatch(/^answer-update\./u);
+    expect(JSON.parse(fieldsOf(answerWriters[0]!).get("this_dig")!)).toMatchObject({ ref: expect.stringMatching(/^G\d+$/u) });
     // The digger pays for all of it; the author's run nothing.
     expect(await spentOf(run, "PATH_CLIMB")).toBeGreaterThan(0);
     expect(await spentOf(run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
@@ -871,7 +900,8 @@ describe("a dig on a card under the main question adds one path to the public de
     const world = vendors();
     const leftOut = "Would a bridge serve the town better than a second pier?";
     const run = await cardDig(ana, debate, "more-kp07", world, [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "more-kp07", place: "more-kp07", text: "Words typed in its place." }], leftOut);
-    expect(pathFieldOf(writersOf(world.sent)[0]!)).toMatchObject({ line: leftOut, fate: "SET_ASIDE", points: [] });
+    // A new path: no fate before it (nobody weighed it), marked new.
+    expect(pathFieldOf(writersOf(world.sent)[0]!)).toEqual({ new: true, line: leftOut, points: [], sources: [] });
     await settleAll(world);
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
     expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: publicAddedPathRefOf("more-kp07"), added_path: true })]);
@@ -942,7 +972,7 @@ describe("a dig on a card under the main question, through the asks route", () =
     const material = (await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run))!;
     return withRunContentLease(runner, [run], () => decryptContentForRun<{ card?: { place: string; text: string } }>(runner, run, PUBLIC_MATERIAL_CARRIER, run, material.content, {}));
   }
-  const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3");
+  const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => isRewriteWriter(packet));
   const pathLineOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("path")!) as { line: string }).line;
   const pageUpdatesOf = async (ref: string) => (await database.pool.query<{ kind: string; position_ref: string | null; dig_run_id: string }>(
     "SELECT kind,position_ref,dig_run_id FROM identity.public_debate_update WHERE publication_ref=$1 ORDER BY update_seq", [ref])).rows;
@@ -1055,6 +1085,16 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect(fieldsOf(world.sent.find((packet) => contractOf(packet) === "public.contribution-check.v1")!).get("path_before")).toBe(OBJECTION);
     await settleAll(world);
     expect(await pageUpdatesOf(debate.ref)).toEqual([{ kind: "PATH", position_ref: "added:o:1", dig_run_id: run }, { kind: "MAIN_ANSWER", position_ref: null, dig_run_id: run }]);
+    // A dig that settled nothing and left nothing narrower open, on a path made from a card (no earlier text to compare): UNMOVED, said
+    // where the card stood; the main answer says what moved, or that nothing did.
+    const shown = await page(debate.ref);
+    const contribution = shown.contributions!.find((entry) => entry.position_ref === "added:o:1")!;
+    expect(contribution.result).toBe("UNMOVED");
+    expect(contribution).not.toHaveProperty("settled");
+    expect(contribution).not.toHaveProperty("still_open");
+    expect(shown.dug_cards).toEqual([{ place: "o:1", position_ref: "added:o:1", result: "UNMOVED" }]);
+    expect(shown.open_now).toEqual([{ kind: "CARD", place: "w", text: "What would change it." }]);
+    expect(shown.main_answer_update?.moved).toBeDefined();
     await route.close();
   });
 
@@ -1116,8 +1156,9 @@ describe("the debate's owner, on their own map of the public debate (GET /v1/run
     await settleAll(world);
     const contribution = (await page(debate.ref)).contributions!.find((entry) => entry.added_path === true)!;
     const shown = await read();
+    // With what the dig gave back (nothing settled, nothing left open: UNMOVED), and what is open now: the card was dug, nothing else is open.
     expect(shown.json()).toEqual({ public_ref: debate.ref, report_older: true, added_paths: [{ position_ref: publicAddedPathRefOf("w"), line: contribution.line,
-      summary: contribution.summary, fate: contribution.fate, added_on: contribution.contributed_on, added_by: pseudonymOf(dan) }] });
+      summary: contribution.summary, fate: contribution.fate, added_on: contribution.contributed_on, added_by: pseudonymOf(dan), result: "UNMOVED" }], open_now: [] });
     expect(shown.headers["x-ai-generated"]).toBe("true");
     // Run ids never: only the page's own references.
     expect(shown.body).not.toContain(debate.root);
@@ -1687,7 +1728,7 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     await dig(fay, debate, after);
     await settleAll(after);
     expect([await versions("main_answer_update"), await versions("public_answer_update")]).toEqual([2, 1]);
-    const revising = everyPromptText(after.sent.filter((packet) => contractOf(packet).startsWith("report.answer.later")));
+    const revising = everyPromptText(after.sent.filter((packet) => /^(?:report\.answer|answer-update)\.later/u.test(contractOf(packet))));
     expect(revising).toContain(during);
     expect(revising).not.toContain(before);
     expect((await page(debate.ref)).main_answer_update!.segments[0]!.text).not.toBe(during);
@@ -1734,7 +1775,7 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     const again = vendors();
     await dig(fay, debate, again);
     await settleAll(again);
-    const revising = everyPromptText(again.sent.filter((packet) => contractOf(packet).startsWith("report.answer.later")));
+    const revising = everyPromptText(again.sent.filter((packet) => /^(?:report\.answer|answer-update)\.later/u.test(contractOf(packet))));
     expect(revising).toContain(meanwhile);
     expect(revising).not.toContain(suspended);
   });
@@ -1767,7 +1808,7 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     const again = vendors();
     await dig(fay, debate, again);
     await settleAll(again);
-    const revising = everyPromptText(again.sent.filter((packet) => contractOf(packet).startsWith("report.answer.later")));
+    const revising = everyPromptText(again.sent.filter((packet) => /^(?:report\.answer|answer-update)\.later/u.test(contractOf(packet))));
     expect(revising).toContain(meanwhile);
     expect(revising).not.toContain(suspended);
   });
@@ -3902,7 +3943,7 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     const contribution = (await new PostgresPublicDebateRepository(api).readOwn(who.ownerRef, run)).find((row) => row.dig_run_id === run)!;
     return contributionStateOf(contribution, contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(api, run, contribution.parent_run_id), now);
   };
-  const writerCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3").length;
+  const writerCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => isRewriteWriter(packet)).length;
   const later = (ms: number) => () => new Date(Date.now() + ms);
 
   it("two digs on one path seconds apart: the sweep reaches the second at the front before its input is stored; it is kept for a later try, never FAILED, and then reaches the page", async () => {
@@ -4003,7 +4044,7 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     await sweepOf(world, logged)();
     expect(await levelRows(run)).toEqual([{ outcome: "READY", failure_code: null }]);
     // Written from b1 as the run stored it: its root's words are in the writer's material.
-    expect(world.sent.some((packet) => contractOf(packet) === "path-rewrite.writer.v3" && JSON.stringify(packet.messages).includes("tourists keep the second pier full"))).toBe(true);
+    expect(world.sent.some((packet) => isRewriteWriter(packet) && JSON.stringify(packet.messages).includes("tourists keep the second pier full"))).toBe(true);
     expect(logged.filter(([event]) => event === "DIG_RESULT_NEEDS_A_PERSON")).toEqual([]);
   });
 
@@ -4060,7 +4101,7 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     expect(await versions()).toEqual([]);
     expect(await climbDone()).toBe(0);
     expect(logged.filter(([event, detail]) => event === "MAIN_ANSWER_DELAYED" && detail.runId === run).map(([, detail]) => detail.failureCode)).toEqual(["MAIN_ANSWER_CHECK_UNAVAILABLE"]);
-    const answerWrites = () => world.sent.filter((packet) => /^report\.answer(?:\.later)?(?:\.follow-ups)?\.v/u.test(contractOf(packet))).length;
+    const answerWrites = () => world.sent.filter((packet) => /^(?:report\.answer|answer-update)(?:\.later)?(?:\.follow-ups)?\.v/u.test(contractOf(packet))).length;
     expect(answerWrites()).toBe(1);
     // Its wait has not passed: nothing asked. Then the checker answers again: the version is written, its answer replayed, never written again.
     const asked = world.sent.length;
@@ -4136,7 +4177,7 @@ describe("another attempt at a dig's last step (0196)", () => {
     const contribution = (await new PostgresPublicDebateRepository(api).readOwn(who.ownerRef, run)).find((row) => row.dig_run_id === run)!;
     return contributionStateOf(contribution, contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(api, run, contribution.parent_run_id));
   };
-  const writerCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3").length;
+  const writerCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => isRewriteWriter(packet)).length;
   const later = (ms: number) => () => new Date(Date.now() + ms);
 
   it("the live dig 2: attempt 1 FAILED PATH_REWRITE_INPUT_UNREAD with an empty stored input and a low-scoring root, settled UNAVAILABLE; the release sweep opens attempt 2, once, and it reaches the page, saying the path did not hold", async () => {
@@ -4177,7 +4218,7 @@ describe("another attempt at a dig's last step (0196)", () => {
     // Attempt 2's own turn at the end of the line, written from the dig's stored result; attempt 1's row stays as history.
     expect(await rowsOf(run)).toEqual([{ attempt: 1, outcome: "FAILED", failure_code: "PATH_REWRITE_INPUT_UNREAD" }, { attempt: 2, outcome: "READY", failure_code: null }]);
     // Its writer reads b1 with the dig's own verdict on it (other tests' digs share this sweep's vendors: this dig's packet is the one naming b1's words).
-    const writer = world.sent.find((packet) => contractOf(packet) === "path-rewrite.writer.v3" && (fieldsOf(packet).get("dig_paths") ?? "").includes("tourists keep the second pier full"))!;
+    const writer = world.sent.find((packet) => isRewriteWriter(packet) && (fieldsOf(packet).get("dig_paths") ?? "").includes("tourists keep the second pier full"))!;
     const digPaths = JSON.parse(fieldsOf(writer).get("dig_paths")!) as { statement: string; verdict?: string }[];
     expect(digPaths).toEqual([expect.objectContaining({ statement: "Yes: tourists keep the second pier full all year.", verdict: outcomeFixture("READY").text!.fate })]);
     await settleAll(world);
@@ -4231,11 +4272,11 @@ describe("another attempt at a dig's last step (0196)", () => {
     await openAttemptsAfterRelease({ ...world.composed.publicTree, releaseKey: "r2-fix-0004", now: later(26 * 60 * 60_000) });
     const { PostgresDigAttemptRunnerRepository } = await import("@debateai/db");
     expect((await new PostgresDigAttemptRunnerRepository(runner).read(run)).map((row) => [row.attempt, row.step])).toEqual([[2, "CLIMB"]]);
-    const writes = world.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3").length;
+    const writes = world.sent.filter((packet) => isRewriteWriter(packet)).length;
     await sweepPublicTree({ ...world.composed.publicTree, staleMs: 0, now: later(26 * 60 * 60_000) });
     expect(await versions()).toEqual([{ outcome: "FAILED", failure_code: "MAIN_ANSWER_CHECK_UNAVAILABLE" }, { outcome: "READY", failure_code: null }]);
     // The levels already written were walked, free: no rewrite was asked again.
-    expect(world.sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3").length).toBe(writes);
+    expect(world.sent.filter((packet) => isRewriteWriter(packet)).length).toBe(writes);
     expect((await new PostgresDigAttemptRunnerRepository(runner).read(run)).map((row) => [row.attempt, row.end_outcome])).toEqual([[2, "FINISHED"]]);
   });
 

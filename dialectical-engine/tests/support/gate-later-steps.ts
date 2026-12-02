@@ -14,8 +14,7 @@ import { STORY_PATHS_CHECK_CRITERIA } from "@debateai/story";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
 import type { StubLanguage } from "./preview-gate-stubs.js";
 
-export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITER" | "PATH_REWRITE_WRITER_V4" | "PATH_REWRITE_CHECKER" | "REPORT_ANSWER"
-  | "ANSWER_UPDATE" | "REPORT_ANSWER_CHECK"
+export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITER" | "PATH_REWRITE_CHECKER" | "REPORT_ANSWER" | "REPORT_ANSWER_CHECK"
   | "REPORT_STORY" | "REPORT_STORY_CHECK" | "CONTRIBUTION_CHECK" | "PUBLIC_REPORT_CHECK" | "ASK_CLARIFY" | "DIG_BRIEF" | "WEB_PLAN" | "WEB_DIG_PLAN" | "WEB_READ_ALL"
   | "WEB_PICK" | "WEB_READ_TOP" | "WEB_PREPICK" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
@@ -41,11 +40,11 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "report.answer.later.follow-ups.v6": "REPORT_ANSWER", "report.answer-check.v5": "REPORT_ANSWER_CHECK",
   "report.story.v2": "REPORT_STORY", "report.story-check.v2": "REPORT_STORY_CHECK",
   "path-rewrite.writer.v3": "PATH_REWRITE_WRITER", "path-rewrite.checker.v3": "PATH_REWRITE_CHECKER",
-  // What a dig gives back: the rewrite's v4 form adds what was settled and left open; the update's writers add what moved; the story v3
-  // and its check keep v2's forms.
-  "path-rewrite.writer.v4": "PATH_REWRITE_WRITER_V4", "path-rewrite.checker.v4": "PATH_REWRITE_CHECKER",
-  "answer-update.v1": "ANSWER_UPDATE", "answer-update.follow-ups.v1": "ANSWER_UPDATE", "answer-update.later.v1": "ANSWER_UPDATE",
-  "answer-update.later.follow-ups.v1": "ANSWER_UPDATE", "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
+  // What a dig gives back: the rewrite's v4 form adds what was settled and left open, the update's writers add what moved (both
+  // answered by their kind's default, which reads the contract id); the story v3 and its check keep v2's forms.
+  "path-rewrite.writer.v4": "PATH_REWRITE_WRITER", "path-rewrite.checker.v4": "PATH_REWRITE_CHECKER",
+  "answer-update.v1": "REPORT_ANSWER", "answer-update.follow-ups.v1": "REPORT_ANSWER", "answer-update.later.v1": "REPORT_ANSWER",
+  "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   "ask.clarify.v1": "ASK_CLARIFY",
   "question.start-check.v2": "QUESTION_CHECK",
@@ -147,6 +146,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
   const text = (name: string): string | undefined => frame.fields.find((field) => field.name === name)?.content;
   const list = <T>(name: string): T[] => JSON.parse(text(name) ?? "[]") as T[];
   const satisfied = { satisfied: true, problem: null, part: null };
+  // A kind's later versions may add to its form: the contract id says which version is asked.
+  const contractId = readPromptFrame(wirePacket(chat) as unknown as PromptPacket).contractId;
   switch (kind) {
     // No block planned: the story keeps its text, and code still builds the ranking where it always does.
     case "STORY_CHARTS": return JSON.stringify({ question_form: "best-way", charts: [], tables: [] });
@@ -154,8 +155,7 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       const ref = [...list<{ ref: string }>("for"), ...list<{ ref: string }>("against")][0]?.ref ?? "f1";
       return JSON.stringify({ suggestions: [{ side: "for", question: prose.question, why: prose.why, rests_on: [ref] }] });
     }
-    case "PATH_REWRITE_WRITER":
-    case "PATH_REWRITE_WRITER_V4": {
+    case "PATH_REWRITE_WRITER": {
       const path = JSON.parse(text("path") ?? "{}") as { points?: { ref: string }[] };
       const digPaths = list<{ ref: string; points?: { ref: string }[] }>("dig_paths");
       const refs = [...(path.points ?? []), ...digPaths.flatMap((digPath) => digPath.points ?? [])].map((point) => point.ref);
@@ -165,11 +165,12 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
         what_changed: [{ text: prose.changed, rests_on: [refs[0] ?? "P1"] }], fate: "HELD_UP",
         view: personWords ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.view } : null,
         dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: prose.line, fate: "HELD_UP" })),
-        ...(kind === "PATH_REWRITE_WRITER_V4" ? { settled: "", still_open: null } : {}) });
+        ...(contractId === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) });
     }
     case "PATH_REWRITE_CHECKER": return JSON.stringify(satisfied);
-    case "REPORT_ANSWER": return JSON.stringify({ segments: [{ text: prose.answer, rests_on: [] }] });
-    case "ANSWER_UPDATE": return JSON.stringify({ segments: [{ text: prose.answer, rests_on: [] }], moved: prose.changed, settled: "", still_open: null });
+    // A main-answer update's own writer (answer-update v1) also says what moved; nothing settled or left open.
+    case "REPORT_ANSWER": return JSON.stringify({ segments: [{ text: prose.answer, rests_on: [] }],
+      ...(contractId.startsWith("answer-update.") ? { moved: prose.changed, settled: "", still_open: null } : {}) });
     case "REPORT_ANSWER_CHECK": return JSON.stringify(satisfied);
     case "REPORT_STORY": return JSON.stringify({ short_answer: prose.answer, what_would_change: prose.change, how_it_went: [], still_open: [] });
     case "REPORT_STORY_CHECK": return JSON.stringify({ ...satisfied, misleading: false });
