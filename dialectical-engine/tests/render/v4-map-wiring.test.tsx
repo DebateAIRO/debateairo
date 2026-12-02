@@ -405,7 +405,7 @@ describe("item 12: a dig's own failed page says the map offers a try only when i
     expect(text).not.toContain(CATALOG["v4.debate.digFailedBackNote"]!);
   });
 
-  it("a later try already runs, or the map cannot offer one (it would ask something else): no note", async () => {
+  it("a later try already runs: no note; a dig of one path whose question its place would not write (one from its brief) is offered with its own question: the note", async () => {
     const parent = crypto.randomUUID();
     const dig = crypto.randomUUID();
     failedDigOf(parent, dig, ["RUNNING"]);
@@ -413,8 +413,8 @@ describe("item 12: a dig's own failed page says the map offers a try only when i
     await unmountMap();
     const other = crypto.randomUUID();
     const otherDig = crypto.randomUUID();
-    failedDigOf(other, otherDig, [], "Dig: a made-up question the map would not ask again");
-    expect(await mountFailedDig(other, otherDig)).not.toContain(CATALOG["v4.debate.digFailedBackNote"]!);
+    failedDigOf(other, otherDig, [], "Dig: a made-up question the map would not write again");
+    expect(await mountFailedDig(other, otherDig)).toContain(CATALOG["v4.debate.digFailedBackNote"]!);
   });
 
   it("when the parent map's digs cannot be read, the page is as it was: the reason in full and the note", async () => {
