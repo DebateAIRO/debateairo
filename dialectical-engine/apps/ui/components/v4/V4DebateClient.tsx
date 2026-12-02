@@ -1365,7 +1365,9 @@ function V4Debate({
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
     setVisitLinks, ask, onCounting: dismissPicksUndo, aboutOf: (target) => digAboutLine(target, catalog),
     // A combined question written during the dig's Undo window goes with it.
-    digsRest: report.digsRest, settlePaths: digPathPlan.settledPaths, catalog, locale
+    digsRest: report.digsRest, settlePaths: digPathPlan.settledPaths, catalog, locale,
+    // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
+    debateLanguage: served?.language ?? served?.story?.language ?? null
   });
   const { waitingDigs, queueDig, undoDig } = digQueue;
   // V4 start step, Task 79 (dig-f35, r2-22): a dig of the draft's picks on a path debate goes with its path plan (DIG_PICKS) through
