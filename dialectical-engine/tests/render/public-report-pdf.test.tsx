@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ContractHttpError, PublicDebateSchema, type PublicDebate, type RunTotals } from "@debateai/contract";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
@@ -299,5 +301,16 @@ describe("what the document says of its own limits", () => {
     expect(publicReportWebChecked(free(), { ...seeded().reports![0]!, sources: [], web_checked: true })).toBe(true);
     const { calls: _calls, ...uncounted } = free();
     expect(publicReportWebChecked(uncounted, { ...seeded().reports![0]!, sources: [] })).toBe(true);
+  });
+});
+
+describe("the route's own modules", () => {
+  it("import no React hook module, so the server route builds (the page's call counts are read from their pure module)", () => {
+    const ui = resolve(import.meta.dirname, "../../apps/ui");
+    for (const file of ["lib/report/publicReportRoute.ts", "lib/report/publicReportCache.ts", "lib/v4/publicReport.ts", "lib/v4/callCounts.ts"]) {
+      const source = readFileSync(resolve(ui, file), "utf8");
+      expect(source, file).not.toMatch(/from "react"/u);
+      expect(source, file).not.toMatch(/from "\.\/runCalls(?:\.js)?"/u);
+    }
   });
 });
