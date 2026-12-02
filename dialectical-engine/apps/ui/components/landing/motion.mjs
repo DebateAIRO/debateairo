@@ -124,14 +124,94 @@ export function startReveals(root) {
 
 /**
  * The paid plan's three sizes are three radio buttons, so the arrow keys move between them with no key handling here.
- * The styles do the rest from the section's data-plan: the thumb slides, the quota bars fill, the words roll.
+ * The styles do the rest from the section's data-plan: the thumb slides, the quota ring fills, the words roll.
+ *
+ * Picking Max is answered in gold (owner, 2 Dec 2026): a ripple spreads through its tile from the point pressed, its
+ * tick lands with a little bounce (Watermelon's animated check, spring 400/20), and as the ring closes a light runs
+ * once round it and it throws twelve sparks (Kokonut's Particle Button: a short burst, about a second). Pressing Max
+ * when it is already picked gives the ripple alone. Picked with the keys, the ripple starts from the tile's middle.
+ *
+ * Every one of these is a Web Animation of transform and opacity only, so the compositor plays it without laying out
+ * or painting the page. Sizes are read on the press, before the pick changes any style, so no read forces a layout;
+ * nothing is added to the page; a new pick cancels what the last one still plays. With less motion asked for, none plays.
  */
+const SP_CHECK = spring(400, 20);   // Watermelon animated check: lands with a little bounce
+const RIPPLE_MS = 800, SHINE_MS = 950, SPARK_MS = 620;
 export function startPlanSizes(root) {
   const k = keeper(), plans = root.querySelector(".plans");
   if (!plans) return k.stop;
+  const max = plans.querySelector(".tile-max"), rip = max?.querySelector(".tileRip");
+  const ring = plans.querySelector(".qRing"), shine = ring?.querySelector(".qrShine");
+  const sparks = ring ? [...ring.querySelectorAll(".qrSparks i")] : [];
+  const dot = max?.querySelector(".tDot");
+  let pressed = null, playing = [];
+  const stopPlaying = () => { playing.forEach((a) => a.cancel()); playing = []; };
+  k.add(stopPlaying);
+  // The ripple keeps one size (twice the tile's diagonal, enough from any point) and is scaled to what a press needs, so
+  // a second press neither lays the tile out nor draws the ripple again.
+  // (the ripple's own handle, not getAnimations(), which would make the browser work out the page's styles on the spot)
+  let ripSize = 0, ripAnim = null;
+  const ripple = (at) => {
+    if (!rip || !at) return;
+    ripAnim?.cancel();
+    const size = Math.ceil(2 * Math.hypot(at.w, at.h));
+    if (size !== ripSize) { ripSize = size; rip.style.width = rip.style.height = `${size}px`; }
+    const reach = (2 * Math.hypot(Math.max(at.x, at.w - at.x), Math.max(at.y, at.h - at.y))) / size;
+    const to = `translate(${at.x - size / 2}px,${at.y - size / 2}px)`;
+    ripAnim = rip.animate([
+      { transform: `${to} scale(0)`, opacity: 1 }, { opacity: 0.85, offset: 0.55 }, { transform: `${to} scale(${reach.toFixed(4)})`, opacity: 0 }
+    ], { duration: RIPPLE_MS, easing: EASE });
+    playing.push(ripAnim);
+  };
+  // Where a press on Max lands, and how large the ring is, read while nothing is changing.
+  const measure = (event) => {
+    if (!max) return null;
+    const r = max.getBoundingClientRect();
+    const x = event ? event.clientX - r.left : r.width / 2, y = event ? event.clientY - r.top : r.height / 2;
+    return { x, y, w: r.width, h: r.height, ring: ring ? ring.offsetWidth : 0, t: performance.now() };
+  };
+  if (max) {
+    k.on(max, "pointerdown", (event) => { pressed = measure(event); });
+    // Max pressed again while picked: the change does not fire, so the click plays the ripple alone.
+    k.on(max, "click", (event) => {
+      if (event.target instanceof HTMLInputElement || plans.dataset.plan !== "max" || reduced()) return;
+      ripple(pressed); pressed = null;
+    });
+  }
+  const celebrate = () => {
+    stopPlaying();
+    const fresh = pressed && performance.now() - pressed.t < 1200 ? pressed : measure(null);
+    pressed = null;
+    if (!fresh) return;
+    ripple(fresh);
+    if (dot) playing.push(dot.animate([{ transform: "scale(.4)" }, { transform: "none" }],
+      { duration: SP_CHECK.duration, easing: SP_CHECK.easing, delay: 90, fill: "backwards" }));
+    // The ring fills on the page's roll spring; the light and the sparks come as the gold closes it.
+    const closes = SP_ROLL.duration;
+    if (shine) playing.push(shine.animate([
+      { transform: "rotate(0deg)", opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { transform: "rotate(360deg)", opacity: 0 }
+    ], { duration: SHINE_MS, easing: "cubic-bezier(.45,0,.2,1)", delay: Math.round(closes * 0.55) }));
+    const half = fresh.ring / 2, fly = fresh.ring < 170 ? 15 : 24;
+    sparks.forEach((spark, i) => {
+      const turn = `rotate(${i * 30}deg)`;
+      playing.push(spark.animate([
+        { transform: `${turn} translateY(${-half - 2}px) scaleY(.4)`, opacity: 0 }, { opacity: 1, offset: 0.22 },
+        { transform: `${turn} translateY(${-half - fly}px) scaleY(1)`, opacity: 0 }
+      ], { duration: SPARK_MS, easing: EASE, delay: Math.round(closes * 0.7) + (i % 2) * 60 }));
+    });
+  };
   plans.querySelectorAll(".tileIn").forEach((inp) => {
     inp.checked = inp.value === plans.dataset.plan;
-    k.on(inp, "change", () => { if (inp.checked) plans.dataset.plan = inp.value; });
+    k.on(inp, "change", () => {
+      if (!inp.checked) return;
+      // A keyboard pick measures here, before the new size changes any style.
+      const at = inp.value === "max" && !pressed ? measure(null) : null;
+      plans.dataset.plan = inp.value;
+      if (inp.value !== "max") { stopPlaying(); pressed = null; return; }
+      if (reduced()) return;
+      if (at) pressed = at;
+      celebrate();
+    });
   });
   return k.stop;
 }

@@ -9,6 +9,7 @@ import { ContractHttpError } from "@debateai/contract";
 import { LoginFlow } from "../../apps/ui/components/LoginFlow.js";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
+import { ringWords } from "../../apps/ui/components/landing/LandingPricing.js";
 
 type HomePageModule = {
   default: (props: { searchParams: Promise<{ tab?: string; country?: string; postal_code?: string }> }) => Promise<ReactNode>;
@@ -633,6 +634,44 @@ describe("T9-C4 landing content", () => {
     expect(precedes(form, plans?.querySelector("[data-pricing-cards]"))).toBe(true);
     expect(form?.querySelector<HTMLSelectElement>('select[name="country"]')?.value).toBe("DE");
     expect(routeMocks.getBillingPlans).toHaveBeenCalledWith();
+  });
+
+  it("draws each size's multiple of Plus as a ring, not as bars (owner, 2 Dec 2026)", async () => {
+    // PROPERTY: the slab hands the ring each size's multiple from the plans list (one turn is fifteen Plus quotas),
+    // the ring's middle says the size picked's multiple large with "the Plus quota" under it, a screen reader hears the
+    // whole sentence, and the fifteen quota bars are gone. Only Max's tile carries the gold ripple.
+    routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
+    const plans = (await renderRoute(null)).querySelector("[data-landing-plans]");
+    const slab = plans?.querySelector<HTMLElement>("[data-pricing-cards]");
+    expect(["plus", "pro", "max"].map((id) => slab?.style.getPropertyValue(`--qr-${id}`))).toEqual(["1", "3", "15"]);
+    const ring = plans?.querySelector("[data-quota-ring]");
+    expect(ring?.querySelectorAll("circle")).toHaveLength(3);
+    expect(ring?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(["plus", "pro", "max"].map((id) => ring?.querySelector(`.qrX .pv-${id} [aria-hidden="true"]`)?.textContent)).toEqual(["1×", "3×", "15×"]);
+    expect(["plus", "pro", "max"].map((id) => ring?.querySelector(`.qrX .pv-${id} .srOnly`)?.textContent))
+      .toEqual([billingEnglish["billing.pricing.allowancePlus"], "3× the Plus quota", "15× the Plus quota"]);
+    expect(ring?.querySelector(".qrOf")?.textContent).toBe("the Plus quota");
+    expect(ring?.querySelectorAll(".qrSparks i")).toHaveLength(12);
+    expect(plans?.querySelector(".meter, .qc")).toBeNull();
+    expect([...(plans?.querySelectorAll(".tileRip") ?? [])].map((rip) => rip.closest(".tile")?.getAttribute("data-plan"))).toEqual(["MAX"]);
+  });
+
+  it("takes the ring's words from the catalogue in every language, the figure first only where the sentence starts with it", () => {
+    const messages = resolve(import.meta.dirname, "../../apps/ui/messages");
+    const billing = (locale: string): Record<string, string> =>
+      JSON.parse(readFileSync(resolve(messages, locale, "billing.json"), "utf8")) as Record<string, string>;
+    expect(ringWords(billing("en"), "en", "15")).toEqual({ figure: "15×", words: "the Plus quota", spoken: "15× the Plus quota" });
+    expect(ringWords(billing("en"), "en", "1")).toEqual({ figure: "1×", words: "the Plus quota", spoken: "The Plus quota" });
+    expect(ringWords(billing("de"), "de", "3").words).toBe("das Plus-Kontingent");
+    // Japanese puts the multiple last ("Plus の利用枠の 15 倍"): the figure stays, the words are "The Plus quota"'s.
+    const ja = billing("ja");
+    expect(ringWords(ja, "ja", "15")).toEqual({ figure: "15×", words: ja["billing.pricing.allowancePlus"], spoken: "Plus の利用枠の 15 倍" });
+    for (const locale of readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
+      const words = ringWords(billing(locale), locale, "3");
+      expect(words.words.length, locale).toBeGreaterThan(0);
+      expect(words.words, locale).not.toContain("{");
+      expect(words.spoken, locale).not.toContain("\u0000");
+    }
   });
 
   it("asks for the place above the cards while they cannot be priced, and prices them here once it is chosen", async () => {
