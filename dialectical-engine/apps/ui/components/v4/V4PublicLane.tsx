@@ -909,7 +909,8 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
           <Link className="btn out sm" href={readHref} data-public-report-read=""><I.doc />{t(catalog, "v4.reportButton.read")}</Link>
         </div>
       ) : null}
-      {shown === "OLDER" ? (
+      {/* While a newer report is being written, the older one is not offered: the card says the new one is on its way. */}
+      {shown === "OLDER" && state.kind !== "WRITING" ? (
         <div className="row g12">
           <p className="sm t2" data-public-report-older="">{t(catalog, "v4.reportButton.older")}</p>
           <Link className="link sm" href={readHref} data-public-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>

@@ -55,16 +55,6 @@ export function reportStageOf(read: InvestigationReports | null): ReportStage {
     : { kind: "DONE", version: newest.report_version };
 }
 
-/**
- * The owner's answers of 5 Nov 2026, question 2 A: once a report is asked for, the map's report button reads "See my report"
- * (and leads to the report page) while the report waits for a dig, while it is written, and once it stands with nothing
- * reopened; "Write my report" comes back as soon as a dig reopens the investigation (NONE), and a version that did not
- * finish keeps "Write it again" (FAILED). UNKNOWN keeps today's "Write my report" link (the read failed).
- */
-export function reportSeenFor(stage: ReportStage): boolean {
-  return stage.kind === "WAITING_DIGS" || stage.kind === "WRITING" || stage.kind === "DONE";
-}
-
 /** A dig as the report's wait line looks at it: its questions, and its read (undefined or null: not read just now). */
 export type WaitedDig = Readonly<{
   link: Readonly<{ questions: readonly string[] }>;

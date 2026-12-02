@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   canAskForReport, carryOnOf, digsRestFor, loadRunPublished, mayBeWaitedFor, newWritingClock, noteWritingRead, PRESS_MATCH_MS,
-  reportMomentAllowed, reportSeenFor, reportSharePercentOf, reportStageOf, reportWaitLineOf, slowFromOf, waitingDigQuestionOf,
+  reportMomentAllowed, reportSharePercentOf, reportStageOf, reportWaitLineOf, slowFromOf, waitingDigQuestionOf,
   writingStartOf, type WaitedDig, reportCoversChanges, reportOlderOnMap
 } from "../../apps/ui/lib/v4/reportWriting.js";
 import { InvestigationReportsSchema, type Answer, type InvestigationReports, type InvestigationReportVersion } from "../../packages/contract/src/index.js";
@@ -60,12 +60,12 @@ describe("where the report stands on the map (report-d1, report-d2)", () => {
 describe("the owner's answers of 5 Nov 2026 (questions 2 A and 23 A)", () => {
   const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 
-  it("question 2 A: \"See my report\" while the report waits for a dig, is written, or stands; never while one can be asked for", () => {
+  it("question 2 A: the report is asked for only with nothing written, or after a version that did not finish; every other stage leads to the report", () => {
     const stages = [null, read("OPEN", [], 0), read("CLOSED", [writing(1, 1)]), read("CLOSED", [writing(1, 0)]), read("CLOSED", [failed(1)]),
       read("CLOSED", [ready(1)]), read("OPEN", [ready(1)])].map(reportStageOf);
-    expect(stages.map(reportSeenFor)).toEqual([false, false, true, true, false, true, false]);
-    // Every stage either asks (Write my report / Write it again), leads to the report (See my report), or is not known.
-    for (const stage of stages) expect([canAskForReport(stage), reportSeenFor(stage)].filter(Boolean).length).toBeLessThanOrEqual(1);
+    expect(stages.map((stage) => stage.kind)).toEqual(["UNKNOWN", "NONE", "WAITING_DIGS", "WRITING", "FAILED", "DONE", "NONE"]);
+    // Only a stage with nothing written or a version that did not finish asks; the others lead to the report page.
+    expect(stages.map(canAskForReport)).toEqual([false, true, false, false, true, false, true]);
   });
 
   it("question 23 A: report-f7's rule names the one READ dig the report may wait for; a dig not read is never counted", () => {

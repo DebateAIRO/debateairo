@@ -316,6 +316,15 @@ describe("what the public page shows", () => {
     expect(bar().textContent).toContain(V4["v4.public.report.terms"]);
   });
 
+  it("while a newer report is being written, the older one is not offered: the card stands alone", async () => {
+    await mount({ ...debate(), report_older: true });
+    await click(buttons(V4["v4.reportButton.writeNewer"]!)[0]!);
+    expect(host!.querySelector("[data-public-report-writing]")).not.toBeNull();
+    expect(host!.querySelector("[data-public-report-older]")).toBeNull();
+    expect(reportLinks()).toEqual([]);
+    expect(buttons(V4["v4.reportButton.writeNewer"]!)).toEqual([]);
+  });
+
   it("the report button, no report yet: \"Write a report\" only, and no line about an older report even when the page says so", async () => {
     await mount({ ...noReport(), report_older: true });
     expect(bar().getAttribute("data-public-report-bar")).toBe("NONE");
