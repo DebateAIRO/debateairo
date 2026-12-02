@@ -22,13 +22,14 @@ import { buildInvestigationDossier, investigationReportGuard } from "../../apps/
 import {
   REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_ANSWER_FOLLOW_UPS_V6_PROMPT_CONTRACT, REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT,
   REPORT_CHECKER_GOAL_AND_PURPOSE_CRITERION, REPORT_WRITER_FOLLOW_UPS_LINES, REPORT_WRITER_GOAL_AND_PURPOSE_SENTENCE, REPORT_WRITER_LATER_VERSION_LINE,
-  REPORT_WRITER_LATER_VERSION_V2_LINE, writeOverallAnswer, type StoryRoleMaker
+  REPORT_REPLY_ISSUES, REPORT_WRITER_LATER_VERSION_V2_LINE, reportOrdinaryRefWordsOf, reportStoryIssues, writeOverallAnswer, type ReportStoryDraft,
+  type StoryRoleMaker
 } from "@debateai/story";
 import { pathRewriteBodyBytes, pathRewriteBodyFits } from "../../apps/runner/src/path-rewrite-material.js";
 import { latestWrittenReportOf, servePathRewrites, type RewriteTurn } from "../../packages/serve/src/path-rewrites.js";
 import {
   CLOSING_RESERVES, DIG_FAILED, DIG_NESTED, DIG_READY, INVESTIGATION, OBJECTION, ROOT, STORY_OBJECTION, closingOf, contractOf, deepChain, fieldsOf,
-  investigationInput, memoryReports, projectedMicrosOf, satisfiedCheck, settingsOver, team
+  fittingStory, investigationInput, memoryReports, projectedMicrosOf, satisfiedCheck, settingsOver, team
 } from "../support/investigation-close-world.js";
 
 const PAID_RESERVE = CLOSING_RESERVES.paid;
@@ -232,6 +233,90 @@ describe("W5-1 Write my report: the closing", () => {
     await closeInvestigation(settingsOver({ store, vendors }), closingOf());
     expect(store.records[0]!.outcome).toBe("READY");
     expect(calls).toBe(2);
+  });
+});
+
+describe("a story that names a ref of the dossier is refused and asked again (code's check)", () => {
+  const index = { refs: new Set(["A1", "A2", "P1", "P2", "W1", "G1", "G1.D1", "G2"]), cardRefs: ["G1", "G2"] };
+  const clean: ReportStoryDraft = { short_answer: "Yes, for rush hour.", what_would_change: "If summer ridership fell too.",
+    how_it_went: [{ card: "G1", paragraph: "The first follow-up found the winter crowds thin." }, { card: "G2", paragraph: "The second one agreed." }],
+    still_open: ["Whether the summer peak lasts.", "What the buses cost."] };
+  const refused = (path: readonly (string | number)[]) => ({ code: "custom", path, message: REPORT_REPLY_ISSUES.refInProse });
+
+  it("a ref in each prose field is an issue at that field", () => {
+    expect(reportStoryIssues({ ...clean, short_answer: "Yes (A1)." }, index)).toEqual([refused(["short_answer"])]);
+    expect(reportStoryIssues({ ...clean, what_would_change: "If P2 turned out wrong." }, index)).toEqual([refused(["what_would_change"])]);
+    expect(reportStoryIssues({ ...clean, how_it_went: [{ card: "G1", paragraph: "Discuția G1 a pornit de la ideea că iarna e liniștită." },
+      clean.how_it_went[1]!] }, index)).toEqual([refused(["how_it_went", 0, "paragraph"])]);
+    expect(reportStoryIssues({ ...clean, how_it_went: [clean.how_it_went[0]!, { card: "G2", paragraph: "Its path G1.D1 held up." }] }, index))
+      .toEqual([refused(["how_it_went", 1, "paragraph"])]);
+    expect(reportStoryIssues({ ...clean, still_open: [clean.still_open[0]!, "Whether the page W1 is current."] }, index))
+      .toEqual([refused(["still_open", 1])]);
+    // Every field that names one is named, in the story's order.
+    expect(reportStoryIssues({ ...clean, short_answer: "A2 holds.", still_open: ["G2 is open."] }, index))
+      .toEqual([refused(["short_answer"]), refused(["still_open", 0])]);
+  });
+
+  it("clean prose, and a word that only looks like a ref, are no issue", () => {
+    expect(reportStoryIssues(clean, index)).toEqual([]);
+    // G7 and G12 are no refs of this dossier; PG1 and G1a are not whole ref words; the card member itself is no prose.
+    expect(reportStoryIssues({ ...clean, short_answer: "The G7 and the G12 agree.", what_would_change: "Route PG1, form G1a." }, index)).toEqual([]);
+    // A ref-shaped word the material's own texts use is an ordinary word there.
+    expect(reportStoryIssues({ ...clean, short_answer: "The G2 summit backed it." }, { ...index, ordinaryRefWords: new Set(["G2"]) })).toEqual([]);
+  });
+
+  it("the ordinary words are the ref-shaped words inside the dossier's texts, never the refs it hands out", () => {
+    const dossier = [
+      "Should the G7 fund the pier?",
+      JSON.stringify([{ ref: "G1", from: { debate: "first", path: "A1" }, rewritten_by: ["G2"], sources: ["W1"],
+        paths: [{ ref: "G1.D1", line: "Form W2 is late, as P9 says.", points: [{ ref: "P1", on: "G1.D1" }] }] }])
+    ];
+    expect(reportOrdinaryRefWordsOf(dossier)).toEqual(new Set(["G7", "W2", "P9"]));
+  });
+
+  it("the dossier's index carries the ref-shaped words of its texts, never a ref it hands out", () => {
+    const built = buildInvestigationDossier(investigationInput({ question: { ...investigationInput().question, line: "Should the G7 and the G1 build a second ferry pier?" } }));
+    if (built.kind !== "BUILT") throw new Error("expected a dossier");
+    const { index } = built.material;
+    expect(index.ordinaryRefWords).toEqual(new Set(["G7", "G1"]));
+    expect(index.cardRefs[0]).toBe("G1");
+    // The question says "G1" itself, so a story may too; a card ref the texts never use as a word stays refused.
+    const story: ReportStoryDraft = { short_answer: "The G1 should.", what_would_change: "Less ridership.",
+      how_it_went: index.cardRefs.map((card) => ({ card, paragraph: "It held." })), still_open: [] };
+    expect(reportStoryIssues(story, index)).toEqual([]);
+    expect(reportStoryIssues({ ...story, short_answer: `As ${index.cardRefs[1]!} found.` }, index)).toEqual([refused(["short_answer"])]);
+  });
+
+  it("the writer is asked again; the story the reader gets names no ref", async () => {
+    const store = memoryReports();
+    let stories = 0;
+    const vendors = team({ haiku: (packet) => {
+      if (!contractOf(packet).startsWith("report.story")) return JSON.stringify({ segments: [{ text: "Build it for rush hour.", rests_on: ["A1"] }] });
+      stories += 1;
+      const story = JSON.parse(fittingStory(packet)) as ReportStoryDraft;
+      const first = story.how_it_went[0]!;
+      return JSON.stringify(stories > 1 ? story
+        : { ...story, how_it_went: [{ ...first, paragraph: `Discuția ${first.card} a pornit de la ideea că iarna e liniștită.` }, ...story.how_it_went.slice(1)] });
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors }), closingOf())).toBe("RECORDED");
+    // Taken back inside the round, by the call's own follow-up.
+    expect(stories).toBe(2);
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", storyRounds: 1 });
+    const story = InvestigationReportStorySchema.parse((store.contents.get(store.records[0]!.reportId) as InvestigationReportContent).story);
+    expect(JSON.stringify(story)).not.toContain("Discuția");
+  });
+
+  it("a writer that names a ref every time leaves the version with its answer alone (N14), as any story that fails", async () => {
+    const store = memoryReports();
+    const vendors = team({ haiku: (packet) => {
+      if (!contractOf(packet).startsWith("report.story")) return JSON.stringify({ segments: [{ text: "Build it for rush hour.", rests_on: ["A1"] }] });
+      return JSON.stringify({ ...JSON.parse(fittingStory(packet)) as ReportStoryDraft, short_answer: "Yes, as A1 shows." });
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    const content = store.contents.get(store.records[0]!.reportId) as InvestigationReportContent;
+    expect(content.story).toBeNull();
+    expect(content.answer.segments).toEqual(["Build it for rush hour."]);
   });
 });
 
