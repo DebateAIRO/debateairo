@@ -3,7 +3,7 @@
 .cl-head .h-page{max-width:26ch}
 .cl-tools{display:flex;align-items:center;gap:8px;padding-top:4px}
 .cl-ai{grid-column:1 / -1}
-.cl-ans{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);gap:28px 64px;padding:40px}
+.cl-ans{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);gap:28px 64px;padding:40px;--pad-x:40px;--pad-y:40px}
 .cl-know{padding:14px 16px;border-radius:12px;background:var(--slab-tile)}
 .cl-sub{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px}
 /* the story is a fold: the tray is the fold and "Hide" is its button, so it closes smoothly instead of jumping */
@@ -41,7 +41,7 @@
 .tray.cl-view{--in:initial;padding:24px}
 /* a point. The question and a slot still waiting are still boxes (.cl-pt alone); a finished point is a living card
    (.card.tight.cl-pt): a press anywhere on it opens the point, and its own buttons sit above that */
-.cl-pt{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background-color:var(--surface)}
+.cl-pt{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--in,16px);background-color:var(--surface)}
 .card.cl-pt{gap:8px}
 /* the claim is the button that opens the point; a button would otherwise drop the heading's letter spacing */
 :is(.cl-pt,.cl-focus) .cardLink{letter-spacing:inherit}
@@ -109,7 +109,10 @@
 .cl-side > .card{flex:1 0 auto}
 /* the map: one row a level, each box as wide as the debate under it. A box is a small living card, tinted by its side */
 .cl-mapGrid{display:grid;grid-template-columns:minmax(0,1fr) 348px;gap:8px;align-items:start}
-.cl-mapArea{display:flex;flex-direction:column;gap:20px;padding:16px}
+/* the map starts at the tray's own 8px, level with the panel beside it, so its question takes the tray's corner less
+   that distance, as the panel does (the corner formula) */
+.cl-mapArea{display:flex;flex-direction:column;gap:20px;padding:0 16px 16px 0}
+.cl-mapArea .card.cl-cell.root{border-radius:var(--in)}
 .cl-map,.cl-col{display:flex;flex-direction:column;gap:6px;min-width:0}
 .cl-col{flex:1 1 0}
 .cl-band{display:flex;gap:6px;min-width:0;flex:1}
@@ -125,6 +128,11 @@
 .cl-vis{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 56px;margin-top:40px}
 .cl-head + .cl-vis{margin-top:0}
 .cl-del{padding-left:56px;border-left:1px solid var(--line)}
+/* a note closing the card's main column, or the facts opening its side column: 8px inside the panel's border at that
+   corner, its radius less 8px and the border (the corner formula) */
+.cl-vis > .stack:first-child > .note:last-child{margin:0 0 var(--nest-y) var(--nest-x);border-radius:var(--nest-r)}
+.cl-vis > .cl-del > .facts:first-child{margin:var(--nest-y) var(--nest-x) 0 0}
+.cl-vis > .cl-del > .facts:first-child > .fact{border-radius:var(--nest-r)}
 /* what sits over the page. A drawer is not a card: only its folds and buttons move. */
 .cl-pop{top:calc(100% + 8px);left:0;width:min(100%,420px)}
 .cl-popT{display:flex;align-items:center;gap:10px;padding:8px 12px 4px}
@@ -162,13 +170,16 @@
   .cl-nf{padding-top:24px}
   .cl-head{grid-template-columns:minmax(0,1fr)}
   .cl-tools{padding-top:0}
-  .cl-ans{grid-template-columns:minmax(0,1fr);padding:22px 18px}
+  .cl-ans{grid-template-columns:minmax(0,1fr);padding:22px 18px;--pad-x:18px;--pad-y:22px}
+  /* in one column "Worth knowing", when nothing follows it, stands in the slab's bottom corners past their curve:
+     it sits 8px inside the slab instead, as a panel in a tray, and takes the slab's corner less that distance */
+  .cl-ans > .stack:last-child > .cl-know:last-child{margin:0 var(--nest-x) var(--nest-y);border-radius:var(--nest-r)}
   .cl-sub,.cl-mapGrid{grid-template-columns:minmax(0,1fr)}
   .cl-fate{grid-template-columns:minmax(0,1fr)}
   .cl-bar{margin-top:32px}
   .cl-bar .tab{padding:0 14px}
   .cl-bar .tab:not(.on) svg{display:none}
-  .tray.cl-view{padding:12px}
+  .tray.cl-view{--in:calc(24px - 12px - 1px);padding:12px}
   .cl-tree,.cl-tree li{flex-direction:column;align-items:stretch}
   .cl-tree ul{flex:none;padding-left:22px}
   .cl-tree ul::before{display:none}
