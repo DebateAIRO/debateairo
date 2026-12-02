@@ -1,5 +1,5 @@
 import {
-  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
+  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
 } from "@debateai/contract";
@@ -31,6 +31,11 @@ export type PublicPathCopy = Readonly<{
   dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: StoryFate; points: readonly string[]; sources?: readonly PublicDigSource[] }>[];
   /** Its dig's counts for the page's totals line (./public-page-counts.ts); absent on a copy written before copies carried them. */
   counts_ref?: PageCounts;
+  /**
+   * Written on a dig's own rewrite on an added path's reference (a card under the main question). Never read: a copy an older release
+   * swept has no such mark, so the page works out which copy adds a path from the row itself (`mergedPublicDebate`).
+   */
+  added_path?: true;
 }>;
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts }>;
 
@@ -102,6 +107,10 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const shownCounts: Array<PageCounts | null> = [];
   let mainCounts: Readonly<{ seq: number; counts: PageCounts | null }> | null = null;
   const contributionCounts: Array<Readonly<{ seq: number; counts: PageCounts | null }>> = [];
+  // The added paths the page shows so far: only the first contribution on a card's reference adds its path; later ones change it.
+  const addedRefs = new Set<string>();
+  // When each change the page shows was recorded, for the reports' notice below.
+  const shownAt: number[] = [];
   for (const update of input.updates) {
     let row: unknown;
     try { row = correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)); } catch { continue; }
@@ -113,16 +122,23 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       if (parsed.success && parsed.data !== undefined) {
         main = parsed.data;
         mainCounts = { seq: update.update_seq, counts: pageCountsIn(opened) };
+        shownAt.push(Date.parse(update.recorded_at));
       }
       continue;
     }
     if (update.position_ref === null || update.contributed_at === null) continue;
+    // The copy that adds a card's path: the first dig's own rewrite under the main question on that card's reference the page shows. Worked out
+    // from the row, as the copy is made (`pathCopyOf`), never from a stored mark: a copy an older release swept carries none.
+    const adds = opened.own_rewrite === true && (opened.on_ref ?? null) === null && isPublicAddedPathRef(update.position_ref) && !addedRefs.has(update.position_ref);
     const parsed = PublicDebateSchema.shape.contributions.unwrap().element.safeParse({
       position_ref: update.position_ref, contributor: update.contributor, contributed_on: dayOf(update.contributed_at), line: opened.line, summary: opened.summary, fate: opened.fate,
-      what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null, dig_paths: opened.dig_paths ?? [] });
+      what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null, dig_paths: opened.dig_paths ?? [],
+      ...(adds ? { added_path: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
+      shownAt.push(Date.parse(update.recorded_at));
+      if (adds) addedRefs.add(update.position_ref);
     }
   }
   for (const one of [...contributionCounts, ...(mainCounts === null ? [] : [mainCounts])].sort((a, b) => a.seq - b.seq)) shownCounts.push(one.counts);
@@ -137,12 +153,20 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   const reports: PublicReportVersion[] = [];
+  let newestReport: PublicReportCopyRead | null = null;
   for (const report of input.reports) {
     let opened: unknown;
     try { opened = correctedPiece(input.open(report.content), correctionsOf("REPORT", String(report.report_version))); } catch { continue; }
     const parsed = PublicReportVersionSchema.safeParse({ ...(isRecord(opened) ? opened : {}), report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer });
-    if (parsed.success) reports.push(parsed.data);
+    if (parsed.success) {
+      reports.push(parsed.data);
+      if (newestReport === null || report.report_version > newestReport.report_version) newestReport = report;
+    }
   }
+  // A report is written from the page as it stood when it was asked for, so a change recorded after that is not in it, also one that
+  // landed while the report was being written. Any change counts, not only an added path.
+  const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
+  const reportOlder = shownAt.some((at) => at > reportAsked);
   return PublicDebateSchema.parse({ ...snapshot,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     // The author's name is the account's, never a correction's: a copy stored with a name in it may carry a correction on that name.
@@ -150,7 +174,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     ...(contributions.length === 0 ? {} : { contributions }),
     ...(main === null ? {} : { main_answer_update: main }),
     ...(reports.length === 0 ? {} : { reports }),
-    ...(calls === undefined ? {} : { calls }) });
+    ...(calls === undefined ? {} : { calls }),
+    ...(reportOlder ? { report_older: true } : {}) });
 }
 
 /* ----------------------------------------------------------------- the copy the runner reads */
@@ -208,6 +233,14 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     ?? digs.flatMap((dig) => dig.paths).find((path) => path.ref === ref) ?? null;
   for (const contribution of contributions) {
     const at = input.writtenAt?.(contribution.update_ref ?? "") ?? new Date(`${contribution.contributed_on}T00:00:00.000Z`).toISOString();
+    // A path a dig added from a card under the main question is one of the debate's own paths from then on, with no published points. It
+    // starts as its card: what would change the answer is on the page, set aside as nothing weighed it as a path yet. The page holds no
+    // objection's text and no left-out path's, so those start at the first dig's text, and the report's writer is told that dig had none before.
+    if (contribution.added_path === true && !paths.some((path) => path.ref === contribution.position_ref)) {
+      const card = publicAddedPathPlaceOf(contribution.position_ref) === "w" ? debate.story_short?.change.text.trim() ?? "" : "";
+      paths.push({ ref: contribution.position_ref, story_line: card === "" ? contribution.line : card, story_fate: card === "" ? contribution.fate : "SET_ASIDE",
+        line: contribution.line, summary: null, fate: contribution.fate, written_at: null, points: [], extracts: [] });
+    }
     // A dig's own rewrite opens a dig; a climb's row only moves a path's text.
     if (contribution.own_rewrite === true && contribution.update_ref !== undefined) {
       const parent = digs.find((dig) => dig.ref === contribution.on_ref);
@@ -236,7 +269,11 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
 export function publicPathIndexOf(debate: PublicDebate, digRef: string | null): DigPathIndex | null {
   if (digRef === null) {
     const paths = debate.story_short?.paths;
-    return paths === undefined ? null : digPathIndexOf(paths.map((path) => ({ position_ref: path.position_ref, node_refs: path.node_refs })));
+    // A path a dig added from a card under the main question is one of the debate's own, with no published points to place a pick on.
+    const added = (debate.contributions ?? []).filter((contribution) => contribution.added_path === true)
+      .map((contribution) => Object.freeze({ pathId: contribution.position_ref, nodeRefs: Object.freeze([]) }));
+    if (paths === undefined && added.length === 0) return null;
+    return Object.freeze([...digPathIndexOf((paths ?? []).map((path) => ({ position_ref: path.position_ref, node_refs: path.node_refs }))), ...added]);
   }
   const contribution = (debate.contributions ?? []).find((candidate) => candidate.update_ref === digRef);
   return contribution === undefined ? null : Object.freeze((contribution.dig_paths ?? []).map((path) => Object.freeze({ pathId: path.position_ref, nodeRefs: Object.freeze([]) })));
@@ -517,7 +554,7 @@ function checkedAnswerSnapshot(segments: readonly string[]): PublicDebate {
 }
 
 /** A sealed rewrite or climb row as it goes on the page: only what the page shows, the person's verdict line and the suggestions left behind. */
-export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean; writtenAt: string; onRef: string | null }>): PublicPathCopy | null {
+export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean; writtenAt: string; onRef: string | null; positionRef?: string | null }>): PublicPathCopy | null {
   if (!isRecord(value) || !isRecord(value.text) || typeof value.text.line !== "string" || typeof value.text.summary !== "string" || !Array.isArray(value.what_changed)) return null;
   const fate = StoryFateSchema.safeParse(value.text.fate);
   if (!fate.success) return null;
@@ -544,7 +581,10 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     return [{ position_ref: path.position_ref, line: path.line, fate: pathFate.data, points: said, ...(listed.length === 0 ? {} : { sources: listed }) }];
   });
   return Object.freeze({ v: 1 as const, line: value.text.line, summary: value.text.summary, fate: fate.data, what_changed: value.what_changed.filter((sentence): sentence is string => typeof sentence === "string"),
-    own_rewrite: input.ownRewrite, written_at: input.writtenAt, on_ref: input.onRef, dig_paths: digPaths });
+    own_rewrite: input.ownRewrite, written_at: input.writtenAt, on_ref: input.onRef, dig_paths: digPaths,
+    // A dig's own rewrite under the main question on a card's reference. The page does not read this mark: it works out from the row which
+    // copy adds the card's path, so a copy without it reads the same.
+    ...(input.ownRewrite && input.onRef === null && isPublicAddedPathRef(input.positionRef ?? "") ? { added_path: true as const } : {}) });
 }
 
 /** A page update's turn key (checksInTurn): the update's own id, apart from the run ids the other checks are keyed by. */
@@ -594,7 +634,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       let content: PublicPathCopy | PublicAnswerCopy | null;
       if (owed.kind === "PATH") {
         const on = owed.step === 0 ? await deps.tree.readTreeOfRun(await parentOfDig(deps.pool, owed.dig_run_id)) : null;
-        content = pathCopyOf(opened, { ownRewrite: owed.step === 0, writtenAt, onRef: on?.dig_update_id ?? null });
+        content = pathCopyOf(opened, { ownRewrite: owed.step === 0, writtenAt, onRef: on?.dig_update_id ?? null, positionRef: owed.position_ref });
       } else {
         content = isRecord(opened) && Array.isArray(opened.segments) && opened.segments.every((segment) => typeof segment === "string")
           ? Object.freeze({ v: 1 as const, segments: opened.segments as readonly string[], written_at: writtenAt }) : null;

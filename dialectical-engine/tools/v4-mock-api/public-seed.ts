@@ -9,6 +9,8 @@
  * The "how sure" mix on each row (design frame LibraryPublic; owner, 30 Nov 2026): the three plain pages publish a small tree too, so the list
  * shows three different mixes (mostly sure, mixed, mostly sure for the case named) beside the first page's, and none for the page with no tree.
  * The list counts each row's mix by the contract's one public rule (public-votes.ts), the rule the page itself counts with, so they agree.
+ * The homework page has a path a dig added from "would change the answer" (its reference names that card), with the dig's own path under it,
+ * the main answer that took it in, and a report written before it, so the page says its report is older than the debate.
  */
 import { mockDigCalls, mockRunCalls, mockRunTotals } from "./calls-seed.js";
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
@@ -17,6 +19,9 @@ export const PUBLIC_UPDATE_REF = "f2000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_BIKES = "f4000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_HOMEWORK = "f4000000-0000-4000-8000-000000000002";
 export const PUBLIC_REF_FOUR_DAY = "f4000000-0000-4000-8000-000000000003";
+/** The homework page's added path: its reference names the card it was dug from, and its contribution's own reference. */
+export const PUBLIC_ADDED_PATH_REF = "added:w";
+export const PUBLIC_ADDED_PATH_UPDATE_REF = "f4100000-0000-4000-8000-000000000002";
 
 const QUESTION = "Should cities make public transport free?";
 
@@ -147,18 +152,36 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       point("p-paint", "Painted lines on busy roads alone bring many new riders.", "agree", 0.3)
     ], "p-network", ["n-network", "n-riders", "n-safety", "n-cost"], ["n-shops"])),
     // Mixed: one point sure, one sure for the case named, two still argued, and one no second AI checked.
-    plainPage(PUBLIC_REF_HOMEWORK, "Mild Badger", "Should schools stop giving homework?", "2026-10-26T08:00:00.000Z", {
-      headline: "Our answer: a little homework helps older pupils; young children gain little from it.",
-      summary: "You asked whether schools should stop giving homework. Short, regular homework helps older pupils a bit; for young children it adds stress and little learning.",
-      path: { position_ref: "p-age", fate: "PARTLY_HELD", line: "Homework helps only older pupils: partly held.", node_refs: ["p-age", "n-age", "n-stress", "n-young", "n-parents"] },
-      change: "Careful studies that find young children learn clearly more with homework."
-    }, plainTree([
-      point("p-age", "Homework helps older pupils and does little for young children.", "agree", 0.6),
-      point("n-age", "Studies find a small gain from homework from about age twelve.", "agree", 0.7, true),
-      point("n-stress", "Homework adds stress at home for young children.", "dispute", 0.4),
-      point("n-young", "Young children learn more from reading for fun than from set tasks.", "cannot-assess", 0.4),
-      point("n-parents", "Homework shows parents what their children learn.", null, 0.3)
-    ], "p-age", ["n-age", "n-young"], ["n-stress", "n-parents"])),
+    {
+      ...plainPage(PUBLIC_REF_HOMEWORK, "Mild Badger", "Should schools stop giving homework?", "2026-10-26T08:00:00.000Z", {
+        headline: "Our answer: a little homework helps older pupils; young children gain little from it.",
+        summary: "You asked whether schools should stop giving homework. Short, regular homework helps older pupils a bit; for young children it adds stress and little learning.",
+        path: { position_ref: "p-age", fate: "PARTLY_HELD", line: "Homework helps only older pupils: partly held.", node_refs: ["p-age", "n-age", "n-stress", "n-young", "n-parents"] },
+        change: "Careful studies that find young children learn clearly more with homework."
+      }, plainTree([
+        point("p-age", "Homework helps older pupils and does little for young children.", "agree", 0.6),
+        point("n-age", "Studies find a small gain from homework from about age twelve.", "agree", 0.7, true),
+        point("n-stress", "Homework adds stress at home for young children.", "dispute", 0.4),
+        point("n-young", "Young children learn more from reading for fun than from set tasks.", "cannot-assess", 0.4),
+        point("n-parents", "Homework shows parents what their children learn.", null, 0.3)
+      ], "p-age", ["n-age", "n-young"], ["n-stress", "n-parents"])),
+      // A visitor dug into "would change the answer": the dig added one path beside the debate's own, and the main answer took it in. The
+      // report was asked for before, so it is older than the debate (the API works that out at each read; the mock keeps it as written).
+      contributions: [{
+        position_ref: PUBLIC_ADDED_PATH_REF, contributor: "Gentle Finch", contributed_on: "2026-11-04",
+        line: "Careful studies of young children found no clear gain from homework: held up.",
+        summary: "A dig looked for careful studies of homework in the first school years. The few it found saw no clear gain in what children learned.",
+        fate: "HELD_UP", what_changed: ["A new path: the careful studies of young children the answer said could change it."],
+        update_ref: PUBLIC_ADDED_PATH_UPDATE_REF, own_rewrite: true, on_ref: null,
+        dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000c1", line: "Studies of young children are few and small: partly held.", fate: "PARTLY_HELD",
+          points: ["Most studies of homework look at pupils over twelve."] }],
+        added_path: true
+      }],
+      main_answer_update: { updated_at: "2026-11-04T16:00:00.000Z", segments: [{ text: "A little homework helps older pupils. For young children, the careful studies found no clear gain, so little or none suits them best." }] },
+      reports: [{ ...REPORT, written_at: "2026-11-01T10:00:00.000Z", writer: "Mild Badger", story: { ...REPORT.story, how_it_went: [] },
+        answer: { segments: ["A little homework helps older pupils; young children gain little from it."] } }],
+      report_older: true
+    },
     {
       // A path debate (V4 start step): its one path is b1, and the snapshot carries each path's AI calls (calls-seed.ts). A visitor's dig
       // on b1 shows on the page, so the totals line counts it too, as the public read adds up the counts its copies keep.

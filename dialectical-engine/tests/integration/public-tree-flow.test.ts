@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
+import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -752,6 +752,116 @@ describe("the owner's map of a debate dug privately before it was published", ()
     // The owner's own dig erased while the debate is read is still the owner's run, not a stranger's: no rewrite is served, as before.
     await seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)`, [mine]]]);
     expect((await ownersMap(ana, debate.root)).path_rewrites).toBeUndefined();
+  });
+});
+
+describe("a dig on a card under the main question adds one path to the public debate", () => {
+  /** The fixture's "would change the answer" text (publishedDebate's story). */
+  const CHANGE_TEXT = "What would change it.";
+  /**
+   * A dig joined at a card's added path, as the admission will join it, with the picks it was sent with, then settled and its after-settle
+   * branch run.
+   */
+  async function cardDig(digger: StoryEncryptedOwner, debate: Readonly<{ ref: string }>, place: string, world: ReturnType<typeof vendors>,
+    picks: Extract<PublicDigAdmission, { kind: "ADMIT" }>["picks"] = []): Promise<string> {
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const parent = (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
+    const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: publicAddedPathRefOf(place)!, parentRunId: parent, publicationRef: debate.ref,
+      places: [place], mode: "quick", picks };
+    expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+    return run;
+  }
+  const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3");
+  const pathFieldOf = (packet: PromptPacket) => JSON.parse(fieldsOf(packet).get("path")!) as { line: string; summary?: string; fate: string; points: unknown[] };
+  const answerWritersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => /^report\.answer\.(?!.*check)/u.test(contractOf(packet)));
+  const firstPathsOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("first_debate")!) as { paths: { line: string }[] }).paths.map((path) => path.line);
+  const pageUpdatesOf = async (ref: string) => (await database.pool.query<{ kind: string; position_ref: string | null; dig_run_id: string }>(
+    "SELECT kind,position_ref,dig_run_id FROM identity.public_debate_update WHERE publication_ref=$1 ORDER BY update_seq", [ref])).rows;
+
+  it("what would change the answer: the dig writes a new path from the card, the page shows it as added once checked, the main answer weighs it, and a later dig rewrites it", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const added = publicAddedPathRefOf("w")!;
+    const run = await cardDig(dan, debate, "w", world);
+    // The writer started from the card's text: a path with no summary and no points.
+    const [writer] = writersOf(world.sent);
+    expect(pathFieldOf(writer!)).toEqual({ line: CHANGE_TEXT, fate: "SET_ASIDE", points: [], sources: [] });
+    // The content check read the card as the path as it stood.
+    const check = world.sent.find((packet) => contractOf(packet) === "public.contribution-check.v1")!;
+    expect(fieldsOf(check).get("path_before")).toBe(CHANGE_TEXT);
+    // Nothing on the page before the publication check.
+    expect((await page(debate.ref)).contributions ?? []).toEqual([]);
+    expect(await pageUpdatesOf(debate.ref)).toEqual([]);
+    const sentBefore = world.sent.length;
+    await settleAll(world);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
+    // The path's update on its card's name, then the main answer's, both the dig's.
+    expect(await pageUpdatesOf(debate.ref)).toEqual([{ kind: "PATH", position_ref: added, dig_run_id: run }, { kind: "MAIN_ANSWER", position_ref: null, dig_run_id: run }]);
+    const shown = await page(debate.ref);
+    expect(shown.contributions).toHaveLength(1);
+    const contribution = shown.contributions![0]!;
+    expect(contribution).toMatchObject({ position_ref: added, contributor: pseudonymOf(dan), own_rewrite: true, added_path: true, on_ref: null });
+    expect(contribution.line).toContain("draft");
+    expect(contribution.dig_paths!.length).toBeGreaterThan(0);
+    // The main answer is a new version, caused by the dig's path update, and its writer weighed the new path beside the debate's own.
+    expect(shown.main_answer_update?.segments[0]?.text).toContain("The whole debate now points to");
+    expect((await database.pool.query<{ trigger_kind: string; outcome: string }>("SELECT trigger_kind,outcome FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).rows)
+      .toEqual([{ trigger_kind: "PATH_UPDATE", outcome: "READY" }]);
+    const answerWriters = answerWritersOf(world.sent.slice(sentBefore));
+    expect(answerWriters.length).toBeGreaterThan(0);
+    expect(firstPathsOf(answerWriters[0]!)).toEqual([PATH_LINE, contribution.line]);
+    // The digger pays for all of it; the author's run nothing.
+    expect(await spentOf(run, "PATH_CLIMB")).toBeGreaterThan(0);
+    expect(await spentOf(run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
+    expect(await spentOf(run, "ANSWER_UPDATE")).toBeGreaterThan(0);
+    expect(await countOf(debate.root)).toBe(0);
+
+    // A later dig names the added path as any path of the page: it is admitted, and rewrites that same path from its newest text.
+    const admitted = await admitPublicDig({ parent: { public_ref: debate.ref, places: [`path:${added}`], mode: "quick" }, free: false },
+      { readPublicDebate: (ref) => application().readPublicDebate(ref), tree: new PostgresPublicTreeRepository(api) });
+    expect(admitted).toMatchObject({ kind: "ADMIT", positionRef: added });
+    const laterSent = world.sent.length;
+    const later = await dig(eve, { ref: debate.ref, position: added }, world);
+    expect(pathFieldOf(writersOf(world.sent.slice(laterSent))[0]!)).toMatchObject({ line: contribution.line, summary: contribution.summary, fate: contribution.fate, points: [] });
+    await settleAll(world);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(later)).toMatchObject({ outcome: "ALLOWED" });
+    const after = await page(debate.ref);
+    expect(after.contributions!.map((entry) => [entry.position_ref, entry.contributor, entry.added_path ?? false])).toEqual([
+      [added, pseudonymOf(dan), true], [added, pseudonymOf(eve), false]]);
+    expect((await database.pool.query("SELECT 1 FROM identity.main_answer_update WHERE trigger_run_id=$1 AND outcome='READY'", [later])).rowCount).toBe(1);
+  });
+
+  it("a path left out before Start starts from the words its dig was sent for that card", async () => {
+    const [ana] = [await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const leftOut = "Would a bridge serve the town better than a second pier?";
+    const run = await cardDig(ana, debate, "more-kp07", world, [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "more-kp07", place: "more-kp07", text: leftOut }]);
+    expect(pathFieldOf(writersOf(world.sent)[0]!)).toMatchObject({ line: leftOut, fate: "SET_ASIDE", points: [] });
+    await settleAll(world);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
+    expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: publicAddedPathRefOf("more-kp07"), added_path: true })]);
+  });
+
+  it("a card whose text is not found (an objection; a left-out path without its words): the dig stays private, nothing is written or bought, the page is left alone", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const objection = await cardDig(dan, debate, "o:0", world);
+    const bare = await cardDig(ana, debate, "more-kp07", world);
+    await settleAll(world);
+    for (const run of [objection, bare]) {
+      expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "UNAVAILABLE" });
+      expect(await countOf(run)).toBe(0);
+    }
+    expect(world.sent).toEqual([]);
+    expect(await pageUpdatesOf(debate.ref)).toEqual([]);
+    expect((await page(debate.ref)).contributions ?? []).toEqual([]);
+    expect(((await new PostgresPublicTreeRunnerRepository(runner).readLine(debate.root)) ?? []).filter((entry) => entry.source === "PATH_UPDATE")).toEqual([]);
   });
 });
 

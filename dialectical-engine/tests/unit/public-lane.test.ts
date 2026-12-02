@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
 import { ContractHttpError, type ContractClient } from "../../packages/contract/src/client.js";
 import { createDebate } from "../../apps/ui/lib/api.js";
-import { contributorName, pressPublicReport, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst } from "../../apps/ui/lib/v4/publicPage.js";
+import { contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst } from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -63,6 +63,12 @@ describe("the public page's words", () => {
     // Round 2, r2-17 (owner, 3 Nov): a whole sentence, "Quiet Heron added to this on 2 November".
     "v4.public.addedBy": "{name} added to this on {date}",
     "v4.public.addedByGone": "A contributor added to this on {date}",
+    // A path a dig added from a card under the main question: who, when, and from which kind of card, in the credit line's own voice.
+    "v4.public.addedPath.wouldChange": "{name} added this path on {date}, by digging into what would change the answer",
+    "v4.public.addedPath.objection": "{name} added this path on {date}, by digging into an objection to the answer",
+    "v4.public.addedPath.leftOut": "{name} added this path on {date}, by digging into a path that was left out at the start",
+    "v4.public.addedPathGone.wouldChange": "A contributor added this path on {date}, by digging into what would change the answer",
+    "v4.public.report.older": "This report is older than the debate: it was written before later digs changed the debate.",
     // r2-14, r2-15, r2-16 and r2-21 (owner, 3 Nov), word for word.
     "v4.public.report": "Report a problem",
     // r2-15's line was untrue for a report stopped before any check (the DSA notices, D5 of 6 Nov): one line, true for every refusal.
@@ -143,6 +149,53 @@ describe("a path at its newest text", () => {
     expect(towns.digs[0]!.paths[0]).toMatchObject({ ref: "p-deep", digRef: "f2000000-0000-4000-8000-000000000003" });
     // The first path above it is untouched by that row.
     expect(views[0]!.additions).toHaveLength(1);
+  });
+
+  it("a path a dig added from a card under the main question opens beside the debate's own: who, when, which card, its dig under it, and it can be dug", () => {
+    const base = debate();
+    const added = { position_ref: "added:o:0", contributor: "Gentle Finch", contributed_on: "2026-11-04", line: "Small towns, studied at last: partly held.",
+      summary: "A dig took up the objection.", fate: "PARTLY_HELD" as const, what_changed: ["A new path."], own_rewrite: true, on_ref: null, added_path: true as const,
+      update_ref: "f2000000-0000-4000-8000-000000000004", dig_paths: [{ position_ref: "p-fares", line: "A dig's own path, named like the debate's.", fate: "HELD_UP" as const, points: [] }] };
+    const views = publicPathViews({ ...base, contributions: [base.contributions![0]!, added, {
+      // A later dig under the added path's dig, on its own path that shares a name with the debate's first path.
+      position_ref: "p-fares", contributor: null, contributed_on: "2026-11-05", line: "Deeper.", summary: "Deeper still.", fate: "FELL", what_changed: [], own_rewrite: true,
+      update_ref: "f2000000-0000-4000-8000-000000000005", on_ref: "f2000000-0000-4000-8000-000000000004"
+    }] });
+    expect(views.map((view) => view.ref)).toEqual(["p-fares", "p-service", "p-targeted", "added:o:0"]);
+    const path = views[3]!;
+    expect(path).toMatchObject({ digRef: null, canDig: true, line: "Small towns, studied at last: partly held.", fate: "PARTLY_HELD", summary: "A dig took up the objection.", title: null, ownWords: [] });
+    expect(path.additions).toEqual([{ contributor: "Gentle Finch", on: "2026-11-04", whatChanged: ["A new path."], from: "objection" }]);
+    expect(path.digs[0]!.paths[0]).toMatchObject({ ref: "p-fares", digRef: "f2000000-0000-4000-8000-000000000004", line: "Deeper.", fate: "FELL" });
+    // The debate's own path of that name keeps the first contribution only.
+    expect(views[0]!.additions).toHaveLength(1);
+    expect(views[0]!.fate).toBe("PARTLY_HELD");
+    // A dig on it names the added path, as a dig on any of the debate's paths names its own.
+    expect(publicDigAsk({ publicRef: PUBLIC_REF, question: base.question, path, views: ["My view."], catalog: CATALOG, locale: "en" })!.parent)
+      .toMatchObject({ public_ref: PUBLIC_REF, places: ["path:added:o:0"] });
+  });
+
+  it("a later contribution on an added path changes it as on any path; the line of who added it stays on the first", () => {
+    const base = debate();
+    const first = { position_ref: "added:w", contributor: "Gentle Finch", contributed_on: "2026-11-04", line: "A new path.", summary: "Added.", fate: "HELD_UP" as const,
+      what_changed: [], own_rewrite: true, on_ref: null, added_path: true as const, update_ref: "f2000000-0000-4000-8000-000000000004" };
+    const { added_path: _mark, ...unmarked } = first;
+    const views = publicPathViews({ ...base, contributions: [first, { ...unmarked, contributor: "Second", contributed_on: "2026-11-06", line: "The new path, dug again.", fate: "FELL",
+      update_ref: "f2000000-0000-4000-8000-000000000006" }] });
+    expect(views.filter((view) => view.ref === "added:w")).toHaveLength(1);
+    const path = views.find((view) => view.ref === "added:w")!;
+    expect(path).toMatchObject({ line: "The new path, dug again.", fate: "FELL" });
+    expect(path.additions.map((one) => [one.contributor, one.from ?? null])).toEqual([["Second", null], ["Gentle Finch", "wouldChange"]]);
+    expect(path.digs).toHaveLength(2);
+  });
+
+  it("a contribution on a path the page does not have is still left out, also on a reference that only looks added or was never marked as one", () => {
+    const base = debate();
+    const stray = (positionRef: string, extra: Record<string, unknown> = {}) => ({ position_ref: positionRef, contributor: "Stray", contributed_on: "2026-11-04", line: "Nowhere.",
+      summary: "Nowhere.", fate: "FELL" as const, what_changed: [], own_rewrite: true, on_ref: null, ...extra });
+    const views = publicPathViews({ ...base, contributions: [base.contributions![0]!, stray("p-elsewhere"), stray("added:w"), stray("added:nowhere", { added_path: true }),
+      stray("p-elsewhere", { added_path: true })] });
+    expect(views.map((view) => view.ref)).toEqual(["p-fares", "p-service", "p-targeted"]);
+    expect(JSON.stringify(views)).not.toContain("Stray");
   });
 
   it("no story: no paths, nothing invented", () => {
@@ -229,6 +282,20 @@ describe("refusals in plain words", () => {
     expect(publicDigRefusalWords(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"), CATALOG, room, "en")).toContain("New questions and digs can start after");
     expect(words(500, "ANYTHING")).toBeNull();
     expect(publicDigRefusalWords(new Error("x"), CATALOG, null, "en")).toBeNull();
+  });
+  it("a dig the person starts on their own map of a public debate: the server's plain reason, never the coordinator sentence", () => {
+    const own = (failure: unknown, room: never | null = null) => ownMapPublicDigRefusalWords(failure, CATALOG, room, "en");
+    expect(CATALOG["v4.nest.publicQuestionNotYet"]).toBe(
+      "On a public debate, only its paths can be dug for now, not the cards under the main question, so this dig wasn't started. Nothing was used from your quota.");
+    expect(own(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"))).toBe(CATALOG["v4.nest.publicQuestionNotYet"]);
+    // A used-up quota reads as the public page reads it, with its time when the room read knows it.
+    expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"))).toBe(CATALOG["v4.public.refusal.waitsForReset"]);
+    const room = { room: "FULL", scope: "PERSON_DAY", resets_at: "2026-11-02T00:00:00.000Z", waiting_run_ref: null, plan_id: "FREE", new_starts: "BLOCKED_UNTIL_RESET" } as never;
+    expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"), room)).toBe(publicDigRefusalWords(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"), CATALOG, room, "en"));
+    // On a private dig a 404 means something else, so the ask's own handling says it; so does any other code or failure.
+    expect(own(refusal(404, "RUN_NOT_FOUND"))).toBeNull();
+    expect(own(refusal(400, "MALFORMED_REQUEST"))).toBeNull();
+    expect(own(new Error("x"))).toBeNull();
   });
   it("a report's press: 202, and every refusal the API has", async () => {
     const press = (answer: unknown) => pressPublicReport(PUBLIC_REF, { catalog: CATALOG, room: null, locale: "en" }, { writePublicReport: async () => answer } as never);

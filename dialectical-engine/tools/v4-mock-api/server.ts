@@ -1560,8 +1560,9 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
   if (planTier === "free" && (parent.picks?.length ?? 0) > C.FREE_DIG_PICKS_MAX) return { status: 400, error: C.DIG_FREE_PICKS_MAX, extra: { picks_max: C.FREE_DIG_PICKS_MAX } };
   if (publicMode === "TOO_DEEP") return { status: 409, error: C.DIG_TOO_DEEP, extra: { level_max: C.DIG_LEVEL_MAX } };
   if (publicMode === "REPORT_WRITING") return { status: 409, error: "PUBLIC_DEBATE_REPORT_WRITING", extra: {} };
+  // A path a dig added from a card under the main question is one of the debate's own (the API's publicPathIndexOf).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const shown: readonly any[] = parent.dig_ref === undefined ? debate.story_short?.paths ?? []
+  const shown: readonly any[] = parent.dig_ref === undefined ? [...debate.story_short?.paths ?? [], ...(debate.contributions ?? []).filter((one: any) => one.added_path === true)]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     : (debate.contributions ?? []).find((contribution: any) => contribution.update_ref === parent.dig_ref)?.dig_paths ?? [];
   const place = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))?.slice("path:".length);
@@ -2105,6 +2106,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const written = setTimeout(() => {
       publicReportsWriting.set(debate.public_ref, (publicReportsWriting.get(debate.public_ref) ?? 1) - 1);
       debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()))];
+      // The new report covers the page as it is now.
+      delete debate.report_older;
     }, PUBLIC_REPORT_MS);
     written.unref();
     return sendJson(req, res, 202, { state: "WRITING", report_version: version }, C.PublicReportAcceptedSchema);

@@ -114,6 +114,14 @@ export function pathReallyChanged(before: PathClimbText, after: Readonly<{ line:
   return before.summary !== null && textMoved(before.summary, after.summary);
 }
 
+/**
+ * Whether a level's row changed its path: always when the path was not there before (`newPath`, a path a dig adds from a card under the
+ * main question: its first text is the change, whatever it says), so the climb and the main answer go on; otherwise `pathReallyChanged`.
+ */
+export function levelReallyChanged(before: PathClimbText & Readonly<{ newPath?: true }>, after: Readonly<{ line: string; summary: string; fate: StoryFate }>): boolean {
+  return before.newPath === true || pathReallyChanged(before, after);
+}
+
 /** A level's id: the same on every run of the same climb, so a second copy takes the same turn. */
 export function pathUpdateIdOf(digRunId: string, climbStep: number, attempt = 1): string {
   // 0196: attempt 1 keeps the id every turn had; a later attempt's turn has an id of its own.
@@ -653,7 +661,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
     return Object.freeze({
       updateId, basedOn: base, outcome: outcome.outcome, failureCode: null,
-      changed: pathReallyChanged(parent, { line: body.line, summary: body.summary, fate: body.fate }),
+      changed: levelReallyChanged(parent, { line: body.line, summary: body.summary, fate: body.fate }),
       fateBefore: parent.fate, fateAfter: body.fate,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),
