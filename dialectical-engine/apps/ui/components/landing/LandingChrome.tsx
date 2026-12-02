@@ -11,8 +11,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  * page's ground once the page has scrolled (motion.mjs startNav). On a phone Method, Pricing and Log in step back.
  * Owner, 28 Nov 2026: the language and the theme are this bar's at every width (the footers no longer hold them); on a
  * phone they draw as their marks alone and the button says "Ask".
- * `pricingHref`: the plans on this page while billing is on; while it is off (the pricing page is "not found"), the
- * closing's "Start free" line, which then carries the same id.
+ * `pricingHref`: the pricing page while billing is on; while it is off (the pricing page is "not found"), the
+ * closing's "Start free" line, which then carries the landing's plans id.
  */
 export function LandingChrome({ catalog, pricingHref = "#pricing" }: { catalog: MessageCatalog; pricingHref?: string }): JSX.Element {
   return (

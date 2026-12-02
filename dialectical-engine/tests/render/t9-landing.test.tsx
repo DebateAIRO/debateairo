@@ -290,10 +290,9 @@ describe("T9-C2 chrome labels & CTAs", () => {
     expect(chrome!.querySelectorAll(".beta")).toHaveLength(1);
   });
 
-  it("the chrome's Pricing link leads to the plans on the landing, or with billing off to its price line", async () => {
-    // PROPERTY: build/landing (2026-11-27) draws the plans on the landing itself, so "Pricing" leads to them while
-    // billing is on; while billing is off (the pricing page is "not found") it leads to the closing's "Start free"
-    // line, which then carries the id. Either way the link's target is on the page.
+  it("the chrome's Pricing link leads to the pricing page, or with billing off to the landing's price line", async () => {
+    // PROPERTY: Owner, 2 Dec 2026: "Pricing" in the top bar opens the pricing page while billing is on; while billing
+    // is off (the pricing page is "not found") it leads to the closing's "Start free" line, which then carries the id.
     routeMocks.getBillingPlans.mockResolvedValueOnce({
       currency: "USD",
       plans: [{ plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, allowance_vs_plus: "1" }]
@@ -302,7 +301,8 @@ describe("T9-C2 chrome labels & CTAs", () => {
       [...document.querySelectorAll<HTMLAnchorElement>('[data-landing-section="chrome"] a')]
         .find((candidate) => candidate.textContent?.trim() === "Pricing");
     const on = await renderRoute(null);
-    expect(pricingLink(on)?.getAttribute("href")).toBe("#pricing");
+    expect(pricingLink(on)?.getAttribute("href")).toBe("/pricing");
+    // The plans still stand on the landing, under their own id, for the closing's links.
     expect(on.querySelector("#pricing")?.getAttribute("data-landing-section")).toBe("pricing");
     expect(on.querySelectorAll("#pricing")).toHaveLength(1);
     const off = await renderRoute(null);
