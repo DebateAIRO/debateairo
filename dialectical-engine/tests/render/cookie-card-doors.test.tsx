@@ -10,6 +10,7 @@ import { CookieConsent } from "../../apps/ui/components/consent/CookieConsent.js
 import { ConsentSettingsPanel } from "../../apps/ui/components/consent/ConsentSettingsPanel.js";
 import { SiteFooter } from "../../apps/ui/components/SiteFooter.js";
 import { LegalCookiesBody } from "../../apps/ui/components/legal/LegalBodies.js";
+import { LegalPageLayout } from "../../apps/ui/components/legal/LegalPageLayout.js";
 import { openSurfaceCount } from "../../apps/ui/components/consent/modalSemantics.js";
 import consentEnglish from "../../apps/ui/messages/en/consent.json" with { type: "json" };
 import chromeEnglish from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
@@ -17,7 +18,7 @@ import legalEnglish from "../../apps/ui/messages/en/legal.json" with { type: "js
 import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
 
 /**
- * SPEC-v2 R07: one card, three doors here (the bar, Settings and /cookies), no promised choice.
+ * SPEC-v2 R07: one card, four doors here (the bar, Settings, /cookies and the Legal pages' menu), no promised choice.
  * Every opener is mounted beside `<CookieConsent />` WITHOUT a consent catalogue provider, so the
  * card's rows come through the English fallback of `useConsentCatalog` (PLAN S19). The Help
  * panel's shortcut is another door of D-43 and is out of this slice (row V-6);
@@ -26,6 +27,10 @@ import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
  * Owner, 1 Dec 2026: the footers' "Cookies we store" is no longer a door. It is a real link to
  * /cookies, the page that lists every item, so it works before the page's script has loaded
  * and with script off (a button there did nothing until hydration).
+ *
+ * Owner, 2 Dec 2026: "Cookies we store" left both footers for the Legal pages' menu. There it is
+ * still a real link to /cookies, and once the page's script has loaded a plain click opens the
+ * card instead, so it is a door again.
  */
 
 /** PLAN §2 Key map, en, EXACT (SPEC-v2 R09), in INV order. */
@@ -167,6 +172,25 @@ const DOORS: Door[] = [
       expect(found.length, "exactly one /cookies control").toBe(1);
       return found[0]!;
     }
+  },
+  {
+    name: "the Legal pages' menu",
+    node: () => (
+      <>
+        <LegalPageLayout current="privacy" chromeCatalog={chrome} legalCatalog={legal} eyebrow="E" title="T" meta="M">
+          <p>body</p>
+        </LegalPageLayout>
+        <CookieConsent />
+      </>
+    ),
+    opener: () => {
+      const found = [...document.querySelectorAll<HTMLElement>("nav.legalNav a")].filter(
+        (link) => link.textContent?.trim() === chrome["chrome.footer.cookiePreferences"]
+      );
+      expect(found.length, "exactly one menu item").toBe(1);
+      expect(found[0]!.getAttribute("href"), "a real link to /cookies").toBe("/cookies");
+      return found[0]!;
+    }
   }
 ];
 
@@ -209,10 +233,9 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
   );
 
   it.each(["line", "full"] as const)(
-    "gives the %s footer a real link to /cookies, not a button that waits for script",
+    "leaves \"Cookies we store\" out of the %s footer, link or button",
     (variant) => {
-      // PROPERTY (owner, 1 Dec 2026): "Cookies we store" goes to the page that lists every item.
-      // An <a href> works before hydration and with script off; it opens no card.
+      // PROPERTY (owner, 2 Dec 2026): it is the Legal pages' menu's last item, not a footer's.
       mount(
         <>
           <SiteFooter variant={variant} />
@@ -220,14 +243,11 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
         </>
       );
       const label = chrome["chrome.footer.cookiePreferences"]!;
-      const links = [...document.querySelectorAll<HTMLAnchorElement>("footer a")].filter(
-        (link) => link.textContent?.trim() === label
+      const controls = [...document.querySelectorAll("footer a, footer button")].filter(
+        (control) => control.textContent?.trim() === label
       );
-      expect(links.map((link) => link.getAttribute("href")), "one link to /cookies").toEqual(["/cookies"]);
-      const buttons = [...document.querySelectorAll("footer button")].filter(
-        (button) => button.textContent?.trim() === label
-      );
-      expect(buttons, "no cookie button left in the footer").toEqual([]);
+      expect(controls, "no cookie control in the footer").toEqual([]);
+      expect(document.querySelector('footer a[href="/cookies"]')).toBeNull();
     }
   );
 

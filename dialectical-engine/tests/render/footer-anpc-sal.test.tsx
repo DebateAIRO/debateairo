@@ -60,13 +60,14 @@ describe("ANPC's SAL badge in the site footer (design 15a full, 15b one line, 15
     }
   });
 
-  it("the one-line footer ends with it, after cookie preferences and the language (kit.footLine)", () => {
+  it("the one-line footer ends with it, after the report link (kit.footLine)", () => {
     const root = line();
     expectBadge(root, "line");
     const end = root.querySelector(".footlIn")!.lastElementChild!;
     expect(end.className).toBe("footlEnd");
     expect(end.lastElementChild?.matches("a.anpcSm")).toBe(true);
-    expect(end.previousElementSibling?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
+    // Owner, 2 Dec 2026: "Cookies we store" left the footer for the Legal pages' menu, so the report link comes last.
+    expect(end.previousElementSibling?.hasAttribute("data-report-problem")).toBe(true);
   });
 
   it("the artwork is in the repository, and its size matches the image's width and height attributes", () => {

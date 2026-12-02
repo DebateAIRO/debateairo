@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent } from "react";
+import { requestPreferences } from "../../lib/consent";
 
 export type LegalNavLink = Readonly<{ key: string; href: string; text: string; on: boolean }>;
 
@@ -13,7 +14,18 @@ const PHONE = "(max-width: 759px)";
  * pages under it (and closes them again), so every legal page stays one press away on a phone too; on a wide screen the
  * item is an ordinary link to the page.
  */
-export function LegalNav({ label, head, links }: { label: string; head: string; links: readonly LegalNavLink[] }) {
+export function LegalNav({
+  label,
+  head,
+  links,
+  cookies
+}: {
+  label: string;
+  head: string;
+  links: readonly LegalNavLink[];
+  /** The text of the menu's last item, "Cookies we store" (owner, 2 Dec 2026: it left the footers for this menu). */
+  cookies: string;
+}) {
   const [phone, setPhone] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -35,6 +47,15 @@ export function LegalNav({ label, head, links }: { label: string; head: string; 
     setOpen((was) => !was);
   };
 
+  // "Cookies we store" is a real link to /cookies, the page that lists them, so it works before any script (owner,
+  // 1 Dec 2026). Once the page is live a plain click opens the cookie card in place instead, the link lent as its opener
+  // so focus comes back here; a click meant for a new tab or window still follows the link.
+  const openCookieCard = (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    requestPreferences(event.currentTarget);
+  };
+
   return (
     <nav className="legalNav" aria-label={label}>
       <p className="menuLbl" aria-hidden="true">
@@ -53,6 +74,9 @@ export function LegalNav({ label, head, links }: { label: string; head: string; 
             {text}
           </a>
         ))}
+        <a href="/cookies" data-cookie-preferences onClick={openCookieCard}>
+          {cookies}
+        </a>
       </div>
     </nav>
   );

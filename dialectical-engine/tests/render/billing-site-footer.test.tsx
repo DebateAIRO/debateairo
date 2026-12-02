@@ -33,7 +33,9 @@ const ALL_MARKS = { netopia: true, visa: true, mastercard: true };
 const LOGO = "https://mny.ro/np-black-0.svg?id=123456";
 /** The same logo in NETOPIA's version for a dark background. */
 const LOGO_ON_DARK = "https://mny.ro/np-white-0.svg?id=123456";
-const BILLING_LINKS = ["/pricing", "/terms#legal-section-12", "/cancel", "/withdraw"];
+/** Owner, 2 Dec 2026: cancel and withdraw are done in Settings, under Subscription, so neither footer links them. */
+const BILLING_LINKS = ["/pricing", "/terms#legal-section-12"];
+const NEVER_IN_FOOTER = ["/cancel", "/withdraw", "/cookies"];
 const line = (billing?: { billingOn: boolean } | null): Element =>
   markup(billing === undefined ? <SiteFooter variant="line" /> : <SiteFooter variant="line" billing={billing} />)
     .querySelector("footer.siteFooterLine")!;
@@ -52,14 +54,14 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
 
   // The redesign (build/app/kit.js fullFoot, footLine): both footers reach the seven legal pages through one "Legal" link to
   // /legal, the first of them, whose own menu lists all seven (legal-pages.test.tsx).
-  it("with billing on: links pricing, delivery, cancel and withdraw, and keeps the Contact and legal pages' links", () => {
+  it("with billing on: links pricing and delivery, and keeps the Contact and legal pages' links", () => {
     expect(LEGAL_PAGES[0]!.href).toBe("/legal");
     const root = full(on(false, false));
     expect(hrefs(root)).toEqual(expect.arrayContaining([...BILLING_LINKS, "/legal"]));
     expect(root.querySelector('a[href="/pricing"]')?.textContent).toBe("Pricing");
     expect(root.querySelector('a[href="/terms#legal-section-12"]')?.textContent).toBe("Delivery");
-    expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
-    expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
+    // Owner, 2 Dec 2026: cancel and withdraw are in Settings, "Cookies we store" in the Legal pages' menu.
+    for (const href of NEVER_IN_FOOTER) expect(root.querySelector(`a[href="${href}"]`), href).toBeNull();
     // Owner, 29 Nov 2026: the company's facts are on /contact, not in the footer; the copyright line still names the company.
     expect(root.querySelector('a[href="/contact"]')?.textContent).toBe("Contact");
     // Owner, 29 Nov 2026: the landing page's closing line left the footer as well.
@@ -69,13 +71,11 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
       expect(root.textContent, fact).not.toContain(fact);
     }
     expect(root.textContent).toContain(COMPANY.legalName);
-    // Delivery, cancel and withdraw are consumer information: the LEGAL column, after the legal pages' link, in that order,
-    // and cookie preferences closes it.
+    // Delivery is consumer information: the LEGAL column, after the legal pages' link.
     const legalColumn = root.querySelectorAll(".fNav > .fList")[1]!;
     const legal = [...legalColumn.querySelectorAll("a")].map((link) => link.getAttribute("href"));
-    expect(legal).toEqual(["/legal", "/terms#legal-section-12", "/cancel", "/withdraw", "/cookies"]);
-    // Owner, 1 Dec 2026: "Cookies we store" is a real link to /cookies, not a button.
-    expect(legalColumn.querySelector("li:last-child > a")?.textContent).toBe("Cookies we store");
+    expect(legal).toEqual(["/legal", "/terms#legal-section-12"]);
+    expect(legalColumn.querySelector("button")).toBeNull();
   });
 
   it("gives the withdrawal page one name: the footer link, the page title and the Terms' name for it", () => {
@@ -134,27 +134,17 @@ describe("P21 the site footer, extended for paid plans (R3-4; the card processor
     }
   });
 
-  it("leaves the one-line footer to the Contact and legal pages' links, the report link and ANPC's SAL badge (15b) while billing is off or unknown", () => {
-    for (const root of [line(), line(null), line({ billingOn: false })]) {
-      expect(pageHrefs(root)).toEqual(["/contact", "/legal", "/cookies", "https://reclamatiisal.anpc.ro/"]);
+  it("leaves the one-line footer to the Contact and legal pages' links, the report link and ANPC's SAL badge (15b), billing on, off or unknown", () => {
+    for (const root of [line(), line(null), line({ billingOn: false }), line({ billingOn: true })]) {
+      expect(pageHrefs(root)).toEqual(["/contact", "/legal", "https://reclamatiisal.anpc.ro/"]);
       expect(reportHrefs(root)).toHaveLength(1);
+      // Owner, 2 Dec 2026: cancel and withdraw are in Settings, "Cookies we store" in the Legal pages' menu; the report
+      // link now closes the list of links, before the language and ANPC's badge at its end.
+      for (const href of NEVER_IN_FOOTER) expect(root.querySelector(`a[href="${href}"]`), href).toBeNull();
+      expect(root.querySelector("button")).toBeNull();
+      expect(root.querySelector("a[data-report-problem]")?.nextElementSibling?.className).toBe("footlEnd");
+      expect(root.querySelector('[role="group"]')).toBeNull();
     }
-  });
-
-  it("adds cancel and withdraw to the one-line footer while billing is on, after the legal links; never delivery, a mark or the logo", () => {
-    const root = line({ billingOn: true });
-    expect(pageHrefs(root)).toEqual(["/contact", "/legal", "/cancel", "/withdraw", "/cookies", "https://reclamatiisal.anpc.ro/"]);
-    // The report link (a mail to the support address) follows the page links.
-    expect(reportHrefs(root)).toHaveLength(1);
-    expect(hrefs(root).indexOf(reportHrefs(root)[0]!)).toBe(hrefs(root).indexOf("/withdraw") + 1);
-    expect(root.querySelector('a[href="/cancel"]')?.textContent).toBe("Cancel a plan");
-    expect(root.querySelector('a[href="/withdraw"]')?.textContent).toBe("Withdraw from contract");
-    // "Cookies we store" still closes the list of links (the language and ANPC's badge sit at its end); since
-    // 1 Dec 2026 it is a real link to /cookies, not a button.
-    const report = root.querySelector("a[data-report-problem]")!;
-    expect(report.nextElementSibling?.matches('a[href="/cookies"]')).toBe(true);
-    expect(report.nextElementSibling?.nextElementSibling?.className).toBe("footlEnd");
-    expect(root.querySelector('[role="group"]')).toBeNull();
   });
 
   it("takes billing's state from the one plans read, the marks from PAYMENT_MARKS_AVAILABLE and the logo from NETOPIA_LOGO_ID", async () => {
