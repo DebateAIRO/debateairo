@@ -343,7 +343,7 @@ export function SuggestionLeaves(props: Readonly<{
               <button type="button" className="mp-cbMain m4SugMain" data-row={`suggestion:${suggestion.suggestion_id}@path:${path.id}`} onClick={props.onOpenPath}>
                 <KindTag suggestion={suggestion} catalog={catalog} />
                 <span className="mp-oq m4SugText" data-ai-generated="true">{shortLine(suggestion.text)}</span>
-                <span className="row between g8 nowrap">
+                <span className="row between g8 mp-openFoot">
                   <span className="sm b">{t(catalog, "v4.ground.open")}</span>
                   <PickRoom catalog={catalog} />
                 </span>

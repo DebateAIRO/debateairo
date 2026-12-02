@@ -22,7 +22,7 @@ import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
 import type { PickRefusal } from "@/lib/v4/suggestions";
 import {
-  DigHereTooLeaf, pickReasonPlaces, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
+  DigHereTooLeaf, pickReasonPlaces, PickRoom, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
 } from "./V4DigSuggest";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
@@ -774,9 +774,14 @@ function OpenCard(props: Readonly<{
           <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
         ) : null}
         <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(question.text)}</span>
-        <span className="row between g8 nowrap mp-openFoot">
-          <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
-          {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
+        {/* "Open" and the pick box's room share the last line; when both do not fit (a narrow column, a long label) the
+            room drops to a line of its own, so the box laid over it never covers the word. */}
+        <span className="row between g8 mp-openFoot">
+          <span className="row g8">
+            <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
+            {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
+          </span>
+          {pieces.readOnly === true ? null : <PickRoom catalog={pieces.catalog} />}
         </span>
         <LevelWords level={props.level} catalog={pieces.catalog} />
       </button>

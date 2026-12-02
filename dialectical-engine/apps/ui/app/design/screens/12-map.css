@@ -158,6 +158,9 @@
 .mp-cbMain{display:flex;flex-direction:column;gap:8px;width:100%;min-width:0;min-height:44px;padding:16px 18px;border:0;border-radius:inherit;background:none;color:inherit;font:inherit;line-height:inherit;text-align:inherit;cursor:pointer}
 .mp-cbMain:focus-visible{outline-offset:2px;border-radius:16px}
 .card.mp-cb > label.mp-cbPick,.card.mp-cb > .mp-cbSide{position:absolute;right:18px;bottom:16px;z-index:2}
+/* the pick box keeps inside the card's padding, its words wrapping there when they are long (a narrow column, a long
+   language); its room (.mp-pRoom) wraps the same words at the same width, so it always takes the box's full height */
+.card.mp-cb > label.mp-cbPick{max-width:calc(100% - 36px)}
 /* the room the laid-over control takes in the card's last line, so the words never run under it */
 .mp-cbRoom{flex:none;display:inline-block}
 /* a real checkbox kept for the behaviour, visually hidden, drawn by .chkBox (k.chk) */
@@ -386,7 +389,7 @@ button.mp-pOpenB:focus-visible{outline-offset:4px}
 .mp-pPick > p{flex:1;min-width:0;overflow-wrap:anywhere}
 .mp-pPick > .mp-pLinkBtn{flex:none;margin-top:2px}
 /* the room a pick box and its word take in a map card's last line, so the words never run under them (.mp-cbRoom) */
-.mp-pRoom{display:inline-flex;align-items:center;gap:12px;visibility:hidden}
+.mp-pRoom{display:inline-flex;align-items:flex-start;gap:12px;max-width:100%;line-height:1.45;visibility:hidden}
 
 /* the dig block's greyed button that still answers a press (the clock while a dig is about to start is .mp-sStarting) */
 .btn.mp-pOff{opacity:.42;cursor:not-allowed}

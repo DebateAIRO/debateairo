@@ -38,7 +38,7 @@ import {
   type MapPiecesProps
 } from "./V4MapTree";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
-import { pickReasonPlaces, type PickGroup, type PickReasonPlace } from "./V4DigSuggest";
+import { pickReasonPlaces, PickRoom, type PickGroup, type PickReasonPlace } from "./V4DigSuggest";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { V4TrustBar } from "./V4TrustBar";
 
@@ -81,10 +81,15 @@ function OpenRow(props: Readonly<{ question: V4OpenQuestion; pieces: MapPiecesPr
             <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
           ) : null}
           <span className="mp-oq m4OutTitle"><span data-ai-generated="true">{shortText(question.text)}</span></span>
-          <span className="row between g8 nowrap mp-openFoot">
-            <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
-            {selected ? <span className="sm b m4OutHere">{t(pieces.catalog, "v4.outline.here")}</span> : null}
-            {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
+          {/* As on the tree's open card: the pick box's room shares the last line, or takes one of its own when both do
+              not fit, so the box laid over it never covers the words. */}
+          <span className="row between g8 mp-openFoot">
+            <span className="row g8">
+              <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
+              {selected ? <span className="sm b m4OutHere">{t(pieces.catalog, "v4.outline.here")}</span> : null}
+              {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
+            </span>
+            {pieces.readOnly === true ? null : <PickRoom catalog={pieces.catalog} />}
           </span>
           <LevelWords level={props.level} catalog={pieces.catalog} />
         </button>
