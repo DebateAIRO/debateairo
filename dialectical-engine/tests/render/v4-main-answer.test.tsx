@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, type Answer, type MainAnswerVersion } from "../../packages/contract/src/index.js";
-import { answerVersions, V4AnswerCard, type V4ReportAnswer } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { answerVersions, V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
 import { STORY_FIXTURE_ANSWER, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
@@ -133,49 +133,26 @@ describe("the answer card on the debate page", () => {
 });
 
 describe("which answer is current (map-f2)", () => {
-  const main = (at: string, text: string): MainAnswerVersion => ({ ...version(1, text), updated_at: at });
-  it("the newest of a rewrite and a report's answer; the first answer always last", () => {
-    const rewrite = main("2026-10-30T10:00:00.000Z", "Rewritten.");
-    const kinds = (report: string | null) => answerVersions({
-      mainAnswer: { current: rewrite, history: [rewrite] },
-      reportAnswer: { version: 1, segments: ["Report."], writtenAt: report },
-      answeredAt: "2026-11-02T10:00:00.000Z"
-    }).map((entry) => entry.kind);
-    expect(kinds("2026-10-31T10:00:00.000Z")).toEqual(["REPORT", "MAIN", "FIRST"]);
-    expect(kinds("2026-10-29T10:00:00.000Z")).toEqual(["MAIN", "REPORT", "FIRST"]);
-    expect(kinds(null)).toEqual(["MAIN", "REPORT", "FIRST"]);
-    expect(answerVersions({ mainAnswer: null, reportAnswer: null, answeredAt: null }).map((entry) => entry.kind)).toEqual(["FIRST"]);
+  const main = (at: string, text: string, n = 1): MainAnswerVersion => ({ ...version(n, text), updated_at: at });
+  it("the newest rewrite; the first answer always last; a report is never one of them", () => {
+    const first = main("2026-10-30T10:00:00.000Z", "Rewritten.");
+    const second = main("2026-10-31T10:00:00.000Z", "Rewritten again.", 2);
+    const kinds = answerVersions({ mainAnswer: { current: second, history: [first, second] }, answeredAt: "2026-10-28T10:00:00.000Z" });
+    expect(kinds.map((entry) => entry.kind)).toEqual(["MAIN", "MAIN", "FIRST"]);
+    expect(kinds.map((entry) => entry.key)).toEqual(["main:2", "main:1", "first"]);
+    expect(answerVersions({ mainAnswer: null, answeredAt: null }).map((entry) => entry.kind)).toEqual(["FIRST"]);
   });
 });
 
-describe("a report's answer on top of the card", () => {
-  const LONG = "The whole report answer, paragraph one. ".repeat(20).trim();
+describe("the card always shows the debate's own main answer", () => {
   const map = buildV4Map({ runId: "run-1", answer: STORY_FIXTURE_ANSWER, story: storyFixture("READY") });
-  const render = (report: V4ReportAnswer): HTMLElement => {
+
+  it("its label is the answer's, never a report's, and it takes no report text", () => {
     const root = document.createElement("div");
     root.innerHTML = renderToStaticMarkup(
-      <V4AnswerCard map={map} mainAnswer={null} reportAnswer={report} answeredAt="2026-10-28T10:00:00.000Z" folded={false} onUnfold={() => {}}
-        catalog={CATALOG} locale="en" />
+      <V4AnswerCard map={map} mainAnswer={null} answeredAt="2026-10-28T10:00:00.000Z" folded={false} onUnfold={() => {}} catalog={CATALOG} locale="en" />
     );
-    return root;
-  };
-
-  it("sets the report's short answer as the headline and the whole answer under it in body type, labelled as the report's", () => {
-    const root = render({ version: 2, segments: [LONG, "Second segment."], shortAnswer: "Short: mostly yes.", writtenAt: "2026-11-30T10:00:00.000Z" });
-    expect(root.querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.investigation.fromReport"]!.replace("{n}", "2"));
-    expect([...root.querySelectorAll(".m4AnswerHeadline")].map((line) => line.textContent)).toEqual(["Short: mostly yes."]);
-    const body = [...root.querySelectorAll(".m4AnswerInner .mp-ansL p.m4AnswerText")].map((line) => line.textContent);
-    expect(body).toEqual([LONG, "Second segment."]);
-    expect(root.querySelector(".m4AnswerHeadline")!.textContent).not.toContain(LONG);
-    // The folded line names it by its short answer too.
-    expect(root.querySelector(".m4AnswerFoldWords")!.textContent).toBe("Short: mostly yes.");
-  });
-
-  it("a report with no short answer: no headline at all, the whole answer in body type", () => {
-    for (const shortAnswer of [null, "   "]) {
-      const root = render({ version: 1, segments: [LONG], shortAnswer, writtenAt: "2026-11-30T10:00:00.000Z" });
-      expect(root.querySelector(".m4AnswerHeadline")).toBeNull();
-      expect([...root.querySelectorAll(".m4AnswerInner .mp-ansL p.m4AnswerText")].map((line) => line.textContent)).toEqual([LONG]);
-    }
+    expect(root.querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
+    expect(root.textContent).not.toContain(CATALOG["v4.investigation.fromReport"]!.replace(" {n}", ""));
   });
 });

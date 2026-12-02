@@ -7,7 +7,7 @@ import type { PathRewrite, PathsChangedSince, PointOfViewVerdict } from "@debate
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { cardLabel, digOutcome, pathHolds, pathOutcome, type DigOutcome } from "@/lib/v4/mapLooks";
 import { isFinishedRewrite, rewriteDelayed, rewriteStateOf } from "@/lib/v4/mapModel";
-import type { ReportStage } from "@/lib/v4/reportWriting";
+import { reportCoversChanges, type ReportStage } from "@/lib/v4/reportWriting";
 import { servedRewriteWords } from "@/lib/v4/trust";
 import { levelHref } from "@/lib/v4/storage";
 import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4Point } from "@/lib/v4/types";
@@ -353,16 +353,15 @@ export function V4PathRewrite(props: Readonly<{
 /**
  * The top of the map. Owner Q-D11 counted the paths digs changed since the answer (or the latest report) was written. V4
  * screen review (owner picks 3 Nov 2026), dig-f19 / map-f17: since the 31 Oct ruling the main answer updates itself after
- * each change, so a line shows only once a report exists and the map has moved on since it: "Your report is older than
- * the map." with [Update my report], the changed paths named under it (never a count), and while a dig runs "It will
- * wait for your dig in progress." (ruling F7; the owner's words in the fourth round, 6 Nov). Hidden before any report, and
- * when nothing changed since it. The fourth round also hides it whole while a new report version waits for digs or is
- * being written (that version takes these changes in), and brings it back only when the map changes after that version
- * (`reportStage`; reportCoversChanges below).
+ * each change, so a box shows only once a report exists and the map has moved on since it: the changed paths named (never a
+ * count), and while a dig runs "It will wait for your dig in progress." (ruling F7; the owner's words in the fourth round, 6 Nov).
+ * That the report is older, and the way to a newer one, are the report button's at the top (one button: the report's older state),
+ * so this box says only what changed. Hidden before any report, when nothing changed since it, and when no changed path can be
+ * named. The fourth round also hides it whole while a new report version waits for digs or is being written (that version takes
+ * these changes in), and brings it back only when the map changes after that version (`reportStage`; reportCoversChanges).
  */
 export function V4ChangedSince(props: Readonly<{
   changedSince: PathsChangedSince | null | undefined;
-  reportHref: string;
   catalog: MessageCatalog;
   locale: string;
   /** dig-f19: the paths that changed since the report (lib/v4/readyMoment.ts pathsChangedSinceReport), in the map's order. */
@@ -390,74 +389,23 @@ export function V4ChangedSince(props: Readonly<{
   if (props.reportRead === false) return null;
   if (props.reportStage !== undefined && reportCoversChanges(props.reportStage, changedSince.since_report_version)) return null;
   const named = props.changedPaths ?? [];
+  if (named.length === 0) return null;
   return (
-    // A notice above the map (kit.note): the doc mark, the sentence, the paths named, and the way to the report.
+    // A notice above the map (kit.note): the doc mark, and the paths changed since the report, named.
     <section className="note mp-pChanged m4ChangedSince" aria-labelledby={titleId}>
       <I.doc />
       <div className="stack g8">
-        <div className="row between g8">
-          <p id={titleId} className="b m4ChangedSinceText">{t(catalog, "v4.rewrite.reportOlder")}</p>
-          {/* map-f15: the one "Write my report" button is in the top bar; this line's [Update my report] is a plain link to the same place. */}
-          <Link className="link sm m4Link m4ChangedSinceReport" href={props.reportHref}>{t(catalog, "v4.rewrite.updateReport")}</Link>
+        <div className="stack g4 m4ChangedSincePaths">
+          <p id={titleId} className="sm t2 m4ChangedSinceLead">{t(catalog, "v4.rewrite.changedSinceYourReport")}</p>
+          <ul className="mp-pList sm m4ChangedSinceList">
+            {/* map-f25 / r2-20 A: each path by its short label, so no outcome words ("held up") show; the panel has the whole line. */}
+            {named.map((path) => <li key={path.id} data-ai-generated="true"><span dir="auto">{cardLabel(path.line)}</span></li>)}
+          </ul>
         </div>
-        {named.length === 0 ? null : (
-          <div className="stack g4 m4ChangedSincePaths">
-            <p className="sm t2 m4ChangedSinceLead">{t(catalog, "v4.rewrite.changedSinceYourReport")}</p>
-            <ul className="mp-pList sm m4ChangedSinceList">
-              {/* map-f25 / r2-20 A: each path by its short label, so no outcome words ("held up") show; the panel has the whole line. */}
-              {named.map((path) => <li key={path.id} data-ai-generated="true"><span dir="auto">{cardLabel(path.line)}</span></li>)}
-            </ul>
-          </div>
-        )}
         {props.digRunning === true ? <p className="sm mut m4ChangedSinceWait">{t(catalog, "v4.rewrite.waitsForDig")}</p> : null}
       </div>
     </section>
   );
-}
-
-/**
- * The owner's map of a public debate: its page's newest report is older than a change the page shows (the page's own rule, `report_older`), so
- * the map says so, with the way to the report. Hidden while a new report version waits for digs or is being written: that one takes them in.
- */
-export function V4PublicReportOlder(props: Readonly<{ map: V4Map; reportHref: string; catalog: MessageCatalog; reportStage?: ReportStage }>) {
-  const titleId = useId();
-  if (props.map.publicReportOlder !== true) return null;
-  if (props.reportStage !== undefined && (props.reportStage.kind === "WAITING_DIGS" || props.reportStage.kind === "WRITING")) return null;
-  return (
-    <section className="note mp-pChanged m4ChangedSince m4PublicReportOlder" aria-labelledby={titleId}>
-      <I.doc />
-      <div className="row between g8">
-        <p id={titleId} className="b m4ChangedSinceText">{t(props.catalog, "v4.rewrite.publicReportOlder")}</p>
-        <Link className="link sm m4Link m4ChangedSinceReport" href={props.reportHref}>{t(props.catalog, "v4.rewrite.updateReport")}</Link>
-      </div>
-    </section>
-  );
-}
-
-/**
- * The owner's fourth round (6 Nov 2026): whether a report version newer than the one the map's count is against
- * (`sinceVersion`, the server's newest written report) takes the changes in. A version that waits for digs or is being
- * written does (it reads every finished rewrite when it starts); so does one written since, when the map was read before
- * it was (the count then still names the older version). A version that did not finish takes nothing in, and an
- * investigation reopened by a dig (or not read) says nothing about versions: the count speaks for itself, as before.
- *
- * The DONE case is a stand-in for the map's next read of the answer, and it has one known gap. A rewrite that finishes
- * after the new version began but before it was written is in that old count, yet the version does not have it. Until the
- * answer is read again, the box stays hidden for it. The page closes that gap by reading the answer again as soon as a
- * version is written (wiring list item 21, with the `reportStage` prop): the fresh count then names the new version, and
- * this case only keeps the box from flashing between the version's end and that read.
- */
-function reportCoversChanges(stage: ReportStage, sinceVersion: number): boolean {
-  switch (stage.kind) {
-    case "WAITING_DIGS":
-    case "WRITING":
-    case "DONE":
-      return stage.version > sinceVersion;
-    case "FAILED":
-    case "NONE":
-    case "UNKNOWN":
-      return false;
-  }
 }
 
 const DIG_PAGE_STATE_KEYS: Readonly<Record<RewriteState, string>> = Object.freeze({

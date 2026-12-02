@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { WEB_CONTRACT_LIMITS, publicAddedPathRefOf, type DigSuggestion, type PublicDebate, type PublicReportVersion } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, publicAddedPathRefOf, type DigSuggestion, type PublicDebate } from "@debateai/contract";
 import { V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from "@/components/v4/V4PublicDig";
 import { I, Tile } from "@/components/ui/kit";
@@ -28,10 +28,10 @@ import {
   waitingPublicDig, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import {
-  contributorName, digSourceTargets, pressPublicReport, publicDigAsk, publicReportWaitLine, reportsNewestFirst, type PublicAddition, type PublicPathView, type PublicReportPress
+  digSourceTargets, pressPublicReport, publicDigAsk, publicReportWaitLine, type PublicAddition, type PublicPathView, type PublicReportPress
 } from "@/lib/v4/publicPage";
 import { replayHighlight } from "@/lib/v4/highlight";
-import { publicReportWriting, reportShown } from "@/lib/v4/publicReport";
+import { publicReportButtonState, publicReportHref, publicReportWriting, reportShown } from "@/lib/v4/publicReport";
 import { focusInPlace, useFocusHandOff, type FocusHandOff } from "@/lib/v4/useFocusHandOff";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { contractClient } from "@/lib/api";
@@ -46,7 +46,7 @@ import { V4PublicDigCalls } from "./V4Calls";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
- * the Reports section, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
+ * the report button at the top of the page, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
  * refusals), so the page starts nothing another way. Its words come from the reader's V4 catalogue, like V4's other labels.
  * Owner screen review (3 Nov): the map's dig flow (public-f11, dig-f25): Quick look, with Thorough on paid plans; the share before the press when the room read
  * says one; the site's one Undo window, during which nothing is sent or used (lib/v4/digUndo.ts). After it the person stays on the page, with a card under
@@ -82,8 +82,8 @@ const REPORT_HIDDEN_PAUSE_MS = 24 * 60 * 60_000;
  * debate twice in a row.
  */
 const REPORT_READ_GAP_MS = 1_000;
-/** The Reports section's place on the page: where "Write a report" brings a visitor back to after signing in. */
-const REPORTS_ANCHOR = "public-reports";
+/** The report button's place at the top of the page: where "Write a report" brings a visitor back to after signing in. */
+const REPORT_ANCHOR = "public-report";
 
 export type V4PublicLaneConfig = Readonly<{
   catalog: MessageCatalog;
@@ -277,6 +277,8 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
 
 /** The session comes from the page's one read (public-f13): a stranger's page is served alike to everyone, so what it offers is decided in the browser. */
 export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig; children: ReactNode }>) {
+  // The debate's page holds one lane around its head (the report button) and its body; the body's own provider then adds nothing.
+  const outer = useContext(LaneContext);
   const signedIn = usePublicSignedIn();
   const returnPath = useCallback((path: PublicPathView | null) => publicDigReturnPath(debate.public_ref, path), [debate.public_ref]);
   const makers = useMemo(() => {
@@ -290,6 +292,7 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
     signedIn, returnPath, planTier: "free", busy: false, publicRef: debate.public_ref, level: null, share: null, periodLine: null, suggestionsFor: () => [],
     startDig: async () => ({ kind: "REFUSED", message: "" }), writeReport: async () => ({ kind: "REFUSED", message: "" }), reportWait: null
   }), [signedIn, returnPath, debate.public_ref]);
+  if (outer !== null) return <>{children}</>;
   return (
     <DigMakersContext.Provider value={makers}>
       {signedIn === true
@@ -708,83 +711,8 @@ function PublicDigPathSources({ sources, targets, catalog, locale }: Readonly<{
   );
 }
 
-/** The writer only as a reference, the day it was written, and the report: its parts beside their names, then its sources as small living cards. */
-function PublicReport({ report, catalog, locale }: Readonly<{ report: PublicReportVersion; catalog: MessageCatalog; locale: string }>) {
-  const written = formatDate(locale, report.written_at, { year: "numeric", month: "long", day: "numeric" });
-  const { story } = report;
-  const sourcesId = useId();
-  const ai = { "data-ai-generated": "true" as const, dir: "auto" as const };
-  // The report's whole answer, a paragraph to each blank line the AIs left in it.
-  const whole = report.answer.segments
-    .flatMap((segment) => segment.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0))
-    .map((paragraph, at) => <p key={at} className="t2" {...ai}>{paragraph}</p>);
-  return (
-    <article className="tray" data-version={report.report_version}>
-      <div className="panel lg stack g24">
-        <div className="pd-repH">
-          <p className="row g12 nowrap b"><Tile icon="doc" size="sm" /><span>{t(catalog, "v4.public.report.writtenBy", { name: contributorName(report.writer, catalog) })}</span></p>
-          <p className="sm mut">{written}</p>
-        </div>
-        {report.shortened ? <p className="sm t2">{t(catalog, "v4.investigation.shortened")}</p> : null}
-        <dl className="kv pd-kv">
-          <dt>{t(catalog, "v4.investigation.heading.answer")}</dt>
-          <dd>
-            {/* The short answer, with the whole answer one click away (the whole answer opens with the short answer's own sentences, so
-                both open would say them twice). N14 (approved): no story this time; the report's whole answer stands in, open. */}
-            {story !== null ? (
-              <>
-                <p className="q" {...ai}>{story.short_answer}</p>
-                {whole.length > 0 ? (
-                  <Fold className="pd-mini" head={t(catalog, "v4.answerCard.readWhole")}>
-                    <div className="stack g8" data-public-report-whole>{whole}</div>
-                  </Fold>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <p className="t2" role="status">{t(catalog, "v4.investigation.noStory")}</p>
-                {whole}
-              </>
-            )}
-          </dd>
-          {story === null ? null : (
-            <>
-              <dt>{t(catalog, "v4.investigation.heading.wouldChange")}</dt>
-              <dd {...ai}>{story.what_would_change}</dd>
-              {story.how_it_went.length > 0 ? (
-                <>
-                  <dt>{t(catalog, "v4.investigation.heading.howItWent")}</dt>
-                  <dd>{story.how_it_went.map((entry) => <p key={entry.dig_run_id} {...ai}>{entry.paragraph}</p>)}</dd>
-                </>
-              ) : null}
-              {story.still_open.length > 0 ? (
-                <>
-                  <dt>{t(catalog, "v4.investigation.heading.stillOpen")}</dt>
-                  <dd><ul className="stack g4">{story.still_open.map((open, at) => <li key={at} {...ai}>{open}</li>)}</ul></dd>
-                </>
-              ) : null}
-            </>
-          )}
-        </dl>
-      </div>
-      {report.sources.length > 0 ? (
-        <>
-          <div className="trayTop"><h3 className="b" id={sourcesId}>{t(catalog, "v4.investigation.heading.sources")}</h3></div>
-          <div className="cards two" role="group" aria-labelledby={sourcesId}>
-            {/* Reader 1's line about the page (owner F9) is the AI's; the quote is the page's own words. */}
-            {report.sources.map((source, at) => (
-              <PublicSourceCard key={at} catalog={catalog} site={source.site} link={source.link ?? null} title={source.title} about={source.line}
-                quote={source.quote} date={null} />
-            ))}
-          </div>
-        </>
-      ) : null}
-    </article>
-  );
-}
-
 /**
- * public-f9: what "Write a report" came to on this page. PRESSING: the button says it is starting. WRITING: the card at the top of Reports, from this tab's
+ * public-f9: what "Write a report" came to on this page. PRESSING: the button says it is starting. WRITING: the card under the report button, from this tab's
  * press (`mine`) or, after a reload or on another device, from the server's optional `report_writing` (lib/v4/publicReport.ts). READY: the new version
  * arrived (the "ready" line, once). FAILED: the server said the version could not be written.
  */
@@ -802,14 +730,14 @@ function reportCheckEvery(elapsedMs: number): number {
 }
 
 /**
- * The card at the top of Reports while a report is written (journey-d2's one waiting card): "Being written", "Started 14:02", "You can leave this page. It
+ * The card under the report button while a report is written (journey-d2's one waiting card): "Being written", "Started 14:02", "You can leave this page. It
  * keeps going.". The checks slow down and pause in a hidden tab; once the new version is there the page reads itself again. After 10 minutes: "This is
  * taking longer than usual. We keep checking." with "Check again", and the slow checks go on. Nothing is kept in the browser: a reload knows of the
  * report only from the server.
  */
 function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled, handOff }: Readonly<{
   debate: PublicDebate; version: number; startedAt: string; catalog: MessageCatalog; locale: string; onSettled: (state: "READY" | "FAILED") => void;
-  /** Where focus goes once the card is gone (V4PublicReports), from the card's own focus events. */
+  /** Where focus goes once the card is gone (V4PublicReportBar), from the card's own focus events. */
   handOff: FocusHandOff;
 }>) {
   const router = useRouter();
@@ -888,7 +816,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   );
 }
 
-/** Where "Write a report" stands on this page, and the press: the card's state (top of Reports) and the button's (bottom). */
+/** Where "Write a report" stands on this page, and the press: the card's state and the button's. */
 function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressState; press: () => Promise<void>; settle: (state: "READY" | "FAILED") => void }> {
   const actions = useContext(LaneContext);
   const [state, setState] = useState<ReportPressState>(() => {
@@ -920,18 +848,23 @@ function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressStat
  * greyed but focusable, with "This report can start after 08:00." under it; a press shows the line again and sends nothing. With no report shown it is
  * never greyed (the press may be the owner's first report, which goes ahead), and a refused press names the time as today's line does.
  */
-function ReportButton({ state, press, catalog }: Readonly<{ state: ReportPressState; press: () => Promise<void>; catalog: MessageCatalog }>) {
+function ReportButton({ state, press, write, catalog }: Readonly<{
+  state: ReportPressState; press: () => Promise<void>;
+  /** The button's words: "Write a report", or "Write a newer one" beside an older report. */
+  write: "v4.public.report.write" | "v4.reportButton.writeNewer";
+  catalog: MessageCatalog;
+}>) {
   const actions = useContext(LaneContext);
   const waitsId = useId();
   if (actions === null) return null;
-  if (actions.signedIn === null) return <HeldPlace label={t(catalog, "v4.public.report.write")} />;
+  if (actions.signedIn === null) return <HeldPlace label={t(catalog, write)} />;
   if (!actions.signedIn) {
-    return <SignInChoice lead="v4.public.signedOut.report" returnPath={`${actions.returnPath(null)}#${REPORTS_ANCHOR}`} catalog={catalog} />;
+    return <SignInChoice lead="v4.public.signedOut.report" returnPath={`${actions.returnPath(null)}#${REPORT_ANCHOR}`} catalog={catalog} />;
   }
   if (state.kind === "WRITING") return null;
   const pressing = state.kind === "PRESSING";
   const waits = pressing ? null : actions.reportWait;
-  const label = pressing ? "v4.ask.starting" : state.kind === "FAILED" ? "v4.investigation.writeAgain" : "v4.public.report.write";
+  const label = pressing ? "v4.ask.starting" : state.kind === "FAILED" ? "v4.investigation.writeAgain" : write;
   return (
     <div className="stack g8" data-public-report-press-row>
       <div className="row g16">
@@ -955,35 +888,61 @@ function ReportButton({ state, press, catalog }: Readonly<{ state: ReportPressSt
   );
 }
 
-/** Reports: every version anyone wrote, newest first; the earlier ones stay readable, one click away. */
-export function V4PublicReports({ debate, catalog, locale }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string }>) {
+/**
+ * The report is one button near the top of the page, beside the question, in one of three states: no report yet, "Write a report"; a current
+ * report, "Read the report", which opens its full page (with the PDF, for everyone); a report older than the debate's latest change (the API
+ * works it out at each read, `report_older`), "The report is older than this debate." with "Write a newer one" and "Read the older report".
+ * Only the newest report is offered here; the earlier ones are listed on the report page. The press keeps its rules: its terms line, the line
+ * that says when a further report can start, the sign-in for a visitor; while a report is written its card stands under the button, and the
+ * ready line is read out once.
+ */
+export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string }>) {
   const actions = useContext(LaneContext);
   const press = useReportPress(debate);
-  const [current, ...earlier] = reportsNewestFirst(debate.reports);
   const { state } = press;
-  // ACCESS-3 (report-f16's rule, as on the map): once the press says the report is being written, the button goes and focus moves to the card at the
-  // top of Reports, so it is not lost and the card is read out.
-  const section = useRef<HTMLElement | null>(null);
+  const shown = publicReportButtonState(debate);
+  // ACCESS-3 (report-f16's rule, as on the map): once the press says the report is being written, the button goes and focus moves to the card,
+  // so it is not lost and the card is read out.
+  const bar = useRef<HTMLDivElement | null>(null);
   const writingMine = state.kind === "WRITING" && state.mine;
   useEffect(() => {
     if (!writingMine) return;
-    section.current?.querySelector<HTMLElement>("[data-public-report-writing]")?.focus();
+    bar.current?.querySelector<HTMLElement>("[data-public-report-writing]")?.focus();
   }, [writingMine]);
-  // The wave-2 checks (4 Nov): the card goes when the report is there or did not finish. Where it held focus, focus goes on
-  // without scrolling the page, never to the page's body: after a failure to "Write it again" when it is drawn, else to the
-  // Reports heading (never to the ready line itself: it is a status region, so focusing it would read it a second time).
+  // The wave-2 checks (4 Nov): the card goes when the report is there or did not finish. Where it held focus, focus goes on without scrolling
+  // the page, never to the page's body: after a failure to "Write it again", else to the way to the report (never to the ready line itself:
+  // it is a status region, so focusing it would read it a second time).
   const handOff = useFocusHandOff(state.kind === "WRITING", () => {
-    const button = state.kind === "FAILED" ? section.current?.querySelector<HTMLElement>("[data-public-report-press]") ?? null : null;
-    focusInPlace(button ?? section.current?.querySelector<HTMLElement>("#public-reports-title") ?? null);
+    const target = state.kind === "FAILED"
+      ? bar.current?.querySelector<HTMLElement>("[data-public-report-press]")
+      : bar.current?.querySelector<HTMLElement>("[data-public-report-read]") ?? bar.current?.querySelector<HTMLElement>("[data-public-report-press]");
+    focusInPlace(target ?? null);
   });
-  // A page with no way to press (a publication review) and nothing written has no section.
-  if (current === undefined && actions === null) return null;
-  // public-f9: the "ready" line. Its status region is always there, so the line is read out once when it appears; it shows at once with the shared
-  // 1-second soft highlight. Someone else's report (known only from the server) is not called "yours".
+  // A page with no way to press (a publication review) has no button.
+  if (actions === null) return null;
+  const readHref = publicReportHref(debate.public_ref);
+  // public-f9: the "ready" line. Its status region is always there, so the line is read out once when it appears; it shows at once with the
+  // shared 1-second soft highlight. Someone else's report (known only from the server) is not called "yours".
   const ready = state.kind === "READY" ? t(catalog, state.mine ? "v4.ready.report" : "v4.public.report.ready") : "";
+  // A report the server says could not be written offers to write it again, whatever stands.
+  const offerWrite = shown === "NONE" || state.kind === "FAILED";
   return (
-    <section ref={section} id={REPORTS_ANCHOR} className="stack g16 pd-reports" aria-labelledby="public-reports-title">
-      <div className="pd-secH"><h2 id="public-reports-title" className="h-sec" tabIndex={-1}>{t(catalog, "v4.public.reports")}</h2></div>
+    <div ref={bar} id={REPORT_ANCHOR} className="stack g12 pd-reportBar" data-public-report-bar={shown}>
+      {shown === "CURRENT" ? (
+        <div className="row g12">
+          <Link className="btn out sm" href={readHref} data-public-report-read=""><I.doc />{t(catalog, "v4.reportButton.read")}</Link>
+        </div>
+      ) : null}
+      {/* While a newer report is being written, the older one is not offered: the card says the new one is on its way. */}
+      {shown === "OLDER" && state.kind !== "WRITING" ? (
+        <div className="row g12">
+          <p className="sm t2" data-public-report-older="">{t(catalog, "v4.reportButton.older")}</p>
+          <Link className="link sm" href={readHref} data-public-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
+        </div>
+      ) : null}
+      {offerWrite || shown === "OLDER"
+        ? <ReportButton state={state} press={press.press} write={shown === "OLDER" ? "v4.reportButton.writeNewer" : "v4.public.report.write"} catalog={catalog} />
+        : null}
       {state.kind === "WRITING" ? (
         <ReportWriting debate={debate} version={state.version} startedAt={state.startedAt} catalog={catalog} locale={locale}
           onSettled={press.settle} handOff={handOff} />
@@ -992,15 +951,6 @@ export function V4PublicReports({ debate, catalog, locale }: Readonly<{ debate: 
       {state.kind === "FAILED" ? (
         <p className="err" role="alert" data-public-report-failed><I.warn /><span>{t(catalog, "v4.investigation.failed")}</span></p>
       ) : null}
-      {/* The newest report was asked for before a later change reached the page (the API works it out at each read). */}
-      {current !== undefined && debate.report_older === true ? <p className="sm t2" data-public-report-older>{t(catalog, "v4.public.report.older")}</p> : null}
-      {current === undefined ? null : <PublicReport report={current} catalog={catalog} locale={locale} />}
-      {earlier.map((version) => (
-        <Fold key={version.report_version} className="pd-earlier" head={t(catalog, "v4.public.report.earlier", { version: version.report_version })}>
-          <PublicReport report={version} catalog={catalog} locale={locale} />
-        </Fold>
-      ))}
-      <ReportButton state={state} press={press.press} catalog={catalog} />
-    </section>
+    </div>
   );
 }

@@ -567,6 +567,8 @@ apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
 apps/ui/app/public/debate/[id]/loading.tsx
 apps/ui/app/public/debate/[id]/page.tsx
+apps/ui/app/public/debate/[id]/report/page.tsx
+apps/ui/app/public/debate/[id]/report/pdf/route.ts
 apps/ui/app/recover-authenticator/page.tsx
 apps/ui/app/recover/help/page.tsx
 apps/ui/app/recover/layout.tsx
@@ -828,6 +830,7 @@ apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
 apps/ui/components/v4/V4PublicMark.tsx
 apps/ui/components/v4/V4PublicPage.tsx
+apps/ui/components/v4/V4PublicReportPage.tsx
 apps/ui/components/v4/V4PublicSession.tsx
 apps/ui/components/v4/V4PublicSource.tsx
 apps/ui/components/v4/V4QuestionShare.tsx
@@ -1035,6 +1038,8 @@ apps/ui/lib/report/pathTrust.ts
 apps/ui/lib/report/pdfAiMark.ts
 apps/ui/lib/report/pdfkit.d.ts
 apps/ui/lib/report/pointNumbers.ts
+apps/ui/lib/report/publicReportCache.ts
+apps/ui/lib/report/publicReportRoute.ts
 apps/ui/lib/report/renderReport.ts
 apps/ui/lib/report/reportCharts.ts
 apps/ui/lib/report/reportFilename.ts
@@ -1100,6 +1105,7 @@ apps/ui/lib/v4/accountMemory.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts
+apps/ui/lib/v4/callCounts.ts
 apps/ui/lib/v4/carryOn.ts
 apps/ui/lib/v4/changes.ts
 apps/ui/lib/v4/clarifyPlace.ts

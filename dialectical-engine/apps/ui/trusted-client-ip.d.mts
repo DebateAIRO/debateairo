@@ -1,6 +1,8 @@
 export const TRUSTED_CLIENT_IP_HEADER: "x-debateai-client-ip";
 export const EDGE_SECRET_HEADER: "x-debateai-edge-secret";
 export function normalizeClientIp(value: unknown): string | null;
+/** One IPv4 address, or one IPv6 /64, as the API counts a source (apps/api/src/client-ip.ts). */
+export function clientIpNetworkScope(canonical: string): string;
 /** Exact IP literals from DIALECTICAL_UI_TRUSTED_PROXIES; throws DIALECTICAL_UI_TRUSTED_PROXIES_INVALID. */
 export function parseTrustedProxies(text: string | undefined): readonly string[];
 /** Base64url text of the DIALECTICAL_UI_EDGE_SECRET_PATH file, or null when unset; throws DIALECTICAL_UI_EDGE_SECRET_INVALID. */

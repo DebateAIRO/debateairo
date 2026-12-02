@@ -1120,21 +1120,18 @@ describe("the report's digs (review F6, F7)", () => {
   });
 });
 
-describe("the map's answer (owner Q-D11; map-d1 and map-f2 of 3 Nov: one answer card, the newest answer current)", () => {
-  it("shows the current version's answer, labelled with its version, and the first debate's answer one click away", async () => {
+describe("the map's answer: always the debate's own main answer, a report never takes its place", () => {
+  it("with finished report versions the card still shows the debate's answer, and no report text is in it or in the panel", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "OPEN", [finished(1, "2026-10-29T10:00:00.000Z"), finished(2, "2026-10-31T10:00:00.000Z")]));
     await mountMap(1600, runId);
     const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;
-    // The design's eyebrow: the AI badge (drawn only, aria-hidden) and the label's words.
-    expect(card.querySelector(".m4Eyebrow > .mut")!.textContent).toBe("From your report, version 2");
-    expect(card.textContent).toContain("The made-up answer of version 2.");
-    // The design's inline fold (kit Fold): closed, its head button names it.
-    const earlier = card.querySelector<HTMLElement>(".m4AnswerEarlier")!;
-    expect(earlier.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
-    expect(earlier.querySelector(".foldH")!.textContent).toBe(CATALOG["v4.mainAnswer.earlier"]);
-    expect(earlier.textContent).toContain("Our answer: put most new money into renewables and storage");
-    // The panel shows the evidence, not a second copy of either answer.
+    expect(card.querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
+    expect(card.textContent).toContain("Our answer: put most new money into renewables and storage");
+    expect(card.textContent).not.toContain("The made-up answer of version 2.");
+    expect(card.textContent).not.toContain("From your report");
+    // No earlier version made of a report either: the debate was never rewritten here, so there is no fold.
+    expect(card.querySelector(".m4AnswerEarlier")).toBeNull();
     expect(page().querySelector(".m4PanelReportAnswer")).toBeNull();
   });
 

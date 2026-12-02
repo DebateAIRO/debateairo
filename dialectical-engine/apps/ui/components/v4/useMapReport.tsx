@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import type { Answer, InvestigationReportVersion } from "@debateai/contract";
+import type { Answer, InvestigationReportVersion, PathsChangedSince } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { reportWaitLine } from "@/lib/v4/money";
 import {
-  canAskForReport, carryOnOf, digsRestFor, firstReportLeftOf, reportMomentAllowed, reportSeenFor, reportSharePercentOf, type ReportStage
+  canAskForReport, carryOnOf, digsRestFor, firstReportLeftOf, reportMomentAllowed, reportOlderOnMap, reportSharePercentOf, type ReportStage
 } from "@/lib/v4/reportWriting";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import { quotaChanged } from "@/lib/v4/quotaPulse";
@@ -16,7 +16,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { focusInPlace } from "@/lib/v4/useFocusHandOff";
 import type { ReadingLevel } from "@/lib/v4/types";
-import { useReportWatch, type ReportAnswer } from "@/lib/v4/useReportVersions";
+import { useReportWatch } from "@/lib/v4/useReportVersions";
 import { unDot } from "./V4MapUndoNote";
 import type { V4RailReport } from "./V4Rail";
 import { reportWaitStateOf, useQuestionPublic, useReportStart, V4ReportStrip, V4ReportWait, type ReportStripPlace } from "./V4ReportStrip";
@@ -26,7 +26,12 @@ import { reportWaitStateOf, useQuestionPublic, useReportStart, V4ReportStrip, V4
  * so V4DebateClient only wires it in. It watches the investigation (useReportWatch), presses "Write my report" through
  * the strip (useReportStart), and hands the page:
  *  - the top bar's one report button (map-f15): it opens the strip while a report can be asked for (FAILED: "Write it
- *    again"), and is the link to the first question's report page otherwise (report-f9: never a dig's);
+ *    again"), and is the link to the first question's report page otherwise (report-f9: never a dig's). The report is one
+ *    button near the top, in the words the public page uses too: "Write a report" before any report, "Read the report" while
+ *    the newest stands current (the owner's report page, also for a public debate: its versions hold the public page's reports,
+ *    and a report written before the debate went public is only there), and once the debate changed after it "The
+ *    report is older than this debate." with "Write a newer one" and "Read the older report". A report never takes the place
+ *    of the debate's own main answer at the top;
  *  - on the phone, the same strip in the pinned bar when "Write my report" was pressed there, and the bar's line while
  *    the report waits or is written ("Your report · Being written"), in place of the dig button;
  *  - the waiting card (V4ReportWait) and the rail step's line ("Being written · Started 14:02", with the working dot);
@@ -34,11 +39,11 @@ import { reportWaitStateOf, useQuestionPublic, useReportStart, V4ReportStrip, V4
  * Nothing here is kept in the browser.
  *
  * The owner's answers of 5 Nov 2026 (OPEN-OWNER-QUESTIONS-2026-11-04.md, "Your answers" and both rounds of follow-ups):
- *  - question 2 A: once a report is asked for, the top bar's link reads "See my report" while the report waits for a dig,
- *    while it is written, and once it stands with nothing new to ask (lib/v4/reportWriting.ts reportSeenFor); "Write my
- *    report" again as soon as a dig reopens it; "Write it again" after a version that did not finish. Before the map's first
- *    report check answers, the button's place is held with no words, as wide as "Write my report" (what most first checks
- *    give), so nothing moves when it comes (ask-f16); when that first check fails, today's "Write my report" link stays.
+ *  - question 2 A: once a report is asked for, the top bar's link reads "See my report" while the report waits for a dig
+ *    and while it is written; once it stands, "Read the report" (above), until the debate changes after it; "Write it
+ *    again" after a version that did not finish. Before the map's first report check answers, the button's place is held
+ *    with no words, as wide as the wider of "Write a report" and "Read the report", so nothing moves when it comes
+ *    (ask-f16); when that first check fails, a "Write a report" link to the report page stays.
  *  - question 18 A: on a phone the top bar shows its report button only while the bottom bar does not show "Write my
  *    report" (`bottomShowsReport`, from V4BottomStack's `onReportShown`); a computer always keeps it (app/design/screens/12-map.css). When
  *    the top button steps aside while it has focus, focus goes on to the pinned bar's job, without scrolling.
@@ -98,11 +103,13 @@ export type MapReportInput = Readonly<{
   room?: AskRoom | null;
   /** Task 56c: the debate is public now (the map's public stage is PUBLIC); absent: false, so nothing waits. */
   isPublic?: boolean;
+  /** The map's count of paths changed since the newest written report (the answer's `changed_since`): the report is older then. */
+  changedSince?: PathsChangedSince | null;
+  /** A public debate's page says its newest report is older than a change it shows. */
+  publicReportOlder?: boolean;
 }>;
 
 export type MapReport = Readonly<{
-  /** The first question's current report answer, on its own map (null on a dig's map and before any report). */
-  answer: ReportAnswer | null;
   /** The first question's report page (report-f9). */
   href: string;
   stage: ReportStage;
@@ -115,6 +122,12 @@ export type MapReport = Readonly<{
   versions: readonly InvestigationReportVersion[];
   /** The top bar's report button (with dig-f29's mark when `good`); nothing while the strip is open there. */
   headerItem: (good: boolean) => ReactNode;
+  /**
+   * The report is older than the debate: "The report is older than this debate." with "Read the older report", drawn under the page's
+   * head (where it can wrap, on a phone too, and moves nothing in the head), while the head keeps only its button ("Write a newer one").
+   * Null in every other state.
+   */
+  olderLine: ReactNode;
   /**
    * The strip, once "Write my report" in the top bar opened it (null otherwise). The header draws it after its account
    * button (V4Header's `after`), so the keyboard meets it where it is seen.
@@ -171,13 +184,22 @@ export function useMapReport(input: MapReportInput): MapReport {
   const { catalog, locale } = input;
   // report-d1: with the start step's "carry on to the report" box the report starts by itself, so the map keeps watching.
   const carryOn = carryOnOf(input.answer);
-  const watch = useReportWatch(input.servedRunId, input.isDig, input.onReady, carryOn);
+  const watch = useReportWatch(input.servedRunId, input.onReady, carryOn);
   const { stage } = watch;
   const canAsk = canAskForReport(stage);
+  // The newest finished report, and whether the debate changed after it (the report is one button: write, read, or the older report's two ways).
+  const hasReport = watch.read?.current !== null && watch.read?.current !== undefined;
+  const older = hasReport && reportOlderOnMap({
+    stage, changedSince: input.isDig ? null : input.changedSince ?? null, publicReportOlder: input.publicReportOlder === true
+  });
+  // A current report stands: nothing pushes "Write a report" (the report page keeps "Update my report"). A newer version that did not
+  // finish still offers "Write it again".
+  const current = hasReport && !older;
+  const askNow = canAsk && (!current || stage.kind === "FAILED");
   // Task 56c: the report waits for the reset, as far as the page is sure (lib/v4/money.ts reportWaitLine), while it could be asked for.
   const room = input.room ?? null;
   const sure = reportWaitLine({ room, isPublic: input.isPublic === true, firstReportLeft: firstReportLeftOf(watch.read), locale });
-  const waitLine = canAsk && sure !== null ? t(catalog, sure.key, sure.values) : null;
+  const waitLine = askNow && sure !== null ? t(catalog, sure.key, sure.values) : null;
   // WHOLE-11 (public-d3 A, public-f15): a report that was being written and is now written (or did not finish) is a quota
   // moment: the figures read again. A report already done when the page opened is not.
   const stageKindBefore = useRef(stage.kind);
@@ -244,7 +266,7 @@ export function useMapReport(input: MapReportInput): MapReport {
       catalog={catalog}
     />
   );
-  const label = t(catalog, stage.kind === "FAILED" ? "v4.investigation.writeAgain" : "v4.rail.writeReport");
+  const label = t(catalog, stage.kind === "FAILED" ? "v4.investigation.writeAgain" : older ? "v4.reportButton.writeNewer" : "v4.public.report.write");
   // Question 2 A: the first report check has answered (a read, or a check that failed) once any of these is known.
   const firstCheckAnswered = watch.read !== null || watch.checkedAt !== null || watch.reconnecting;
   // Question 18 A: on a phone the header's report button steps aside while the bottom bar shows "Write my report".
@@ -259,6 +281,17 @@ export function useMapReport(input: MapReportInput): MapReport {
     focusInPlace(barJobRef.current);
   }, [bottomShows, barJobRef]);
 
+  // The place held before the first check, and every state's button, draw all three of the button's words in one cell, invisibly ("Write a
+  // report", "Read the report", "Write a newer one"), so they are as wide as the widest and the top bar never moves when the state comes.
+  const writeWords = t(catalog, "v4.public.report.write");
+  const newerSize = <span className="mp-reportSize" aria-hidden="true" data-size={t(catalog, "v4.reportButton.writeNewer")} />;
+  const writingNow = stage.kind === "WAITING_DIGS" || stage.kind === "WRITING";
+  const olderLine: ReactNode = older && !writingNow && stage.kind !== "FAILED" ? (
+    <p className="sm t2 row g8 m4DebReportOlder" data-report-older="">
+      <span>{t(catalog, "v4.reportButton.older")}</span>
+      <Link className="link sm" href={href} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
+    </p>
+  ) : null;
   const headerItem = (goodTime: boolean): ReactNode => {
     if (start.at === "top") return null;
     // Task 56c: no "Good time to write your report" on a button that waits for the reset.
@@ -270,13 +303,14 @@ export function useMapReport(input: MapReportInput): MapReport {
     if (stage.kind === "UNKNOWN" && !firstCheckAnswered) {
       return (
         <span className={`btn out mp-reportHold m4Btn m4DebReportHold${atBottom}`} aria-hidden="true" data-report-hold=""
-          data-hold-label={t(catalog, "v4.rail.writeReport")} data-hold-other={t(catalog, "v4.rail.seeReport")} />
+          data-hold-label={writeWords} data-hold-other={t(catalog, "v4.reportButton.read")}>{newerSize}</span>
       );
     }
     // The button's words, with the two labels it can show drawn invisibly behind them (app/design/screens/12-map.css .mp-reportLabel).
     const sized = (words: string): ReactNode => (
-      <span className="mp-reportLabel m4DebReportLabel" data-size-write={t(catalog, "v4.rail.writeReport")} data-size-see={t(catalog, "v4.rail.seeReport")}>
+      <span className="mp-reportLabel m4DebReportLabel" data-size-write={writeWords} data-size-see={t(catalog, "v4.reportButton.read")}>
         <span>{words}</span>
+        {newerSize}
       </span>
     );
     const mark = good ? <span className="m4DebReportMark" aria-hidden="true" /> : null;
@@ -286,7 +320,7 @@ export function useMapReport(input: MapReportInput): MapReport {
     // The redesign (12-map.js reportBtn): an outlined button; at a good time for the report it is the filled ink button (the
     // orange one only asks a question), with the spoken words.
     const className = `btn${good ? "" : " out"} mp-reportBtn m4Btn${good ? " m4BtnPrimary" : ""} m4DebReportLink${good ? " m4DebReportGood" : ""}${atBottom}`;
-    if (canAsk) {
+    if (askNow) {
       // Task 56c: while the report waits for the reset, the button stays here, greyed, with the line beside it (journey-f14). On a
       // phone whose bottom bar carries "Write my report" (question 18 A) this button is hidden, and the bar says the line instead.
       const waiting = waitLine !== null;
@@ -318,12 +352,15 @@ export function useMapReport(input: MapReportInput): MapReport {
         </>
       );
     }
-    // W3-4: always there once the answer is served; while the report waits, is written or stands, it leads to its page
-    // and reads "See my report" (question 2 A). A first check that failed keeps today's "Write my report" link.
+    // W3-4: always there once the answer is served. While the report waits or is written it leads to its page and reads "See my report"
+    // (question 2 A); a current report reads "Read the report"; an older one that cannot be asked for here (its investigation closed) leads to
+    // the report page for a newer one. A first check that failed keeps a "Write a report" link to the report page.
+    const linkWords = writingNow ? "v4.rail.seeReport" : older ? "v4.reportButton.writeNewer" : current ? "v4.reportButton.read" : "v4.public.report.write";
     return (
-      <Link ref={headerRef as RefObject<HTMLAnchorElement | null>} className={className} href={href}>
+      <Link ref={headerRef as RefObject<HTMLAnchorElement | null>} className={className} href={href}
+        {...(current && !writingNow ? { "data-report-read": "" } : {})}>
         {mark}
-        {sized(t(catalog, reportSeenFor(stage) ? "v4.rail.seeReport" : "v4.rail.writeReport"))}
+        {sized(t(catalog, linkWords))}
         {goodWords}
       </Link>
     );
@@ -343,16 +380,16 @@ export function useMapReport(input: MapReportInput): MapReport {
   // Task 56c: while the report waits for the reset, the rail's report step says when it can start.
   const railReport: V4RailReport | undefined = waitLine !== null ? { text: waitLine, word: waitLine, since: null, working: false } : rail;
   return {
-    answer: watch.answer,
     href,
     stage,
     firstCheckAnswered,
     versions: watch.read?.versions ?? NO_VERSIONS,
     headerItem,
+    olderLine,
     headerStrip: start.at === "top" ? strip("top") : null,
     bottomStrip: start.at === "bottom" ? strip("bottom") : null,
     // Task 56c: while the report waits, the bar's own greyed job says why and opens nothing.
-    writeFromBar: canAsk && start.at === null && waitLine === null
+    writeFromBar: askNow && start.at === null && waitLine === null
       ? () => {
         // Read before the strip opens and the line steps aside (a mouse press in Safari focuses nothing: the bar's job then).
         bottomFromGoodTime.current = goodTimeRef.current !== null && document.activeElement === goodTimeRef.current;
@@ -382,7 +419,8 @@ export function useMapReport(input: MapReportInput): MapReport {
     rail: railReport,
     digsRest: digsRestFor(stage) || start.busy,
     restReason: t(catalog, "v4.reportWait.digsRest"),
-    momentAllowed: reportMomentAllowed(stage),
+    // dig-f29's "Good time to write your report" never while a current report stands.
+    momentAllowed: reportMomentAllowed(stage) && !current,
     waitLine
   };
 }

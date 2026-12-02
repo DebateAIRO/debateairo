@@ -394,8 +394,8 @@ describe("the report's ready moment (journey-f17)", () => {
     expect(tabPrefix()).toBe(CATALOG["v4.ready.tab.ready"]);
     // The report's step carries the dot, in the design's steps at the top of the page.
     expect(page().querySelector(".mp-head .a4Steps .m4MapNew")).not.toBeNull();
-    // The answer above the map is the report's now (map-d1, map-f2: the newest version is the current one).
-    expect(card().textContent).toContain("The report's answer.");
+    // The answer above the map stays the debate's own: a report is read from its button, never in the answer's place.
+    expect(card().textContent).not.toContain("The report's answer.");
   });
 });
 

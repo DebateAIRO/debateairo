@@ -5,6 +5,7 @@ import type { PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
 import { V4PublicFlag } from "@/components/v4/V4PublicFlag";
+import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4CopyLink } from "@/components/v4/V4PublicMark";
 import { usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
@@ -32,7 +33,7 @@ import { takeRetried } from "./CouldNotLoad";
  *     for readers), and, at the foot, that published debates may be indexed and when the evidence dates from (PublicAnswerDisclosure without its
  *     engine lines).
  * The redesign (build/app/screens/18-public-help.js, 28 Nov 2026): the site's one top bar (the layout's) with no quota ring; the page's head holds the
- * question, the byline under a globe, "Copy link" and "Report a problem"; then the answer, the paths, the reports; for a reader who is not signed in the
+ * question, the byline under a globe, the report button, "Copy link" and "Report a problem"; then the answer and the paths; for a reader who is not signed in the
  * page's one call, "Ask your own question", with the threads behind it; and the standing notice on the blue tint (we tell).
  * The props of the old workspace's catalogues stay, so the server page and its callers need no change; they are no longer read.
  * The byline's upvote count (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): a tag after the byline, shown, never
@@ -85,57 +86,63 @@ export function PublicDebatePageClient({
   useEffect(() => {
     if (takeRetried() && focusIsLost()) title.current?.focus();
   }, []);
+  // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
+  const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
   return (
     <V4PublicSessionProvider>
-      {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
-      <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
-        <div className="pd-wrap">
-          <div className="stack g16">
-            <header className="pd-head">
-              <div className="stack g12">
-                <h1 ref={title} tabIndex={-1} className="h-page pd-title" lang={storyLocale} dir="auto">{debate.question}</h1>
-                <div className="pd-by">
-                  <div className="pd-byW"><Tile icon="globe" kind="pair" size="sm" /><p className="sm t2" data-public-byline>{published}</p></div>
-                  {debate.vote_count === undefined ? null : (
-                    <span className="tag" data-public-votes>
-                      <span className="voteMark">
-                        <VoteArrow />
-                        <span aria-hidden="true">{shortVoteCount(locale, debate.vote_count)}</span>
-                        <span className="sr">{t(homeCatalog, "home.landing.topVotes", { count: debate.vote_count })}</span>
+      <V4PublicLaneProvider debate={debate} lane={lane}>
+        {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
+        <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
+          <div className="pd-wrap">
+            <div className="stack g16">
+              <header className="pd-head">
+                <div className="stack g12">
+                  <h1 ref={title} tabIndex={-1} className="h-page pd-title" lang={storyLocale} dir="auto">{debate.question}</h1>
+                  <div className="pd-by">
+                    <div className="pd-byW"><Tile icon="globe" kind="pair" size="sm" /><p className="sm t2" data-public-byline>{published}</p></div>
+                    {debate.vote_count === undefined ? null : (
+                      <span className="tag" data-public-votes>
+                        <span className="voteMark">
+                          <VoteArrow />
+                          <span aria-hidden="true">{shortVoteCount(locale, debate.vote_count)}</span>
+                          <span className="sr">{t(homeCatalog, "home.landing.topVotes", { count: debate.vote_count })}</span>
+                        </span>
                       </span>
-                    </span>
-                  )}
+                    )}
+                  </div>
+                  {debate.changed_after_review === true
+                    ? <p className="sm mut" data-public-changed>{t(v4Catalog, "v4.public.changedAfterReview")}</p>
+                    : null}
+                  {/* The report is one button beside the question: Write a report, Read the report, or the older report's two ways. */}
+                  <V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} />
                 </div>
-                {debate.changed_after_review === true
-                  ? <p className="sm mut" data-public-changed>{t(v4Catalog, "v4.public.changedAfterReview")}</p>
-                  : null}
-              </div>
-              <div className="pd-acts" data-public-acts>
-                {/* public-f26 (owner's screen review): "Copy link" at the top of the public page too (the phone's share sheet there). */}
-                <V4CopyLink href={publicPageHref(debate.public_ref)} catalog={v4Catalog} className="btn out sm" icon lineClassName="sm t2 pd-copied" />
-                <V4PublicFlag publicRef={debate.public_ref} catalog={v4Catalog} placement="top" />
-              </div>
-            </header>
-            <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
+                <div className="pd-acts" data-public-acts>
+                  {/* public-f26 (owner's screen review): "Copy link" at the top of the public page too (the phone's share sheet there). */}
+                  <V4CopyLink href={publicPageHref(debate.public_ref)} catalog={v4Catalog} className="btn out sm" icon lineClassName="sm t2 pd-copied" />
+                  <V4PublicFlag publicRef={debate.public_ref} catalog={v4Catalog} placement="top" />
+                </div>
+              </header>
+              <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
+            </div>
+            <PublicDebateOverview
+              debate={debate}
+              catalog={publicCatalog}
+              storyCatalog={storyCatalog}
+              storyLocale={storyLocale}
+              locale={locale}
+              lane={lane}
+              {...(plansHref === undefined ? {} : { plansHref })}
+              onDetails={() => undefined}
+              onRead={() => undefined}
+            />
+            <AskYourOwn catalog={v4Catalog} />
+            <section className="pd-disc" aria-label={t(publicCatalog, "public.disclosure.aria")} data-public-foot>
+              <PublicAnswerDisclosure answer={debate.answer} catalog={publicCatalog} locale={locale} engineLines={false}
+                title={t(v4Catalog, "v4.publicMark.public")} />
+            </section>
           </div>
-          <PublicDebateOverview
-            debate={debate}
-            catalog={publicCatalog}
-            storyCatalog={storyCatalog}
-            storyLocale={storyLocale}
-            locale={locale}
-            lane={{ catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint }}
-            {...(plansHref === undefined ? {} : { plansHref })}
-            onDetails={() => undefined}
-            onRead={() => undefined}
-          />
-          <AskYourOwn catalog={v4Catalog} />
-          <section className="pd-disc" aria-label={t(publicCatalog, "public.disclosure.aria")} data-public-foot>
-            <PublicAnswerDisclosure answer={debate.answer} catalog={publicCatalog} locale={locale} engineLines={false}
-              title={t(v4Catalog, "v4.publicMark.public")} />
-          </section>
         </div>
-      </div>
+      </V4PublicLaneProvider>
       <SupportWidget />
     </V4PublicSessionProvider>
   );

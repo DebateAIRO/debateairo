@@ -7,8 +7,8 @@ import { canAskForReport, newWritingClock, noteWritingRead, reportStageOf, slowF
 import { useWaitPolling, type WaitCheck } from "./useWaitPolling.js";
 
 /*
- * R22 W5-1 (owner Q-D11): on the first debate's map, once its investigation has a finished report version, the panel's
- * answer is that version's (the first debate's answer one click away). A failed read leaves the first answer.
+ * The map watches its debate's report: where it stands, and its ready moment. The report never takes the place of the debate's own
+ * main answer at the top of the map (the report is one button near the top, and its own page).
  * V4 screen review (owner picks 3 Nov 2026), journey-f17 / report-d2: when the newest version is being written, the map
  * reads it again and, when it is ready, gives the report its ready moment (the same note, tab title and screen-reader
  * line as the answer and a dig). A version that failed ends the reads quietly.
@@ -22,18 +22,10 @@ import { useWaitPolling, type WaitCheck } from "./useWaitPolling.js";
  * reading while a report could still be asked for. Nothing is kept in the browser.
  */
 
-/**
- * The current report version's answer, and when it was written (dig-f19: what changed after it is named on the map). `shortAnswer`: its
- * story's short answer, a few sentences (null: the version has no story).
- */
-export type ReportAnswer = Readonly<{ version: number; segments: readonly string[]; shortAnswer: string | null; writtenAt: string }>;
-
 /** How often the map reads the versions while the report waits for digs or is written (the tab shown). */
 export const REPORT_POLL_MS = 15_000;
 
 export type ReportWatch = Readonly<{
-  /** The first question's current report answer, on its own map only (null on a dig's map, and before any report). */
-  answer: ReportAnswer | null;
   /** The newest investigation read, or null before one answered. */
   read: InvestigationReports | null;
   stage: ReportStage;
@@ -53,8 +45,7 @@ export type ReportWatch = Readonly<{
   reread: () => Promise<InvestigationReports | null>;
 }>;
 
-export function useReportWatch(runId: string | null, isDig: boolean, onReady: (version: number) => void,
-  watchForStart = false): ReportWatch {
+export function useReportWatch(runId: string | null, onReady: (version: number) => void, watchForStart = false): ReportWatch {
   const [read, setRead] = useState<InvestigationReports | null>(null);
   const [restart, setRestart] = useState(0);
   const onReadyRef = useRef(onReady);
@@ -124,16 +115,7 @@ export function useReportWatch(runId: string | null, isDig: boolean, onReady: (v
 
   const stage = useMemo(() => reportStageOf(read), [read]);
   const rootRunId = read?.root_run_id ?? null;
-  const ownMap = runId !== null && rootRunId !== null && rootRunId.toLowerCase() === runId.toLowerCase();
-  const current = isDig || !ownMap ? null : currentReportVersion(read);
-  const answer = useMemo<ReportAnswer | null>(
-    () => (current === null ? null : {
-      version: current.report_version, segments: current.answer.segments, shortAnswer: current.story?.short_answer ?? null, writtenAt: current.written_at
-    }),
-    [current]
-  );
   return {
-    answer,
     read,
     stage,
     rootRunId,
@@ -147,7 +129,3 @@ export function useReportWatch(runId: string | null, isDig: boolean, onReady: (v
   };
 }
 
-/** The current report version's answer on the first question's map (see useReportWatch, which also says where it stands). */
-export function useReportVersions(runId: string | null, isDig: boolean, onReady: (version: number) => void): ReportAnswer | null {
-  return useReportWatch(runId, isDig, onReady).answer;
-}

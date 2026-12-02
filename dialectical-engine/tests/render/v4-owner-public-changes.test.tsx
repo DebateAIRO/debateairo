@@ -60,7 +60,7 @@ const pathCard = (): HTMLElement | null => page().querySelector<HTMLElement>(`[d
 const DIG = "d7000000-0000-4000-8000-000000000001";
 
 describe("the owner's map of a public debate", () => {
-  it("draws the added path after the debate's own, nothing for its card under the main question, and the older-report notice", async () => {
+  it("draws the added path after the debate's own and nothing for its card under the main question; no notice of its own says the report is older", async () => {
     const runId = crypto.randomUUID();
     harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: DIG, places: ["w"], mode: "quick", created_at: "2026-12-01T10:00:00.000Z" }] };
     await mountMap(1600, runId);
@@ -82,8 +82,8 @@ describe("the owner's map of a public debate", () => {
     const branch = pathCard()!.closest<HTMLElement>(".m4MapBranch")!;
     expect(branch.querySelector(`[data-row="dig:${DIG}@path:${ADDED}"]`)).not.toBeNull();
     expect(branch.querySelector(`[data-row="dig-here-too@path:${ADDED}"]`)).toBeNull();
-    const notice = page().querySelector<HTMLElement>(".m4PublicReportOlder");
-    expect(notice!.textContent).toContain(CATALOG["v4.rewrite.publicReportOlder"]);
+    // One button for the report (the owner's ruling): the page's older report is the report button's older state, never a second notice.
+    expect(page().querySelector(".m4PublicReportOlder")).toBeNull();
   });
 
   it("no notice when the page's report is not older; a private debate reads nothing and draws no added path", async () => {

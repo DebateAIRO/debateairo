@@ -288,7 +288,7 @@ describe("the map's report reads, a page that needs a session", () => {
   const RUN = "11111111-1111-4111-8111-111111111111";
   function Watch() {
     // Watching for the report the server starts by itself, so a failed read is tried again.
-    useReportWatch(RUN, false, () => undefined, true);
+    useReportWatch(RUN, () => undefined, true);
     return null;
   }
 

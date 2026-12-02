@@ -94,7 +94,8 @@ export function ReportBack({ catalog, href, backKey = "v4.report.backToMap" }: R
   catalog: MessageCatalog;
   /** null: there is no map to go back to (a report that cannot be found): nothing is drawn. */
   href: string | null;
-  backKey?: "v4.report.backToMap" | "v4.report.backToQuestion";
+  /** The way back's words: to the map, to the question, or (a public report) to the debate's public page. */
+  backKey?: "v4.report.backToMap" | "v4.report.backToQuestion" | "v4.publicReport.backToDebate";
 }>) {
   if (href === null) return null;
   return (
