@@ -3,7 +3,7 @@
 import { requestPreferences } from "../../lib/consent";
 
 /**
- * Reopens the cookie preferences card from the cookie policy page (the footers link to /cookies instead). The card and its
+ * Reopens the cookie preferences card from the cookie policy page (the Legal pages' menu links to /cookies instead). The card and its
  * state machine are `CookieConsent`'s, mounted once by the root layout; this control only asks,
  * through the same request channel Settings → Privacy uses, and lends itself as the opener so
  * focus returns here when the card closes.

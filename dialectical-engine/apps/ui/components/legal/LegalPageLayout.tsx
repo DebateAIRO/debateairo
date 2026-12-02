@@ -61,6 +61,7 @@ export function LegalPageLayout({
           label={t(legalCatalog, "legal.navLabel")}
           head={t(chromeCatalog, "chrome.legalPages")}
           links={LEGAL_PAGES.map(({ key, href, labelKey }) => ({ key, href, text: t(chromeCatalog, labelKey), on: key === current }))}
+          cookies={t(chromeCatalog, "chrome.footer.cookiePreferences")}
         />
         <article className="doc">
           <LegalHead icon={icon ?? PAGE_ICON[current]} eyebrow={partsLine(eyebrow)} title={title} meta={partsLine(meta)} />
