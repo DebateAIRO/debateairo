@@ -206,7 +206,7 @@ test("S2-public sources contain no hard-coded user-visible English", () => {
 
 // The owner's screen review of 3 Nov 2026 (public-d1 A): the public page leads with the answer and opens the person's own map, read-only, one click
 // away. The classic overview (its verdict shell, support meter and argument grid) and the classic workspace behind it are gone from the public route.
-test("the public overview leads with the answer, in V4's page, with the map one click away", () => {
+test("the public overview leads with the answer, in V4's page, with the map as its body", () => {
   const overview = sources.get("components/PublicDebateOverview.tsx");
   const page = sources.get("app/public/debate/[id]/PublicDebatePageClient.tsx");
   const serverPage = sources.get("app/public/debate/[id]/page.tsx");
@@ -216,7 +216,9 @@ test("the public overview leads with the answer, in V4's page, with the map one 
   assert.match(page, /<PublicDebateOverview/);
   assert.match(overview, /<V4PublicAnswerFirst/);
   assert.match(body, /data-public-answer-first/);
-  assert.match(body, /"v4\.public\.exploreMap"/);
+  // One page for everyone (2 Dec): the map is the body, its panel digs; there is no separate map behind a button.
+  assert.doesNotMatch(body, /"v4\.public\.exploreMap"/);
+  assert.match(body, /<V4PublicPanel /);
   assert.match(body, /readOnly: true/);
   for (const gone of ["publicVerdictShell", "publicSupportRow", "publicArgumentGrid", "publicUnlockNote", "publicLockedAction"]) {
     assert.doesNotMatch(overview + body + page, new RegExp(gone));

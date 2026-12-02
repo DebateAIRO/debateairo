@@ -297,7 +297,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   });
 
   const select = useCallback((selection: V4Selection, keyboard: boolean): void => {
-    window.history.replaceState(window.history.state, "", addressAt(selection));
+    window.history.replaceState(null, "", addressAt(selection));
     // On a phone the panel stands under the list: the reader is taken to it. On a computer it is beside the map: a pointer stays where it is.
     focusPanel.current = keyboard || layout === "phone";
     setSelected(selection);
