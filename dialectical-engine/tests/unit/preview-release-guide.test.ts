@@ -2714,7 +2714,8 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(sb4Text).toContain('`SB4_DONE` on the side-by-side path (then SB5)');
     expect(sb4Text).toContain('the lifecycle guide\'s "Boot sequence" (`deploy/preview-lifecycle/v1/README.md`): no runner starts by itself, during a drain SB14b starts the runners again');
     expect(sb4Text).toContain('`apt-config shell AR Unattended-Upgrade::Automatic-Reboot` (read-only)');
-    expect(read('deploy/preview-lifecycle/v1/README.md')).toContain('4. **No runner starts at boot.**');
+    // After a planned restart (this one) no runner starts by itself: the unit of point 4 starts one only after an unplanned restart.
+    expect(read('deploy/preview-lifecycle/v1/README.md')).toContain('4. **The runner starts by itself only after an unplanned restart, and only when every check passes.**');
     const ms = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
     expect(ms).toContain("To go on, type `later` between the quotes of `REBOOT=''` at the top of SB4 and run it again");
     expect(ms).toContain('`apt-config shell AR Unattended-Upgrade::Automatic-Reboot` (it changes nothing)');

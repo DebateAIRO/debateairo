@@ -4,6 +4,7 @@
 // psql's ledger count, docker, the gateway witness, the gates' status, pgrep, the files under /proc, /etc and /root, and
 // the mail. Each test changes one fact of the night it was built for and reads what the script started and mailed.
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -468,5 +469,63 @@ describe('the two emails, as alert.mjs writes them', () => {
     expect(text).toContain(`  journalctl -u debateai-preview-runner@${LABEL} -b -n 100 --no-pager`);
     expect(text).toContain('PREVIEW_RUNNER_STARTUP_REFUSED');
     expect(text).not.toContain('NOT started');
+  });
+});
+
+describe('the lifecycle guide', () => {
+  const guide = readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/README.md'), 'utf8');
+  const HEADING = '## The runner after an unplanned restart';
+  const headings = guide.split('\n').filter(line => line.startsWith('## '));
+  const section = guide.slice(guide.indexOf(`\n${HEADING}\n`), guide.indexOf('\n## Files\n'));
+  /** The fenced blocks of the section, each as its lines. */
+  const blocks = section.split('\n```').filter((_, index) => index % 2 === 1).map(block => block.split('\n').slice(1).filter(line => line !== ''));
+  const RUNNERBOOT = blocks.find(lines => lines.some(line => line.startsWith('# RUNNERBOOT: ')))!;
+
+  it('has its section after the restart steps and right before "Files", and the boot sequence points at it', () => {
+    expect(headings.indexOf(HEADING)).toBe(headings.indexOf('## Files') - 1);
+    expect(headings.indexOf(HEADING)).toBeGreaterThan(headings.indexOf('## Restarting the server (RESTART_LOOK, RESTART_GO, RESTART_UP)'));
+    const boot = guide.slice(guide.indexOf('## Boot sequence'), guide.indexOf('## Restarting the server')).replace(/\s+/g, ' ');
+    expect(boot).toContain('4. **The runner starts by itself only after an unplanned restart, and only when every check passes.**');
+    expect(boot).toContain('`debateai-preview-runner-after-restart` runs once, after the target\'s own start jobs');
+    expect(boot).toContain('"started by itself after a restart at HH:MM UTC"');
+    expect(boot).toContain('After an unplanned restart the unit of point 4 does the same without a record of the state before');
+  });
+
+  it('names every check the script can refuse on, and what to do on each', () => {
+    const flat = section.replace(/\s+/g, ' ');
+    for (const check of Object.keys(alert.RUNNER_AFTER_RESTART_CHECKS)) expect(flat, check).toContain(`\`${check}\``);
+    for (const line of ['PREVIEW_RUNNER_AFTER_RESTART_REFUSED', 'PREVIEW_RUNNER_AFTER_RESTART_STARTED', 'PREVIEW_RUNNER_AFTER_RESTART_ALREADY_RAN', 'journalctl -u debateai-preview-runner-after-restart -b -o cat', 'REGISTER_PROMPT_CONTRACT_HASH_MISMATCH', 'switchedOnCode'])
+      expect(flat, line).toContain(line);
+  });
+
+  it('RUNNERBOOT is a step of the runbook\'s form: it parses, names itself, ends with its DONE line, and stops only with its own NOT_DONE line', () => {
+    expect(RUNNERBOOT[0]).toBe('set -euo pipefail');
+    expect(RUNNERBOOT[1]).toMatch(/^# RUNNERBOOT: \S/);
+    expect(RUNNERBOOT.slice(-2)).toEqual(['echo RUNNERBOOT_DONE', 'exit 0']);
+    expect(spawnSync('bash', ['-n'], { input: RUNNERBOOT.join('\n') }).status).toBe(0);
+    for (const line of RUNNERBOOT) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('RUNNERBOOT');
+      if (line.includes('_NOT_DONE')) expect(line).toMatch(/exit 1; \}$/);
+    }
+    // It copies the two repository files to their places, reloads, and starts nothing.
+    const text = RUNNERBOOT.join('\n');
+    expect(text).toContain('install -o root -g root -m 0644 "$L/systemd/$U" /etc/systemd/system/');
+    expect(text).toContain('install -o root -g root -m 0644 "$L/systemd/debateai-preview.target.d/$F" "$D/"');
+    expect(text).toContain('systemctl daemon-reload');
+    expect(text).not.toMatch(/systemctl (start|restart|enable)\b/);
+    expect(text).toContain(`U=${C.unit};`);
+    expect(text).toContain('F=70-runner-after-restart.conf');
+  });
+
+  it('the way out moves both files aside, never deletes them', () => {
+    const out = blocks.find(lines => lines.some(line => line.startsWith('mv /etc/systemd/system/debateai-preview.target.d/70-runner-after-restart.conf ')))!;
+    expect(out.map(line => line.split(' ')[0])).toEqual(['mv', 'mv', 'systemctl']);
+    expect(out.join('\n')).not.toMatch(/\brm\b/);
+  });
+
+  it('lists the script, the two systemd files and this test', () => {
+    const files = guide.slice(guide.indexOf('## Files'), guide.indexOf('## Install (operator'));
+    for (const name of ['runner-after-restart.mjs', `systemd/${C.unit}`, 'systemd/debateai-preview.target.d/70-runner-after-restart.conf']) expect(files).toContain(name);
+    expect(guide.slice(guide.indexOf('## Unit tests (this repository)'))).toContain('tests/unit/preview-lifecycle-runner-after-restart.test.ts');
   });
 });
