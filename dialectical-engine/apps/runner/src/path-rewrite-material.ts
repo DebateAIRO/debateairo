@@ -101,6 +101,11 @@ export type PathRewriteParentPath = Readonly<{
   fate: StoryFate;
   points: readonly PathRewritePoint[];
   extracts: readonly PathRewriteExtract[];
+  /**
+   * The path is not on the page yet: its text is the card under a public debate's main question a dig adds it from, so whatever the
+   * dig writes there is a change. Never sent to a writer: the material reads only the text, the points and the extracts.
+   */
+  newPath?: true;
 }>;
 
 export type PathRewritePick = Readonly<{ text: string; by: PathRewritePickMark }>;

@@ -1,5 +1,5 @@
 import {
-  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
+  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate
 } from "@debateai/contract";
@@ -31,7 +31,10 @@ export type PublicPathCopy = Readonly<{
   dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: StoryFate; points: readonly string[]; sources?: readonly PublicDigSource[] }>[];
   /** Its dig's counts for the page's totals line (./public-page-counts.ts); absent on a copy written before copies carried them. */
   counts_ref?: PageCounts;
-  /** A dig's own rewrite on an added path's reference (a card under the main question): the page reads the first such copy as the path's start. */
+  /**
+   * Written on a dig's own rewrite on an added path's reference (a card under the main question). Never read: a copy an older release
+   * swept has no such mark, so the page works out which copy adds a path from the row itself (`mergedPublicDebate`).
+   */
   added_path?: true;
 }>;
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts }>;
@@ -124,7 +127,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       continue;
     }
     if (update.position_ref === null || update.contributed_at === null) continue;
-    const adds = opened.added_path === true && (opened.on_ref ?? null) === null && isPublicAddedPathRef(update.position_ref) && !addedRefs.has(update.position_ref);
+    // The copy that adds a card's path: the first dig's own rewrite under the main question on that card's reference the page shows. Worked out
+    // from the row, as the copy is made (`pathCopyOf`), never from a stored mark: a copy an older release swept carries none.
+    const adds = opened.own_rewrite === true && (opened.on_ref ?? null) === null && isPublicAddedPathRef(update.position_ref) && !addedRefs.has(update.position_ref);
     const parsed = PublicDebateSchema.shape.contributions.unwrap().element.safeParse({
       position_ref: update.position_ref, contributor: update.contributor, contributed_on: dayOf(update.contributed_at), line: opened.line, summary: opened.summary, fate: opened.fate,
       what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null, dig_paths: opened.dig_paths ?? [],
@@ -228,10 +233,13 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     ?? digs.flatMap((dig) => dig.paths).find((path) => path.ref === ref) ?? null;
   for (const contribution of contributions) {
     const at = input.writtenAt?.(contribution.update_ref ?? "") ?? new Date(`${contribution.contributed_on}T00:00:00.000Z`).toISOString();
-    // A path a dig added from a card under the main question is one of the debate's own paths from then on, with no published points.
+    // A path a dig added from a card under the main question is one of the debate's own paths from then on, with no published points. It
+    // starts as its card: what would change the answer is on the page, set aside as nothing weighed it as a path yet. The page holds no
+    // objection's text and no left-out path's, so those start at the first dig's text, and the report's writer is told that dig had none before.
     if (contribution.added_path === true && !paths.some((path) => path.ref === contribution.position_ref)) {
-      paths.push({ ref: contribution.position_ref, story_line: contribution.line, story_fate: contribution.fate, line: contribution.line, summary: null, fate: contribution.fate,
-        written_at: null, points: [], extracts: [] });
+      const card = publicAddedPathPlaceOf(contribution.position_ref) === "w" ? debate.story_short?.change.text.trim() ?? "" : "";
+      paths.push({ ref: contribution.position_ref, story_line: card === "" ? contribution.line : card, story_fate: card === "" ? contribution.fate : "SET_ASIDE",
+        line: contribution.line, summary: null, fate: contribution.fate, written_at: null, points: [], extracts: [] });
     }
     // A dig's own rewrite opens a dig; a climb's row only moves a path's text.
     if (contribution.own_rewrite === true && contribution.update_ref !== undefined) {
@@ -574,7 +582,8 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
   });
   return Object.freeze({ v: 1 as const, line: value.text.line, summary: value.text.summary, fate: fate.data, what_changed: value.what_changed.filter((sentence): sentence is string => typeof sentence === "string"),
     own_rewrite: input.ownRewrite, written_at: input.writtenAt, on_ref: input.onRef, dig_paths: digPaths,
-    // A dig's own rewrite under the main question on a card's reference: the copy that adds that card's path to the page.
+    // A dig's own rewrite under the main question on a card's reference. The page does not read this mark: it works out from the row which
+    // copy adds the card's path, so a copy without it reads the same.
     ...(input.ownRewrite && input.onRef === null && isPublicAddedPathRef(input.positionRef ?? "") ? { added_path: true as const } : {}) });
 }
 

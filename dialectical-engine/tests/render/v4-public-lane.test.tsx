@@ -291,6 +291,14 @@ describe("what the public page shows", () => {
     expect(section.textContent!.indexOf(older[0]!.textContent!)).toBeLessThan(section.textContent!.indexOf("Report written by Quiet Heron"));
   });
 
+  it("with no report shown, the line about an older report is not drawn, even when the page says so", async () => {
+    const { reports: _r, ...noReport } = debate();
+    await mount({ ...noReport, report_older: true });
+    expect(host!.querySelector("#public-reports")).not.toBeNull();
+    expect(host!.querySelector("[data-public-report-older]")).toBeNull();
+    expect(text()).not.toContain("older than the debate");
+  });
+
   it("a report no change has come after says nothing more", async () => {
     await mount(debate());
     expect(host!.querySelector("[data-public-report-older]")).toBeNull();

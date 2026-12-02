@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead, PublicReportCopyRead } from "@debateai/db";
 import { admitPublicDig, mergedPublicDebate, pathCopyOf, publicMaterialOf, publicPathIndexOf } from "../../apps/api/src/public-tree.js";
+import { buildInvestigationDossier } from "../../apps/runner/src/investigation-dossier.js";
+import { publicReportDossierOf } from "../../apps/runner/src/public-tree-sources.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
@@ -56,10 +58,28 @@ describe("the public read of an added path", () => {
     expect(PublicDebateSchema.parse(page)).toEqual(page);
   });
 
-  it("never marks a contribution on a reference that names no added path, nor a copy that does not say it", () => {
+  it("never marks a contribution on a reference that names no added path, a climb's row, or a dig under another dig", () => {
     const page = read([update(1, "p-fares", copy("A forged mark.", { added_path: true })), update(2, "added:x", copy("Not a card.", { added_path: true })),
-      update(3, ADDED, copy("No mark."))]);
-    expect(page.contributions!.map((one) => one.added_path ?? null)).toEqual([null, null, null]);
+      update(3, ADDED, copy("A climb's row.", { own_rewrite: false, added_path: true })), update(4, ADDED, copy("Under another dig.", { on_ref: id(1), added_path: true }))]);
+    expect(page.contributions!.map((one) => one.added_path ?? null)).toEqual([null, null, null, null]);
+  });
+
+  it("marks the path from the row itself: a copy an older release swept, with no mark stored, still adds its path", () => {
+    // An older API's copy of the same row: everything but the mark.
+    const page = read([update(1, ADDED, copy("A new path."))]);
+    expect(page.contributions!.map((one) => [one.position_ref, one.added_path ?? null])).toEqual([[ADDED, true]]);
+    const material = publicMaterialOf(page, { now: new Date("2026-12-02T00:00:00.000Z") });
+    expect(material.paths.map((path) => path.ref)).toContain(ADDED);
+    expect(publicPathIndexOf(page, null)!.map((path) => path.pathId)).toContain(ADDED);
+  });
+
+  it("gives the mark to the next dig's own rewrite on that reference when the first one is not shown", () => {
+    const shut = "sealed shut";
+    const updates = [update(1, ADDED, shut), update(2, ADDED, copy("")), update(3, ADDED, copy("A climb's row.", { own_rewrite: false })),
+      update(4, ADDED, copy("A new path.")), update(5, ADDED, copy("The new path, dug again."))];
+    const page = mergedPublicDebate(SNAPSHOT, { updates, reports: [], open: (content) => { if (content === (shut as never)) throw new Error("no key"); return content; } });
+    // The copy that does not open and the one that does not parse never reach the page; a climb's row adds no path.
+    expect(page.contributions!.map((one) => [one.line, one.added_path ?? null])).toEqual([["A climb's row.", null], ["A new path.", true], ["The new path, dug again.", null]]);
   });
 });
 
@@ -83,6 +103,30 @@ describe("a report older than the debate", () => {
     // A copy that does not open, and a path copy with no contribution, never reached the page.
     expect(read([update(1, "p-fares", "not a copy", after), { ...update(2, "p-fares", copy("A line."), after), contributed_at: null }], reports)).not.toHaveProperty("report_older");
   });
+
+  it("goes by the newest report by its version, whatever order the reports are read in", () => {
+    const change = [update(1, "p-fares", copy("A line."), "2026-12-01T09:00:00.000Z")];
+    const v1 = report(1, "2026-12-01T08:00:00.000Z", "2026-12-01T08:05:00.000Z");
+    const v2 = report(2, "2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z");
+    expect(read(change, [v2, v1])).not.toHaveProperty("report_older");
+    expect(read(change, [v1, v2])).not.toHaveProperty("report_older");
+    // With only the first report, the same change came after it.
+    expect(read(change, [v1]).report_older).toBe(true);
+  });
+
+  it("goes by the newest report the page shows: one that does not parse is not shown, so the one before it is the page's report", () => {
+    const change = [update(1, "p-fares", copy("A line."), "2026-12-01T09:00:00.000Z")];
+    const unreadable = { ...report(2, "2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z"), content: "not a report" as never };
+    const page = read(change, [report(1, "2026-12-01T08:00:00.000Z", "2026-12-01T08:05:00.000Z"), unreadable]);
+    expect(page.reports!.map((one) => one.report_version)).toEqual([1]);
+    expect(page.report_older).toBe(true);
+  });
+
+  it("is not said, and the read does not fail, when the newest report's asked time does not read as a time", () => {
+    const page = read([update(1, "p-fares", copy("A line."), after)], [report(1, "not a time", "2026-12-01T10:05:00.000Z")]);
+    expect(page.reports!.map((one) => one.report_version)).toEqual([1]);
+    expect(page).not.toHaveProperty("report_older");
+  });
 });
 
 describe("the runner's copy and a later dig", () => {
@@ -92,7 +136,8 @@ describe("the runner's copy and a later dig", () => {
     const material = publicMaterialOf(page, { now: new Date("2026-12-02T00:00:00.000Z") });
     const added = material.paths.find((path) => path.ref === ADDED)!;
     expect(material.paths.map((path) => path.ref)).toEqual([...SNAPSHOT.story_short!.paths.map((path) => path.position_ref), ADDED]);
-    expect(added).toMatchObject({ story_line: "A new path.", line: "The new path, dug again.", summary: "The new path, dug again. In short.", fate: "PARTLY_HELD", points: [], extracts: [] });
+    // It starts as its card, what would change the answer.
+    expect(added).toMatchObject({ story_line: SNAPSHOT.story_short!.change.text, story_fate: "SET_ASIDE", line: "The new path, dug again.", summary: "The new path, dug again. In short.", fate: "PARTLY_HELD", points: [], extracts: [] });
     expect(material.digs.map((dig) => [dig.position_ref, dig.level])).toEqual([[ADDED, 1], [ADDED, 1]]);
     expect(material.digs[0]!.paths.map((path) => path.ref)).toEqual([DIG_PATH]);
   });
@@ -115,5 +160,30 @@ describe("the runner's copy and a later dig", () => {
     expect(onPath).toMatchObject({ kind: "ADMIT", positionRef: ADDED });
     const onCard = await admitPublicDig({ parent: { public_ref: page.public_ref, places: ["w"], mode: "quick", picks: pick("w") }, free: true }, ports);
     expect(onCard).toEqual({ kind: "NEEDS_A_PATH" });
+  });
+});
+
+describe("the report's material on an added path", () => {
+  const CARD = SNAPSHOT.story_short!.change.text;
+  const page = read([update(1, ADDED, copy("A new path.")), update(2, "added:o:0", copy("An objection's path.")), update(3, ADDED, copy("The new path, dug again."))]);
+  const material = publicMaterialOf(page, { now: new Date("2026-12-02T00:00:00.000Z") });
+
+  it("starts a path added from what would change the answer at that card's text, set aside; an objection's path, whose text the copy lacks, at its first text", () => {
+    expect(material.paths.find((path) => path.ref === ADDED)).toMatchObject({ story_line: CARD, story_fate: "SET_ASIDE", line: "The new path, dug again." });
+    expect(material.paths.find((path) => path.ref === "added:o:0")).toMatchObject({ story_line: "An objection's path.", line: "An objection's path." });
+  });
+
+  it("never says the dig that added a path left it as it was: before it, the card's text, or no text where the card's text is not known", () => {
+    const input = publicReportDossierOf(material);
+    const rewriteOf = (at: number) => input.digs[at]!.rewrite!;
+    expect(input.digs.map((dig) => dig.positionRef)).toEqual([ADDED, "added:o:0", ADDED]);
+    expect(rewriteOf(0).before).toEqual({ line: CARD, summary: null, fate: "SET_ASIDE" });
+    expect(rewriteOf(0).after!.line).toBe("A new path.");
+    expect(rewriteOf(1).before).toEqual({ line: "", summary: null, fate: "SET_ASIDE" });
+    expect(rewriteOf(1).after!.line).toBe("An objection's path.");
+    // A later dig on the path reads it from the path's start, as on any path.
+    expect(rewriteOf(2).before.line).toBe(CARD);
+    // The report's writer takes it.
+    expect(buildInvestigationDossier(input).kind).toBe("BUILT");
   });
 });
