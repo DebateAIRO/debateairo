@@ -399,6 +399,10 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
 /* the round mark that says "this opens": it fills and its arrow steps forward */
 .cardGo{flex:none;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line-strong);border-radius:50%;color:var(--ink);transition:background-color .25s var(--ease),border-color .25s var(--ease),color .25s var(--ease)}
 .cardGo svg{width:16px;height:16px;transition:transform .45s var(--spring)}
+/* the arrow and the "Open" words are pictures inside the card's hit area: a press on them goes to what is under them (the card's
+   button, or its stretched link). Their hover movement (a transform) would otherwise lift them above the stretched link, so a click
+   that began on the link ended on the arrow, and did nothing. */
+.cardGo,.cardMore{pointer-events:none}
 :is(.card,.rowLink):is(:hover,:focus-visible,:focus-within,.is-hot) .cardGo{background:var(--ink);border-color:var(--ink);color:var(--surface)}
 :is(.card,.rowLink):is(:hover,:focus-visible,:focus-within,.is-hot) .cardGo svg{transform:translateX(2px)}
 /* a few words a card says only under the pointer or with focus, such as what a press does. Their room is always
