@@ -23,7 +23,7 @@ import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
-import { publicDigRefusalWords } from "./publicPage";
+import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
 
 /*
@@ -458,6 +458,10 @@ export function useV4Ask(input: Readonly<{
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)
         : null;
       if (publicRefusal !== null) return refused(publicRefusal);
+      // A dig from the person's own map of a public debate: the server's plain reason, not "the outcome is unknown".
+      const ownMapRefusal = parent !== null && !("public_ref" in parent) ? ownMapPublicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale)
+        : null;
+      if (ownMapRefusal !== null) return refused(ownMapRefusal);
       // Task 68 (ask-f2): the server held a Free question sent without the notice. The notice shows from now on, nothing is
       // resent, and the next press carries it; no extra line, the notice itself stands above Start. Never about a dig.
       if (!dig && isFreeNoticeRequired(exc)) {

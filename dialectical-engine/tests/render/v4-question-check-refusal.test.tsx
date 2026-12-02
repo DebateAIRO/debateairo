@@ -243,6 +243,12 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up", ()
     expect(dialog.getAttribute("aria-labelledby")).toBe("question-refusal-about question-refusal-title");
   });
 
+  it("a public debate refuses a dig from a card under the main question: the plain reason, not the coordinator sentence", async () => {
+    const outcome = await dig(new ContractHttpError("MALFORMED_REQUEST", 400, "PUBLIC_DIG_NEEDS_A_PATH", "PUBLIC_DIG_NEEDS_A_PATH"));
+    expect(outcome).toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicQuestionNotYet"] });
+    expect(JSON.stringify(outcome)).not.toMatch(/coordinator/u);
+  });
+
   it("offers the help screen for a dig's own view at the click, before anything is sent", async () => {
     let offer: ReturnType<typeof useV4Ask>["offerCrisisHelp"] | null = null;
     function MapPage(): ReactNode {

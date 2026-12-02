@@ -649,6 +649,7 @@
   "v4.nest.tooDeep": "Această aprofundare ar trece de 10 niveluri, așa că nu a pornit. Nu s-a consumat nimic din cota dumneavoastră.",
   "v4.nest.picksOnePath": "Selecția dumneavoastră cuprinde elemente de pe căi diferite, așa că această aprofundare nu a pornit. O aprofundare combină doar elemente selectate de pe o singură cale. Nu s-a consumat nimic din cota dumneavoastră.",
   "v4.nest.freePicksMax": "Cu planul Gratuit, o aprofundare combină cel mult {count} elemente selectate, așa că această aprofundare nu a pornit. Nu s-a consumat nimic din cota dumneavoastră.",
+  "v4.nest.publicQuestionNotYet": "Pe o dezbatere publică, deocamdată se poate aprofunda doar una dintre căile ei, așa că această aprofundare nu a pornit. Nu s-a consumat nimic din cota dumneavoastră.",
   "v4.digPage.lookedInto": "Această aprofundare a cercetat: {picks}",
   "v4.digPage.rewrote": "A rescris această cale: {line}",
   "v4.digPage.backToPath": "Înapoi la acea cale",
