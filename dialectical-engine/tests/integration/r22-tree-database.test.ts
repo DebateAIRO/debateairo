@@ -100,6 +100,10 @@ async function settledDig(parent: string, position: string, level: number): Prom
 }
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
+/** The path writer, either version: a dig's own rewrite asks v4, a climb's rewrite of a path above v3. */
+const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.writer\.v[34]$/u.test(contractOf(packet));
+/** The main answer's writer: the update's own (answer-update v1), or the report's. */
+const isAnswerWriter = (packet: PromptPacket): boolean => /^(?:report\.|answer-update\.)/u.test(contractOf(packet));
 let texts = 0;
 /** A rewrite in new words each time: every level it reaches really changes. */
 const freshRewrite = (packet: PromptPacket) => fittingRewrite(packet, { line: `Partly: draft ${String(++texts)} of what the pier does for the town.` });
@@ -133,6 +137,9 @@ function vendors(behaviour: Behaviour = {}) {
       const content = contractOf(packet).startsWith("web.suggest") ? JSON.stringify({ suggestions: [] })
         : contractOf(packet).includes("check") || isChecker(packet) ? SATISFIED
         : contractOf(packet).startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
+        // The update's own writer says what moved beside the answer.
+        : contractOf(packet).startsWith("answer-update.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }],
+          moved: "The answer now weighs what the dig found.", settled: "", still_open: null })
           : behaviour.writeSame?.(packet) === true ? sameRewrite(packet) : freshRewrite(packet);
       return new Response(JSON.stringify({ id: `${name}-${String(sent[name].length)}`, model,
         choices: [{ message: { content }, finish_reason: "stop" }],
@@ -288,7 +295,7 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     // point here, so it has nothing a suggestion could start from.
     expect(await suggestSitesOf(three!)).toEqual(["1", "2", "97", "98"].map((path) => `PATH_REWRITE:SUGGEST:${path}`));
     // The level above is written on the same prompts, its follow-up's changed path at its new text.
-    const climbs = team.sent.haiku.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3");
+    const climbs = team.sent.haiku.filter((packet) => isRewriteWriter(packet));
     expect(climbs).toHaveLength(3);
     const below = JSON.parse(fieldsOf(climbs[1]!).get("dig_paths")!) as Array<{ statement: string }>;
     const newText = JSON.parse(fieldsOf(climbs[2]!).get("dig_paths")!) as Array<{ statement: string }>;
@@ -300,12 +307,13 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     expect(versions.map((row) => [row.answer_seq, row.trigger_kind, row.trigger_run_id, row.paid_by_owner_ref, row.outcome])).toEqual([
       [1, "PATH_REWRITE", one, owner.ownerRef, "READY"], [2, "PATH_UPDATE", two, owner.ownerRef, "READY"], [3, "PATH_UPDATE", three, owner.ownerRef, "READY"]]);
     // The report's own prompts: the first update reads no earlier answer, a later one reads the version before.
-    const answers = team.sent.haiku.filter((packet) => contractOf(packet).startsWith("report."));
+    const answers = team.sent.haiku.filter((packet) => isAnswerWriter(packet));
     // Its material is the tree as it stands: the first debate's path at the climb's own text, which no dig's card holds.
     const climbedLine = (JSON.parse(fieldsOf(team.sent.glm.filter(isChecker).at(-1)!).get("rewrite")!) as { line: string }).line;
     expect((JSON.parse(fieldsOf(answers[0]!).get("first_debate")!) as { paths: Array<{ line: string; story_line?: string }> }).paths[0]).toMatchObject({ line: climbedLine, story_line: PATH_LINE });
-    expect((JSON.parse(fieldsOf(teams[0]!.sent.haiku.find((packet) => contractOf(packet).startsWith("report."))!).get("first_debate")!) as { paths: Array<{ line: string }> }).paths[0]!.line).toMatch(/^Partly: draft/u);
-    expect(answers.map(contractOf)).toEqual(["report.answer.later.follow-ups.v6"]);
+    expect((JSON.parse(fieldsOf(teams[0]!.sent.haiku.find((packet) => isAnswerWriter(packet))!).get("first_debate")!) as { paths: Array<{ line: string }> }).paths[0]!.line).toMatch(/^Partly: draft/u);
+    // The update's own writer over the v6 later follow-ups writer: it also says what moved.
+    expect(answers.map(contractOf)).toEqual(["answer-update.later.follow-ups.v1"]);
     expect(team.sent.glm.at(-1)!.messages[0]!.content).toContain("report.answer-check.v5");
     expect(JSON.parse(fieldsOf(answers[0]!).get("earlier_report") ?? "null")).not.toBeNull();
   }, 180_000);
@@ -364,7 +372,7 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
   it("a level every writer failed is kept for a later try, then, past its give-up, ends in a FAILED row, keeps the path's text, and the climb stops", async () => {
     const { root, position } = await firstDebate();
     const { digs: [one] } = await chain(root, position, 1);
-    const team = vendors({ failWriterWhen: (packet) => contractOf(packet) === "path-rewrite.writer.v3"
+    const team = vendors({ failWriterWhen: (packet) => isRewriteWriter(packet)
       && (JSON.parse(fieldsOf(packet).get("path")!) as { line: string }).line.startsWith("Partly") });
     const settled = await settledDig(one!, nodesOf(one!).no, 2);
     const composition = composed(team.members);
@@ -385,7 +393,7 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     const { digs: [one] } = await chain(root, position, 1);
     const settled = await settledDig(one!, nodesOf(one!).no, 2);
     const first = vendors();
-    const writers = () => first.sent.haiku.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3").length;
+    const writers = () => first.sent.haiku.filter((packet) => isRewriteWriter(packet)).length;
     let climbWriterAnswered = false;
     // The first runner dies once the climb's writer has answered: nothing it does after that returns.
     void runDigPathRewrite(composed(first.members).settings, { ...snapshotOf(settled.dig, settled.workItemId, first.members),
@@ -407,7 +415,7 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     expect(pass.advanced).toBeGreaterThanOrEqual(1);
     expect(await updatesOf(settled.dig)).toMatchObject([{ climb_step: 1, outcome: "READY", changed: true }]);
     // The writer's answer came from the record: this runner bought only the checker, then the answer update.
-    expect(again.sent.haiku.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3")).toHaveLength(0);
+    expect(again.sent.haiku.filter((packet) => isRewriteWriter(packet))).toHaveLength(0);
     expect(again.sent.glm.filter(isChecker)).toHaveLength(1);
     expect((await callSitesOf(settled.dig)).filter((key) => key === "PATH_CLIMB:WRITER:1")).toHaveLength(1);
     expect((await versionsOf(root)).map((row) => row.trigger_run_id)).toEqual([one, settled.dig]);
@@ -467,7 +475,7 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     let held = false;
     void runDigPathRewrite(composed(first.members).settings, { ...snapshotOf(climbing.dig, climbing.workItemId, first.members),
       stepLease: <T>(use: () => Promise<T>) => (held ? new Promise<T>(() => undefined) : use().then((value) => {
-        if (first.sent.haiku.filter((packet) => contractOf(packet) === "path-rewrite.writer.v3").length >= 2) held = true;
+        if (first.sent.haiku.filter((packet) => isRewriteWriter(packet)).length >= 2) held = true;
         return value;
       })) });
     for (let at = 0; at < 2_000 && !held; at += 1) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -492,7 +500,7 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     expect(await rowOf(behind.dig)).toMatchObject([{ outcome: "READY" }]);
     const line = (await new PostgresTreeUpdateRunnerRepository(runner).readLine(root))!.filter((entry) => entry.position_ref === position);
     expect(line.map((entry) => [entry.source, entry.run_id])).toEqual([["PATH_REWRITE", one], ["PATH_UPDATE", climbing.dig], ["PATH_REWRITE", behind.dig]]);
-    const writer = again.sent.haiku.find((packet) => contractOf(packet) === "path-rewrite.writer.v3"
+    const writer = again.sent.haiku.find((packet) => isRewriteWriter(packet)
       && fieldsOf(packet).get("picks") !== undefined && (JSON.parse(fieldsOf(packet).get("dig_paths")!) as Array<{ statement: string }>)[0]!.statement.startsWith("No:"));
     expect(writer).toBeDefined();
     // A story's line has no summary: only the rows written since carry one, so this text is the climb's.
@@ -570,7 +578,7 @@ describe("decision 5: the purpose lines reach every rewrite and answer update", 
         expect([fields.get("place"), fields.get("time"), fields.get("purpose")]).toEqual(["Harbour Town", "Before next spring", "A council vote"]);
       }
     }
-    expect(teams[1]!.sent.haiku.map(contractOf).filter((contract) => !contract.startsWith("web.suggest"))).toEqual(["path-rewrite.writer.v3", "path-rewrite.writer.v3", "report.answer.later.follow-ups.v6"]);
+    expect(teams[1]!.sent.haiku.map(contractOf).filter((contract) => !contract.startsWith("web.suggest"))).toEqual(["path-rewrite.writer.v4", "path-rewrite.writer.v3", "answer-update.later.follow-ups.v1"]);
 
     const old = await firstDebate();
     const { teams: [oldTeam] } = await chain(old.root, old.position, 1);
