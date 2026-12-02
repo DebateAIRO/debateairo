@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ClarifyQuestion, DigBriefRequest, DigBriefResponse, PurposeAnswer } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { useDigBrief } from "@/lib/v4/digBrief";
+import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { candidateStartPaths, useDigBrief } from "@/lib/v4/digBrief";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
 /** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
@@ -52,8 +52,22 @@ function BriefQuestion({ question, given, onGiven, catalog }: Readonly<{ questio
  * facts, only when the point needs facts and this person's plan has no web search; how wide the dig is; and Start. Nothing of the dig is
  * spent before Start. Without a brief (refused, failed, too slow) the point's own words are the question, which the person may change,
  * with one sentence that the brief could not be prepared: a dig is never blocked by its brief.
- * "How wide" offers one path, the candidate answers argued against each other, with the dig's usual share of the quota (`shareLine`).
+ * "How wide" offers one path, the candidate answers argued against each other, with the dig's usual share of the quota (`shareLine`),
+ * preselected; and, where the server signed the candidates and the host prices a dig by its number of paths (`wide`), one path for each
+ * candidate with its own usual share, shown but off when the plan does not allow that many paths or the quota left does not hold it.
  */
+export type DigBriefWide = Readonly<{
+  /** The usual share line of a dig of `paths` paths (the room read's share for that count); null: none known. */
+  shareLine: (paths: number) => string | null;
+  /** The most paths this person's plan lets one dig look into; null: not known. */
+  widest: number | null;
+  /** A dig of `paths` paths needs more than is left of the quota now (the room read's share for that count is all of it). */
+  over: (paths: number) => boolean;
+  /** The plan is Free (its own sentence for its widest). */
+  free: boolean;
+  /** The page's language, for the plural forms. */
+  locale: string;
+}>;
 export function V4DigBrief(props: Readonly<{
   request: DigBriefRequest;
   /** The point's own words: the question when no brief could be made. */
@@ -62,6 +76,8 @@ export function V4DigBrief(props: Readonly<{
   searchesWeb: boolean;
   /** The dig's usual share of the quota, as the dig button says it; null: none known. */
   shareLine: string | null;
+  /** How wide's second option, one path per candidate; absent: one path only, as before. */
+  wide?: DigBriefWide;
   /**
    * Start. `choice` is absent when no brief could be made and the person left the point's own words as they were: the dig then goes
    * exactly as a dig without a brief goes (its question written from the point, lib/v4/askText.ts digQuestion).
@@ -88,6 +104,17 @@ export function V4DigBrief(props: Readonly<{
   const [question, setQuestion] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
+  const [perCandidate, setPerCandidate] = useState(false);
+  const candidatePaths = state.kind === "READY" && props.wide !== undefined ? state.candidatePaths : null;
+  const count = candidatePaths?.length ?? 0;
+  // Why the wider dig cannot start now, in the existing words where there are some: the plan's widest, or the quota left.
+  const wideRefusal = candidatePaths === null || props.wide === undefined ? null
+    : props.wide.widest !== null && props.wide.widest < count
+      ? (props.wide.free ? tPlural(catalog, "v4.start.freeLine", props.wide.widest, props.wide.locale) : t(catalog, "v4.digBrief.perCandidateTooWide", { count: props.wide.widest }))
+      : props.wide.over(count) ? t(catalog, "v4.digBrief.perCandidateOver") : null;
+  const wide = perCandidate && candidatePaths !== null && wideRefusal === null;
+  // Beside Start, the share of the dig Start sends: one path's, or one path for each candidate's.
+  const startShare = wide ? props.wide?.shareLine(count) ?? null : props.shareLine;
   const box = useRef<HTMLTextAreaElement | null>(null);
   const status = useRef<HTMLParagraphElement | null>(null);
   useEffect(() => {
@@ -115,7 +142,9 @@ export function V4DigBrief(props: Readonly<{
     });
     const typed = [...answers.values()].filter((one) => one.other && one.answer.trim().length > 0).map((one) => one.answer.trim());
     props.onStart({ question: written.trim(), answers: given, ...(brief === null ? {} : { note: brief.note_for_debaters }),
-      ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed] });
+      ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed],
+      // One path for each candidate: the candidates go as the server signed them, whatever the person made of the question.
+      ...(wide ? { paths: candidateStartPaths(candidatePaths!) } : {}) });
   };
   const editor = (
     <div className="field">
@@ -178,7 +207,25 @@ export function V4DigBrief(props: Readonly<{
           ) : null}
           <section className="stack g4" aria-labelledby={`${ids}-wide`}>
             <p className="sm b" id={`${ids}-wide`}>{t(catalog, "v4.digBrief.wideHeading")}</p>
-            <p className="sm" data-dig-brief-wide="">{t(catalog, "v4.digBrief.onePath")}</p>
+            {candidatePaths === null || props.wide === undefined ? (
+              <p className="sm" data-dig-brief-wide="">{t(catalog, "v4.digBrief.onePath")}</p>
+            ) : (
+              <fieldset className="stack g4" data-dig-brief-wide="" aria-labelledby={`${ids}-wide`}>
+                <label className="row g8 sm">
+                  <input type="radio" name={`${ids}-wide-choice`} checked={!wide} onChange={() => setPerCandidate(false)} data-dig-brief-wide-one="" />
+                  <span>{t(catalog, "v4.digBrief.onePath")}{props.shareLine === null ? null : <span className="t2"> {props.shareLine}</span>}</span>
+                </label>
+                <label className="row g8 sm">
+                  <input type="radio" name={`${ids}-wide-choice`} checked={wide} disabled={wideRefusal !== null}
+                    aria-describedby={wideRefusal === null ? undefined : `${ids}-wide-why`} onChange={() => setPerCandidate(true)} data-dig-brief-wide-each="" />
+                  <span>
+                    {tPlural(catalog, "v4.digBrief.perCandidate", count, props.wide.locale)}
+                    {wideRefusal !== null ? null : ((line) => line === null ? null : <span className="t2"> {line}</span>)(props.wide.shareLine(count))}
+                  </span>
+                </label>
+                {wideRefusal === null ? null : <p id={`${ids}-wide-why`} className="sm t2" data-dig-brief-wide-why="">{wideRefusal}</p>}
+              </fieldset>
+            )}
             <ul className="sm t2" aria-label={t(catalog, "v4.digBrief.candidates")} data-dig-brief-candidates="">
               {brief.candidates.map((candidate) => <li key={candidate} dir="auto">{candidate}</li>)}
             </ul>
@@ -194,7 +241,7 @@ export function V4DigBrief(props: Readonly<{
             <I.search />{t(catalog, "v4.digBrief.start")}
           </button>
         )}
-        {props.shareLine === null ? null : <span className="sm t2 m4DigPeriod">{props.shareLine}</span>}
+        {startShare === null ? null : <span className="sm t2 m4DigPeriod">{startShare}</span>}
         <button type="button" className="btn quiet sm" onClick={props.onCancel} data-dig-brief-cancel="">{t(catalog, "v4.digBrief.cancel")}</button>
       </div>
     </div>

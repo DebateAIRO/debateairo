@@ -55,7 +55,7 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
-import { DIG_BRIEF_SCENES, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
+import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
   sessionOf, setEmailCodes, setNewPasskeyScene
@@ -1266,7 +1266,10 @@ function startupCheck(): number {
   check("GET /v1/public/ai-providers", C.PublicAiProvidersResponseSchema, { companies: ["anthropic", "openai", "xai"] });
   // The dig brief (dig-brief.ts): each kind of point's made-up brief, and the scene with no question to the person.
   for (const place of ["w", "o:0", "p:n-mix", "path:n-mix"]) {
-    for (const scene of ["AI", "PLAIN"] as const) check(`POST /v1/asks/dig-brief ${place} ${scene}`, C.DigBriefResponseSchema, { source: "AI", brief: mockDigBrief(place, scene) });
+    for (const scene of ["AI", "PLAIN"] as const) {
+      const brief = mockDigBrief(place, scene);
+      check(`POST /v1/asks/dig-brief ${place} ${scene}`, C.DigBriefResponseSchema, { source: "AI", brief, candidate_paths: mockCandidatePaths(place, brief) });
+    }
   }
   // Upvotes (public-votes.ts): the list as the mock serves it at its start, and the vote routes' answers, built aside.
   const votes = publicVoteSamples([...publicDebates.values()]);

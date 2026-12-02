@@ -1011,6 +1011,7 @@ await step("the report's share of today is held back from the website; a Free qu
 await step("the dig brief", async () => {
   const own: Loose = await client.digBrief({ parent_run_id: RUNS.settled, place: "w" });
   must(own.source === "AI" && own.brief.candidates.length >= 2 && own.brief.questions.length === 1, "a brief with candidates and one question");
+  must(Array.isArray(own.candidate_paths) && own.candidate_paths.length === own.brief.candidates.length, "each candidate signed as a path of its own");
   const publicRef = (await client.readPublicDebates(5, 0)).items[0]?.public_ref as string | undefined;
   if (publicRef !== undefined) must((await client.digBrief({ public_ref: publicRef, place: "o:0" })).source === "AI", "a public card's brief");
   await mock("/__mock/set?brief=NONE");
