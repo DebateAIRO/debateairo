@@ -1107,6 +1107,7 @@ apps/ui/lib/v4/clarifyWait.ts
 apps/ui/lib/v4/clock.ts
 apps/ui/lib/v4/debateLevel.ts
 apps/ui/lib/v4/digBrief.ts
+apps/ui/lib/v4/digBriefPlace.ts
 apps/ui/lib/v4/digDock.ts
 apps/ui/lib/v4/digIndex.ts
 apps/ui/lib/v4/digPathPlan.ts
