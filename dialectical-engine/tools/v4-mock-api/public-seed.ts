@@ -296,8 +296,16 @@ export const PUBLIC_STATES = ["PRIVATE", "WILL_BE_PUBLIC", "BEING_CHECKED", "PUB
 export type PublicState = (typeof PUBLIC_STATES)[number];
 
 /** The visibility read for a debate of the asker's, in the click-test's public state; `draft` adds the stage field. */
-export function visibilityOf(state: PublicState, draft: boolean): Record<string, unknown> {
-  const body = state === "PUBLISHED" ? { state: "PUBLISHED", public_ref: PUBLIC_REF } : { state: "PRIVATE", public_ref: null };
+/**
+ * Which seeded page a PUBLISHED question names, for the click-test: `/__mock/set?publicpage=…` (FIRST, the default, is the first public
+ * debate; HOMEWORK the page with a path a dig added from a card, so the owner's own map shows that path with its result word).
+ */
+export const PUBLIC_PAGES = ["FIRST", "HOMEWORK"] as const;
+export type PublicPage = (typeof PUBLIC_PAGES)[number];
+export const PUBLIC_PAGE_REFS: Readonly<Record<PublicPage, string>> = Object.freeze({ FIRST: PUBLIC_REF, HOMEWORK: PUBLIC_REF_HOMEWORK });
+
+export function visibilityOf(state: PublicState, draft: boolean, page: PublicPage = "FIRST"): Record<string, unknown> {
+  const body = state === "PUBLISHED" ? { state: "PUBLISHED", public_ref: PUBLIC_PAGE_REFS[page] } : { state: "PRIVATE", public_ref: null };
   return draft && state !== "PRIVATE" && state !== "PUBLISHED" ? { ...body, public_stage: state } : body;
 }
 
