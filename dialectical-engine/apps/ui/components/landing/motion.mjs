@@ -149,7 +149,8 @@ export function startPlanSizes(root) {
   k.add(stopPlaying);
   // The ripple keeps one size (twice the tile's diagonal, enough from any point) and is scaled to what a press needs, so
   // a second press neither lays the tile out nor draws the ripple again.
-  // (the ripple's own handle, not getAnimations(), which would make the browser work out the page's styles on the spot)
+  // (the ripple's own handle: asking the element for its running animations would make the browser work out the page's
+  // styles on the spot, in the middle of the pick)
   let ripSize = 0, ripAnim = null;
   const ripple = (at) => {
     if (!rip || !at) return;
