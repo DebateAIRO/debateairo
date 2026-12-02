@@ -1,9 +1,9 @@
 import {
-  PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf, StoryBodySchema, StoryFateSchema, trustOfPoint,
+  DigResultFields, PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf, StoryBodySchema, StoryFateSchema, trustOfPoint,
   type PathId, type PathOutcome, type StoryFate, type TrustWord
 } from "@debateai/contract";
 import {
-  INVESTIGATION_REPORT_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
+  INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
   PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository,
   PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS,
   WEB_SHOWN_QUOTE_CARRIER, decryptContentForRun, decryptLeasedContentForRun, encryptAttestedContentForRun,
@@ -18,7 +18,7 @@ import {
   storedReportAnswerOf, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
   type InvestigationReportContent, type InvestigationReportPayer, type InvestigationReportSettled
 } from "./investigation-close.js";
-import type { DossierAddedPage, DossierDig, DossierPath, DossierRewrite, DossierSource, DossierText, DossierView } from "./investigation-dossier.js";
+import type { DossierAddedPage, DossierDig, DossierDigResult, DossierPath, DossierRewrite, DossierSource, DossierText, DossierView } from "./investigation-dossier.js";
 import { pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
@@ -280,7 +280,26 @@ async function purposeLinesOf(pool: Pool, runId: string, questionLine: string)
 }
 
 type StoredRewrite = Readonly<{ text: DossierText; whatChanged: readonly string[]; viewReason: string | null;
-  digPaths: readonly Readonly<{ positionRef: string; line: string; fate: StoryFate }>[] }>;
+  digPaths: readonly Readonly<{ positionRef: string; line: string; fate: StoryFate }>[];
+  /** What the dig gave back, when the sealed text carries it (a v4 rewrite). */
+  result: DossierDigResult | null }>;
+
+/**
+ * What a sealed rewrite, or a main-answer version's `dig_result`, says the dig gave back, as the report's dossier reads it: null when it
+ * carries no result word that reads as the contract's (a text sealed before them); a stray settled or still-open text is left out alone.
+ */
+export function dossierDigResultOf(value: unknown): DossierDigResult | null {
+  if (!isRecord(value)) return null;
+  const result = DigResultFields.result.safeParse(value.result);
+  if (!result.success || result.data === undefined) return null;
+  const settled = DigResultFields.settled.safeParse(value.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
+  return Object.freeze({ result: result.data, settled: settled.success ? settled.data ?? null : null,
+    stillOpen: stillOpen.success ? stillOpen.data ?? null : null });
+}
+
+/** A pick's place that names a card under the main question: what would change the answer, an objection, a left-out path. */
+const isCardPlace = (place: string): boolean => place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(place) || place.startsWith("more-");
 
 function storedRewriteOf(value: unknown): StoredRewrite | null {
   if (!isRecord(value) || !isRecord(value.text) || !Array.isArray(value.what_changed) || !Array.isArray(value.dig_paths)) return null;
@@ -295,7 +314,8 @@ function storedRewriteOf(value: unknown): StoredRewrite | null {
     text: Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data }),
     whatChanged: Object.freeze(value.what_changed.filter((sentence): sentence is string => typeof sentence === "string")),
     viewReason: typeof value.view_reason === "string" ? value.view_reason : null,
-    digPaths: Object.freeze(digPaths)
+    digPaths: Object.freeze(digPaths),
+    result: dossierDigResultOf(value)
   });
 }
 
@@ -350,6 +370,22 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }
       return pathRuns.get(runId.toLowerCase())!;
     };
+  };
+
+  /**
+   * What a dig under the main question that added a path gave back, from the main-answer version written for it (PATH_ADDED, its
+   * trigger the dig), opened under the root's key. Null when there is none finished, it carries none, or it cannot be read.
+   */
+  const addedPathResultOf = async (root: string, digRunId: string): Promise<DossierDigResult | null> => {
+    try {
+      const version = ((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root)) ?? []).filter((row) => row.trigger_kind === "PATH_ADDED"
+        && row.trigger_run_id.toLowerCase() === digRunId.toLowerCase() && (row.outcome === "READY" || row.outcome === "READY_WITH_RESERVATION") && row.content !== null).at(-1);
+      if (version === undefined) return null;
+      const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, version.update_id, version.content, null));
+      return isRecord(opened) ? dossierDigResultOf(opened.dig_result) : null;
+    } catch {
+      return null;
+    }
   };
 
   const readInput = async (root: string, earlierAnswer: Parameters<InvestigationInputReader>[1], forReport: boolean): Promise<InvestigationCloseInput | null> => {
@@ -455,11 +491,18 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         paths: aiText,
         sources: await sourcesOfPoints(pool, member.run_id, pointIds)
       });
+      // What the dig gave back: its own rewrite's; for a dig under the main question that added a path (no rewrite of its own), the
+      // main-answer version written for it. And the card under the main question it was dug from, when its first pick names one.
+      const fromRewrite = turn !== null && turn.state !== "FAILED" && turn.state !== "WRITING" ? (await openRewrite(turn).catch(() => null))?.result ?? null : null;
+      const result = fromRewrite ?? (own?.positionRef === null ? await addedPathResultOf(root, member.run_id) : null);
+      const cardPick = own?.positionRef === null ? own.picks.find((pick) => isCardPlace(pick.place)) : undefined;
       digs.push(Object.freeze({
         runId: member.run_id, parentRunId, positionRef: own?.positionRef ?? null, level: Math.max(1, level),
         finishedAt: new Date(Date.parse(turn?.taken_at ?? member.joined_at)).toISOString(),
         picks: Object.freeze((own?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
-        rewrite, ownMaterial
+        rewrite, ownMaterial,
+        ...(result === null ? {} : { result }),
+        ...(cardPick === undefined || parentRunId.toLowerCase() !== root.toLowerCase() ? {} : { card: Object.freeze({ place: cardPick.place, text: cardPick.text }) })
       }));
     }
     let cards: readonly DossierDig[] = digs;

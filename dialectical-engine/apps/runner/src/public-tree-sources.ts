@@ -193,18 +193,25 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   const digs: readonly DossierDig[] = Object.freeze(material.digs.map((dig) => {
     const card = addingDigs.has(dig.ref) ? addedCardPathOf(material, dig.position_ref) : undefined;
     const before = card === undefined ? publicPathOf(material, dig.position_ref) : null;
+    // The card the adding dig took (its place from the path's reference), and what the dig gave back when its copy carries it.
+    const place = addingDigs.has(dig.ref) ? publicAddedPathPlaceOf(dig.position_ref) : null;
     const digPaths: readonly PathRewriteDigPath[] = Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, statement: path.line,
       points: pointsOfPath(path), extracts: extractsOfPath(path) })));
     return Object.freeze({
       runId: dig.ref, parentRunId: dig.parent_ref ?? material.publication_ref, positionRef: dig.position_ref, level: dig.level, finishedAt: dig.contributed_at, picks: Object.freeze([]),
       rewrite: Object.freeze({ rewriteId: dig.ref, recordedAt: dig.contributed_at, state: "READY" as const,
+        // A path made from a card had no fate before: the dossier gives the card's words and marks the path new (the SET_ASIDE here is
+        // the type's placeholder, never written into the material).
         before: card !== undefined ? Object.freeze({ line: card?.line ?? "", summary: null, fate: "SET_ASIDE" as const })
           : Object.freeze({ line: before?.story_line ?? dig.line, summary: null, fate: before?.story_fate ?? dig.fate }),
+        ...(card !== undefined ? { beforeIsCard: true as const } : {}),
         after: Object.freeze({ line: dig.line, summary: dig.summary, fate: dig.fate }),
         whatChanged: Object.freeze([...dig.what_changed]), view: null,
         digPaths: Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, line: path.line, fate: path.fate }))) }),
       // A dig's sources stay with its own paths' points (their ids name the dig), so its codes never meet another dig's.
-      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) })
+      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) }),
+      ...(dig.result === undefined ? {} : { result: Object.freeze({ result: dig.result, settled: dig.settled ?? null, stillOpen: dig.still_open ?? null }) }),
+      ...(place === null || card === undefined || card === null ? {} : { card: Object.freeze({ place, text: card.line }) })
     });
   }));
   return Object.freeze({

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type PathId, type StoryFate, type TrustWord } from "@debateai/contract";
+import {
+  INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigStillOpen, type PathId, type StoryFate, type TrustWord
+} from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
@@ -116,6 +118,8 @@ export type DossierRewrite = Readonly<{
   state: "READY" | "READY_WITH_RESERVATION" | "FAILED";
   /** The text the rewrite was written on. */
   before: DossierText;
+  /** The path was made by this dig from a card under the main question: `before` is the card, with no fate (nobody weighed it). */
+  beforeIsCard?: true;
   /** Null on a FAILED rewrite (the path keeps its text). */
   after: DossierText | null;
   whatChanged: readonly string[];
@@ -135,7 +139,22 @@ export type DossierDig = Readonly<{
   rewrite: DossierRewrite | null;
   /** Its own paths and every point on them (decision 4); its answer text too when its rewrite FAILED; null when unread. */
   ownMaterial: Readonly<{ answer: readonly string[]; paths: readonly PathRewriteDigPath[]; sources: readonly DossierSource[] }> | null;
+  /**
+   * What it gave back, when stored with it (its own rewrite's, or for a dig under the main question that added a path, the main-answer
+   * version written for it): the word code decided, what it settled, the narrower point it left open. Absent: a dig stored before them.
+   */
+  result?: DossierDigResult;
+  /** The card under the main question it was dug from (what would change the answer "w", an objection "o:<n>", a left-out path), its words. */
+  card?: Readonly<{ place: string; text: string }>;
 }>;
+
+export type DossierDigResult = Readonly<{ result: DigResult; settled: string | null; stillOpen: DigStillOpen | null }>;
+
+/** The kinds of card under the main question, in the plain words the writers read. */
+export function dossierCardKindOf(place: string): string {
+  return place === "w" ? "what would change the answer" : place.startsWith("o:") ? "an objection still standing against the answer"
+    : "a path left out before the debate started";
+}
 
 export type DossierPath = Readonly<{
   /** The map's id of the path (the story path's position_ref, `<ref>#2` for a position argued twice). */
@@ -339,6 +358,18 @@ function sourcesOf(sources: readonly DossierSource[], kept: readonly PathRewrite
 }
 
 const textJson = (text: DossierText) => ({ line: text.line, ...(text.summary === null ? {} : { summary: text.summary }), fate: text.fate });
+/** The text a rewrite was written on: a card a dig made a path from is new, its words with no fate (nobody weighed it as a path). */
+const beforeJson = (rewrite: DossierRewrite) => (rewrite.beforeIsCard === true ? { new: true, line: rewrite.before.line } : textJson(rewrite.before));
+/** What a card says the dig gave back and which card it took, when stored: none on a dig from before them (its bytes as before). */
+function resultJson(dig: DossierDig, form: "WHOLE" | "SHORT" | "ONE_LINE") {
+  const result = dig.result;
+  return {
+    ...(dig.card === undefined || form === "ONE_LINE" ? {} : { dug_card: { kind: dossierCardKindOf(dig.card.place), text: dig.card.text } }),
+    ...(result === undefined ? {} : { result: result.result,
+      ...(form === "ONE_LINE" || result.settled === null ? {} : { settled: result.settled }),
+      ...(form === "ONE_LINE" || result.stillOpen === null ? {} : { still_open: { text: result.stillOpen.text, would_settle: result.stillOpen.would_settle } }) })
+  };
+}
 
 /** How each card is written on a step: whole, short, one line, or left out. */
 type CardForm = "WHOLE" | "SHORT" | "ONE_LINE" | "LEFT_OUT";
@@ -384,14 +415,15 @@ function cardJson(dig: DossierDig, form: CardForm, step: Step, input: DossierInp
   // A path's line and fate alone: what a short or a one-line card keeps of it.
   const lines = paths.map((path, at) => ({ ref: pathRef(at), line: path.line, ...fate(path) }));
   if (form === "ONE_LINE") {
-    return { ...base, also_dug: { pick: dig.picks[0]?.text ?? "", changed: changedText(dig), ...(lines.length === 0 ? {} : { paths: lines }) } };
+    return { ...base, also_dug: { pick: dig.picks[0]?.text ?? "", changed: changedText(dig), ...(lines.length === 0 ? {} : { paths: lines }) },
+      ...resultJson(dig, form) };
   }
   const picks = dig.picks.map((pick) => ({ text: pick.text, marked: pick.by }));
   const own = dig.ownMaterial;
   const rewrite = dig.rewrite;
   if (rewrite === null || rewrite.state === "FAILED" || rewrite.after === null) {
     return {
-      ...base, picks, rewrite: { state: "FAILED" },
+      ...base, picks, rewrite: { state: "FAILED" }, ...resultJson(dig, form === "SHORT" ? "SHORT" : "WHOLE"),
       ...(own === null ? {} : form === "SHORT" ? { own_material: { paths: lines } } : { own_material: {
         answer: [...own.answer],
         paths: paths.map((path, at) => {
@@ -404,12 +436,12 @@ function cardJson(dig: DossierDig, form: CardForm, step: Step, input: DossierInp
   const view = rewrite.view === null ? {} : { view: { outcome: rewrite.view.outcome, scope: rewrite.view.scope, reason: rewrite.view.reason } };
   if (form === "SHORT") {
     return { ...base, picks, rewrite: { state: rewrite.state, after: { line: rewrite.after.line, fate: rewrite.after.fate },
-      what_changed: [...rewrite.whatChanged], ...view, ...(lines.length === 0 ? {} : { dig_paths: lines }) } };
+      what_changed: [...rewrite.whatChanged], ...view, ...(lines.length === 0 ? {} : { dig_paths: lines }) }, ...resultJson(dig, form) };
   }
   return {
-    ...base, picks,
+    ...base, picks, ...resultJson(dig, "WHOLE"),
     rewrite: {
-      state: rewrite.state, before: textJson(rewrite.before), after: textJson(rewrite.after), what_changed: [...rewrite.whatChanged],
+      state: rewrite.state, before: beforeJson(rewrite), after: textJson(rewrite.after), what_changed: [...rewrite.whatChanged],
       ...view,
       dig_paths: paths.map((path, at) => {
         const kept = keptPoints(path.points, step.digPointCap);
@@ -516,12 +548,16 @@ function fieldsAt(input: DossierInput, cards: readonly DossierDig[], refs: Refs,
     return [{ ref, site: source.site, ...(source.title === null ? {} : { title: source.title }), quote: source.quote,
       ...(source.line === null ? {} : { line: source.line }) }];
   });
+  // The card a follow-up debate took for what would change the answer (the first such dig the material holds).
+  const changeDugBy = cards.find((dig) => dig.card?.place === "w" && refs.cardRef.has(lower(dig.runId)));
   const first = {
     ...(input.first.answer === null ? {} : { answer: { short: input.first.answer.headline, summary: input.first.answer.summary,
       ...((input.first.answer.confidence ?? null) === null ? {} : { label: input.first.answer.confidence }),
-      would_change: input.first.answer.change } }),
+      would_change: input.first.answer.change,
+      ...(changeDugBy === undefined ? {} : { would_change_dug_by: refs.cardRef.get(lower(changeDugBy.runId))! }) } }),
     paths
   };
+  const openNow = openNowJson(input, cards, refs);
   const leftOut = pointsLeftOut + cardsLeftOut + linesLeftOut;
   return Object.freeze({
     refs: known, cardRefs: Object.freeze(cardRefs), leftOut,
@@ -533,6 +569,7 @@ function fieldsAt(input: DossierInput, cards: readonly DossierDig[], refs: Refs,
       ...(question.purpose === null ? [] : [field("purpose", question.purpose)]),
       field("first_debate", JSON.stringify(first)),
       field("follow_ups", JSON.stringify(followUps)),
+      ...(openNow === null ? [] : [field("open_now", JSON.stringify(openNow))]),
       ...(views.length === 0 ? [] : [field("views", JSON.stringify(views))]),
       ...(sources.length === 0 ? [] : [field("sources", JSON.stringify(sources))]),
       ...(deeperPaths.length === 0 ? [] : [field("deeper_paths", JSON.stringify(deeperPaths))]),
@@ -546,6 +583,33 @@ function fieldsAt(input: DossierInput, cards: readonly DossierDig[], refs: Refs,
         ...(linesLeftOut === 0 ? {} : { deeper_paths: linesLeftOut }) }))])
     ])
   });
+}
+
+/**
+ * What is open now, for the story's "what would change it": the narrower point each dig left open, the newest dig of each path first
+ * deciding (a later dig of the same path that left none closes it, and a dig dug from that point closes it too), each by the card that
+ * left it; then what would change the answer, when no follow-up debate took it. Null when no dig gave back a result and none took a
+ * card: the material is then the same bytes as before.
+ */
+function openNowJson(input: DossierInput, cards: readonly DossierDig[], refs: Refs): readonly unknown[] | null {
+  if (!cards.some((dig) => dig.result !== undefined || dig.card !== undefined)) return null;
+  const newest = new Map<string, DossierDig>();
+  for (const dig of [...cards].sort((a, b) => byTimeThenId({ at: a.finishedAt, id: lower(a.runId) }, { at: b.finishedAt, id: lower(b.runId) }))) {
+    if (dig.result === undefined) continue;
+    newest.set(`${lower(dig.parentRunId)}\u0000${dig.positionRef ?? dig.card?.place ?? lower(dig.runId)}`, dig);
+  }
+  const dugAgain = (dig: DossierDig, text: string): boolean => cards.some((other) => lower(other.parentRunId) === lower(dig.runId)
+    && other.picks.some((pick) => pick.text.trim() === text.trim()));
+  const open: unknown[] = [];
+  for (const dig of newest.values()) {
+    const point = dig.result?.stillOpen ?? null;
+    const ref = refs.cardRef.get(lower(dig.runId));
+    if (point === null || ref === undefined || dugAgain(dig, point.text)) continue;
+    open.push({ point: point.text, would_settle: point.would_settle, left_by: ref });
+  }
+  const change = input.first.answer?.change.trim() ?? "";
+  if (change !== "" && !cards.some((dig) => dig.card?.place === "w")) open.push({ point: change, card: dossierCardKindOf("w") });
+  return open;
 }
 
 /** The ladder's steps in order, each a pure description (built lazily: a large tree has many sub-steps). */
