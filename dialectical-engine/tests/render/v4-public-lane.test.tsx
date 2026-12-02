@@ -465,8 +465,8 @@ describe("not signed in", () => {
     await mount(debate());
     await openRows();
     const choices = [...host!.querySelectorAll("[data-public-sign-in]")];
-    // Three paths, the dig's own path, and the report.
-    expect(choices).toHaveLength(5);
+    // Three paths, the dig's own path, the two cards under the main question (an objection, what would change the answer), and the report.
+    expect(choices).toHaveLength(7);
     for (const choice of choices) {
       // The redesign (18-public-help.js outLine): the two ways as two links, "Create a free account" and "Log in" (no middle dot).
       expect([...choice.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["Create a free account", V4["v4.public.signedOut.logIn"]]);
@@ -490,10 +490,83 @@ describe("not signed in", () => {
     await mount(debate());
     await openRows();
     const held = [...host!.querySelectorAll("[data-public-held]")];
-    expect(held).toHaveLength(5);
+    expect(held).toHaveLength(7);
     for (const place of held) expect(place.getAttribute("aria-hidden")).toBe("true");
     expect(host!.querySelector("[data-public-sign-in]")).toBeNull();
     expect(buttons(V4["v4.public.dig.open"]!)).toEqual([]);
+  });
+});
+
+describe("a card under the main question (what would change the answer, an objection)", () => {
+  /** The cards under the answer: each open question the page lists under the question itself. */
+  const cardOf = (id: string): HTMLElement => host!.querySelector<HTMLElement>(`.pd-open [data-public-open="${id}"]`)!;
+  const withCardPath = (ref: string): PublicDebate => {
+    const page = debate();
+    return { ...page, contributions: [...page.contributions!, { position_ref: ref, contributor: "Gentle Finch", contributed_on: "2026-11-04", line: "Small towns: held up there too.",
+      summary: "A dig looked at the card.", fate: "HELD_UP", what_changed: ["A new path."], own_rewrite: true, on_ref: null, added_path: true,
+      update_ref: "f2000000-0000-4000-8000-0000000000a2", dig_paths: [] }] };
+  };
+
+  it("each card offers the path cards' dig box; with nothing written, the card itself is dug: its place alone is sent after the Undo window", async () => {
+    vi.useFakeTimers();
+    await mount(debate());
+    for (const id of ["o:0", "w"]) expect(cardOf(id).querySelector("[data-public-dig-open]"), id).not.toBeNull();
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(box.querySelector("[data-public-card-adds]")!.textContent).toBe(V4["v4.public.card.addsPath"]);
+    const start = box.querySelector<HTMLButtonElement>("[data-public-dig-start]")!;
+    expect(start.getAttribute("aria-disabled")).toBeNull();
+    expect(box.querySelector("[data-public-dig-why]")).toBeNull();
+    await click(start);
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    const [line, , origin, parent] = lane.submit.mock.calls[0]!;
+    expect(origin).toBe("dig");
+    expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
+    expect(line).toContain(debate().story_short!.change.text);
+  });
+
+  it("an objection with the person's own view: the view goes at the card's own place", async () => {
+    vi.useFakeTimers();
+    await mount(debate());
+    await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    await write(cardOf("o:0").querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Towns differ.");
+    await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await undoRunsOut();
+    expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF, places: ["o:0"], mode: "quick",
+      picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "o:0", text: "Towns differ." }] });
+  });
+
+  it("someone already digging the card: the page cannot tell before the press, so the refusal says so in the box, naming nobody", async () => {
+    vi.useFakeTimers();
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"] }));
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await undoRunsOut();
+    expect(cardOf("w").querySelector("[role=alert]")!.textContent).toBe(V4["v4.public.refusal.cardDigging"]);
+  });
+
+  it("a card whose path is on the page says it was dug and leads to that path, opened; it offers no dig of its own; the other card still does", async () => {
+    await mount(withCardPath("added:w"));
+    const dug = cardOf("w").querySelector<HTMLElement>("[data-public-card-dug]")!;
+    expect(dug.getAttribute("data-public-card-dug")).toBe("added:w");
+    expect(dug.textContent).toBe(`${V4["v4.public.card.dug"]} ${V4["v4.public.card.toPath"]}`);
+    expect(dug.textContent).not.toContain("Gentle Finch");
+    expect(cardOf("w").querySelector("[data-public-dig-open]")).toBeNull();
+    expect(cardOf("o:0").querySelector("[data-public-dig-open]")).not.toBeNull();
+    const link = dug.querySelector<HTMLAnchorElement>("[data-public-card-path]")!;
+    expect(link.getAttribute("href")).toBe(`/?path=${encodeURIComponent("added:w")}`);
+    await click(link);
+    expect(new URLSearchParams(window.location.search).get("path")).toBe("added:w");
+    const row = host!.querySelector<HTMLElement>('.pd-opened[data-public-path="added:w"]')!;
+    expect(row).not.toBeNull();
+    expect(document.activeElement).toBe(row.querySelector(".pd-pathH"));
+  });
+
+  it("a publication review shows the cards with nothing to press", async () => {
+    await mount(debate(), false);
+    expect(cardOf("w").querySelector("[data-public-dig-open], [data-public-sign-in]")).toBeNull();
   });
 });
 

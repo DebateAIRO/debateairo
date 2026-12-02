@@ -1,6 +1,6 @@
 import {
   type PublicDigCalls,
-  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, publicAddedPathPlaceOf,
+  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf,
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
@@ -8,8 +8,8 @@ import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digQuestion } from "./askText.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
 import { sourceTargets } from "./sourceCodes.js";
-import { ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
-import { TRUST_WORDS, type DigMode, type DigTarget, type TrustCounts, type V4Path } from "./types.js";
+import { openPick, ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
+import { TRUST_WORDS, type DigMode, type DigTarget, type TrustCounts, type V4OpenQuestion, type V4Path } from "./types.js";
 import type { AskRoom } from "../billing/room.js";
 
 /*
@@ -57,7 +57,28 @@ export type PublicPathView = {
   /** Newest first. */
   additions: PublicAddition[];
   digs: PublicDigView[];
+  /**
+   * Not a path: a card under the main question (what would change the answer, an objection), which a dig adds one new path from. `ref` is the
+   * card's place on the map ("w", "o:<n>"), its line the card's text. Absent on every path.
+   */
+  card?: Readonly<{ place: string; kind: "WOULD_CHANGE" | "OBJECTION" }>;
 };
+
+/**
+ * A card under the main question as the dig box takes it: what would change the answer or an objection, by its place on the map, its line the
+ * card's text. Null for any other open question (a still-argued point is dug on its path).
+ */
+export function publicCardView(question: V4OpenQuestion): PublicPathView | null {
+  if (question.pathId !== null || (question.kind !== "WOULD_CHANGE" && question.kind !== "OBJECTION") || publicAddedPathRefOf(question.id) === null) return null;
+  return { ref: question.id, digRef: null, canDig: true, line: question.text, fate: "SET_ASIDE", title: null, ownWords: [], summary: null, points: [], sources: [],
+    additions: [], digs: [], card: { place: question.id, kind: question.kind } };
+}
+
+/** The path a dig added from this card under the main question, when the page shows it (its reference names the card); null otherwise. */
+export function publicCardPathOf(debate: PublicDebate, place: string): string | null {
+  const ref = publicAddedPathRefOf(place);
+  return ref !== null && (debate.contributions ?? []).some((contribution) => contribution.added_path === true && contribution.position_ref === ref) ? ref : null;
+}
 
 /**
  * The scope of a dig path's Sources list: its dig and its path, so the same code in another dig (each starts again at S1-1), or on another path
@@ -142,10 +163,11 @@ export function reportsNewestFirst(reports: readonly PublicReportVersion[] | und
  * dig as the site's one Undo list keeps it. Null when it would not pass the contract's shape: nothing is sent then.
  */
 export function publicDigAsk(input: Readonly<{
-  publicRef: string; question: string; path: Pick<PublicPathView, "ref" | "digRef" | "line" | "fate">; views: readonly string[]; catalog: MessageCatalog; locale: string;
+  publicRef: string; question: string; path: Pick<PublicPathView, "ref" | "digRef" | "line" | "fate" | "card">; views: readonly string[]; catalog: MessageCatalog; locale: string;
   mode?: DigMode; chips?: readonly DigSuggestion[];
 }>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { path } = input;
+  if (path.card !== undefined) return publicCardDigAsk({ ...input, card: { place: path.card.place, kind: path.card.kind, text: path.line } });
   const standIn: V4Path = { id: path.ref, fate: path.fate, line: path.line, points: [], counts: Object.fromEntries(TRUST_WORDS.map((word) => [word, 0])) as TrustCounts, unchecked: 0, open: [] };
   const chosen = (input.chips ?? []).map((suggestion) => suggestionPick(path.ref, suggestion));
   const views = input.views.map((view) => view.trim()).filter((view) => view.length > 0).map((view, serial) => ownViewPick(path.ref, view, serial));
@@ -154,6 +176,27 @@ export function publicDigAsk(input: Readonly<{
   const target: DigTarget = { kind: "picks", path: standIn, picks };
   const parent = publicParentOf(input.publicRef, path.digRef, target, input.mode ?? "quick");
   return parent === null ? null : { questionLine: digQuestion(target, input.question, input.catalog, input.locale), parent, target };
+}
+
+/**
+ * What a dig on a card under the main question sends (what would change the answer, an objection): the card's place alone, and the person's
+ * own views at that same place, if any (a card needs none: the card itself is what is dug). The server reads the card's text from the page and
+ * adds one path named after the card. Its question names the card by its kind, then the views, as a dig of open questions does on the map.
+ * Null when it would not pass the contract's shape.
+ */
+export function publicCardDigAsk(input: Readonly<{
+  publicRef: string; question: string; card: Readonly<{ place: string; kind: "WOULD_CHANGE" | "OBJECTION"; text: string }>; views: readonly string[];
+  catalog: MessageCatalog; locale: string; mode?: DigMode;
+}>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
+  const { card } = input;
+  const views = input.views.map((view) => view.trim()).filter((view) => view.length > 0);
+  // The dig's place in the site's one Undo list is the card's own (`picks:<place>`); with no line of its own, the question names no path.
+  const standIn: V4Path = { id: card.place, fate: null, line: "", points: [], counts: Object.fromEntries(TRUST_WORDS.map((word) => [word, 0])) as TrustCounts, unchecked: 0, open: [] };
+  const question: V4OpenQuestion = { id: card.place, kind: card.kind, text: card.text, star: false, pathId: null };
+  const target: DigTarget = { kind: "picks", path: standIn, picks: [openPick(question), ...views.map((view, serial) => ownViewPick(card.place, view, serial))] };
+  const parsed = PublicDigParentSchema.safeParse({ public_ref: input.publicRef, places: [card.place], mode: input.mode ?? "quick",
+    ...(views.length === 0 ? {} : { picks: views.map((text) => ({ kind: "OWN_VIEW", suggestion_id: null, place: card.place, text })) }) });
+  return parsed.success ? { questionLine: digQuestion(target, input.question, input.catalog, input.locale), parent: parsed.data, target } : null;
 }
 
 /**
@@ -172,6 +215,9 @@ export function publicDigRefusalWords(failure: unknown, catalog: MessageCatalog,
   if (failure.status === 400 && failure.serverCode === DIG_FREE_PICKS_MAX) return t(catalog, "v4.public.refusal.freeMax");
   if (failure.status === 409 && failure.serverCode === DIG_TOO_DEEP) return t(catalog, "v4.public.refusal.tooDeep");
   if (failure.status === 409 && failure.serverCode === "PUBLIC_DEBATE_REPORT_WRITING") return t(catalog, "v4.public.refusal.reportWriting");
+  // One card under the main question adds one path: someone is digging it, or its path is on the page to be dug instead.
+  if (failure.status === 409 && failure.serverCode === "PUBLIC_DIG_CARD_DIGGING") return t(catalog, "v4.public.refusal.cardDigging");
+  if (failure.status === 409 && failure.serverCode === "PUBLIC_DIG_CARD_DUG") return t(catalog, "v4.public.refusal.cardDug");
   if (failure.status === 409 && failure.serverCode === "PUBLIC_DEBATE_WAITS_FOR_RESET") {
     return reportWaits ? reportRefusedWords(catalog, room, locale) : usedUpWords(catalog, room, locale);
   }
@@ -180,13 +226,16 @@ export function publicDigRefusalWords(failure: unknown, catalog: MessageCatalog,
 
 /**
  * A public debate's refusal of a dig the person started on their own map (a parent without `public_ref`), in plain words: the
- * server answered clearly and nothing was used, so the page must not say the outcome is unknown. Only the two codes the server
+ * server answered clearly and nothing was used, so the page must not say the outcome is unknown. Only the codes the server
  * sends for a public debate are read here; a 404 is left to the ask's own handling, since on a private dig it means something
  * else. Null: any other failure.
  */
 export function ownMapPublicDigRefusalWords(failure: unknown, catalog: MessageCatalog, room: AskRoom | null, locale: string): string | null {
   if (!(failure instanceof ContractHttpError)) return null;
   if (failure.status === 400 && failure.serverCode === "PUBLIC_DIG_NEEDS_A_PATH") return t(catalog, "v4.nest.publicQuestionNotYet");
+  // The owner's map does not show the path a card's dig added: the public page does.
+  if (failure.status === 409 && failure.serverCode === "PUBLIC_DIG_CARD_DIGGING") return t(catalog, "v4.nest.publicCardDigging");
+  if (failure.status === 409 && failure.serverCode === "PUBLIC_DIG_CARD_DUG") return t(catalog, "v4.nest.publicCardDug");
   if (failure.status === 409 && failure.serverCode === "PUBLIC_DEBATE_WAITS_FOR_RESET") return usedUpWords(catalog, room, locale);
   return null;
 }

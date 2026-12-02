@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
 import { ContractHttpError, type ContractClient } from "../../packages/contract/src/client.js";
 import { createDebate } from "../../apps/ui/lib/api.js";
-import { contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst } from "../../apps/ui/lib/v4/publicPage.js";
+import {
+  contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicCardPathOf, publicCardView, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst
+} from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -248,6 +250,36 @@ describe("what a dig on a public page sends", () => {
   });
 });
 
+describe("a dig on a card under the main question", () => {
+  const card = (id: string, kind: "WOULD_CHANGE" | "OBJECTION" | "STILL_ARGUED", pathId: string | null = null) => ({ id, kind, text: "A card's text.", star: false, pathId });
+  it("what would change the answer and an objection are cards the box digs; a still-argued point and a question under a path are not", () => {
+    expect(publicCardView(card("w", "WOULD_CHANGE"))).toMatchObject({ ref: "w", digRef: null, line: "A card's text.", card: { place: "w", kind: "WOULD_CHANGE" } });
+    expect(publicCardView(card("o:2", "OBJECTION"))).toMatchObject({ ref: "o:2", card: { place: "o:2", kind: "OBJECTION" } });
+    expect(publicCardView(card("p:n-1", "STILL_ARGUED"))).toBeNull();
+    expect(publicCardView(card("w", "WOULD_CHANGE", "p-fares"))).toBeNull();
+  });
+  it("sends the card's place alone, and the person's own views at that same place; with none, the card alone", () => {
+    const view = publicCardView(card("o:2", "OBJECTION"))!;
+    const sent = publicDigAsk({ publicRef: PUBLIC_REF, question: "Should cities make public transport free?", path: view, views: ["  Buses are full.  ", ""], catalog: CATALOG, locale: "en" })!;
+    expect(sent.parent).toEqual({ public_ref: PUBLIC_REF, places: ["o:2"], mode: "quick", picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "o:2", text: "Buses are full." }] });
+    expect(sent.questionLine).toContain("A card's text.");
+    expect(sent.questionLine).toContain("Buses are full.");
+    // Its place in the site's one Undo list is the card's own.
+    expect(sent.target).toMatchObject({ kind: "picks", path: { id: "o:2" } });
+    const alone = publicDigAsk({ publicRef: PUBLIC_REF, question: "Q?", path: publicCardView(card("w", "WOULD_CHANGE"))!, views: [], mode: "thorough", catalog: CATALOG, locale: "en" })!;
+    expect(alone.parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "thorough" });
+  });
+  it("a card whose dig landed leads to the path it added; a card dug nowhere, or a later dig on that path, leads nowhere new", () => {
+    const base = PublicDebateSchema.parse(seedPublicDebates()[0]);
+    const added = { position_ref: "added:w", contributor: "Gentle Finch", contributed_on: "2026-11-04", line: "A new path.", summary: "In short.", fate: "HELD_UP" as const,
+      what_changed: [], update_ref: "f4100000-0000-4000-8000-000000000009", own_rewrite: true, on_ref: null, dig_paths: [], added_path: true as const };
+    expect(publicCardPathOf({ ...base, contributions: [added] }, "w")).toBe("added:w");
+    expect(publicCardPathOf({ ...base, contributions: [added] }, "o:0")).toBeNull();
+    const { added_path: _mark, ...later } = added;
+    expect(publicCardPathOf({ ...base, contributions: [later] }, "w")).toBeNull();
+  });
+});
+
 describe("refusals in plain words", () => {
   const refusal = (status: number, code: string) => new ContractHttpError(status === 404 ? "NOT_FOUND" : status === 400 ? "MALFORMED_REQUEST" : "SERVER_FAILURE", status, code, code);
   const words = (status: number, code: string, room: never | null = null) => publicDigRefusalWords(refusal(status, code), CATALOG, room, "en");
@@ -258,6 +290,11 @@ describe("refusals in plain words", () => {
     expect(words(409, "DIG_TOO_DEEP")).toBe(CATALOG["v4.public.refusal.tooDeep"]);
     expect(words(409, "PUBLIC_DEBATE_REPORT_WRITING")).toBe(CATALOG["v4.public.refusal.reportWriting"]);
     expect(words(409, "PUBLIC_DEBATE_WAITS_FOR_RESET")).toBe(CATALOG["v4.public.refusal.waitsForReset"]);
+    // One card under the main question adds one path: someone is digging it, or its path is on the page to dig instead; neither names anyone.
+    expect(words(409, "PUBLIC_DIG_CARD_DIGGING")).toBe(CATALOG["v4.public.refusal.cardDigging"]);
+    expect(words(409, "PUBLIC_DIG_CARD_DUG")).toBe(CATALOG["v4.public.refusal.cardDug"]);
+    expect(CATALOG["v4.public.refusal.cardDigging"]).toBe("Someone is already digging into this card, so this dig wasn't started. Once their dig is on this page, you can dig into the path it adds. Nothing was used from your quota.");
+    expect(CATALOG["v4.public.refusal.cardDug"]).toBe("This card was already dug, and its path is on this page, so this dig wasn't started. Dig into that path instead. Nothing was used from your quota.");
   });
   it("question 46 A (owner, 8 Nov): a report press on a debate that holds nothing yet says so, and no longer sends the reader to dig first", () => {
     // Drafted (v4-catalog-keys.test.ts DRAFTED_UNTIL_CLICK_TEST): the owner approves the words at the click-test.
@@ -286,8 +323,12 @@ describe("refusals in plain words", () => {
   it("a dig the person starts on their own map of a public debate: the server's plain reason, never the coordinator sentence", () => {
     const own = (failure: unknown, room: never | null = null) => ownMapPublicDigRefusalWords(failure, CATALOG, room, "en");
     expect(CATALOG["v4.nest.publicQuestionNotYet"]).toBe(
-      "On a public debate, only its paths can be dug for now, not the cards under the main question, so this dig wasn't started. Nothing was used from your quota.");
+      "On a public debate, a dig under the main question takes one card at a time, and only a card the page shows, so this dig wasn't started. Nothing was used from your quota.");
     expect(own(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"))).toBe(CATALOG["v4.nest.publicQuestionNotYet"]);
+    // A card someone is digging, or one already dug: the owner's map does not show the path it added, the public page does.
+    expect(own(refusal(409, "PUBLIC_DIG_CARD_DIGGING"))).toBe(CATALOG["v4.nest.publicCardDigging"]);
+    expect(own(refusal(409, "PUBLIC_DIG_CARD_DUG"))).toBe(CATALOG["v4.nest.publicCardDug"]);
+    expect(CATALOG["v4.nest.publicCardDug"]).toBe("This card was already dug, and the path it added is on the debate's public page: dig into that path there. Nothing was used from your quota.");
     // A used-up quota reads as the public page reads it, with its time when the room read knows it.
     expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"))).toBe(CATALOG["v4.public.refusal.waitsForReset"]);
     const room = { room: "FULL", scope: "PERSON_DAY", resets_at: "2026-11-02T00:00:00.000Z", waiting_run_ref: null, plan_id: "FREE", new_starts: "BLOCKED_UNTIL_RESET" } as never;

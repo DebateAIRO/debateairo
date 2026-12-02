@@ -458,9 +458,11 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const picked = chosen.length + (showViews ? written : 0);
   const max = picksMax(actions.planTier);
   const full = chosen.length + (showViews ? views.length : 0) >= max;
+  // A card under the main question is itself what is dug: the person's own views are welcome, never required.
+  const needsPick = path.card === undefined && picked === 0;
   const start = (): void => {
     // ACCESS-17 (journey-f14): with nothing picked the button stays focusable, and its line says why.
-    if (locked || checking || picked === 0) return;
+    if (locked || checking || needsPick) return;
     setRefusal(null);
     setChecking(true);
     void actions.startDig(path, { chips: chosen, views: showViews ? views.map((view) => view.text) : [], mode })
@@ -502,6 +504,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           <Tile icon="search" size="sm" />
           <div className="grow stack g8">
             <p className="sm t2" data-public-dig-terms="">{t(catalog, "v4.public.dig.terms")}</p>
+            {path.card === undefined ? null : <p className="sm t2" data-public-card-adds>{t(catalog, "v4.public.card.addsPath")}</p>}
             <Fold className="pd-mini pd-miniS pd-how" head={t(catalog, "v4.public.dig.howItWorks")}>
               <p className="sm t2">{t(catalog, "v4.public.dig.termsMore")}</p>
             </Fold>
@@ -566,8 +569,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           {/* journey-f13 / dig-f5: the map's words, "Dig into this" ("Dig into your picks" for more). Design Document v2: the page's one forward
               step, so it is the orange call to action. */}
           <button type="button" className="btn cta" disabled={actions.busy && !locked}
-            aria-disabled={locked || checking || picked === 0 ? "true" : undefined}
-            aria-describedby={picked === 0 ? `${ids}-why` : undefined} onClick={start} data-public-dig-start>
+            aria-disabled={locked || checking || needsPick ? "true" : undefined}
+            aria-describedby={needsPick ? `${ids}-why` : undefined} onClick={start} data-public-dig-start>
             {picksButtonLabel(Math.max(1, picked), null, catalog, locale)}
           </button>
           {/* public-d3 A / journey-f8: the share, with its period named once, beside the button where the room read says one. */}
@@ -581,7 +584,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           )}
           <button type="button" className="btn quiet sm" disabled={actions.busy || locked} onClick={close}>{t(catalog, "v4.public.dig.cancel")}</button>
         </div>
-        {picked === 0 && !locked ? (
+        {needsPick && !locked ? (
           <p className="sm t2" id={`${ids}-why`} data-public-dig-why>{t(catalog, chips.length > 0 ? "v4.public.dig.pickFirst" : "v4.public.dig.writeFirst")}</p>
         ) : null}
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}

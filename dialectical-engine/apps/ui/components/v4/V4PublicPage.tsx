@@ -12,7 +12,7 @@ import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
 import { openQuestionsOf } from "@/lib/v4/mapModel";
 import { pathSureOf, pointPointer, publicHasWords, publicMapOf, publicSidesOf, type PublicSide } from "@/lib/v4/publicMap";
 import { storyFateWords } from "@/lib/v3/storyWords";
-import type { PublicPathView } from "@/lib/v4/publicPage";
+import { publicCardPathOf, publicCardView, type PublicPathView } from "@/lib/v4/publicPage";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion, type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
 import { DIG_RETURN_PARAM } from "./V4PublicSession";
@@ -308,10 +308,12 @@ function Sides({ forSide, againstSide, catalog, publicCatalog, storyLocale, onRe
 }
 
 /** One open question: its kind in the site's words, the star's words when it carries the star, and its text as the AIs wrote it. */
-function OpenLine({ question, catalog, storyLocale, pointer = false }: Readonly<{
+function OpenLine({ question, catalog, storyLocale, pointer = false, children }: Readonly<{
   question: V4OpenQuestion; catalog: MessageCatalog; storyLocale: string;
   /** The page already shows this question's whole text (a still-argued point, under "What we found"): only a short pointer to it here. */
   pointer?: boolean;
+  /** What can be done with it on this page (a card under the main question: its dig box, or the path its dig added). */
+  children?: ReactNode;
 }>) {
   return (
     <li className="stack g4" data-public-open={question.id}>
@@ -320,8 +322,32 @@ function OpenLine({ question, catalog, storyLocale, pointer = false }: Readonly<
         <span className="sm b" data-public-star><span className="pd-star" aria-hidden="true">★</span> {t(catalog, "v4.map.starHint")}</span>
       ) : null}
       <p {...aiText(storyLocale)} {...(pointer ? { "data-public-open-pointer": "" } : {})}>{pointer ? pointPointer(question.text) : question.text}</p>
+      {children}
     </li>
   );
+}
+
+/**
+ * A card under the main question (what would change the answer, an objection) adds one path when it is dug: until then it offers the path
+ * cards' dig box; once its path is on the page it says so and leads to that path, which is what can be dug now. Nothing for any other question.
+ */
+function CardDig({ question, debate, catalog, locale, actions, onOpenPath }: Readonly<{
+  question: V4OpenQuestion; debate: PublicDebate; catalog: MessageCatalog; locale: string; actions: boolean; onOpenPath: (id: string) => void;
+}>) {
+  const view = useMemo(() => publicCardView(question), [question]);
+  if (view === null) return null;
+  const dug = publicCardPathOf(debate, view.ref);
+  if (dug !== null) {
+    return (
+      <p className="sm t2" data-public-card-dug={dug}>
+        {t(catalog, "v4.public.card.dug")}{" "}
+        <a className="link" href={addressWith(false, dug)} onClick={(event) => { event.preventDefault(); onOpenPath(dug); }} data-public-card-path>
+          {t(catalog, "v4.public.card.toPath")}
+        </a>
+      </p>
+    );
+  }
+  return actions ? <V4PublicDigBox path={view} catalog={catalog} locale={locale} /> : null;
 }
 
 /** The page's date, as written on it (a calendar day, read in UTC so it never moves a day), in the long form with the year. */
@@ -671,6 +697,12 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
     openedByButton.current = true;
     setShowMap(true);
   };
+  // A card's path link: the path's card opened, scrolled to and focused, as on the way back from the map.
+  const openPath = (id: string): void => {
+    window.history.pushState(null, "", addressWith(false, id));
+    returning.current = id;
+    setOpenRows((before) => new Set([...before, id]));
+  };
   const closeMap = (path: string | null): void => {
     window.history.pushState(null, "", addressWith(false, path));
     openedByButton.current = false;
@@ -715,7 +747,11 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             {hasSides && open.length > 0 ? <hr className="hr" /> : null}
             {open.length > 0 ? (
               <ul className="pd-open" aria-label={t(catalog, "v4.public.openQuestions")}>
-                {open.map((question) => <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale} />)}
+                {open.map((question) => (
+                  <OpenLine key={question.id} question={question} catalog={catalog} storyLocale={storyLocale}>
+                    <CardDig question={question} debate={debate} catalog={catalog} locale={locale} actions={props.actions} onOpenPath={openPath} />
+                  </OpenLine>
+                ))}
               </ul>
             ) : null}
           </div>
