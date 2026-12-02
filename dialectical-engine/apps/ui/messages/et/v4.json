@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Endiselt kehtiv vastuväide",
   "v4.map.openKind.WOULD_CHANGE": "Võib vastust muuta",
   "v4.map.openKind.LEFT_OUT": "Alguses välja jäetud suund",
-  "v4.map.cardDug": "Selle kasti kohta tehti süvauuring ja selle suund on sellel kaardil.",
   "v4.map.addedOnPublicPage": "Lisatud avalikul lehel {date}.",
   "v4.map.addedOnPublicPageBy": "{name} lisas selle suuna avalikul lehel {date}.",
   "v4.map.digUntitled": "Süvauuring",

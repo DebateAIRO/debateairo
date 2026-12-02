@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Een bezwaar dat nog overeind staat",
   "v4.map.openKind.WOULD_CHANGE": "Kan het antwoord veranderen",
   "v4.map.openKind.LEFT_OUT": "Een pad dat aan het begin is weggelaten",
-  "v4.map.cardDug": "Deze kaart is verdiept en het pad ervan staat op de kaart.",
   "v4.map.addedOnPublicPage": "Op {date} toegevoegd op de openbare pagina.",
   "v4.map.addedOnPublicPageBy": "{name} heeft dit pad op {date} toegevoegd op de openbare pagina.",
   "v4.map.digUntitled": "Een verdieping",

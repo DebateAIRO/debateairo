@@ -354,7 +354,6 @@
   "v4.map.openKind.OBJECTION": "اعتراض لا يزال قائمًا",
   "v4.map.openKind.WOULD_CHANGE": "قد يغيّر الإجابة",
   "v4.map.openKind.LEFT_OUT": "مسار تُرك جانبًا في البداية",
-  "v4.map.cardDug": "جرى التعمّق في هذه البطاقة، ومسارها على هذه الخريطة.",
   "v4.map.addedOnPublicPage": "أُضيف على الصفحة العامة في {date}.",
   "v4.map.addedOnPublicPageBy": "أضاف {name} هذا المسار على الصفحة العامة في {date}.",
   "v4.map.digUntitled": "تعمّق",

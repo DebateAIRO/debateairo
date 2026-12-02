@@ -1324,7 +1324,10 @@ function V4Debate({
       draft,
       planTier,
       canDig,
-      digHereToo: (pathId: string) => canDig && (isDigMap || digsUnder(map, digs, pathId).length > 0),
+      // A path the public page added (the owner's map of a public debate) is not this debate's own: the dig that made it hangs under
+      // it, but it offers no "Choose what to dig" here.
+      digHereToo: (pathId: string) => canDig && map.paths.find((path) => path.id === pathId)?.added === undefined
+        && (isDigMap || digsUnder(map, digs, pathId).length > 0),
       refusalFor: (group: string | null, makesPath?: boolean) =>
         pickRefusal(draft, group, planTier) ?? (makesPath === true ? digPathPlan.newPickRefusal : null),
       onToggleSuggestion: (pathId: string, suggestion: DigSuggestion) => {

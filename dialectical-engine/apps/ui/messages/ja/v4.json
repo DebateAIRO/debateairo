@@ -324,7 +324,6 @@
   "v4.map.openKind.OBJECTION": "まだ解消されていない反論",
   "v4.map.openKind.WOULD_CHANGE": "回答を変え得る",
   "v4.map.openKind.LEFT_OUT": "最初に外された道筋",
-  "v4.map.cardDug": "このカードは掘り下げ済みで、その道筋はこのマップにあります。",
   "v4.map.addedOnPublicPage": "{date}に公開ページで追加されました。",
   "v4.map.addedOnPublicPageBy": "{date}に{name}が公開ページでこの道筋を追加しました。",
   "v4.map.digUntitled": "掘り下げ",

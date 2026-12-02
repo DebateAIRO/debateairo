@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Námitka, která stále platí",
   "v4.map.openKind.WOULD_CHANGE": "Mohlo by to změnit odpověď",
   "v4.map.openKind.LEFT_OUT": "Cesta vynechaná na začátku",
-  "v4.map.cardDug": "U této karty proběhlo hlubší zkoumání a její cesta je na této mapě.",
   "v4.map.addedOnPublicPage": "Přidána na veřejné stránce {date}.",
   "v4.map.addedOnPublicPageBy": "{name} přidal(a) tuto cestu na veřejné stránce {date}.",
   "v4.map.digUntitled": "Hlubší zkoumání",

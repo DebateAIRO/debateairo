@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Μια αντίρρηση που μένει ακόμη",
   "v4.map.openKind.WOULD_CHANGE": "Θα μπορούσε να αλλάξει την απάντηση",
   "v4.map.openKind.LEFT_OUT": "Μια διαδρομή που αφέθηκε εκτός στην αρχή",
-  "v4.map.cardDug": "Σε αυτή την κάρτα έγινε εμβάθυνση, και η διαδρομή της βρίσκεται σε αυτόν τον χάρτη.",
   "v4.map.addedOnPublicPage": "Προστέθηκε στη δημόσια σελίδα στις {date}.",
   "v4.map.addedOnPublicPageBy": "Προσθήκη διαδρομής από {name} στη δημόσια σελίδα στις {date}.",
   "v4.map.digUntitled": "Μια εμβάθυνση",

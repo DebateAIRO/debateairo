@@ -324,7 +324,6 @@
   "v4.map.openKind.OBJECTION": "Một phản đối vẫn còn hiệu lực",
   "v4.map.openKind.WOULD_CHANGE": "Có thể thay đổi câu trả lời",
   "v4.map.openKind.LEFT_OUT": "Một nhánh bị bỏ lại từ đầu",
-  "v4.map.cardDug": "Thẻ này đã được đào sâu, và nhánh của nó nằm trên bản đồ này.",
   "v4.map.addedOnPublicPage": "Được thêm trên trang công khai ngày {date}.",
   "v4.map.addedOnPublicPageBy": "{name} đã thêm nhánh này trên trang công khai ngày {date}.",
   "v4.map.digUntitled": "Một lần đào sâu",

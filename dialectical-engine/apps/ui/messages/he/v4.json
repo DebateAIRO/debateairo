@@ -336,7 +336,6 @@
   "v4.map.openKind.OBJECTION": "התנגדות שעדיין עומדת",
   "v4.map.openKind.WOULD_CHANGE": "עשוי לשנות את התשובה",
   "v4.map.openKind.LEFT_OUT": "מסלול שהושאר בחוץ בהתחלה",
-  "v4.map.cardDug": "הכרטיס הזה הועמק, והמסלול שלו נמצא במפה הזו.",
   "v4.map.addedOnPublicPage": "נוסף בדף הציבורי ב־{date}.",
   "v4.map.addedOnPublicPageBy": "{name} הוסיף/ה את המסלול הזה בדף הציבורי ב־{date}.",
   "v4.map.digUntitled": "העמקה",

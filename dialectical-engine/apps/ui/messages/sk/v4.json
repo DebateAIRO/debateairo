@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Pretrvávajúca námietka",
   "v4.map.openKind.WOULD_CHANGE": "Mohlo by to zmeniť odpoveď",
   "v4.map.openKind.LEFT_OUT": "Cesta vynechaná na začiatku",
-  "v4.map.cardDug": "Táto karta bola prehĺbená a jej cesta je na tejto mape.",
   "v4.map.addedOnPublicPage": "Pridaná na verejnej stránke {date}.",
   "v4.map.addedOnPublicPageBy": "{name} pridal(a) túto cestu na verejnej stránke {date}.",
   "v4.map.digUntitled": "Prehĺbenie",

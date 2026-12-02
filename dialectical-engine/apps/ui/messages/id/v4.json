@@ -324,7 +324,6 @@
   "v4.map.openKind.OBJECTION": "Keberatan yang masih berlaku",
   "v4.map.openKind.WOULD_CHANGE": "Bisa mengubah jawaban",
   "v4.map.openKind.LEFT_OUT": "Jalur yang dilewatkan di awal",
-  "v4.map.cardDug": "Kartu ini telah ditelusuri, dan jalurnya ada di peta ini.",
   "v4.map.addedOnPublicPage": "Ditambahkan di halaman publik pada {date}.",
   "v4.map.addedOnPublicPageBy": "{name} menambahkan jalur ini di halaman publik pada {date}.",
   "v4.map.digUntitled": "Sebuah penelusuran",

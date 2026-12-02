@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "An objection still standing",
   "v4.map.openKind.WOULD_CHANGE": "Could change the answer",
   "v4.map.openKind.LEFT_OUT": "A path left out at the start",
-  "v4.map.cardDug": "This card was dug, and its path is on this map.",
   "v4.map.addedOnPublicPage": "Added on the public page on {date}.",
   "v4.map.addedOnPublicPageBy": "{name} added this path on the public page on {date}.",
   "v4.map.digUntitled": "A dig",

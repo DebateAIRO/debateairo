@@ -174,16 +174,11 @@ export type V4Path = Readonly<{
   branch?: V4Branch;
   /**
    * On the owner's map of a public debate: this path a dig added from a card under the main question, as the page shows it: the card's
-   * place ("w", "o:<n>", "more-<id>"), the day it was added and who added it (null: the name went). Absent on every other path.
+   * place ("w", "o:<n>", "more-<id>"), the day it was added, who added it (null: the name went) and the page's summary of it, said under
+   * its line on the card. Absent on every other path.
    */
-  added?: Readonly<{ place: string; on: string; by: string | null }>;
+  added?: Readonly<{ place: string; on: string; by: string | null; summary: string }>;
 }>;
-
-/**
- * On the owner's map of a public debate: a card under the main question whose dig added a path. It is no longer open: it says it was dug
- * and leads to that path (`pathId`). `text`: the card's words (AI text); `kind`: what kind of card it was.
- */
-export type V4LandedCard = Readonly<{ place: string; kind: "WOULD_CHANGE" | "OBJECTION" | "LEFT_OUT"; text: string; pathId: string }>;
 
 /**
  * W4-6 (dig model revision, 5.5): one path's rewrites by digs as the map shows them. `line` and `fate` of the path are
@@ -277,8 +272,6 @@ export type V4Map = Readonly<{
   mainTrust?: TrustWord | null;
   /** Task 60 (wait-f16): the box "Let the AIs carry on to the report without asking me" was ticked. */
   carryOnToReport?: boolean;
-  /** On the owner's map of a public debate: the cards whose dig added a path (above); absent when none. */
-  landed?: readonly V4LandedCard[];
   /** On the owner's map of a public debate: the page's newest report is older than a change the page shows. */
   publicReportOlder?: true;
 }>;

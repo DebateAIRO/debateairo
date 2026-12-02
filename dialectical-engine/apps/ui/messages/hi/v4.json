@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "एक आपत्ति जो अब भी खड़ी है",
   "v4.map.openKind.WOULD_CHANGE": "उत्तर बदल सकता है",
   "v4.map.openKind.LEFT_OUT": "शुरुआत में छोड़ी गई राह",
-  "v4.map.cardDug": "इस कार्ड की गहरी खोज हो चुकी है, और इसकी राह इस मानचित्र पर है।",
   "v4.map.addedOnPublicPage": "{date} को सार्वजनिक पेज पर जोड़ी गई।",
   "v4.map.addedOnPublicPageBy": "{name} ने {date} को सार्वजनिक पेज पर यह राह जोड़ी।",
   "v4.map.digUntitled": "एक गहरी खोज",

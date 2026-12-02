@@ -330,7 +330,6 @@
   "v4.map.openKind.OBJECTION": "Възражение, което още не е опровергано",
   "v4.map.openKind.WOULD_CHANGE": "Може да промени отговора",
   "v4.map.openKind.LEFT_OUT": "Път, оставен настрана в началото",
-  "v4.map.cardDug": "В тази карта вече има задълбочаване и пътят ѝ е на картата.",
   "v4.map.addedOnPublicPage": "Добавен на публичната страница на {date}.",
   "v4.map.addedOnPublicPageBy": "{name} добави този път на публичната страница на {date}.",
   "v4.map.digUntitled": "Задълбочаване",

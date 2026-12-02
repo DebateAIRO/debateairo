@@ -342,7 +342,6 @@
   "v4.map.openKind.OBJECTION": "Wciąż aktualne zastrzeżenie",
   "v4.map.openKind.WOULD_CHANGE": "Mogłoby zmienić odpowiedź",
   "v4.map.openKind.LEFT_OUT": "Ścieżka pominięta na początku",
-  "v4.map.cardDug": "Ta karta została pogłębiona, a jej ścieżka jest na tej mapie.",
   "v4.map.addedOnPublicPage": "Dodano na publicznej stronie {date}.",
   "v4.map.addedOnPublicPageBy": "{name} dodał(a) tę ścieżkę na publicznej stronie {date}.",
   "v4.map.digUntitled": "Pogłębienie",
