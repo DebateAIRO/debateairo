@@ -6,10 +6,11 @@
 // and the public read; made-up texts only.
 import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
-import { InvestigationReportsSchema, type InvestigationReports, type PublicReportVersion } from "@debateai/contract";
+import { InvestigationReportsSchema, PublicReportVersionSchema, type InvestigationReports, type PublicReportVersion } from "@debateai/contract";
 import type { InvestigationRead, InvestigationReportEntry, OwnClosingsStore, PublicReportState } from "@debateai/db";
 import { withPublicReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
-import { canAskForReport, reportSeenFor, reportStageOf } from "../../apps/ui/lib/v4/reportWriting.js";
+import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
+import { canAskForReport, reportStageOf } from "../../apps/ui/lib/v4/reportWriting.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const OWNER = testHttpIdentity("owner-public-report-owner");
@@ -159,7 +160,6 @@ describe("the owner's read of their public debate", () => {
     // The map's waiting card and "See my report"; no strip to press again.
     const stage = reportStageOf(read);
     expect(stage).toEqual({ kind: "WRITING", version: 1 });
-    expect(reportSeenFor(stage)).toBe(true);
     expect(canAskForReport(stage)).toBe(false);
     expect((await press(api)).json()).toEqual({ state: "WRITING", report_version: 1, waiting_for_digs: 0 });
     expect(world.publicPresses).toHaveLength(1);
@@ -274,7 +274,6 @@ describe("a public report that could not be written, or that the page's check ke
     const stage = reportStageOf(read);
     expect(stage).toEqual({ kind: "FAILED", version: 1 });
     expect(canAskForReport(stage)).toBe(true);
-    expect(reportSeenFor(stage)).toBe(false);
     // A failed report was not the debate's first: the next press still is.
     expect(read.first_closing_left).toBe(true);
     expect((await press(api)).json()).toEqual({ state: "WRITING", report_version: 2, waiting_for_digs: 0 });
@@ -347,6 +346,27 @@ describe("withPublicReports", () => {
     const read = withPublicReports(writing, { publicationRef: PUBLICATION, reports: [report(1)], states: [state(1, "ON_PAGE")] });
     expect(read.versions).toEqual(writing.versions);
     expect(read.public_debate).toBe(true);
+  });
+
+  it("a page copy that kept a reservation is served to the owner as READY_WITH_RESERVATION; an earlier copy without it as READY", () => {
+    const read = withPublicReports(empty, { publicationRef: PUBLICATION, states: [state(1, "ON_PAGE"), state(2, "ON_PAGE")],
+      reports: [report(1), { ...report(2), state: "READY_WITH_RESERVATION", web_checked: false }] });
+    expect(read.versions.map((version) => version.state)).toEqual(["READY", "READY_WITH_RESERVATION"]);
+    expect(InvestigationReportsSchema.safeParse(read).success).toBe(true);
+  });
+
+  it("the page's copy keeps the report's state and web flag when the runner sealed them, and neither when it did not", () => {
+    const sealed = { v: 1, answer: { segments: ["A made-up answer."] }, story: STORY, sources: [], paths: [], shortened: false };
+    expect(publicReportCopyOf({ ...sealed, state: "READY_WITH_RESERVATION", web_checked: false })).toMatchObject({ state: "READY_WITH_RESERVATION", web_checked: false });
+    const older = publicReportCopyOf(sealed)!;
+    expect("state" in older || "web_checked" in older).toBe(false);
+    // A value that is neither is left out, never guessed; a copy without a readable answer is no copy.
+    const odd = publicReportCopyOf({ ...sealed, state: "FAILED", web_checked: "no" })!;
+    expect("state" in odd || "web_checked" in odd).toBe(false);
+    expect(publicReportCopyOf({ ...sealed, answer: null })).toBeNull();
+    // The copy reads back through the public read's own schema, with its writer and date.
+    expect(PublicReportVersionSchema.safeParse({ ...publicReportCopyOf({ ...sealed, state: "READY", web_checked: true }), report_version: 1, written_at: at(1),
+      writer: null }).success).toBe(true);
   });
 
   it("keeps within the contract's limit on versions: the newest stay", () => {

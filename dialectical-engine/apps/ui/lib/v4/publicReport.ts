@@ -1,4 +1,5 @@
 import type { InvestigationReportVersion, PublicDebate, PublicReportVersion } from "@debateai/contract";
+import { callsWithoutWeb } from "./runCalls.js";
 
 /*
  * public-f9 (owner review, 3 Nov): what the public page knows about a report being written. A finished version is in the debate's `reports`. Whether one
@@ -79,14 +80,26 @@ export function publicReportPdfHref(publicRef: string, version?: number | null):
 export type PublicFinishedReport = Extract<InvestigationReportVersion, { state: "READY" | "READY_WITH_RESERVATION" }>;
 
 /**
- * A public report in the shape the owner's report page and the PDF are drawn from. The public copy keeps no state, so it reads as READY: a
- * reservation on the last check is not part of what the page shows. It closed when it was written (the copy keeps no other time).
+ * Whether the debate a public report was written over looked anything up on the web, for its "Not checked on the web." line and the legend
+ * of the four words. A copy written since the copy says it (`web_checked`); an earlier copy does not, so the page's own counts decide: no
+ * web call, no looked-up page and no search in the totals (`callsWithoutWeb`), and the report itself lists no source. Without counts it
+ * cannot be told, and the line is left out rather than guessed.
+ */
+export function publicReportWebChecked(debate: Pick<PublicDebate, "calls" | "answer">, report: Pick<PublicReportVersion, "web_checked" | "sources">): boolean {
+  if (report.web_checked !== undefined) return report.web_checked;
+  return !(callsWithoutWeb(debate.calls, (debate.answer.nodes ?? []).map((node) => ({ sources: node.sources ?? [] }))) !== null && report.sources.length === 0);
+}
+
+/**
+ * A public report in the shape the owner's report page and the PDF are drawn from. A copy written since the copy keeps its state says
+ * whether its last check left a reservation; an earlier copy does not, and reads as READY (no reservation line: unknown is not said). It
+ * closed when it was written (the copy keeps no other time).
  */
 export function asFinishedReport(report: PublicReportVersion): PublicFinishedReport {
   return {
     report_version: report.report_version,
     closed_at: report.written_at,
-    state: "READY",
+    state: report.state ?? "READY",
     written_at: report.written_at,
     answer: report.answer,
     story: report.story,

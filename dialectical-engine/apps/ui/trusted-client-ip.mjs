@@ -32,6 +32,28 @@ function mappedIpv4(canonicalIpv6) {
   return `${high >>> 8}.${high & 0xff}.${low >>> 8}.${low & 0xff}`;
 }
 
+/** The eight hextets of a canonical IPv6 literal, `::` expanded, zeroes kept; null when it is not one. */
+function ipv6Hextets(canonical) {
+  const [head = "", tail] = canonical.split("::");
+  const headGroups = head === "" ? [] : head.split(":");
+  const tailGroups = tail === undefined || tail === "" ? [] : tail.split(":");
+  const missing = 8 - headGroups.length - tailGroups.length;
+  if (tail === undefined ? missing !== 0 : missing < 1) return null;
+  const groups = [...headGroups, ...Array.from({ length: tail === undefined ? 0 : missing }, () => "0"), ...tailGroups];
+  return groups.every((group) => /^[0-9a-f]{1,4}$/u.test(group)) ? groups : null;
+}
+
+/**
+ * The network a canonical address belongs to, for counting per source, by the API's own rule (apps/api/src/client-ip.ts
+ * clientIpNetworkScope, which the UI cannot import): an IPv4 address is its own scope, an IPv6 address its /64, so one holder of a
+ * /64 is one source however many addresses it uses. Anything that is not an address is its own scope.
+ */
+export function clientIpNetworkScope(canonical) {
+  if (typeof canonical !== "string" || isIP(canonical) !== 6) return canonical;
+  const hextets = ipv6Hextets(canonical);
+  return hextets === null ? canonical : `${hextets.slice(0, 4).join(":")}::/64`;
+}
+
 export function normalizeClientIp(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 64) return null;
   if (value !== value.trim()) return null;

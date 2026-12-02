@@ -560,6 +560,27 @@ export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId
   }
 }
 
+/**
+ * The page's copy of a public report, from what the runner sealed: its texts, its sources, its paths, whether it was shortened, and, from a
+ * runner that keeps them, whether its last check left a reservation (`state`) and whether the debate rests on any page looked up on the web
+ * (`web_checked`), so the page and the PDF say both to every reader. A report written before they were kept has neither, and its copy has
+ * neither. Null: the sealed value does not open into a report.
+ */
+export function publicReportCopyOf(opened: unknown): Omit<PublicReportVersion, "report_version" | "written_at" | "writer"> | null {
+  if (!isRecord(opened)) return null;
+  const answer = InvestigationReportAnswerSchema.safeParse(opened.answer);
+  const story = InvestigationReportStorySchema.nullable().safeParse(opened.story);
+  const sources = InvestigationReportSourceSchema.array().safeParse(opened.sources);
+  const paths = InvestigationReportPathSchema.array().optional().safeParse(opened.paths);
+  if (!answer.success || !story.success || !sources.success || !paths.success) return null;
+  const state = PublicReportVersionSchema.shape.state.safeParse(opened.state);
+  return {
+    answer: answer.data, story: story.data, sources: sources.data, ...(paths.data === undefined ? {} : { paths: paths.data }), shortened: opened.shortened === true,
+    ...(state.success && state.data !== undefined ? { state: state.data } : {}),
+    ...(typeof opened.web_checked === "boolean" ? { web_checked: opened.web_checked } : {})
+  };
+}
+
 /* ----------------------------------------------------------------- the page's sweep */
 
 export type PublicPageSweepDeps = Readonly<{
@@ -774,16 +795,12 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         skipped += 1;
         continue;
       }
-      const version = isRecord(opened) ? {
-        answer: InvestigationReportAnswerSchema.safeParse(opened.answer), story: InvestigationReportStorySchema.nullable().safeParse(opened.story),
-        sources: InvestigationReportSourceSchema.array().safeParse(opened.sources), paths: InvestigationReportPathSchema.array().optional().safeParse(opened.paths) } : null;
-      if (version === null || !version.answer.success || !version.story.success || !version.sources.success || !version.paths.success) {
+      const body = publicReportCopyOf(opened);
+      if (body === null) {
         await deps.page.recordSkip(owed.report_id, owed.publication_ref, "REPORT", "UNREADABLE");
         skipped += 1;
         continue;
       }
-      const body = { answer: version.answer.data, story: version.story.data, sources: version.sources.data, ...(version.paths.data === undefined ? {} : { paths: version.paths.data }),
-        shortened: isRecord(opened) && opened.shortened === true };
       const result = await deps.reportContentCheck.check({ runId: owed.report_id, snapshot: { reports: [body] } as unknown as PublicDebate });
       if (refused(result)) {
         await deps.page.recordSkip(owed.report_id, owed.publication_ref, "REPORT", "REFUSED");

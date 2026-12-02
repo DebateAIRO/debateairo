@@ -9,7 +9,7 @@ import { CheckedSection, ReportFrame, ReportToc, ReportVersion, savePdf, version
 import { V4Totals } from "@/components/v4/V4Totals";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { contributorName, reportsNewestFirst } from "@/lib/v4/publicPage";
-import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportPdfHref } from "@/lib/v4/publicReport";
+import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportPdfHref, publicReportWebChecked } from "@/lib/v4/publicReport";
 import { publicPageHref } from "@/lib/v4/publicState";
 
 /*
@@ -155,6 +155,8 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
     </div>
   );
   const language = debate.language === undefined || debate.language === "und" ? null : debate.language;
+  // What the owner's report says of its own limits, said here too: a debate that looked nothing up says so on the cover and in the legend.
+  const webChecked = publicReportWebChecked(debate, shown);
   const notes = (
     <div className="stack g8 rp-noPrint" data-public-report-notes="">
       {missing ? <p className="sm t2" role="status" data-public-report-missing="">{t(catalog, "v4.publicReport.versionMissing")}</p> : null}
@@ -175,7 +177,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
         {/* On paper the document opens with the brand line. */}
         <p className="rp-printBrand" aria-hidden="true">Dialectical Engine</p>
         {notes}
-        <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={null} question={question}
+        <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
           // A path card opens the debate's map, on its public page.
           mapHref={`${debateHref}?view=map`} locale={locale} language={language} catalog={catalog} publicWords={publicCatalog}
           byline={(
@@ -186,7 +188,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           // What went into the answer as the page counts it now: only for the newest report (an earlier one was written with fewer digs).
           totals={isNewest ? <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="rp-totals" /> : null}
           after={pdfOffered ? null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
-        <CheckedSection free={false} catalog={catalog} />
+        <CheckedSection free={!webChecked} catalog={catalog} />
       </article>
     </ReportFrame>
   );

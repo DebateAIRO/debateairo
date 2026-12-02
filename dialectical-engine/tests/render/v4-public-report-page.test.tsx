@@ -17,7 +17,7 @@ import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-se
 const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), session: null as string | null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => name === "__Host-debateai-session" && mocks.session !== null ? { value: mocks.session } : undefined }),
-  headers: async () => new Headers({ "user-agent": "vitest-render-browser" })
+  headers: async () => new Headers({ "user-agent": "vitest-render-browser", host: "dezbatere.example" })
 }));
 vi.mock("@/lib/serverApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/serverApi.js")>()),
@@ -27,7 +27,7 @@ vi.mock("@/lib/serverApi", async (importOriginal) => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const V4 = v4English as Record<string, string>;
 const PUBLIC = publicEnglish as Record<string, string>;
-const TOTALS: RunTotals = { ais: 4, calls: { count: 60, plus: false }, searches: { count: 3, plus: false }, pages: { count: 9, plus: false }, digs: 1 } as RunTotals;
+const TOTALS: RunTotals = { ais: 4, calls: 60, searches: 3, pages: 9, digs: 1 };
 
 const seeded = (): PublicDebate => PublicDebateSchema.parse(seedPublicDebates()[0]);
 /** A second, newer report whose one path holds the person's own view, which helped, and a path dug later. */
@@ -144,6 +144,39 @@ describe("the newest report, in full, for everyone", () => {
   });
 });
 
+describe("what the report says of its own limits, for every reader", () => {
+  /** A Free debate: its paths made AI calls and no web call, its totals name no search, and its report lists no source. */
+  const freeDebate = (report: Partial<PublicReportVersion> = {}): PublicDebate => {
+    const debate = seeded();
+    return { ...debate, reports: [{ ...debate.reports![0]!, sources: [], ...report }],
+      calls: { paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 3, retries: 0 }] }], totals: { ...TOTALS, searches: 0, pages: 0 } },
+      answer: { ...debate.answer, nodes: (debate.answer.nodes ?? []).map((node) => ({ ...node, sources: [] })) } } as PublicDebate;
+  };
+
+  it("a copy that kept a reservation says it under the answer; one that did not, or an earlier copy, says nothing of it", async () => {
+    const debate = seeded();
+    let node = await page({ ...debate, reports: [{ ...debate.reports![0]!, state: "READY_WITH_RESERVATION" }] });
+    expect(flat(node.querySelector("[data-report-answer-text]"))).toContain(V4["v4.story.reservation"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    node = await page(debate);
+    expect(flat(node.querySelector("[data-report-answer-text]"))).not.toContain(V4["v4.story.reservation"]);
+  });
+
+  it("a debate that looked nothing up says so on the cover, and the legend uses Free's words; a debate that looked things up does not", async () => {
+    for (const debate of [freeDebate(), freeDebate({ web_checked: false })]) {
+      const node = await page(debate);
+      expect(node.querySelector("[data-report-web]")).not.toBeNull();
+      expect(flat(node.querySelector("#rp-checked"))).toContain(V4["v4.report.checkedWordsIntroFree"]);
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
+    const node = await page(freeDebate({ web_checked: true }));
+    expect(node.querySelector("[data-report-web]")).toBeNull();
+    expect(flat(node.querySelector("#rp-checked"))).toContain(V4["v4.report.checkedWordsIntro"]);
+  });
+});
+
 describe("earlier reports: on this page only, by date, each opening here", () => {
   it("lists every report newest first, the one shown marked; the newest has the plain address", async () => {
     const node = await page(twoReports());
@@ -218,5 +251,25 @@ describe("the report page's server read (/public/debate/{ref}/report)", () => {
     expect(html).not.toContain(seeded().question);
     await expect(serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", 404, "x", "DEBATE_NOT_FOUND")))
       .rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("search engines: the newest report at its plain address, with its canonical link; an earlier, unknown or missing report is kept out", async () => {
+    const metadata = async (debate: PublicDebate | null, version?: string) => {
+      vi.resetModules();
+      if (debate === null) mocks.readPublicDebate.mockRejectedValue(new Error("down"));
+      else mocks.readPublicDebate.mockResolvedValue(debate);
+      const { generateMetadata } = await import("../../apps/ui/app/public/debate/[id]/report/page.js");
+      return generateMetadata({ params: Promise.resolve({ id: PUBLIC_REF }), searchParams: Promise.resolve(version === undefined ? {} : { version }) });
+    };
+    const newest = await metadata(twoReports());
+    expect(newest.alternates?.canonical).toBe(`/public/debate/${PUBLIC_REF}/report`);
+    expect(String(newest.metadataBase)).toBe("https://dezbatere.example/");
+    expect(newest.robots).toBeUndefined();
+    const { reports: _reports, ...none } = seeded();
+    for (const [debate, version] of [[twoReports(), "1"], [twoReports(), "9"], [twoReports(), "abc"], [none, undefined], [null, undefined]] as const) {
+      const kept = await metadata(debate, version);
+      expect(kept.robots, String(version)).toEqual({ index: false });
+      expect(kept.alternates?.canonical).toBe(`/public/debate/${PUBLIC_REF}/report`);
+    }
   });
 });

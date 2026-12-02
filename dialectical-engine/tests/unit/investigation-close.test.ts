@@ -76,6 +76,21 @@ describe("W5-1 Write my report: the closing", () => {
       "candidate_answer"]);
   });
 
+  it("a public debate's report keeps its state and whether the debate rests on a looked-up page, for the page's copy; a private one does not", async () => {
+    const privateStore = memoryReports();
+    expect(await closeInvestigation(settingsOver({ store: privateStore, vendors: team() }), closingOf())).toBe("RECORDED");
+    const privateContent = privateStore.contents.get(privateStore.records[0]!.reportId) as InvestigationReportContent;
+    expect("state" in privateContent || "web_checked" in privateContent).toBe(false);
+
+    const store = memoryReports();
+    const settings = { ...settingsOver({ store, vendors: team() }), publicReport: { callSiteOf: (site: string, round: number) => `PUBLIC_REPORT:${site}:${round}` } };
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    const content = store.contents.get(store.records[0]!.reportId) as InvestigationReportContent;
+    expect(content.state).toBe(store.records[0]!.outcome);
+    expect(content.web_checked).toBe(content.sources.length > 0);
+    expect(content.web_checked).toBe(true);
+  });
+
   it("each site runs at the owner's final-step thinking row", () => {
     expect(["ANSWER", "ANSWER_CHECK", "STORY", "STORY_CHECK"].map((site) =>
       previewThinkingStepOf({ callSiteKey: `INVESTIGATION_REPORT:${site}:1`, lane: "story" }))).toEqual(["answer_writer", "answer_checker", "story_writer", "story_checker"]);

@@ -91,6 +91,13 @@ export type InvestigationReportContent = Readonly<{
   /** The tree of paths as it stood (decision 17, the PDF): the version stays as written whatever is erased later. */
   paths: readonly InvestigationReportPath[];
   shortened: boolean;
+  /**
+   * A report on a public debate only: what its page shows about the report's own limits, kept with it so the page's copy can say them to
+   * every reader. `state`: whether the last check left a reservation. `web_checked`: whether the debate it was written over rests on any page
+   * looked up on the web (the material held an extract). A private debate's report leaves them out: its owner's page reads both elsewhere.
+   */
+  state?: "READY" | "READY_WITH_RESERVATION";
+  web_checked?: boolean;
 }>;
 
 /**
@@ -426,7 +433,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
       const bare = InvestigationReportPathSchema.safeParse(kept);
       return bare.success ? [bare.data] : [];
     }),
-    shortened: dossier.ladderStep > 1
+    shortened: dossier.ladderStep > 1,
+    ...(settings.publicReport === undefined ? {} : { state: answer.outcome, web_checked: dossier.sources.length > 0 })
   }));
   const sealed = await settings.seal(root, reportId, content);
   const servedAnswer = written.answer.rounds.find((round) => round.round === answer.servedRound)!;

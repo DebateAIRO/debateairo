@@ -9,6 +9,11 @@ import {
 import { renderInvestigationReportPdf } from "../../apps/ui/lib/report/renderReport.js";
 import { loadReportCatalogs, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { ReportRenderGate } from "../../apps/ui/lib/report/reportRenderGate.js";
+import { PublicReportPdfCache } from "../../apps/ui/lib/report/publicReportCache.js";
+import { buildInvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
+import { clientIpNetworkScope as uiNetworkScope } from "../../apps/ui/trusted-client-ip.mjs";
+import { clientIpNetworkScope as apiNetworkScope } from "../../apps/api/src/client-ip.js";
+import { publicReportWebChecked } from "../../apps/ui/lib/v4/publicReport.js";
 import { asFinishedReport, newestPublicReport, publicReportButtonState, publicReportHref, publicReportPdfHref, reportVersionParam } from "../../apps/ui/lib/v4/publicReport.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -19,7 +24,7 @@ import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-se
  */
 
 const seeded = (): PublicDebate => PublicDebateSchema.parse(seedPublicDebates()[0]);
-const TOTALS: RunTotals = { ais: 4, calls: { count: 60, plus: false }, searches: { count: 3, plus: false }, pages: { count: 9, plus: false }, digs: 1 } as RunTotals;
+const TOTALS: RunTotals = { ais: 4, calls: 60, searches: 3, pages: 9, digs: 1 };
 /** The seeded page with two reports: version 1 (the seed's) and a newer version 2. */
 function twoReports(over: Partial<PublicDebate> = {}): PublicDebate {
   const page = seeded();
@@ -36,6 +41,7 @@ function input(over: Partial<PublicReportRequestInput> = {}, page: PublicDebate 
     publicRef: PUBLIC_REF, version: null, visitor: "203.0.113.7", interfaceLocale: "en", now: new Date("2026-12-02T12:00:00.000Z"), load,
     client: () => ({ readPublicDebate: typeof page === "function" ? page : async () => page }),
     gate: new ReportRenderGate({ concurrent: 2, waiting: 2, waitMs: 1000, retryAfterSeconds: 5 }),
+    cache: new PublicReportPdfCache(),
     render: async () => Buffer.from("%PDF-"),
     ...over
   };
@@ -139,19 +145,27 @@ describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
     expect(render).not.toHaveBeenCalled();
   });
 
-  it("one PDF at a time per visitor: a second one while the first is made is told to try again, with Retry-After", async () => {
+  it("one drawing at a time per network, as the API counts a source: another address of the same IPv6 /64 waits its turn; another /64 does not", async () => {
     let finish: (() => void) | null = null;
     const gate = new ReportRenderGate({ concurrent: 2, waiting: 2, waitMs: 1000, retryAfterSeconds: 5 });
-    const slow = handlePublicReportRequest(input({ gate, render: () => new Promise((resolve) => { finish = () => resolve(Buffer.from("%PDF-")); }) }));
-    // The first PDF is being made (its place in the gate is held).
+    const cache = new PublicReportPdfCache();
+    const slow = handlePublicReportRequest(input({ gate, cache, visitor: "2001:db8:1:2::a",
+      render: () => new Promise((resolve) => { finish = () => resolve(Buffer.from("%PDF-")); }) }));
     await vi.waitFor(() => expect(finish).not.toBeNull());
-    const second = await handlePublicReportRequest(input({ gate }));
-    expect(second.status).toBe(429);
-    expect(second.headers.get("retry-after")).toBe("5");
-    // Another visitor is not held by the first one.
-    expect((await handlePublicReportRequest(input({ gate, visitor: "198.51.100.2" }))).status).toBe(200);
+    // Another report (another document) from another address of the same /64: that network's one place is taken.
+    const sameNetwork = await handlePublicReportRequest(input({ gate, cache, visitor: "2001:db8:1:2::ffff", version: 1 }));
+    expect(sameNetwork.status).toBe(429);
+    expect(sameNetwork.headers.get("retry-after")).toBe("5");
+    expect((await handlePublicReportRequest(input({ gate, cache, visitor: "2001:db8:1:3::a", version: 1 }))).status).toBe(200);
     finish!();
     expect((await slow).status).toBe(200);
+  });
+
+  it("the UI counts a network by the API's own rule", () => {
+    for (const address of ["203.0.113.7", "2001:db8:1:2::a", "2001:db8:1:2:3:4:5:6", "::1", "2001:db8::", "unknown", "fe80::1"]) {
+      expect(uiNetworkScope(address), address).toBe(apiNetworkScope(address));
+    }
+    expect(uiNetworkScope("2001:db8:1:2::a")).toBe(uiNetworkScope("2001:db8:1:2:ffff:ffff:ffff:ffff"));
   });
 
   it("HEAD answers GET's status and headers without making the PDF", async () => {
@@ -171,4 +185,119 @@ describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
     expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     expect(pdf.length).toBeGreaterThan(2_000);
   }, 120_000);
+});
+
+describe("the kept documents (one drawing per report, language and totals line)", () => {
+  it("a second visitor gets the kept document without a new drawing, but only after the public read answered with the report", async () => {
+    const cache = new PublicReportPdfCache();
+    const render = vi.fn(async () => Buffer.from("%PDF-one"));
+    const read = vi.fn(async () => twoReports());
+    expect((await handlePublicReportRequest(input({ cache, render, client: () => ({ readPublicDebate: read }) }))).status).toBe(200);
+    const second = await handlePublicReportRequest(input({ cache, render, visitor: "198.51.100.9", client: () => ({ readPublicDebate: read }) }));
+    expect(second.status).toBe(200);
+    expect(Buffer.from(await second.arrayBuffer()).toString()).toBe("%PDF-one");
+    expect(render).toHaveBeenCalledTimes(1);
+    // Each request still reads the page first.
+    expect(read).toHaveBeenCalledTimes(2);
+    // Taken down, or hidden for review: the kept document is not served.
+    const gone = await handlePublicReportRequest(input({ cache, render },
+      async () => { throw new ContractHttpError("NOT_FOUND", 410, "x", "DEBATE_UNDER_REVIEW"); }));
+    expect(gone.status).toBe(404);
+    // Another language of the page around it, another totals line or another version: drawn on its own.
+    await handlePublicReportRequest(input({ cache, render, interfaceLocale: "ro" }));
+    await handlePublicReportRequest(input({ cache, render }, twoReports({ calls: { paths: [], totals: { ...TOTALS, digs: 2 } } })));
+    await handlePublicReportRequest(input({ cache, render, version: 1 }));
+    expect(render).toHaveBeenCalledTimes(4);
+  });
+
+  it("two visitors asking at once share one drawing", async () => {
+    let finish: (() => void) | null = null;
+    const cache = new PublicReportPdfCache();
+    const render = vi.fn(() => new Promise<Buffer>((resolve) => { finish = () => resolve(Buffer.from("%PDF-")); }));
+    const first = handlePublicReportRequest(input({ cache, render }));
+    await vi.waitFor(() => expect(finish).not.toBeNull());
+    const second = handlePublicReportRequest(input({ cache, render, visitor: "198.51.100.9" }));
+    finish!();
+    expect([(await first).status, (await second).status]).toEqual([200, 200]);
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it("is bounded by count, bytes and age; the oldest goes first, and a document larger than the whole budget is never kept", () => {
+    let now = 0;
+    const cache = new PublicReportPdfCache({ entries: 2, bytes: 10, ageMs: 1000 }, () => now);
+    cache.set("a", Buffer.alloc(4));
+    cache.set("b", Buffer.alloc(4));
+    cache.set("c", Buffer.alloc(4));
+    expect([cache.get("a"), cache.get("b") !== null, cache.get("c") !== null]).toEqual([null, true, true]);
+    // b was read before c, so c is the newer one: d's bytes push b out, and c stays.
+    cache.set("d", Buffer.alloc(6));
+    expect(cache.size()).toEqual({ entries: 2, bytes: 10 });
+    expect([cache.get("b"), cache.get("c") !== null]).toEqual([null, true]);
+    cache.set("huge", Buffer.alloc(11));
+    expect(cache.get("huge")).toBeNull();
+    now = 1001;
+    expect([cache.get("d"), cache.get("c")]).toEqual([null, null]);
+    expect(cache.size()).toEqual({ entries: 0, bytes: 0 });
+  });
+});
+
+describe("links from other sites, and the API's own limit", () => {
+  it("a link followed from another site is sent to the report's page (303); any other cross-site request stays refused", async () => {
+    const read = vi.fn(async () => twoReports());
+    const followed = await handlePublicReportRequest(input({ fetchSite: "cross-site", fetchMode: "navigate", version: 1, client: () => ({ readPublicDebate: read }) }));
+    expect(followed.status).toBe(303);
+    expect(followed.headers.get("location")).toBe(`/public/debate/${PUBLIC_REF}/report?version=1`);
+    expect((await handlePublicReportHeadRequest(input({ fetchSite: "cross-site", fetchMode: "navigate" }))).status).toBe(303);
+    for (const fetchMode of ["cors", "no-cors", null]) {
+      expect((await handlePublicReportRequest(input({ fetchSite: "cross-site", fetchMode, client: () => ({ readPublicDebate: read }) }))).status).toBe(403);
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("the API's public-read limit answers 429 with its wait, not a failure", async () => {
+    const limited = () => input({}, async () => {
+      throw new ContractHttpError("RATE_LIMITED", 429, "x", null, null, null, 30_000);
+    });
+    const response = await handlePublicReportRequest(limited());
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("30");
+    expect((await handlePublicReportHeadRequest(limited())).headers.get("retry-after")).toBe("30");
+  });
+});
+
+describe("what the document says of its own limits", () => {
+  const free = (over: Partial<PublicDebate> = {}): PublicDebate => {
+    const page = seeded();
+    const report = { ...page.reports![0]!, sources: [] };
+    // A Free debate: its paths made AI calls and no web call, and its totals name no search.
+    return { ...page, reports: [report], calls: { paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 3, retries: 0 }] }],
+      totals: { ...TOTALS, searches: 0, pages: 0 } }, answer: { ...page.answer, nodes: (page.answer.nodes ?? []).map((node) => ({ ...node, sources: [] })) }, ...over } as PublicDebate;
+  };
+
+  it("a copy that keeps its state and web flag: the reservation and \"Not checked on the web.\" reach the PDF", async () => {
+    const page = seeded();
+    const copy = { ...page, reports: [{ ...page.reports![0]!, state: "READY_WITH_RESERVATION" as const, web_checked: false }] };
+    let made: Made | null = null;
+    expect((await handlePublicReportRequest(input({ render: async (given) => { made = given; return Buffer.from("%PDF-"); } }, copy))).status).toBe(200);
+    expect(made!.version.state).toBe("READY_WITH_RESERVATION");
+    expect(made!.free).toBe(true);
+    // What the PDF prints, word for word (its model: the document's text before it is drawn).
+    const model = buildInvestigationReportPdfModel({ question: made!.question, version: made!.version, catalogs: made!.catalogs, free: made!.free });
+    expect(model.webNote).toBe("Not checked on the web.");
+    expect(model.pointsTo.reservation).toBe(made!.catalogs.publicCatalog["public.story.reservation"]);
+  });
+
+  it("an earlier copy without them: no reservation line, and the web line from the page's own counts", async () => {
+    for (const [page, expected] of [[free(), true], [twoReports(), false]] as const) {
+      let made: Made | null = null;
+      await handlePublicReportRequest(input({ cache: new PublicReportPdfCache(), render: async (given) => { made = given; return Buffer.from("%PDF-"); } }, page));
+      expect(made!.version.state).toBe("READY");
+      expect(made!.free).toBe(expected);
+    }
+    // A Free debate's report that lists a source, or a copy that says it was checked, is not called unchecked; without counts it cannot be told.
+    expect(publicReportWebChecked(free(), seeded().reports![0]!)).toBe(true);
+    expect(publicReportWebChecked(free(), { ...seeded().reports![0]!, sources: [], web_checked: true })).toBe(true);
+    const { calls: _calls, ...uncounted } = free();
+    expect(publicReportWebChecked(uncounted, { ...seeded().reports![0]!, sources: [] })).toBe(true);
+  });
 });

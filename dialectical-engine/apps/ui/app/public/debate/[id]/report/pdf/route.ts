@@ -13,7 +13,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 /**
  * A visitor's request, read with no session at all: the public read needs none, and nothing of the visitor's account is sent on. The
- * visitor's address stamps the read (the public-read budget is per visitor) and names their place in the render gate.
+ * visitor's address stamps the read (the public-read budget is per visitor), and its network names their place in the render gate.
  */
 async function reportInput(request: Request, context: RouteContext): Promise<PublicReportRequestInput> {
   const { id } = await context.params;
@@ -27,6 +27,7 @@ async function reportInput(request: Request, context: RouteContext): Promise<Pub
     now: new Date(),
     signal: request.signal,
     fetchSite: request.headers.get("sec-fetch-site"),
+    fetchMode: request.headers.get("sec-fetch-mode"),
     client: () => createServerContractClient(fetch, undefined, userAgent, clientIp ?? undefined)
   };
 }
