@@ -225,12 +225,16 @@ export function signBriefCandidatePaths(key: StartStepKey, binding: BriefCandida
 /**
  * A dig sent with one path per candidate of its brief, verified: every path is exactly one candidate (`{ candidate_no }`, 1 to N in
  * order, every candidate of the brief once), under the words and reference the brief's route signed for this person, this debate and
- * this point; each is the AI's suggestion. Null when the ask sends no candidate. Any other mix, a reference of another debate, point or
+ * this point; each is the AI's suggestion; and only on a dig that carries no pick. Null when the ask sends no candidate. Any other mix, a
+ * pick beside them, a reference of another debate, point or
  * brief, or words changed since they were signed, is INVALID: a candidate is never passed off as the AI's unless it is the AI's word for
  * word, and the person's own words go as their own view instead.
  */
 function briefCandidatePathsOf(key: StartStepKey, ownerScope: string, chosen: StartPaths, dig: StartDig): readonly StoredStartPath[] | null {
   if (!chosen.paths.some((path) => path.members.some((member) => "candidate_no" in member))) return null;
+  // A dig with the person's own views or chosen suggestions argues one path, theirs included: candidates never go beside picks, which
+  // would keep the picks as the person's words and argue none of them.
+  if (dig.picks.length > 0) throw invalid();
   const place = dig.place ?? null;
   if (place === null || chosen.paths.length < DIG_BRIEF_LIMITS.candidatesMin || chosen.paths.length > DIG_BRIEF_LIMITS.candidatesMax) throw invalid();
   const numbers = chosen.paths.map((path) => {

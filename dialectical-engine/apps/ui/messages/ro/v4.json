@@ -330,6 +330,7 @@
   "v4.digBrief.perCandidate.other": "Câte o cale pentru fiecare răspuns posibil ({count}), fiecare argumentat separat.",
   "v4.digBrief.perCandidateOver": "Câte o cale pentru fiecare răspuns posibil necesită acum mai mult decât a rămas din cota dvs. O singură cale încape.",
   "v4.digBrief.perCandidateTooWide": "Planul dvs. cercetează cel mult {count} căi într-o aprofundare.",
+  "v4.digBrief.perCandidateWithViews": "O aprofundare cu propriile dvs. opinii sau cu sugestiile alese argumentează o singură cale.",
   "v4.digBrief.start": "Porniți aprofundarea",
   "v4.digBrief.cancel": "Anulați",
   "v4.digBrief.none": "Rezumatul de pornire nu a putut fi pregătit, așa că aprofundarea va întreba punctul cu propriile lui cuvinte. Le puteți schimba.",

@@ -100,6 +100,15 @@ describe("one path per candidate: signed by the brief, read back at Start as the
     expect(StartPathsSchema.safeParse({ ...sent, source: "MENU" }).success).toBe(false);
   });
 
+  it("never beside picks: a dig with the person's own view or a chosen suggestion argues one path, so candidates sent with one are refused", () => {
+    const list = signed({ place: "path:b2" });
+    const view = { kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:b2", text: "My own view on it." };
+    const withView: StartDig = { parentRunId: PARENT, picks: [view], pickAuthors: ["PERSON_OWN_VIEW"], place: "path:b2" };
+    expect(codeOf(() => verify(asPaths(list), { dig: withView }))).toBe("START_PATHS_INVALID");
+    // The same candidates on the same point with no pick pass.
+    expect(verify(asPaths(list), { dig: { ...withView, picks: [], pickAuthors: [] } }).paths).toHaveLength(3);
+  });
+
   it("the limits hold: no wider than the plan's widest; the dig is then priced for its paths", () => {
     const list = signed();
     expect(codeOf(() => verify(asPaths(list), { widths: { options: [1, 2], default: 1 } }))).toBe("START_PATHS_TOO_MANY");

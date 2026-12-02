@@ -278,7 +278,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const headers = testSessionHeaders(IDENTITY, true);
   const PARENT = "33333333-3333-4333-8333-333333333333";
   function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
-    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey }> = {}) {
+    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string }> = {}) {
     const seen: DigBriefMaterial[] = [];
     const { answer } = answerWithPath();
     const application = {
@@ -294,7 +294,7 @@ describe("POST /v1/asks/dig-brief", () => {
         readPublicDebate: async () => debate,
         tree: {
           readTreeOfRun: async () => null,
-          readDigParent: async () => ({ root_run_id: PARENT, parent_run_id: PARENT, level: 1, writing: false }),
+          readDigParent: async () => ({ root_run_id: options.publicRun ?? PARENT, parent_run_id: options.publicRun ?? PARENT, level: 1, writing: false }),
           readCardState: async () => options.cardState ?? "FREE"
         }
       },
@@ -320,14 +320,18 @@ describe("POST /v1/asks/dig-brief", () => {
   it("How wide: with the start step's key, each candidate comes signed as a path of its own, for this person, this debate and this point", async () => {
     const key = newStartStepKey();
     const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
-    for (const [payload, place] of [[{ parent_run_id: PARENT, place: "w" }, "w"], [{ public_ref: READS_REF, place: "w" }, "w"]] as const) {
-      const { api } = apiOver({ startStepKey: key });
+    // A public page's run behind it is its own: never a run id the page sends, and not the person's own debate.
+    const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
+    for (const [payload, place, digs] of [[{ parent_run_id: PARENT, place: "w" }, "w", PARENT], [{ public_ref: READS_REF, place: "w" }, "w", PUBLIC_RUN]] as const) {
+      const { api } = apiOver({ startStepKey: key, publicRun: PUBLIC_RUN });
       const answer = DigBriefResponseSchema.parse((await post(api, payload)).json());
       await api.close();
       if (answer.source !== "AI") throw new Error("a brief was expected");
       expect(answer.candidate_paths?.map((path) => path.question)).toEqual(BRIEF.candidates);
-      // The very signatures Start reads back: the debate a dig of this point digs (the page's run behind it), and the point.
-      expect(answer.candidate_paths).toEqual(signBriefCandidatePaths(key, { ownerScope, parentRunId: PARENT, place }, BRIEF.candidates));
+      // The very signatures Start reads back: the debate a dig of this point digs (the public admission's run behind the page), and the point.
+      expect(answer.candidate_paths).toEqual(signBriefCandidatePaths(key, { ownerScope, parentRunId: digs, place }, BRIEF.candidates));
+      const other = digs === PARENT ? PUBLIC_RUN : PARENT;
+      expect(answer.candidate_paths).not.toEqual(signBriefCandidatePaths(key, { ownerScope, parentRunId: other, place }, BRIEF.candidates));
     }
     // Without the key the page offers one path only.
     const { api } = apiOver();

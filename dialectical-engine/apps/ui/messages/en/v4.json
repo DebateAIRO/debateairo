@@ -324,6 +324,7 @@
   "v4.digBrief.perCandidate.other": "One path for each candidate ({count}), each argued on its own.",
   "v4.digBrief.perCandidateOver": "One path for each candidate needs more than is left of your quota now. One path fits.",
   "v4.digBrief.perCandidateTooWide": "Your plan looks into up to {count} paths in one dig.",
+  "v4.digBrief.perCandidateWithViews": "A dig with your own views or chosen suggestions argues one path.",
   "v4.digBrief.start": "Start the dig",
   "v4.digBrief.cancel": "Cancel",
   "v4.digBrief.none": "The brief could not be prepared, so the dig will ask the point in its own words. You can change them.",

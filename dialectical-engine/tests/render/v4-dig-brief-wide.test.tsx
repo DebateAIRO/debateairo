@@ -45,7 +45,7 @@ async function render(answer: DigBriefResponse, wide: DigBriefWide | undefined):
   return { started };
 }
 const wideOf = (over: Partial<DigBriefWide> = {}): DigBriefWide => ({ shareLine: (paths) => `Usually about ${String(paths * 3)}% of today.`, widest: 7,
-  over: () => false, free: false, locale: "en", ...over });
+  over: () => false, free: false, picks: false, locale: "en", ...over });
 const q = <T extends Element>(selector: string): T | null => host!.querySelector<T>(selector);
 const click = async (selector: string): Promise<void> => { await act(async () => { q<HTMLElement>(selector)!.click(); }); };
 
@@ -77,6 +77,34 @@ describe("How wide: one path, or one path for each candidate", () => {
     await render({ source: "AI", brief: BRIEF, candidate_paths: SIGNED }, wideOf({ over: (paths) => paths > 1 }));
     expect(q<HTMLInputElement>("[data-dig-brief-wide-each]")!.disabled).toBe(true);
     expect(q("[data-dig-brief-wide-why]")!.textContent).toBe(CATALOG["v4.digBrief.perCandidateOver"]);
+  });
+
+  it("with the person's own view or a chosen suggestion in the box: off, with the sentence that such a dig argues one path", async () => {
+    const { started } = await render({ source: "AI", brief: BRIEF, candidate_paths: SIGNED }, wideOf({ picks: true }));
+    expect(q<HTMLInputElement>("[data-dig-brief-wide-each]")!.disabled).toBe(true);
+    expect(q("[data-dig-brief-wide-why]")!.textContent).toBe(CATALOG["v4.digBrief.perCandidateWithViews"]);
+    await click("[data-dig-brief-wide-each]");
+    await click("[data-dig-brief-start]");
+    expect(started[0]).not.toHaveProperty("paths");
+  });
+
+  it("the choice belongs to its point: the same box on another point starts at one path again", async () => {
+    const started: (DigBriefChoice | undefined)[] = [];
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const at = (place: string) => <V4DigBrief request={{ parent_run_id: "77777777-7777-4777-8777-777777777777", place }} fallback="The queue." searchesWeb
+      shareLine={null} wide={wideOf()} onStart={(choice) => started.push(choice)} onCancel={() => undefined} catalog={CATALOG}
+      read={async () => ({ source: "AI", brief: BRIEF, candidate_paths: SIGNED })} />;
+    await act(async () => { root!.render(at("w")); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await click("[data-dig-brief-wide-each]");
+    expect(q<HTMLInputElement>("[data-dig-brief-wide-each]")!.checked).toBe(true);
+    await act(async () => { root!.render(at("o:0")); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(q<HTMLInputElement>("[data-dig-brief-wide-one]")!.checked).toBe(true);
+    await click("[data-dig-brief-start]");
+    expect(started.at(-1)).not.toHaveProperty("paths");
   });
 
   it("without signed candidates, or without the host's pricing, the box says one path, as before", async () => {

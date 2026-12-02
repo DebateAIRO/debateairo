@@ -612,6 +612,31 @@ describe("How wide in the dig brief: one path per candidate, signed by the brief
     }
   });
 
+  it("candidates sent beside the person's own view, own or public dig: 400 START_PATHS_INVALID, nothing checked or submitted", async () => {
+    const view = { kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:pos-1", text: "I worry about earthquakes near the plants." };
+    const ownWithView = own(candidatesOf(PARENT_RUN_ID));
+    const strangerWithView = stranger(candidatesOf(PUBLIC_PARENT_RUN_ID));
+    for (const ask of [{ ...ownWithView, parent: { ...ownWithView.parent!, picks: [view] } },
+      { ...strangerWithView, public_parent: { ...strangerWithView.public_parent!, picks: [view] } }]) {
+      const h = apiOver({ dig: true, publicTree: true });
+      const response = await h.post(ask);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "START_PATHS_INVALID", message: "START_PATHS_INVALID" });
+      expect([h.checked.length, h.submitted.length]).toEqual([0, 0]);
+      await h.api.close();
+    }
+  });
+
+  it("an ask that names both its own debate and a public page: 400 MALFORMED_REQUEST, nothing checked or submitted", async () => {
+    const h = apiOver({ dig: true, publicTree: true });
+    const both = { ...own(candidatesOf(PARENT_RUN_ID)), public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-1"], mode: "quick" as const } };
+    const response = await h.post(both);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    expect([h.checked.length, h.submitted.length]).toEqual([0, 0]);
+    await h.api.close();
+  });
+
   it("a plan whose widest is narrower than the candidates: 400 START_PATHS_TOO_MANY", async () => {
     const narrow: DebateShapePolicy = { ...POLICY_ON, startStep: { widths: { ...POLICY_ON.startStep!.widths, premium: { options: [1, 2], default: 1 } } } };
     const h = apiOver({ dig: true, publicTree: true, view: viewOf(narrow) });

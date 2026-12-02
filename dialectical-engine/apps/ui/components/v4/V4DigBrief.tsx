@@ -65,6 +65,8 @@ export type DigBriefWide = Readonly<{
   over: (paths: number) => boolean;
   /** The plan is Free (its own sentence for its widest). */
   free: boolean;
+  /** The person wrote a view or chose a suggestion in the box: such a dig argues one path, theirs included, never the candidates apart. */
+  picks: boolean;
   /** The page's language, for the plural forms. */
   locale: string;
 }>;
@@ -104,11 +106,16 @@ export function V4DigBrief(props: Readonly<{
   const [question, setQuestion] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
-  const [perCandidate, setPerCandidate] = useState(false);
+  // The choice belongs to the point it was made for: another point's box starts at one path again, whoever hosts the box.
+  const place = props.request.place;
+  const [perCandidateAt, setPerCandidateAt] = useState<string | null>(null);
+  const perCandidate = perCandidateAt === place;
+  const setPerCandidate = (on: boolean): void => setPerCandidateAt(on ? place : null);
   const candidatePaths = state.kind === "READY" && props.wide !== undefined ? state.candidatePaths : null;
   const count = candidatePaths?.length ?? 0;
   // Why the wider dig cannot start now, in the existing words where there are some: the plan's widest, or the quota left.
   const wideRefusal = candidatePaths === null || props.wide === undefined ? null
+    : props.wide.picks ? t(catalog, "v4.digBrief.perCandidateWithViews")
     : props.wide.widest !== null && props.wide.widest < count
       ? (props.wide.free ? tPlural(catalog, "v4.start.freeLine", props.wide.widest, props.wide.locale) : t(catalog, "v4.digBrief.perCandidateTooWide", { count: props.wide.widest }))
       : props.wide.over(count) ? t(catalog, "v4.digBrief.perCandidateOver") : null;
