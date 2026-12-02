@@ -1,0 +1,202 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { ClarifyQuestion, DigBriefRequest, DigBriefResponse, PurposeAnswer } from "@debateai/contract";
+import { I } from "@/components/ui/kit";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useDigBrief } from "@/lib/v4/digBrief";
+import type { DigBriefChoice } from "@/lib/v4/types";
+
+/** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
+function refusalKey(code: "PUBLIC_DIG_CARD_DIGGING" | "PUBLIC_DIG_CARD_DUG", where: "MAP" | "PUBLIC"): string {
+  if (where === "MAP") return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.nest.publicCardDigging" : "v4.nest.publicCardDug";
+  return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.public.refusal.cardDigging" : "v4.public.refusal.cardDug";
+}
+
+/** The longest question the person may write in place of the brief's: the dig's question is cut to the API's limit anyway. */
+const QUESTION_MAX_CHARS = 1_000;
+
+type Given = Readonly<{ answer: string; other: boolean }>;
+
+/** One of the brief's questions to the person: its offered answers, "Other…" with a box, and no answer at all (skipped). */
+function BriefQuestion({ question, given, onGiven, catalog }: Readonly<{ question: ClarifyQuestion; given: Given | null; onGiven: (given: Given | null) => void;
+  catalog: MessageCatalog }>) {
+  const name = useId();
+  return (
+    <fieldset className="stack g4 m4DigBriefQuestion" data-dig-brief-question="">
+      <legend className="sm b">{question.text}</legend>
+      {question.answers.map((answer) => (
+        <label key={answer} className="row g8 sm">
+          <input type="radio" name={name} checked={given !== null && !given.other && given.answer === answer} onChange={() => onGiven({ answer, other: false })} />
+          <span>{answer}</span>
+        </label>
+      ))}
+      <label className="row g8 sm">
+        <input type="radio" name={name} checked={given?.other === true} onChange={() => onGiven({ answer: "", other: true })} />
+        <span>{t(catalog, "v4.digBrief.other")}</span>
+      </label>
+      {given?.other === true ? (
+        <input className="input" type="text" dir="auto" aria-label={t(catalog, "v4.digBrief.otherLabel")} value={given.answer}
+          maxLength={120} onChange={(event) => onGiven({ answer: event.target.value, other: true })} />
+      ) : null}
+      {given === null ? null : (
+        <button type="button" className="pd-plain link sm" onClick={() => onGiven(null)}>{t(catalog, "v4.digBrief.skip")}</button>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * THE BRIEF BEFORE A DIG (the owner's map side panel and a public page's dig box). What the dig will try to settle, with Edit; what was
+ * already found beside the point, not to be redone; the brief's questions to the person with their answers to choose from; one line about
+ * facts, only when the point needs facts and this person's plan has no web search; how wide the dig is; and Start. Nothing of the dig is
+ * spent before Start. Without a brief (refused, failed, too slow) the point's own words are the question, which the person may change,
+ * with one sentence that the brief could not be prepared: a dig is never blocked by its brief.
+ * "How wide" offers one path, the candidate answers argued against each other, with the dig's usual share of the quota (`shareLine`).
+ */
+export function V4DigBrief(props: Readonly<{
+  request: DigBriefRequest;
+  /** The point's own words: the question when no brief could be made. */
+  fallback: string;
+  /** This person's plan searches the web (Free never does): then the facts line is not shown. */
+  searchesWeb: boolean;
+  /** The dig's usual share of the quota, as the dig button says it; null: none known. */
+  shareLine: string | null;
+  /**
+   * Start. `choice` is absent when no brief could be made and the person left the point's own words as they were: the dig then goes
+   * exactly as a dig without a brief goes (its question written from the point, lib/v4/askText.ts digQuestion).
+   */
+  onStart: (choice?: DigBriefChoice) => void;
+  onCancel: () => void;
+  /** Start is held while the host checks the press (the click checks, a dig already waiting): it stays focusable and does nothing. */
+  blocked?: boolean;
+  /** Start is off while the page is busy sending (as the box's own Start is). */
+  disabled?: boolean;
+  /** The sentences a refused brief is said in: the owner's own map's ("MAP") or a public page's ("PUBLIC"). */
+  refusalWords?: "MAP" | "PUBLIC";
+  /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
+  between?: ReactNode;
+  catalog: MessageCatalog;
+  /** A test's stand-in for the server read. */
+  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
+}>) {
+  const { catalog } = props;
+  const ids = useId();
+  const state = useDigBrief(props.request, props.read);
+  const brief = state.kind === "READY" ? state.brief : null;
+  const offered = brief?.goal_question ?? props.fallback;
+  const [question, setQuestion] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  const status = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    if (editing) box.current?.focus();
+  }, [editing]);
+  // The brief takes the dig button's place: focus moves to its first line, so a keyboard or screen reader follows it.
+  useEffect(() => {
+    status.current?.focus({ preventScroll: true });
+  }, []);
+  const waiting = state.kind === "WAITING";
+  const refused = state.kind === "REFUSED";
+  // The person's own words stay theirs once they changed the question; until then it follows the brief as it arrives.
+  const shown = question ?? offered;
+  const start = (): void => {
+    if (waiting || refused || props.blocked === true) return;
+    const written = shown.trim().length === 0 ? offered : shown;
+    // No brief, and the point's own words as they were: the dig goes as a dig without a brief goes.
+    if (brief === null && written.trim() === props.fallback.trim()) {
+      props.onStart();
+      return;
+    }
+    const given: PurposeAnswer[] = (brief?.questions ?? []).flatMap((asked) => {
+      const one = answers.get(asked.text);
+      return one === undefined || one.answer.trim().length === 0 ? [] : [{ question: asked.text, answer: one.answer.trim() }];
+    });
+    const typed = [...answers.values()].filter((one) => one.other && one.answer.trim().length > 0).map((one) => one.answer.trim());
+    props.onStart({ question: written.trim(), answers: given, ...(brief === null ? {} : { note: brief.note_for_debaters }),
+      ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed] });
+  };
+  const editor = (
+    <div className="field">
+      <label className="label" htmlFor={`${ids}-question`}>{t(catalog, brief === null ? "v4.digBrief.noneLabel" : "v4.digBrief.editLabel")}</label>
+      <textarea id={`${ids}-question`} ref={box} className="textarea" rows={3} dir="auto" value={shown} maxLength={QUESTION_MAX_CHARS}
+        onChange={(event) => setQuestion(event.target.value)} data-dig-brief-edit="" />
+    </div>
+  );
+  return (
+    <div className="stack g12 m4DigBrief" data-dig-brief={state.kind.toLowerCase()} aria-busy={waiting ? "true" : undefined}>
+      {/* The brief's first line: where focus lands when it takes the dig button's place, and where its state is said. */}
+      <p ref={status} tabIndex={-1} className="sm t2 m4DigBriefStatus" role={refused ? "alert" : "status"}
+        {...(waiting ? { "data-dig-brief-waiting": "" } : state.kind === "NONE" ? { "data-dig-brief-none": "" } : refused ? { "data-dig-brief-refused": "" } : {})}>
+        {waiting ? t(catalog, "v4.digBrief.preparing") : state.kind === "NONE" ? t(catalog, "v4.digBrief.none")
+          : refused ? t(catalog, refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
+      </p>
+      {state.kind === "NONE" ? editor : null}
+      {brief === null ? null : (
+        <>
+          <section className="stack g4" aria-labelledby={`${ids}-goal`}>
+            <p className="sm b" id={`${ids}-goal`}>{t(catalog, "v4.digBrief.goalHeading")}</p>
+            {editing ? editor : (
+              <div className="row g8 between">
+                <p className="m4DigBriefGoal" dir="auto" data-dig-brief-goal="">{shown}</p>
+                <button type="button" className="btn quiet sm" onClick={() => setEditing(true)} data-dig-brief-edit-open=""
+                  aria-label={t(catalog, "v4.digBrief.editAria")}>
+                  {t(catalog, "v4.digBrief.edit")}
+                </button>
+              </div>
+            )}
+            <p className="sm t2" dir="auto">{t(catalog, "v4.digBrief.doneWhen", { text: brief.done_when })}</p>
+          </section>
+          {brief.already_found.length === 0 ? null : (
+            <section className="stack g4" aria-labelledby={`${ids}-found`}>
+              <p className="sm b" id={`${ids}-found`}>{t(catalog, "v4.digBrief.alreadyHeading")}</p>
+              <ul className="sm" data-dig-brief-found="">
+                {brief.already_found.map((line) => <li key={line} dir="auto">{line}</li>)}
+              </ul>
+            </section>
+          )}
+          {brief.questions.length === 0 ? null : (
+            <section className="stack g8" aria-labelledby={`${ids}-ask`}>
+              <p className="sm b" id={`${ids}-ask`}>{t(catalog, "v4.digBrief.questionsHeading")}</p>
+              {brief.questions.map((asked) => (
+                <BriefQuestion key={asked.text} question={asked} given={answers.get(asked.text) ?? null} catalog={catalog}
+                  onGiven={(given) => setAnswers((before) => {
+                    const next = new Map(before);
+                    if (given === null) next.delete(asked.text);
+                    else next.set(asked.text, given);
+                    return next;
+                  })} />
+              ))}
+            </section>
+          )}
+          {brief.needs_facts && !props.searchesWeb ? (
+            <section className="stack g4" aria-labelledby={`${ids}-facts`} data-dig-brief-facts="">
+              <p className="sm b" id={`${ids}-facts`}>{t(catalog, "v4.digBrief.factsHeading")}</p>
+              <p className="sm t2">{t(catalog, "v4.digBrief.facts")}</p>
+            </section>
+          ) : null}
+          <section className="stack g4" aria-labelledby={`${ids}-wide`}>
+            <p className="sm b" id={`${ids}-wide`}>{t(catalog, "v4.digBrief.wideHeading")}</p>
+            <p className="sm" data-dig-brief-wide="">{t(catalog, "v4.digBrief.onePath")}</p>
+            <ul className="sm t2" aria-label={t(catalog, "v4.digBrief.candidates")} data-dig-brief-candidates="">
+              {brief.candidates.map((candidate) => <li key={candidate} dir="auto">{candidate}</li>)}
+            </ul>
+          </section>
+        </>
+      )}
+      {props.between ?? null}
+      <div className="row g8 m4DigBtnRow">
+        {refused ? null : (
+          <button type="button" className="btn cta m4Btn m4Cta" disabled={props.disabled === true}
+            aria-disabled={waiting || props.blocked === true ? "true" : undefined} onClick={start}
+            data-dig-brief-start="">
+            <I.search />{t(catalog, "v4.digBrief.start")}
+          </button>
+        )}
+        {props.shareLine === null ? null : <span className="sm t2 m4DigPeriod">{props.shareLine}</span>}
+        <button type="button" className="btn quiet sm" onClick={props.onCancel} data-dig-brief-cancel="">{t(catalog, "v4.digBrief.cancel")}</button>
+      </div>
+    </div>
+  );
+}

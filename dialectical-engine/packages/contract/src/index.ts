@@ -33,6 +33,9 @@ import { SavedQuestionIdSchema } from "./saved-questions.js";
 import {
   SavedQuestionCreateSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema
 } from "./saved-questions.js";
+// The dig brief: what a dig will try to settle, written before it starts.
+export * from "./dig-brief.js";
+import { DigBriefRequestSchema, DigBriefResponseSchema } from "./dig-brief.js";
 import { SessionSchema, LegalDocumentPairSchema } from "./auth-shared.js";
 export * from "./auth-shared.js";
 import { ConsumerAuthenticationCredentialSchema, consumerAuthContractSchemas } from "./consumer-auth.js";
@@ -2357,6 +2360,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/asks/room",
     // Decision 29: dynamic step 2.
     "POST /v1/asks/clarify",
+    // The dig brief: what a dig will try to settle, before it starts.
+    "POST /v1/asks/dig-brief",
     // V4 start step, Task 30: the four calls before Start (./start-paths.ts); the lists and the merge answer as an event stream.
     "POST /v1/asks/paths/lists",
     "POST /v1/asks/paths/merge",
@@ -2477,6 +2482,8 @@ export const contractInventory = Object.freeze({
     PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,
+    // The dig brief (./dig-brief.ts).
+    DigBriefRequestSchema, DigBriefResponseSchema,
     // V4 start step, Task 30: the four calls before Start, their requests and what each answers (an event of a stream, or JSON).
     StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
     StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,

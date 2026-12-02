@@ -622,3 +622,56 @@ describe("a dig's framing follows the debate's language, not the page's", () => 
     expect(sameDigAsked(objection, RO_PARENT, plain, PAGE.ro)).toBe(false);
   });
 });
+
+describe("a dig started from its brief asks the brief's question, with no fixed wording in any language", () => {
+  const RO_PARENT = "Ce se va întâmpla dacă Rusia va pierde războiul?";
+  const GOAL = "Care forme de înfrângere sunt realiste, cât de probabilă este fiecare după ce știm azi, și ce ar urma din fiecare?";
+  const card: DigTarget = { kind: "open", questions: [open("WOULD_CHANGE", "Concluzia s-ar schimba mult în funcție de felul înfrângerii.", "w")] };
+  const brief = (answers: readonly { question: string; answer: string }[] = []) => ({ question: GOAL, answers, ownWords: [] });
+
+  for (const language of ["ro", "en", null] as const) {
+    it(`for a debate in ${language ?? "an unknown language"}: the question alone, then the earlier question in quotes`, () => {
+      const line = digQuestion(card, RO_PARENT, CATALOG, language, brief());
+      expect(line).toBe(`${GOAL}\n\n“${RO_PARENT}”`);
+      expect(line).not.toMatch(/\b(Would|How strong|Look into|Look deeper|This follows)\b/u);
+      // Never the card's own words: the brief's question replaced them.
+      expect(line).not.toContain("Concluzia");
+    });
+  }
+
+  it("the person's answers to the brief's questions go as the sentences a new question carries them in, before the earlier question's own lines", () => {
+    const parent = `${RO_PARENT}\n\nUnde? În Europa.`;
+    const line = digQuestion(card, parent, CATALOG, "ro", brief([{ question: "Ce numiți „înfrângere”?", answer: "Retragerea din teritoriile ocupate" }]));
+    expect(line).toBe(`${GOAL}\n\n“${RO_PARENT}”\nCe numiți „înfrângere”? Retragerea din teritoriile ocupate.\nUnde? În Europa.`);
+    expect(addedLines(line)).toEqual([`“${RO_PARENT}”`, "Ce numiți „înfrângere”? Retragerea din teritoriile ocupate.", "Unde? În Europa."]);
+    expect(ownWords(line)).toBe(GOAL);
+  });
+
+  it("an answer left empty says nothing", () => {
+    expect(digQuestion(card, RO_PARENT, CATALOG, "ro", brief([{ question: "Ce numiți „înfrângere”?", answer: "  " }]))).toBe(`${GOAL}\n\n“${RO_PARENT}”`);
+  });
+
+  it("still fits the API's limit, the brief's question the last thing cut", () => {
+    const long = `${RO_PARENT} ${"Și încă ceva despre context. ".repeat(400)}`;
+    const line = digQuestion(card, long, CATALOG, "ro", brief([{ question: "Ce numiți „înfrângere”?", answer: "Ambele" }]));
+    expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(askQuestionMaxBytes());
+    expect(ownWords(line)).toBe(GOAL);
+  });
+
+  it("the brief's note for the debaters goes after the person's answers, before the earlier question's own lines", () => {
+    const parent = `${RO_PARENT}\n\nUnde? În Europa.`;
+    const line = digQuestion(card, parent, CATALOG, "ro", { ...brief([{ question: "Ce numiți „înfrângere”?", answer: "Ambele" }]), note: "Deja găsit: vecinii s-ar înarma." });
+    expect(addedLines(line)).toEqual([`“${RO_PARENT}”`, "Ce numiți „înfrângere”? Ambele.", "Deja găsit: vecinii s-ar înarma.", "Unde? În Europa."]);
+  });
+
+  it("when the question must be cut, the note goes before the person's own answers", () => {
+    const note = `Deja găsit: ${"vecinii s-ar înarma ".repeat(420)}`;
+    const line = digQuestion(card, RO_PARENT, CATALOG, "ro", { ...brief([{ question: "Ce numiți „înfrângere”?", answer: "Ambele" }]), note });
+    expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(askQuestionMaxBytes());
+    expect(addedLines(line)).toEqual([`“${RO_PARENT}”`, "Ce numiți „înfrângere”? Ambele."]);
+  });
+
+  it("without a brief, a dig is written as before", () => {
+    expect(digQuestion(card, RO_PARENT, CATALOG, "ro")).toBe(`Concluzia s-ar schimba mult în funcție de felul înfrângerii.\n\n“${RO_PARENT}”`);
+  });
+});

@@ -74,6 +74,8 @@ export type PathRewriteDig = Readonly<{
   /** The investigation's main question with its step-2 lines and the reading level. */
   question: PathRewriteQuestion;
   picks: readonly PathRewritePick[];
+  /** The dig's own question line as asked (path-rewrite-material.ts `digQuestion`); absent: not read. */
+  digQuestion?: string;
 }>;
 
 /** What the rewrite reads besides the settled run's own snapshot. */
@@ -672,7 +674,8 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const digRunId = job.digRunId;
   const failed = (failureCode: string, written: PathRewriteWritten | null = null) =>
     failedRecord({ rewriteId, digRunId, parent, baseRewriteId, failureCode, written });
-  const built = await fitRewriteToTokenLine({ question: dig.question, parent, picks: dig.picks, digPaths: compose.digPaths }, settings.tokenCount, log);
+  const built = await fitRewriteToTokenLine({ question: dig.question, parent, picks: dig.picks, digPaths: compose.digPaths,
+    ...(dig.digQuestion === undefined ? {} : { digQuestion: dig.digQuestion }) }, settings.tokenCount, log);
   if (built.kind === "TOO_LARGE") {
     log("PATH_REWRITE_MATERIAL_TOO_LARGE", { runId: digRunId, bodyBytes: built.bodyBytes });
     return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");

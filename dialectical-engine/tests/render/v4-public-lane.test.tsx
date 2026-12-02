@@ -31,6 +31,8 @@ const lane = vi.hoisted(() => ({
   readPublicDebate: vi.fn(),
   readRun: vi.fn(),
   readRunAnswer: vi.fn(),
+  // The dig brief's read: none by default (the card's own words are the question).
+  digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   planTier: "free" as "free" | "premium",
   room: null as Record<string, unknown> | null,
   // dig-f9 (the wave-2 review): the click's own checks, lent by useV4Ask.
@@ -53,6 +55,7 @@ vi.mock("@/lib/api", async (original) => ({
     readPublicDebate: (...args: unknown[]) => lane.readPublicDebate(...args),
     readRun: (...args: unknown[]) => lane.readRun(...args),
     readRunAnswer: (...args: unknown[]) => lane.readRunAnswer(...args),
+    digBrief: (...args: unknown[]) => lane.digBrief(...args),
     readReadingLevel: async () => ({ reading_level: lane.accountLevel }),
     saveReadingLevel: async () => ({ reading_level: "plain" })
   }
@@ -150,6 +153,7 @@ beforeEach(() => {
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
   lane.writePublicReport = vi.fn(async () => ({ state: "WRITING", report_version: 2 }));
   lane.readPublicDebate = vi.fn(async () => debate());
+  lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
   lane.askLevels = [];
   lane.accountLevel = "plain";
 });
@@ -556,7 +560,7 @@ describe("a card under the main question (what would change the answer, an objec
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     const box = cardOf("w").querySelector("[data-public-dig]")!;
     expect(box.querySelector("[data-public-card-adds]")!.textContent).toBe(V4["v4.public.card.addsPath"]);
-    const start = box.querySelector<HTMLButtonElement>("[data-public-dig-start]")!;
+    const start = box.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!;
     expect(start.getAttribute("aria-disabled")).toBeNull();
     expect(box.querySelector("[data-public-dig-why]")).toBeNull();
     await click(start);
@@ -568,12 +572,61 @@ describe("a card under the main question (what would change the answer, an objec
     expect(line).toContain(debate().story_short!.change.text);
   });
 
+  it("a card's dig box shows the brief: the server names what the dig will settle, and Start digs that question in the debate's own words", async () => {
+    vi.useFakeTimers();
+    const goal = "Which change to fares is realistic in small towns, how likely is each, and what follows from each?";
+    lane.digBrief = vi.fn(async () => ({ source: "AI", brief: { goal_question: goal, candidates: ["Fares fall", "Fares stay"], done_when: "Each has a likelihood.",
+      already_found: ["Buses fill up at rush hour."], questions: [], needs_facts: true, note_for_debaters: "Weigh fares falling against fares staying." } }));
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    // The page names the card only.
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, place: "w" });
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(box.querySelector("[data-dig-brief-goal]")!.textContent).toBe(goal);
+    expect(box.querySelector("[data-dig-brief-found]")!.textContent).toContain("Buses fill up at rush hour.");
+    // Free never searches the web: a point that needs facts says so.
+    expect(box.querySelector("[data-dig-brief-facts]")).not.toBeNull();
+    // Nothing is spent before Start.
+    await undoRunsOut();
+    expect(lane.submit).not.toHaveBeenCalled();
+    await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await undoRunsOut();
+    const [line, , , parent] = lane.submit.mock.calls[0]!;
+    expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
+    expect(String(line).split("\n\n")[0]).toBe(goal);
+    expect(line).not.toContain("Would this change the answer?");
+  });
+
+  it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DIGGING"); });
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(box.querySelector("[data-dig-brief-refused]")!.textContent).toBe(V4["v4.public.refusal.cardDigging"]);
+    expect(box.querySelector("[data-dig-brief-start]")).toBeNull();
+    await undoRunsOut();
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
+
+  it("the brief takes focus on its first line, and its Edit says what it edits", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async () => ({ source: "AI", brief: { goal_question: "Which change to fares is realistic?", candidates: ["Fares fall", "Fares stay"],
+      done_when: "Each has a likelihood.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh fares falling against fares staying." } }));
+    await mount(debate());
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    expect(document.activeElement).toBe(box.querySelector(".m4DigBriefStatus"));
+    expect(box.querySelector("[data-dig-brief-edit-open]")!.getAttribute("aria-label")).toBe(V4["v4.digBrief.editAria"]);
+  });
+
   it("an objection with the person's own view: the view goes at the card's own place", async () => {
     vi.useFakeTimers();
     await mount(debate());
     await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    await write(cardOf("o:0").querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Towns differ.");
-    await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    // The person's own view (the brief's own box, above it, holds the question).
+    await write(cardOf("o:0").querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!, "Towns differ.");
+    await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
     expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF, places: ["o:0"], mode: "quick",
       picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "o:0", text: "Towns differ." }] });
@@ -584,7 +637,7 @@ describe("a card under the main question (what would change the answer, an objec
     lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"] }));
     await mount(debate());
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
     expect(cardOf("w").querySelector("[role=alert]")!.textContent).toBe(V4["v4.public.refusal.cardDigging"]);
   });
@@ -611,7 +664,7 @@ describe("a card under the main question (what would change the answer, an objec
     vi.useFakeTimers();
     await mount(debate());
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-start]")!);
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
     lane.readRun = vi.fn(async () => ({ state: "SETTLED", hold_until: null }));
     lane.readRunAnswer = vi.fn(async () => ({ contribution: { public_ref: PUBLIC_REF, state: "ON_THE_PAGE",

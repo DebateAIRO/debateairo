@@ -44,8 +44,9 @@ describe("the wording (drafts, sealed after everything before them)", () => {
     });
     expect(reviewSourcesPromptContract(0, 2)).toEqual(two[12]);
     expect(PANEL_SOURCES_V2_PROMPT_CONTRACT).toEqual(two[13]);
-    // Reader 1's choice of pages, then the twenty-three V4 path steps and plain writers and the three grouped panel contracts, follow them.
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-41, -27)).toEqual(two.map((contract) => contract.contractId));
+    // Reader 1's choice of pages, then the twenty-three V4 path steps and plain writers, the three grouped panel contracts and the dig brief
+    // follow them.
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-42, -28)).toEqual(two.map((contract) => contract.contractId));
     for (const contract of one) expect(ENGINE_SEALED_CONTRACT_IDS).toContain(contract.contractId);
   });
 });

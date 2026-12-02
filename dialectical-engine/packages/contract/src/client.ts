@@ -1,4 +1,5 @@
 import { ContractHttpError, type ContractErrorCode, type ContractWaitingRefusal } from "./http-error.js";
+import { DigBriefResponseSchema, type DigBriefRequest, type DigBriefResponse } from "./dig-brief.js";
 import { AskClarifyResponseSchema, RunContinueRefusedSchema, RunContinueRequestSchema, RunContinuedSchema, type AskClarifyRequest, type AskClarifyResponse, type RunContinued, type RunContinueRefused } from "./web.js";
 // V4 start step, Task 57f: Continue on a failed debate: its two refusals, answered as data.
 import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
@@ -559,6 +560,8 @@ export interface ContractClient {
   submitAskOrLanguageChoice(input: AskRequest): Promise<AskSubmitOutcome>;
   /** Decision 29: the clarifying questions for step 2. `signal` lets the page stop waiting. */
   clarifyAsk(input: AskClarifyRequest, signal?: AbortSignal): Promise<AskClarifyResponse>;
+  /** The dig brief: what a dig of one point will try to settle, written before it starts (./dig-brief.ts). */
+  digBrief(input: DigBriefRequest, signal?: AbortSignal): Promise<DigBriefResponse>;
   /**
    * Budget spec §2.7: the room this ask would find — a word, never a figure. Debate shape (M4): the three shape
    * fields go on the query only when given, so today's query is unchanged.
@@ -1057,6 +1060,8 @@ export function createContractClient(
     readPublicAiProviders: () => request("/v1/public/ai-providers", PublicAiProvidersResponseSchema),
     submitAsk: (input: AskRequest) => request("/v1/asks", AskAcceptedSchema, { method: "POST", body: JSON.stringify(input) }),
     clarifyAsk: (input: AskClarifyRequest, signal?: AbortSignal) => request("/v1/asks/clarify", AskClarifyResponseSchema,
+      { method: "POST", body: JSON.stringify(input), ...(signal === undefined ? {} : { signal }) }),
+    digBrief: (input: DigBriefRequest, signal?: AbortSignal) => request("/v1/asks/dig-brief", DigBriefResponseSchema,
       { method: "POST", body: JSON.stringify(input), ...(signal === undefined ? {} : { signal }) }),
     submitAskOrLanguageChoice: (input: AskRequest) => requestJson<AskSubmitOutcome>(
       root.href, fetchImplementation, "/v1/asks",

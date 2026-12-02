@@ -634,3 +634,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .rp-totals{margin-top:14px}
 .pd-wrap > .pd-totals{margin-top:-28px;padding-inline:8px}
 @media (max-width:759px){.pd-wrap > .pd-totals{margin-top:-22px;padding-inline:4px}}
+/* the dig brief (components/v4/V4DigBrief.tsx): its questions to the person carry no frame of their own; the goal reads as the brief's lead */
+.m4DigBriefQuestion{min-width:0;margin:0;padding:0;border:0}
+.m4DigBriefGoal{margin:0;font-weight:600;text-wrap:pretty}
+.m4DigBrief ul{margin:0;padding-inline-start:18px}

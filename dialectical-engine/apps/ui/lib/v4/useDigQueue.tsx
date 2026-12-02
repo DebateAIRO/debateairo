@@ -15,7 +15,7 @@ import { firstByOf, questionsByOf } from "./mapLooks.js";
 import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
 import { askParentOf, placesOf, removePick } from "./suggestions.js";
-import type { DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
+import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
 import type { useV4Ask, V4AskOutcome } from "./useV4Ask.js";
 
@@ -54,8 +54,8 @@ export type DigQueue = Readonly<{
   waitingDigs: readonly DigUndoEntry[];
   /** Puts a dig in its Undo window (a dig pressed here, or a failed dig tried again). */
   queueDig: (dig: PendingDig) => void;
-  /** A dig of this place, in the page's Quick look / Thorough choice. */
-  startDig: (target: DigTarget) => void;
+  /** A dig of this place, in the page's Quick look / Thorough choice; `brief`: started from its brief, which then gives its question. */
+  startDig: (target: DigTarget, brief?: DigBriefChoice) => void;
   undoDig: (id: number) => void;
 }>;
 
@@ -126,7 +126,9 @@ export function useDigQueue(input: Readonly<{
       // names the dig it is about.
       // V4 start step, Task 79 (dig-f35): a path debate's dig of picks goes with its paths as the person shaped them (DIG_PICKS);
       // the words written on its rows had their crisis check at the press (V4DebateClient).
-      const question = digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale));
+      // A dig started from its brief asks the brief's question (as the person left it); else it is written from the point.
+      // A failed dig asked again word for word goes with its own question line.
+      const question = dig.questionLine ?? digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale), dig.brief);
       const parent = askParentOf(parentRunId, dig.target, dig.mode);
       outcome = await (paths === undefined
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
@@ -153,7 +155,8 @@ export function useDigQueue(input: Readonly<{
       startedThisVisit.set(link.childRunId, { link, parentQuestion: ownWords(parentQuestionLine) });
       // dig-f12: "Try this dig again" digs exactly what was sent (memory only, lib/v4/useSentDigs.ts). Task 79 review: a path
       // debate's dig with the paths it went with, so it is tried again with them, never one path per pick.
-      rememberSentDig(link.childRunId, { target: dig.target, mode: dig.mode, ...(paths === undefined ? {} : { paths }) });
+      rememberSentDig(link.childRunId, { target: dig.target, mode: dig.mode, ...(paths === undefined ? {} : { paths }),
+        ...(dig.brief === undefined ? {} : { brief: dig.brief }), ...(dig.questionLine === undefined ? {} : { questionLine: dig.questionLine }) });
       void recordDig(link);
       const started: DigUndoResult = { kind: "STARTED", childRunId: link.childRunId, startedAt };
       if (!mounted.current) return started;
@@ -225,8 +228,8 @@ export function useDigQueue(input: Readonly<{
     });
   }, [map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, catalog, clickCheck, digsRest]);
 
-  const startDig = useCallback((target: DigTarget): void => {
-    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS });
+  const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
+    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, ...(brief === undefined ? {} : { brief }) });
   }, [queueDig, sentDigMode]);
 
   const undoDig = useCallback((id: number): void => {

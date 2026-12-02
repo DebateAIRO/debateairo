@@ -9,7 +9,7 @@ import { digLanguageOf, digQuestion } from "./askText.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
 import { sourceTargets } from "./sourceCodes.js";
 import { openPick, ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
-import { TRUST_WORDS, type DigMode, type DigTarget, type TrustCounts, type V4OpenQuestion, type V4Path } from "./types.js";
+import { TRUST_WORDS, type DigBriefChoice, type DigMode, type DigTarget, type TrustCounts, type V4OpenQuestion, type V4Path } from "./types.js";
 import type { AskRoom } from "../billing/room.js";
 
 /*
@@ -167,6 +167,8 @@ export function publicDigAsk(input: Readonly<{
   mode?: DigMode; chips?: readonly DigSuggestion[];
   /** The public debate's language (`PublicDebate.language`, null when not known); absent: the page's locale stands in for it. */
   language?: string | null;
+  /** A card's dig started from its brief: the brief's question is the dig's (lib/v4/askText.ts digQuestion). */
+  brief?: DigBriefChoice;
 }>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { path } = input;
   if (path.card !== undefined) return publicCardDigAsk({ ...input, card: { place: path.card.place, kind: path.card.kind, text: path.line } });
@@ -192,6 +194,8 @@ export function publicCardDigAsk(input: Readonly<{
   catalog: MessageCatalog; locale: string; mode?: DigMode;
   /** The public debate's language (`PublicDebate.language`, null when not known); absent: the page's locale stands in for it. */
   language?: string | null;
+  /** Started from its brief: the brief's question is the dig's. */
+  brief?: DigBriefChoice;
 }>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { card } = input;
   const views = input.views.map((view) => view.trim()).filter((view) => view.length > 0);
@@ -202,7 +206,7 @@ export function publicCardDigAsk(input: Readonly<{
   const parsed = PublicDigParentSchema.safeParse({ public_ref: input.publicRef, places: [card.place], mode: input.mode ?? "quick",
     ...(views.length === 0 ? {} : { picks: views.map((text) => ({ kind: "OWN_VIEW", suggestion_id: null, place: card.place, text })) }) });
   return parsed.success
-    ? { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale)), parent: parsed.data, target }
+    ? { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale), input.brief), parent: parsed.data, target }
     : null;
 }
 

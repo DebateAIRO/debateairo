@@ -128,6 +128,11 @@ export type PathRewriteMaterialInput = Readonly<{
   parent: PathRewriteParentPath;
   picks: readonly PathRewritePick[];
   digPaths: readonly PathRewriteDigPath[];
+  /**
+   * The dig's own question as it was asked (its stored ask's line): what the dig set out to settle, with the lines it carried (a dig
+   * started from its brief carries the person's answers and the brief's note for the debaters). Absent: not read.
+   */
+  digQuestion?: string;
 }>;
 
 export type PathRewriteMaterial =
@@ -235,6 +240,7 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     ...(question.purpose === null ? [] : [field("purpose", question.purpose)]),
     field("path", JSON.stringify(path)),
     field("picks", JSON.stringify(input.picks.map((pick) => ({ text: pick.text, marked: pick.by })))),
+    ...(input.digQuestion === undefined ? [] : [field("dig_question", input.digQuestion)]),
     field("dig_paths", JSON.stringify(digPaths))
   ]) });
 }

@@ -44,7 +44,7 @@ import {
   SYNTHESIZER_LENGTH_READER_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SENTENCE,
   SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT
 } from "@debateai/serve";
-import { PANEL_PATH_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS } from "@debateai/judgement";
+import { DIG_BRIEF_SEALED_CONTRACTS, PANEL_PATH_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS } from "@debateai/judgement";
 import { STORYTELLER_V4_CONTRACT_ID, storyContractForSources } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import {
@@ -393,7 +393,9 @@ describe("the seals", () => {
       ...START_STEP_SEALED_CONTRACTS, ...PATH_GAP_SEALED_CONTRACTS, ...PATH_ROOT_V2_SEALED_CONTRACTS, ...PATH_OUTCOME_SEALED_CONTRACTS,
       ...PATH_FINAL_V6_SEALED_CONTRACTS, ...REPORT_PLAIN_SEALED_CONTRACTS, ...PATH_REWRITE_V3_SEALED_CONTRACTS,
       // Grouped panel scoring (switched on by the owner): one call per scoring model per path's round.
-      ...PANEL_PATH_SEALED_CONTRACTS
+      ...PANEL_PATH_SEALED_CONTRACTS,
+      // The dig brief: the small call before a dig starts.
+      ...DIG_BRIEF_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -436,7 +438,8 @@ describe("the seals", () => {
       "path.outcome.v1", "path.outcome-check.v1", "story.paths.v6", "story.paths-check.v6",
       "report.answer.v6", "report.answer.follow-ups.v6", "report.answer.later.v6", "report.answer.later.follow-ups.v6", "report.answer-check.v5",
       "report.story.v2", "report.story-check.v2", "path-rewrite.writer.v3", "path-rewrite.checker.v3",
-      "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1"
+      "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1",
+      "dig.brief.v1"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

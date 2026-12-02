@@ -21,6 +21,8 @@ vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
+// The dig brief is the harness's: none unless a test asks for one, so "Dig here" starts the dig as these tests read it.
+vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
 /*
  * Wave 2 of the owner's screen review (OWNER-PICKS-2026-11-03.md), the panel and choosing what to dig, on the map page in

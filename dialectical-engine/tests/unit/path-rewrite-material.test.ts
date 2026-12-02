@@ -166,3 +166,19 @@ describe("decision 29: the person's step-2 answers reach the rewrite's AI", () =
     });
   });
 });
+
+// The dig brief: a dig started from its brief carries the brief's note for the debaters as a line of its own question. The path writer reads
+// the dig's own question in a field of its own (code's material: the sealed writer's words are unchanged), after the picks.
+describe("the dig's own question in the path writer's material", () => {
+  const asked = "Which storage could carry a windless week?\n\n“Should we build more nuclear?”\nWhich week? A winter week.\nAlready found: renewables are cheaper. Weigh batteries against pumped hydro.";
+  it("is given whole, after the picks and before the dig's paths, when it was read", () => {
+    const material = built(buildPathRewriteMaterial(input({ digQuestion: asked })));
+    expect(fieldsOf(material).get("dig_question")).toBe(asked);
+    const names = material.material.writer.map((entry) => entry.name);
+    expect(names.indexOf("dig_question")).toBe(names.indexOf("picks") + 1);
+    expect(names.indexOf("dig_paths")).toBe(names.indexOf("dig_question") + 1);
+  });
+  it("is left out when it was not read: the material as before, byte for byte", () => {
+    expect(fieldsOf(built(buildPathRewriteMaterial(input()))).has("dig_question")).toBe(false);
+  });
+});

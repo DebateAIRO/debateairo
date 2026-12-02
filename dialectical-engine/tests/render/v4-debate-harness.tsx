@@ -118,8 +118,45 @@ export const harness = {
    */
   offerCrisisHelp: vi.fn<(words: readonly string[]) => boolean>(),
   /** dig-f26: the server named the plan Free, so the debate is public (useV4Ask's freePublicNotice). */
-  freePublicNotice: false
+  freePublicNotice: false,
+  /**
+   * The dig brief (lib/v4/digBrief.ts, through `digBriefMock`): null, no brief is offered, so "Dig here" starts the dig at once as the
+   * flow's own tests read it; "AI", the server's brief (HARNESS_BRIEF); "NONE", no brief could be made. Every request asked, newest last.
+   */
+  brief: null as "AI" | "NONE" | null,
+  briefRequests: [] as unknown[]
 };
+
+/**
+ * `V4_DIG_BRIEF=NONE` runs a flow suite the way production runs a dig of one point when no brief can be made: "Dig here" shows the brief's
+ * fallback, and the harness's `click` presses its Start at once, as a person who leaves the point's words as they are does. Unset: no brief.
+ */
+const BRIEF_SCENE_FROM_ENV: "NONE" | null = process.env.V4_DIG_BRIEF === "NONE" ? "NONE" : null;
+
+/** The brief the harness's server answers with: one question to the person, and a point that needs facts. */
+export const HARNESS_BRIEF = Object.freeze({
+  goal_question: "Which kind of storage could cover a windless week, how likely is each to be built in time, and what follows from each?",
+  candidates: ["Batteries", "Pumped hydro", "Neither in time"],
+  done_when: "Each kind has a likelihood with a reason.",
+  already_found: ["Renewables are cheaper per unit of energy."],
+  questions: [{ text: "Which week do you mean?", answers: ["A winter week", "Any week"] }],
+  needs_facts: true,
+  note_for_debaters: "Already found: renewables are cheaper per unit of energy. Weigh batteries, pumped hydro and neither in time against each other."
+});
+
+/** lib/v4/digBrief.ts with the harness's server: no brief unless a test asks for one. */
+export function digBriefMock(original: Record<string, unknown>) {
+  const real = original as unknown as typeof import("../../apps/ui/lib/v4/digBrief.js");
+  return {
+    ...original,
+    briefPlaceOf: (target: Parameters<typeof real.briefPlaceOf>[0]) => (harness.brief === null ? null : real.briefPlaceOf(target)),
+    useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1]) => real.useDigBrief(request,
+      read ?? (async (asked) => {
+        harness.briefRequests.push(asked);
+        return harness.brief === "AI" ? { source: "AI" as const, brief: HARNESS_BRIEF } : { source: "NONE" as const };
+      }))
+  };
+}
 
 export function resetHarness(): void {
   // dig-d3: the waiting digs live in the page's memory across pages; each test starts with none.
@@ -129,6 +166,8 @@ export function resetHarness(): void {
   harness.submit = vi.fn<Submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));
   harness.ensureConsent = vi.fn(async () => true);
   harness.digRooms = [];
+  harness.brief = BRIEF_SCENE_FROM_ENV;
+  harness.briefRequests = [];
   harness.answer = null;
   harness.story = seededStory();
   harness.run = null;
@@ -305,6 +344,7 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   window.history.replaceState(null, "", `/v4/debate/${runId}${query}`);
   const { V4DebateClient } = await import("../../apps/ui/components/v4/V4DebateClient.js");
   host = document.createElement("div");
+  startBriefsAsTheyShow(host);
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root?.render(
@@ -316,6 +356,8 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
 }
 
 export async function unmountMap(): Promise<void> {
+  briefStarter?.disconnect();
+  briefStarter = null;
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -345,6 +387,22 @@ export function buttonsNamed(name: string, within: ParentNode = page()): HTMLBut
 export async function click(element: HTMLElement): Promise<void> {
   await act(async () => element.click());
   await settle();
+}
+
+/**
+ * V4_DIG_BRIEF=NONE: a brief that came back with nothing is started as soon as it shows, the point's own words left as they are, whatever
+ * pressed "Dig here" (a click, a key, the phone's bar), as a person who presses Start at once does.
+ */
+let briefStarter: MutationObserver | null = null;
+function startBriefsAsTheyShow(root: HTMLElement): void {
+  if (BRIEF_SCENE_FROM_ENV !== "NONE") return;
+  briefStarter = new MutationObserver(() => {
+    const start = root.querySelector<HTMLButtonElement>('[data-dig-brief="none"] [data-dig-brief-start]:not([data-auto-pressed])');
+    if (start === null) return;
+    start.setAttribute("data-auto-pressed", "");
+    start.click();
+  });
+  briefStarter.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-dig-brief"] });
 }
 
 /** Types into a textarea the way React hears it. */

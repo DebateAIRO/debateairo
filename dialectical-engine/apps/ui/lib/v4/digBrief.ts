@@ -1,0 +1,74 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ContractHttpError, type DigBrief, type DigBriefRequest, type DigBriefResponse } from "@debateai/contract";
+import { contractClient } from "../api.js";
+
+/*
+ * THE DIG BRIEF ON THE PAGE. Pressing "Dig here" on one point asks the server for the brief (POST /v1/asks/dig-brief): what the dig will
+ * try to settle, written from the point and only what stands beside it. Nothing of the dig is spent before Start. The page names the point
+ * only; the server reads its words. A brief that cannot be made (refused, failed, too slow) never blocks the dig: the page offers the
+ * point's own words as the question instead.
+ */
+
+/** The page stops waiting for a brief after this: the server's own bound (20 s) plus 2 s, as the clarifying questions wait. */
+export const DIG_BRIEF_PAGE_WAIT_MS = 22_000;
+
+export { briefFallbackOf, briefPlaceOf } from "./digBriefPlace.js";
+
+export type DigBriefState =
+  | Readonly<{ kind: "WAITING" }>
+  | Readonly<{ kind: "READY"; brief: DigBrief }>
+  /** No brief: the page offers the point's own words. */
+  | Readonly<{ kind: "NONE" }>
+  /** The dig's own admission refused it: a public card someone is digging, or one already dug. Said at once; there is nothing to start. */
+  | Readonly<{ kind: "REFUSED"; code: "PUBLIC_DIG_CARD_DIGGING" | "PUBLIC_DIG_CARD_DUG" }>;
+
+const WAITING: DigBriefState = Object.freeze({ kind: "WAITING" });
+const NONE: DigBriefState = Object.freeze({ kind: "NONE" });
+
+/**
+ * One brief read, bounded by DIG_BRIEF_PAGE_WAIT_MS. A card someone is digging or has dug is REFUSED (the dig would be refused too); any
+ * other refusal, failure or wait past the bound is NONE.
+ */
+export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal,
+  read: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse> = (asked, stop) => contractClient.digBrief(asked, stop)): Promise<DigBriefState> {
+  const controller = new AbortController();
+  const stop = (): void => controller.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, DIG_BRIEF_PAGE_WAIT_MS);
+  try {
+    const answer = await Promise.race([read(request, controller.signal), new Promise<null>((resolve) => {
+      controller.signal.addEventListener("abort", () => resolve(null), { once: true });
+    })]);
+    return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief }) : NONE;
+  } catch (failure) {
+    if (failure instanceof ContractHttpError && failure.status === 409
+      && (failure.serverCode === "PUBLIC_DIG_CARD_DIGGING" || failure.serverCode === "PUBLIC_DIG_CARD_DUG")) {
+      return Object.freeze({ kind: "REFUSED", code: failure.serverCode });
+    }
+    return NONE;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/** The brief for `request` (null: none is asked), read once per point while the brief is on screen. */
+export function useDigBrief(request: DigBriefRequest | null,
+  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>): DigBriefState {
+  const key = request === null ? null : JSON.stringify(request);
+  const [state, setState] = useState<Readonly<{ key: string | null; state: DigBriefState }>>({ key: null, state: WAITING });
+  useEffect(() => {
+    if (key === null) return undefined;
+    const controller = new AbortController();
+    setState({ key, state: WAITING });
+    void readDigBrief(JSON.parse(key) as DigBriefRequest, controller.signal, read).then((next) => {
+      if (!controller.signal.aborted) setState({ key, state: next });
+    });
+    return () => controller.abort();
+    // `read` is a test's stand-in, fixed for the page's life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return key === null ? NONE : state.key === key ? state.state : WAITING;
+}

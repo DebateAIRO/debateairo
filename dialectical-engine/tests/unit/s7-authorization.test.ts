@@ -174,6 +174,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/runs/{id}/reopen", auth: "user", resource: "run-owner", action: "reopen-investigation" },
   { route: "POST /v1/runs/{id}/researched", auth: "user", resource: "run-owner", action: "add-researched" },
   { route: "POST /v1/asks/clarify", auth: "user", resource: "run-owner", action: "read-clarifying-questions" },
+  { route: "POST /v1/asks/dig-brief", auth: "user", resource: "run-owner", action: "read-dig-brief" },
   // V4 start step, Task 30: the four calls before Start.
   { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
   { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
@@ -436,7 +437,8 @@ describe("S7 deny-by-default authorization", () => {
     // 0201 adds a new passkey's three (GET /v1/account/new-passkeys, POST …/trust and …/remove) and the emailed code that
     // confirms an everyday action (POST /v1/auth/step-up/email-code/send and …/complete): 236.
     // The owner's map of a public debate reads what its page added (GET /v1/runs/{id}/public-changes): 237.
-    expect(contractInventory.routes).toHaveLength(237);
+    // The dig brief (POST /v1/asks/dig-brief): 238.
+    expect(contractInventory.routes).toHaveLength(238);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

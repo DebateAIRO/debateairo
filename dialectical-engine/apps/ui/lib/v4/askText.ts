@@ -2,7 +2,7 @@ import {
   WEB_CONTRACT_LIMITS, askQuestionMaxBytes, purposeAnswerSentence, type AskClarifyResponse, type ClarifyQuestion, type PurposeAnswer, type PurposeLines
 } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
-import type { DigTarget, OpenQuestionKind, V4DigPick, V4Goal, V4GoalAnswer } from "./types.js";
+import type { DigBriefChoice, DigTarget, OpenQuestionKind, V4DigPick, V4Goal, V4GoalAnswer } from "./types.js";
 
 /*
  * V4 initial (spec 2026-10-28, B2): what is SENT as question_line. The person's D2 choices travel as plain sentences,
@@ -426,16 +426,46 @@ function shortenContext(line: string, catalog: MessageCatalog): string {
  * UTF-8 bytes), shortening in this order (R2DIG-5): the earlier question (down to ROOT_QUESTION_KEEP), then the earlier questions quoted inside the carried
  * context lines (to ROOT_QUESTION_KEEP), then the carried lines dropped from the end, and only then the item texts
  * (never below DIG_ITEM_FLOOR characters), so what the person digs into is the last thing cut.
+ * With `brief` (the dig started from its brief), the question is the brief's (briefParts below), in every language.
  */
-export function digQuestion(target: DigTarget, parentQuestionLine: string, catalog: MessageCatalog, debateLanguage: string | null): string {
+export function digQuestion(target: DigTarget, parentQuestionLine: string, catalog: MessageCatalog, debateLanguage: string | null,
+  brief?: DigBriefChoice): string {
   const english = digFramedInEnglish(debateLanguage);
   const added = addedLines(parentQuestionLine);
-  const parts: DigParts = {
+  if (brief !== undefined) return fitDig(briefParts(brief, parentQuestionLine, added, english, catalog), catalog);
+  return fitDig({
     items: digItems(target),
     parent: oneLine(ownWords(parentQuestionLine)),
     carried: english ? added : offEnglishCarried(added, catalog),
     english
+  }, catalog);
+}
+
+/**
+ * A dig started from its brief: the brief's question as the person left it, alone, with no fixed wording around it in any language;
+ * then the earlier question in quotes, as a dig off English names it; then the person's answers to the brief's questions, each as the
+ * sentence a new question carries them in ("Where? Bucharest.", purposeAnswerSentence), first among the carried lines so they are the
+ * last to go when the dig must be cut to fit; then the brief's note for the debaters (what is already found, the candidates, what counts
+ * as settled), which every call of the dig that reads its question reads with it; then the earlier question's own added lines (in English
+ * only into a dig of an English debate, as today).
+ */
+function briefParts(brief: DigBriefChoice, parentQuestionLine: string, added: readonly string[], english: boolean, catalog: MessageCatalog): DigParts {
+  const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+  const answers = brief.answers.filter((given) => oneLine(given.answer).length > 0)
+    .map((given) => purposeAnswerSentence({ question: line(given.question), answer: line(given.answer) }));
+  const note = oneLine(brief.note ?? "");
+  return {
+    items: [{ key: "", text: oneLine(brief.question) }],
+    parent: oneLine(ownWords(parentQuestionLine)),
+    // Dropped from the end when the question must be cut: the earlier question's own lines first, then the note, the person's answers last.
+    carried: [...answers, ...(note.length === 0 ? [] : [note]), ...(english ? added : offEnglishCarried(added, catalog))],
+    // No catalogue wording is written around the brief's question, so it is written as a dig off English is.
+    english: false
   };
+}
+
+/** A dig's parts, written to fit the API's question limit (the order of digQuestion's cuts). */
+function fitDig(parts: DigParts, catalog: MessageCatalog): string {
   const limit = askQuestionMaxBytes();
   const parentLength = Array.from(parts.parent).length;
   const itemLength = Math.max(0, ...parts.items.map((item) => Array.from(item.text).length));

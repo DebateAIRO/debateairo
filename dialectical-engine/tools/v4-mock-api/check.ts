@@ -1006,5 +1006,29 @@ await step("the report's share of today is held back from the website; a Free qu
   return `share ${draft.report_share_percent}% (draft only), Free question ${visibility.state}`;
 }, (value: string) => value);
 
+// The dig brief (dig-brief.ts): the brief of a card on the person's own debate and of a public card, a scene with no brief, and a card
+// someone is digging (refused as its dig would be). The switch is put back to AI.
+await step("the dig brief", async () => {
+  const own: Loose = await client.digBrief({ parent_run_id: RUNS.settled, place: "w" });
+  must(own.source === "AI" && own.brief.candidates.length >= 2 && own.brief.questions.length === 1, "a brief with candidates and one question");
+  const publicRef = (await client.readPublicDebates(5, 0)).items[0]?.public_ref as string | undefined;
+  if (publicRef !== undefined) must((await client.digBrief({ public_ref: publicRef, place: "o:0" })).source === "AI", "a public card's brief");
+  await mock("/__mock/set?brief=NONE");
+  try {
+    must((await client.digBrief({ parent_run_id: RUNS.settled, place: "w" })).source === "NONE", "no brief");
+    await mock("/__mock/set?brief=TAKEN");
+    let refused = "";
+    try {
+      await client.digBrief({ parent_run_id: RUNS.settled, place: "w" });
+    } catch (failure) {
+      refused = (failure as { serverCode?: string }).serverCode ?? String(failure);
+    }
+    must(refused === "PUBLIC_DIG_CARD_DIGGING", `a card being dug is refused (got ${refused})`);
+  } finally {
+    await mock("/__mock/set?brief=AI");
+  }
+  return `"${String(own.brief.goal_question).slice(0, 48)}…", then NONE, then PUBLIC_DIG_CARD_DIGGING`;
+}, (value: string) => value);
+
 console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

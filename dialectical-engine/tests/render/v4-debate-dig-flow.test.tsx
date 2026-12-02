@@ -5,7 +5,7 @@ import { AskParentSchema, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX } from "../../packag
 import { DIG_UNDO_MS, readDigUndo, undoDig } from "../../apps/ui/lib/v4/digUndo.js";
 import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness,
-  seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap
+  seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap, HARNESS_BRIEF
 } from "./v4-debate-harness.js";
 import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
 
@@ -20,6 +20,8 @@ vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
+// The dig brief is the harness's: none unless a test asks for one, so "Dig here" starts the dig as these tests read it.
+vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
 /** The design's dig card (12-map.js digCard): "Your dig" on its own line, then the state's words, the catalogue's " · " cut. */
 const cardWords = (line: string): string => line.split(" · ").slice(1).join(" ") || line;
@@ -104,6 +106,126 @@ describe("V4DebateClient's dig flow", () => {
     expect(branch(PATHS.renew).querySelector(".m4MapDig")).not.toBeNull();
     // A path that now has a dig offers a way to dig there again (journey-f13: "Choose what to dig ›", not "Dig here too").
     expect(buttonsNamed(CHOOSE_WHAT, branch(PATHS.renew))).toHaveLength(1);
+  });
+
+  it("with a brief: \"Dig here\" asks for the brief and spends nothing; Start digs the brief's question with the person's answer", async () => {
+    harness.brief = "AI";
+    const runId = await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    // The page names the point only; the server reads its words.
+    expect(harness.briefRequests).toEqual([{ parent_run_id: runId, place: "path:n-smr" }]);
+    const brief = panel().querySelector<HTMLElement>("[data-dig-brief]")!;
+    expect(brief.getAttribute("data-dig-brief")).toBe("ready");
+    expect(brief.textContent).toContain(CATALOG["v4.digBrief.goalHeading"]!);
+    expect(brief.querySelector("[data-dig-brief-goal]")?.textContent).toBe(HARNESS_BRIEF.goal_question);
+    expect(brief.textContent).toContain(CATALOG["v4.digBrief.alreadyHeading"]!);
+    expect(brief.textContent).toContain(HARNESS_BRIEF.already_found[0]!);
+    expect([...brief.querySelectorAll("[data-dig-brief-candidates] li")].map((item) => item.textContent)).toEqual(HARNESS_BRIEF.candidates);
+    // A paid plan searches the web: no line about facts.
+    expect(brief.querySelector("[data-dig-brief-facts]")).toBeNull();
+    // Nothing of the dig is spent before Start.
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(readDigUndo()).toHaveLength(0);
+    await click([...brief.querySelectorAll<HTMLLabelElement>("[data-dig-brief-question] label")].find((label) => label.textContent === "A winter week")!
+      .querySelector("input")!);
+    await click(brief.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const [question, , origin, parent] = harness.submit.mock.calls[0]!;
+    expect(origin).toBe("dig");
+    expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
+    // The brief's question alone (no fixed wording), the earlier question in quotes, then the person's answer as a sentence.
+    expect(question.split("\n\n")[0]).toBe(HARNESS_BRIEF.goal_question);
+    expect(question).toMatch(/\n\n“[^”]+”\nWhich week do you mean\? A winter week\.\n/u);
+    // The brief's note for the debaters goes with the dig as a line of its question, after the person's answer.
+    expect(question.split("\n").at(-1)).toBe(HARNESS_BRIEF.note_for_debaters);
+    expect(question).not.toContain("Look deeper into this part of the answer");
+  });
+
+  it("with a brief: an edited question is the person's own words, read for crisis words at Start", async () => {
+    harness.brief = "AI";
+    await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    await click(buttonNamed(CATALOG["v4.digBrief.edit"]!, panel()));
+    await typeInto(panel().querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "Could small reactors be built here before 2035?");
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    expect(harness.offerCrisisHelp).toHaveBeenCalledWith(["Could small reactors be built here before 2035?"]);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit.mock.calls[0]![0].split("\n\n")[0]).toBe("Could small reactors be built here before 2035?");
+  });
+
+  it("on Free, a point that needs facts says so, since Free never searches the web", async () => {
+    harness.brief = "AI";
+    harness.planTier = "free";
+    await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    expect(panel().querySelector("[data-dig-brief-facts]")?.textContent).toContain(CATALOG["v4.digBrief.facts"]!);
+  });
+
+  it("with no brief: the point's own words are the question, and the dig still starts", async () => {
+    harness.brief = "NONE";
+    const runId = await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    expect(panel().querySelector("[data-dig-brief-none]")?.textContent).toBe(CATALOG["v4.digBrief.none"]);
+    const box = panel().querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!;
+    expect(box.value.length).toBeGreaterThan(0);
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    // Left as they were, the point's words go exactly as a dig without a brief goes: the question written from the point, as before.
+    expect(harness.submit.mock.calls[0]![0].split("\n\n")[0]).toBe(word("v4.digText.path", { line: box.value }));
+    expect(harness.submit.mock.calls[0]![0]).toContain("This follows from an earlier question:");
+    expect(harness.submit.mock.calls[0]![3]).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
+  });
+
+  it("with no brief and the words changed: the dig asks the person's words, with no fixed wording around them", async () => {
+    harness.brief = "NONE";
+    await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    await typeInto(panel().querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "When could small reactors run here?");
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 100);
+    const question = harness.submit.mock.calls[0]![0];
+    expect(question.split("\n\n")[0]).toBe("When could small reactors run here?");
+    expect(question).not.toContain("Look deeper into this part of the answer");
+  });
+
+  it("on a phone, the pinned bar's dig on one point opens its brief in the panel, and nothing starts", async () => {
+    harness.brief = "AI";
+    harness.search = "?open=w";
+    await mountMap(375);
+    const bar = page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!;
+    await click(bar);
+    await settle();
+    expect(panel().querySelector("[data-dig-brief]")?.getAttribute("data-dig-brief")).toBe("ready");
+    expect(harness.briefRequests).toEqual([expect.objectContaining({ place: "w" })]);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(readDigUndo()).toHaveLength(0);
+  });
+
+  it("Cancel closes the brief: nothing is sent, and the dig button is back", async () => {
+    harness.brief = "AI";
+    await mountMap();
+    await openPath(PATHS.smr);
+    await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-cancel]")!);
+    expect(panel().querySelector("[data-dig-brief]")).toBeNull();
+    expect(buttonNamed(CATALOG["v4.panel.dig"]!, panel())).toBe(document.activeElement);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
   });
 
   it("a whole path dug as before sends its place and no picks", async () => {

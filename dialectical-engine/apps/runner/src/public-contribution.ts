@@ -65,6 +65,15 @@ function codeOf(error: unknown): string {
 }
 const BARE_STEP: StepLease = (use) => use();
 
+/** A question line's own words: the text before its first blank line (the lines after it are carried), or null when there is none. */
+export function ownQuestionWordsOf(questionLine: string | undefined): string | null {
+  if (questionLine === undefined) return null;
+  const text = questionLine.trim();
+  const at = text.search(/\n[^\S\n]*\n/u);
+  const own = (at === -1 ? text : text.slice(0, at)).trim();
+  return own.length === 0 ? null : own;
+}
+
 export type PublicTreeRunnerSettings = Readonly<{
   pool: Pool;
   roles: PathRewriteRoles;
@@ -201,7 +210,11 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   }
   // A path added from a card under the main question stood as the card's text before its first dig.
   const before = publicPathBeforeOf(copy, contribution.position_ref ?? "");
-  const outcome = await runCheck(settings, dig, digRunId, { question: dig.question.line, pathBefore: before?.line ?? "", personWrote: dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text),
+  // What the person may have written goes to the check as theirs: the picks not taken as the AI suggested them, and the dig's own question
+  // (the words before its carried lines), which the person can edit in the dig's brief before Start.
+  const asked = ownQuestionWordsOf(dig.digQuestion);
+  const personWrote = [...dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text), ...(asked === null ? [] : [asked])];
+  const outcome = await runCheck(settings, dig, digRunId, { question: dig.question.line, pathBefore: before?.line ?? "", personWrote,
     line: text.line, summary: text.summary, whatChanged: text.whatChanged, digPaths: text.digPaths }, lease);
   const checkRef = contributionCheckIdOf(digRunId);
   if (outcome.kind === "UNAVAILABLE") {

@@ -55,6 +55,7 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
+import { DIG_BRIEF_SCENES, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
   sessionOf, setEmailCodes, setNewPasskeyScene
@@ -165,6 +166,8 @@ setSavedQuestionsLogging(!QUIET);
 setPublicVotesLogging(!QUIET);
 let roomMode: RoomMode = choice("MOCK_ROOM", process.env.MOCK_ROOM, ROOM_MODES, "FITS");
 let askMode: AskMode = choice("MOCK_ASK", process.env.MOCK_ASK, ASK_MODES, "AUTO");
+/** The dig brief's scene (dig-brief.ts): AI (default), PLAIN, NONE, SLOW or TAKEN. */
+let digBriefScene: DigBriefScene = choice("MOCK_BRIEF", process.env.MOCK_BRIEF, DIG_BRIEF_SCENES, "AI");
 let planMode: PlanMode = choice("MOCK_PLAN", process.env.MOCK_PLAN, PLAN_MODES, "PLUS");
 let usageMode: UsageMode = choice("MOCK_USAGE", process.env.MOCK_USAGE, USAGE_MODES, "NORMAL");
 /** When Settings withdrew the Plus subscription (OUG 34/2014 art. 11^1); null while it is inside its 14 days. */
@@ -1259,6 +1262,10 @@ function startupCheck(): number {
   check("GET /v1/account/moderation-statements", C.ModerationStatementsSchema, MODERATION_STATEMENTS);
   check("GET /v1/geo/availability", C.GeoAvailabilityResponseSchema, { signup: true, pay: true, service: true });
   check("GET /v1/public/ai-providers", C.PublicAiProvidersResponseSchema, { companies: ["anthropic", "openai", "xai"] });
+  // The dig brief (dig-brief.ts): each kind of point's made-up brief, and the scene with no question to the person.
+  for (const place of ["w", "o:0", "p:n-mix", "path:n-mix"]) {
+    for (const scene of ["AI", "PLAIN"] as const) check(`POST /v1/asks/dig-brief ${place} ${scene}`, C.DigBriefResponseSchema, { source: "AI", brief: mockDigBrief(place, scene) });
+  }
   // Upvotes (public-votes.ts): the list as the mock serves it at its start, and the vote routes' answers, built aside.
   const votes = publicVoteSamples([...publicDebates.values()]);
   check("GET /v1/public/debates", C.PublicDebateListSchema, votes.list);
@@ -1623,7 +1630,13 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       answer.contribution = { public_ref: parent.public_ref, state: "KEPT_PRIVATE" };
       return;
     }
-    const place = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))!.slice("path:".length);
+    const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
+    // A dig on a card under the main question names no path: the stand-in adds no path for it, and says the dig is on the page.
+    if (pathPlace === undefined) {
+      answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };
+      return;
+    }
+    const place = pathPlace.slice("path:".length);
     const debate = publicDebates.get(parent.public_ref);
     if (/#confirm/iu.test(question)) {
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: contributionRewriteOf(null, currentPublicLine(debate, place, parent.dig_ref ?? null)) };
@@ -1812,6 +1825,7 @@ function mockState() {
     room: roomMode,
     ask: askMode,
     plan: planMode,
+    brief: digBriefScene,
     usage: usageMode,
     withdrawn_at: withdrawnAt === null ? null : iso(withdrawnAt),
     pause: pauseMode,
@@ -1927,6 +1941,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (digSetting !== null) digEndMode = choice("dig", digSetting, DIG_END_MODES, digEndMode);
         if (room !== null) roomMode = choice("room", room, ROOM_MODES, roomMode);
         if (ask !== null) askMode = choice("ask", ask, ASK_MODES, askMode);
+        const briefSetting = url.searchParams.get("brief");
+        if (briefSetting !== null) digBriefScene = choice("brief", briefSetting, DIG_BRIEF_SCENES, digBriefScene);
         if (plan !== null) planMode = choice("plan", plan, PLAN_MODES, planMode);
         if (usage !== null) usageMode = choice("usage", usage, USAGE_MODES, usageMode);
         // The withdrawal can be clicked again: subscription=RESET puts the Plus subscription back inside its 14 days.
@@ -1964,7 +1980,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -1975,7 +1991,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2142,6 +2158,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // V4 start step, Task 80 (start-step.ts): the clarifying questions and the step before Start, its lists as they come, the merge,
   // combine and fit, for the mock's person on its plan.
   if (await routeStartStep(req, res, path, method, { plan: planMode })) return;
+  // The dig brief (dig-brief.ts): a made-up brief for the point the page names, by the scene the `brief=` switch picks.
+  if (path === "/v1/asks/dig-brief" && method === "POST") {
+    let body: unknown;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      body = null;
+    }
+    const answer = mockDigBriefAnswer(body, digBriefScene);
+    if (answer.delayMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, answer.delayMs));
+    return sendJson(req, res, answer.status, answer.body, answer.status === 200 ? C.DigBriefResponseSchema : undefined);
+  }
   if (path === "/v1/asks/room" && isGet) {
     // V4 start step, Task 80 (read-f3): under the room scenes PLANFAILS and PLANFAILSALL the read fails, so "Checking your plan…" can be seen.
     if (startRoomReadOutcome() === "FAIL") return sendJson(req, res, 503, { error: "MOCK_FAILURE", message: "MOCK_FAILURE" });
