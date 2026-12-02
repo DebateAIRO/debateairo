@@ -75,13 +75,34 @@ export function digResultOf(input: Readonly<{ settled: string | null; stillOpen:
 }
 
 /**
+ * A narrower point a dig left open is a place of its own: "open:<path ref>", the newest still-open point of that path. A dig of it
+ * lands as a dig on that path (its rewrite, result and newer still-open point replace this one, the newest result deciding), and
+ * its brief reads the point, what would settle it, and the path it hangs under.
+ */
+export const OPEN_POINT_PLACE_PREFIX = "open:";
+const OPEN_POINT_PATH_REF = /^[\x21\x23-\x5b\x5d-\x7e]{1,150}$/u;
+
+/** The place of the newest still-open point under the path `under`; null when the reference cannot be a path's. */
+export function openPointPlaceOf(under: string): string | null {
+  return OPEN_POINT_PATH_REF.test(under) ? `${OPEN_POINT_PLACE_PREFIX}${under}` : null;
+}
+
+/** The path a still-open point's place names; null when the place names no still-open point. */
+export function openPointPathOf(place: string): string | null {
+  if (!place.startsWith(OPEN_POINT_PLACE_PREFIX)) return null;
+  const ref = place.slice(OPEN_POINT_PLACE_PREFIX.length);
+  return OPEN_POINT_PATH_REF.test(ref) ? ref : null;
+}
+
+/**
  * One thing that would change the answer NOW, as a read gives it: a narrower point a dig left open (`STILL_OPEN`, under the path the
- * dig wrote, `under` its reference, so it can be dug in turn) or a card under the main question nobody has dug yet (`CARD`, `place`
- * its place on the map: "w" for what would change the answer, "o:<n>" for an objection).
+ * dig wrote, `under` its reference, and `place` the place a dig of it sends, "open:<under>") or a card under the main question nobody
+ * has dug yet (`CARD`, `place` its place on the map: "w" for what would change the answer, "o:<n>" for an objection). `place` on a
+ * still-open point is absent only on an item a read wrote before it was kept.
  */
 export const OpenNowItemSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("STILL_OPEN"), text: DigStillOpenSchema.shape.text, would_settle: DigStillOpenSchema.shape.would_settle,
-    under: z.string().trim().min(1).max(160) }).strict(),
+    under: z.string().trim().min(1).max(160), place: z.string().trim().min(1).max(160).optional() }).strict(),
   z.object({ kind: z.literal("CARD"), place: z.string().trim().min(1).max(160), text: z.string().trim().min(1).max(4_000) }).strict()
 ]);
 export type OpenNowItem = z.infer<typeof OpenNowItemSchema>;
@@ -104,7 +125,9 @@ export function openNowOf(input: Readonly<{
     const key = `${entry.under.toLowerCase()}\u0000${entry.still_open.text}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({ kind: "STILL_OPEN", text: entry.still_open.text, would_settle: entry.still_open.would_settle, under: entry.under });
+    const place = openPointPlaceOf(entry.under);
+    items.push({ kind: "STILL_OPEN", text: entry.still_open.text, would_settle: entry.still_open.would_settle, under: entry.under,
+      ...(place === null ? {} : { place }) });
   }
   for (const card of input.cards) {
     if (input.dugPlaces.has(card.place) || card.text.trim() === "") continue;

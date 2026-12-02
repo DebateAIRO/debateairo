@@ -44,6 +44,7 @@ import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/p
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
 import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
+import { briefSourceOfPublic, digBriefMaterialOf } from "../../apps/api/src/dig-brief-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { pathUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
@@ -881,7 +882,7 @@ describe("a dig on a card under the main question adds one path to the public de
     // The card is dug: the path stands in its place with its word; what would change the answer now is the narrower point under the new
     // path and the card nobody dug; the first answer's "what would change it" is not rewritten.
     expect(shown.dug_cards).toEqual([{ place: "w", position_ref: added, result: "NARROWED" }]);
-    expect(shown.open_now).toEqual([{ kind: "STILL_OPEN", text: STILL_OPEN.text, would_settle: STILL_OPEN.would_settle, under: added },
+    expect(shown.open_now).toEqual([{ kind: "STILL_OPEN", text: STILL_OPEN.text, would_settle: STILL_OPEN.would_settle, under: added, place: `open:${added}` },
       { kind: "CARD", place: "o:0", text: OBJECTION }]);
     expect(shown.story_short?.change.text).toBe(CHANGE_TEXT);
     // The main answer is a new version, caused by the dig's path update, and its writer weighed the new path beside the debate's own,
@@ -914,6 +915,44 @@ describe("a dig on a card under the main question adds one path to the public de
     expect(after.contributions!.map((entry) => [entry.position_ref, entry.contributor, entry.added_path ?? false])).toEqual([
       [added, pseudonymOf(dan), true], [added, pseudonymOf(eve), false]]);
     expect((await database.pool.query("SELECT 1 FROM identity.main_answer_update WHERE trigger_run_id=$1 AND outcome='READY'", [later])).rowCount).toBe(1);
+  });
+
+  it("a still-open point is a place of its own: its brief reads the point, a dig of it lands on its path, and its newer point replaces it", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION] });
+    const world = vendors({ digResult: { settled: "Winter crossings fall by half, and summer ones do not.", still_open: STILL_OPEN } });
+    const added = publicAddedPathRefOf("w")!;
+    await cardDig(dan, debate, "w", world);
+    await settleAll(world);
+    const shown = await page(debate.ref);
+    const open = shown.open_now!.find((item) => item.kind === "STILL_OPEN")!;
+    expect(open).toMatchObject({ under: added, place: `open:${added}` });
+    const place = (open as { place: string }).place;
+    // The brief of the point: the point and what would settle it are dug, under the path the dig wrote.
+    const material = digBriefMaterialOf(briefSourceOfPublic(shown, null, new Date())!, place, "English")!;
+    expect(material.point).toMatchObject({ kind: "STILL_ARGUED", text: STILL_OPEN.text, would_settle: STILL_OPEN.would_settle });
+    expect(material.beside).toMatchObject({ under: "PATH" });
+    // A dig of it is admitted as a dig on that path, read from the page as everyone sees it.
+    const ports = { readPublicDebate: (ref: string) => application().readPublicDebate(ref), tree: new PostgresPublicTreeRepository(api) };
+    const admitted = await admitPublicDig({ parent: { public_ref: debate.ref, places: [place], mode: "quick" }, free: false }, ports);
+    expect(admitted).toMatchObject({ kind: "ADMIT", positionRef: added, places: [place] });
+    // A point no dig left open on a path the page shows is a guess.
+    expect(await admitPublicDig({ parent: { public_ref: debate.ref, places: [`open:${debate.position}`], mode: "quick" }, free: false }, ports))
+      .toEqual({ kind: "NEEDS_A_PATH" });
+    // Eve digs it; her dig settles the point and leaves a narrower one: the newest result on the path decides what is open there now.
+    const NEWER = Object.freeze({ text: "Whether September counts hold in a wet year.", would_settle: "Counts from two wet Septembers." });
+    world.digResult.still_open = NEWER;
+    const run = await createEncryptedStoryRun(database.pool, eve, "Does the summer peak last past the season?");
+    expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, admission: admitted as Extract<PublicDigAdmission, { kind: "ADMIT" }>, now: new Date(),
+      pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      log: () => undefined })).toBe("JOINED");
+    await settledDig(run, world);
+    await settleAll(world);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
+    const after = await page(debate.ref);
+    expect(after.contributions!.map((entry) => [entry.position_ref, entry.contributor])).toEqual([[added, pseudonymOf(dan)], [added, pseudonymOf(eve)]]);
+    expect(after.open_now!.filter((item) => item.kind === "STILL_OPEN")).toEqual([{ kind: "STILL_OPEN", text: NEWER.text, would_settle: NEWER.would_settle,
+      under: added, place }]);
   });
 
   it("a path left out before Start starts from the card's text sealed into the copy, never from the words its dig was sent with", async () => {

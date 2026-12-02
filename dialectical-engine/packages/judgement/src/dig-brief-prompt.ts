@@ -85,8 +85,11 @@ export type DigBriefMaterial = Readonly<{
   question: string;
   /** The debate's language by its English name ("Romanian"), so the brief is written in it whatever the page's language. */
   language: string;
-  /** `under_own_view`: the path the point hangs under is one the person wrote. */
-  point: Readonly<{ kind: DigBriefPointKind; text: string; under: string | null; own_view?: true; under_own_view?: true }>;
+  /**
+   * `under_own_view`: the path the point hangs under is one the person wrote. `would_settle`: for a narrower point a dig left open, what
+   * that dig said would settle it; absent for every other point, whose material stays as it was.
+   */
+  point: Readonly<{ kind: DigBriefPointKind; text: string; under: string | null; own_view?: true; under_own_view?: true; would_settle?: string }>;
   beside: Readonly<
     | { under: "MAIN_QUESTION"; main_answer: string | null; paths: readonly DigBriefBesidePath[]; other_points: readonly DigBriefBesideItem[] }
     | { under: "PATH"; path_finding: string; path_own_view?: true; path_changed: readonly string[]; points_held: readonly string[];
@@ -105,7 +108,7 @@ const item = (entry: DigBriefBesideItem) => ({ kind: DIG_BRIEF_POINT_KINDS[entry
 export function framedDigBrief(material: DigBriefMaterial): PromptPacket {
   const point = { kind: DIG_BRIEF_POINT_KINDS[material.point.kind], text: material.point.text,
     under: material.point.under === null ? "the main question" : { path: material.point.under, ...ownView(material.point.under_own_view) },
-    ...ownView(material.point.own_view) };
+    ...ownView(material.point.own_view), ...(material.point.would_settle === undefined ? {} : { would_settle: material.point.would_settle }) };
   const beside = material.beside.under === "MAIN_QUESTION"
     ? { main_answer: material.beside.main_answer, paths: material.beside.paths.map((path) => ({ finding: path.finding, changed: [...path.changed],
       ...ownView(path.own_view) })), other_points: material.beside.other_points.map(item) }

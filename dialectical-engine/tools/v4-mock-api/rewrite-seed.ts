@@ -301,7 +301,7 @@ const MAIN_ANSWER_TWO: MainAnswerVersion = {
  */
 export function rootOpenNow(objections: readonly string[], change: string): OpenNow {
   return [
-    { kind: "STILL_OPEN", text: REWRITE_LEVEL_ONE.still_open!.text, would_settle: REWRITE_LEVEL_ONE.still_open!.would_settle, under: "n-renew" },
+    { kind: "STILL_OPEN", text: REWRITE_LEVEL_ONE.still_open!.text, would_settle: REWRITE_LEVEL_ONE.still_open!.would_settle, under: "n-renew", place: "open:n-renew" },
     ...objections.map((text, index) => ({ kind: "CARD" as const, place: `o:${String(index)}`, text })),
     { kind: "CARD", place: "w", text: change }
   ];

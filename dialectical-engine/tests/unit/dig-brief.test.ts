@@ -219,6 +219,22 @@ describe("the material: the dug point and only what stands beside it", () => {
     expect(material.beside.under === "MAIN_QUESTION" && material.beside.paths[0]).toEqual({ finding: "The position now holds only in winter.",
       changed: ["It holds only in winter."] });
   });
+  it("a narrower point a dig left open (open:<path>): the point and what would settle it, under that path, beside its finding and its points", () => {
+    const { answer, body } = answerWithPath();
+    const pathId = briefSourceOfAnswer(answer, body).paths[0]!.id;
+    const read = { ...answer, open_now: [{ kind: "STILL_OPEN" as const, text: "Whether the storage is built in time.", would_settle: "The grid operator's plan for 2030.",
+      under: pathId, place: `open:${pathId}` }] } as Answer;
+    const material = digBriefMaterialOf(briefSourceOfAnswer(read, body), `open:${pathId}`, "English")!;
+    expect(material.point).toMatchObject({ kind: "STILL_ARGUED", text: "Whether the storage is built in time.", would_settle: "The grid operator's plan for 2030." });
+    expect(material.beside.under).toBe("PATH");
+    const framed = JSON.parse(readPromptFrame(framedDigBrief(material)).fields.find((field) => field.name === "point")!.content) as Record<string, unknown>;
+    expect(framed).toMatchObject({ kind: "a point still argued under a path", would_settle: "The grid operator's plan for 2030." });
+    // No point open there, or a path the debate does not show: no brief.
+    expect(digBriefMaterialOf(briefSourceOfAnswer(answer, body), `open:${pathId}`, "English")).toBeNull();
+    expect(digBriefMaterialOf(briefSourceOfAnswer(read, body), "open:no-such-path", "English")).toBeNull();
+    // Every other point's material is as before: no would_settle member.
+    expect(JSON.parse(readPromptFrame(framedDigBrief(MATERIAL)).fields.find((field) => field.name === "point")!.content)).not.toHaveProperty("would_settle");
+  });
   it("a place the debate does not show is no point", () => {
     expect(digBriefMaterialOf(source, "p:nowhere", "English")).toBeNull();
     expect(digBriefMaterialOf(source, "path:nowhere", "English")).toBeNull();
@@ -233,7 +249,7 @@ describe("the material: the dug point and only what stands beside it", () => {
     expect(material.beside.under === "MAIN_QUESTION" && material.beside.paths.length).toBeGreaterThan(0);
   });
   it("a path the person wrote is their own view wherever its words go: the line a point hangs under, and the path's finding", () => {
-    const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [],
+    const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [], openPoints: [],
       paths: [{ id: "b1", line: "My own path: the old pier is enough.", changed: [], ownView: true,
         points: [{ id: "n1", text: "The pier holds in storms.", stillArgued: true }, { id: "n2", text: "Repairs are cheap.", stillArgued: false }] }] };
     const material = digBriefMaterialOf(own, "p:n1", "English")!;

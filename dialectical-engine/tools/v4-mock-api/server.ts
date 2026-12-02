@@ -1265,7 +1265,7 @@ function startupCheck(): number {
   check("GET /v1/geo/availability", C.GeoAvailabilityResponseSchema, { signup: true, pay: true, service: true });
   check("GET /v1/public/ai-providers", C.PublicAiProvidersResponseSchema, { companies: ["anthropic", "openai", "xai"] });
   // The dig brief (dig-brief.ts): each kind of point's made-up brief, and the scene with no question to the person.
-  for (const place of ["w", "o:0", "p:n-mix", "path:n-mix"]) {
+  for (const place of ["w", "o:0", "p:n-mix", "path:n-mix", "open:n-renew"]) {
     for (const scene of ["AI", "PLAIN"] as const) {
       const brief = mockDigBrief(place, scene);
       check(`POST /v1/asks/dig-brief ${place} ${scene}`, C.DigBriefResponseSchema, { source: "AI", brief, candidate_paths: mockCandidatePaths(place, brief) });
@@ -1577,7 +1577,13 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
   const shown: readonly any[] = parent.dig_ref === undefined ? [...debate.story_short?.paths ?? [], ...(debate.contributions ?? []).filter((one: any) => one.added_path === true)]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     : (debate.contributions ?? []).find((contribution: any) => contribution.update_ref === parent.dig_ref)?.dig_paths ?? [];
-  const place = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))?.slice("path:".length);
+  // A narrower point a dig left open ("open:<path>") is dug as a dig on its path, while the page shows a point open there (the API's admitPublicDig).
+  const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if (openUnder !== null && !(debate.open_now ?? []).some((item: any) => item.kind === "STILL_OPEN" && item.under === openUnder)) {
+    return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
+  }
+  const place = openUnder ?? (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))?.slice("path:".length);
   // A dig on one card under the main question (the API's admitPublicDig): what would change the answer or an objection the page shows (a public
   // page never has the "+ N more" list), every place and pick on that card, on the debate itself; one dig per card.
   const card = place === undefined ? publicCardOf(debate, parent) : null;
