@@ -10,18 +10,19 @@ const publicBody = read("components/v4/V4PublicPage.tsx");
 const debatePage = read("app/debate/[id]/DebatePageClient.tsx");
 const pageCss = read("app/design/screens/18-public-help.css");
 
-// V's ruling of 2026-09-20 ("summary first, the argument tree one click away"), as the owner's screen review of 3 Nov 2026 rebuilt it (public-d1 A):
-// the public page is V4's, it leads with the answer, and "Explore the map" opens the same map as the person's own, read-only (one map with a read-only
-// switch, not a second copy). The classic workspace no longer serves the public route; its own public mode is left as it was for the owner's page.
-test("the public page leads with the answer, and the map is one click away, read-only", () => {
+// V's ruling of 2026-09-20 ("summary first, the argument tree one click away"), as the owner's screen review of 3 Nov 2026 rebuilt it (public-d1 A)
+// and the one page for everyone (2 Dec) placed it: the public page is V4's, it leads with the answer (the owner's own answer card), and its body is
+// the same map as the person's own, with nothing to tick on it (one map with a read-only switch, not a second copy) and a side panel that digs.
+// The classic workspace no longer serves the public route; its own public mode is left as it was for the owner's page.
+test("the public page leads with the answer, and the map is its body", () => {
   assert.match(publicPage, /<PublicDebateOverview/);
   assert.doesNotMatch(publicPage, /<DebatePageClient/);
   assert.match(publicOverview, /<V4PublicAnswerFirst/);
   assert.match(publicBody, /data-public-answer-first/);
-  // The redesign (18-public-help.js): the answer is the slab in its tray, the paths a column of cards.
-  assert.match(publicBody, /className="slab pd-ans"/);
-  assert.match(publicBody, /className="pd-paths"/);
-  assert.match(publicBody, /data-public-explore/);
+  // The answer is the owner's answer card; the folded path rows and the button to a separate map are gone.
+  assert.match(publicBody, /<V4AnswerCard/);
+  assert.doesNotMatch(publicBody, /className="pd-paths"/);
+  assert.doesNotMatch(publicBody, /data-public-explore/);
   // The map is the own map's pieces with the read-only switch: no copy of the tree is drawn here.
   assert.match(publicBody, /<V4MapTree \{\.\.\.pieces\} fold=/);
   assert.match(publicBody, /<V4Outline \{\.\.\.pieces\} \/>/);

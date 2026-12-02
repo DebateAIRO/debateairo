@@ -173,9 +173,22 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         summary: "A dig looked for careful studies of homework in the first school years. The few it found saw no clear gain in what children learned.",
         fate: "HELD_UP", what_changed: ["A new path: the careful studies of young children the answer said could change it."],
         update_ref: PUBLIC_ADDED_PATH_UPDATE_REF, own_rewrite: true, on_ref: null,
+        // Two paths of the dig's own, under the added path on the map: one whose points cite two checked pages (S1-1, S1-2), one with none.
         dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000c1", line: "Studies of young children are few and small: partly held.", fate: "PARTLY_HELD",
-          points: ["Most studies of homework look at pupils over twelve."] }],
+          points: ["Most studies of homework look at pupils over twelve [S1-1].", "The few careful studies of children under ten found no clear gain [S1-2]."],
+          sources: [
+            { extract_id: "S1-1", quote: "Of the studies we found, most followed pupils aged twelve and over.", title: "A made-up review of homework studies",
+              site: "learning.example.org", link: "https://learning.example.org/homework-review", read_depth: "WHOLE",
+              explanation: { text: "A made-up overview of what homework studies looked at.", language: "en" }, published_on: "2024-03-08", cited_by: [1] },
+            { extract_id: "S1-2", quote: "In the first school years, children with homework did no better on reading tests.", title: null,
+              site: "schools.example.org", link: "https://schools.example.org/early-years", read_depth: "PREVIEW_ONLY", explanation: null, published_on: null,
+              cited_by: [2], fewer_readers: true }
+          ] },
+        { position_ref: "f4100000-0000-4000-8000-0000000000c2", line: "Reading for fun at home helps young children more than set tasks: still argued.", fate: "SET_ASIDE",
+          points: ["Reading for fun builds the habit that later homework relies on."] }],
         added_path: true,
+        // The dig's own AI calls, shown in the added path's panel.
+        calls: mockDigCalls(mockRunCalls(PUBLIC_ADDED_PATH_UPDATE_REF, ["added:w"], true)),
         // What the dig gave back: settled, nothing narrower left open (the card "w" is dug, its path stands in its place).
         result: "SETTLED",
         basis: "SOURCES",

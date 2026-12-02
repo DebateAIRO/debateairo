@@ -154,28 +154,34 @@ describe("Task 63: a path debate's rows", () => {
       <PublicDebatePageClient debate={pathDebate} locale="en" storyLocale="en" storyCatalog={publicEnglish} publicCatalog={publicEnglish}
         homeCatalog={{}} timeCatalog={timeEnglish} debateChromeCatalog={debateChromeEnglish} />
     ));
-    const [costs, jobs] = [...container.querySelectorAll<HTMLElement>("[data-public-path]")];
-    expect([costs, jobs].map((row) => row!.getAttribute("data-public-path"))).toEqual(["b1", "b2"]);
-    const title = (row: HTMLElement) => row.querySelector(".pd-pathH .q")!;
-    expect(title(costs!).textContent).toBe("Whole-system costs");
-    expect(title(costs!).getAttribute("data-ai-generated")).toBe("true");
-    expect(title(jobs!).textContent).toBe("Cernavodă jobs");
-    expect(title(jobs!).closest("[data-ai-generated]")).toBeNull();
+    // Each path is a card on the map, named by its title.
+    const card = (id: string): HTMLElement => container.querySelector<HTMLElement>(`[data-row="path:${id}"]`)!;
+    expect([...container.querySelectorAll("[data-row^='path:']")].map((row) => row.getAttribute("data-row"))).toEqual(["path:b1", "path:b2"]);
+    const title = (row: HTMLElement) => row.querySelector(".m4MapPathTitle")!;
+    expect(title(card("b1")).textContent).toBe("Whole-system costs");
+    expect(title(card("b1")).querySelector("[data-ai-generated='true']")).not.toBeNull();
+    expect(title(card("b2")).textContent).toBe("Cernavodă jobs");
+    expect(title(card("b2")).querySelector("[data-ai-generated]")).toBeNull();
 
     // Opened, the AI path shows the story's line as AI text and the view the person wrote into it as theirs, under its label.
-    await act(async () => costs!.querySelector<HTMLButtonElement>(".pd-pathH")!.click());
-    const line = [...costs!.querySelectorAll(".pd-line")].find((node) => node.textContent === "The costs come before the savings, by about ten years.");
+    await act(async () => card("b1").click());
+    const costs = container.querySelector<HTMLElement>("[data-public-panel='path']")!;
+    expect(costs.querySelector("h2")!.textContent).toBe("Whole-system costs");
+    expect(costs.querySelector("h2")!.getAttribute("data-ai-generated")).toBe("true");
+    const line = [...costs.querySelectorAll(".pd-line")].find((node) => node.textContent === "The costs come before the savings, by about ten years.");
     expect(line?.getAttribute("data-ai-generated")).toBe("true");
-    const own = costs!.querySelector("[data-public-own-words]")!;
+    const own = costs.querySelector("[data-public-own-words]")!;
     expect(own.textContent).toContain(v4English["v4.public.pathOwnWords" as keyof typeof v4English]);
     expect([...own.querySelectorAll("li")].map((item) => item.textContent)).toEqual([OWN_VIEW]);
     expect(own.closest("[data-ai-generated]")).toBeNull();
     expect(own.querySelector("[data-ai-generated]")).toBeNull();
-    expect(costs!.textContent).not.toContain("What does the grid cost to keep?");
+    expect(costs.textContent).not.toContain("What does the grid cost to keep?");
 
-    // The person's own path: its title is in the row's head, its question once under it, both as the person wrote them.
-    await act(async () => jobs!.querySelector<HTMLButtonElement>(".pd-pathH")!.click());
-    const ownPath = jobs!.querySelector("[data-public-own-words]")!;
+    // The person's own path: its title is the panel's heading, never marked as AI text; its question once under it, as the person wrote it.
+    await act(async () => card("b2").click());
+    const jobs = container.querySelector<HTMLElement>("[data-public-panel='path']")!;
+    expect(jobs.querySelector("h2")!.getAttribute("data-ai-generated")).toBeNull();
+    const ownPath = jobs.querySelector("[data-public-own-words]")!;
     expect([...ownPath.querySelectorAll("li")].map((item) => item.textContent)).toEqual([OWN_QUESTION]);
     expect(ownPath.closest("[data-ai-generated]")).toBeNull();
   });

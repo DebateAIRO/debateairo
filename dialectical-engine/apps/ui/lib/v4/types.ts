@@ -179,6 +179,11 @@ export type V4Path = Readonly<{
    * its line on the card. Absent on every other path.
    */
   added?: Readonly<{ place: string; on: string; by: string | null; summary: string }>;
+  /**
+   * On a public page's map: a path debate's path title (chosen before Start), and whether the person wrote it (then never marked as AI
+   * text). The owner's map reads it from `branch`; absent on every other path.
+   */
+  title?: Readonly<{ text: string; theirs: boolean }>;
 }>;
 
 /**
@@ -427,8 +432,11 @@ export type DigView = Readonly<{
   picks?: readonly Readonly<{ text: string; by: "AI_SUGGESTION" | "PERSON_EDITED" | "PERSON_OWN_VIEW" }>[];
 }>;
 
-/** What the panel shows: the question itself, one path, one open question, one dig or (Task 60) "+ N more to explore". */
-export type V4Selection = "root" | `path:${string}` | `open:${string}` | `dig:${string}` | "more";
+/**
+ * What the panel shows: the question itself, one path, one open question, one dig or (Task 60) "+ N more to explore"; on a public page's
+ * map also one path a dig found under a path (`sub:<id>`, lib/v4/publicMap.ts PublicSub).
+ */
+export type V4Selection = "root" | `path:${string}` | `open:${string}` | `dig:${string}` | "more" | `sub:${string}`;
 
 /**
  * W3-4: one thing a dig is made of, chosen on the map: an open question, one of a path's dig suggestions (its text as the

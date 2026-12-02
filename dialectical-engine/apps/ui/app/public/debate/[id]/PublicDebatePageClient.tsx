@@ -7,6 +7,7 @@ import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
 import { V4PublicFlag } from "@/components/v4/V4PublicFlag";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4CopyLink } from "@/components/v4/V4PublicMark";
+import { V4Totals } from "@/components/v4/V4Totals";
 import { usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
 import { SupportWidget } from "@/components/support/SupportWidget";
@@ -113,6 +114,8 @@ export function PublicDebatePageClient({
                   {debate.changed_after_review === true
                     ? <p className="sm mut" data-public-changed>{t(v4Catalog, "v4.public.changedAfterReview")}</p>
                     : null}
+                  {/* What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before. */}
+                  <V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />
                   {/* The report is one button beside the question: Write a report, Read the report, or the older report's two ways. */}
                   <V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} />
                 </div>

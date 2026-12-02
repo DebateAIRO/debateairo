@@ -40,7 +40,7 @@ afterEach(async () => {
   host = null;
 });
 
-/** The page as a publication review draws it (no lane: nothing to press), every path card opened. */
+/** The page as a publication review draws it (no lane: nothing to press). */
 async function mount(debate: PublicDebate): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
@@ -48,9 +48,6 @@ async function mount(debate: PublicDebate): Promise<HTMLDivElement> {
   await act(async () => root!.render(
     <PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
   ));
-  for (const head of [...host.querySelectorAll<HTMLButtonElement>(".pd-pathH")]) {
-    if (head.getAttribute("aria-expanded") === "false") await act(async () => { head.click(); });
-  }
   return host;
 }
 
@@ -62,12 +59,18 @@ function shown(element: Element): string {
   for (const body of [...copy.querySelectorAll(".fold:not(.open) > .foldB")]) body.remove();
   return copy.textContent ?? "";
 }
-const pathCard = (page: HTMLElement, id: string): HTMLElement => page.querySelector<HTMLElement>(`[data-public-path="${id}"]`)!;
+/** A path's card on the map (the closed card). */
+const mapCard = (page: HTMLElement, id: string): HTMLElement => page.querySelector<HTMLElement>(`[data-row="path:${id}"]`)!;
+/** A path opened on the map: its side panel. */
+async function pathPanel(page: HTMLElement, id: string): Promise<HTMLElement> {
+  await act(async () => { mapCard(page, id).click(); });
+  return page.querySelector<HTMLElement>("[data-public-panel='path']")!;
+}
 
 describe("how sure the answer is, beside the answer", () => {
   it("says the debate's own word with the storyteller's sentence, and no majority line", async () => {
     const page = await mount(publicReadsDebate());
-    const side = page.querySelector(".pd-ansR")!;
+    const side = page.querySelector(".mp-ansR")!;
     expect(side.querySelector("[data-public-how-sure]")!.textContent).toBe("How sure: Still argued.");
     expect(side.querySelector("[data-public-confidence]")!.textContent).toBe(READS_CONFIDENCE);
     expect(side.textContent).not.toContain("Mostly");
@@ -78,7 +81,7 @@ describe("how sure the answer is, beside the answer", () => {
 
   it("without a word of its own, the storyteller's sentence still leads, not the count of the points", async () => {
     const page = await mount(publicReadsDebate({ branches: undefined }));
-    const side = page.querySelector(".pd-ansR")!;
+    const side = page.querySelector(".mp-ansR")!;
     expect(side.querySelector("[data-public-how-sure]")).toBeNull();
     expect(side.querySelector("[data-public-confidence]")!.textContent).toBe(READS_CONFIDENCE);
     expect(side.textContent).not.toContain("Mostly");
@@ -99,30 +102,29 @@ describe("how sure the answer is, beside the answer", () => {
 describe("a path card after a contribution rewrote its path", () => {
   it("shows the new line with no word from before the rewrite; the untouched path keeps its word", async () => {
     const page = await mount(publicReadsDebate());
-    const b2 = pathCard(page, "b2");
+    const b2 = await pathPanel(page, "b2");
     expect(b2.textContent).toContain("same signals can also come before a collapse");
-    expect(b2.querySelector(".pd-pathM .tw")).toBeNull();
-    expect(pathCard(page, "b1").querySelector(".pd-pathM .tw")!.textContent).toBe("Still argued");
+    expect(mapCard(page, "b2").querySelector(".tw")).toBeNull();
+    expect(mapCard(page, "b1").querySelector(".tw")!.textContent).toBe("Still argued");
   });
 });
 
 describe("a path's \"How sure\" follows one rule, closed and opened", () => {
   it("a path with its own word says that word inside too, never the count over its points", async () => {
     const page = await mount(publicReadsDebate());
-    const b1 = pathCard(page, "b1");
-    expect(b1.querySelector(".pd-pathM .tw")!.textContent).toBe("Still argued");
-    expect(b1.querySelector(".pd-b2 [data-public-how-sure]")!.textContent).toBe("How sure: Still argued.");
-    expect(b1.querySelector(".pd-b2")!.textContent).not.toContain("Mostly");
+    expect(mapCard(page, "b1").querySelector(".tw")!.textContent).toBe("Still argued");
+    const b1 = await pathPanel(page, "b1");
+    expect(b1.querySelector("[data-public-how-sure]")!.textContent).toBe("How sure: Still argued.");
+    expect(b1.textContent).not.toContain("Mostly");
   });
 
   it("a path a dig rewrote says what the dig came to, in the story's fate words, and no word or bar sentence from before", async () => {
     const page = await mount(publicReadsDebate());
-    const b2 = pathCard(page, "b2");
-    expect(b2.querySelector(".pd-pathM .tw")).toBeNull();
-    const sure = b2.querySelector(".pd-b2")!;
+    expect(mapCard(page, "b2").querySelector(".tw")).toBeNull();
+    const sure = (await pathPanel(page, "b2")).querySelector<HTMLElement>("[data-public-path-fate]")!.closest("section")!;
     expect(sure.querySelector("[data-public-how-sure]")).toBeNull();
     expect(sure.querySelector("[data-public-path-fate]")!.textContent).toBe(`How sure: ${PUBLIC["public.story.fate.partlyHeld"]}`);
-    expect(sure.querySelector(".mix")).toBeNull();
+    expect(sure.querySelector("[data-public-path-fate] .mix")).toBeNull();
     for (const key of ["v4.sure.SURE_FOR_CASE.all", "v4.sure.SURE_FOR_CASE.most", "v4.sure.argued.one", "v4.sure.argued.some"]) {
       if (V4[key] !== undefined) expect(sure.textContent).not.toContain(V4[key]);
     }
@@ -161,7 +163,7 @@ describe("a report's answer, on the report's own page", () => {
 describe("the updated answer", () => {
   it("is paragraphs of text, not a heading; its section keeps one heading of its own", async () => {
     const page = await mount(publicReadsDebate());
-    const update = page.querySelector("[data-public-main-update]")!;
+    const update = page.querySelector("[data-public-answer] [data-answer-update]")!;
     const headings = [...update.querySelectorAll("h1, h2, h3, h4, h5, h6")];
     expect(headings.map((heading) => [heading.tagName, heading.textContent])).toEqual([["H2", V4["v4.mainAnswer.title"]]]);
     expect([...update.querySelectorAll("p.lead")].map((paragraph) => paragraph.textContent)).toEqual([...READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND]);
@@ -172,7 +174,7 @@ describe("the updated answer", () => {
 describe("a still-argued point", () => {
   it("is written out once under \"What we found\"; \"Where to dig from here\" points to it with its first sentence", async () => {
     const page = await mount(publicReadsDebate());
-    const b1 = pathCard(page, "b1");
+    const b1 = await pathPanel(page, "b1");
     expect(times(b1.textContent ?? "", READS_ARGUED_POINT)).toBe(1);
     expect(b1.querySelector("[data-public-found]")!.textContent).toContain(READS_ARGUED_POINT);
     expect(b1.querySelector("[data-public-open='p:n3'] [data-public-open-pointer]")!.textContent).toBe(READS_ARGUED_FIRST);
@@ -182,7 +184,9 @@ describe("a still-argued point", () => {
 describe("a dig path's raw arguments", () => {
   it("are folded, closed and word for word, under the dig path's own line, which stays in view", async () => {
     const page = await mount(publicReadsDebate());
-    const b2 = pathCard(page, "b2");
+    // The dig's own path hangs under b2 on the map; its panel holds its arguments.
+    await act(async () => { page.querySelector<HTMLElement>("[data-row^='sub:'][data-row$='@path:b2']")!.click(); });
+    const b2 = page.querySelector<HTMLElement>("[data-public-panel='sub']")!;
     const points = b2.querySelector("[data-public-dig-points]")!;
     expect(points.textContent).toBe(READS_RAW_POINT);
     const fold = points.closest(".fold")!;

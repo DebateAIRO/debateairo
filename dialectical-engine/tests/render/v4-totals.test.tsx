@@ -8,6 +8,7 @@ import {
   InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type PublicRunCalls, type RunCalls, type RunTotals
 } from "../../packages/contract/src/index.js";
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
+import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { V4Totals } from "../../apps/ui/components/v4/V4Totals.js";
 import { totalsParts } from "../../apps/ui/lib/v4/runTotals.js";
 import { callsWithoutWeb } from "../../apps/ui/lib/v4/runCalls.js";
@@ -118,14 +119,22 @@ describe("the public page", () => {
     return host;
   }
 
-  it("shows the copy's totals under the answer slab, above the paid-plan band", () => {
-    const host = publicPage({ paths: NO_WEB_PATHS, totals: { ais: 3, calls: 61, searches: 0, pages: 0, digs: 0 } }, "/plans");
+  it("shows the copy's totals in the page's head, under the question, above the answer and the paid-plan band", () => {
+    const debate = publicReadsDebate({ calls: { paths: NO_WEB_PATHS, totals: { ais: 3, calls: 61, searches: 0, pages: 0, digs: 0 } } });
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <PublicDebatePageClient debate={debate} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={{}} v4Catalog={CATALOG}
+        plansHref="/plans" />
+    );
     const shown = host.querySelector("[data-v4-totals]");
     expect(flat(shown)).toContain("3 AIs, each from a different company · 61 AI calls · not checked on the web");
+    expect(shown!.closest(".pd-head")).not.toBeNull();
     const answer = host.querySelector("[data-public-answer]")!;
     const band = host.querySelector("[data-public-paid-band]")!;
-    expect(answer.compareDocumentPosition(shown!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(shown!.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(shown!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(answer.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The body under the head draws it no second time.
+    expect(host.querySelectorAll("[data-v4-totals]")).toHaveLength(1);
   });
 
   it("shows no line for a copy published before the totals, and keeps its band as before", () => {

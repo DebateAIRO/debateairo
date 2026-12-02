@@ -416,6 +416,8 @@ button.mp-pOpenB:focus-visible{outline-offset:4px}
 .mp-pToggle > svg{width:14px;height:14px;transition:transform .35s var(--ease)}
 .mp-pToggle.open > svg{transform:rotate(180deg)}
 .mp-pCardNote{display:flex;flex-direction:column;gap:2px;min-width:0}
+/* the outline's path line keeps its card and fold button on one line, but the card's own words wrap (a long note on a phone) */
+.mp-outLine > .card{white-space:normal}
 
 /* a source under a point: the page and its site, then the quoted words */
 .mp-pSrcs{display:flex;flex-direction:column;gap:14px;min-width:0}

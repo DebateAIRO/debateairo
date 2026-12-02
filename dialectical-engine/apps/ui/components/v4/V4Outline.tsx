@@ -30,12 +30,16 @@ import {
   ResultTag,
   selectionIdOf,
   shortText,
+  subParentOf,
+  SubPathCard,
+  textLangOf,
   TitleText,
   TrustWordTag,
   undugOpen,
   V4PathCard,
   viaKeyboard,
-  type MapPiecesProps
+  type MapPiecesProps,
+  type V4SubPath
 } from "./V4MapTree";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { pickReasonPlaces, PickRoom, type PickGroup, type PickReasonPlace } from "./V4DigSuggest";
@@ -80,7 +84,7 @@ function OpenRow(props: Readonly<{ question: V4OpenQuestion; pieces: MapPiecesPr
           {question.star ? (
             <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
           ) : null}
-          <span className="mp-oq m4OutTitle"><span data-ai-generated="true">{shortText(question.text)}</span></span>
+          <span className="mp-oq m4OutTitle"><span data-ai-generated="true" {...textLangOf(pieces.textLang)}>{shortText(question.text)}</span></span>
           {/* As on the tree's open card: the pick box's room shares the last line, or takes one of its own when both do
               not fit, so the box laid over it never covers the words. */}
           <span className="row between g8 mp-openFoot">
@@ -176,11 +180,14 @@ function Children(props: Readonly<{
   extra?: ReactNode;
   /** dig-f22: where this group's visible reason line goes (absent: it has none). */
   reason?: PickReasonPlace;
+  /** A public page's map: the paths digs found under this path (absent or empty: none). */
+  subs?: readonly V4SubPath[];
 }>) {
   const extra = props.extra ?? null;
+  const subs = props.subs ?? [];
   // A dig in its Undo window grows its seed in the outline too (the tablet's list, the phone's Map sheet).
   const seeds = useDigSeeds(props.pieces.map.runId, props.groupKey);
-  if (props.open.length === 0 && props.digs.length === 0 && extra === null && seeds.length === 0) return null;
+  if (props.open.length === 0 && props.digs.length === 0 && extra === null && seeds.length === 0 && subs.length === 0) return null;
   const reasonRow = (before: string): ReactNode => (props.reason?.before === before
     ? <PickReasonRow key={`reason/${props.groupKey}`} place={props.reason} pieces={props.pieces} className="m4OutRow m4OutReason" />
     : null);
@@ -200,6 +207,11 @@ function Children(props: Readonly<{
       {props.digs.map((dig) => (
         <DigRow key={dig.link.childRunId} dig={dig} pieces={props.pieces} selectedId={props.selectedId} group={props.group} level={props.level} />
       ))}
+      {subs.map((sub) => (
+        <li key={`sub/${sub.id}`} className={cx("m4OutRow m4OutSub", props.selectedId === `sub:${sub.id}` && "m4OutSelected")}>
+          <SubPathCard sub={sub} pieces={props.pieces} selectedId={props.selectedId} group={props.group} level={props.level} className="m4OutMain" />
+        </li>
+      ))}
       {extra === null ? null : reasonRow("suggestions")}
       {extra}
       <V4DigSeedLeaves runId={props.pieces.map.runId} groupKey={props.groupKey} catalog={props.pieces.catalog} />
@@ -209,7 +221,8 @@ function Children(props: Readonly<{
 
 export function V4Outline(props: MapPiecesProps) {
   const { map, digs, catalog } = props;
-  const selectedId = selectionIdOf(resolveSelection(map, digs, props.selected));
+  // A path a dig found (a public page's map) is selected by its own id.
+  const selectedId = subParentOf(props) === null ? selectionIdOf(resolveSelection(map, digs, props.selected)) : props.selected;
   const rootSelected = selectedId === "root";
   /** map-f10: the paths folded with Left (or their fold button); every path starts open. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
@@ -264,7 +277,7 @@ export function V4Outline(props: MapPiecesProps) {
             onClick={(event) => props.onSelect("root", viaKeyboard(event))}
           >
             {/* V4 start step, Task 62 (r2-8): a path debate's question as it was sent, its answers sentences in it. */}
-            <span className="q m4OutRootTitle">{firstCardQuestion(map)}</span>
+            <span className="q m4OutRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
             {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
             <LevelWords level={1} catalog={catalog} />
           </button>
@@ -292,7 +305,8 @@ export function V4Outline(props: MapPiecesProps) {
                   const open = undugOpen(path.open, digs);
                   const below = digsUnder(map, digs, path.id);
                   const extra = pathExtras(path, props, "outline");
-                  const hasChildren = open.length > 0 || below.length > 0 || extra !== null;
+                  const subs = props.subPaths?.(path.id) ?? [];
+                  const hasChildren = open.length > 0 || below.length > 0 || extra !== null || subs.length > 0;
                   const isFolded = folded.has(path.id);
                   return (
                     <li key={path.id} className="m4OutRow">
@@ -324,7 +338,7 @@ export function V4Outline(props: MapPiecesProps) {
                         aria-current={selected ? "true" : undefined}
                         onClick={(event) => props.onSelect(id, viaKeyboard(event))}
                       >
-                        <TitleText className="q m4OutTitle" title={pathTitle(path, catalog)} catalog={catalog} />
+                        <TitleText className="q m4OutTitle" title={pathTitle(path, catalog)} catalog={catalog} lang={props.textLang} />
                         <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                         <span className="mp-cFoot">
                           <span className="mp-cWords m4OutMeta">
@@ -370,6 +384,7 @@ export function V4Outline(props: MapPiecesProps) {
                           pieces={props}
                           selectedId={selectedId}
                           extra={extra}
+                          subs={subs}
                           {...reasonOf(path.id)}
                         />
                       )}

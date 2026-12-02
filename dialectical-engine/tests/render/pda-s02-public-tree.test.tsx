@@ -301,12 +301,12 @@ describe("S02 shared tree leaves in public read-only mode", () => {
 
 /*
  * V's ruling of 2026-09-20 (a public visitor lands on the conclusion and the argument tree is one click away), as the owner's screen review of 3 Nov
- * 2026 rebuilt it (public-d1 A): the page leads with the answer; the published points are read under their path, each in its trust word; and "Explore
- * the map" opens the same map as the person's own, read-only. Nothing on it can be ticked, challenged or dug from the map itself, and no score, model or
- * count reaches the page (public-f1).
+ * 2026 rebuilt it (public-d1 A) and the one page for everyone (2 Dec) placed it: the page leads with the answer, then the same map as the person's
+ * own, whose side panel reads the published points under their path, each in its trust word. Nothing on the map itself can be ticked or challenged
+ * (digging is the panel's), and no score, model or count reaches the page (public-f1).
  */
 describe("S02 public argument-tree projection", () => {
-  it("lands on the answer; the published points are one click away under their path, and the map opens read-only", async () => {
+  it("lands on the answer; the map is the body, with nothing to tick, and the published points open in its panel", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const container = await render(
       <PublicDebatePageClient debate={publicTreeDebate} {...PUBLIC_PAGE_I18N} storyLocale="en" storyCatalog={publicEnglish} homeCatalog={{}} />
@@ -315,32 +315,22 @@ describe("S02 public argument-tree projection", () => {
     expect(container.querySelector("[data-public-answer-first] [data-public-answer]")!.textContent).toContain("The public graph remains readable.");
     expect(container.querySelectorAll(`[role="group"][aria-label="${chromeEnglish["chrome.view"]}"] > button`)).toHaveLength(0);
     expect(container.querySelector(".canvasViewport, .thread, .split")).toBeNull();
-    // For and Against: the strongest published point on each side, in one sentence, with no score or model.
-    expect(container.querySelector('[data-public-side="for"]')!.textContent).toContain("A public supporting claim.");
-    expect(container.querySelector('[data-public-side="against"]')!.textContent).toContain("A public counterclaim.");
     expect(container.textContent).not.toMatch(/80%|70%|40%|published-model|published maker|→/u);
-    // A snapshot without a story reads as the own map does: one path holding every point. Opening it shows the real projected claims.
-    const head = container.querySelector<HTMLButtonElement>(".pd-pathH")!;
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => head.click());
-    const row = container.querySelector("[data-public-path]")!;
-    for (const claim of ["The public parent claim.", "A public supporting claim.", "A public counterclaim."]) expect(row.textContent).toContain(claim);
-    expect(row.textContent).toContain("Sure, for the case named");
-    expect(container.textContent).not.toContain("⚐ Challenge");
-    // "Explore the map": the same map, read-only, in the page address.
-    await act(async () => container.querySelector<HTMLButtonElement>("[data-public-explore]")!.click());
-    expect(window.location.search).toContain("view=map");
+    // The body is the map, the same as the person's own, with nothing to tick on it: a snapshot without a story reads as the own map does,
+    // one path holding every point. Opening it shows the real projected claims in the side panel.
     const map = container.querySelector("[data-public-map]")!;
     expect(map.querySelector(".m4Map")).not.toBeNull();
     expect(map.querySelector(".m4MapPick, .m4OutPick, input[type=checkbox]")).toBeNull();
-    expect(map.textContent).not.toContain("⚐ Challenge");
-    expect(document.activeElement).toBe(map.querySelector("[data-public-map-back]"));
-    // Picking the path's card comes back to its row, opened and focused.
+    expect(container.querySelector("[data-public-explore], [data-public-side]")).toBeNull();
     await act(async () => map.querySelector<HTMLButtonElement>(".m4MapPath")!.click());
-    expect(container.querySelector("[data-public-map]")).toBeNull();
-    expect(window.location.search).not.toContain("view=map");
-    expect(document.activeElement).toBe(container.querySelector(".pd-pathH"));
-    expect(container.querySelector(".pd-pathH")!.getAttribute("aria-expanded")).toBe("true");
+    const row = container.querySelector("[data-public-panel='path']")!;
+    for (const claim of ["The public parent claim.", "A public supporting claim.", "A public counterclaim."]) expect(row.textContent).toContain(claim);
+    expect(row.textContent).toContain("Sure, for the case named");
+    expect(container.textContent).not.toContain("⚐ Challenge");
+    // The place opened is in the page address, so a shared link opens it.
+    expect(new URLSearchParams(window.location.search).get("at")).toBe("path:all");
+    // `?view=map` (the report page's path cards) opens the page at the map.
+    window.history.replaceState(null, "", "/?view=map");
     window.history.replaceState(null, "", "/");
   });
 

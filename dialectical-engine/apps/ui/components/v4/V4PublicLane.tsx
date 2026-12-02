@@ -19,7 +19,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { addDig, DIG_UNDO_MS, digTargetKey, dismissDig, readDigUndo, undoDig, useDigUndo, type DigUndoResult } from "@/lib/v4/digUndo";
-import { picksButtonLabel, publicDigPeriodLine } from "@/lib/v4/digQuota";
+import { publicDigPeriodLine } from "@/lib/v4/digQuota";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
@@ -98,7 +98,9 @@ type DigRefused = Readonly<{ kind: "REFUSED"; message: string }>;
 
 /** What one press of "Start the dig" names: the chips tapped, the person's own views, and the mode. */
 /** `brief`: a card's dig started from its brief (components/v4/V4DigBrief.tsx), whose question it asks. */
-type DigPress = Readonly<{ chips: readonly DigSuggestion[]; views: readonly string[]; mode: DigMode; brief?: DigBriefChoice }>;
+type DigPress = Readonly<{ chips: readonly DigSuggestion[]; views: readonly string[]; mode: DigMode; brief?: DigBriefChoice;
+  /** Started from a path's brief: with nothing picked, the whole path is dug. */
+  whole?: boolean }>;
 
 type LaneActions = Readonly<{
   /** null while the session read has not answered: the places are held, nothing is offered yet. */
@@ -136,8 +138,18 @@ const LaneContext = createContext<LaneActions | null>(null);
 /** public-f23: who made each dig on the page, by the dig's reference, so a deeper level can say "From Quiet Heron's dig". */
 const DigMakersContext = createContext<ReadonlyMap<string, string | null>>(new Map());
 
-function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
-  debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; children: ReactNode;
+/** Who made each dig on the page, by the dig's reference (the page's one list). */
+export function useDigMakers(): ReadonlyMap<string, string | null> {
+  return useContext(DigMakersContext);
+}
+
+/**
+ * A signed-in reader's presses, handed up to the lane (`onActions`) rather than wrapped around the page: the page under the lane keeps its
+ * place in the tree when the session read answers, so nothing in it is drawn afresh (an open place, a scroll already made). Its dialogs
+ * (consent, crisis help) are drawn here.
+ */
+function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
+  debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; onActions: (actions: LaneActions | null) => void;
 }>) {
   const { catalog, locale } = lane;
   // The owner's level ruling (5 Nov, question 15 and the second round: a public page shows each debate at the level it was
@@ -200,9 +212,10 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     // Owner N13: Free has no Thorough; its digs are quick looks.
     const mode = effectiveDigMode(press.mode, planTier);
     const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale, language,
-      ...(press.brief === undefined ? {} : { brief: press.brief }) });
+      ...(press.brief === undefined ? {} : { brief: press.brief }), ...(press.whole === true ? { whole: true } : {}) });
     if (sent === null) return failed;
-    const before = path.line;
+    // A dig on a still-argued point rewrites the point's whole path: its outcome is read against that path's line.
+    const before = path.point?.pathLine ?? path.line;
     const first = digTargetQuestions(sent.target)[0] ?? "";
     const firstIsAi = firstByOf(sent.target) === "AI";
     // V, 2026-09-30 / V, 2026-09-29 (dig-f9): the person's own views read for crisis words, then the one-time consent, both
@@ -233,7 +246,8 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
       // A card's dig adds a path of its own: its result is shown there, not on the card.
       const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
-      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }), startedAt,
+      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }),
+        ...(path.point === undefined ? {} : { rewritesPath: path.point.path }), startedAt,
         notJoined: outcome.notJoined === true, before, first, firstIsAi });
       return { kind: "STARTED", childRunId: outcome.runId, startedAt };
     };
@@ -267,12 +281,11 @@ function SignedInActions({ debate, lane, returnPath, children }: Readonly<{
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig,
     writeReport, reportWait
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig, writeReport, reportWait]);
-  return (
-    <LaneContext.Provider value={actions}>
-      {children}
-      {dialogs}
-    </LaneContext.Provider>
-  );
+  useEffect(() => {
+    onActions(actions);
+  }, [actions, onActions]);
+  useEffect(() => () => onActions(null), [onActions]);
+  return <>{dialogs}</>;
 }
 
 /** The session comes from the page's one read (public-f13): a stranger's page is served alike to everyone, so what it offers is decided in the browser. */
@@ -288,16 +301,18 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
     }
     return byDig;
   }, [debate.contributions]);
+  // Signed in, until the presses are ready the places are held, as while the session is read.
   const quiet = useMemo<LaneActions>(() => ({
-    signedIn, returnPath, planTier: "free", busy: false, publicRef: debate.public_ref, level: null, share: null, periodLine: null, suggestionsFor: () => [],
+    signedIn: signedIn === true ? null : signedIn, returnPath, planTier: "free", busy: false, publicRef: debate.public_ref, level: null, share: null, periodLine: null, suggestionsFor: () => [],
     startDig: async () => ({ kind: "REFUSED", message: "" }), writeReport: async () => ({ kind: "REFUSED", message: "" }), reportWait: null
   }), [signedIn, returnPath, debate.public_ref]);
+  const [signedActions, setSignedActions] = useState<LaneActions | null>(null);
   if (outer !== null) return <>{children}</>;
   return (
     <DigMakersContext.Provider value={makers}>
-      {signedIn === true
-        ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath}>{children}</SignedInActions>
-        : <LaneContext.Provider value={quiet}>{children}</LaneContext.Provider>}
+      {signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
+      {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
+      <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}
       <V4PublicDigNotes catalog={lane.catalog} locale={lane.locale} />
     </DigMakersContext.Provider>
@@ -363,9 +378,10 @@ type ViewBox = Readonly<{ id: number; text: string }>;
 type FocusTarget = Readonly<{ kind: "FIELD"; id: number }> | Readonly<{ kind: "OPEN_BUTTON" }> | Readonly<{ kind: "FIRST"; scroll: boolean }>;
 
 /**
- * "Dig into this": the path's own suggestions as chips (when the page has them), the person's own views, up to what their
- * plan combines, on their own quota. Start puts the dig in the site's one Undo window; nothing is sent before it ends.
- * The redesign: a form, so it stays still; a suggestion is pressed in and out, "How this works" is a small fold, the buttons give.
+ * "Dig here": the place's brief (what the dig will try to settle, as on the owner's map), with the path's own suggestions as chips (when
+ * the page has them) and the person's own views, up to what their plan combines, on their own quota. Start puts the dig in the site's one
+ * Undo window; nothing is sent before it ends. The redesign: a form, so it stays still; a suggestion is pressed in and out, "How this
+ * works" is a small fold.
  */
 export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string }>) {
   const actions = useContext(LaneContext);
@@ -397,6 +413,11 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     if (returned.current || signedIn !== true) return;
     returned.current = true;
     if (!addressOpensDig(path)) return;
+    // The way back has done its work: it leaves the address, so a later visit to this place opens nothing by itself.
+    const url = new URL(window.location.href);
+    url.searchParams.delete(DIG_RETURN_PARAM);
+    url.searchParams.delete(DIG_RETURN_UNDER_PARAM);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     focusNext.current = { kind: "FIRST", scroll: true };
     setOpen(true);
   }, [signedIn, path]);
@@ -410,8 +431,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
       openButton.current.focus();
       return;
     }
-    // A card's box opens on its brief: focus goes to the brief's first line, where its state is said.
-    const briefLine = target.kind === "FIRST" && path.card !== undefined ? box.current?.querySelector<HTMLElement>(".m4DigBriefStatus") ?? null : null;
+    // The box opens on its brief: focus goes to the brief's first line, where its state is said.
+    const briefLine = target.kind === "FIRST" ? box.current?.querySelector<HTMLElement>(".m4DigBriefStatus") ?? null : null;
     const field = target.kind === "FIELD" ? fields.current.get(target.id) : briefLine ?? firstChip.current ?? fields.current.get(views[0]!.id);
     if (field === undefined || field === null) return;
     focusNext.current = null;
@@ -467,21 +488,19 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const waiting = waitingPublicDig(entries, publicRef, path);
   const locked = waiting !== null;
   const showViews = chips.length === 0 || writing;
-  const written = views.filter((view) => view.text.trim().length > 0).length;
-  const picked = chosen.length + (showViews ? written : 0);
   const max = picksMax(actions.planTier);
   const full = chosen.length + (showViews ? views.length : 0) >= max;
-  // A card under the main question is itself what is dug: the person's own views are welcome, never required.
-  const needsPick = path.card === undefined && picked === 0;
-  // A card under the main question is one point: the box shows its brief, and the dig starts from the brief's Start.
-  const briefRequest = path.card === undefined ? null
-    : { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place: path.card.place };
+  // Every place the box digs is one point the server can read: a card under the main question, a still-argued point, or a whole path (the
+  // debate's own, or a dig's). The box shows its brief, as the owner's map does, and the dig starts from the brief's Start; the person's own
+  // views (and a path's suggestions) are welcome, never required.
+  const place = path.card?.place ?? path.point?.place ?? `path:${path.ref}`;
+  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place };
   const start = (brief?: DigBriefChoice): void => {
-    // ACCESS-17 (journey-f14): with nothing picked the button stays focusable, and its line says why.
-    if (locked || checking || needsPick) return;
+    if (locked || checking) return;
     setRefusal(null);
     setChecking(true);
-    void actions.startDig(path, { chips: chosen, views: showViews ? views.map((view) => view.text) : [], mode, ...(brief === undefined ? {} : { brief }) })
+    void actions.startDig(path, { chips: chosen, views: showViews ? views.map((view) => view.text) : [], mode, ...(brief === undefined ? {} : { brief }),
+      whole: path.card === undefined && path.point === undefined })
       .catch((): DigRefused => ({ kind: "REFUSED", message: t(catalog, "v4.dig.failed") }))
       .then((outcome) => {
         setChecking(false);
@@ -586,38 +605,11 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
             </button>
           </p>
         ) : null}
-        {briefRequest !== null ? (
-          <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
-            blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
-            shareLine={actions.share === null ? null : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`}
-            onStart={(choice) => start(choice)} onCancel={close} />
-        ) : (
-        <>
-        {extras}
-        <div className="pd-go">
-          {/* journey-f13 / dig-f5: the map's words, "Dig into this" ("Dig into your picks" for more). Design Document v2: the page's one forward
-              step, so it is the orange call to action. */}
-          <button type="button" className="btn cta" disabled={actions.busy && !locked}
-            aria-disabled={locked || checking || needsPick ? "true" : undefined}
-            aria-describedby={needsPick ? `${ids}-why` : undefined} onClick={() => start()} data-public-dig-start>
-            {picksButtonLabel(Math.max(1, picked), null, catalog, locale)}
-          </button>
-          {/* public-d3 A / journey-f8: the share, with its period named once, beside the button where the room read says one. */}
-          {actions.share === null ? null : actions.typicalLine !== undefined && actions.typicalLine !== null ? (
-            <span className="sm t2" data-public-dig-cost>{actions.typicalLine}</span>
-          ) : (
-            <span className="sm t2" data-public-dig-cost>
-              {t(catalog, "v4.undo.barShare", { percent: actions.share })}
-              {actions.periodLine === null ? null : <> <span data-public-dig-share>{actions.periodLine}</span></>}
-            </span>
-          )}
-          <button type="button" className="btn quiet sm" disabled={actions.busy || locked} onClick={close}>{t(catalog, "v4.public.dig.cancel")}</button>
-        </div>
-        </>
-        )}
-        {needsPick && !locked ? (
-          <p className="sm t2" id={`${ids}-why`} data-public-dig-why>{t(catalog, chips.length > 0 ? "v4.public.dig.pickFirst" : "v4.public.dig.writeFirst")}</p>
-        ) : null}
+        {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
+        <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+          blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
+          shareLine={actions.share === null ? null : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`}
+          onStart={(choice) => start(choice)} onCancel={close} />
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}
         {refusal === null ? null : <p className="err" role="alert"><I.warn /><span>{refusal}</span></p>}
@@ -627,7 +619,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
 }
 
 /** A deeper level's tag (public-f23): who made the dig these paths came from. */
-function digFromWords(makers: ReadonlyMap<string, string | null>, digRef: string | null, catalog: MessageCatalog): string {
+export function digFromWords(makers: ReadonlyMap<string, string | null>, digRef: string | null, catalog: MessageCatalog): string {
   if (digRef === null || !makers.has(digRef)) return t(catalog, "v4.public.digFromAnother");
   const maker = makers.get(digRef)!;
   return maker === null ? t(catalog, "v4.public.digFromGone") : t(catalog, "v4.public.digFrom", { name: maker });
@@ -638,8 +630,13 @@ function digFromWords(makers: ReadonlyMap<string, string | null>, digRef: string
  * public-f23). The redesign: the path's note, a grey rule beside it. On the debate's own paths the dig box sits apart, where to dig from here
  * (V4PublicDigBox, from V4PublicPage); on a dig's own path it sits in the note, under that path.
  */
-export function V4PublicPathNote({ path, catalog, locale, actions = true, depth = 0 }: Readonly<{
+export function V4PublicPathNote({ path, catalog, locale, actions = true, depth = 0, onOpenSub }: Readonly<{
   path: PublicPathView; catalog: MessageCatalog; locale: string; actions?: boolean; depth?: number;
+  /**
+   * The map shows a dig's own paths under this path (the public page's map): each is named here as a way to it, which opens it there,
+   * not written out again. Absent: they are written out here, each with its own note.
+   */
+  onOpenSub?: (digRef: string | null, ref: string) => void;
 }>) {
   const makers = useContext(DigMakersContext);
   const newest = path.additions[0];
@@ -673,13 +670,20 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
         <div key={dig.ref ?? at} className="stack g4" data-public-dig-paths={depth === 0 ? "" : "deeper"}
           {...(dig.ref === null ? {} : { id: publicDigAnchor(dig.ref), tabIndex: -1 })}>
           {depth === 0 ? <p className="sm b">{t(catalog, "v4.public.digPaths")}</p> : null}
-          {dig.paths.map((own) => (
+          {dig.paths.map((own) => (onOpenSub !== undefined ? (
+            <p key={own.ref}>
+              <button type="button" className="pd-plain link" onClick={() => onOpenSub(dig.ref, own.ref)} data-public-dig-path-link>
+                <span dir="auto" data-ai-generated="true">{cardLabel(own.line)}</span>
+              </button>{" "}
+              <span className="sm mut" data-public-dig-from>{digFromWords(makers, dig.ref, catalog)}</span>
+            </p>
+          ) : (
             <div key={own.ref} className="stack g4">
               <p dir="auto" data-ai-generated="true" data-public-dig-path-line>{own.line}</p>
               <p className="sm mut" data-public-dig-from>{digFromWords(makers, dig.ref, catalog)}</p>
               <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} />
             </div>
-          ))}
+          )))}
           {/* The dig's own AI calls, after its paths, as each of the debate's paths has its own after its note: counts only. */}
           <V4PublicDigCalls calls={dig.calls} catalog={catalog} />
         </div>

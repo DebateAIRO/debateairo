@@ -266,7 +266,60 @@ export type MapPiecesProps = Readonly<{
    * and before the send: the rings stand still, the step lines and dots stay as they were.
    */
   running?: boolean;
+  /**
+   * A public page's map: what digs found under a path (their own paths), drawn as settled cards under it, after its open questions. Each
+   * opens in the panel as `sub:<id>`. Absent: none (every own map).
+   */
+  subPaths?: (pathId: string) => readonly V4SubPath[];
+  /** The question column's head: a public page names the question for every reader ("The question"). Absent: the owner's "Your question". */
+  questionHead?: string;
+  /**
+   * The language the debate's own texts are in (a public page knows it): put on the question and on every AI text the map draws, so a
+   * screen reader reads them in that language. Absent: none (the owner's map, read in the page's language).
+   */
+  textLang?: string;
 }>;
+
+/** The language marks for a debate's own text on the map (`MapPiecesProps.textLang`); none when the page gives none. */
+export function textLangOf(lang: string | undefined): Readonly<{ lang?: string; dir?: "auto" }> {
+  return lang === undefined ? {} : { lang, dir: "auto" };
+}
+
+/** One path a dig found under a path, as a card under it: its id (`sub:<id>`), its line (AI text) and who dug it ("From …'s dig"). */
+export type V4SubPath = Readonly<{ id: string; line: string; from: string }>;
+
+/** The path a sub-path selection hangs under, when the page's map has it; null otherwise. */
+export function subParentOf(pieces: Pick<MapPiecesProps, "map" | "subPaths" | "selected">): string | null {
+  if (!pieces.selected.startsWith("sub:") || pieces.subPaths === undefined) return null;
+  const id = pieces.selected.slice("sub:".length);
+  return pieces.map.paths.find((path) => pieces.subPaths!(path.id).some((sub) => sub.id === id))?.id ?? null;
+}
+
+/**
+ * A path a dig found under a path (a public page's map): a settled card with its short line and whose dig it came from, which opens it in
+ * the panel. Its look is a dig's opened path (a sprout), plain.
+ */
+export function SubPathCard(props: Readonly<{ sub: V4SubPath; pieces: MapPiecesProps; selectedId: V4Selection; group: string; level: number; className?: string }>) {
+  const { sub, pieces } = props;
+  const id: V4Selection = `sub:${sub.id}`;
+  const selected = props.selectedId === id;
+  return (
+    <button
+      type="button"
+      className={cx("card tight mp-sprout m4MapSprout m4MapSub", m4Ground("SETTLED"), selected && "on m4MapSelected", props.className)}
+      data-rove=""
+      data-row={`${id}@${props.group}`}
+      data-parent={props.group}
+      data-map-sub={sub.id}
+      aria-current={selected ? "true" : undefined}
+      onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
+    >
+      <span className="sm mut">{sub.from}</span>
+      <span className="sm b m4MapSproutTitle" data-ai-generated="true" {...textLangOf(pieces.textLang)}>{shortText(cardLabel(sub.line), 70)}</span>
+      <LevelWords level={props.level} catalog={pieces.catalog} />
+    </button>
+  );
+}
 
 /**
  * W3-4: whether an open question's pick box is closed: nothing can be dug from this map (the deepest level), or picks of
@@ -481,6 +534,7 @@ export function branchIsTheirs(branch: Pick<V4Branch, "author">): boolean {
  */
 export function pathTitle(path: V4Path, catalog: MessageCatalog, max = 70): Title {
   if (path.branch !== undefined) return { text: shortText(path.branch.title, max), ai: !branchIsTheirs(path.branch), more: 0 };
+  if (path.title !== undefined) return { text: shortText(path.title.text, max), ai: !path.title.theirs, more: 0 };
   const label = cardLabel(path.line);
   return label.length > 0
     ? { text: shortText(label, max), ai: true, more: 0 }
@@ -506,11 +560,11 @@ export function pathCardWords(path: V4Path, catalog: MessageCatalog, max = 70): 
 }
 
 /** Renders a Title: the AI part marked, the site's words not (RULES-14). */
-export function TitleText(props: Readonly<{ title: Title; catalog: MessageCatalog; className?: string }>) {
+export function TitleText(props: Readonly<{ title: Title; catalog: MessageCatalog; className?: string; lang?: string | undefined }>) {
   const { title, catalog } = props;
   return (
     <span className={props.className}>
-      <span data-ai-generated={title.ai ? "true" : undefined}>{title.text}</span>
+      <span data-ai-generated={title.ai ? "true" : undefined} {...textLangOf(props.lang)}>{title.text}</span>
       {title.more > 0 ? <> {t(catalog, "v4.map.digMoreTail", { count: title.more })}</> : null}
     </span>
   );
@@ -795,7 +849,7 @@ function OpenCard(props: Readonly<{
         {question.star ? (
           <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
         ) : null}
-        <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(question.text)}</span>
+        <span className="mp-oq m4MapOpenTitle" data-ai-generated="true" {...textLangOf(pieces.textLang)}>{shortText(question.text)}</span>
         {/* "Open" and the pick box's room share the last line; when both do not fit (a narrow column, a long label) the
             room drops to a line of its own, so the box laid over it never covers the word. */}
         <span className="row between g8 mp-openFoot">
@@ -1086,14 +1140,18 @@ function Leaves(props: Readonly<{
   onToggle: () => void;
   /** dig-f22: where this column's reason line goes (absent: it has none). */
   reason?: PickReasonPlace;
+  /** A public page's map: the paths digs found under this path (absent or empty: none). */
+  subs?: readonly V4SubPath[];
 }>) {
   const { plan, pieces, selectedId } = props;
   const shown = plan.leaves.filter((leaf) => plan.shown.has(leaf.key));
   const extra = plan.showExtras ? plan.extras : null;
   const toggle = plan.expanded || (!plan.folded && plan.hidden > 0);
+  // A folded path (laptops) shows only the one the panel has open.
+  const subs = (props.subs ?? []).filter((sub) => !plan.folded || selectedId === `sub:${sub.id}`);
   // dig-d3 B: a whole-path dig on a path with nothing else under it still grows its seed here.
   const seeds = useDigSeeds(pieces.map.runId, plan.key);
-  if (shown.length === 0 && extra === null && !toggle && seeds.length === 0) return null;
+  if (shown.length === 0 && extra === null && !toggle && seeds.length === 0 && subs.length === 0) return null;
   const reasonRow = (before: string): ReactNode => (props.reason?.before === before
     ? <PickReasonRow key={`reason/${plan.key}`} place={props.reason} pieces={pieces} className="m4MapLeafReason" />
     : null);
@@ -1118,6 +1176,11 @@ function Leaves(props: Readonly<{
             />
           </li>
         ])}
+      {subs.map((sub) => (
+        <li key={`sub/${sub.id}`} className="mp-leaf m4MapLeaf m4MapLeafSub">
+          <SubPathCard sub={sub} pieces={pieces} selectedId={selectedId} group={plan.row} level={props.level} />
+        </li>
+      ))}
       {extra === null ? null : reasonRow("suggestions")}
       {extra}
       {/* A dig still in its Undo window grows a still "being looked into" card here, "Your dig · … · starting" (question 22 A;
@@ -1212,10 +1275,12 @@ export function V4MapTree(props: MapPiecesProps) {
     return next;
   });
   const resolved = resolveSelection(map, digs, props.selected);
-  const selectedId = selectionIdOf(resolved);
+  // A path a dig found (a public page's map) is not in the map's own model: it is selected by its own id, and its path counts as open.
+  const subParent = subParentOf(props);
+  const selectedId = subParent === null ? selectionIdOf(resolved) : props.selected;
   const rootSelected = selectedId === "root";
   const fold = props.fold === true;
-  const openPathId = pathOfSelection(resolved);
+  const openPathId = subParent ?? pathOfSelection(resolved);
   const unfolded = (key: string): boolean => !fold || key === "root" || key === openPathId || unfoldedByKey.has(key);
   const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
   const { overflows, moreAtEnd } = useOverflows(scrollBox);
@@ -1276,7 +1341,7 @@ export function V4MapTree(props: MapPiecesProps) {
       <div className={`mp-scroll m4MapScroll${moreAtEnd ? " m4MapScrollMore" : ""}`} ref={setScrollBox}>
         <div className="mp-canvas m4MapCanvas" ref={treeRef} onKeyDown={keys.onKeyDown} onFocus={keys.onFocus}>
           <div className="mp-heads m4MapHeads" aria-hidden="true">
-            <span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span>
+            <span className="sm mut">{props.questionHead ?? t(catalog, "v4.map.colQuestion")}</span>
             {hasPaths ? <span className="sm mut">{t(catalog, run ? "v4.paths.running" : "v4.map.colPaths")}</span> : null}
             {fold || run || !hasPaths ? null : <span className="sm mut">{t(catalog, "v4.map.colOpen")}</span>}
           </div>
@@ -1292,7 +1357,7 @@ export function V4MapTree(props: MapPiecesProps) {
                   aria-current={rootSelected ? "true" : undefined}
                   onClick={(event) => props.onSelect("root", viaKeyboard(event))}
                 >
-                  <span className="q m4MapRootTitle">{firstCardQuestion(map)}</span>
+                  <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
                   {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
@@ -1335,7 +1400,8 @@ export function V4MapTree(props: MapPiecesProps) {
                             {...(fold ? { expanded: !plan.folded } : {})}
                             groundLeft={groundLeft}
                           />
-                          <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)} />
+                          <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)}
+                            subs={props.subPaths?.(path.id) ?? []} />
                         </li>
                       );
                     }
@@ -1358,8 +1424,8 @@ export function V4MapTree(props: MapPiecesProps) {
                               {news && marks.tag === null ? <NewDot catalog={catalog} /> : null}
                             </span>
                           ) : null}
-                          <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} />
-                          {body === null ? null : <span className="sm t2 m4PathCardLine" data-ai-generated="true">{body}</span>}
+                          <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} lang={props.textLang} />
+                          {body === null ? null : <span className="sm t2 m4PathCardLine" data-ai-generated="true" {...textLangOf(props.textLang)}>{body}</span>}
                           <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
@@ -1372,7 +1438,8 @@ export function V4MapTree(props: MapPiecesProps) {
                           {groundLeft ? <GroundLeftMark catalog={catalog} /> : null}
                           <LevelWords level={2} catalog={catalog} />
                         </button>
-                        <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)} />
+                        <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)}
+                          subs={props.subPaths?.(path.id) ?? []} />
                       </li>
                     );
                   })}

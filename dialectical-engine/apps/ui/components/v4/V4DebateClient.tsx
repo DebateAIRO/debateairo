@@ -46,6 +46,7 @@ import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
+import { openNowTexts } from "@/lib/v4/openNow";
 import { V4AnswerCard } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
@@ -2022,6 +2023,8 @@ function V4Debate({
       map={view}
       mainAnswer={served?.answer.main_answer}
       answeredAt={served?.answer.as_of ?? null}
+      // What would change the answer now, when the debate's read says it (its open_now); else the first answer's own line.
+      openNow={openNowTexts(served?.answer)}
       // Phase A review F10 / WHOLE-5: "You can dig or write your report now." only where a dig can start now (not while the
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}

@@ -26,7 +26,9 @@ import { Fold } from "@/components/ui/live";
 
 type Version =
   | Readonly<{ kind: "FIRST"; key: string; at: string | null }>
-  | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string }>;
+  | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string }>
+  /** A public page's changed main answer: the page carries its newest text and when it changed, with no history and no reason. */
+  | Readonly<{ kind: "UPDATE"; key: string; at: string; segments: readonly string[] }>;
 
 /** A sign no AI text holds, so a sentence splits around the path's name and the name alone is marked as AI text. */
 const SLOT = "\u2063\u2063";
@@ -40,8 +42,11 @@ const time = (at: string | null): number => (at === null ? Number.NEGATIVE_INFIN
 export function answerVersions(input: Readonly<{
   mainAnswer: AnswerMainAnswer | null | undefined;
   answeredAt: string | null;
+  /** A public page's changed main answer (absent or null: none). */
+  update?: Readonly<{ at: string; segments: readonly string[] }> | null;
 }>): readonly Version[] {
   const all: Version[] = [{ kind: "FIRST", key: "first", at: input.answeredAt }];
+  if (input.update !== undefined && input.update !== null) all.push({ kind: "UPDATE", key: "update", at: input.update.at, segments: input.update.segments });
   for (const version of input.mainAnswer?.history ?? []) {
     all.push({
       kind: "MAIN",
@@ -127,18 +132,44 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
   );
 }
 
-function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean }>) {
+/** The most a short answer set in headline type may hold: a few sentences, a few lines. Anything longer stays in body type. */
+export const HEADLINE_SENTENCES_MAX = 3;
+export const HEADLINE_CHARS_MAX = 320;
+
+/** Whether this text is short enough to stand as the answer's headline (the rule the owner's report headline follows). */
+export function headlineFits(text: string): boolean {
+  const clean = text.replace(/\s+/gu, " ").trim();
+  if (clean.length === 0 || clean.length > HEADLINE_CHARS_MAX) return false;
+  const sentences = clean.split(/(?<=[.!?…。！？])\s+/u).filter((one) => one.length > 0);
+  return sentences.length <= HEADLINE_SENTENCES_MAX;
+}
+
+/** The AI marks and, when the page knows it, the debate's language on a piece of AI text. */
+function aiMarks(lang: string | undefined): Readonly<{ "data-ai-generated": "true"; lang?: string; dir?: "auto" }> {
+  return lang === undefined ? { "data-ai-generated": "true" } : { "data-ai-generated": "true", lang, dir: "auto" };
+}
+
+/**
+ * A rewritten answer's paragraphs: on top, the first stands in headline type when it is a short answer (a few sentences); anything longer
+ * is never set as the headline, and every paragraph is in body type. The card keeps one heading either way.
+ */
+function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean; lang?: string | undefined; heading: string; update?: boolean }>) {
+  const paragraphs = props.segments.flatMap((segment) => segment.split(/\n\s*\n/u).map((one) => one.trim()).filter((one) => one.length > 0));
+  // The headline is the first segment whole, when it is short: a first segment of several paragraphs is never cut into a headline.
+  const first = props.segments[0]?.trim() ?? "";
+  const headline = props.lead && paragraphs.length > 0 && first === paragraphs[0] && headlineFits(first);
   return (
-    <div className="stack g12" data-ai-generated="true">
-      {props.segments.map((segment, index) => (props.lead && index === 0
-        ? <h2 key={index} className="mp-ansH m4AnswerHeadline">{segment}</h2>
-        : <p key={index} className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{segment}</p>))}
+    <div className="stack g12" {...aiMarks(props.lang)} {...(props.update === true ? { "data-answer-update": "" } : {})}>
+      {props.lead && !headline ? <h2 className="sr">{props.heading}</h2> : null}
+      {paragraphs.map((paragraph, index) => (headline && index === 0
+        ? <h2 key={index} className="mp-ansH m4AnswerHeadline" dir="auto">{paragraph}</h2>
+        : <p key={index} className={props.lead ? (index === 0 && !headline ? "lead m4AnswerText" : "lead t2 m4AnswerText") : "t2 m4AnswerText"} dir="auto">{paragraph}</p>))}
     </div>
   );
 }
 
 /** One line that names the answer when folded: its first words. */
-function firstWords(version: Version, map: V4Map): string {
+function foldedWords(version: Version, map: V4Map): string {
   if (version.kind !== "FIRST") return version.segments[0] ?? "";
   const headline = map.headline?.trim() ?? "";
   if (headline.length > 0) return headline;
@@ -146,18 +177,29 @@ function firstWords(version: Version, map: V4Map): string {
 }
 
 type VersionProps = Readonly<{ version: Version; map: V4Map; catalog: MessageCatalog; locale: string; lead: boolean;
-  pathName: (positionRef: string) => string | null; canDigNow: boolean }>;
+  pathName: (positionRef: string) => string | null; canDigNow: boolean;
+  /** The first answer's words as the page draws them (a public page's floor answer and notes); absent: the map's. */
+  firstWords?: ((lead: boolean) => ReactNode) | undefined;
+  /** The debate's language, put on the AI text the card draws (a public page knows it); absent: none. */
+  lang?: string | undefined }>;
 
 /** A version's words: the answer itself. */
 function VersionWords(props: VersionProps) {
   const { version, catalog } = props;
-  if (version.kind === "FIRST") return <FirstAnswer map={props.map} catalog={catalog} lead={props.lead} canDigNow={props.canDigNow} />;
-  return <Segments segments={version.segments} lead={props.lead} />;
+  if (version.kind === "FIRST") {
+    return props.firstWords === undefined
+      ? <FirstAnswer map={props.map} catalog={catalog} lead={props.lead} canDigNow={props.canDigNow} />
+      : <>{props.firstWords(props.lead)}</>;
+  }
+  return <Segments segments={version.segments} lead={props.lead} lang={props.lang} heading={t(catalog, "v4.mainAnswer.title")} update={version.kind === "UPDATE"} />;
 }
 
 /** A rewritten version's notes: why and when it was updated, and its reservation (the design puts them beside the bar). */
 function VersionNotes(props: VersionProps) {
   const { version, catalog } = props;
+  if (version.kind === "UPDATE") {
+    return <p className="sm mut m4AnswerNote" data-answer-updated="">{t(catalog, "v4.public.mainUpdated", { date: formatDate(props.locale, version.at, { dateStyle: "long" }) })}</p>;
+  }
   if (version.kind !== "MAIN") return null;
   const name = props.pathName(version.positionRef);
   // The owner's answers of 5 Nov (question 4 A): the long form with the year, through the shared date helper.
@@ -186,6 +228,7 @@ function versionTitle(version: Version, catalog: MessageCatalog, locale: string)
   // Question 4 A (5 Nov): "Version 2, 3 November 2026" and "The first answer, 28 October 2026".
   const date = version.at === null ? null : formatDate(locale, version.at, { dateStyle: "long" });
   if (version.kind === "MAIN") return t(catalog, "v4.mainAnswer.version", { version: version.version, date: date ?? "" });
+  if (version.kind === "UPDATE") return t(catalog, "v4.public.mainUpdated", { date: date ?? "" });
   return date === null ? t(catalog, "v4.answerCard.first") : t(catalog, "v4.answerCard.firstOn", { date });
 }
 
@@ -209,6 +252,21 @@ export function V4AnswerCard(props: Readonly<{
   canDigNow?: boolean;
   /** Extra lines under the answer (the dig's own page says what it looked into). */
   children?: ReactNode;
+  /**
+   * A public page's own reads, where they differ from the owner's: its changed main answer (`update`, with no history), the first answer's
+   * words as it draws them (`firstWords`: the floor answer, the reviewer's note), and how sure as it says it (`sure`: the debate's own word
+   * and the storyteller's sentence, in place of the bar's sentence). Absent: the owner's map's.
+   */
+  update?: Readonly<{ at: string; segments: readonly string[] }> | null;
+  firstWords?: (lead: boolean) => ReactNode;
+  sure?: ReactNode;
+  /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
+  lang?: string;
+  /**
+   * What would change the answer now, as the read gives it (its `open_now`, each item's words): then the card says "now". Absent or empty:
+   * the first answer's own line, said without "now".
+   */
+  openNow?: readonly string[] | null;
 }>) {
   const { map, catalog, locale } = props;
   const canDigNow = props.canDigNow !== false;
@@ -233,7 +291,7 @@ export function V4AnswerCard(props: Readonly<{
   useLayoutEffect(() => {
     if (props.folded && focusInBody) lineRef.current?.focus({ preventScroll: true });
   }, [props.folded, focusInBody]);
-  const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt });
+  const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt, update: props.update ?? null });
   const current = versions[0]!;
   const earlier = versions.slice(1);
   const pathName = (positionRef: string): string | null => {
@@ -241,7 +299,7 @@ export function V4AnswerCard(props: Readonly<{
     return path === undefined ? null : shortText(cardLabel(path.line), 60);
   };
   const label = t(catalog, "v4.panel.answerRoot");
-  const lineWords = shortText(firstWords(current, map), 90);
+  const lineWords = shortText(foldedWords(current, map), 90);
   const showWhole = current.kind === "FIRST" && map.sections.length > 0;
   // The redesign (12-map.js answer): the answer first, on the dark slab in a tray. On the left what is said (the label, the
   // headline, the short answer, "Read the whole answer"); on the right how sure it is (the sentence, the bar, what the
@@ -288,10 +346,11 @@ export function V4AnswerCard(props: Readonly<{
                 </button>
               ) : null}
             </div>
-            <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
+            <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords}
+              lang={props.lang} />
             {props.mainAnswer?.writing === true ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
             {showWhole ? fold(t(catalog, "v4.answerCard.readWhole"), (
-              <div className="mp-inB m4AnswerMoreBody" data-ai-generated="true">
+              <div className="mp-inB m4AnswerMoreBody" {...aiMarks(props.lang)}>
                 {map.sections.map((section, index) => (
                   <section key={index} className="stack g8">
                     {section.title.trim().length > 0 ? <h3 className="h-sec m4AnswerSectionTitle">{section.title}</h3> : null}
@@ -302,15 +361,34 @@ export function V4AnswerCard(props: Readonly<{
             ), false, "m4AnswerMore") : null}
           </div>
           <div className="mp-ansR">
-            <div className="m4AnswerSure">
-              <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null} />
-            </div>
-            <ShadeKey
-              sure={t(catalog, "v4.trust.SURE")}
-              cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-              argued={t(catalog, "v4.trust.STILL_ARGUED")}
-              fell={t(catalog, "v4.trust.DIDNT_HOLD")}
-            />
+            {props.sure !== undefined ? props.sure : (
+              <>
+                <div className="m4AnswerSure">
+                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null} />
+                </div>
+                <ShadeKey
+                  sure={t(catalog, "v4.trust.SURE")}
+                  cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+                  argued={t(catalog, "v4.trust.STILL_ARGUED")}
+                  fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+                />
+              </>
+            )}
+            {/* What would change the answer: "now" only when the read says what would change it now (its open_now); else the first
+                answer's own line (the story's, else the answer's turning point), said without "now". */}
+            {(props.openNow ?? []).length > 0 ? (
+              <div className="sm m4AnswerWouldChange" data-answer-would-change="now">
+                <p className="mut">{t(catalog, "v4.answerCard.wouldChange")}</p>
+                <ul className="stack g4">
+                  {props.openNow!.map((text, at) => <li key={at} {...aiMarks(props.lang)}>{text}</li>)}
+                </ul>
+              </div>
+            ) : (map.wouldChange?.trim() ?? "").length > 0 ? (
+              <p className="sm m4AnswerWouldChange" data-answer-would-change="first">
+                <span className="mut">{t(catalog, "v4.answerCard.wouldChangeFirst")}</span>{" "}
+                <span {...aiMarks(props.lang)}>{map.wouldChange!.trim()}</span>
+              </p>
+            ) : null}
             {props.children}
             <VersionNotes version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
             {earlier.length > 0 ? fold(t(catalog, "v4.mainAnswer.earlier"), (
@@ -318,7 +396,8 @@ export function V4AnswerCard(props: Readonly<{
                 {earlier.map((version) => (
                   <article key={version.key} className="stack g8 m4AnswerVersion">
                     <h3 className="b m4AnswerSectionTitle">{versionTitle(version, catalog, locale)}</h3>
-                    <VersionBody version={version} map={map} catalog={catalog} locale={locale} lead={false} pathName={pathName} canDigNow={canDigNow} />
+                    <VersionBody version={version} map={map} catalog={catalog} locale={locale} lead={false} pathName={pathName} canDigNow={canDigNow}
+                      firstWords={props.firstWords} lang={props.lang} />
                   </article>
                 ))}
               </div>
