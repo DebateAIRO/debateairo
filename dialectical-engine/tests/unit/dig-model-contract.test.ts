@@ -356,6 +356,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // 0200: sign in with an emailed code (POST /v1/auth/login/email-code/send and …/complete) and its switch in Settings
     // (POST /v1/account/email-codes/off and …/on): 231. 0201 adds a new passkey's three (GET /v1/account/new-passkeys, POST …/trust,
     // …/remove) and the emailed code that confirms an everyday action (POST /v1/auth/step-up/email-code/send, …/complete): 236.
-    expect(contractInventory.routes).toHaveLength(236);
+    // The owner's map of a public debate reads what its page added (GET /v1/runs/{id}/public-changes): 237.
+    expect(contractInventory.routes).toHaveLength(237);
   });
 });

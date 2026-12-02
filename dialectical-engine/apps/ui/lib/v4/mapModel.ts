@@ -1,12 +1,14 @@
 import {
   canDigFromLevel,
   DigLevelSchema,
+  publicAddedPathPlaceOf,
   RUN_PATH_LIMITS,
   type Answer,
   type AnswerBranch,
   type AnswerBranches,
   type AnswerStory,
   type DigSuggestion,
+  type OwnerPublicChanges,
   type PathRewrite,
   type RunPathFinding,
   type RunPathProgress,
@@ -20,6 +22,7 @@ import type {
   RewriteState,
   TrustWord,
   V4Branch,
+  V4LandedCard,
   V4Map,
   V4MoreItem,
   V4OpenQuestion,
@@ -476,6 +479,38 @@ export function restarMap(map: V4Map, dug: ReadonlySet<string>): V4Map {
   return { ...map, open: root, paths: paths.map((path, at) => (at === index ? { ...path, open: starred(path.open, star.question) } : path)) };
 }
 
+/**
+ * The owner's map of a public debate (`changes`: what its page shows, GET /v1/runs/{id}/public-changes): each path a dig added from a card
+ * under the main question, after the debate's own, at the page's text. It has no published points, so no bar; only a path that fell has a
+ * word of its own ("Didn't hold"), as on the page's map. The card it came from ("w", an objection, a "+ N more" item) leaves the open ground
+ * and the "more" list: it was dug once, and the new path is what to dig now. A reference the map already has a path for is left out.
+ */
+function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readonly V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined;
+  changes: OwnerPublicChanges | null | undefined }>): Readonly<{ paths: V4Path[]; open: V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined; landed: V4LandedCard[] }> {
+  const paths = [...input.paths];
+  let open = [...input.open];
+  let more = input.more;
+  const landed: V4LandedCard[] = [];
+  for (const added of input.changes?.added_paths ?? []) {
+    const place = publicAddedPathPlaceOf(added.position_ref);
+    if (place === null || paths.some((path) => (path.positionRef ?? path.id) === added.position_ref)) continue;
+    paths.push({ ...pathOf(added.position_ref, added.fate, added.line, []), positionRef: added.position_ref,
+      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by } });
+    const card = open.find((question) => question.id === place && question.pathId === null);
+    if (card !== undefined) {
+      open = open.filter((question) => question !== card);
+      landed.push({ place, kind: card.kind === "WOULD_CHANGE" ? "WOULD_CHANGE" : "OBJECTION", text: card.text, pathId: added.position_ref });
+      continue;
+    }
+    const item = more?.find((candidate) => candidate.id === place);
+    if (item !== undefined) {
+      more = more!.filter((candidate) => candidate !== item);
+      landed.push({ place, kind: "LEFT_OUT", text: item.title, pathId: added.position_ref });
+    }
+  }
+  return { paths, open, more, landed };
+}
+
 /** DATA-2: V3's toStoryView fallback — today's composed answer, null when nothing was composed (e.g. COMPONENTS_ONLY). */
 function composedText(answer: Answer): string | null {
   const composed = answer.composed_text
@@ -491,6 +526,8 @@ export function buildV4Map(input: Readonly<{
   story: AnswerStory | null;
   /** The page stopped waiting for the story (no more tries): a missing story then reads as unavailable. */
   storyGaveUp?: boolean;
+  /** On the owner's map of a public debate: what its page shows that the answer does not (absent or null: nothing, as on any other map). */
+  publicChanges?: OwnerPublicChanges | null;
 }>): V4Map {
   const { answer } = input;
   // W4-6 (owner Q-D13): a dig writes no story, so its map never reads one, nor waits for one.
@@ -506,10 +543,12 @@ export function buildV4Map(input: Readonly<{
   const byId = pointsOf(answer, story, fell);
   const allPoints = [...byId.values()];
   // map-f4 (Task 60): no made-up path. With no story path and no chosen path there is none, and every point is the question's own.
-  let paths = placePaths(answer, specs, byId);
   const turning = turningPoint(answer, body);
   const turn = turning.text;
-  let open = rootOpen(answer, turn);
+  const added = withAddedPaths({ paths: placePaths(answer, specs, byId), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
+    changes: input.publicChanges });
+  let paths = added.paths;
+  let open = added.open;
   // DATA-6: a still-argued point no path cites still counts as open; it hangs under the question itself (all of them, with no path).
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
   open = [...open, ...stillArgued(allPoints, null).filter((question) => !covered.has(question.id))];
@@ -559,9 +598,11 @@ export function buildV4Map(input: Readonly<{
     changedSince: answer.path_rewrites?.changed_since ?? null,
     dig: answer.dig ?? null,
     ...(branches === undefined ? {} : {
-      more: moreOf(branches), alsoRaised: [...branches.also_raised], mainTrust: branches.main_trust,
+      more: added.more ?? [], alsoRaised: [...branches.also_raised], mainTrust: branches.main_trust,
       carryOnToReport: branches.carry_on_to_report
-    })
+    }),
+    ...(added.landed.length === 0 ? {} : { landed: added.landed }),
+    ...(input.publicChanges?.report_older === true ? { publicReportOlder: true as const } : {})
   };
 }
 

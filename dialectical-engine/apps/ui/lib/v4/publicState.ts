@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RUN_VISIBILITY_PUBLIC_STAGES, type ContractClient } from "@debateai/contract";
+import { RUN_VISIBILITY_PUBLIC_STAGES, type ContractClient, type OwnerPublicChanges } from "@debateai/contract";
 import { contractClient } from "../api.js";
 
 /*
@@ -98,4 +98,23 @@ export function usePublicStage(runId: string | null, readAgain: unknown = null, 
 function sameStage(a: PublicStage | null, b: PublicStage | null): boolean {
   if (a === null || b === null) return a === b;
   return a.kind === b.kind && (a.kind !== "PUBLIC" || (b.kind === "PUBLIC" && a.publicRef === b.publicRef));
+}
+
+/**
+ * The owner's own map of a public debate: what its page shows that the answer does not (GET /v1/runs/{id}/public-changes: the paths digs
+ * added from its cards, and whether its report is older), handed to `onRead` with the run it is of, each time it is read: when `runId`
+ * changes (null: not a public debate's first map, so nothing is read) and when `readAgain` changes. A read that fails changes nothing.
+ */
+export function useOwnerPublicChanges(runId: string | null, readAgain: unknown, onRead: (runId: string, changes: OwnerPublicChanges) => void,
+  client: Pick<ContractClient, "readOwnerPublicChanges"> = contractClient): void {
+  useEffect(() => {
+    if (runId === null) return;
+    let active = true;
+    void Promise.resolve().then(() => client.readOwnerPublicChanges(runId)).then((changes) => {
+      if (active) onRead(runId, changes);
+    }, () => undefined);
+    return () => {
+      active = false;
+    };
+  }, [runId, readAgain, onRead, client]);
 }

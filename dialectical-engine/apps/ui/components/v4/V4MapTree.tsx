@@ -793,6 +793,37 @@ function OpenCard(props: Readonly<{
   );
 }
 
+/**
+ * On the owner's map of a public debate: each card under the main question whose dig added a path on the public page. It is no longer open
+ * ground and offers no pick: it says it was dug and leads to that path (the card opens the path).
+ */
+export function LandedCards(props: Readonly<{ pieces: MapPiecesProps }>) {
+  const { pieces } = props;
+  const landed = pieces.map.landed ?? [];
+  if (landed.length === 0) return null;
+  return (
+    <ul className="mp-leaves m4MapLeaves m4MapLanded" data-group="root">
+      {landed.map((card) => (
+        <li key={card.place} className="mp-leaf m4MapLeaf m4MapLeafLanded">
+          <button
+            type="button"
+            className={cx("card tight mp-open mp-cb m4MapLandedCard", m4Ground("SETTLED"))}
+            data-rove=""
+            data-row={`landed:${card.place}@root`}
+            data-parent="root"
+            onClick={(event) => pieces.onSelect(`path:${card.pathId}`, viaKeyboard(event))}
+          >
+            <span className="sm mut m4MapOpenKind">{t(pieces.catalog, `v4.map.openKind.${card.kind}`)}</span>
+            <span className="mp-oq m4MapOpenTitle" data-ai-generated="true">{shortText(card.text)}</span>
+            <span className="sm m4MapLandedNote">{t(pieces.catalog, "v4.map.cardDug")}</span>
+            <LevelWords level={2} catalog={pieces.catalog} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** dig-f27: the short label of each path a finished dig opened (its own paths, on each finished rewrite). */
 export function digSprouts(dig: DigView): ReadonlyArray<Readonly<{ key: string; line: string }>> {
   const rewrite = dig.state === "DONE" ? dig.rewrite ?? null : null;
@@ -1276,6 +1307,7 @@ export function V4MapTree(props: MapPiecesProps) {
               {props.rootExtra === undefined ? null : <div className="mp-rootExtra m4MapRootExtra" data-rove-skip="">{props.rootExtra}</div>}
               <div className="mp-rootLeaves m4MapRootLeaves">
                 <Leaves plan={rootPlan} pieces={props} selectedId={selectedId} level={2} onToggle={() => toggle("root")} {...reasonOf(rootPlan.key)} />
+                <LandedCards pieces={props} />
               </div>
             </div>
             {!hasPaths
