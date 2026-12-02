@@ -355,6 +355,10 @@ describe("a narrower point a dig left open is a place of its own", () => {
       { kind: "CARD", place: "w", text: "What would change it." }]);
     // An item a read wrote before the place was kept still reads.
     expect(OpenNowItemSchema.safeParse({ kind: "STILL_OPEN", text: "Whether it lasts.", would_settle: "Counts.", under: "b1" }).success).toBe(true);
+    // Its place is a still-open point's place and nothing else.
+    for (const place of ["path:b1", "w", "open:", "open:has space", "anything"]) {
+      expect(OpenNowItemSchema.safeParse({ kind: "STILL_OPEN", text: "Whether it lasts.", would_settle: "Counts.", under: "b1", place }).success, place).toBe(false);
+    }
   });
   it("the dig admission reads open:<path> as that path: the dig lands on it, as a dig of the whole path does", () => {
     const parent = { parent_run_id: "77777777-7777-4777-8777-777777777777", places: ["open:b2"], mode: "quick" as const };

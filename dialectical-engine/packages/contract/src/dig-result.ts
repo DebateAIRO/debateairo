@@ -81,6 +81,8 @@ export function digResultOf(input: Readonly<{ settled: string | null; stillOpen:
  */
 export const OPEN_POINT_PLACE_PREFIX = "open:";
 const OPEN_POINT_PATH_REF = /^[\x21\x23-\x5b\x5d-\x7e]{1,150}$/u;
+/** A still-open point's place, as `openPointPlaceOf` writes it. */
+const OPEN_POINT_PLACE = /^open:[\x21\x23-\x5b\x5d-\x7e]{1,150}$/u;
 
 /** The place of the newest still-open point under the path `under`; null when the reference cannot be a path's. */
 export function openPointPlaceOf(under: string): string | null {
@@ -102,7 +104,7 @@ export function openPointPathOf(place: string): string | null {
  */
 export const OpenNowItemSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("STILL_OPEN"), text: DigStillOpenSchema.shape.text, would_settle: DigStillOpenSchema.shape.would_settle,
-    under: z.string().trim().min(1).max(160), place: z.string().trim().min(1).max(160).optional() }).strict(),
+    under: z.string().trim().min(1).max(160), place: z.string().regex(OPEN_POINT_PLACE).optional() }).strict(),
   z.object({ kind: z.literal("CARD"), place: z.string().trim().min(1).max(160), text: z.string().trim().min(1).max(4_000) }).strict()
 ]);
 export type OpenNowItem = z.infer<typeof OpenNowItemSchema>;
