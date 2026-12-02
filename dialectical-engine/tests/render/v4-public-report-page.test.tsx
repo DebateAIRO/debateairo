@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { act, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PublicDebateSchema, type PublicDebate, type PublicReportVersion, type RunTotals } from "../../packages/contract/src/index.js";
+import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
+import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+
+/*
+ * The full report of a public debate, for everyone: the newest report in full (the owner's report document: its answer, what would change
+ * it, how it went, what is still open, the paths, the sources), its writer only as a reference, the PDF for every visitor (or Print, with
+ * the plain line, where the fonts cannot print the language), and the earlier reports listed on this page only, by date, each opening here.
+ * A person's own view on a path is named in the third person, as the PDF prints it. The page's server read: as the debate's own public page.
+ */
+const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), session: null as string | null }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => name === "__Host-debateai-session" && mocks.session !== null ? { value: mocks.session } : undefined }),
+  headers: async () => new Headers({ "user-agent": "vitest-render-browser" })
+}));
+vi.mock("@/lib/serverApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/lib/serverApi.js")>()),
+  createServerContractClient: () => ({ readPublicDebate: mocks.readPublicDebate })
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const V4 = v4English as Record<string, string>;
+const PUBLIC = publicEnglish as Record<string, string>;
+const TOTALS: RunTotals = { ais: 4, calls: { count: 60, plus: false }, searches: { count: 3, plus: false }, pages: { count: 9, plus: false }, digs: 1 } as RunTotals;
+
+const seeded = (): PublicDebate => PublicDebateSchema.parse(seedPublicDebates()[0]);
+/** A second, newer report whose one path holds the person's own view, which helped, and a path dug later. */
+function newer(first: PublicReportVersion): PublicReportVersion {
+  return {
+    ...first, report_version: 2, written_at: "2026-11-30T10:00:00.000Z", writer: null,
+    answer: { segments: ["The newer whole answer."] },
+    story: { ...first.story!, short_answer: "The newer short answer." },
+    paths: [
+      { line: "Better service first", summary: "Service brings riders.", fate: "HELD_UP", level: 0, path_id: "b1", trust: "SURE",
+        own: { own_words: ["Buses that come often matter most."], view: { outcome: "HELPED", scope: "PATH", reason: "Studies agree." } } },
+      { line: "Small towns too", summary: null, fate: "PARTLY_HELD", level: 1, dig: { picks: ["Small towns?"], own_words: [], view: null, changed: ["Towns covered."] } }
+    ]
+  };
+}
+const twoReports = (over: Partial<PublicDebate> = {}): PublicDebate => {
+  const page = seeded();
+  return { ...page, reports: [page.reports![0]!, newer(page.reports![0]!)], calls: { paths: [], totals: TOTALS }, ...over };
+};
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+beforeEach(() => {
+  mocks.session = null;
+  mocks.readPublicDebate.mockReset();
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  vi.unstubAllGlobals();
+});
+
+async function mount(element: ReactElement): Promise<HTMLDivElement> {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => { root!.render(element); });
+  return host;
+}
+async function page(debate: PublicDebate, version: number | null = null, pdfOffered = true): Promise<HTMLDivElement> {
+  const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+  return mount(<V4PublicReportPage debate={debate} version={version} pdfOffered={pdfOffered} catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />);
+}
+const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
+async function openShare(): Promise<string[]> {
+  await act(async () => { host!.querySelector<HTMLButtonElement>("[data-report-share-button]")!.click(); });
+  return [...host!.querySelectorAll<HTMLButtonElement>("[data-share]")].map((button) => button.getAttribute("data-share")!);
+}
+
+describe("the newest report, in full, for everyone", () => {
+  it("the owner's report document: the question, the version and its writer as a reference, the short answer, the whole answer, every part", async () => {
+    const node = await page(twoReports());
+    expect(node.querySelector("[data-public-report-page]")!.getAttribute("data-public-report-page")).toBe("NEWEST");
+    expect(flat(node.querySelector("#v4-report-title"))).toBe(`${V4["v4.report.titlePrefix"]} ${seeded().question}`);
+    expect(flat(node.querySelector("[data-report-version-line]"))).toBe("Version 2, written 30 November 2026");
+    // The name went: "a contributor", never a name.
+    expect(flat(node.querySelector("[data-public-report-writer]"))).toBe("Report written by a contributor");
+    expect(flat(node.querySelector(".rp-covH"))).toBe("The newer short answer.");
+    expect(flat(node.querySelector("[data-report-answer-text]"))).toContain("The newer whole answer.");
+    for (const id of ["rp-change", "rp-went", "rp-open", "rp-paths", "rp-sources", "rp-checked"]) expect(node.querySelector(`#${id}`), id).not.toBeNull();
+    // The totals line of now: only on the newest report.
+    expect(node.querySelector(".rp-totals")).not.toBeNull();
+    // The way back is to the debate's public page; a path card opens its map there.
+    expect(node.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC_REF}`);
+    expect(node.querySelector("[data-report-path-line]")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC_REF}?view=map`);
+    // AI text is marked, the question is not.
+    expect(node.querySelector(".rp-covH")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(node.querySelector("#v4-report-title [data-ai-generated]")).toBeNull();
+  });
+
+  it("a person's own view is named in the third person, as the PDF prints it; a dig that updated a path, by no one's \"your\"", async () => {
+    const node = await page(twoReports());
+    const view = node.querySelector("[data-report-view]")!;
+    expect(flat(view.querySelector("h4"))).toBe(PUBLIC["public.report.investigation.ownView"]);
+    expect(flat(view.querySelector("[data-report-verdict]"))).toBe(PUBLIC["public.report.investigation.viewHelped"]);
+    expect(flat(view)).toContain(V4["v4.publicReport.asTheirs"]);
+    expect(flat(node.querySelector(".rp-dugFold .foldH"))).toBe(V4["v4.publicReport.updatedByDig"]);
+    const words = flat(node.querySelector("[data-public-report-page]"));
+    for (const own of [V4["v4.view.heading"], V4["v4.view.asYours"], V4["v4.investigation.updatedByDig"], V4["v4.view.HELPED.PATH"]]) {
+      expect(words).not.toContain(own);
+    }
+  });
+
+  it("Share offers the PDF to every visitor, made inside the page from the public address; Print and Copy link too", async () => {
+    const fetches: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      fetches.push(url);
+      return new Response("%PDF-", { status: 200, headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="report.pdf"' } });
+    }));
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:report", revokeObjectURL: () => undefined }));
+    await page(twoReports());
+    expect(await openShare()).toEqual(["pdf", "print", "copy"]);
+    expect(flat(host!.querySelector("[data-share=pdf]"))).toBe("Download version 2 (PDF)");
+    await act(async () => { host!.querySelector<HTMLButtonElement>("[data-share=pdf]")!.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(fetches).toEqual([`/public/debate/${PUBLIC_REF}/report/pdf`]);
+  });
+
+  it("a language the fonts cannot print yet: no PDF, the plain line, and Print", async () => {
+    await page(twoReports(), null, false);
+    expect(await openShare()).toEqual(["print", "copy"]);
+    expect(host!.textContent).toContain(V4["v4.investigation.pdfUnavailable"]);
+  });
+
+  it("the newest report older than the debate says so; a current one says nothing more", async () => {
+    let node = await page(twoReports({ report_older: true }));
+    expect(flat(node.querySelector("[data-public-report-older]"))).toBe(V4["v4.public.report.older"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    node = await page(twoReports());
+    expect(node.querySelector("[data-public-report-older]")).toBeNull();
+  });
+});
+
+describe("earlier reports: on this page only, by date, each opening here", () => {
+  it("lists every report newest first, the one shown marked; the newest has the plain address", async () => {
+    const node = await page(twoReports());
+    const links = [...node.querySelectorAll<HTMLAnchorElement>("[data-public-report-versions] a")];
+    expect(links.map((link) => [link.getAttribute("aria-label"), link.getAttribute("href"), link.getAttribute("aria-current")])).toEqual([
+      ["Version 2 · 30 November 2026 (current)", `/public/debate/${PUBLIC_REF}/report`, "page"],
+      ["Version 1 · 30 October 2026", `/public/debate/${PUBLIC_REF}/report?version=1`, null]
+    ]);
+    expect(flat(node.querySelector("#public-report-versions"))).toBe(V4["v4.publicReport.earlier"]);
+  });
+
+  it("an earlier report, opened here: says it is earlier with the way to the newest; no totals of now; its PDF by its version", async () => {
+    const fetches: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { fetches.push(url); return new Response("no", { status: 503 }); }));
+    const node = await page(twoReports({ report_older: true }), 1);
+    expect(node.querySelector("[data-public-report-page]")!.getAttribute("data-public-report-page")).toBe("EARLIER");
+    expect(flat(node.querySelector("[data-public-report-earlier]"))).toBe(`${V4["v4.publicReport.earlierNote"]} ${V4["v4.publicReport.readNewest"]}`);
+    expect(node.querySelector("[data-public-report-earlier] a")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC_REF}/report`);
+    // The older-than-the-debate line is about the newest report only.
+    expect(node.querySelector("[data-public-report-older]")).toBeNull();
+    expect(node.querySelector(".rp-totals")).toBeNull();
+    expect(flat(node.querySelector("[data-public-report-writer]"))).toBe("Report written by Quiet Heron");
+    await openShare();
+    await act(async () => { host!.querySelector<HTMLButtonElement>("[data-share=pdf]")!.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(fetches).toEqual([`/public/debate/${PUBLIC_REF}/report/pdf?version=1`]);
+    // A PDF that cannot be made says so, with Try again.
+    expect(flat(host!.querySelector("[data-report-share-line]"))).toContain(V4["v4.report.pdfFailed"]);
+  });
+
+  it("a version the debate does not show: the newest, with a line that says so", async () => {
+    const node = await page(twoReports(), 9);
+    expect(flat(node.querySelector("[data-public-report-missing]"))).toBe(V4["v4.publicReport.versionMissing"]);
+    expect(flat(node.querySelector(".rp-covH"))).toBe("The newer short answer.");
+  });
+
+  it("one report: no list at all", async () => {
+    const node = await page(seeded());
+    expect(node.querySelector("[data-public-report-versions]")).toBeNull();
+  });
+
+  it("no report yet: says so, with the way back to the debate where one is written; no PDF", async () => {
+    const { reports: _reports, ...none } = seeded();
+    const node = await page(none);
+    expect(flat(node.querySelector("[data-public-report-none]"))).toBe(V4["v4.publicReport.none"]);
+    expect(node.querySelector("[data-report-share-button]")).not.toBeNull();
+    expect(await openShare()).toEqual(["copy"]);
+  });
+});
+
+describe("the report page's server read (/public/debate/{ref}/report)", () => {
+  /** The page's own module graph; a failure is built from that graph's error class, so instanceof holds within it. */
+  async function serverPage(id: string, version?: string, failure?: (contract: typeof import("@debateai/contract")) => unknown): Promise<ReactElement> {
+    vi.resetModules();
+    if (failure !== undefined) mocks.readPublicDebate.mockRejectedValue(failure(await import("@debateai/contract")));
+    const { default: PublicReportPage } = await import("../../apps/ui/app/public/debate/[id]/report/page.js");
+    return await PublicReportPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(version === undefined ? {} : { version }) }) as ReactElement;
+  }
+
+  it("a visitor with no session reads the newest report, the version from the address too", async () => {
+    mocks.readPublicDebate.mockResolvedValue(twoReports());
+    let html = renderToStaticMarkup(await serverPage(PUBLIC_REF));
+    expect(mocks.readPublicDebate).toHaveBeenCalledWith(PUBLIC_REF);
+    expect(html).toContain('data-public-report-page="NEWEST"');
+    html = renderToStaticMarkup(await serverPage(PUBLIC_REF, "1"));
+    expect(html).toContain('data-public-report-page="EARLIER"');
+  });
+
+  it("a debate hidden while it is reviewed says so, and shows nothing of it; one that does not exist is not found", async () => {
+    const html = renderToStaticMarkup(await serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", 410, "x", "DEBATE_UNDER_REVIEW")));
+    expect(html).toContain('data-public-note="under-review"');
+    expect(html).not.toContain(seeded().question);
+    await expect(serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", 404, "x", "DEBATE_NOT_FOUND")))
+      .rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});

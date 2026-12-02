@@ -213,7 +213,7 @@ export function pdfFileName(disposition: string | null): string | null {
 }
 
 /** report-f11: fetches the PDF and saves it as a file without leaving the page; false on any failure (nothing was saved). */
-async function savePdf(href: string, fallbackName: string): Promise<boolean> {
+export async function savePdf(href: string, fallbackName: string): Promise<boolean> {
   try {
     const response = await fetch(href, { credentials: "same-origin" });
     if (!response.ok || !(response.headers.get("content-type") ?? "").startsWith("application/pdf")) return false;
@@ -867,13 +867,13 @@ function ReportBody({ id, locale, catalog }: Readonly<{
 /* ---------- the parts the report is drawn with (build/app/screens/22-report.js) ---------- */
 
 /** A place in the side column's "On this page": the section's id and its title. */
-type TocItem = Readonly<{ id: string; label: string }>;
+export type TocItem = Readonly<{ id: string; label: string }>;
 
 /**
  * The page: the side column (the way back, where the reader is, the versions, Share and Print) and the document. Marked
  * `data-rl-page` (a redesigned V4 page: the V4 wrapper's old colours step back, app/design/screens/20-lists-report.css).
  */
-function ReportFrame({ catalog, back, share, contents = null, versions = null, children }: Readonly<{
+export function ReportFrame({ catalog, back, share, contents = null, versions = null, children }: Readonly<{
   catalog: MessageCatalog;
   back: ReactNode;
   share: ReactNode;
@@ -900,7 +900,7 @@ function ReportFrame({ catalog, back, share, contents = null, versions = null, c
  * Where the reader is among the sections: one thread down the side, a knot a section. The section at the top of the screen
  * is marked as the reader scrolls (the first one before that), and a press marks the one it leads to.
  */
-function ReportToc({ items, label }: Readonly<{ items: readonly TocItem[]; label: string }>) {
+export function ReportToc({ items, label }: Readonly<{ items: readonly TocItem[]; label: string }>) {
   const [on, setOn] = useState<string | null>(items[0]?.id ?? null);
   const key = items.map((item) => item.id).join("|");
   useEffect(() => {
@@ -1190,7 +1190,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
  * only. report-f15: on Free only the words that can appear there (Free never looks anything up, so its best word is "Sure,
  * for the case named").
  */
-function CheckedSection({ free, catalog }: Readonly<{ free: boolean; catalog: MessageCatalog }>) {
+export function CheckedSection({ free, catalog }: Readonly<{ free: boolean; catalog: MessageCatalog }>) {
   const words = free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
   return (
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
@@ -1820,6 +1820,12 @@ function countsOf(words: readonly (TrustWord | null)[]): TrustCounts {
   return counts;
 }
 
+/** The verdict on a person's own view as a public report says it (the PDF's words, in the third person). */
+const PUBLIC_VIEW_KEYS = Object.freeze({
+  HELPED: "public.report.investigation.viewHelped", DID_NOT_HELP: "public.report.investigation.viewDidNotHelp",
+  NOT_SETTLED: "public.report.investigation.viewNotSettled"
+} as const);
+
 /** A sign no AI text or person's words can hold, so "Why: {reason}" splits around the reason and the reason alone is marked. */
 const REASON_SLOT = "⁣⁣";
 
@@ -1829,17 +1835,20 @@ const REASON_SLOT = "⁣⁣";
  * order). One look whatever the verdict ("the same care"); with no verdict stored yet, the words and the "as yours" line only (no
  * verdict is ever guessed).
  */
-function VersionPathView({ view, language, catalog }: Readonly<{ view: OwnView; language: string | null; catalog: MessageCatalog }>) {
-  const key = ownViewLineKey(view);
+function VersionPathView({ view, language, catalog, publicWords }: Readonly<{
+  view: OwnView; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined;
+}>) {
+  // On a public report the view is someone's, read by anyone: it is named in the third person, in the PDF's own words.
+  const key = publicWords === undefined ? ownViewLineKey(view) : view.outcome === null ? null : PUBLIC_VIEW_KEYS[view.outcome];
   const [before = "", after = ""] = t(catalog, "v4.view.why", { reason: REASON_SLOT }).split(REASON_SLOT);
   return (
     <div className="rp-more" data-report-view="">
-      <h4>{t(catalog, "v4.view.heading")}</h4>
+      <h4>{publicWords === undefined ? t(catalog, "v4.view.heading") : t(publicWords, "public.report.investigation.ownView")}</h4>
       <ul className="rp-ownList" dir="auto">
         {view.words.map((words, at) => <li key={at} className="rp-own"><q>{words}</q></li>)}
       </ul>
-      {key === null ? null : <p className="sm b" data-report-verdict="">{t(catalog, key)}</p>}
-      <p className="sm t2">{t(catalog, "v4.view.asYours")}</p>
+      {key === null ? null : <p className="sm b" data-report-verdict="">{t(publicWords ?? catalog, key)}</p>}
+      <p className="sm t2">{t(catalog, publicWords === undefined ? "v4.view.asYours" : "v4.publicReport.asTheirs")}</p>
       {view.reason === null ? null : <p className="sm t2" data-report-why="">{before}<span {...aiProps(language)}>{view.reason}</span>{after}</p>}
     </div>
   );
@@ -1865,7 +1874,9 @@ function versionBar(path: VersionPath): Readonly<{ counts: TrustCounts; unchecke
 }
 
 /** A path dug later, inside its first path's fold: its line, its one trust word, its bar, what changed, the person's view. */
-function DugPath({ path, language, catalog }: Readonly<{ path: VersionPath; language: string | null; catalog: MessageCatalog }>) {
+function DugPath({ path, language, catalog, publicWords }: Readonly<{
+  path: VersionPath; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined;
+}>) {
   const ai = aiProps(language);
   const word = versionPathWord(path);
   const bar = versionBar(path);
@@ -1880,7 +1891,7 @@ function DugPath({ path, language, catalog }: Readonly<{ path: VersionPath; lang
         {word === null ? null : <span className="rp-dugWord"><Word word={word} catalog={catalog} /></span>}
       </div>
       {changed.length > 0 ? <VersionPathChanged changed={changed} language={language} catalog={catalog} /> : null}
-      {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} /> : null}
+      {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} publicWords={publicWords} /> : null}
     </div>
   );
 }
@@ -1893,8 +1904,8 @@ function DugPath({ path, language, catalog }: Readonly<{ path: VersionPath; lang
  * question, with the paths dug from them, are the last card: no path of their own (the question is the page's title), their
  * own fold, "Dug from your question".
  */
-function VersionPathCard({ group, mapHref, language, catalog }: Readonly<{
-  group: ReportPathGroup; mapHref: string; language: string | null; catalog: MessageCatalog;
+function VersionPathCard({ group, mapHref, language, catalog, publicWords }: Readonly<{
+  group: ReportPathGroup; mapHref: string; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined;
 }>) {
   const [open, setOpen] = useState(false);
   const ai = aiProps(language);
@@ -1919,13 +1930,15 @@ function VersionPathCard({ group, mapHref, language, catalog }: Readonly<{
             <span className="cardMore sm b">{t(catalog, "v4.phone.openMap")}</span>
           </div>
           {changed.length > 0 ? <VersionPathChanged changed={changed} language={language} catalog={catalog} /> : null}
-          {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} /> : null}
+          {view !== null ? <VersionPathView view={view} language={language} catalog={catalog} publicWords={publicWords} /> : null}
         </div>
       )}
       {group.dug.length === 0 ? null : (
         <Fold open={open} onToggle={setOpen} className="rp-dugFold"
-          head={t(catalog, path === null ? "v4.investigation.updatedByQuestionDig" : "v4.investigation.updatedByDig")}>
-          {group.dug.map((dug, place) => <DugPath key={place} path={dug} language={language} catalog={catalog} />)}
+          head={t(catalog, publicWords === undefined
+            ? (path === null ? "v4.investigation.updatedByQuestionDig" : "v4.investigation.updatedByDig")
+            : (path === null ? "v4.publicReport.updatedByQuestionDig" : "v4.publicReport.updatedByDig"))}>
+          {group.dug.map((dug, place) => <DugPath key={place} path={dug} language={language} catalog={catalog} publicWords={publicWords} />)}
         </Fold>
       )}
     </li>
@@ -1936,12 +1949,13 @@ function VersionPathCard({ group, mapHref, language, catalog }: Readonly<{
  * report-f3: a version's own paths as it was written over them. A version written before R22 keeps no paths ("This earlier
  * version keeps only its written answer.").
  */
-function VersionPaths({ paths, isCurrent, mapHref, language, catalog }: Readonly<{
+function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWords }: Readonly<{
   paths: readonly VersionPath[] | undefined;
   isCurrent: boolean;
   mapHref: string;
   language: string | null;
   catalog: MessageCatalog;
+  publicWords: MessageCatalog | undefined;
 }>) {
   if (paths === undefined) {
     return isCurrent ? null : (
@@ -1955,7 +1969,7 @@ function VersionPaths({ paths, isCurrent, mapHref, language, catalog }: Readonly
     <Part id="rp-paths" title={t(catalog, "v4.investigation.heading.paths")} after={<Key catalog={catalog} />}>
       <ol className="cards two rp-paths" data-report-paths="">
         {versionPathGroups(paths).map((group, at) => (
-          <VersionPathCard key={at} group={group} mapHref={mapHref} language={language} catalog={catalog} />
+          <VersionPathCard key={at} group={group} mapHref={mapHref} language={language} catalog={catalog} publicWords={publicWords} />
         ))}
       </ol>
     </Part>
@@ -1963,7 +1977,7 @@ function VersionPaths({ paths, isCurrent, mapHref, language, catalog }: Readonly
 }
 
 /** The sections of a finished version as the side column lists them (only those it has). */
-function versionToc(version: FinishedReportVersion, catalog: MessageCatalog): readonly TocItem[] {
+export function versionToc(version: FinishedReportVersion, catalog: MessageCatalog): readonly TocItem[] {
   const items: TocItem[] = [{ id: "rp-answer", label: t(catalog, "v4.investigation.heading.answer") }];
   const story = version.story;
   if (story !== null) {
@@ -1990,8 +2004,16 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
-function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, totals = null }: Readonly<{
+export function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, totals = null, byline = null,
+  publicWords }: Readonly<{
   version: FinishedReportVersion;
+  /** Under the version line: who wrote it (a public report names its writer only as a reference). */
+  byline?: ReactNode;
+  /**
+   * A public report, read by anyone: the person's own views on its paths, and the digs that updated them, are named in the third person,
+   * in the words the PDF prints (this `public` catalogue). Absent: the owner's own report, in the second person.
+   */
+  publicWords?: MessageCatalog;
   isCurrent: boolean;
   /** What went into the answer, the debate and its digs counted together (V4RunTotals); on screen and on paper alike. */
   totals?: ReactNode;
@@ -2018,6 +2040,7 @@ function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale,
               <p className="sm mut" data-report-version-line="">
                 {t(catalog, "v4.investigation.versionWrittenLine", { n: version.report_version, date: formatDate(locale, version.written_at, LONG_DATE) })}
               </p>
+              {byline}
             </div>
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
@@ -2070,7 +2093,8 @@ function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale,
         </>
       ) : null}
       {/* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */}
-      <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog} />
+      <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog}
+        publicWords={publicWords} />
       {version.sources.length > 0 ? (
         <Part id="rp-sources" title={t(catalog, "v4.investigation.heading.sources")}>
           <ul className="cards three" data-report-sources="">
