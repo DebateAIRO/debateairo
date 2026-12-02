@@ -23,8 +23,9 @@
 .ak-side{display:flex;flex-direction:column;gap:28px;min-width:0;padding-top:58px}
 /* the dig that is running on a question of the shelf: a small fact with the blue tile (we are telling you) */
 .ak-dig{padding:10px 12px}
-.ak-seed{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:20px;background:var(--well);box-shadow:var(--depth)}
-.ak-open{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px dashed var(--line-strong);border-radius:14px;color:var(--muted)}
+.card > .ak-dig:last-child{margin:0 var(--nest-x) var(--nest-y);border-radius:var(--nest-r)}
+.ak-seed{--in:calc(20px - 14px - 1px);display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:20px;background:var(--well);box-shadow:var(--depth)}
+.ak-open{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px dashed var(--line-strong);border-radius:var(--in,14px);color:var(--muted)}
 .ak-star{color:var(--cta)}
 .ak-rowL{display:flex;align-items:baseline;gap:16px}
 @media (max-width:999px){.ak-in{grid-template-columns:minmax(0,1fr)}.ak-side{padding-top:0}.ak-title{max-width:none}}
