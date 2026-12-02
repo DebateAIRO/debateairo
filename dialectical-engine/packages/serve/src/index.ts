@@ -39,6 +39,7 @@ import {
   withRunContentLease,
   type CryptoEnvelope,
   type DigPicksRead,
+  type PathLineEntry,
   type PathRewriteEntry,
   type PathRewritesRead,
   withWriteTransaction,
@@ -3838,10 +3839,22 @@ export class ServeRepository {
     }
     // R22 decision 2: each path's whole line: its digs' rewrites and the rows a change climbed up from below.
     const ownLine = read.paths.length === 0 ? null : await tree.readLine(runId);
-    const onLine = turnsOnTheLine(read.paths, ownLine, runId);
     const parentLine = own === null ? null : await tree.readLine(own.parent_run_id);
-    const onParentLine = own === null ? [] : turnsOnTheLine(parentTurns, parentLine, own.parent_run_id)
-      .filter((turn) => turn.entry.position_ref === own.position_ref);
+    const turnsOf = (open: (line: readonly PathLineEntry[] | null) => readonly PathLineEntry[] | null) => ({
+      onLine: turnsOnTheLine(read.paths, open(ownLine), runId),
+      onParentLine: own === null ? [] : turnsOnTheLine(parentTurns, open(parentLine), own.parent_run_id)
+        .filter((turn) => turn.entry.position_ref === own.position_ref)
+    });
+    let { onLine, onParentLine } = turnsOf((line) => line);
+    // A debate dug privately and published afterwards holds, on the same line, the rows strangers' public digs wrote, each sealed under the
+    // stranger's own run, which this reader may not open: the lease below would then refuse the whole read. Those rows are left out and the
+    // rest is served as before. Only a run outside this debate's own investigation is asked about (none on a line of the reader's own
+    // digs alone), once, under the reader's row security; a run the reader sees whose content was erased is kept, so the lease still
+    // refuses it as before.
+    const known = new Set([runId, ...(own === null ? [] : [own.parent_run_id]), ...levels.keys()].map((id) => id.toLowerCase()));
+    const closed = await this.#runsNotOpenToReader([...onLine, ...onParentLine].map((turn) => turn.entry.run_id.toLowerCase())
+      .filter((id) => !known.has(id)));
+    if (closed.size > 0) ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase())) ?? null));
     const scope = [...new Set([runId, ...onLine.map((turn) => turn.entry.run_id), ...(own === null ? [] : [own.parent_run_id]),
       ...onParentLine.map((turn) => turn.entry.run_id)].map((id) => id.toLowerCase()))];
     try {
@@ -3939,6 +3952,19 @@ export class ServeRepository {
       if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return {};
       throw error;
     }
+  }
+
+  /**
+   * Of `runIds` (lower case), those this pool's reader cannot see in core.run: under the API's request login, another person's runs (row
+   * security hides them, and the content lease refuses a run it cannot see). A run the reader sees is never in it, erased or not. No query
+   * for none.
+   */
+  async #runsNotOpenToReader(runIds: readonly string[]): Promise<ReadonlySet<string>> {
+    const asked = [...new Set(runIds)];
+    if (asked.length === 0) return new Set();
+    const seen = new Set((await this.pool.query<{ run_id: string }>("SELECT run.run_id::text AS run_id FROM core.run AS run WHERE run.run_id = ANY($1::uuid[])",
+      [asked])).rows.map((row) => row.run_id.toLowerCase()));
+    return new Set(asked.filter((id) => !seen.has(id)));
   }
 
   /** W4-3 (0141): each path's newest set of the AI's suggestions, by its position in lower case, each opened under its own run's key. */
