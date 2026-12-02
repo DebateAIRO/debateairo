@@ -531,12 +531,14 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
    square large enough to cover the surface at any angle (its side is the surface's width plus its height), and the
    square turns. The browser turns a picture it has already drawn, so nothing is drawn again while the thread travels.
    (Before, the cone's own start angle was animated, and the edge was drawn again on every frame for as long as
-   something was running.) A cone looks the same turned about its middle as started from another angle. The first
-   width and margin are for a browser that cannot measure the surface (no container units): three times its width
-   covers any surface up to nearly three times as tall as it is wide. The square is centred by its margins (a
-   margin's percentage is of the surface's width, top and left alike), so only the turning uses transform. */
+   something was running.) A cone looks the same turned about its middle as started from another angle. The square
+   is centred by its margins, so only the turning uses transform. A browser that cannot measure the surface (no
+   container units) gets a square three times the surface's width, which covers any surface up to nearly three times
+   as tall as it is wide (a margin's percentage is of the surface's width, top and left alike); that is a rule of its
+   own, because a build that shortens the sheet folds two margins in one rule into the last. */
 .beam{position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;overflow:hidden;container-type:size;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
-.beam::before{content:"";position:absolute;left:50%;top:50%;width:300%;width:calc(100cqw + 100cqh);aspect-ratio:1;margin:-150% 0 0 -150%;margin:calc((100cqw + 100cqh) / -2) 0 0 calc((100cqw + 100cqh) / -2);background:conic-gradient(transparent 0 68%,var(--pro) 80%,var(--con) 93%,transparent 100%);animation:turn 5s linear infinite}
+.beam::before{content:"";position:absolute;left:50%;top:50%;width:calc(100cqw + 100cqh);aspect-ratio:1;margin:calc((100cqw + 100cqh) / -2) 0 0 calc((100cqw + 100cqh) / -2);background:conic-gradient(transparent 0 68%,var(--pro) 80%,var(--con) 93%,transparent 100%);animation:turn 5s linear infinite}
+@supports not (width:1cqw){.beam::before{width:300%;margin:-150% 0 0 -150%}}
 .tag.tell{background:var(--pro-bg);color:var(--pro)}
 .tag.ask{background:var(--con-bg);color:var(--con-text)}
 .note.tell{border-color:transparent;background:var(--pro-bg)}

@@ -125,6 +125,8 @@ describe("the landing's sorting marks and the beam", () => {
     const cone = rulesFor(app, ".beam::before")[0]?.body ?? "";
     expect(cone).toContain("conic-gradient(transparent 0 68%,var(--pro) 80%,var(--con) 93%,transparent 100%)");
     expect(cone).toContain("animation:turn 5s linear infinite");
+    // a browser without container units: a square of three widths, centred, in a rule a shortened sheet keeps apart
+    expect(rulesFor(app, ".beam::before", "@supports not (width:1cqw)")[0]?.body).toBe("width:300%;margin:-150% 0 0 -150%");
     // still for a reader who asked for less motion
     expect(rulesFor(app, ".beam::before", "prefers-reduced-motion")[0]?.body).toContain("animation:none");
   });
