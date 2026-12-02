@@ -565,7 +565,8 @@ describe("a card under the main question (what would change the answer, an objec
     vi.useFakeTimers();
     await mount(debate());
     await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    await write(cardOf("o:0").querySelector<HTMLTextAreaElement>("[data-public-dig] .textarea")!, "Towns differ.");
+    // The person's own view (the brief's own box, above it, holds the question).
+    await write(cardOf("o:0").querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!, "Towns differ.");
     await click(cardOf("o:0").querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
     expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF, places: ["o:0"], mode: "quick",

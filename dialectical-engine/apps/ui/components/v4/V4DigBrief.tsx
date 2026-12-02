@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ClarifyQuestion, DigBriefRequest, DigBriefResponse, PurposeAnswer } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -58,6 +58,8 @@ export function V4DigBrief(props: Readonly<{
   shareLine: string | null;
   onStart: (choice: DigBriefChoice) => void;
   onCancel: () => void;
+  /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
+  between?: ReactNode;
   catalog: MessageCatalog;
   /** A test's stand-in for the server read. */
   read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
@@ -154,6 +156,7 @@ export function V4DigBrief(props: Readonly<{
           </section>
         </>
       )}
+      {props.between ?? null}
       <div className="row g8 m4DigBtnRow">
         <button type="button" className="btn cta m4Btn m4Cta" aria-disabled={waiting ? "true" : undefined} onClick={start} data-dig-brief-start="">
           <I.search />{t(catalog, "v4.digBrief.start")}

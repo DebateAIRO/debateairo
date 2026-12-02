@@ -184,6 +184,20 @@ describe("V4DebateClient's dig flow", () => {
     expect(harness.submit.mock.calls[0]![3]).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
   });
 
+  it("on a phone, the pinned bar's dig on one point opens its brief in the panel, and nothing starts", async () => {
+    harness.brief = "AI";
+    harness.search = "?open=w";
+    await mountMap(375);
+    const bar = page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!;
+    await click(bar);
+    await settle();
+    expect(panel().querySelector("[data-dig-brief]")?.getAttribute("data-dig-brief")).toBe("ready");
+    expect(harness.briefRequests).toEqual([expect.objectContaining({ place: "w" })]);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(readDigUndo()).toHaveLength(0);
+  });
+
   it("Cancel closes the brief: nothing is sent, and the dig button is back", async () => {
     harness.brief = "AI";
     await mountMap();

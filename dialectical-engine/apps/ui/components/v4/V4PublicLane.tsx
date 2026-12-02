@@ -506,6 +506,53 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     focusNext.current = { kind: "OPEN_BUTTON" };
     setOpen(false);
   };
+  // The person's own views (and, on a paid plan, Quick look or Thorough): under the brief of a card, else above the box's own Start.
+  const extras = (
+    <>
+          {showViews ? (
+            <div className="stack g8">
+              {chips.length > 0 ? <p className="sm b">{t(catalog, "v4.public.dig.writeOwn")}</p> : null}
+              {views.map((view, at) => {
+                const fieldId = `${ids}-${view.id}`;
+                return (
+                  <div key={view.id} className="field">
+                    <div className="row between g8">
+                      <label className="label" id={`${fieldId}-label`} htmlFor={fieldId}>
+                        {at === 0 ? t(catalog, "v4.suggest.ownViewLabel") : t(catalog, "v4.public.dig.viewLabel", { number: at + 1 })}
+                      </label>
+                      {at === 0 ? null : (
+                        <button type="button" className="pd-plain link sm" aria-describedby={`${fieldId}-label`} disabled={actions.busy || locked} onClick={() => remove(at)}>
+                          {t(catalog, "v4.public.dig.removeView")}
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      id={fieldId}
+                      ref={(field) => { if (field === null) fields.current.delete(view.id); else fields.current.set(view.id, field); }}
+                      className="textarea"
+                      rows={2}
+                      dir="auto"
+                      value={view.text}
+                      readOnly={locked}
+                      aria-describedby={`${ids}-public`}
+                      maxLength={WEB_CONTRACT_LIMITS.pickTextMaxChars}
+                      onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
+                    />
+                  </div>
+                );
+              })}
+              {/* journey-f20: before anything the person typed becomes public, one grey line. */}
+              <p className="help" id={`${ids}-public`} data-public-will-be>{t(catalog, "v4.publicMark.willBePublic")}</p>
+              {!full && !locked ? (
+                <p><button type="button" className="btn quiet sm" data-public-add-view onClick={add}><I.plus />{t(catalog, "v4.public.dig.addView")}</button></p>
+              ) : null}
+            </div>
+          ) : null}
+          {full ? <p className="sm t2" id={`${ids}-full`}>{t(catalog, "v4.public.dig.viewsFull")}</p> : null}
+          {/* public-f11: Quick look by default, Thorough beside it on paid plans; Free's digs are quick looks with no mode word. */}
+          {actions.planTier === "premium" ? <PublicDigModes mode={mode} onMode={(next) => { if (!locked) setMode(next); }} catalog={catalog} /> : null}
+    </>
+  );
   return (
     <>
       {cards}
@@ -534,53 +581,13 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
             </button>
           </p>
         ) : null}
-        {showViews ? (
-          <div className="stack g8">
-            {chips.length > 0 ? <p className="sm b">{t(catalog, "v4.public.dig.writeOwn")}</p> : null}
-            {views.map((view, at) => {
-              const fieldId = `${ids}-${view.id}`;
-              return (
-                <div key={view.id} className="field">
-                  <div className="row between g8">
-                    <label className="label" id={`${fieldId}-label`} htmlFor={fieldId}>
-                      {at === 0 ? t(catalog, "v4.suggest.ownViewLabel") : t(catalog, "v4.public.dig.viewLabel", { number: at + 1 })}
-                    </label>
-                    {at === 0 ? null : (
-                      <button type="button" className="pd-plain link sm" aria-describedby={`${fieldId}-label`} disabled={actions.busy || locked} onClick={() => remove(at)}>
-                        {t(catalog, "v4.public.dig.removeView")}
-                      </button>
-                    )}
-                  </div>
-                  <textarea
-                    id={fieldId}
-                    ref={(field) => { if (field === null) fields.current.delete(view.id); else fields.current.set(view.id, field); }}
-                    className="textarea"
-                    rows={2}
-                    dir="auto"
-                    value={view.text}
-                    readOnly={locked}
-                    aria-describedby={`${ids}-public`}
-                    maxLength={WEB_CONTRACT_LIMITS.pickTextMaxChars}
-                    onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
-                  />
-                </div>
-              );
-            })}
-            {/* journey-f20: before anything the person typed becomes public, one grey line. */}
-            <p className="help" id={`${ids}-public`} data-public-will-be>{t(catalog, "v4.publicMark.willBePublic")}</p>
-            {!full && !locked ? (
-              <p><button type="button" className="btn quiet sm" data-public-add-view onClick={add}><I.plus />{t(catalog, "v4.public.dig.addView")}</button></p>
-            ) : null}
-          </div>
-        ) : null}
-        {full ? <p className="sm t2" id={`${ids}-full`}>{t(catalog, "v4.public.dig.viewsFull")}</p> : null}
-        {/* public-f11: Quick look by default, Thorough beside it on paid plans; Free's digs are quick looks with no mode word. */}
-        {actions.planTier === "premium" ? <PublicDigModes mode={mode} onMode={(next) => { if (!locked) setMode(next); }} catalog={catalog} /> : null}
         {briefRequest !== null ? (
-          <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog}
+          <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
             shareLine={actions.share === null ? null : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`}
             onStart={(choice) => start(choice)} onCancel={close} />
         ) : (
+        <>
+        {extras}
         <div className="pd-go">
           {/* journey-f13 / dig-f5: the map's words, "Dig into this" ("Dig into your picks" for more). Design Document v2: the page's one forward
               step, so it is the orange call to action. */}
@@ -600,6 +607,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           )}
           <button type="button" className="btn quiet sm" disabled={actions.busy || locked} onClick={close}>{t(catalog, "v4.public.dig.cancel")}</button>
         </div>
+        </>
         )}
         {needsPick && !locked ? (
           <p className="sm t2" id={`${ids}-why`} data-public-dig-why>{t(catalog, chips.length > 0 ? "v4.public.dig.pickFirst" : "v4.public.dig.writeFirst")}</p>

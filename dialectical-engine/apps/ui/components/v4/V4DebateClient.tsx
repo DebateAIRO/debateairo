@@ -57,7 +57,7 @@ import { I, Says, State } from "@/components/ui/kit";
 import { useV4Ready } from "@/components/v4/useV4Ready";
 import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
-import { phoneBarJob, picksPlaceOf, showChoices, type PhoneTarget } from "@/components/v4/mapDigHelpers";
+import { phoneBarJob, picksPlaceOf, placeOf as digPlaceOf, showChoices, type PhoneTarget } from "@/components/v4/mapDigHelpers";
 import { contractClient, isNotFound } from "@/lib/api";
 import { isSignedOut, signInHrefHere } from "@/lib/signInWayBack";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -1394,6 +1394,8 @@ function V4Debate({
     if (written.length > 0 && offerCrisisHelp(written)) return;
     queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
   }, [startPathsFor, digRowWords, startPicksDig, offerCrisisHelp, queueDig, sentDigMode]);
+  // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
+  const [openBrief, setOpenBrief] = useState<Readonly<{ place: string; at: number }> | null>(null);
   // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
     const place = briefPlaceOf(target);
@@ -1917,8 +1919,16 @@ function V4Debate({
   // report's state stays on the rail and its waiting card (the wave-2 checks, P3; an owner question). A screen with no dig
   // job says the report's state in the bar. A paused dig open in the panel gives the bar its Continue.
   const digRest = report.digsRest ? report.restReason : null;
+  // A point with a brief: the bar's dig opens the brief in the panel (its Start starts the dig); any other dig starts as before.
   const phoneDig: V4BarJob | null = phoneTarget !== null && waitingDigFor(waitingDigs, servedRunId, phoneTarget.target) === null
-    ? phoneBarJob(phoneTarget, shownQuota, catalog, () => startDig(phoneTarget.target), (place) => showChoices(panelColRef.current, place), digRest)
+    ? phoneBarJob(phoneTarget, shownQuota, catalog, () => {
+      if ((digBriefOf?.(phoneTarget.target) ?? null) === null) {
+        startDig(phoneTarget.target);
+        return;
+      }
+      setOpenBrief({ place: digPlaceOf(phoneTarget.target), at: Date.now() });
+      showChoices(panelColRef.current, "dig");
+    }, (place) => showChoices(panelColRef.current, place), digRest)
     : null;
   // Task 62 (wait-d1 A, answer Q15): during the wait the bar holds "Map" and one quiet line for the whole question: the waiting
   // card's state word while any path works, then "Writing your answer" once every path is filled and the run still runs. Each
@@ -2295,6 +2305,7 @@ function V4Debate({
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 searchesWeb={planTier !== "free"}
+                openBrief={openBrief}
                 // dig-d3: other dig buttons stay active while a dig waits; the place being dug says it is starting.
                 digBusy={false}
                 digRest={report.digsRest ? report.restReason : null}

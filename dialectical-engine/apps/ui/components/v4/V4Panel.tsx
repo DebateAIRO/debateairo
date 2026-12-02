@@ -157,6 +157,11 @@ type PanelProps = Readonly<{
   digBrief?: (target: DigTarget) => DigBriefRequest | null;
   /** This person's plan searches the web (Free never does): the brief then says nothing about facts. */
   searchesWeb?: boolean;
+  /**
+   * The phone's pinned bar asks for the brief of a place (mapDigHelpers.ts placeOf) from outside the panel: the block of that place
+   * opens its brief once per request (`at` tells two presses apart). Absent: only the block's own button opens it.
+   */
+  openBrief?: Readonly<{ place: string; at: number }> | null;
   digBusy: boolean;
   /**
    * V4 screen review (3 Nov 2026), report-d2: while the report waits for digs or is written, every dig button here rests
@@ -636,6 +641,16 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
     refocus.current = false;
     button.current?.focus();
   });
+  // The phone's bar asked for this place's brief: it opens here, where its Start is (once per request).
+  const briefAsked = panel.digBrief?.(props.target) ?? null;
+  const briefPlace = placeOf(props.target);
+  const askedAt = panel.openBrief?.place === briefPlace ? panel.openBrief.at : null;
+  const answeredAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (askedAt === null || answeredAt.current === askedAt || briefAsked === null) return;
+    answeredAt.current = askedAt;
+    setBriefOf(briefPlace);
+  }, [askedAt, briefAsked, briefPlace]);
   const shown = panel.choice === undefined || panel.choice.canDig;
   usePinRoom(block, shown);
   if (!shown) return <DeepestLine catalog={panel.catalog} />;
@@ -674,7 +689,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const after = shareLine === null && waiting ? parts.rest : null;
   const modesId = `${waitId}-modes`;
   // The brief of one point: asked at the press, shown in place of the button, and the dig starts from its Start.
-  const briefRequest = panel.digBrief?.(props.target) ?? null;
+  const briefRequest = briefAsked;
   const briefOpen = briefRequest !== null && briefOf === subject && starting === null && !waiting && !resting;
   return (
     // dig-f24: `id` is where "Skip to the dig button" lands (the block itself takes focus only when its button cannot).
