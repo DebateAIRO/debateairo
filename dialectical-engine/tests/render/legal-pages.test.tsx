@@ -108,7 +108,13 @@ describe("the seven legal pages share one navigation", () => {
     );
     const nav = view.querySelector("nav.legalNav");
     expect(nav?.getAttribute("aria-label")).toBe(legalEnglish["legal.navLabel"]);
-    const links = [...(nav?.querySelectorAll("a") ?? [])];
+    // The seven pages, then "Cookies we store" (owner, 2 Dec 2026: it left the footers for this menu).
+    const cookies = nav?.querySelector<HTMLAnchorElement>("a[data-cookie-preferences]");
+    expect(cookies?.getAttribute("href")).toBe("/cookies");
+    expect(cookies?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
+    expect(nav?.querySelector(".menu > a:last-child")).toBe(cookies);
+    expect(cookies?.hasAttribute("aria-current")).toBe(false);
+    const links = [...(nav?.querySelectorAll("a:not([data-cookie-preferences])") ?? [])];
     expect(links.map((link) => link.getAttribute("href"))).toEqual(LEGAL_PAGES.map(({ href }) => href));
     expect(texts(links)).toEqual([
       "Company details and contact",
@@ -778,31 +784,48 @@ describe("the US consumer health data page", () => {
 describe("the footers (15a full, 15b one line)", () => {
   // The redesign (build/app/kit.js footLine, fullFoot): both footers reach the seven legal pages through one "Legal" link to
   // /legal, the first of them, whose own menu lists all seven ("lists the seven pages" above).
-  it("the one-line footer carries the Contact and legal pages' links, cookie preferences, the report link and ANPC's SAL badge", () => {
+  it("the one-line footer carries the Contact and legal pages' links, the report link and ANPC's SAL badge", () => {
+    const view = render(<SiteFooter variant="line" />);
+    const footer = view.querySelector("footer.siteFooterLine");
+    expect(footer).not.toBeNull();
+    const links = [...(footer?.querySelectorAll("a") ?? [])];
+    expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
+      .toEqual(["/contact", LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
+    expect(LEGAL_PAGES[0]!.href).toBe("/legal");
+    // While the site is in Beta: one "Report a problem" link.
+    expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
+    // Owner, 2 Dec 2026: "Cookies we store" is in the Legal pages' menu, not in the footer.
+    expect(footer?.querySelector(".footlIn > button"), "no button in the line").toBeNull();
+    expect(footer?.textContent).not.toContain(chromeEnglish["chrome.footer.cookiePreferences"]);
+    expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
+    expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe(chromeEnglish["chrome.legalPages"]);
+    expect(footer?.querySelector("a[href='/contact']")?.textContent).toBe(chromeEnglish["chrome.footer.contact"]);
+  });
+
+  it("the Legal pages' menu ends with \"Cookies we store\": a link to /cookies that opens the cookie card once the page is live", () => {
     const requests: Array<HTMLElement | null> = [];
     const unsubscribe = subscribeToPreferenceRequests((opener) => requests.push(opener));
     try {
-      const view = render(<SiteFooter variant="line" />);
-      const footer = view.querySelector("footer.siteFooterLine");
-      expect(footer).not.toBeNull();
-      const links = [...(footer?.querySelectorAll("a") ?? [])];
-      expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
-        .toEqual(["/contact", LEGAL_PAGES[0]!.href, "/cookies", "https://reclamatiisal.anpc.ro/"]);
-      expect(LEGAL_PAGES[0]!.href).toBe("/legal");
-      // While the site is in Beta: one "Report a problem" link, before "Cookies we store".
-      expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
-      // Owner, 1 Dec 2026: "Cookies we store" is a real link to the page that lists every item,
-      // so it works before any script; it asks for no card.
-      expect(footer?.querySelector(".footlIn > button"), "no button left in the line").toBeNull();
-      const cookies = footer?.querySelector<HTMLAnchorElement>(".footlIn > a[href='/cookies']");
-      expect(cookies?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
-      expect(cookies?.previousElementSibling?.hasAttribute("data-report-problem")).toBe(true);
-      cookies?.addEventListener("click", (event) => event.preventDefault());
+      const view = render(
+        <LegalPageLayout current="terms" chromeCatalog={chromeEnglish} legalCatalog={legalEnglish} eyebrow="E" title="T" meta="M">
+          <p>body</p>
+        </LegalPageLayout>
+      );
+      const cookies = view.querySelector<HTMLAnchorElement>("nav.legalNav a[data-cookie-preferences]");
+      expect(cookies?.getAttribute("href")).toBe("/cookies");
+      // A plain click asks for the card, lending the link as its opener, and does not leave the page.
+      let followed = true;
+      const watch = (event: Event): void => { followed = !event.defaultPrevented; event.preventDefault(); };
+      document.addEventListener("click", watch);
       act(() => cookies?.click());
-      expect(requests).toEqual([]);
-      expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
-      expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe(chromeEnglish["chrome.legalPages"]);
-      expect(footer?.querySelector("a[href='/contact']")?.textContent).toBe(chromeEnglish["chrome.footer.contact"]);
+      expect(requests).toEqual([cookies]);
+      expect(followed).toBe(false);
+      // A click meant for a new tab follows the link and asks for no card.
+      act(() => { cookies?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })); });
+      expect(requests).toEqual([cookies]);
+      expect(followed).toBe(true);
+      document.removeEventListener("click", watch);
+      expect(view.querySelector("footer.siteFooterFull")?.textContent).not.toContain(chromeEnglish["chrome.footer.cookiePreferences"]);
     } finally {
       unsubscribe();
     }
