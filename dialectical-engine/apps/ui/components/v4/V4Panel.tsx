@@ -73,7 +73,7 @@ import { V4PointAngles } from "./V4PointAngles";
 import { V4ShareChange } from "./V4ShareChange";
 import { digResultOf, pathRewriteState, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { digViewResult } from "@/lib/v4/digResult";
+import { cardResultOfDig, digViewResult } from "@/lib/v4/digResult";
 import { V4DigRunning } from "./V4DigRunning";
 import { dotParts, PanelFold, V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
 import { V4TrustBar } from "./V4TrustBar";
@@ -1273,7 +1273,8 @@ function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQues
           <p className="sm t2 m4PanelHint" data-still-open-digs-path="">
             {before}<span data-ai-generated={name.ai ? "true" : undefined}>{name.text}</span>{after}
           </p>
-          <DigBlock target={pathTarget(path, panel)} panel={digPanel} again={panel.choice?.digHereToo(path.id) === true} />
+          {/* The whole path, as the sentence above says (never the picks waiting on it), as the phone's pinned bar digs it. */}
+          <DigBlock target={{ kind: "path", path }} panel={digPanel} again={panel.choice?.digHereToo(path.id) === true} />
         </>
       )}
     </>
@@ -1425,7 +1426,9 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   // waiting keeps its line (dig-f28), and one held at the month wall its pause block.
   const running = pause === null && dig.state !== "WAITING" && digWorking(dig);
   // What the dig gave back, when it kept its result: its word, what it settled and what is still open, first.
-  const gave = running ? null : digViewResult(dig, panel.map);
+  const gave = running ? null : digViewResult(dig, panel.map, panel.digs);
+  // A dig of a card writes no rewrite (so no "what the dig changed"): what moved in the answer because of it says why, from its version.
+  const moved = gave === null || (dig.rewrite ?? null) !== null ? null : cardResultOfDig(dig, panel.map, panel.digs)?.moved ?? null;
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
   const boxed = gave !== null || digResultOf(dig, props.resolved.home.path) !== null;
   // A finished dig's AI calls, all of them (its paths' and its own), one folded line.
@@ -1438,6 +1441,11 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
       {boxed ? (
         <>
           {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
+          {moved === null ? null : (
+            <p className="m4PanelText" data-dig-result-moved="">
+              <span className="b">{t(panel.catalog, "v4.digResult.moved")}</span>{" "}<span data-ai-generated="true">{moved}</span>
+            </p>
+          )}
           {modeTag === null ? null : <p className="mp-pTagLine m4PanelText">{modeTag}</p>}
         </>
       ) : null}

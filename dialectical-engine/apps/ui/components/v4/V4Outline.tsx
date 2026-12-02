@@ -72,7 +72,7 @@ function OpenRow(props: Readonly<{ question: V4OpenQuestion; pieces: MapPiecesPr
   const pickable = pieces.readOnly !== true && question.stillOpen === undefined;
   // The tree's open-question card (12-map.js openCard), on the indented list.
   return (
-    <li className={cx("m4OutRow m4OutOpen", m4Ground("OPEN"), selected && "m4OutSelected", question.stillOpen !== undefined && "m4OutStillOpen")}
+    <li className={cx("m4OutRow m4OutOpen", m4Ground("OPEN"), selected && "m4OutSelected")}
       {...(question.stillOpen === undefined ? {} : { "data-still-open": "" })}>
       <div className={cx("card tight dash mp-open mp-cb", (selected || picked) && "on")}>
         <button
@@ -137,7 +137,7 @@ function DigRow(props: Readonly<{ dig: DigView; pieces: MapPiecesProps; selected
         aria-current={selected ? "true" : undefined}
         onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
       >
-        <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} />
+        <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} digs={pieces.digs} />
         {selected ? <span className="sm b m4OutHere">{t(pieces.catalog, "v4.outline.here")}</span> : null}
         {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
         <LevelWords level={props.level} catalog={pieces.catalog} />

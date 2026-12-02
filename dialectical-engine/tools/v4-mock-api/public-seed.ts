@@ -135,8 +135,10 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         { position_ref: "p-teens", fate: "HELD_UP", line: "Teenagers gain the most: held up.", node_refs: ["n-teens"] }
       ], change: { text: "Long studies that find no gain in sleep.", node_refs: ["n-teens"] } }
     },
-    // Mostly sure: three points on checked pages, two argued and agreed, one still argued, and the position of a path that fell.
-    plainPage(PUBLIC_REF_BIKES, "Brisk Wren", "Should cities build more bike lanes?", "2026-10-24T08:00:00.000Z", {
+    // Mostly sure: three points on checked pages, two argued and agreed, one still argued, and the position of a path that fell. A dig on
+    // that path confirmed it fell: its result says what the dig did (Settled), its trust word what became of the path (Didn't hold).
+    {
+    ...plainPage(PUBLIC_REF_BIKES, "Brisk Wren", "Should cities build more bike lanes?", "2026-10-24T08:00:00.000Z", {
       headline: "Our answer: more bike lanes help when they join up into a network.",
       summary: "You asked whether cities should build more bike lanes. Lanes that connect into a network bring many new riders; single short lanes bring few.",
       path: { position_ref: "p-network", fate: "HELD_UP", line: "Joined-up lanes bring new riders: held up.", node_refs: ["p-network", "n-network", "n-riders", "n-safety", "n-cost", "n-shops"] },
@@ -151,6 +153,21 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       point("n-shops", "Shops on streets that lose parking lose customers.", "dispute", 0.4),
       point("p-paint", "Painted lines on busy roads alone bring many new riders.", "agree", 0.3)
     ], "p-network", ["n-network", "n-riders", "n-safety", "n-cost"], ["n-shops"])),
+    contributions: [{
+      position_ref: "p-paint", contributor: "Calm Otter", contributed_on: "2026-11-05",
+      line: "Painted lines alone bring many new riders: didn't hold. Riders came only where the paint joined a protected route.",
+      summary: "A dig looked at cities that painted lanes on busy roads. Cycling grew only where the paint led into a protected network.",
+      fate: "FELL", what_changed: ["The dig found that paint alone brought few new riders, so the path still did not hold."],
+      update_ref: "f4100000-0000-4000-8000-000000000004", own_rewrite: true, on_ref: null,
+      // What the dig gave back: it settled the path's fate (it fell), resting on checked pages.
+      result: "SETTLED",
+      basis: "SOURCES",
+      settled: "Painted lines on busy roads alone brought few new riders in the cities studied."
+    }],
+    // Worked out by the API at each read from the page's copies; seeded here as the API would give it (no card under the question was dug).
+    open_now: [{ kind: "CARD", place: "o:0", text: "Small towns were barely studied." },
+      { kind: "CARD", place: "w", text: "Cities that built full networks and saw no more people cycling." }]
+    },
     // Mixed: one point sure, one sure for the case named, two still argued, and one no second AI checked.
     {
       ...plainPage(PUBLIC_REF_HOMEWORK, "Mild Badger", "Should schools stop giving homework?", "2026-10-26T08:00:00.000Z", {

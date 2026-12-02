@@ -248,8 +248,18 @@ describe("the answer block, shared by both pages", () => {
     // A narrower point names the path it hangs under.
     expect([...current.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
       "Whether very young pupils differ. under “Careful studies of young children found no clear gain from…”", "Small towns were barely studied."]);
-    // The public page's card says it in the debate's language.
+    // The homework page's read says what is open now, and nothing is left (its one card was dug): the card says so, and never shows the
+    // dug card as the first answer's "What would change it".
     await mount(homework());
+    const none = host!.querySelector("[data-public-answer] [data-answer-would-change]")!;
+    expect(none.getAttribute("data-answer-would-change")).toBe("now");
+    expect(none.querySelector("[data-open-now-none]")!.textContent).toBe(V4["v4.answerCard.openNowNone"]);
+    expect(none.textContent).not.toContain("Careful studies that find young children learn clearly more with homework.");
+    // Read without open_now, the first answer's line is said in the debate's language.
+    await act(async () => root?.unmount());
+    host?.remove();
+    const { open_now: _now, ...withoutNow } = homework();
+    await mount(withoutNow as PublicDebate);
     const shown = host!.querySelector("[data-public-answer] [data-answer-would-change] [data-ai-generated]")!;
     expect(shown.getAttribute("lang")).toBe("en");
   });
@@ -414,7 +424,7 @@ describe("the debate's own texts carry its language", () => {
   it("on the map's cards, the panel's heading, the answer's update, what would change it and the whole answer", async () => {
     const page = homework();
     await mount({ ...page, answer: { ...page.answer, summary_segments: [{ text: "The whole answer, first part." }, { text: "Second part." }] },
-      main_answer_update: undefined, language: "en" } as PublicDebate);
+      main_answer_update: undefined, open_now: undefined, language: "en" } as PublicDebate);
     const marks = (element: Element | null, what: string): void => {
       expect(element, what).not.toBeNull();
       expect(element!.getAttribute("lang"), what).toBe("en");

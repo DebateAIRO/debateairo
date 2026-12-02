@@ -47,7 +47,7 @@ import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { openNowSelection } from "@/lib/v4/openNow";
-import { V4AnswerCard } from "@/components/v4/V4AnswerCard";
+import { answerPathName, V4AnswerCard } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
@@ -2032,11 +2032,15 @@ function V4Debate({
       // What would change the answer now, when the debate's read says it (its open_now); else the first answer's own line. Each item opens
       // its place on the map; "and N more" opens the map itself (the phone's sheet).
       openNow={served?.answer.open_now ?? null}
-      onOpenNowItem={(item) => {
+      openNowPlace={(item) => {
         const selection = openNowSelection(view, digs, item);
-        if (selection === null) return;
-        select(selection, true);
-        if (layout !== "phone") document.querySelector<HTMLElement>(".m4DebMapCol")?.scrollIntoView?.({ block: "start" });
+        return {
+          open: selection === null ? null : () => {
+            select(selection, true);
+            if (layout !== "phone") document.querySelector<HTMLElement>(".m4DebMapCol")?.scrollIntoView?.({ block: "start" });
+          },
+          pathName: item.kind === "STILL_OPEN" ? answerPathName(view, item.under) : null
+        };
       }}
       onOpenMap={() => {
         if (layout === "phone") openSheet();

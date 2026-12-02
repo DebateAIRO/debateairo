@@ -19,7 +19,8 @@ import {
 } from "../../packages/contract/src/index.js";
 import { createSeed, STORY_CHANGE_TEXT } from "../../tools/v4-mock-api/seed.js";
 import { DIG_RUNS, mainAnswerAt, PATH_REWRITES, rootOpenNow } from "../../tools/v4-mock-api/rewrite-seed.js";
-import { PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_REF_BIKES, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { CARD_DIG, cardDigParentPart } from "../../tools/v4-mock-api/card-dig-seed.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 
@@ -223,23 +224,97 @@ describe("the answer card", () => {
     expect(shown.querySelector("[data-open-now-more]")!.textContent).toBe("and 2 more on the map");
   });
 
-  it("opens each item on the map, and \"and N more\" opens the map", async () => {
+  it("opens each item on the map, an item with no place is plain words, and \"and N more\" opens the map", async () => {
     const opened = vi.fn();
     const openMap = vi.fn();
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     const items: OpenNowItem[] = [...map.openNow!, { kind: "CARD", place: "o:9", text: "Card nine." }, { kind: "CARD", place: "o:10", text: "Card ten." }];
+    const placeOf = (item: OpenNowItem) => ({ open: item.kind === "CARD" && item.place === "o:0" ? null : () => opened(item),
+      pathName: item.kind === "STILL_OPEN" ? "Its path" : null });
     await act(async () => root.render(
       <V4AnswerCard map={map} mainAnswer={null} answeredAt={null} folded={false} onUnfold={noop} catalog={catalog} locale="en" openNow={items}
-        onOpenNowItem={opened} onOpenMap={openMap} />
+        openNowPlace={placeOf} onOpenMap={openMap} />
     ));
-    await act(async () => { host.querySelector<HTMLButtonElement>("[data-open-now='STILL_OPEN'] button")!.click(); });
+    const still = host.querySelector<HTMLElement>("[data-open-now='STILL_OPEN']")!;
+    // The path's name stands beside the link, not inside it.
+    expect(still.querySelector("button")!.textContent).toBe(items[0]!.text);
+    expect(still.textContent).toBe(`${items[0]!.text} under “Its path”`);
+    await act(async () => { still.querySelector("button")!.click(); });
     expect(opened).toHaveBeenCalledWith(items[0]);
+    // No place on the map: no button, only the words.
+    const plain = [...host.querySelectorAll<HTMLElement>("[data-open-now='CARD']")].find((one) => one.textContent === base.residual_objections[0])!;
+    expect(plain.querySelector("button")).toBeNull();
     await act(async () => { host.querySelector<HTMLButtonElement>("[data-open-now-more] button")!.click(); });
     expect(openMap).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
     host.remove();
+  });
+});
+
+describe("what the review asked to hold", () => {
+  it("an empty open_now says nothing open is left, never the first answer's line", () => {
+    const shown = dom(renderToStaticMarkup(
+      <V4AnswerCard map={map} mainAnswer={null} answeredAt={null} folded={false} onUnfold={noop} catalog={catalog} locale="en" openNow={[]} />
+    ));
+    expect(shown.querySelector("[data-answer-would-change]")!.getAttribute("data-answer-would-change")).toBe("now");
+    expect(shown.querySelector("[data-open-now-none]")!.textContent).toBe("Nothing open is left that would change the answer.");
+    expect(shown.textContent).not.toContain(catalog["v4.answerCard.wouldChangeFirst"]);
+  });
+
+  it("a public path that fell and whose dig settled it says Didn't hold and the result word, with the result box in its panel", () => {
+    const bikes = PublicDebateSchema.parse(seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_BIKES));
+    const { map: shown, views, subs, subById } = publicMapOf(bikes);
+    const tree = dom(renderToStaticMarkup(<V4MapTree {...{ ...pieces(shown, "path:p-paint", []), readOnly: true }} />));
+    const card = tree.querySelector('[data-row="path:p-paint"]')!;
+    expect(card.querySelector("[data-dig-result]")!.textContent).toBe("Settled");
+    expect(card.textContent).toContain(catalog["v4.trust.DIDNT_HOLD"]);
+    const panelHost = dom(renderToStaticMarkup(
+      <V4PublicPanel debate={bikes} map={shown} views={views} subs={subs} subById={subById} selected="path:p-paint" onSelect={noop} words catalog={catalog}
+        publicCatalog={publicCatalog} storyLocale="en" locale="en" actions={false} headingRef={createRef<HTMLHeadingElement>()} />
+    ));
+    expect(panelHost.querySelector("[data-public-how-sure]")!.getAttribute("data-public-how-sure")).toBe("DIDNT_HOLD");
+    expect(panelHost.querySelector("[data-public-path-result]")).toBeNull();
+    expect(panelHost.querySelector("[data-dig-gave-back] [data-dig-result-word]")!.textContent).toBe("Settled");
+  });
+
+  it("a newer change without a result leaves the path the older tags; the older dig's word stays in the path's history", () => {
+    const climb = { ...without(rewriteOf("n-renew"), ["result", "basis", "settled", "still_open"]), rewrite_id: "rw-climb", dig_run_id: "d9000000-0000-4000-8000-000000000009",
+      rewritten_at: "2026-11-01T09:00:00.000Z", dig_finished_at: "2026-11-01T08:59:00.000Z" } as PathRewrite;
+    const answerWithClimb = AnswerSchema.parse({ ...answer, path_rewrites: { ...base.path_rewrites!, paths: base.path_rewrites!.paths.map((one) => (one.position_ref === "n-renew"
+      ? { ...one, history: [...one.history, climb] } : one)) } });
+    const climbed = buildV4Map({ runId: DIG_RUNS.root, answer: answerWithClimb, story });
+    expect(climbed.paths.find((one) => one.id === "n-renew")!.result).toBeUndefined();
+    const tree = dom(renderToStaticMarkup(<V4MapTree {...pieces(climbed, "path:n-renew")} />));
+    expect(tree.querySelector('[data-row="path:n-renew"] [data-dig-result]')).toBeNull();
+    // The dig's own card keeps its own word.
+    expect(tree.querySelector(`[data-row="dig:${DIG_RUNS.levelOne}@path:n-renew"] [data-dig-result]`)!.textContent).toBe("Narrowed");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(
+      <V4Panel map={climbed} digs={digs} selected="path:n-renew" readingLevel="plain" picked={new Set()} onTogglePick={noop} onSelect={noop} digMode="quick"
+        onDigMode={noop} onDig={noop} digBusy={false} headingRef={createRef<HTMLHeadingElement>()} catalog={catalog} locale="en" />
+    ));
+    expect(host.querySelector("[data-dig-gave-back]")).toBeNull();
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === catalog["v4.rewrite.showEarlier"])!.click(); });
+    const history = host.querySelector("[data-earlier-dig-results]")!;
+    expect(history.querySelector("[data-dig-result-word]")!.textContent).toBe("Narrowed");
+    expect(history.textContent).toContain("What the dig on 29 October 2026 gave back:");
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("a card dig's panel says what it changed in the answer, so \"Nothing moved\" says why", () => {
+    const parent = AnswerSchema.parse({ ...base, path_rewrites: undefined, ...cardDigParentPart(base.residual_objections, STORY_CHANGE_TEXT) });
+    const version = parent.main_answer!.current!;
+    const unmoved = { ...version, moved: "The answer did not move: the dig found the same picture.", dig_result: { place: "o:1", result: "UNMOVED" as const, basis: "REASONING" as const } };
+    const shown = buildV4Map({ runId: CARD_DIG.parentRunRef, answer: AnswerSchema.parse({ ...parent, main_answer: { current: unmoved, history: [unmoved] } }), story });
+    const cardDig = dig(CARD_DIG.runRef, ["o:1"], null);
+    const host = panel(shown, `dig:${CARD_DIG.runRef}`, [cardDig]);
+    expect(host.querySelector("[data-dig-result-unmoved]")!.textContent).toBe("This dig did not change the answer.");
+    expect(host.querySelector("[data-dig-result-moved]")!.textContent).toBe("What this dig changed in the answer: The answer did not move: the dig found the same picture.");
   });
 });
 

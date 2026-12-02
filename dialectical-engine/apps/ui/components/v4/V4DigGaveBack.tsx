@@ -24,7 +24,7 @@ function aiMarks(lang: string | undefined): Readonly<{ "data-ai-generated": "tru
 export function DigResultWord(props: Readonly<{ view: V4DigResultView; catalog: MessageCatalog }>) {
   const { view } = props;
   return (
-    <span className={`tag m4DigResultTag m4DigResultTag${view.result}`} data-dig-result={view.result}>
+    <span className="tag" data-dig-result={view.result}>
       {t(props.catalog, resultWordKey(view))}
     </span>
   );
@@ -40,15 +40,15 @@ export function V4DigGaveBack(props: Readonly<{ view: V4DigResultView; catalog: 
   const reasoning = settledByReasoning(view);
   const still = view.stillOpen;
   return (
-    <section className="mp-sec m4DigGaveBack" data-dig-gave-back={view.result}>
+    <section className="mp-sec" data-dig-gave-back={view.result}>
       {props.word === false ? (
-        reasoning ? <p className="sm t2 m4DigResultNote" data-dig-result-reasoning="">{t(catalog, "v4.digResult.reasoningNote")}</p> : null
+        reasoning ? <p className="sm t2" data-dig-result-reasoning="">{t(catalog, "v4.digResult.reasoningNote")}</p> : null
       ) : (
-        <div className={`note mp-pResult m4DigResultBox m4DigResultBox${view.result}`} role="status">
+        <div className="note mp-pResult" role="status">
           <Glyph />
           <div className="stack g4">
             <p className="b" data-dig-result-word={view.result}>{t(catalog, resultWordKey(view))}</p>
-            {reasoning ? <p className="sm t2 m4DigResultNote" data-dig-result-reasoning="">{t(catalog, "v4.digResult.reasoningNote")}</p> : null}
+            {reasoning ? <p className="sm t2" data-dig-result-reasoning="">{t(catalog, "v4.digResult.reasoningNote")}</p> : null}
           </div>
         </div>
       )}

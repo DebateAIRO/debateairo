@@ -14,7 +14,7 @@ import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4P
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { rewriteResultOf } from "@/lib/v4/digResult";
+import { earlierRewriteResults, rewriteResultOf } from "@/lib/v4/digResult";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -293,6 +293,8 @@ export function V4PathRewrite(props: Readonly<{
   const newest = newestOf(path);
   const latest = finishedOf(path).at(-1) ?? null;
   const earlier = earlierTexts(path);
+  // What earlier digs of this path gave back: each under its own dig's entry in the path's history, never as the path's word now.
+  const earlierResults = earlierRewriteResults(path.rewrites?.history);
   const [showEarlier, setShowEarlier] = useState(false);
   const [pointsOpen, setPointsOpen] = useState<boolean | null>(null);
   const below = path.rewrites?.changedBelow === true;
@@ -322,17 +324,27 @@ export function V4PathRewrite(props: Readonly<{
       {summary.length > 0 ? <p className="m4PanelText" data-ai-generated="true">{summary}</p> : null}
       {latest !== null ? <V4WhatChanged sentences={latest.what_changed} catalog={catalog} below={latest.cause === "CHILD_PATH"} /> : null}
       {latest !== null && latest.view !== null ? <V4PointOfView view={latest.view} catalog={catalog} /> : null}
-      {earlier.length > 0 ? (
+      {earlier.length > 0 || earlierResults.length > 0 ? (
         <div className="stack g8 m4RewriteEarlier">
           <button type="button" className={`mp-pToggle sm m4Link m4RewriteToggle${showEarlier ? " open" : ""}`} aria-expanded={showEarlier} onClick={() => setShowEarlier((open) => !open)}>
             <span>{t(catalog, showEarlier ? "v4.rewrite.hideEarlier" : "v4.rewrite.showEarlier")}</span><I.chev />
           </button>
-          {showEarlier ? (
+          {showEarlier && earlier.length > 0 ? (
             <ol className="mp-pList m4RewriteEarlierList">
               {earlier.map((text) => (
                 <li key={text.key}>
                   <span className="sm b m4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date) })}</span>{" "}
                   <span className="t2" data-ai-generated="true">{text.line}</span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {showEarlier && earlierResults.length > 0 ? (
+            <ol className="mp-pList" data-earlier-dig-results="">
+              {earlierResults.map((entry) => (
+                <li key={entry.rewrite.rewrite_id} className="stack g4">
+                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.digResult.earlierDig", { date: day(locale, entry.rewrite.dig_finished_at) })}</span>
+                  <V4DigGaveBack view={entry.view} catalog={catalog} />
                 </li>
               ))}
             </ol>

@@ -139,6 +139,12 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
   );
 }
 
+/** A path of the map by its position reference (the first copy of a repeated one), as the card names it: its short label; null when none. */
+export function answerPathName(map: Pick<V4Map, "paths">, positionRef: string): string | null {
+  const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === positionRef);
+  return path === undefined ? null : shortText(cardLabel(path.line), 60);
+}
+
 /** The most a short answer set in headline type may hold: a few sentences, a few lines. Anything longer stays in body type. */
 export const HEADLINE_SENTENCES_MAX = 3;
 export const HEADLINE_CHARS_MAX = 320;
@@ -247,31 +253,34 @@ function VersionBody(props: VersionProps) {
 }
 
 /**
- * "What would change it now", as the read gives it: at most OPEN_NOW_SHOWN items, each opening its place on the map when the page can
- * (a narrower point a dig left open names the path it hangs under; a card under the main question is itself), then "and N more", which
- * opens the map. Items are AI text; the path's name is the AI's too, the words around it the site's.
+ * Where one item of "What would change it now" is, as the page works it out: what opens it on the map (null: nothing the page can open,
+ * so it is plain words), and for a narrower point the name of the path it hangs under (null: not one the page can name).
+ */
+export type OpenNowPlace = Readonly<{ open: (() => void) | null; pathName: string | null }>;
+
+/**
+ * "What would change it now", as the read gives it: at most OPEN_NOW_SHOWN items, each a link that opens its place on the map when the page
+ * has one, else plain words, then "and N more", which opens the map. An empty list says that nothing open is left that would change it.
+ * Items are AI text; the path's name is the AI's too, the words around it the site's, and it sits beside the link, not in it.
  */
 function OpenNowList(props: Readonly<{ items: readonly OpenNowItem[]; catalog: MessageCatalog; lang?: string | undefined;
-  pathName: (positionRef: string) => string | null; onOpen?: ((item: OpenNowItem) => void) | undefined; onOpenMap?: (() => void) | undefined }>) {
+  placeOf: (item: OpenNowItem) => OpenNowPlace; onOpenMap?: (() => void) | undefined }>) {
   const { items, catalog } = props;
   const shown = items.slice(0, OPEN_NOW_SHOWN);
   const rest = items.length - shown.length;
   const [before = "", after = ""] = t(catalog, "v4.answerCard.openNowUnder", { path: SLOT }).split(SLOT);
+  if (items.length === 0) return <p data-open-now-none="">{t(catalog, "v4.answerCard.openNowNone")}</p>;
   return (
     <ul className="stack g4">
       {shown.map((item, at) => {
-        const name = item.kind === "STILL_OPEN" ? props.pathName(item.under) : null;
-        const words = (
-          <>
-            <span {...aiMarks(props.lang)}>{item.text}</span>
-            {name === null ? null : <span className="sm mut m4AnswerOpenNowUnder"> {before}<span {...aiMarks(props.lang)}>{name}</span>{after}</span>}
-          </>
-        );
+        const place = props.placeOf(item);
+        const words = <span {...aiMarks(props.lang)}>{item.text}</span>;
         return (
           <li key={at} data-open-now={item.kind}>
-            {props.onOpen === undefined ? words : (
-              <button type="button" className="link m4AnswerOpenNowLink" onClick={() => props.onOpen?.(item)}>{words}</button>
+            {place.open === null ? words : (
+              <button type="button" className="link m4AnswerOpenNowLink" onClick={place.open}>{words}</button>
             )}
+            {place.pathName === null ? null : <span className="sm mut"> {before}<span {...aiMarks(props.lang)}>{place.pathName}</span>{after}</span>}
           </li>
         );
       })}
@@ -325,12 +334,12 @@ export function V4AnswerCard(props: Readonly<{
   /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
   lang?: string;
   /**
-   * What would change the answer now, as the read gives it (its `open_now`): then the card says "now" and lists them. Absent or empty: the
-   * first answer's own line, said without "now".
+   * What would change the answer now, as the read gives it (its `open_now`): then the card says "now" and lists them, or, empty, that nothing
+   * open is left that would change it. Absent: the first answer's own line, said without "now".
    */
   openNow?: readonly OpenNowItem[] | null;
-  /** Opens one item of it on the map; absent: the items are plain lines. */
-  onOpenNowItem?: (item: OpenNowItem) => void;
+  /** Where each item is on the page's map (its link and its path's name); absent: plain lines, each point naming its path when the map has it. */
+  openNowPlace?: (item: OpenNowItem) => OpenNowPlace;
   /** "and N more": opens the map; absent: plain words. */
   onOpenMap?: () => void;
 }>) {
@@ -360,10 +369,7 @@ export function V4AnswerCard(props: Readonly<{
   const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt, update: props.update ?? null });
   const current = versions[0]!;
   const earlier = versions.slice(1);
-  const pathName = (positionRef: string): string | null => {
-    const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === positionRef);
-    return path === undefined ? null : shortText(cardLabel(path.line), 60);
-  };
+  const pathName = (positionRef: string): string | null => answerPathName(map, positionRef);
   const label = t(catalog, "v4.panel.answerRoot");
   const lineWords = shortText(foldedWords(current, map), 90);
   const showWhole = current.kind === "FIRST" && map.sections.length > 0;
@@ -441,12 +447,13 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
-            {/* What would change the answer: "now" only when the read says what would change it now (its open_now); else the first
-                answer's own line (the story's, else the answer's turning point), said without "now". */}
-            {(props.openNow ?? []).length > 0 ? (
+            {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
+                nothing open is left); else the first answer's own line (the story's, else the answer's turning point), said without "now". */}
+            {props.openNow !== undefined && props.openNow !== null ? (
               <div className="sm m4AnswerWouldChange" data-answer-would-change="now">
                 <p className="mut">{t(catalog, "v4.answerCard.wouldChange")}</p>
-                <OpenNowList items={props.openNow!} catalog={catalog} lang={props.lang} pathName={pathName} onOpen={props.onOpenNowItem} onOpenMap={props.onOpenMap} />
+                <OpenNowList items={props.openNow} catalog={catalog} lang={props.lang} onOpenMap={props.onOpenMap}
+                  placeOf={props.openNowPlace ?? ((item) => ({ open: null, pathName: item.kind === "STILL_OPEN" ? pathName(item.under) : null }))} />
               </div>
             ) : (map.wouldChange?.trim() ?? "").length > 0 ? (
               <p className="sm m4AnswerWouldChange" data-answer-would-change="first">
