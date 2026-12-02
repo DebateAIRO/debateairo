@@ -12,7 +12,7 @@ export const DIG_BRIEF_SCENES = ["AI", "PLAIN", "NONE", "SLOW", "TAKEN"] as cons
 export type DigBriefScene = (typeof DIG_BRIEF_SCENES)[number];
 
 /** How long the SLOW scene keeps the page waiting: past the page's own wait (lib/v4/digBrief.ts DIG_BRIEF_PAGE_WAIT_MS). */
-export const MOCK_DIG_BRIEF_SLOW_MS = 25_000;
+const MOCK_DIG_BRIEF_SLOW_MS = 25_000;
 
 const DEFINITION = Object.freeze({ text: "What do you mean by the change it depends on?", answers: ["A change in costs", "A change in rules", "Both"] });
 

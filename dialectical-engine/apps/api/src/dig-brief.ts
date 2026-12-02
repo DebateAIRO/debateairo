@@ -29,7 +29,7 @@ import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-lan
  */
 
 /** The server's bound on the whole call, the one retry included. The page waits a little past it. */
-export const DIG_BRIEF_DEADLINE_MS = 20_000;
+const DIG_BRIEF_DEADLINE_MS = 20_000;
 
 /** What the call is sent with: the clarifying call's model and effort, with room for a brief of the contract's lengths. */
 export const DIG_BRIEF_MODEL_SETTINGS: QuestionLanguageFastCheck = Object.freeze({

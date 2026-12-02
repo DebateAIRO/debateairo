@@ -7,7 +7,7 @@ import { DigBriefResponseSchema } from "@debateai/contract";
 import { briefFallbackOf, briefPlaceOf, DIG_BRIEF_PAGE_WAIT_MS, readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { openPick, ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import type { DigTarget, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
-import { DIG_BRIEF_SCENES, MOCK_DIG_BRIEF_SLOW_MS, mockDigBrief, mockDigBriefAnswer } from "../../tools/v4-mock-api/dig-brief.js";
+import { DIG_BRIEF_SCENES, mockDigBrief, mockDigBriefAnswer } from "../../tools/v4-mock-api/dig-brief.js";
 
 const PATH: V4Path = { id: "n-smr", fate: "HELD_UP", line: "Small reactors could help later.", points: [],
   counts: { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 }, unchecked: 0, open: [] };
@@ -75,8 +75,7 @@ describe("the stand-in's brief", () => {
     expect(mockDigBrief("w", "AI").needs_facts).toBe(true);
   });
   it("SLOW waits past the page's own bound; a body that is not one point is refused", () => {
-    expect(mockDigBriefAnswer(REQUEST, "SLOW").delayMs).toBe(MOCK_DIG_BRIEF_SLOW_MS);
-    expect(MOCK_DIG_BRIEF_SLOW_MS).toBeGreaterThan(DIG_BRIEF_PAGE_WAIT_MS);
+    expect(mockDigBriefAnswer(REQUEST, "SLOW").delayMs).toBeGreaterThan(DIG_BRIEF_PAGE_WAIT_MS);
     expect(mockDigBriefAnswer({ ...REQUEST, text: "words of my own" }, "AI").status).toBe(400);
   });
 });

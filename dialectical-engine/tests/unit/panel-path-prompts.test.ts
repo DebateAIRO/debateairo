@@ -27,12 +27,13 @@ const assessment = (grade: number): JudgeAssessment => ({
 });
 
 describe("the three drafted contracts", () => {
-  it("are named in seal order, last in the engine seal; never in the judge seal", () => {
+  it("are named in seal order, last in the engine seal but for the dig brief's, appended after them; never in the judge seal", () => {
     expect(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId))
       .toEqual(["judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1"]);
     expect(Object.values(PANEL_PATH_CONTRACT_IDS)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    expect(sealed.slice(-3)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
+    expect(sealed.slice(-4, -1)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
+    expect(sealed.at(-1)).toBe("dig.brief.v1");
     for (const contract of PANEL_PATH_SEALED_CONTRACTS) {
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, contract.contractId).not.toContain(contract.contractId);
     }
