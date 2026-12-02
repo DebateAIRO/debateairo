@@ -4,6 +4,7 @@
 // limits as the clarifying call's, the server's material by the siblings rule, and the route: the dig's own admission first (a card being dug
 // gets no brief), then the clarifying call's refusals, each answered NONE. Made-up words and ids.
 import { describe, expect, it } from "vitest";
+import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { AnswerSchema, DigBriefResponseSchema, type Answer, type StoryBody } from "@debateai/contract";
 import type { AskClarifyChargeEntry } from "@debateai/budget";
@@ -60,8 +61,12 @@ function gateway(...replies: readonly (string | Error)[]) {
 }
 
 describe("the sealed contract", () => {
-  it("is sealed with the engine's, last", () => {
-    expect(engineSealedContracts().at(-1)).toBe(DIG_BRIEF_PROMPT_CONTRACT);
+  it("is sealed with the engine's, right before what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3)", () => {
+    const sealed = engineSealedContracts();
+    const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS];
+    expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_PROMPT_CONTRACT);
+    expect(sealed.slice(-after.length)).toEqual(after);
+    expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);
     expect(DIG_BRIEF_PROMPT_CONTRACT.contractId).toBe(DIG_BRIEF_CONTRACT_ID);
   });
   it("asks for a real question, never a yes-or-no about whether the point would change the answer, and names every field it reads back", () => {

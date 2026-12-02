@@ -173,8 +173,29 @@ describe("Accounts S8 publication architecture", () => {
     // The owner's decision of 30 Nov 2026 (design frames PublicDebate and PublicDebateSignedIn): the page's upvote count, a number
     // only and never who, last and optional. It is never sealed in the snapshot: the read route adds it at each read.
     expect(schema).toContain("vote_count: z.number().int().nonnegative().optional()");
+    // What the digs gave back, worked out by the API at each read from the page's own copies, never sealed in the snapshot: the cards
+    // under the main question a dig took (a card's place, the added path's reference, a result word) and what would change the answer
+    // now (texts the page already shows, a place, a path reference). Their own strict schemas in dig-result.ts, pinned below.
+    expect(schema).toContain("dug_cards: DugCardsSchema.optional()");
+    expect(schema).toContain("open_now: OpenNowSchema.optional()");
     expect([...schema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "report_older", "vote_count"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "report_older", "vote_count", "dug_cards", "open_now"]);
+    // Their schemas: every level strict, their keys pinned, nothing owner-only, no run, account, model or amount.
+    const digResult = await read("packages/contract/src/dig-result.ts");
+    const slice = (from: string, to: string) => digResult.slice(digResult.indexOf(from), digResult.indexOf(to));
+    const openNow = slice("export const OpenNowItemSchema", "export type OpenNowItem =");
+    const stillOpen = slice("export const DigStillOpenSchema", "export type DigStillOpen =");
+    const dugCard = slice("export const DugCardSchema", "export type DugCard =");
+    expect(openNow.match(/\.strict\(\)/gu)).toHaveLength(2);
+    expect(stillOpen.match(/\.strict\(\)/gu)).toHaveLength(1);
+    expect(dugCard.match(/\.strict\(\)/gu)).toHaveLength(1);
+    expect([...openNow.matchAll(/(?:\{ |, |^\s+)([a-z_]+): /gmu)].map((match) => match[1]))
+      .toEqual(["kind", "text", "would_settle", "under", "kind", "place", "text"]);
+    expect([...stillOpen.matchAll(/^\s+([a-z_]+):/gmu)].map((match) => match[1])).toEqual(["text", "would_settle"]);
+    expect([...dugCard.matchAll(/^\s+([a-z_]+):/gmu)].map((match) => match[1])).toEqual(["place", "position_ref", "result"]);
+    for (const part of [openNow, stillOpen, dugCard]) {
+      for (const forbidden of [...ownerOnly, "run_id", "model", "provider", "maker", "micros", "price", "writer", "checker"]) expect(part, forbidden).not.toContain(forbidden);
+    }
     const floorStart = disclosure.indexOf("export const AnswerFloorSchema");
     const floorEnd = disclosure.indexOf("export type AnswerFloor =");
     expect(floorStart).toBeGreaterThan(-1);
